@@ -385,6 +385,20 @@ PosnicPro.sales = {
             }
         }, function (xhr) { if (ready()) failed(xhr); });
     },
+    // Direct Save skips the tender card. Use the empty cart row so starting
+    // another bill removes the old actions and invalidates late previews.
+    showSavedReceipt: function (sale) {
+        if (!sale.sales_id || PosnicPro.local.get('balance_view') === 'true') return;
+        const cell = $('#sales_new_items_tbody .sales_new_tablerow_content_area td').first();
+        const source = $('#newsalespage .sale-done-actions');
+        const channels = source.find('.sale-done-send');
+        if (!cell.length || !channels.length || channels.prop('hidden')) return;
+        const title = PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + (sale.sale_number || '');
+        const print = source.find('.printSalesReceipt').clone().data('sale-id', sale.sales_id);
+        const controls = $('<div class="sale-done-actions p-3 text-center"></div>');
+        controls.append($('<strong></strong>').text(title), print, channels.clone().find('button').prop('disabled', false).end());
+        cell.empty().append(controls);
+    },
     showWhatsapp: function (id) {
         PosnicPro.get('sales/' + id, function (response) {
             if (!response || response.type !== 'success' || !response.data) {
@@ -4721,7 +4735,8 @@ PosnicPro.sales.addSale = {
                     $('#Partial_amount').val('');
                     loader.find(".loadingSpinner:first").remove();
 
-                        PosnicPro.sales.setDefaults();
+                    PosnicPro.sales.setDefaults();
+                    if (!isKotNewSale) PosnicPro.sales.showSavedReceipt(response.data);
                     PosnicPro.sales.customerViewDisplay();
                     PosnicPro.stocklogs.viewLowStockDashboard();
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
