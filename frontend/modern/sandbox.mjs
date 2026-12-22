@@ -95,15 +95,16 @@ async function start(client) {
                 : client.currencyDenominations(session.currencySymbol);
         },
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
+        // Search fields and exact numeric matching apply even when every tile fits.
+        async products(query){
+            const result=await fetchPage({kind:'search',query});
+            return {items:result.catalog,truncated:result.truncated};
+        },
         ...(session.next!=null ? {
             firstPage:{products:session.catalog,offset:0,next:session.next},
             async loadTiles(offset){
                 const page=await fetchPage({offset});
                 return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next};
-            },
-            async products(query){
-                const result=await fetchPage({kind:'search',query});
-                return {items:result.catalog,truncated:result.truncated};
             },
             lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog
         } : {
