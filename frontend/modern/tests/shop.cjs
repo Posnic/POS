@@ -27,7 +27,7 @@ exports.start = async function ({restricted=false}={}) {
         const license=new ObjectId(), branch=new ObjectId(), user=new ObjectId();
         const password=randomBytes(10).toString('hex');
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
-            cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
+            module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
             usertype:restricted?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:true}},authVersion:1});
@@ -38,10 +38,17 @@ exports.start = async function ({restricted=false}={}) {
             await db.collection('items').insertOne({ license, branch_id:branch, category_id:category,
                 category_name:'Food', branch_access:[{branch_id:branch}], name, itemid:name.slice(0,3), item_name:name, selling_price:price,
                 price, unit:'Pc', available_quantity:stock, quantity:stock, track_inventory:true, tax:0,
-                tax_type:'exclusive', item_status:'active', status:'active',
+                tax_type:'exclusive', item_status:'regular', demo_pack:'training', status:'active',
                 image:'/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });
         }
 
+        // The sale grid must not offer disabled or cross-scope records.
+        for(const hidden of [{item_status:'instant'},{item_status:'inactive'},{item_status:'draft'},
+            {del_status:1},{available_for_sale:false},{license:new ObjectId()},
+            {branch_access:[{branch_id:new ObjectId()}]}]){
+            await db.collection('items').insertOne({license,branch_access:[{branch_id:branch}],
+                name:'Unavailable',selling_price:25,item_status:'regular',...hidden});
+        }
         const app=api('./app');
         server=app.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');

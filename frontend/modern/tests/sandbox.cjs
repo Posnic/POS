@@ -32,6 +32,8 @@ async function run(){
             console.log('Restricted cashier denied');
             return;
         }
+        const {catalog}=await first.json();
+        assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         const count=process.argv.includes('--minute')?60:2;

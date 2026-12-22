@@ -7,6 +7,8 @@ const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
 const { policy } = require('../utils/currency');
+const { activeCatalog } = require('../services/ask-posnic-catalog');
+const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
@@ -60,9 +62,9 @@ module.exports = async function keyboardSale(req, res, next) {
     const filter = {
       license,
       'branch_access.branch_id': branchId,
-      del_status: { $nin: [1, '1', true] },
+      ...activeCatalog(),
+      ...(await demoData.filter(scope)),
       available_for_sale: { $ne: false },
-      item_status: 'active',
     };
     if (req.method === 'GET') {
       const rows = await db
@@ -77,7 +79,7 @@ module.exports = async function keyboardSale(req, res, next) {
             barcodes: 1,
           },
         })
-        .sort({ item_name: 1, _id: 1 })
+        .sort({ name: 1, _id: 1 })
         .limit(501)
         .toArray();
       if (rows.length > 500)
