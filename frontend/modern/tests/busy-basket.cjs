@@ -120,6 +120,24 @@ exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
     await page.waitForFunction(()=>document.querySelector('.lines [role=spinbutton]').textContent==='2');
     await page.waitForSelector('#review:enabled',{visible:true});
     await measure('rescan',0);
+    const snapshot=()=>page.evaluate(()=>({
+        lines:document.querySelector('.lines').textContent,
+        total:document.querySelector('.total output').textContent,
+        items:Array.from(document.querySelectorAll('.shelf button'),el=>el.getAttribute('aria-label'))
+    }));
+    const originalBasket=await snapshot();
+    assert.ok(originalBasket.items.length>0);
+    await page.focus('#shelf-photos');
+    await page.keyboard.press('Space');
+    await page.waitForSelector('.price-list img',{hidden:true});
+    assert.equal(await page.$eval('#shelf-photos',el=>el.getAttribute('aria-pressed')),'false');
+    assert.deepEqual(await snapshot(),originalBasket);
+    await capture('prices');
+    await page.click('#shelf-photos');
+    await page.waitForSelector('.shelf img',{visible:true});
+    assert.deepEqual(await snapshot(),originalBasket);
+    assert.ok(await page.$('header .sale-documents #find-receipt'));
+    await page.focus(query);
     const themes=await page.evaluate(()=>({names:Object.keys(PosnicPro.themeManager.presets),
         original:PosnicPro.themeManager.getFromLocal()||{preset:document.documentElement.dataset.theme}}));
     const apply=async settings=>page.evaluate(async value=>{
@@ -161,6 +179,7 @@ exports.exercise=async({page,db,capture,key,errors,desktop,practice})=>{
         await page.click('#open-cart');
         await page.waitForSelector('.lines',{visible:true});
         await capture('phone');
+        assert.ok(await page.$('.cart-heading #find-receipt'));
         assert.ok(await page.$eval('.lines',el=>el.scrollWidth<=el.clientWidth+1));
         await page.click('#back-products');
         await page.setViewport(viewport);

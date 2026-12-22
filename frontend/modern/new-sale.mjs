@@ -48,6 +48,11 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         <div id="receipt-status" aria-live="polite"></div>
         <div class="search">
           <div><label for="product-query">Search products</label>
+            <button id="shelf-photos" type="button" aria-pressed="true" aria-controls="product-results">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 6-5 3 2 4-5 4 5"/>
+              </svg><bdi></bdi>
+            </button>
             <button id="scan-camera" hidden aria-label="Scan with camera" title="Scan with camera" aria-haspopup="dialog">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                 <path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/>
@@ -82,7 +87,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
       </button>
       <aside id="sale-cart" aria-label="Cart">
         <div class="cart-heading">
-          <h1>Cart</h1>
+          <h1>Cart</h1><bdi class="line-count"></bdi>
           <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
@@ -149,6 +154,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     get('#design-story button').textContent=t('lang_close','Close');
     get('#products').setAttribute('aria-label', t('lang_products', 'Products'));
     get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
+    get('#shelf-photos bdi').textContent=t('lang_item_photos_title','Photos');
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
@@ -429,6 +435,13 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         shelf();
         ready();
     }
+    const photos=get('#shelf-photos');
+    on(photos,'click',()=>{
+        const first=Array.from(grid.children).find(el=>el.offsetTop+el.offsetHeight>grid.scrollTop+grid.offsetTop);
+        const list=grid.classList.toggle('price-list');
+        photos.setAttribute('aria-pressed',String(!list));
+        if(first && grid.scrollHeight>grid.clientHeight)grid.scrollTop=first.offsetTop-grid.offsetTop;
+    });
     const grid=get('.shelf'), productFeedback=get('#product-feedback'), message=productFeedback.querySelector('p');
     const retryProducts=get('#retry-products'), resetProducts=get('#reset-products');
     search.setAttribute('aria-controls',grid.id);
@@ -837,6 +850,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
         review.textContent = t('lang_modern_review_cash', 'Review cash payment');
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
+        get('.line-count').textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
         openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
             ? viewCart : count ? viewCart + ' (' + count + ')' : viewCart;
         amountDue(cart.size ? '…' : money(0));
@@ -1436,6 +1450,20 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             }
         }
     });
+    // Leave the original controls with their events, permission gates and
+    // shortcut targets intact. On tills, group other documents above the sale.
+    const wide=window.matchMedia('(min-width:960px)');
+    const documents=Array.from(root.querySelectorAll('.cart-heading > :is(#find-receipt,#find-return,#take-payment,[id^=saved-])'));
+    const tools=document.createElement('div');
+    tools.className='sale-documents';
+    get('#open-guide').before(tools);
+    function placeDocuments(){
+        const active=document.activeElement;
+        (wide.matches ? tools : get('.cart-heading')).append(...documents);
+        if(documents.includes(active))active.focus({preventScroll:true});
+    }
+    on(wide,'change',placeDocuments);
+    placeDocuments();
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t);
     shelf();
     update();
