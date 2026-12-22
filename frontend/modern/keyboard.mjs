@@ -298,24 +298,52 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
     const fields=document.createElement('fieldset');
     details.append(summary,fields);
     given.closest('#change-panel').append(details);
-    let updating=false;
+    // Keep the next Tab inside the count while the branch values are in flight.
+    const status=document.createElement('div');
+    status.setAttribute('role','status');
+    const loading=t('lang_loading_2','Loading...');
+    status.tabIndex=0;
+    status.textContent=loading;
+    fields.before(status);
+    fields.setAttribute('aria-label',summary.textContent);
+    let updating=false, generation=0;
     function reset(){
+        generation++;
         fields.replaceChildren();
+        status.hidden=false;
+        status.textContent=loading;
+        status.tabIndex=0;
         details.open=false;
     }
     on(given,'input',()=>{ if(!updating)reset(); });
     on(dialog,'close',reset);
-    on(details,'toggle',async()=>{
-        if(!details.open || fields.childElementCount)return;
-        let list=[];
-        try { list=await load(); } catch {}
-        if(!dialog.open || !details.open || fields.childElementCount)return;
-        const values=[...new Set(list.map(value=>amounts.parse(String(value))).filter(n=>n>0))].sort((a,b)=>b-a);
-        if(!values.length){
-            fields.textContent=t('lang_no_denominations','No denominations available. Enter cash received above.');
+    async function populate(){
+        const current=++generation;
+        status.hidden=false;
+        status.tabIndex=0;
+        status.textContent=loading;
+        let list;
+        try { list=await load(); } catch { list=null; }
+        if(current!==generation || !dialog.open || !details.open || !dialog.isConnected)return;
+        const waiting=document.activeElement===status;
+        if(!Array.isArray(list)){
+            status.textContent=t('lang_could_not_load_try_again','Could not load - try again.');
+            const retry=document.createElement('button');
+            retry.type='button';
+            retry.textContent=t('lang_desktop_retry','Try again');
+            status.append(' ',retry);
+            status.tabIndex=-1;
+            retry.onclick=()=>{ status.focus(); void populate(); };
+            if(waiting)retry.focus();
             return;
         }
-        fields.textContent='';
+        const values=[...new Set(list.map(value=>amounts.parse(String(value))).filter(n=>n>0))].sort((a,b)=>b-a);
+        if(!values.length){
+            status.textContent=t('lang_no_denominations','No denominations available. Enter cash received above.');
+            if(waiting)given.focus();
+            return;
+        }
+        status.hidden=true;
         for(const minor of values){
             const label=document.createElement('label');
             label.textContent=money(minor/scaleMoney);
@@ -326,6 +354,11 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
             label.append(input);
             fields.append(label);
         }
+        if(waiting && !given.disabled)fields.querySelector('input').focus();
+    }
+    on(details,'toggle',()=>{
+        if(!details.open){ generation++; return; }
+        if(!fields.childElementCount)void populate();
     });
     on(fields,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.repeat)return;

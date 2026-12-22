@@ -3424,13 +3424,13 @@ class SettingModel extends BaseModel {
       const collection = await this.getCollection(this.denomCollection);
 
       // Denom collection stores branch_id as string, license as ObjectId
-      const filter = {};
-      if (this.branchId) {
-        filter.branch_id = this.branchId.toString();
+      if (!this.branchId || !this.licenseId) {
+        return { status: false, data: [], message: 'Branch context is required' };
       }
-      if (this.licenseId) {
-        filter.license = this.normalizeId(this.licenseId);
-      }
+      const filter = {
+        branch_id: this.branchId.toString(),
+        license: this.normalizeId(this.licenseId),
+      };
 
       // PHP just retrieves existing denominations without auto-creation
       const pipeline = [
@@ -3450,7 +3450,6 @@ class SettingModel extends BaseModel {
           },
         },
         { $sort: { '_id.denom_value': 1 } },
-        { $limit: 10 },
       ];
 
       const raw = await collection.aggregate(pipeline).toArray();

@@ -351,6 +351,7 @@
     "src/models/category.model.js"
   ],
   "Branch context is required": [
+    "src/models/setting.model.js",
     "src/repositories/item.repository.js",
     "src/repositories/settings.repository.js"
   ],
@@ -514,6 +515,9 @@
   "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
     "src/services/ask-posnic-routing.js"
   ],
+  "Check customer availability.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Check financial, inventory and account access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -522,9 +526,6 @@
   ],
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
-  ],
-  "Check customer availability.": [
-    "src/controllers/keyboard-sale.controller.js"
   ],
   "Check item availability.": [
     "src/controllers/keyboard-sale.controller.js"
@@ -546,6 +547,9 @@
   ],
   "Check the parked payment and refresh the register totals before closing.": [
     "src/repositories/register.repository.js"
+  ],
+  "Check the product search.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Check the refund in Sales History before continuing.": [
     "src/services/ai-assist-receipts.js"
@@ -3598,6 +3602,9 @@
   ],
   "Too many login attempts, please try again later": [
     "src/config/auth.js"
+  ],
+  "Too many matching products. Search by name.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Too many password reset requests, please try again later": [
     "src/config/auth.js"

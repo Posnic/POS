@@ -6,6 +6,8 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const large=process.argv.includes('--large');
+        if(large)await require('./catalogue.cjs').seed(fixture.db);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
         page.setDefaultTimeout(60000);
@@ -22,6 +24,10 @@ async function run(){
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
         await page.click('#login_button');
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--count')){
+            await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
+            assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);
+        }
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
@@ -32,8 +38,15 @@ async function run(){
             console.log('Restricted cashier denied');
             return;
         }
-        const {catalog}=await first.json();
-        assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
+        const session=await first.json();
+        if(large && !process.argv.includes('--minute')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./catalogue.cjs').exercise(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        const {catalog}=session;
+        if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         if(process.argv.includes('--no-customers')){
@@ -48,6 +61,11 @@ async function run(){
             assert.deepEqual(results,[403,403]);
             assert.equal(await fixture.db.collection('customers').countDocuments(),0);
             console.log('Restricted customer actions hidden and denied');
+            return;
+        }
+        if(process.argv.includes('--count')){
+            await require('./denominations.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
             return;
         }
         if(process.argv.includes('--checkout')){

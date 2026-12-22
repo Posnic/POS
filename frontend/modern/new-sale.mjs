@@ -447,7 +447,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     function refreshPrices() {
         if (page && loadTiles && !search.value.trim() && !paging) load(page.offset,true);
     }
-    on(previous,'click',()=>load(Math.max(0,page.offset-48)));
+    on(previous,'click',()=>load(page.previous ?? Math.max(0,page.offset-48)));
     on(next,'click',()=>load(page.next));
     async function selectProduct(product) {
         if (!await addProduct(product,true)) return;
@@ -499,12 +499,13 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             runSearch = async () => {
                 runSearch=undefined;
                 try {
-                    const matches = await products(term);
+                    const result = await products(term);
                     if (life.signal.aborted || version !== searchVersion) return;
                     waiting = false;
-                    renderShelf(matches);
+                    const matches=Array.isArray(result)?result:result.items;
+                    renderShelf(matches,result.truncated);
                     keyboard.resultsReady();
-                    if (acceptUnique && document.activeElement === search && matches.length === 1)
+                    if (acceptUnique && !result.truncated && document.activeElement === search && matches.length === 1)
                         get('.shelf button').click();
                 } catch {
                     if (version !== searchVersion || life.signal.aborted) return;
@@ -525,7 +526,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
     }
-    function renderShelf(matches) {
+    function renderShelf(matches,truncated=false) {
         visibleCatalogue=search.value.trim()?undefined:matches;
         const fragment=document.createDocumentFragment();
         for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
@@ -557,7 +558,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         grid.replaceChildren(fragment);
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
         else if (search.value.trim()) searchState('results',
-            t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length));
+            t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length)+(truncated?'+':''));
         else searchState('idle');
     }
     function remaining(product) {
