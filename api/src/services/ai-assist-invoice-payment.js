@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const { invoicesEnabled } = require('./ai-assist-invoice-access');
 const platform = require('./ask-posnic-platform.service');
 const invoiceSync = require('./invoice-sync');
+const approvalDeadline = require('./ai-assist-approval-deadline');
 const { currentSecret } = require('../db/tenant-context');
 const { currencyCode } = require('../utils/currency-label');
 const { receiptSessionDates } = require('./ai-assist-recorded-sales');
@@ -271,7 +272,9 @@ async function confirm(req,res) {
         invoiceSync.paymentIdentity(sale,current) !== review.identity)
       fail('The invoice changed. Review the payment again.',409);
     await verifyAccess();
+    if (!approvalDeadline.current(review)) fail('Review the invoice payment again.',409);
   };
+  req.assistPaymentFilter=approvalDeadline.filter(review);
   req.assistPaymentIdentity=review.identity;
   if (Object.hasOwn(req.body,'collection')) {
     if (!review.collection || !require('node:util').isDeepStrictEqual(req.body.collection,review.collection) ||

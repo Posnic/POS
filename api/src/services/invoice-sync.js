@@ -291,6 +291,8 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     // Once claimed, finish the same payment without splitting its writes.
     if (context.beforePayment) await context.beforePayment();
     const claim = await sales.updateOne({
+      // The database may receive the claim after the signed review expires.
+      ...context.paymentClaimFilter,
       ...identity, customer_id: { $eq: sale.customer_id ?? null },
       ...(context.reviewedIdentity ? Object.fromEntries(paymentFields.map(key=>[key,{$eq:sale[key]??null}])) : {}),
       invoice_payment_pending: null, 'invoice_payment_receipts.requestId': { $ne: requestId },
@@ -304,6 +306,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       ...(customerId ? { $inc: { wallet_amount: amount } } : {})
     });
     if (claim.matchedCount === 0) {
+      if (context.beforePayment) await context.beforePayment();
       const current = await sales.findOne(identity, { projection: { 'invoice_payment_receipts.requestId': 1 } });
       if (current?.invoice_payment_receipts?.some(row => row.requestId === requestId)) {
         return recordPayment(invoice, { ...payment, request_id: requestId }, context);

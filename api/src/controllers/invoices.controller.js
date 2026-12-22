@@ -267,7 +267,10 @@ module.exports = {
         if (!found.status) return fail(res, found.message, 404);
         inv = found.data;
       }
-      const r = await invoiceSync.recordPayment(inv, req.body || {}, { ...ctx, reviewedBalance:req.assistInvoiceBalance, reviewedIdentity:req.assistPaymentIdentity, beforePayment:req.verifyAssistPayment });
+      const r = await invoiceSync.recordPayment(inv, req.body || {}, {
+        ...ctx, reviewedBalance:req.assistInvoiceBalance, reviewedIdentity:req.assistPaymentIdentity,
+        beforePayment:req.verifyAssistPayment, paymentClaimFilter:req.assistPaymentFilter
+      });
       if (r.status && req.assistCollection) {
         const { request_id, invoice_id, branch_id } = req.assistCollection;
         return ok(res, { ...r.data, payment_receipt: { request_id, invoice_id, branch_id } }, r.message);

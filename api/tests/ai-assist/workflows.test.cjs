@@ -33311,8 +33311,9 @@ function duringDebitLookup(t,saleId,changeAccess){
   });
 }
 
-for(const change of ['logout','window','module'])
-test('invoice payment scope during debit lookup after '+change+' changes',async t=>{
+for(const change of ['logout','window','module','expiry at lookup','expiry at claim','expiry after claim'])
+test(change.startsWith('expiry') ? 'invoice payment approval '+change :
+  'invoice payment scope during debit lookup after '+change+' changes',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const sessions=db.collection('user_sessions'),customers=db.collection('customers'),flags=db.collection('branch_features');
   const customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId(),sessionId=new ObjectId();
@@ -33334,14 +33335,43 @@ test('invoice payment scope during debit lookup after '+change+' changes',async 
     currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120,created_date:created});
   await call(assistant+'access',{...auth,method:'PUT',body:{mode:'ask'}});
   const question='Collect 35.75 cash for invoice INV-WINDOW';
+  const expiry=change.startsWith('expiry');
+  const sign=jwt.sign;
+  const short=expiry && t.mock.method(jwt,'sign',function(payload,key,options,...rest){
+    if(options?.audience==='posnic-assist-invoice-payment')options={...options,expiresIn:4};
+    return sign.call(this,payload,key,options,...rest);
+  });
   const review=await post('ask',{question},auth);
+  if(short)short.mock.restore();
   assert.ok(review.invoice_payment_review,review.answer);
   const body={token:review.invoice_payment_review,collection:review.collection};
   const snapshot=async()=>({invoice:await invoices.findOne({_id:invoiceId}),sale:await sales.findOne({_id:saleId}),
     buyer:await customers.findOne({_id:customer}),rows:await ledger.find({}).sort({_id:1}).toArray()});
   const before=await snapshot();
   let changed=false;
-  duringDebitLookup(t,saleId,async()=>{
+  const expire=async()=>{
+    const deadline=jwt.decode(body.token).exp*1000;
+    assert.ok(deadline>Date.now() && deadline<=Date.now()+4000);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now())+50));
+    changed=true;
+  };
+  const accepted=change==='expiry after claim';
+  if(change==='expiry at claim'||accepted){
+    const proto=Object.getPrototypeOf(sales),update=proto.updateOne;
+    t.mock.method(proto,'updateOne',async function(filter,patch,...rest){
+      if(!changed && this.collectionName==='sales' && saleId.equals(filter?._id) && patch?.$push?.invoice_payment_receipts){
+        if(accepted){
+          const result=await update.call(this,filter,patch,...rest);
+          assert.equal(result.matchedCount,1);
+          await expire();
+          return result;
+        }
+        await expire();
+      }
+      return update.call(this,filter,patch,...rest);
+    });
+  }else duringDebitLookup(t,saleId,async()=>{
+    if(expiry)return expire();
     if(change==='module')await flags.updateOne(scope,{$set:{invoices_enable:false}});
     else await sessions.updateOne({_id:sessionId},{$set:change==='logout'
       ? {is_active:false,logout_time:new Date()} : {login_time:new Date(+created+5000)}});
@@ -33353,8 +33383,22 @@ test('invoice payment scope during debit lookup after '+change+' changes',async 
     payments:invoice.payments?.length||0,ledger:rows.map(r=>[r.type,r.amount])});
   const save=()=>{if(process.env.ASSIST_MONEY_POLICY)fs.writeFileSync(
     require('path').join(process.env.ASSIST_MONEY_POLICY,'scope-'+change+'.json'),JSON.stringify(evidence,null,2));};
+  if(accepted){
+    assert.equal((await submit(200)).balance,84.25);
+    assert.ok(changed);
+    const paid=await snapshot();
+    assert.equal(paid.invoice.payments.length,1);
+    assert.equal(paid.sale.invoice_payment_pending,undefined);
+    assert.equal(paid.rows.length,2);
+    assert.deepEqual(paid.rows.map(row=>row.amount),[35.75,35.75]);
+    await submit(400);
+    assert.deepEqual(await snapshot(),paid);
+    Object.assign(evidence,{changed,before:summary(before),after:summary(paid),repeated:summary(await snapshot())});
+    save();
+    return;
+  }
   try{
-    await submit(change==='window'?409:403);
+    await submit(expiry||change==='window'?409:403);
   }finally{
     Object.assign(evidence,{changed,before:summary(before),after:summary(await snapshot())});
     save();
@@ -33363,6 +33407,11 @@ test('invoice payment scope during debit lookup after '+change+' changes',async 
   assert.deepEqual(await snapshot(),before);
   await flags.updateOne(scope,{$set:{invoices_enable:true}});
   await sessions.replaceOne({_id:sessionId},session);
+  if(expiry){
+    const fresh=await post('ask',{question},auth);
+    body.token=fresh.invoice_payment_review;
+    body.collection=fresh.collection;
+  }
   assert.equal((await submit(200)).balance,84.25);
   const paid=await snapshot();
   assert.equal(paid.invoice.payments.length,1);
