@@ -57,6 +57,32 @@ async function returnReceivingOrder(data, reviewedRevision, actionId) {
   }
 }
 
+// Sum the same minor-unit amounts used by the supplier payment ledger.
+// Subtotals and taxes are computed from unit costs and rounded once per group.
+function lineTotals(lines, currency) {
+  let gross = 0, subtotal = 0, tax = 0;
+  for (const line of lines) {
+    gross += money.toMinor(line.total_amount ?? 0, currency);
+    const amount = Number(line.item_price ?? 0) * Number(line.item_quantity ?? 0);
+    subtotal += amount;
+    tax += (amount / 100) * Number(line.tax ?? 0);
+  }
+  return {
+    gross: money.fromMinor(gross, currency),
+    subtotal: money.fromMinor(money.toMinor(subtotal, currency), currency),
+    tax: money.fromMinor(money.toMinor(tax, currency), currency),
+  };
+}
+
+function returnTotals(items, history, currency) {
+  const retained = lineTotals(items, currency);
+  const returned = lineTotals(history.flatMap(event => event.returnArray?.returnValue ?? []), currency);
+  return {
+    tax: retained.tax, items_subtotal: retained.subtotal, items_total: retained.gross,
+    return_tax: returned.tax, items_return_subtotal: returned.subtotal, items_return_total: returned.gross,
+  };
+}
+
 async function applyReturn(data, options, reviewedRevision, actionId) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
@@ -75,7 +101,7 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     throw new Error('Select at least one purchase line to return.');
   const itemsReturn = [];
   const receiptFilter = { _id: receivingId, license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
-  const receipt = await collection.findOne(receiptFilter, { projection: reviewProjection, ...options });
+  const receipt = await collection.findOne(receiptFilter, { projection: { ...reviewProjection, items_return: 1 }, ...options });
   if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
   if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
     throw new Error('This purchase changed after review. Review the latest quantities and amounts again.');
@@ -112,6 +138,28 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     const itemDoc = await itemsCollection.findOne({_id:new ObjectId(key),license:new ObjectId(license)},options);
     if (!itemDoc) throw new Error('A selected purchase item is missing from this shop. Review the catalog before returning stock.');
     catalogItems.set(key,itemDoc);
+  }
+
+  // Standalone databases cannot roll back a failed final totals calculation.
+  // Validate the projected lines, including prior returns, before touching stock.
+  const changes = new Map(returnItems.map(item => [String(item.item_id), item]));
+  const projected = [], credits = [];
+  for (const line of receipt.items) {
+    const key = String(line.item_id);
+    const change = changes.get(key);
+    if (!change) {
+      projected.push(line);
+      continue;
+    }
+    const { retained, returned } = amounts.get(key).gross;
+    if (Number(change.item_quantity) > 0)
+      projected.push({ ...line, item_quantity: change.item_quantity, total_amount: retained });
+    credits.push({ ...line, item_quantity: change.return_quantity, total_amount: returned });
+  }
+  try {
+    returnTotals(projected, [...(receipt.items_return || []), {returnArray:{returnValue:credits}}], currency);
+  } catch {
+    throw new Error('Check the purchase amounts and previous return credits. No stock was changed.');
   }
 
   // Get branch to check stock_management setting (PHP line 562)
@@ -342,44 +390,9 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   // Recalculate totals
   const receivingDoc = await collection.findOne(receiptFilter,options);
 
-  let receivingTotalAmount = 0;
-  let receivingTaxAmount = 0;
-  let receivingSubtotalAmount = 0;
-
-  for (const item of receivingDoc.items || []) {
-    receivingTotalAmount += parseFloat(item.total_amount || 0);
-    const itemQuantity = parseFloat(item.item_quantity || 0);
-    const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
-    const itemTax = parseFloat(item.tax || 0);
-    const itemSubTaxTotal = (itemAmount / 100) * itemTax;
-    receivingTaxAmount += itemSubTaxTotal;
-    receivingSubtotalAmount += itemAmount;
-  }
-
-  let returnTotalAmount = 0;
-  let returnTaxAmount = 0;
-  let returnSubtotalAmount = 0;
-
-  for (const returnRecord of receivingDoc.items_return || []) {
-    for (const item of returnRecord.returnArray?.returnValue || []) {
-      returnTotalAmount += parseFloat(item.total_amount || 0);
-      const itemQuantity = parseFloat(item.item_quantity || 0);
-      const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
-      const itemTax = parseFloat(item.tax || 0);
-      const itemSubTaxTotal = (itemAmount / 100) * itemTax;
-      returnTaxAmount += itemSubTaxTotal;
-      returnSubtotalAmount += itemAmount;
-    }
-  }
-
   const updateData = {
     receiving_status: (receivingDoc.items || []).some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
-    tax: money.toMinor(receivingTaxAmount, currency) / currency.factor,
-    items_subtotal: receivingSubtotalAmount,
-    items_total: receivingTotalAmount,
-    return_tax: money.toMinor(returnTaxAmount, currency) / currency.factor,
-    items_return_subtotal: returnSubtotalAmount,
-    items_return_total: returnTotalAmount,
+    ...returnTotals(receivingDoc.items || [], receivingDoc.items_return || [], currency),
     updated_date: new Date(),
   };
 

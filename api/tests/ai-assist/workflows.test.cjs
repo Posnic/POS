@@ -42422,6 +42422,96 @@ test('pending supplier balances reconcile paid totals, credits and unknown purch
   },null,2));
 });
 
+for(const [code,digits,unit] of [['JPY',0,1],['INR',2,101],['KWD',3,1001],['CLF',4,10003]]){
+  for(const sequence of ['combined','separate']){
+    test('supplier payment after fractional return totals '+code+' '+sequence,async t=>{
+      const factor=10**digits,value=n=>n/factor,format=n=>value(n).toFixed(digits);
+      await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+        {$set:{allowed_actions:['supplier_payment','purchase_return']}},{upsert:true});
+      const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+      t.after(()=>branches.replaceOne({_id:branch},original));
+      await branches.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+      const invoices=db.collection('receivings'),items=[];
+      for(const [name,cost] of [['Tea',unit],['Coffee',2*unit]]){
+        const id=await item(name.toUpperCase(),{name,available_quantity:8});
+        items.push({item_id:id,item_name:name,item_price:value(cost),item_quantity:3,total_amount:value(3*cost),tax:0});
+      }
+      const {insertedId}=await invoices.insertOne({...scope,items,receiving_id:'MIX-34',supplier_id:new ObjectId(),
+        supplier_name:'Garden Supply',currency_code:code,currency_digits:digits,receiving_status:'Received',date:new Date(),
+        total_amount:value(9*unit),items_total:value(9*unit),paid_amount:0,balance:value(9*unit),due_amount:value(9*unit),
+        payment_status:'pending'});
+      const read=async()=>{
+        const bill=await invoices.findOne({_id:insertedId});
+        return {total:bill.total_amount,retained:bill.items_total,credit:bill.items_return_total??0,
+          paid:bill.paid_amount,due:bill.balance,returns:bill.items_return?.length??0,payments:bill.payment_history?.length??0,
+          stock:await Promise.all(items.map(async i=>(await db.collection('items').findOne({_id:i.item_id})).available_quantity)),
+          logs:await db.collection('stocklogs').countDocuments(scope)};
+      };
+      const result={code,digits,sequence,unit,before:await read(),steps:[]};
+      const save=()=>{if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(path.join(process.env.RETURN_TOTAL_DIR,
+        code+'-'+sequence+'.json'),JSON.stringify(result,null,2));};
+      for(const lines of sequence==='combined'?['one Tea and one Coffee']:['one Tea','one Coffee']){
+        const question='Return '+lines+' from purchase MIX-34';
+        const draft=await ask(question);
+        assert.ok(draft.purchase_return_token,draft.answer);
+        const body={token:draft.purchase_return_token};
+        await post('actions/confirm',body);
+        const after=await read();
+        await post('actions/confirm',body,{status:400});
+        assert.deepEqual(await read(),after);
+        result.steps.push({question,answer:draft.answer,rows:draft.presentation.rows,after});
+      }
+      const question='I paid '+code+' '+format(6*unit)+' against supplier invoice MIX-34, reference BANK-34';
+      const preview=await ask(question);
+      result.payment={question,answer:preview.answer,offered:!!preview.presentation?.openPayment};
+      save();
+      assert.deepEqual(await read(),{total:value(9*unit),retained:value(6*unit),credit:value(3*unit),paid:0,
+        due:value(6*unit),returns:result.steps.length,payments:0,stock:[7,7],logs:2});
+      assert.equal(result.payment.offered,true,preview.answer);
+      const returned=await invoices.findOne({_id:insertedId});
+      assert.deepEqual([returned.items_subtotal,returned.items_return_subtotal],[value(6*unit),value(3*unit)]);
+      const review=await post('supplier-payments/review',{id:String(insertedId),signature:preview.scope.signature,
+        amount:format(6*unit),reference:'BANK-34'});
+      assert.equal(review.due,format(0));
+      const approval={token:review.token};
+      await post('supplier-payments/confirm',approval);
+      result.after=await read();
+      assert.deepEqual(result.after,{...result.steps.at(-1).after,paid:value(6*unit),due:0,payments:1});
+      await post('supplier-payments/confirm',approval);
+      assert.deepEqual(await read(),result.after);
+      result.replayUnchanged=true;
+      save();
+    });
+  }
+}
+
+for(const fault of ['retained','history','price','overflow']){
+  test('supplier return checks invoice totals before any stock write '+fault,async()=>{
+    const sku=await item('TEA-34',{available_quantity:8}),invoices=db.collection('receivings');
+    const line={item_id:sku,item_price:5,item_quantity:2,total_amount:10,tax:0};
+    const spare={...line,item_id:new ObjectId()};
+    const prior={...line,item_quantity:1,total_amount:5};
+    if(fault==='retained')spare.total_amount='unknown';
+    if(fault==='history')prior.total_amount='unknown';
+    if(fault==='price')prior.item_price='unknown';
+    if(fault==='overflow')prior.total_amount=90071992547409.9;
+    const {insertedId}=await invoices.insertOne({...scope,receiving_status:'PartialReturn',items:[line,spare],
+      currency_code:'INR',currency_digits:2,items_return:[{returnArray:{returnValue:[prior]}}]});
+    const read=async()=>({invoice:await invoices.findOne({_id:insertedId}),
+      stock:await db.collection('items').findOne({_id:sku}),logs:await db.collection('stocklogs').find(scope).toArray()});
+    const before=await read();
+    const body={id:String(insertedId),items_return:[{item_id:String(sku),item_quantity:1,return_quantity:1,
+      total_amount:5,return_total_amount:5,item_tax:0}]};
+    const response=await call('/api/receivings/returnReceiving',{method:'POST',body,status:400,envelope:true});
+    const after=await read();
+    const summarize=x=>({stock:x.stock.available_quantity,units:x.invoice.items[0].item_quantity,
+      returns:x.invoice.items_return.length,logs:x.logs.length});
+    if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(path.join(process.env.RETURN_TOTAL_DIR,'invalid-'+fault+'.json'),
+      JSON.stringify({fault,message:response.message,before:summarize(before),after:summarize(after)},null,2));
+    assert.deepEqual(after,before);
+  });
+}
+
 async function supplierPrecisionFixture(code,digits,credit){
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['supplier_payment']}},{upsert:true});
   const factor=10**digits,delta=2*factor+1;
