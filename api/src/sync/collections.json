@@ -110,6 +110,7 @@
     "assist_shop_models": "Encrypted provider credentials belong to the API installation that owns the encryption key.",
     "assist_shop_model_preferences": "Model visibility and defaults refer to credentials on the same installation.",
     "assist_access": "Operator approval modes belong to the current session.",
+    "assist_invoice_approvals": "Expiring approval identifiers for history-free invoice payments stay on the issuing server.",
     "assist_cash_reviews": "An expiring review belongs to the till that verifies and commits the payment.",
     "assist_file_reviews": "A file review belongs to the importing session.",
     "assist_kitchen_reviews": "The originating till owns ticket submission and its retry state.",

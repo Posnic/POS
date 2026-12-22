@@ -33301,6 +33301,39 @@ test('read-only estimates reconcile inclusive and exclusive catalog taxes with c
   if(process.env.PRICE_ESTIMATE_REPORT) fs.writeFileSync(process.env.PRICE_ESTIMATE_REPORT,
     JSON.stringify({question,reply,sale:{receipt:booked.sales_id,total:booked.sales_total,tax:booked.tax},fractionalPrice:{estimate:fraction.answer,total:latest.sales_total,receipt:latest.sales_id}},null,2));
 });
+if(process.env.ASSIST_PRIVATE_INVOICE_WEB)
+test('history-free invoice review requests one complete message without unusable tender buttons',async t=>{
+  const dir=process.env.ASSIST_PRIVATE_INVOICE_WEB;
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const prefs=db.collection('ask_posnic_preferences'),filter={license:String(license)};
+  const prior=await prefs.findOne(filter),invoiceId=new ObjectId(),saleId=new ObjectId();
+  t.after(async()=>{
+    if(prior)await prefs.replaceOne(filter,prior);else await prefs.deleteOne(filter);
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  await prefs.updateOne(filter,{$set:{store_conversations:false}},{upsert:true});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-PRIVATE',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:'PRIVATE',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  const chats=db.collection('ask_posnic_conversations'),before=await chats.countDocuments({});
+  const {page,waitText}=await openReviewWidget(t,320,dir,'Collect 35.75 for invoice INV-PRIVATE',false);
+  await waitText('#ai-assist-chat','invoice number, amount and payment method together');
+  assert.equal(await page.$$eval('#ai-assist-chat button',buttons=>buttons.filter(b=>b.innerText==='UPI').length),0);
+  await page.screenshot({path:path.join(dir,'private-instructions.png')});
+  await page.type('#ai-assist-chat textarea','Collect 35.75 by UPI for invoice INV-PRIVATE');
+  await page.keyboard.press('Enter');
+  await waitText('.assist-collection','Confirm payment received');
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  await page.focus('.assist-collection button:first-child');
+  await page.keyboard.press('Enter');
+  await waitText('.assist-collection[data-state="saved"]','Payment recorded.');
+  await page.screenshot({path:path.join(dir,'private-receipt.png')});
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,84.25);
+  assert.equal((await invoices.findOne({_id:invoiceId})).payments.length,1);
+  assert.equal(await chats.countDocuments({}),before);
+});
+
 if(process.env.ASSIST_REVISED_WEB)for(const width of [390,320,768,1440])
 test('web invoice revision retires the earlier payment button at '+width,async t=>{
   const dir=process.env.ASSIST_REVISED_WEB;
@@ -33758,10 +33791,37 @@ test('invoice payment replacement blocks the previous chat review but preserves 
   t.after(async()=>{if(prior)await prefs.replaceOne(filter,prior);else await prefs.deleteOne(filter);});
   await prefs.updateOne(filter,{$set:{store_conversations:false}},{upsert:true});
   const stored=await chats.countDocuments({});
+  const old=await ask('Collect full balance by card for invoice INV-REPLACE');
   const privateReview=await ask('Collect 10 cash for invoice INV-REPLACE');
+  const untouched=await snap();
+  await submit(old,409);
+  assert.deepEqual(await snap(),untouched);
+  const markers=db.collection('assist_invoice_approvals');
+  const marker=await markers.findOne({request:privateReview.collection.request_id});
+  assert.deepEqual(Object.keys(marker).sort(),['_id','expires','request']);
+  assert.match(marker._id,/^[a-f0-9]{64}$/);
+  assert.ok(marker.expires instanceof Date && marker.expires>Date.now() && marker.expires<=Date.now()+600000);
+  assert.ok((await markers.indexes()).some(index=>index.key.expires===1&&index.expireAfterSeconds===0));
+  await prefs.updateOne(filter,{$set:{store_conversations:true}});
+  await submit(privateReview,409);
+  await prefs.updateOne(filter,{$set:{store_conversations:false}});
+  await markers.updateOne({_id:marker._id},{$set:{expires:new Date(0)}});
+  await submit(privateReview,409);
+  const replaced=await ask('Collect 15 cash for invoice INV-REPLACE');
+  const prompt=await ask('Collect 10 for invoice INV-REPLACE');
+  assert.equal(prompt.intent,'invoice_payment_details');
+  assert.match(prompt.answer,/invoice number, amount and payment method together/i);
+  assert.ok(!prompt.suggestions?.length);
+  assert.equal(prompt.privateReview,undefined);
+  await submit(replaced,409);
+  assert.deepEqual(await snap(),untouched);
+  const final=await ask('Collect 10 cash for invoice INV-REPLACE');
+  assert.equal((await submit(final)).balance,69.25);
+  const later=await ask('Collect 5 by UPI for invoice INV-REPLACE');
+  assert.equal(later.collection.due,6925);
+  assert.equal((await submit(final)).already,true);
   assert.equal(await chats.countDocuments({}),stored);
-  assert.equal((await submit(privateReview)).balance,69.25);
-  assert.equal((await submit(privateReview)).already,true);
+  assert.equal(await markers.countDocuments({_id:marker._id}),1);
   assert.deepEqual(await snap(),{balance:69.25,pending:69.25,receipts:3,ledger:3});
 });
 

@@ -343,14 +343,21 @@ async function prepare(req, question) {
     }
   }
   const prefs = await authorize(req);
+  const privateReview = prefs.store_conversations === false;
   const detected = require('./ai-assist-review-language').commandLanguage(question);
   if (detected) draft.language = detected;
   const language = ['hi', 'ta'].includes(draft.language) ? draft.language : 'en';
   const locale = language === 'en' ? {} : { invoice_payment_language: language };
+  // Without stored turns a method-only reply cannot recover this draft.
+  const together = {
+    en: 'Chat history is off. Enter the invoice number, amount and payment method together in one message.',
+    hi: 'चैट इतिहास बंद है। इनवॉइस नंबर, राशि और भुगतान का तरीका एक ही संदेश में लिखें।',
+    ta: 'அரட்டை வரலாறு முடக்கப்பட்டுள்ளது. இன்வாய்ஸ் எண், தொகை மற்றும் பணம் செலுத்திய முறையை ஒரே செய்தியில் உள்ளிடவும்.',
+  }[language];
   const ask = (answer, paymentSource) => ({
-    ...(paymentSource && { invoice_payment_source: paymentSource }),
+    ...(paymentSource && { invoice_payment_source: paymentSource, privateReview }),
     intent: 'invoice_payment_details',
-    answer,
+    answer: privateReview ? together : answer,
     invoice_payment_draft: draft,
     ...locale,
   });
@@ -451,7 +458,9 @@ async function prepare(req, question) {
   const { error } = invoiceSync.paymentAmount(draft.amount, snapshot.balance);
   if (error) {
     delete draft.amount;
-    return ask(error + '. What amount was received?', paymentSource);
+    const prompt = ask(error + '. What amount was received?', paymentSource);
+    if (privateReview) prompt.answer = error + '. ' + together;
+    return prompt;
   }
   const received = currency + ' ' + draft.amount.toFixed(2);
   if (!draft.method)
@@ -468,7 +477,7 @@ async function prepare(req, question) {
         }[language],
         paymentSource
       ),
-      suggestions: tenders.en.slice(),
+      ...(!privateReview && { suggestions: tenders.en.slice() }),
     };
   // Bind the visible invoice and amounts to the same signed decision on every retry.
   const collection = {
@@ -485,7 +494,7 @@ async function prepare(req, question) {
     jwt.sign(
       {
         ...platform.scope(req),
-        conversation: prefs.store_conversations === false ? null : conversation,
+        conversation: privateReview ? null : conversation,
         invoice: draft.id,
         sale: String(sale._id),
         amount: draft.amount,
@@ -506,6 +515,7 @@ async function prepare(req, question) {
     ...locale,
     invoice_id: draft.id,
     sign,
+    privateReview,
     collection,
     summary: {
       hi: 'इनवॉइस ' + number + ' के भुगतान की पुष्टि करें।',
@@ -553,10 +563,45 @@ async function prepare(req, question) {
   };
 }
 
+// Without chat history, keep one short-lived approval per operator, outlet
+// and invoice. Do not persist the prompt, balance, tender or raw scope.
+function privateKey(req, invoice) {
+  return require('node:crypto')
+    .createHmac('sha256', secret())
+    .update(JSON.stringify([audience, platform.scope(req), invoice]))
+    .digest('hex');
+}
+
+async function rememberPrivateReview(req, invoice, request) {
+  const approvals = req.db.collection('assist_invoice_approvals');
+  const key = { _id: privateKey(req, invoice) };
+  if (!request) {
+    // A new partial instruction retires the previous ready-to-confirm amount.
+    await approvals.deleteOne(key);
+    return;
+  }
+  await approvals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  await approvals.updateOne(
+    key,
+    { $set: { request, expires: new Date(Date.now() + 600000) } },
+    { upsert: true }
+  );
+}
+
 // Read only the identifiers of saved turns. A later amount prompt for this
 // invoice also retires the previous review, even before a method is chosen.
-async function checkLatestPayment(req, review) {
-  if (review.conversation === null) return; // Conversation storage was disabled.
+async function checkLatestPayment(req, review, prefs) {
+  if ((review.conversation === null) !== (prefs.store_conversations === false))
+    fail('Chat history settings changed. Request a fresh payment review.', 409);
+  if (review.conversation === null) {
+    const approval = await req.db.collection('assist_invoice_approvals').findOne({
+      _id: privateKey(req, review.invoice),
+      request: review.request_id,
+      expires: { $gt: new Date() },
+    });
+    if (!approval) fail('This payment review is no longer current. Request a new review.', 409);
+    return;
+  }
   if (!/^[a-f0-9]{24}$/i.test(review.conversation)) fail('Request a fresh payment review.', 409);
   const chat = await req.db.collection('ask_posnic_conversations').findOne(
     { _id: new ObjectId(review.conversation), ...platform.scope(req) },
@@ -618,7 +663,7 @@ async function confirm(req, res) {
       invoiceSync.paymentIdentity(sale, current) !== review.identity
     )
       fail('The invoice changed. Review the payment again.', 409);
-    if (newClaim) await checkLatestPayment(req, review);
+    if (newClaim) await checkLatestPayment(req, review, prefs);
     await verifyAccess();
     if (!approvalDeadline.current(review)) fail('Review the invoice payment again.', 409);
   };
@@ -646,9 +691,13 @@ async function proposal(req, command, question = command) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  const { sign, collection, ...message } = data;
+  const { sign, privateReview, collection, ...message } = data;
   const invoice_payment_review = sign?.(conversation_id);
   await platform.saveMessage(req, conversation_id, 'assistant', message);
+  if (privateReview) {
+    const invoice = collection?.invoice_id ?? message.invoice_payment_draft.id;
+    await rememberPrivateReview(req, invoice, collection?.request_id);
+  }
   const response = { ...message, invoice_payment_review, collection, conversation_id };
   delete response.invoice_payment_source;
   return response;
