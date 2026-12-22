@@ -170,9 +170,17 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
       projected.push(line);
       continue;
     }
-    const { retained, returned } = amounts.get(key).gross;
-    if (Number(change.item_quantity) > 0)
-      projected.push({ ...line, item_quantity: change.item_quantity, total_amount: retained });
+    const amount = amounts.get(key);
+    const { retained, returned } = amount.gross;
+    if (Number(change.item_quantity) > 0) {
+      projected.push({
+        ...line, item_quantity: Number(change.item_quantity), total_amount: retained,
+        ...(line.qty_received != null && {
+          qty_received: (quantity(line.qty_received) - quantity(change.return_quantity)) / 1000,
+        }),
+        igst_tax: amount.igst.retained, cgst_tax: amount.cgst.retained, sgst_tax: amount.sgst.retained,
+      });
+    }
     credits.push({ ...line, item_quantity: change.return_quantity, total_amount: returned });
   }
   try {
@@ -203,10 +211,26 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   if (await itemsCollection.countDocuments({ ...outlet, _id: { $in: selected } }) !== selected.length)
     throw new Error('Product access changed. Check the outlet before returning stock.');
 
-  // Claim the receipt with the first line change. On standalone MongoDB a
-  // later failure leaves this claim in place for manual reconciliation.
+  // Keep the original receipt intact until posting succeeds. The request
+  // describes intent only. A missing log does not prove stock stayed put.
   const returnObjId = new ObjectId();
-  const movement = { token: returnObjId, action: 'return', at: new Date() };
+  const movement = {
+    token: returnObjId, action: 'return', at: new Date(),
+    lines: returnItems.map(item => ({
+      item_id: originals.get(String(item.item_id)).item_id,
+      return_quantity: Number(item.return_quantity),
+    })),
+  };
+  const snapshot = [...Object.keys(reviewProjection), 'items_return']
+    .filter(field => field !== 'stock_movement_pending')
+    .map(field => ({ [field]: receipt[field] ?? null }));
+  const claimed = await collection.updateOne(
+    { ...receiptFilter, stock_movement_pending: { $exists: false }, $and: snapshot },
+    { $set: { stock_movement_pending: movement } }, options);
+  if (claimed.modifiedCount !== 1)
+    throw new Error('This purchase receipt changed during the return. Reopen it to review the current quantities.');
+  progress.pending = !options.session;
+
   for (const item of returnItems) {
     const original = originals.get(String(item.item_id));
     const amount = amounts.get(String(item.item_id));
@@ -218,50 +242,6 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     const itemDoc = catalogItems.get(String(item.item_id));
 
     const taxRate = Number(original.tax ?? 0);
-
-    // Update or remove item from receiving based on remaining quantity
-    const first = item === returnItems[0];
-    const lineFilter = {
-      ...receiptFilter,
-      receiving_status: receipt.receiving_status,
-      items: { $elemMatch: original },
-    };
-    if (first) {
-      lineFilter.stock_movement_pending = { $exists: false };
-      lineFilter.$and = [...Object.keys(reviewProjection), 'items_return'].map(field => ({ [field]: receipt[field] ?? null }));
-    }
-    let changed;
-    if (parseFloat(item.item_quantity) > 0) {
-      changed = await collection.updateOne(
-        lineFilter,
-        {
-          $set: {
-            ...(first && { stock_movement_pending: movement }),
-            'items.$.item_quantity': parseFloat(item.item_quantity),
-            ...(original.qty_received != null && {
-              'items.$.qty_received': (quantity(original.qty_received) - quantity(item.return_quantity)) / 1000,
-            }),
-            'items.$.total_amount': amount.gross.retained,
-            'items.$.igst_tax': amount.igst.retained,
-            'items.$.cgst_tax': amount.cgst.retained,
-            'items.$.sgst_tax': amount.sgst.retained,
-          },
-        }, options
-      );
-    } else {
-      changed = await collection.updateOne(
-        lineFilter,
-        { ...(first && { $set: { stock_movement_pending: movement } }), $pull: { items: { item_id: original.item_id } } }, options
-      );
-    }
-
-    if (changed.modifiedCount !== 1)
-      throw new Error('This purchase receipt changed during the return. Reopen it to review the current quantities.');
-
-    if (first) {
-      receiptFilter['stock_movement_pending.token'] = returnObjId;
-      progress.pending = !options.session;
-    }
 
     // Update inventory - reduce quantity
     const returnQuantity = parseFloat(item.return_quantity || 0);
@@ -292,6 +272,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
           item_quantity: returnQuantity,
           process: 'Return Receiving',
           reference: data.id,
+          return_obj_id: returnObjId,
           opening_balance: openingBalance,
           closing_balance: newQuantity,
           count: '-' + returnQuantity,
@@ -396,12 +377,11 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
 
   // The journal, balance split, approval and totals must become visible
   // together, including when the database has no transaction support.
-  const current = await collection.findOne(receiptFilter, { projection: { items: 1 }, ...options });
-  if (!current) throw new Error('Could not verify the pending return.');
   const history = [...(receipt.items_return || []), itemsReturnData];
   const update = {
-    receiving_status: current.items.some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
-    ...returnTotals(current.items, history, currency),
+    items: { $literal: projected },
+    receiving_status: projected.some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
+    ...returnTotals(projected, history, currency),
     updated_date: new Date(),
     stock_movement_pending: '$$REMOVE',
   };
@@ -427,7 +407,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   }
   update.items_return = { $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]] };
   const final = await collection.updateOne(
-    { ...receiptFilter, items: current.items, items_return: receipt.items_return ?? null },
+    { ...receiptFilter, 'stock_movement_pending.token': returnObjId, $and: snapshot },
     [{ $set: update }], options);
   if (final.matchedCount !== 1) throw new Error('Could not verify the return event.');
   progress.pending = false;

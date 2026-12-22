@@ -38036,6 +38036,75 @@ test('concurrent returns on different purchase receipts preserve stock and journ
     receipts:requests.length,stock,balances},null,2));
 });
 
+test('supplier return posts the exact retained lines and links the stock log to the credit',async()=>{
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const sku=await item('SPLIT-POST',{available_quantity:4});
+  const row={item_id:sku,item_price:4,item_quantity:3,qty_received:2,total_amount:12,tax:0,item_name:'$balance'};
+  const receipts=db.collection('receivings');
+  const {insertedId:_id}=await receipts.insertOne({...scope,items:[row],receiving_status:'Partial',
+    items_total:12,total_amount:12,due_amount:12,balance:12});
+  const body={id:String(_id),items_return:[{item_id:String(sku),item_quantity:2,return_quantity:1}]};
+  await call('/api/receivings/returnReceiving',{method:'POST',body});
+  const doc=await receipts.findOne({_id});
+  const log=await db.collection('stocklogs').findOne({...scope,reference:String(_id)});
+  assert.deepEqual(doc.items,[{...row,item_quantity:2,qty_received:1,total_amount:8,igst_tax:0,cgst_tax:0,sgst_tax:0}]);
+  assert.equal(doc.stock_movement_pending,undefined);
+  assert.equal(doc.items_return.length,1);
+  assert.ok(doc.items_return[0].returnArray.returnObjId.equals(log.return_obj_id));
+  assert.deepEqual([doc.balance,doc.items_total,doc.items_return_total,log.closing_balance],[8,8,4,3]);
+});
+
+if(process.env.ASSIST_REFUND_REPLICA==='0')for(const stage of ['stock','log','credit']){
+  test('supplier return keeps the original receipt when interrupted at '+stage,async t=>{
+    await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+    const first=await item('TEA-STOP-'+stage,{available_quantity:7});
+    const second=await item('MILK-STOP-'+stage,{available_quantity:9});
+    const items=[first,second].map(item_id=>({item_id,item_price:5,item_quantity:2,qty_received:2,total_amount:10,tax:0}));
+    const receipts=db.collection('receivings'),number='HOLD-'+stage;
+    const {insertedId:_id}=await receipts.insertOne({...scope,items,receiving_id:number,receiving_status:'Received',
+      items_total:20,total_amount:20,due_amount:20,balance:20,date:new Date()});
+    const body={id:String(_id),items_return:[first,second].map((id,i)=>({item_id:String(id),item_quantity:i,return_quantity:2-i}))};
+    const collection=Object.getPrototypeOf(receipts);
+    const method=stage==='stock'?'findOneAndUpdate':stage==='log'?'insertOne':'updateOne';
+    const write=collection[method];
+    let stopped=false;
+    t.mock.method(collection,method,async function(...args){
+      if((stage==='stock' && this.collectionName==='items' && second.equals(args[0]._id)) ||
+         (stage==='log' && this.collectionName==='stocklogs' && second.equals(args[0].view_item_id)) ||
+         (stage==='credit' && this.collectionName==='receivings' && args[1][0]?.$set?.items_return)){
+        stopped=true;
+        throw new Error('Simulated supplier return interruption');
+      }
+      return write.apply(this,args);
+    });
+    await call('/api/receivings/returnReceiving',{method:'POST',body,status:400});
+    assert.ok(stopped);
+    const doc=await receipts.findOne({_id}),pending=doc.stock_movement_pending;
+    const logs=await db.collection('stocklogs').find({...scope,reference:String(_id)}).toArray();
+    const question='Return all items from purchase #'+number;
+    const response=await ask(question);
+    const proof={stage,question,answer:response.answer,units:doc.items.map(x=>x.item_quantity),
+      stock:await Promise.all([first,second].map(async id=>(await db.collection('items').findOne({_id:id})).available_quantity)),
+      requested:pending?.lines?.map(x=>x.return_quantity)||[],logged:logs.map(x=>x.item_quantity),
+      linked:logs.every(x=>pending?.token?.equals(x.return_obj_id)),balance:doc.balance,credits:doc.items_return?.length||0};
+    if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/hold-'+stage+'.json',JSON.stringify(proof,null,2));
+    assert.deepEqual(doc.items,items);
+    assert.deepEqual(proof.stock,[5,stage==='stock'?9:8]);
+    assert.deepEqual(proof.logged,stage==='credit'?[2,1]:[2]);
+    assert.ok(proof.linked);
+    assert.deepEqual([proof.balance,proof.credits,proof.requested],[20,0,[2,1]]);
+    assert.deepEqual(pending.lines.map(x=>String(x.item_id)),[String(first),String(second)]);
+    assert.equal(response.intent,'purchase_return_review');
+    assert.match(response.answer,/unfinished supplier return/i);
+    assert.match(response.answer,/2 requested lines/i);
+    assert.match(response.answer,/stock log/i);
+    assert.match(response.answer,/supplier credit/i);
+    assert.ok(!response.purchase_return_token && !response.supplier_return_source && !response.suggestions?.length);
+    assert.equal(response.link,'#/receivings');
+    assert.deepEqual(await receipts.findOne({_id}),doc);
+  });
+}
+
 if(process.env.ASSIST_REFUND_REPLICA==='0')for(const phase of ['history','totals']){
   test('supplier return interruption before '+phase+' blocks a second stock move and payment',async()=>{
     await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
@@ -38060,7 +38129,7 @@ if(process.env.ASSIST_REFUND_REPLICA==='0')for(const phase of ['history','totals
     const interrupted=await snapshot();
     const record=after=>{if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/stop-'+phase+'.json',JSON.stringify({phase,interrupted,after},null,2));};
     record();
-    assert.deepEqual(interrupted,{pending:'return',units:2,stock:6,logs:1,credits:0,due:15,paid:0});
+    assert.deepEqual(interrupted,{pending:'return',units:3,stock:6,logs:1,credits:0,due:15,paid:0});
     const report=await ask('Show pending supplier payments');
     assert.ok(!report.presentation.rows.some(row=>row[0]==='STOP-'+phase));
     assert.ok(report.presentations.some(view=>view.rows.some(row=>row[0]==='STOP-'+phase && row.includes('Unfinished stock movement'))));

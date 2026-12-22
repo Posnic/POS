@@ -247,6 +247,14 @@ async function review(req, question, preferences, request) {
         data.answer+=' Or tell me which items to return here, including quantities.';
         data.suggestions=['Return all delivered items to supplier'];
       }
+    } else if (receipt.stock_movement_pending) {
+      const movement = receipt.stock_movement_pending;
+      const returning = movement.action === 'return';
+      const count = returning && Array.isArray(movement.lines) ? movement.lines.length : 0;
+      const detail = count ? ' ('+count+' requested '+(count === 1 ? 'line' : 'lines')+')' : '';
+      data.answer = 'Purchase '+name+' has an unfinished '+(returning ? 'supplier return' : 'stock movement')+detail+
+        '. Do not retry or record a payment. Compare the original receipt with the physical stock and stock log.'+
+        (returning ? ' Check the supplier credit before resuming. Stock may have changed even if a log entry is missing.' : '');
     } else {
       data.answer = 'Purchase '+name+' ('+(status || 'unknown status')+') has no goods available for return right now.';
     }
