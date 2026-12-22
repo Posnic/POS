@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stoc tapa",
+  "lang_add_stock": "Cuir stoc leis",
+  "lang_reduce_stock": "Laghdaigh stoc",
+  "lang_scan_next": "Scan an chéad cheann eile",
+  "lang_save_price_only": "Sábháil an praghas amháin",
   "lang_scan_printed_text": "Scan téacs clóite",
   "lang_use_as_item_photo": "Úsáid mar ghrianghraf den earra",
   "lang_create_a_transaction": "Cruthaigh idirbheart",

@@ -18,7 +18,7 @@ test('repeated sends and failed-request retries keep the same identity',()=>{
 });
 test('new desktop sales clear identity only on confirmation or explicit no-write rejection',()=>{
  const start=source.indexOf('var isKotNewSale =');
- const send=source.slice(start,source.indexOf("url: 'setting/salesSmsReceipt'",start));
+ const send=source.slice(start,source.indexOf("    sendSms: function () {",start));
  assert.match(send,/idempotencyKey:\s*PosnicPro\.sales\.orderRequestId\(\)/);
  assert.ok(send.indexOf('submissionJournal().confirm(savedSubmission, response)') < send.indexOf('resetOrderRequest()'));
  assert.equal((send.match(/resetOrderRequest\(\)/g)||[]).length,2);

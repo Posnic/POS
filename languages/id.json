@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stok cepat",
+  "lang_add_stock": "Tambah stok",
+  "lang_reduce_stock": "Kurangi stok",
+  "lang_scan_next": "Pindai berikutnya",
+  "lang_save_price_only": "Simpan harga saja",
   "lang_scan_printed_text": "Pindai teks cetak",
   "lang_use_as_item_photo": "Gunakan sebagai foto barang",
   "lang_create_a_transaction": "Buat transaksi",

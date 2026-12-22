@@ -98,6 +98,7 @@ const branchSchema = new Schema(
     // Settings fields
     auto_sms: { type: Boolean, default: false },
     sales_sms: { type: Boolean, default: false },
+    whatsapp_auto_receipt: { type: Boolean, default: false },
     whatsapp_receipt: { type: Boolean, default: false },
     whatsapp_device_id: { type: String, default: '' },
     item_stock_default: { type: String, enum: ['always_available', 'track_quantities'] },
@@ -392,6 +393,7 @@ class BranchModel {
       sales_search_display_fields: { type: 'Array', select: true },
       bill_number_reset: { type: 'String', select: true },
       bill_number_fy_start_month: { type: 'Number', select: true },
+      whatsapp_auto_receipt: { type: 'Boolean', select: true },
       sales_sms: { type: 'String', select: true },
       auto_sms: { type: 'String', select: true },
       server_dateformat: { type: 'String', select: true },

@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Hızlı stok",
+  "lang_add_stock": "Stok ekle",
+  "lang_reduce_stock": "Stok azalt",
+  "lang_scan_next": "Sonrakini tara",
+  "lang_save_price_only": "Yalnızca fiyatı kaydet",
   "lang_scan_printed_text": "Basılı metni tara",
   "lang_use_as_item_photo": "Ürün fotoğrafı olarak kullan",
   "lang_create_a_transaction": "İşlem oluştur",

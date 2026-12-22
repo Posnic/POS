@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "ദ്രുത സ്റ്റോക്ക്",
+  "lang_add_stock": "സ്റ്റോക്ക് ചേർക്കുക",
+  "lang_reduce_stock": "സ്റ്റോക്ക് കുറയ്ക്കുക",
+  "lang_scan_next": "അടുത്തത് സ്കാൻ ചെയ്യുക",
+  "lang_save_price_only": "വില മാത്രം സംരക്ഷിക്കുക",
   "lang_scan_printed_text": "അച്ചടിച്ച വാചകം സ്കാൻ ചെയ്യുക",
   "lang_use_as_item_photo": "ഉൽപ്പന്നത്തിന്റെ ചിത്രമായി ഉപയോഗിക്കുക",
   "lang_create_a_transaction": "ഇടപാട് സൃഷ്ടിക്കുക",

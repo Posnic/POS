@@ -1623,6 +1623,9 @@
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
   ],
+  "Missing receipt setting": [
+    "src/models/setting.model.js"
+  ],
   "Modifier group created": [
     "src/models/setting.model.js"
   ],
@@ -3577,10 +3580,22 @@
   "Welcome to the Posnic API v2": [
     "app.js"
   ],
+  "WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.": [
+    "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp connection changed. No message was sent.": [
+    "src/services/whatsapp.service.js"
+  ],
   "WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.": [
     "src/services/whatsapp.service.js"
   ],
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": [
+    "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp disconnected while sending. Check the chat before retrying.": [
+    "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp disconnected. Check the linked phone before retrying. No message was sent.": [
     "src/services/whatsapp.service.js"
   ],
   "WhatsApp is not connected. Please go to Settings → WhatsApp Connection and connect your WhatsApp first.": [

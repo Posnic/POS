@@ -1,4 +1,8 @@
 {
+  "lang_add_stock": "Añadir stock",
+  "lang_reduce_stock": "Reducir stock",
+  "lang_scan_next": "Escanear siguiente",
+  "lang_save_price_only": "Guardar solo precio",
   "lang_scan_printed_text": "Escanear texto impreso",
   "lang_use_as_item_photo": "Usar como foto del artículo",
   "lang_create_a_transaction": "Crear una transacción",
@@ -2163,6 +2167,7 @@
   "lang_quick_sale": "Venta rápida",
   "lang_quick_sale_instant_items": "Venta rápida / artículos instantáneos",
   "lang_quick_sale_just_an_amount": "Venta rápida - solo un importe",
+  "lang_quick_stock": "Stock rápido",
   "lang_quicksale_enable": "Venta rápida",
   "lang_quotation": "COTIZACIÓN",
   "lang_quotation_2": "Cotización",

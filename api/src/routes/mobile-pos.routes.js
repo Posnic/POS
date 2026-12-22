@@ -153,6 +153,9 @@ router.get(
   })
 );
 const inventory = require('../services/mobile-inventory');
+const quickStock = require('../services/quick-stock');
+router.get('/inventory/quick-stock', wrap(quickStock.lookup));
+router.post('/inventory/quick-stock', wrap(quickStock.save));
 router.get('/products/options', wrap(require('../services/mobile-products').options));
 router.get('/products/lookup', wrap(require('../services/mobile-products').lookup));
 router.post('/products', wrap(require('../services/mobile-products').create));

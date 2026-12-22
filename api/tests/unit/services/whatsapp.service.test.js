@@ -265,7 +265,7 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       fs.existsSync.mockReturnValue(false);
       const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(result).toMatchObject({ status: false, connected: false });
-      expect(result.message).toMatch(/Chrome or Microsoft Edge/);
+      expect(result.message).toMatch(/unavailable on the server/);
       expect(Client).not.toHaveBeenCalled();
     });
 
@@ -319,6 +319,27 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       mockClient.initialize.mockRejectedValueOnce(new Error('Init error'));
       const r = await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(r).toEqual({ status: false, message: 'Init error', connected: false });
+    });
+
+    test('keeps browser launch diagnostics out of shop responses', async () => {
+      mockClient.initialize.mockRejectedValueOnce(
+        new Error(
+          'Failed to launch the browser process: /home/ubuntu/chrome: error while loading shared libraries: libatk-1.0.so.0'
+        )
+      );
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result.message).toMatch(/browser on the server/);
+      expect(result.message).not.toMatch(/ubuntu|libatk/);
+    });
+
+    test('a QR timeout never reports a successful connection or exposes the browser exception', async () => {
+      mockClient.initialize.mockRejectedValueOnce(new Error('Waiting failed: 40000ms exceeded'));
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result).toMatchObject({ status: false, connected: false });
+      expect(result.message).toMatch(/Refresh the status/);
+      expect(result.message).not.toMatch(/40000/);
+      expect(service.getConnectionStatus(DEVICE_ID, BRANCH_ID)).toBe('auth_failed');
+      expect(service.getQRCode(DEVICE_ID, BRANCH_ID)).toBeNull();
     });
 
     test('registers qr event handler', async () => {
@@ -431,6 +452,43 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
         getCapturedHandler('auth_failure')('QR timeout');
         expect(emitted[0].error).toBe('QR timeout');
       });
+    });
+
+    test('reconnect waits for the previous browser to release this profile', async () => {
+      await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      let release;
+      mockClient.destroy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          })
+      );
+      getCapturedHandler('disconnected')('NAVIGATION');
+      const first = service.initializeClient(DEVICE_ID, BRANCH_ID);
+      const second = service.initializeClient(DEVICE_ID, BRANCH_ID);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(Client).toHaveBeenCalledTimes(1);
+      expect(mockClient.logout).not.toHaveBeenCalled();
+      release();
+      expect((await first).status).toBe(true);
+      await second;
+      expect(Client).toHaveBeenCalledTimes(2);
+      expect(service.closing.size).toBe(0);
+    });
+
+    test('a profile in use elsewhere is left intact and no private path reaches the UI', async () => {
+      mockClient.initialize.mockRejectedValueOnce(
+        new Error(
+          'The browser is already running for C:/Users/Private/.wwebjs_auth/session-x. Use a different userDataDir.'
+        )
+      );
+      const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/already in use/);
+      expect(result.message).not.toMatch(/Private|userDataDir|wwebjs/);
+      expect(mockClient.logout).not.toHaveBeenCalled();
+      expect(Client).toHaveBeenCalledTimes(1);
+      expect(service.clients.has(CLIENT_KEY)).toBe(false);
     });
 
     describe('disconnected event handler', () => {
@@ -635,6 +693,69 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       expect(mockClient.initialize).not.toHaveBeenCalled();
     });
 
+    test.each(['getState', 'getNumberId'])(
+      'restores a detached %s before submitting a PDF once',
+      async (method) => {
+        service.clients.set(CLIENT_KEY, mockClient);
+        fs.existsSync.mockReturnValue(true);
+        mockClient[method].mockRejectedValueOnce(new Error('Attempted to use detached Frame'));
+        mockClient.initialize.mockImplementationOnce(async () => {
+          mockClient.on.mock.calls.find(([name]) => name === 'ready')[1]();
+        });
+        const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt', {
+          buffer: Buffer.from('sample'),
+          filename: 'bill.pdf',
+        });
+        expect(result.status).toBe(true);
+        expect(mockClient.destroy).toHaveBeenCalledTimes(1);
+        expect(fs.rmSync).not.toHaveBeenCalled();
+        expect(mockClient.sendMessage).toHaveBeenCalledTimes(1);
+        expect(mockClient.sendMessage.mock.calls[0][1].filename).toBe('bill.pdf');
+      }
+    );
+
+    test('a concurrent replacement stays linked and never inherits a pending receipt', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      const replacement = { sendMessage: jest.fn() };
+      mockClient.getState.mockImplementationOnce(async () => {
+        service.clients.set(CLIENT_KEY, replacement);
+        throw new Error('Attempted to use detached Frame');
+      });
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result.status).toBe(false);
+      expect(service.clients.get(CLIENT_KEY)).toBe(replacement);
+      expect(mockClient.destroy).not.toHaveBeenCalled();
+      expect(mockClient.sendMessage).not.toHaveBeenCalled();
+      expect(replacement.sendMessage).not.toHaveBeenCalled();
+    });
+
+    test('a detached frame during submission is uncertain and never replayed', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      mockClient.sendMessage.mockRejectedValueOnce(new Error('Attempted to use detached Frame'));
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result).toMatchObject({ status: false, uncertain: true });
+      expect(mockClient.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mockClient.initialize).not.toHaveBeenCalled();
+      expect(service.clients.has(CLIENT_KEY)).toBe(false);
+    });
+
+    test('a second detached frame ends recovery without sending or unlinking', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      fs.existsSync.mockReturnValue(true);
+      mockClient.getState
+        .mockRejectedValueOnce(new Error('Target closed'))
+        .mockRejectedValueOnce(new Error('Target closed'));
+      mockClient.initialize.mockImplementationOnce(async () => {
+        mockClient.on.mock.calls.find(([name]) => name === 'ready')[1]();
+      });
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result.status).toBe(false);
+      expect(result.message).not.toMatch(/Target closed/);
+      expect(mockClient.initialize).toHaveBeenCalledTimes(1);
+      expect(mockClient.sendMessage).not.toHaveBeenCalled();
+      expect(fs.rmSync).not.toHaveBeenCalled();
+    });
+
     test('resumes a saved phone link after restart and sends only once', async () => {
       fs.existsSync.mockReturnValue(true);
       mockClient.initialize.mockImplementationOnce(async () => {
@@ -743,6 +864,28 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
     });
   });
 });
+test('owned browser cleanup waits for process exit after a close request', async () => {
+  const child = Object.assign(new (require('events').EventEmitter)(), {
+    exitCode: null,
+    signalCode: null,
+    killed: true,
+  });
+  let finished = false;
+  const closing = service
+    ._closeFailedClient({
+      pupBrowser: { process: () => child },
+      destroy: jest.fn().mockResolvedValue(),
+    })
+    .then(() => {
+      finished = true;
+    });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(finished).toBe(false);
+  child.emit('exit');
+  await closing;
+  expect(child.listenerCount('exit')).toBe(0);
+});
+
 test('concurrent connection requests share one browser initialization', async () => {
   service.clients.clear();
   service.connectionStatus.clear();
@@ -756,6 +899,7 @@ test('concurrent connection requests share one browser initialization', async ()
   const before = Client.mock.calls.length;
   const one = service.initializeClient('concurrent', 'branch');
   const two = service.initializeClient('concurrent', 'branch');
+  await new Promise((resolve) => setImmediate(resolve));
   expect(Client.mock.calls.length - before).toBe(1);
   finish();
   await Promise.all([one, two]);
@@ -923,5 +1067,135 @@ test('authenticated session hides its QR and expires if ready never arrives', as
     expect(service.getConnectionStatus('authstall', 'branch')).toBe('auth_failed');
   } finally {
     jest.useRealTimers();
+  }
+});
+
+test('QR setup does not depend on WhatsApp private device-branding modules', async () => {
+  await service.initializeClient('nativeLabel', 'branch');
+  const { Client } = require('whatsapp-web.js');
+  const options = Client.mock.calls[Client.mock.calls.length - 1][0];
+  expect(options.deviceName).toBeUndefined();
+  expect(options.browserName).toBeUndefined();
+});
+
+test('attachment waits for the auth socket before injection and fails closed on timeout', async () => {
+  const order = [];
+  let predicate;
+  const client = {
+    pupPage: {
+      waitForFunction: jest.fn(async (fn) => {
+        predicate = fn;
+        order.push('ready');
+      }),
+    },
+    inject: jest.fn(async () => {
+      order.push('inject');
+    }),
+  };
+  service._recoverNavigationDuringInjection(client);
+  await client.inject();
+  expect(order).toEqual(['ready', 'inject']);
+  // Keep the callback's coverage closure intact. Serializing instrumented code
+  // into another VM discards Istanbul's counters, unlike a production build.
+  const run = (window) => {
+    const previous = Object.getOwnPropertyDescriptor(global, 'window');
+    Object.defineProperty(global, 'window', { configurable: true, value: window });
+    try {
+      return predicate();
+    } finally {
+      if (previous) Object.defineProperty(global, 'window', previous);
+      else delete global.window;
+    }
+  };
+  expect(run({})).toBe(false);
+  expect(run({ require: () => null })).toBe(false);
+  expect(run({ require: () => ({ Socket: {} }) })).toBe(true);
+  order.length = 0;
+  client.pupPage.waitForFunction.mockRejectedValueOnce(new Error('Readiness timed out'));
+  await expect(client.inject()).rejects.toThrow('Readiness timed out');
+  expect(order).toEqual([]);
+});
+
+test('a stalled first load gets one refresh before pairing and none on later navigation', async () => {
+  const timeout = Object.assign(new Error('not ready'), { name: 'TimeoutError' });
+  const waitForFunction = jest
+    .fn()
+    .mockRejectedValueOnce(timeout)
+    .mockResolvedValueOnce(true)
+    .mockRejectedValue(timeout);
+  const reload = jest.fn().mockResolvedValue(undefined);
+  const inject = jest.fn();
+  const client = { pupPage: { waitForFunction, reload }, inject };
+  service._recoverNavigationDuringInjection(client);
+  await client.inject();
+  expect(inject).toHaveBeenCalledTimes(1);
+  await expect(client.inject()).rejects.toBe(timeout);
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(inject).toHaveBeenCalledTimes(1);
+});
+
+test('standalone login displays the current QR only for its shop and hands navigation back to the SDK', async () => {
+  const key = service._clientKey('screen', 'qa');
+  const previous = Object.getOwnPropertyDescriptor(global, 'window');
+  const canvas = {
+    width: 228,
+    height: 228,
+    offsetWidth: 228,
+    offsetHeight: 228,
+    toDataURL: jest.fn(() => 'data:image/png;base64,first'),
+  };
+  const page = {
+    location: { origin: 'https://web.whatsapp.com', pathname: '/login/' },
+    document: { querySelectorAll: () => [canvas] },
+    require: () => null,
+  };
+  Object.defineProperty(global, 'window', { configurable: true, value: page });
+  const inject = jest.fn();
+  const client = {
+    inject,
+    pupPage: {
+      url: () => page.location.origin + page.location.pathname,
+      waitForFunction: async (predicate) => {
+        expect(predicate()).toBe(true);
+      },
+      evaluate: async (fn) => fn(),
+    },
+  };
+  try {
+    service.clients.set(key, client);
+    service.connectionStatus.set(key, 'initializing');
+    service._recoverNavigationDuringInjection(client, key);
+    await client.inject();
+    expect(inject).not.toHaveBeenCalled();
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('qr_ready');
+    expect(await service.getQRCode('screen', 'other')).toBeNull();
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,first');
+    canvas.toDataURL.mockReturnValue('data:image/png;base64,second');
+    expect(await service.getQRCode('screen', 'qa')).toBe('data:image/png;base64,second');
+    canvas.offsetWidth = 0;
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    canvas.offsetWidth = 228;
+    page.location.origin = 'https://example.org';
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    page.location.origin = 'https://web.whatsapp.com';
+    let finish;
+    client.pupPage.evaluate = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const pending = service.getQRCode('screen', 'qa');
+    page.location.pathname = '/';
+    page.require = () => ({ Socket: {} });
+    const next = client.inject();
+    await next;
+    expect(inject).toHaveBeenCalledTimes(1);
+    expect(service.getConnectionStatus('screen', 'qa')).toBe('initializing');
+    expect(await service.getQRCode('screen', 'qa')).toBeNull();
+    finish('data:image/png;base64,late');
+    expect(await pending).toBeNull();
+  } finally {
+    service._safeCleanupClient(key);
+    if (previous) Object.defineProperty(global, 'window', previous);
+    else delete global.window;
   }
 });

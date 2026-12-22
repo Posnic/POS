@@ -213,6 +213,19 @@
 .vertical-menu > li > a {
     font-size: 15px !important;
 }
+/* Align both SVG and font icons in the Inventory menu. */
+#v-pills-inventory .vertical-menu > li > a:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+}
+#v-pills-inventory .vertical-menu > li > a > :is(img, i.feather) {
+    flex: 0 0 20px;
+    width: 20px;
+    margin: 0;
+    text-align: center;
+}
 .vertical-menu-icon .nav-pills .logobar {
     margin-bottom: 90px !important;
 }
@@ -3844,12 +3857,9 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
     color: var(--theme-text-primary, #243b53);
     border-color: var(--theme-border-color, #cbd5e1);
 }
-.sale-done-send { display: flex; gap: 6px; }
-.sale-done-send .btn { flex: 1 1 0; font-size: 13.5px; color: #5a6478; }
-.sale-done-send .btn:hover { background: #eef3ff; color: #2f5fe0; }
-/* a send button with no channel configured is hidden by sales.js, so an
-   empty row should not leave a gap */
-.sale-done-send:empty { display: none; }
+.sale-done-send { display: flex; flex-wrap: wrap; gap: 6px; }
+.sale-done-send .btn { flex: 1 1 auto; font-size: 13.5px; padding: 7px 8px; white-space: normal; }
+.sale-done-send[hidden] { display: none; }
 
 /* ============================================================
    Modal chrome (owner: "looks very old... top title background blue and

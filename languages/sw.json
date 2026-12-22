@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stoo ya haraka",
+  "lang_add_stock": "Ongeza bidhaa",
+  "lang_reduce_stock": "Punguza bidhaa",
+  "lang_scan_next": "Changanua inayofuata",
+  "lang_save_price_only": "Hifadhi bei pekee",
   "lang_scan_printed_text": "Changanua maandishi yaliyochapishwa",
   "lang_use_as_item_photo": "Tumia kama picha ya bidhaa",
   "lang_create_a_transaction": "Unda muamala",

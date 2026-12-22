@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Flýtiskráning birgða",
+  "lang_add_stock": "Bæta við birgðum",
+  "lang_reduce_stock": "Minnka birgðir",
+  "lang_scan_next": "Skanna næstu vöru",
+  "lang_save_price_only": "Vista aðeins verð",
   "lang_scan_printed_text": "Skanna prentaðan texta",
   "lang_use_as_item_photo": "Nota sem vörumynd",
   "lang_create_a_transaction": "Stofna færslu",

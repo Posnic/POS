@@ -1886,6 +1886,7 @@ class SettingController extends BaseController {
       }
 
       const settingModel = this.createModelWithContext(req);
+      if (req.tenantContext?.branchId) settingModel.branchId = req.tenantContext.branchId;
 
       console.log('[WHATSAPP RECEIPT] Step 4 - Model context created:', {
         branchId: settingModel.branchId,
@@ -1908,6 +1909,16 @@ class SettingController extends BaseController {
         branchName: branchExists?.name,
       });
 
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, 'whatsapp_auto_receipt')) {
+        if (!branchExists) return this.error(res, 'Branch not found', 404);
+        if (![true, false, 0, 1, '0', '1'].includes(req.body.whatsapp_auto_receipt))
+          return this.error(res, 'Invalid receipt setting', 400);
+        if (
+          [true, 1, '1'].includes(req.body.whatsapp_auto_receipt) &&
+          !require('../utils/messaging-access').allowed(req.user, 'send_whatsapp')
+        )
+          return this.error(res, 'WhatsApp sending permission required.', 403);
+      }
       const result = await settingModel.saveWhatsAppReceiptModel(req.body);
 
       console.log('[WHATSAPP RECEIPT] Step 6 - Save result:', {
@@ -1937,6 +1948,7 @@ class SettingController extends BaseController {
       }
 
       const settingModel = this.createModelWithContext(req);
+      if (req.tenantContext?.branchId) settingModel.branchId = req.tenantContext.branchId;
       const result = await settingModel.getWhatsAppReceiptModel();
       if (result.status) {
         return res

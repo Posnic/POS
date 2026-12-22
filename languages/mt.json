@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Stokk malajr",
+  "lang_add_stock": "Żid l-istokk",
+  "lang_reduce_stock": "Naqqas l-istokk",
+  "lang_scan_next": "Skennja li jmiss",
+  "lang_save_price_only": "Issejvja l-prezz biss",
   "lang_scan_printed_text": "Skennja test stampat",
   "lang_use_as_item_photo": "Uża bħala ritratt tal-prodott",
   "lang_create_a_transaction": "Oħloq tranżazzjoni",
