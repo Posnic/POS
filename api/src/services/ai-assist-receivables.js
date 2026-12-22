@@ -22,7 +22,7 @@ function canRead(req) {
   return require('./ai-assist-invoice-list').canRead(req) &&
     require('./ai-assist-customer-visits').canRead(req) &&
     req.user.access?.customer?.read !== false &&
-    !/^(?:false|0|off|disabled?|no)$/i.test(String(req.assistFeatureValues?.invoices_enable));
+    require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues);
 }
 
 const bands=['Not due','Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date'];
@@ -130,6 +130,88 @@ async function outstandingRows(sales,match,wall,branch,limit) {
     filter={$and:[match,{$or:[{date:{$lt:last.date}},{date:last.date,_id:{$lt:last._id}}]}]};
   }
   return rows;
+}
+
+function canReadSummary(req) {
+  return require('./ai-assist-invoice-list').canRead(req) &&
+    req.user.access?.sales?.session_filter!==true &&
+    require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues);
+}
+
+// Invoice documents include the printed total. For issued invoices the booked
+// sale may differ after rounding. Never combine currencies or unsettled debt.
+async function invoiceSummary(req,model) {
+  const {branchId,licenseId}=req.tenantContext;
+  const wall={branch_id:branchId,license:licenseId};
+  const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId});
+  if(!branch) throw Object.assign(new Error('Outlet unavailable.'),{statusCode:403});
+  const home=money.policy(branch);
+  const timezone=require('../utils/date-preference').branchTimezone(branch);
+  const now=moment.tz(timezone);
+  const scope={branch_id:String(branchId),outlet:branch.branch_name || 'Current outlet',timezone,as_of:now.toISOString()};
+  const groups=new Map();
+  const invalid=()=>Object.assign(new Error('Check invoice balances and pending payments or returns before running this report.'),{statusCode:409});
+  const cursor=req.db.collection('invoices').aggregate([
+    {$match:{...wall,status:{$in:require('../repositories/invoice.repository').OWED},
+      deleted:{$ne:true},is_deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}}},
+    {$project:{sale_id:1,customer_id:1,sale_total:1,total:1,status:1,paid_amount:1,balance:1,due_date:1,
+      currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,
+      source:{$convert:{input:'$sale_id',to:'objectId',onError:null,onNull:null}}}},
+    {$lookup:{from:'sales',localField:'source',foreignField:'_id',pipeline:[
+      {$match:{...wall,deleted:{$ne:true},is_deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}}},
+      {$project:{source_invoice_id:1,customer_id:1,payment_status:1,sale_process:1,sales_total:1,total:1,
+        items_total:1,partial_balance:1,paid_amount:1,payment_pending:1,invoice_payment_pending:1,
+        refund_reconciliation_pending:1,payment_correction_pending:1,currencyCode:1,currency_code:1,
+        currencyDigits:1,currency_digits:1}}],as:'sales'}}
+  ],{maxTimeMS:15000});
+  for await(const doc of cursor){
+    const sale=doc.sales[0];
+    if(doc.sale_id!=null && (!sale || (sale.source_invoice_id!=null && String(sale.source_invoice_id)!==String(doc._id)) ||
+       (doc.customer_id && sale.customer_id && String(doc.customer_id)!==String(sale.customer_id)) ||
+       (sale.sale_process!=null && !['Add','Edit','PartialReturn'].includes(sale.sale_process)) ||
+       !/^(?:unpaid|pending|partial|partial[l]?y paid)$/i.test(sale.payment_status))) throw invalid();
+    const account=accountPolicy(doc,home);
+    if(!account) throw invalid();
+    const {currency,setting}=account;
+    const digits=setting.currencyDigits;
+    let due;
+    try {
+      const total=exactMinor(doc.sale_total ?? doc.total,setting);
+      const paid=doc.paid_amount==null ? null : exactMinor(doc.paid_amount,setting);
+      due=doc.balance!=null ? exactMinor(doc.balance,setting) :
+        total-(paid ?? (doc.status==='unpaid'?0:NaN));
+      if(!Number.isSafeInteger(due) || due<=0 || due>total || (paid!==null && total-due!==paid) ||
+          (doc.status==='unpaid')!==(due===total)) throw invalid();
+      if(sale){
+        const posted=accountPolicy(sale,home);
+        const amounts=reconciledAmounts(sale,setting);
+        if(posted?.currency!==currency || posted.setting.currencyDigits!==digits ||
+            amounts?.due!==due || amounts.net!==total) throw invalid();
+      }
+    } catch { throw invalid(); }
+    if(!groups.has(currency))groups.set(currency,{digits,count:0,total:0n,late:0,overdue:0n});
+    const group=groups.get(currency);
+    if(group.digits!==digits)throw invalid();
+    group.count++;
+    group.total+=BigInt(due);
+    if(isOverdueBand(bucket(doc.due_date,now.clone().startOf('day')))){
+      group.late++;
+      group.overdue+=BigInt(due);
+    }
+  }
+  const rows=[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([code,g])=>{
+    const format=n=>{
+      const s=String(n).padStart(g.digits+1,'0');
+      return g.digits?s.slice(0,-g.digits)+'.'+s.slice(-g.digits):s;
+    };
+    return [code,g.count,format(g.total),g.late,format(g.overdue)];
+  });
+  const answer=rows.length ? rows.map(([code,count,total,late,overdue])=>
+    code+' '+total+' outstanding across '+count+(count===1?' invoice':' invoices')+'. '+late+' overdue ('+code+' '+overdue+').').join('\n') :
+    'No outstanding invoices at this outlet.';
+  return {answer,scope,metrics:[],presentation:{version:1,title:'Invoice receivables',layout:'visitHistory',paginate:true,
+    columns:['Currency','Open invoices','Outstanding','Overdue invoices','Overdue amount'],rows,
+    note:'Balances as of '+now.format('YYYY-MM-DD HH:mm z')+'. Invoices due today or without a due date are excluded from overdue amounts.'}};
 }
 
 async function read(req,model,intent,question,ageSummary=false,asOf=new Date(),billMode) {
@@ -262,4 +344,4 @@ async function verifyDraft(req,res){
   if(i<0)throw Object.assign(new Error('The reminder has changed. Refresh overdue balances before copying.'),{statusCode:409});
   return res.json({type:'success',data:{signature,customerId:view.customerIds[i],row:view.rows[i]}});
 }
-module.exports={outstandingRows,linkedInvoiceMatches,accountPolicy,exactMinor,reconciling,bands,isOverdueBand,intentFrom,canRead,read,balance,bucket,verifyDraft};
+module.exports={canReadSummary,invoiceSummary,outstandingRows,linkedInvoiceMatches,accountPolicy,exactMinor,reconciling,bands,isOverdueBand,intentFrom,canRead,read,balance,bucket,verifyDraft};

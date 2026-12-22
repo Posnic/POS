@@ -176,7 +176,7 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
-  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','categories','grouptax','suppliers','product_bundles','assist_access','sales','invoices','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false,onStatus}={}){
   const endpoint=new URL(route,url);
@@ -46104,6 +46104,136 @@ if(process.env.ASSIST_RECEIVABLE_WEB)for(const width of [320,768,1440])test('rem
   assert.deepEqual(await snapshot(),paid);
   fs.writeFileSync(path.join(dir,'Refreshed-'+width+'.json'),JSON.stringify({width,refreshed,unsent,balances},null,2));
   fs.writeFileSync(path.join(dir,'Due-'+width+'.json'),JSON.stringify({width,scope,day:day.format('YYYY-MM-DD'),before,payment,paid,after,copies,links,calls},null,2));
+});
+
+async function seedOpenInvoices(){
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const invoices=db.collection('invoices');
+  const base={...scope,status:'unpaid',total:10,due_date:today.toDate()};
+  const rows=[base,{...base,due_date:null,total:'5.10'},
+    {...base,status:'partial',paid_amount:4,balance:6,due_date:today.clone().subtract(1,'day').toDate()},
+    {...base,total:'1.235',currency_code:'KWD',currency_digits:3,due_date:today.clone().subtract(2,'days').format('YYYY-MM-DD')},
+    {...base,total:700,status:'paid'},{...base,total:800,status:'cancelled'},
+    {...base,total:900,branch_id:otherBranch},{...base,total:500,license:new ObjectId()}];
+  await invoices.insertMany(rows);
+  return rows;
+}
+
+if(process.env.ASSIST_RECEIVABLE_WEB)for(const width of [320,768,1440])test('invoice receivables display each currency at '+width,async t=>{
+  const dir=process.env.ASSIST_RECEIVABLE_WEB;
+  await seedOpenInvoices();
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,'Show invoice receivables',false);
+  const card=await page.waitForSelector('.assist-business-report');
+  const rows=await card.$$eval('tbody tr',trs=>trs.map(tr=>Array.from(tr.cells,c=>c.textContent.trim())));
+  await card.evaluate(e=>e.scrollIntoView({block:'nearest',behavior:'instant'}));
+  await audit('Invoice');
+  await panel.screenshot({path:path.join(dir,'Invoice-'+width+'.png')});
+  fs.writeFileSync(path.join(dir,'Invoice-'+width+'.json'),JSON.stringify(rows));
+  assert.deepEqual(rows,[['INR','3','21.10','1','6.00'],['KWD','1','1.235','1','1.235']]);
+  const last=await card.$('tbody tr:last-child td:last-child');
+  await last.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+  assert.ok(await last.evaluate(e=>{
+    const r=e.getBoundingClientRect(),feed=e.closest('.assist-feed').getBoundingClientRect();
+    return r.top>=feed.top-1 && r.bottom<=feed.bottom+1;
+  }));
+  await panel.screenshot({path:path.join(dir,'Invoice-'+width+'-bottom.png')});
+  const opener=await card.$('.assist-open-report');
+  await opener.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+  assert.ok(await opener.evaluate(e=>{
+    const r=e.getBoundingClientRect();
+    return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }));
+  await opener.click();
+  const dialog=await page.waitForSelector('.assist-report-workspace[open]');
+  const search='.assist-report-workspace input[type=search]';
+  await page.type(search,'KWD');
+  await page.waitForFunction(()=>document.querySelector('.assist-report-workspace tbody')?.innerText.includes('KWD') &&
+    !document.querySelector('.assist-report-workspace tbody').innerText.includes('INR'));
+  assert.match(await dialog.$eval('tbody',e=>e.innerText),/1\.235/);
+  await dialog.screenshot({path:path.join(dir,'Invoice-'+width+'-search.png')});
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  await page.waitForFunction(()=>document.querySelector('.assist-report-workspace tbody')?.innerText.includes('INR'));
+  await dialog.screenshot({path:path.join(dir,'Invoice-'+width+'-full.png')});
+  await (await dialog.$('.assist-report-back')).click();
+  await page.waitForSelector('.assist-report-workspace',{hidden:true});
+  assert.ok(await card.$eval('.assist-open-report',e=>e===document.activeElement));
+});
+
+test('invoice receivables separate currencies and use outlet due days for saved summaries',async()=>{
+  const rows=await seedOpenInvoices();
+  const question='Show invoice receivables';
+  const first=await ask(question);
+  const history=await call(assistant+'history/'+first.conversation_id);
+  const saved=history.messages.at(-1).payload;
+  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF,JSON.stringify({question,rows,first,saved},null,2),{flag:'wx'});
+  assert.equal(first.intent,'receivables',first.answer);
+  assert.deepEqual(first.presentation.rows,[['INR',3,'21.10',1,'6.00'],['KWD',1,'1.235',1,'1.235']]);
+  assert.deepEqual(saved.presentation,first.presentation);
+});
+
+test('invoice receivables verify sale links, amounts and outlet access before showing debt',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),flags=db.collection('branch_features');
+  const old=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
+  t.after(async()=>{if(old)await flags.replaceOne(scope,old);else await flags.deleteOne(scope);});
+  const question='Show invoice receivables';
+  const empty=await ask(question);
+  assert.match(empty.answer,/no outstanding invoices/i);
+  const bill={...scope,_id:new ObjectId(),status:'partial',total:99.99,sale_total:100,paid_amount:20,balance:80,sale_id:new ObjectId()};
+  const sale={...scope,_id:bill.sale_id,source_invoice_id:String(bill._id),sale_process:'Add',sales_total:100,
+    payment_status:'Partialy Paid',payment_pending:80,partial_balance:20};
+  await invoices.insertOne(bill);
+  await sales.insertOne(sale);
+  const original=await ask(question);
+  assert.deepEqual(original.presentation.rows,[['INR',1,'80.00',0,'0.00']]);
+  const faults=[];
+  for(const [collection,row,fields] of [[sales,sale,{payment_pending:75}],[sales,sale,{invoice_payment_pending:'waiting'}],
+    [sales,sale,{refund_reconciliation_pending:{return_id:'R'}}],[sales,sale,{payment_status:'Paid'}],
+    [sales,sale,{branch_id:otherBranch}],[sales,sale,{source_invoice_id:new ObjectId()}],
+    [sales,sale,{currencyCode:'USD'}],[sales,sale,{sale_process:'Hold'}],[invoices,bill,{balance:'80.001'}],
+    [invoices,bill,{paid_amount:23}],[invoices,bill,{balance:'unknown'}]]){
+    await collection.replaceOne({_id:row._id},{...row,...fields});
+    const result=await post('ask',{question},{status:409,envelope:true});
+    assert.match(result.message,/invoice balances/i);
+    assert.equal(result.data?.metrics,undefined);
+    faults.push({collection:collection.collectionName,fields,message:result.message});
+    await collection.replaceOne({_id:row._id},row);
+  }
+  await flags.updateOne(scope,{$set:{invoices_enable:false}});
+  await post('ask',{question},{status:403});
+  const hidden=await call(assistant+'history/'+original.conversation_id);
+  assert.doesNotMatch(JSON.stringify(hidden),/80\.00/);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  const restored=await ask(question);
+  assert.deepEqual(restored.presentation.rows,original.presentation.rows);
+  assert.deepEqual(await sales.findOne({_id:sale._id}),sale);
+  assert.deepEqual(await invoices.findOne({_id:bill._id}),bill);
+  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF+'.links.json',JSON.stringify({question,empty,bill,sale,original,faults,hidden,restored},null,2),{flag:'wx'});
+});
+
+test('invoice receivables preserve exact large totals and retire earlier mixed-currency replies',async()=>{
+  const invoices=db.collection('invoices');
+  const invoice={...scope,status:'unpaid',currencyCode:'INR',total:'90071992547409.91'};
+  await invoices.insertMany([invoice,{...invoice,total:'0.02'}]);
+  const question='Show invoice receivables',report=await ask(question);
+  assert.deepEqual(report.presentation.rows,[['INR',2,'90071992547409.93',0,'0.00']]);
+  const conversations=db.collection('ask_posnic_conversations');
+  const _id=new ObjectId(report.conversation_id);
+  const legacy={...report,answer:'2 invoices have 16.00 outstanding. 2 are overdue.',metrics:[{label:'Outstanding',value:'16.00'}]};
+  delete legacy.presentation;
+  await conversations.updateOne({_id},{$set:{'messages.$[reply].payload':legacy}},{arrayFilters:[{'reply.role':'assistant'}]});
+  const detail=await call(assistant+'history/'+report.conversation_id);
+  const shown=detail.messages.at(-1).payload;
+  assert.match(shown.answer,/run.*again/i);
+  assert.doesNotMatch(JSON.stringify(shown),/16\.00/);
+  assert.equal((await conversations.findOne({_id})).messages.at(-1).payload.answer,legacy.answer);
+  await invoices.insertOne({...scope,status:'unpaid',currencyCode:'INR',currencyDigits:3,total:'1.001'});
+  await post('ask',{question},{status:409});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question},{status:403});
+  const hidden=await call(assistant+'history/'+report.conversation_id);
+  assert.equal(hidden.messages.at(-1).payload.intent,'restricted');
+  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF+'.history.json',JSON.stringify({report,legacy,shown,hidden},null,2),{flag:'wx'});
 });
 
 test('customer debt reconciles open bills and local ageing buckets',async t=>{

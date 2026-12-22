@@ -10,7 +10,6 @@ const platform = require('../services/ask-posnic-platform.service');
 const ai = require('../services/ai.service');
 const PurchaseOrderRepository = require('../repositories/purchase-order.repository');
 const InventoryCountRepository = require('../repositories/inventory-count.repository');
-const InvoiceRepository = require('../repositories/invoice.repository');
 const knowledgeDocument = require('../services/knowledge-document.service');
 const managedCredits = require('../services/managed-ai-credits.service');
 const schedules = require('../services/ask-posnic-schedule.service');
@@ -2136,35 +2135,12 @@ class AskPosnicController {
         return res.json({type:'success',data});
       }
       if (intent === 'receivables') {
-        if (!require('../services/ai-assist-invoice-list').canRead(req) || req.user.access?.sales?.session_filter===true)
-          return res
-            .status(403)
-            .json({ type: 'error', message: 'Your role cannot view receivables.', data: null });
+        if (!receivableReport.canReadSummary(req))
+          return res.status(403).json({ type: 'error', message: 'Your role cannot view receivables.', data: null });
         const model = await dashboardController.ensureContext(req);
-        const result = await new InvoiceRepository().summary({
-          branchId: model.branchId,
-          licenseId: model.licenseId,
-        });
-        if (!result.status) throw new Error(result.message);
-        const summary = result.data;
         const data = {
-          intent,
-          period,
-          answer: `${summary.owed_count} invoice${summary.owed_count === 1 ? '' : 's'} have ${Number(summary.owed_total).toFixed(2)} outstanding. ${summary.overdue_count} are overdue.`,
-          metrics: [
-            { label: 'Outstanding', value: Number(summary.owed_total).toFixed(2) },
-            { label: 'Overdue', value: Number(summary.overdue_total).toFixed(2) },
-            { label: 'Invoices', value: summary.owed_count },
-          ],
-          source: 'Invoice receivables',
-          link: '#/invoices',
-          mode: 'direct',
-          conversation_id: conversationId,
-          scope: {
-            branch_id: String(model.branchId || ''),
-            outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
-            as_of: new Date().toISOString(),
-          },
+          intent, period, ...await receivableReport.invoiceSummary(req,model),
+          source: 'Invoice receivables', link: '#/invoices', mode: 'direct', conversation_id: conversationId,
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
@@ -3319,7 +3295,8 @@ class AskPosnicController {
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
             (!message.payload.customer_id || visiblePeople.customerIds.has(message.payload.customer_id)))) &&
           (!(intent === 'customer_ranking' || intent === 'customer_breakdown' || customerTrendIntents.includes(intent)) || dashboardController.canSeeFinancials(req.user)) &&
-          (intent !== 'receivables' || (!sessionRestricted && require('../services/ai-assist-invoice-list').canRead(req))) &&
+          (intent !== 'receivables' || (!sessionRestricted && receivableReport.canReadSummary(req) &&
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (!receivableIntents.includes(intent) || (receivableReport.canRead(req) &&
             message.payload.scope?.branch_id===String(req.tenantContext.branchId) &&
             Array.isArray(message.payload.customer_ids) && message.payload.customer_ids.every(id=>visiblePeople.customerIds.has(id)))) &&
@@ -3407,6 +3384,13 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        // Older replies pooled currencies and used the server clock for due dates.
+        // Keep the original chat intact while withholding those unverified figures.
+        if (intent === 'receivables' && !message.payload.presentation)
+          return {role:message.role,at:message.at,payload:{
+            intent,mode:'direct',metrics:[],
+            answer:'Run invoice receivables again to see balances by currency and outlet due date.',
+          }};
         if (savedOrders) return {...message,payload:savedOrders};
         if (intent==='supplier_balances' || intent==='stock_received' || orderCheck.intents.includes(intent)) {
           const {balance_refs, arrival_sources, purchase_sources, ...payload}=message.payload;
