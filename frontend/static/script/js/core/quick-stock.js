@@ -557,7 +557,9 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         }
       }
     }
-    async function search() {
+    let suggestionTimer;
+    async function search(preview = false) {
+      clearTimeout(suggestionTimer);
       if (!info && !busy) {
         mount(host, dialog);
         return;
@@ -577,13 +579,33 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         if (JSON.stringify(data.scope) !== JSON.stringify(info.scope))
           throw Error('Branch changed. Reopen Quick Stock.');
         msg.textContent = '';
-        if (!data.rows.length) return edit(null, q);
-        if (data.exact && data.rows.length === 1) return edit(data.rows[0], q);
+        // Suggestions never take focus or open a form mid-scan.
+        if (!data.rows.length) {
+          if (!preview) return edit(null, q);
+          msg.textContent = app.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.');
+          if (info.prices) {
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'btn btn-outline-primary btn-block';
+            add.textContent = '+ ' + app.i18n.t('lang_create_item', 'Create Item');
+            add.onclick = () => edit(null, q);
+            panel.append(add);
+          }
+          return;
+        }
+        if (!preview && data.exact && data.rows.length === 1) return edit(data.rows[0], q);
         msg.textContent = data.more ? PosnicPro.i18n.t('lang_search_and_pick_items_to_adjust', 'Search and pick items to adjust.') : PosnicPro.i18n.t('lang_choose_item', 'Choose item');
         for (const row of data.rows) {
           const b = document.createElement('button');
-          b.className = 'btn btn-light btn-block';
-          b.textContent = [row.name, row.barcode, row.sku].join(' · ');
+          b.type = 'button';
+          b.className = 'qs-match';
+          b.textContent = row.name;
+          const detail = [row.barcode, row.sku, row.category].filter(Boolean).join(' · ');
+          if (detail) {
+            const meta = document.createElement('small');
+            meta.textContent = detail;
+            b.append(meta);
+          }
           b.onclick = () => edit(row, q);
           panel.append(b);
         }
@@ -591,18 +613,25 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         if (seq === token) msg.textContent = err.message;
       }
     }
-    scan.oninput = () => {
+    scan.oninput = (event) => {
+      clearTimeout(suggestionTimer);
       seq++;
       panel.replaceChildren();
-      if (!scan.value && info) reset();
+      msg.textContent = '';
+      if (!scan.value && info) return reset();
+      if (!event.isComposing && scan.value.trim().length >= 2) {
+        suggestionTimer = setTimeout(() => {
+          if (active() && root.getClientRects().length) search(true);
+        }, 250);
+      }
     };
     scan.onkeydown = (e) => {
-      if (e.key === 'Enter' || (e.key === 'Tab' && scan.value)) {
+      if (!e.isComposing && (e.key === 'Enter' || (e.key === 'Tab' && scan.value))) {
         e.preventDefault();
         if (!e.repeat) search();
       }
     };
-    el('search').onclick = search;
+    el('search').onclick = () => search();
     scan.disabled = true;
     api('')
       .then((data) => {
