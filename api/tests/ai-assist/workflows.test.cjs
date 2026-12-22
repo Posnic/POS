@@ -67171,6 +67171,52 @@ test('stock CSV on mobile verifies every page at '+width,async t=>{
   }
 });
 
+if(process.env.ASSIST_SAVED_STOCK)for(const width of [320,1200])
+test('saved stock denial clears related reports without discarding help at '+width,async t=>{
+  const dir=process.env.ASSIST_SAVED_STOCK,base=path.join(dir,'Saved-'+width);
+  const users=db.collection('users'),actor={_id:cashier},prior=await users.findOne(actor);
+  t.after(()=>users.updateOne(actor,{$set:{access:prior.access}}));
+  await users.updateOne(actor,{$set:{'access.item.read':true}});
+  await item('RISE77',{name:'Reserve tea red',track_inventory:true,available_quantity:-2});
+  await item('EMPTY77',{name:'Reserve tea green',track_inventory:true,available_quantity:0});
+  const auth={bearer:staffToken},help=await post('ask',{question:'How do I record a cash sale?'},auth);
+  const conversation_id=help.conversation_id;
+  const prompts=['Find products with negative inventory.','Show products with exactly zero stock'];
+  for(const question of prompts)await post('ask',{question,conversation_id},auth);
+  const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?660:860,null,null,staffToken);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  const open='button[data-chat="'+conversation_id+'"]';
+  await page.waitForSelector(open,{visible:true});
+  await page.click(open);
+  await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===2);
+  const read=()=>page.evaluate(answer=>{
+    const text=document.querySelector('.assist-feed').textContent;
+    return {help:text.includes(answer),stock:/Reserve tea (red|green)/.test(text),
+      ratings:document.querySelectorAll('.assist-rating').length,
+      helpRating:document.querySelector('.assist-rating')?.previousElementSibling?.textContent.includes(answer),
+      cards:document.querySelectorAll('.assist-business-report').length,
+      headers:document.querySelectorAll('.assist-saved-report').length,
+      downloads:[...document.querySelectorAll('.assist-record-actions button')].filter(b=>b.textContent==='Download full CSV').length,
+      draft:document.querySelector('#ai-assist-chat textarea').value,alerts:document.querySelectorAll('.assist-feed [role=alert]').length,
+      focus:document.activeElement.getAttribute('role'),exported:window.exported!==undefined};
+  },help.answer.slice(0,15));
+  const before=await read();
+  assert.ok(before.help&&before.stock&&before.downloads===2&&before.ratings===3,JSON.stringify(before));
+  await panel.screenshot({path:base+'-before.png'});
+  const draft='Review incoming orders tomorrow';
+  await page.type('#ai-assist-chat textarea',draft);
+  await users.updateOne(actor,{$set:{'access.item.read':false}});
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].filter(b=>b.textContent==='Download full CSV').at(-1).focus());
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.some(e=>e.route==='ask-posnic/reports/catalog'&&e.status===403));
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const after=await read();
+  await panel.screenshot({path:base+'-after.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({width,prompts,before,after},null,2));
+  assert.deepEqual(after,{help:true,stock:false,ratings:1,helpRating:true,cards:0,headers:0,downloads:0,draft,alerts:1,focus:'alert',exported:false});
+});
+
 if(process.env.ASSIST_STOCK_ACCESS)for(const kind of ['stock','pricing'])for(const action of ['load','filtered'])
 test('catalog access loss during '+kind+' '+action,async t=>{
   const dir=process.env.ASSIST_STOCK_ACCESS,base=path.join(dir,kind+'-'+action);
