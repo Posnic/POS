@@ -34666,6 +34666,98 @@ test('simultaneous quote conversions keep a single draft invoice with its quoted
       total:invoice.total,balance:invoice.balance,paid:invoice.paid_amount,stockBefore:before,stockAfter:after,salesCount,items:invoice.items.map(line=>({name:line.item_name,quantity:line.qty,unitPrice:line.unit_price}))},null,2));
 });
 
+for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])test('credit checkout revalidates the approved sale during '+stage,async t=>{
+  const flags=db.collection('branch_features'),users=db.collection('users'),customers=db.collection('customers');
+  const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const product=await item('TABTEST',{negative_stock:false});
+  const customer=(await customers.insertOne({...scope,name:'Tab buyer',creditLimit:150})).insertedId;
+  t.after(()=>customers.deleteOne({_id:customer}));
+  await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{register:[],cash_register_enable:false,roundOff:false,currency:'INR'}});
+  const question='Create a credit sale for this customer.';
+  const initial=await post('ask',{question,customer_context:String(customer)});
+  const lines='Drink TABTEST two';
+  const review=await post('ask',{question:lines,conversation_id:initial.conversation_id});
+  assert.equal(review.receipt_summary?.total,100,review.answer);
+  assert.equal(review.receipt_summary.credit,true);
+  const id=review.cash_review,route='cash-sales/'+id;
+  const inspect=async()=>({
+    stock:(await db.collection('items').findOne({_id:product})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_id:1,customer_id:1,sales_total:1,payment_pending:1,payment_status:1}}).toArray(),
+    payments:await db.collection('transaction').countDocuments(scope),
+    logs:await db.collection('stocklogs').countDocuments(scope),
+    started:!!(await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(id)})).started
+  });
+  const before=await inspect();
+  const credit=require('../../src/services/credit.service').prototype,limit=credit.checkCreditLimit;
+  const repo=require('../../src/repositories/item.repository').prototype,deduct=repo.deductStockIfAvailable;
+  let calls=0,during;
+  const disable=()=>flags.updateOne(scope,{$set:{module_credit_enable:false}});
+  const check=t.mock.method(credit,'checkCreditLimit',async function(...args){
+    calls++;
+    if(calls===2 && ['limit','ledger'].includes(stage)){
+      during=await inspect();
+      if(stage==='ledger')throw Error('Isolated ledger interruption');
+      await customers.updateOne({_id:customer},{$set:{creditLimit:40}});
+    }
+    const value=await limit.apply(this,args);
+    if(calls===1 && stage==='pricing'){during=await inspect();await disable();}
+    return value;
+  });
+  if(stage==='rollback')t.mock.method(repo,'restoreReservation',async()=>false);
+  const reserve=t.mock.method(repo,'deductStockIfAvailable',async function(...args){
+    const result=await deduct.apply(this,args);
+    if(['reservation','role','rollback'].includes(stage)){
+      during=await inspect();
+      if(stage==='role')await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
+      else await disable();
+    }
+    return result;
+  });
+  const response=await nativeFetch(new URL(assistant+route+'/confirm',url),{method:'POST',redirect:'error',
+    headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},body:'{}'});
+  const reply=await response.json();
+  check.mock.restore();reserve.mock.restore();
+  const after=await inspect();
+  const evidence={stage,question,lines,summary:review.receipt_summary,before,during,after,calls,status:response.status,message:reply.message};
+  const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,stage+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.ok(during);
+  if(['reservation','role','rollback'].includes(stage))assert.equal(during.stock,8);
+  if(stage==='rollback'){
+    assert.equal(response.status,503);
+    assert.equal(reply.code,'CHECKOUT_VERIFY_STOCK');
+    assert.deepEqual(after,{...before,stock:8,started:true});
+    await flags.updateOne(scope,{$set:{module_credit_enable:true}});
+    const state=(await post(route+'/status')).state;
+    assert.equal(state,'verify_stock');
+    await post(route+'/confirm',{},{status:409});
+    const retry=await inspect();
+    assert.deepEqual(retry,after);
+    Object.assign(evidence,{code:reply.code,state,retry});
+    save();
+    return;
+  }
+  assert.equal(response.status,stage==='limit'?400:stage==='ledger'?503:403);
+  assert.deepEqual(after,before);
+  await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
+  await flags.updateOne(scope,{$set:{module_credit_enable:true}});
+  await customers.updateOne({_id:customer},{$set:{creditLimit:150}});
+  const saved=await post(route+'/confirm');
+  const posted=await inspect();
+  const retry=await post(route+'/confirm');
+  const replay=await inspect();
+  assert.equal(retry.duplicate,true);
+  assert.deepEqual(posted,replay);
+  assert.equal(posted.sales.length,1);
+  assert.equal(posted.stock,8);
+  assert.equal(posted.sales[0].payment_pending,100);
+  assert.equal(String(posted.sales[0].customer_id),String(customer));
+  Object.assign(evidence,{receipt:saved.sale_number,posted,replay,duplicate:retry.duplicate});
+  save();
+});
+
 test('credit checkout waits for a verified limit before booking stock and customer debt',async t=>{
   const product=await item('CREDIT-LIMIT');
   const customer=await db.collection('customers').insertOne({...scope,name:'Credit Buyer',creditLimit:40});

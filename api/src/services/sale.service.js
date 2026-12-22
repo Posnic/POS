@@ -202,6 +202,7 @@ const processSale = async (
     beforeCommit,
     stockGrant,
     beforeStockCommit,
+    verifyAssistCheckout,
     prepareAllocated = false,
     preparePaidEdit = false,
   } = {}
@@ -1737,6 +1738,20 @@ const processSale = async (
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
     let result;
     if (id === '') {
+      if (assistPosting && verifyAssistCheckout) {
+        try {
+          await verifyAssistCheckout();
+        } catch {
+          if (!await releaseReservations()) return {
+            status: false, stockUncertain: true,
+            message: 'Stock release could not be verified. Check inventory and Sales History before retrying.',
+          };
+          return {
+            status: false, accessRejected: true,
+            message: 'Checkout access could not be verified. Review customer credit access before retrying.',
+          };
+        }
+      }
       // ADD: create a new Sale document so that the pre-save hook can
       // normalize the payload into a PHP-style 1:1 document.
       try {

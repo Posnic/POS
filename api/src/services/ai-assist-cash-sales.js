@@ -232,9 +232,12 @@ function requireCustomerPricing(req) {
     fail('Your role needs customer read access to use saved customer pricing.',403);
 }
 
+function creditEnabled(values) {
+  return ['true','1','enable','enabled','yes','on'].includes(String(values?.module_credit_enable ?? true).toLowerCase());
+}
+
 async function requireCreditAccess(req) {
-  if (!allowed(req.user,'customer','read') ||
-      !['true','1','enable','enabled','yes','on'].includes(String(req.assistFeatureValues?.module_credit_enable ?? true).toLowerCase()))
+  if (!allowed(req.user,'customer','read') || !creditEnabled(req.assistFeatureValues))
     fail('Customer credit must be enabled and your role needs customer read access.',403);
 }
 async function authorize(req, checkout = false) {
@@ -634,7 +637,9 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
   const priceCustomer = selectedCustomer ?? original?.bill.priceCustomer;
   // Walk-in receipts and customer-specific prices both require the original
   // operator grants and an editable session, including calculation-only requests.
-  const verifyPricing = require('./ai-assist-verified-read').beforeWrite(req,preferences);
+  const verifyPricing = require('./ai-assist-verified-read').beforeWrite(
+    req, preferences, tender?.creditCustomer ? creditEnabled : undefined
+  );
   const bill = await snapshot(req, linesText, discountPercent, tender, discounts, {
     choices, splitChoices, previousSplit:inheritedSplit, pricing, priceCustomer, discountOnly
   }).catch(async error => {
@@ -1180,7 +1185,6 @@ function canHold(bill) {
 }
 async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   const prefs = await authorize(req,!statusOnly);
-  const beforeWrite = !statusOnly && require('./ai-assist-verified-read').beforeWrite(req, prefs);
   if (!ObjectId.isValid(req.params.id)) fail('Invalid cash-sale review.');
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
@@ -1192,6 +1196,9 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   Object.assign(key, revisionFilter(req.body?.revision), { cancelled: { $exists: false } });
   const review = await reviews.findOne(key);
   if (!review) fail('Cash-sale review expired or unavailable.', 403);
+  const beforeWrite = !statusOnly && require('./ai-assist-verified-read').beforeWrite(
+    req, prefs, review.tender?.creditCustomer ? creditEnabled : undefined
+  );
   if (review.tender?.creditCustomer) await requireCreditAccess(req);
   if (review.bill?.priceCustomer) requireCustomerPricing(req);
   if (hold && (!canHold(review.bill) || review.offer || req.body?.cash_received !== undefined))
@@ -1364,6 +1371,7 @@ async function confirm(req, res, next, hold = false) {
     })),
   };
   req.assistCheckoutKey = transaction;
+  if (review.tender?.creditCustomer) req.verifyAssistCheckout = beforeWrite;
   req.markStockUncertain = (number, repair) => reviews.updateOne(
     { ...key, started, held: hold }, { $set: { verifyStock: true, ...(repair ? { repair } : {}), ...(number ? { reviewNumber:number } : {}) } }
   );
