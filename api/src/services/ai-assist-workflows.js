@@ -115,6 +115,25 @@ function canOpenKot(user) {
     user.access?.sales?.read !== false
   );
 }
+// KOT groups repeat orders by location. Only dine-in locations occupy
+// tables, but every unpaid ticket contributes to the outlet total.
+function floorSummary({ table_details: locations, takeaway_detail, unassigned_orders }) {
+  const tables = locations.filter((row) => row.dine_type !== 'Room').length;
+  const takeaway = takeaway_detail?.orders || 0;
+  const unassigned = unassigned_orders?.length || 0;
+  const tickets = locations.reduce((sum, row) => sum + row.orders, takeaway + unassigned);
+  const lines = locations.slice(0, 20).map((row) => {
+    const kind = row.dine_type === 'Room' ? 'Room' : 'Table';
+    return kind + ' ' + row.table_number + ' · ' + row.orders;
+  });
+  if (takeaway) lines.push('Takeaway · ' + takeaway);
+  if (unassigned) lines.push('Unassigned · ' + unassigned);
+  if (locations.length > 20) lines.push('Open KOT for the remaining tables and rooms.');
+  const occupancy = tables + (tables === 1 ? ' open table' : ' open tables');
+  const kitchen = tickets + (tickets === 1 ? ' open kitchen ticket' : ' open kitchen tickets');
+  return ['This outlet has ' + occupancy + ' and ' + kitchen + '.', ...lines].join('\n');
+}
+
 function oldestOpenTable(tables) {
   if (!tables.length) return 'There are no tables with open kitchen tickets at this outlet.';
   const timed = tables
@@ -238,7 +257,7 @@ async function restaurantAnswer(req, question, prefs, saleRequest) {
             ? { kind: 'takeaway' }
             : { kind: 'table', table: target[1] }
           : { kind: 'floor' };
-      const tables = result.data.table_details;
+      const tables = result.data.table_details.filter((row) => row.dine_type !== 'Room');
       if (oldest) data.answer = oldestOpenTable(tables);
       else if (target) {
         const takeaway = !!target[2];
@@ -295,24 +314,7 @@ async function restaurantAnswer(req, question, prefs, saleRequest) {
             name +
             ' at this outlet. Check the table or takeaway order in KOT before collecting payment.';
       } else {
-        const count =
-          tables.reduce((sum, row) => sum + row.orders, 0) +
-          (result.data.takeaway_detail?.orders || 0);
-        data.answer = count
-          ? 'This outlet has ' +
-            count +
-            ' open kitchen ' +
-            (count === 1 ? 'ticket' : 'tickets') +
-            '.\n' +
-            tables
-              .slice(0, 20)
-              .map((row) => 'Table ' + row.table_number + ' · ' + row.orders)
-              .concat(
-                result.data.has_takeaway ? ['Takeaway · ' + result.data.takeaway_detail.orders] : []
-              )
-              .join('\n') +
-            (tables.length > 20 ? '\nOpen KOT for the remaining tables.' : '')
-          : 'There are no open kitchen tickets at this outlet.';
+        data.answer = floorSummary(result.data);
       }
     }
   } else if (!detected && (floor || target || (!how && (saleRequest || settle || kitchen)))) {

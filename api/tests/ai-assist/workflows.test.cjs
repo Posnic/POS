@@ -6946,6 +6946,40 @@ test('French and Spanish Community checkout help follows the outlet workflow',as
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('restaurant occupancy separates tables from kitchen tickets, rooms and unassigned orders',async t=>{
+  const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
+  t.after(()=>db.collection('branch_features').deleteOne({_id:feature.insertedId}));
+  const sales=db.collection('sales');
+  const row={...scope,sale_process:'KOT',payment_status:'Unpaid',dine_type:'Dine-in',table_number:'5'};
+  const earlier=new Date(Date.now()-60*60000),later=new Date(Date.now()-20*60000);
+  await sales.insertMany([{...row,created_date:later},{...row,table_number:5},
+    {...row,table_number:'',dine_type:'Takeaway'},{...row,table_number:''},
+    {...row,table_number:'Garden',dine_type:'Room',created_date:earlier},
+    {...row,table_number:'6',payment_status:'Paid'},{...row,table_number:'7',order_state:'cancelled'},
+    {...row,table_number:'8',floor_closed_at:earlier},{...row,table_number:'9',branch_id:otherBranch},
+    {...row,table_number:'10',license:new ObjectId()}]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const replies=[];
+  async function check(question){
+    const result=await ask(question);
+    replies.push({question,intent:result.intent,answer:result.answer});
+    if(process.env.ASSIST_FLOOR_COUNTS)fs.writeFileSync(process.env.ASSIST_FLOOR_COUNTS,JSON.stringify(replies,null,2));
+    assert.equal(result.intent,'kot_status',result.answer);
+    return result.answer;
+  }
+  const count=await check('How many tables are open?');
+  assert.match(count,/1 open table\b/);
+  assert.match(count,/5 open kitchen tickets/);
+  assert.match(count,/Table 5 · 2/);
+  assert.match(count,/Room Garden · 1/);
+  assert.match(count,/Unassigned · 1/);
+  assert.match(count,/Takeaway · 1/);
+  assert.doesNotMatch(count,/Table (Garden|6|7|8|9|10)/);
+  assert.match(await check('Which table has waited longest?'),/Table 5 has the oldest/);
+  assert.match(await check('How many open kitchen tickets are there?'),/5 open kitchen tickets/);
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('restaurant floor and settlement handoff only expose authorized unpaid KOTs',async()=>{
   const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
   try{
