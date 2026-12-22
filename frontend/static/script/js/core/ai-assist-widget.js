@@ -4140,11 +4140,12 @@ $(function () {
             answer.text(directory===reply?currentLabel+'\n\n'+directory.answer:directory.answer);
         }
     }
-    const peopleReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown']);
+    const checkedReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
+        'business_health','business_review']);
     async function refreshOpenReports(reply,revision){
         const id=conversation;
         await refreshDirectory(reply,revision);
-        if(revision!==turn || conversation!==id || !currentChatSession() || !feed.children('.assist-people-report').length)return;
+        if(revision!==turn || conversation!==id || !currentChatSession() || !feed.children('.assist-checked-report').length)return;
         let allowed=new Set();
         if(id){
             try{
@@ -4156,7 +4157,7 @@ $(function () {
         }
         if(revision!==turn || conversation!==id || !currentChatSession())return;
         removeReportViews(null,i18n.t('lang_report_access_is_required','Report access is required.'),
-            row=>peopleReports.has(row.intent) && (!row.exchange || !allowed.has(row.exchange)));
+            row=>checkedReports.has(row.intent) && (!row.exchange || !allowed.has(row.exchange)));
     }
     function applyReportRestrictions(url,response){
         if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
@@ -4258,8 +4259,8 @@ $(function () {
         const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
         const dashboard=['business_performance','inventory_health','commerce_review'].includes(reply.intent);
         const outletReport=['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(reply.intent);
-        const peopleReport=peopleReports.has(reply.intent);
-        const reportStart=reply.intent==='employee_list' || peopleReport || outletReport || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const checkedReport=checkedReports.has(reply.intent);
+        const reportStart=reply.intent==='employee_list' || checkedReport || outletReport || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4302,8 +4303,8 @@ $(function () {
             reportViews.set(reply,view);
             // Track the first node so removal covers the summary, links and cards.
             if(outletReport)nodes.first().addClass('assist-outlet-report');
-            if(peopleReport)nodes.first().addClass('assist-people-report');
-            if((dashboard || outletReport || peopleReport) && nodes.length)downloadViews.set(nodes[0],view);
+            if(checkedReport)nodes.first().addClass('assist-checked-report');
+            if((dashboard || outletReport || checkedReport) && nodes.length)downloadViews.set(nodes[0],view);
         }
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
@@ -5352,7 +5353,7 @@ $(function () {
         }
         if(['business_review','business_health'].includes(report.intent) && report.scope){
             const views=(report.presentations||[]).filter(v=>v.currency && v.rows?.length);
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,'#/dashboard',i18n.t('lang_view_report','View report'));
             if(report.intent==='business_health'){
                 if(report.complete===true && report.health_export)downloadButton(actions,report.scope.branch_id,async current=>{
