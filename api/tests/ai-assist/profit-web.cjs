@@ -1,4 +1,4 @@
-/* global HTMLAnchorElement, PosnicPro, axe, document, window */
+/* global HTMLAnchorElement, PosnicPro, axe, document, getComputedStyle, window */
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
