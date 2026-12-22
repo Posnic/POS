@@ -386,6 +386,16 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
   const saved = await db.collection('sales').findOne({ _id: new ObjectId(r.data.serverId) });
   assert.equal(saved.payment_mode, 'Upi');
   assert.equal(saved.sales_total, 35);
+  const byBill = await mobile.receipts({ ...req, query: { q: saved.sales_id.toLowerCase() } });
+  assert.equal(byBill.receipts.length, 1);
+  assert.equal(byBill.receipts[0].receipt, s.receipt);
+  assert.equal(byBill.receipts[0].billNumber, saved.sales_id);
+  const other = {
+    ...req,
+    user: { ...req.user, _id: new ObjectId() },
+    query: { q: saved.sales_id },
+  };
+  assert.equal((await mobile.receipts(other)).receipts.length, 0);
 });
 test('tampered prices, expired grant, foreign branch and missing auth are refused', async () => {
   let s = sale();

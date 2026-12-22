@@ -844,19 +844,50 @@ async function receipts(req) {
       },
     ];
   }
+  // Scope the mobile journal before joining its immutable sale identity.
+  // Older handsets only stored the mobile reference, not the till bill number.
+  const pipeline = [
+    { $match: filter },
+    { $sort: { created: -1, _id: -1 } },
+    ...(!query.trim() ? [{ $limit: 51 }] : []),
+    {
+      $lookup: {
+        from: 'sales',
+        let: { serverId: '$serverId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$_id', '$$serverId'] },
+              license: c.license,
+              branch_id: c.branchId,
+              user_id: c.userId,
+            },
+          },
+          { $project: { _id: 0, sales_id: 1 } },
+        ],
+        as: 'bill',
+      },
+    },
+    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+  ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { 'sale.receipt': { $regex: literal, $options: 'i' } },
-      { 'sale.cart.customer.name': { $regex: literal, $options: 'i' } },
-    ];
+    const match = { $regex: literal, $options: 'i' };
+    pipeline.push(
+      {
+        $match: {
+          $or: [
+            { 'sale.receipt': match },
+            { 'sale.cart.customer.name': match },
+            { billNumber: match },
+          ],
+        },
+      },
+      { $limit: 51 }
+    );
   }
-  const rows = await req.db
-    .collection('mobile_sales')
-    .find(filter, { projection: { _id: 1, sale: 1, lines: 1, created: 1 } })
-    .sort({ created: -1, _id: -1 })
-    .limit(51)
-    .toArray();
+  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1 } });
+  const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   return {
     shopId: c.shopId,
@@ -865,6 +896,7 @@ async function receipts(req) {
     receipts: page.map((row) => ({
       id: row.sale.id,
       receipt: row.sale.receipt,
+      ...(row.billNumber ? { billNumber: row.billNumber } : {}),
       createdAt: row.sale.createdAt,
       total: row.sale.total,
       tax: row.sale.tax,
