@@ -5239,17 +5239,20 @@ class AskPosnicController {
       return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
     const directoryOnly = Boolean(id && req.query?.view === 'directory');
     const reportAccess = Boolean(id && req.query?.view === 'report_access');
+    const reportIntents = [
+      'employee_sales',
+      'employee_performance',
+      'employee_ranking',
+      'customer_ranking',
+      'customer_breakdown',
+    ];
     const peopleReport = (message) =>
-      message.role === 'assistant' &&
-      [
-        'employee_sales',
-        'employee_performance',
-        'employee_ranking',
-        'customer_ranking',
-        'customer_breakdown',
-      ].includes(message.payload?.intent);
+      message.role === 'assistant' && reportIntents.includes(message.payload?.intent);
     const [rows, preferences] = await Promise.all([
-      platform.history(req, id, page, { directoryOnly, reportAccess }),
+      platform.history(req, id, page, {
+        directoryOnly,
+        reportIntents: reportAccess ? reportIntents : null,
+      }),
       platform.getPreferences(req),
     ]);
     if (id && !rows.length)

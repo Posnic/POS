@@ -15797,6 +15797,65 @@ async function directoryFixture(){
   return {users,insertedId};
 }
 
+test('report access reads only relevant history inside the retained message window',async t=>{
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const history=platform.history;
+  const sales=db.collection('sales'),users=db.collection('users'),person=new ObjectId();
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+  await users.insertOne({_id:person,license,username:'Review employee',branch_access:[{branch_id:branch}]});
+  await sales.insertOne({...scope,date:new Date(),user_id:person,sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total:123,items_total:123});
+  const report=await ask('Show sales by employee today');
+  assert.equal(report.intent,'employee_performance');
+  const id=report.conversation_id,key={_id:new ObjectId(id)},chats=db.collection('ask_posnic_conversations');
+  const route=assistant+'history/'+id,access=route+'?view=report_access';
+  const stored=await chats.findOne(key),answer=stored.messages.at(-1);
+  const exchange=answer.payload.exchange_id;
+  assert.ok(exchange);
+  const extra=Array.from({length:99},(_,i)=>({at:new Date(Date.now()-100000+i),role:i%2?'assistant':'user',
+    payload:i%2?{intent:'help',answer:'Earlier guidance '+i+' '+('sample '.repeat(120))}:{question:'Earlier question '+i}}));
+  const replace=messages=>chats.updateOne(key,{$set:{messages}});
+  await replace([...extra,answer]);
+  const before=await chats.findOne(key);
+  let bytes,unrelated;
+  t.mock.method(platform,'history',async function(...args){
+    const rows=await history.apply(this,args);
+    const raw=JSON.stringify(rows);
+    bytes=Buffer.byteLength(raw);
+    unrelated=/Earlier guidance|Earlier question/.test(raw);
+    return rows;
+  });
+  const full=await call(route),fullBytes=bytes;
+  assert.equal(full.messages.length,100);
+  assert.ok(unrelated);
+  const compact=await call(access);
+  assert.deepEqual(compact,{_id:id,exchanges:[exchange]});
+  const summary={messages:100,fullBytes,accessBytes:bytes,unrelated};
+  if(process.env.ASSIST_ACCESS_PROOF)fs.writeFileSync(process.env.ASSIST_ACCESS_PROOF,JSON.stringify(summary,null,2));
+  assert.equal(unrelated,false);
+  assert.ok(bytes<fullBytes/2);
+  assert.deepEqual(await chats.findOne(key),before);
+  await call(access,{bearer:staffToken,status:404});
+  await call(access,{outlet:otherBranch,status:403});
+  for(const field of ['license','branch_id']){
+    await chats.updateOne(key,{$set:{[field]:String(new ObjectId())}});
+    await call(access,{status:404});
+    await chats.updateOne(key,{$set:{[field]:stored[field]}});
+  }
+  await replace([{...answer,payload:{...answer.payload,scope:{...answer.payload.scope,branch_id:String(otherBranch)}}}]);
+  assert.deepEqual((await call(access)).exchanges,[]);
+  await replace([...extra,answer]);
+  await users.updateOne({_id:person},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  assert.deepEqual((await call(access)).exchanges,[]);
+  await users.updateOne({_id:person},{$set:{branch_access:[{branch_id:branch}]}});
+  await replace([answer,...extra,extra[0]]);
+  assert.deepEqual((await call(access)).exchanges,[]);
+  const expired={...answer,at:new Date('2000-01-01')};
+  await replace([expired,...extra]);
+  assert.deepEqual((await call(access)).exchanges,[]);
+  await replace([expired]);
+  await call(access,{status:404});
+});
 test('directory refresh returns only current names from a retained conversation',async()=>{
   const {users,insertedId}=await directoryFixture(),auth={bearer:staffToken};
   const initial=await post('ask',{question:directoryPrompts[0]},auth);
