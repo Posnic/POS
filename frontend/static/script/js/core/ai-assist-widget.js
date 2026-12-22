@@ -5882,9 +5882,13 @@ $(function () {
                             if(!active())return;
                             if([400,403,404,409].includes(error.status)){
                                 release();
-                                form?.remove();button.remove();
+                                form?.remove();button.remove();actions.remove();
+                                returnTables.get(payload)?.remove();
+                                returnTables.delete(payload);
                                 status.text(i18n.t('lang_refund_not_verified_check_sales_history_be', 'Refund not verified. Check Sales History before returning any money.'));
-                                recordLink(actions,'#/sales/'+payload.receipt_context,'View sale');
+                                recordLink(receipts.prop('hidden',false),'#/sales/'+payload.receipt_context,
+                                    i18n.t('lang_view_details','View details'));
+                                focusReview();
                             }else unknown('Unable to verify this refund.');
                         }finally{checking=false;}
                     }
