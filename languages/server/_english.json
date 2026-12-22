@@ -3338,6 +3338,7 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "This bill is unavailable for refund. Review Sales History.": [
+    "src/repositories/sale.repository.js",
     "src/services/ai-assist-receipts.js"
   ],
   "This category details already exist in our system": [
