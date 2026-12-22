@@ -2886,8 +2886,8 @@ $(function () {
                         status.text('Filtering '+view.rows.length+' of '+catalog.count+' products.');
                         const load=$('<button type="button" class="assist-load-stock">').text('Load all '+catalog.count+' products').prependTo(group);
                         load.on('click',async()=>{
-                            if(load.prop('disabled')||!current())return;
-                            load.prop('disabled',true);
+                            if(load.prop('disabled')||load.attr('aria-busy')==='true'||!current())return;
+                            load.attr({'aria-busy':'true','aria-disabled':'true'});
                             const rows=[],itemIds=[];
                             try{
                                 await exportCatalog(report,current,page=>{
@@ -2908,13 +2908,14 @@ $(function () {
                                 search.attr('placeholder', i18n.t('lang_search_this_report', 'Search this report')).trigger('input').trigger('focus');
                             }catch(error){
                                 if(!current())return;
+                                if(withdrawReport(reportViews.get(report),error))return;
                                 const stale=error.message.startsWith(pricing?'Prices changed':'Inventory changed');
                                 const message=stale?(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again.'):
                                     !window.crypto?.subtle?error.message:i18n.t('lang_unable_to_load_all_products_try_again', 'Unable to load all products. Try again.');
                                 status.text(message+' Showing the original preview.');
                                 box.attr('data-state',stale?'stale':'preview');
                                 load.prop('disabled',stale);
-                            }
+                            }finally{load.removeAttr('aria-busy aria-disabled');}
                         });
                     }
                 }
@@ -4003,6 +4004,9 @@ $(function () {
         if(view){
             view.actions=actions;
             downloadViews.set(actions[0],view);
+            // The filtered export lives inside the valuation or pricing card.
+            // A refusal there invalidates the same answer as the full export.
+            view.nodes.find('.assist-valuation .assist-record-actions').each((_,node)=>downloadViews.set(node,view));
         }
         return actions;
     }
@@ -4051,7 +4055,7 @@ $(function () {
             used.add(index);
             return '';
         });
-        const reportStart=reply.ranking_export || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const reportStart=reply.ranking_export || reply.catalog_branch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -5093,7 +5097,7 @@ $(function () {
             return;
         }
         if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,report.link,i18n.t('lang_items','Items'));
             if(saved && nameReports.has(report.intent)){
                 // CSV fetches current rows. Never label those as the saved snapshot.
