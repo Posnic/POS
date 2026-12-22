@@ -22,7 +22,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(saved==='keyboard' || saved==='modern')toggle.value=saved;
     } catch {}
     const active=()=>toggle.value!=='grid' && wide.matches;
-    const help=make('span','kb-line-help',t('lang_keyboard_line_help','↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity'));
+    const english=/^en(?:-|$)/i.test(locale||'en');
+    const compactHelp='↑ ↓ '+t('lang_select','Select')+' · + − / ← → · '+t('lang_qty','Qty')+' ↵';
+    const help=make('span','kb-line-help',t('lang_keyboard_line_help',
+        english?'↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity':compactHelp));
     const instructions=help.textContent;
     help.setAttribute('aria-live','polite');
     get('.line-count').after(help);
@@ -32,7 +35,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     get('.search').append(last);
     const columns=make('div','kb-cols');
     for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
-        columns.append(make('span','',t('lang_'+id,id==='line'?t('lang_lines',label):label)));
+        columns.append(make('span','',t('lang_'+id,id==='line'&&!english?'#':label)));
+    columns.firstChild.title=t('lang_lines','Lines');
     lines.before(columns);
     const tools=make('div','kb-tools'), foot=make('div','kb-foot');
     const info=make('div','kb-info');
@@ -100,6 +104,36 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     cart.append(tools,foot);
     const original=new Map();
     const placeholder=search.placeholder;
+    const customerGroup=make('div','kb-customer');
+    const barcodeMode=get('#barcode-mode');
+    const context=document.createElement('canvas').getContext('2d');
+    // Measure only on size, font or mode changes, never on each scan.
+    function fitSearch(){
+        if(signal.aborted)return;
+        const exact=barcodeMode?.getAttribute('aria-pressed')==='true';
+        const full=exact ? t('lang_modern_scan',t('lang_barcode_title','Scan or type a barcode'))
+            : active() ? t('lang_scan_search',t('lang_search_or_scan_barcode','Scan or type an item name')) : placeholder;
+        if(!active()){
+            search.style.removeProperty('--scan-inset');
+            search.placeholder=full;
+            return;
+        }
+        const inset=scanHint.offsetWidth ? scanHint.offsetWidth+32 : 20;
+        search.style.setProperty('--scan-inset',inset+'px');
+        const style=getComputedStyle(search);
+        const available=search.clientWidth-inset-parseFloat(style.paddingInlineEnd)-20;
+        context.font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+        const short=exact?t('lang_barcode_title','Barcode'):t('lang_search_products','Search products');
+        const compact=exact?short:t('lang_search','Search');
+        search.placeholder=[full,short].find(text=>context.measureText(text).width<=available)||compact;
+    }
+    const sizing=new ResizeObserver(fitSearch);
+    sizing.observe(search,{box:'border-box'});
+    sizing.observe(scanHint);
+    const modeObserver=new MutationObserver(fitSearch);
+    if(barcodeMode)modeObserver.observe(barcodeMode,{attributes:true,attributeFilter:['aria-pressed']});
+    on(document.fonts,'loadingdone',fitSearch);
+    on(signal,'abort',()=>{sizing.disconnect();modeObserver.disconnect();});
     function move(node,parent,before=null){
         if(!node)return;
         const anchor=document.createComment('product layout');
@@ -111,11 +145,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         toggle.hidden=!wide.matches;
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
-        search.placeholder=active()?t('lang_scan_search',t('lang_search_or_scan_barcode','Scan or type an item name')):placeholder;
         if(active() && !original.size){
             const heading=get('.cart-heading');
-            move(customer.parentElement,heading);
-            for(const id of ['new-customer','edit-sale-customer','seller-selection'])move(get('#'+id),heading);
+            heading.append(customerGroup);
+            move(customer.parentElement,customerGroup);
+            for(const id of ['new-customer','edit-sale-customer'])move(get('#'+id),customerGroup);
+            move(get('#seller-selection'),heading);
             move(get('#sale-note'),tools,more);
             move(get('#hold-sale'),heading);
             move(get('.total'),foot,save);
@@ -129,9 +164,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         }else if(!active()){
             for(const [node,anchor] of original)anchor.replaceWith(node);
             original.clear();
+            customerGroup.remove();
             info.remove();
             more.open=false;
         }
+        fitSearch();
         sync();
     }
     on(toggle,'change',()=>{
