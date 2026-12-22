@@ -468,7 +468,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     retryProducts.textContent=t('lang_desktop_retry','Try again');
     resetProducts.textContent=t('lang_all_items','All items');
     on(retryProducts,'click',()=>{ search.focus(); shelf(); });
-    on(resetProducts,'click',()=>{ search.value=''; search.focus(); shelf(); });
+    on(resetProducts,'click',()=>{ search.value=''; search.focus(); search.dispatchEvent(new Event('input',{bubbles:true})); });
     function searchState(state, text='') {
         productFeedback.dataset.state=state;
         message.textContent=text;
@@ -945,6 +945,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         // Invalidate the old quote immediately, but let a trailing percent
         // sign arrive before sending a fixed-amount preview for each digit.
         const draft = saleDraft();
+        keyboard.pricing();
         if (typing===true) {
             discountTimer=setTimeout(()=>priceCart(version,draft,discounted),160);
             return;
@@ -1005,6 +1006,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             if (version === revision && !life.signal.aborted) {
                 if (deferred && error.response?.data?.code==='customer_review')
                     customerIssue={field:error.response.data.customer_field,message:error.message};
+                keyboard.clear();
                 status.textContent = error.message;
                 recoverShift(error,status,update);
                 amountDue('—');
@@ -1231,7 +1233,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     }
     on(review, 'click', openReview);
     function openReview() {
-        if (!quote || pending) return;
+        if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
         if(seller)quote.sellerCode=seller.value();

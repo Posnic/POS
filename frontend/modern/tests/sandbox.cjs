@@ -49,6 +49,18 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--sale-labels')){
+            await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--quantity-keys')){
+            if(process.argv.includes('--modern'))await page.select('.layout-choice','modern');
+            await require('./quantity-keys.cjs')(page,['Croissant','Cinnamon Roll']);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--no-customers')){
             assert.equal(await page.$('#choose-customer,#new-customer'),null);
             const results=await page.evaluate(async()=>{
