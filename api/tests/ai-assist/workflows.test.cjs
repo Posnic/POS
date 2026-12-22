@@ -27156,6 +27156,64 @@ if(process.env.ASSIST_HANDSET_ROOT&&process.env.CHART_REPLAY)for(const width of 
  fs.writeFileSync(path.join(dir,'Chart-'+width+'.json'),JSON.stringify({width,bars,funnel,index,errors,blocked:denied.length,denied,source:'API fixture replay'},null,2));
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const mode of ['transfer','retained','customer','unavailable','restored','restored-retained','legacy'])
+test('mobile open reports follow access changes '+mode,async t=>{
+  const width=mode==='transfer'?320:mode==='customer'?768:390;
+  const person=new ObjectId(),customer_id=new ObjectId(),users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+  await users.insertOne({_id:person,license,username:'River Staff',branch_access:[{branch_id:branch}]});
+  await db.collection('customers').insertOne({...scope,_id:customer_id,name:'Lake Buyer'});
+  await db.collection('sales').insertOne({...scope,date:new Date(),user_id:person,customer_id,sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total:123,items_total:123});
+  const checks=[],errors=[];
+  const {page,btn,dir,login}=await handsetFixture(t,width,async(route,request,pathname)=>{
+    const query=new URL(request.url()).search;
+    if(query==='?view=report_access'){
+      checks.push(pathname);
+      if(mode==='unavailable')return route.fulfill({status:503,json:{type:'error'}});
+      if(mode==='legacy')return route.fulfill({json:{data:{_id:pathname.split('/').pop(),messages:[]}}});
+    }
+    const res=await nativeFetch(url+pathname+query,{redirect:'error',method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    await route.fulfill({status:res.status,json:await res.json()});
+  },String(branch));
+  page.on('pageerror',e=>errors.push(e.message));
+  await login();
+  const send=async q=>{await page.getByTestId('assist-question').fill(q);await btn('Send').click()};
+  const customer=mode==='customer',name=customer?'Lake Buyer':'River Staff';
+  const question=customer?'Who are my top 100 customers?':'Show sales by employee today';
+  await send(question);
+  const feed=page.getByTestId('screen-scroll');
+  await feed.getByText(name,{exact:true}).first().waitFor();
+  const read=async()=>{const text=await feed.innerText();return {name:text.includes(name),amount:text.includes('123'),question:text.includes(question)}};
+  if(mode.startsWith('restored')){
+    await btn('New chat').click();
+    await feed.getByText(name,{exact:true}).first().waitFor({state:'detached'});
+    await btn('Chat history').click();
+    await page.getByRole('button',{name:/Show sales by employee/}).click();
+    await feed.getByText(name,{exact:true}).first().waitFor();
+  }
+  const before=await read();
+  assert.ok(before.name && before.amount && before.question);
+  assert.equal(checks.length,0);
+  await page.screenshot({path:path.join(dir,mode+'-before.png')});
+  if(mode==='transfer'||mode==='restored')await users.updateOne({_id:person},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  if(customer)await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  const response=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'),{timeout:10000});
+  await send('How do I record a cash sale?');
+  const help=(await (await response).json()).data.answer;
+  assert.ok(help);
+  await page.getByTestId('assist-latest-turn').getByText(help.slice(0,18)).first().waitFor();
+  const after=await read();
+  await page.screenshot({path:path.join(dir,mode+'-after.png')});
+  fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify({width,question,before,after,reads:checks.length,errors},null,2));
+  const keep=mode.endsWith('retained');
+  assert.deepEqual(after,{name:keep,amount:keep,question:true});
+  if(!keep)assert.equal(await feed.getByTestId('assist-report').count(),0);
+  assert.equal(checks.length,1);
+  assert.deepEqual(errors,[]);
+});
+
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mobile checkout weekday breakdown at '+width,async t=>{
   const sales=db.collection('sales');
   const receipts=[
