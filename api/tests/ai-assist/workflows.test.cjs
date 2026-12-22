@@ -34084,6 +34084,96 @@ test('invoice payment review pauses for ledger conflicts and unfinished payments
   if(process.env.INVOICE_REVIEW_PROOF)fs.writeFileSync(process.env.INVOICE_REVIEW_PROOF,JSON.stringify(results,null,2));
 });
 
+for(const phase of ['before','after'])
+test('invoice collection approval expires '+phase+' the payment claim',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
+  const customers=db.collection('customers'),customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId();
+  await customers.insertOne({...scope,_id:customer,name:'Deadline buyer',balance:20});
+  await ledger.insertOne({...scope,customer_id:customer,type:'in',amount:20,description:'Prior deposit'});
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-WAIT-1',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'WAIT-1',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await customers.deleteOne({_id:customer});
+  });
+  const snapshot=async()=>({
+    sale:await sales.findOne({_id:saleId}),invoice:await invoices.findOne({_id:invoiceId}),
+    customer:await customers.findOne({_id:customer}),
+    rows:await ledger.find({customer_id:customer}).sort({_id:1}).toArray(),
+    stock:await db.collection('stocklogs').find({...scope}).sort({_id:1}).toArray()
+  });
+  const before=await snapshot();
+  const sign=jwt.sign;
+  const short=t.mock.method(jwt,'sign',function(payload,key,options,...rest){
+    if(options?.audience==='posnic-assist-invoice-payment')options={...options,expiresIn:4};
+    return sign.call(this,payload,key,options,...rest);
+  });
+  const review=await ask('Collect 35.75 cash for invoice INV-WAIT-1');
+  short.mock.restore();
+  assert.ok(review.invoice_payment_review,review.answer);
+  const body={token:review.invoice_payment_review,collection:review.collection};
+  const deadline=jwt.decode(body.token).exp*1000;
+  assert.ok(deadline>Date.now() && deadline<=Date.now()+4000);
+  const proto=Object.getPrototypeOf(sales),write=proto.updateOne;
+  let matched;
+  const delay=t.mock.method(proto,'updateOne',async function(filter,update,...rest){
+    if(this.collectionName!=='sales'||String(filter._id)!==String(saleId)||!update.$push?.invoice_payment_receipts)
+      return write.call(this,filter,update,...rest);
+    assert.equal(matched,undefined);
+    assert.ok(Date.now()<deadline);
+    const result=phase==='after'?await write.call(this,filter,update,...rest):null;
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now()+100)));
+    const claim=result||await write.call(this,filter,update,...rest);
+    matched=claim.matchedCount;
+    return claim;
+  });
+  const response=await post('invoices/payment',body,{status:phase==='before'?409:200,envelope:true});
+  delay.mock.restore();
+  const after=await snapshot();
+  if(phase==='before'){
+    assert.equal(matched,0);
+    assert.match(response.message,/review/i);
+    assert.deepEqual(after,before);
+  }else{
+    assert.equal(matched,1);
+    assert.equal(response.data.balance,84.25);
+    assert.equal(response.data.payment_receipt.request_id,review.collection.request_id);
+    assert.equal(after.sale.payment_pending,84.25);
+    assert.equal(after.sale.wallet_amount,35.75);
+    assert.equal(after.sale.invoice_payment_pending,undefined);
+    assert.equal(after.sale.invoice_payment_receipts.length,1);
+    assert.equal(after.invoice.balance,84.25);
+    assert.equal(after.invoice.payments.length,1);
+    assert.equal(after.rows.length,3);
+    assert.equal(after.customer.balance,20);
+    assert.deepEqual(after.rows.find(row=>row.description==='Prior deposit'),before.rows[0]);
+    const credit=after.rows.find(row=>String(row.invoice_id)===String(invoiceId));
+    const debit=after.rows.find(row=>row.type==='out');
+    assert.equal(credit.type,'in');
+    assert.equal(credit.amount,35.75);
+    assert.equal(debit.amount,35.75);
+    assert.equal(debit.pending,84.25);
+    assert.equal(debit.invoice_payment_ids.length,1);
+    assert.deepEqual(after.stock,before.stock);
+  }
+  await post('invoices/payment',body,{status:400});
+  const replay=await snapshot();
+  assert.deepEqual(replay,after);
+  if(process.env.ASSIST_MONEY_POLICY){
+    const summarize=state=>({
+      outstanding:state.sale.payment_pending,invoiceBalance:state.invoice.balance,
+      customerBalance:state.customer.balance,stockLogCount:state.stock.length,
+      receiptCount:state.sale.invoice_payment_receipts?.length||0,
+      payments:state.invoice.payments?.length||0,
+      ledger:state.rows.map(({type,amount,pending})=>({type,amount,pending}))
+    });
+    fs.writeFileSync(path.join(process.env.ASSIST_MONEY_POLICY,'invoice-deadline-'+phase+'.json'),
+      JSON.stringify({phase,matched,expectedBalance:phase==='before'?120:(12000-3575)/100,
+        before:summarize(before),after:summarize(after),replay:summarize(replay)},null,2));
+  }
+});
+
 test('invoice debit belongs to exactly one customer through confirmation and retry', async t => {
   const invoices=db.collection('invoices'), sales=db.collection('sales'), ledger=db.collection('transaction');
   const customers=db.collection('customers'), customer=new ObjectId(), other=new ObjectId();
