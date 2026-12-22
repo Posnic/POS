@@ -57610,6 +57610,29 @@ test('partial sales months stay separate on '+(mobile?'mobile ':'web ')+width,as
   }
 });
 
+test('recorded sales reconcile rupee aliases in totals and averages without combining dollar currencies',async()=>{
+  const moment=require('moment-timezone');
+  const date=moment.tz('Asia/Kolkata').startOf('day').toDate();
+  const bill=(amount,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date,sales_total:amount,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([bill(32.15,{currency_code:'₹'}),bill(12.05,{currencyCode:'INR'}),
+    bill(99,{currencyCode:'₹',branch_id:otherBranch}),bill(88,{currencyCode:'INR',training:true})]);
+  const single=await ask('total sales this month');
+  assert.deepEqual(single.sales_export.totals,[{currency:'INR',digits:2,bills:2,amount:'44.20'}]);
+  assert.match(single.answer,/44[.]20 across 2 bills/);
+  const today=await ask('Show total sales today');
+  assert.equal(today.sales_summary.bills,2);
+  const average=await ask('Show average bill today');
+  assert.match(average.answer,/22[.]10/);
+  await sales.insertMany([bill(8,{currencyCode:'USD'}),bill(9,{currencyCode:'$'}),bill(1.231,{currencyCode:'KWD'})]);
+  const before=await sales.find(scope).sort({_id:1}).toArray();
+  const mixed=await ask('total sales this month');
+  assert.deepEqual(mixed.sales_export.totals.map(t=>[t.currency,t.amount,t.bills]).sort(),[
+    ['$', '9.00',1],['INR','44.20',2],['KWD','1.231',1],['USD','8.00',1]
+  ]);
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('sales trends combine Indian rupee labels without guessing ambiguous dollars',async()=>{
   const moment=require('moment-timezone');
   const date=moment.tz('Asia/Kolkata').subtract(1,'month').startOf('month').add(8,'days').toDate();

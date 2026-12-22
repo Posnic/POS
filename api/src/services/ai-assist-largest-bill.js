@@ -6,6 +6,7 @@ const { postedSales } = require('../helpers/reportable-sales');
 const {
   invoiceAmounts,
   recordedCode,
+  salesCurrencyGroup,
   receiptValueStages,
   invalidReceiptValue,
   checkedAmount,
@@ -1311,8 +1312,9 @@ async function read(
       ].join('\n'),
     };
   }
-  const outletCurrency = currencyCode(branch.currency) || currencySymbol(branch.currency);
-  const receiptCurrency = recordedCode(outletCurrency);
+  const outletLabel = currencyCode(branch.currency) || currencySymbol(branch.currency);
+  const outletCurrency = outletLabel === '₹' ? 'INR' : outletLabel;
+  const receiptCurrency = salesCurrencyGroup(recordedCode(outletCurrency));
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
   if (peakDay || peakHour) {
