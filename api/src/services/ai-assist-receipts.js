@@ -863,17 +863,6 @@ async function resolveRefund(req, res, readOnly) {
   await access.requireMode(req, 'write');
   const prefs = await platform.getPreferences(req);
   const verify = require('./ai-assist-verified-read').beforeWrite(req, prefs);
-  if (!readOnly) req.verifyAssistRefund = verify;
-  // Recovery and duplicate confirmations bypass the native refund write.
-  // Recheck the same permissions before disclosing either outcome.
-  const outcome = async (data) => {
-    await verify();
-    if (review.expires <= new Date())
-      return res
-        .status(409)
-        .json({ message: 'This review expired. Check Sales History before retrying.' });
-    return res.json({ type: 'success', data });
-  };
   // Both status and confirmation must still satisfy the original preview policy.
   if (!canRecordRefund(req, prefs))
     return res
@@ -890,6 +879,26 @@ async function resolveRefund(req, res, readOnly) {
     expires: { $gt: new Date() },
   });
   if (!review) return res.status(409).json({ message: 'Preview the refund again.' });
+  // A correction can arrive while the sales service prepares the return.
+  // Keep completed outcomes replayable, but retire superseded approvals.
+  const isCurrent = async () => {
+    const fence = await refundFence(db, req, saleId);
+    if (!review.turn) return !fence;
+    if (review.inferredTurn && review.turn.nonce !== fence?.turn.nonce) return false;
+    return currentRefundTurn(req, review.turn, saleId, fence);
+  };
+  const superseded = 'Use the latest return request in this chat.';
+  // Recovery and duplicate confirmations bypass the native refund write.
+  // Recheck the same permissions before disclosing either outcome.
+  const outcome = async (data, checkTurn = false) => {
+    await verify();
+    if (checkTurn && !(await isCurrent())) return res.status(409).json({ message: superseded });
+    if (review.expires <= new Date())
+      return res
+        .status(409)
+        .json({ message: 'This review expired. Check Sales History before retrying.' });
+    return res.json({ type: 'success', data });
+  };
   const hasDamage = review.lines?.some((line) => line.refund_condition === 'damaged');
   if (hasDamage && !allowed(req.user, 'item', 'write'))
     return res.status(403).json({ message: 'Item write access is required for damaged returns.' });
@@ -935,18 +944,13 @@ async function resolveRefund(req, res, readOnly) {
       });
   }
 
-  const fence = await refundFence(db, req, saleId);
-  if (
-    (review.inferredTurn && review.turn?.nonce !== fence?.turn.nonce) ||
-    (review.turn ? !(await currentRefundTurn(req, review.turn, saleId, fence)) : !!fence)
-  )
-    return res.status(409).json({ message: 'Use the latest return request in this chat.' });
+  if (!(await isCurrent())) return res.status(409).json({ message: superseded });
   if (sale && readOnly) {
     if (sale.refund_reconciliation_pending)
       return res
         .status(409)
         .json({ message: 'Check the refund in Sales History before continuing.' });
-    if (sale.return_refund_lock) return outcome({ state: 'processing', summary });
+    if (sale.return_refund_lock) return outcome({ state: 'processing', summary }, true);
   }
   if (
     sale &&
@@ -976,7 +980,7 @@ async function resolveRefund(req, res, readOnly) {
       .json({ message: 'Your active register changed. Preview the refund again.' });
   if (branch?.cash_register_enable !== false && branch?.register?.length && !register)
     return res.status(409).json({ message: 'Resume your register before recording this refund.' });
-  if (readOnly) return outcome({ state: 'ready', summary });
+  if (readOnly) return outcome({ state: 'ready', summary }, true);
   req.body = {
     sales_id: String(saleId),
     items_return: review.lines,
@@ -984,6 +988,10 @@ async function resolveRefund(req, res, readOnly) {
     round_off_check: review.rounded,
     return_register_id: register,
     reason: hasDamage ? 'Damaged goods excluded from resale' : 'Confirmed in AI Assist',
+  };
+  req.verifyAssistRefund = async () => {
+    await verify();
+    if (!(await isCurrent())) throw Object.assign(new Error(superseded), { statusCode: 409 });
   };
   req.assistRefundReviewId = review._id;
   req.assistRefundExpires = review.expires;
