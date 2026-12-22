@@ -59666,6 +59666,69 @@ for(const step of ['inspect','confirm','native','status','preview','return','man
   });
 }
 
+for(const stage of ['lines','review','confirm','status'])
+test('delivery rechecks stock tracking before '+stage,async t=>{
+  const branches=db.collection('branches'),items=db.collection('items'),purchases=db.collection('receivings');
+  const enable=stock_management=>branches.updateOne({_id:branch},{$set:{stock_management}});
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{allowed_actions:['purchase_receive']}},{upsert:true});
+  const sku=await item('TEA-TRACK',{company_price:12.5});
+  const {receiving_id:id}=await call('/api/receivings',{method:'POST',body:{
+    supplier_id:String(new ObjectId()),supplier_name:'Town Supply',status:'Open',invoice_total_declared:125,
+    items:[{item_id:String(sku),item_name:'Tea',item_quantity:10,item_tax:0}]
+  }});
+  const chosen=(await ask('Record goods received from a supplier.')).deliveries.find(d=>d.id===id);
+  const request={...chosen,lines:[{item_id:String(sku),qty:'3.5'}]};
+  const review=await post('deliveries/review',request);
+  assert.equal(review.items[0].qty,3.5);
+  const approval={token:review.token};
+  if(stage==='status')await post('deliveries/confirm',approval);
+  const route='deliveries/'+(stage==='lines'?'review':stage);
+  const body=stage==='lines'?chosen:stage==='review'?request:approval;
+  const snapshot=async()=>{
+    const doc=await purchases.findOne({_id:new ObjectId(id)});
+    return {received:doc.items[0].qty_received||0,status:doc.receiving_status,reserved:!!doc.stock_movement_pending,
+      stock:(await items.findOne({_id:sku})).available_quantity,
+      logs:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku,process:'Receive Purchase'})};
+  };
+  const before=await snapshot();
+  // At confirmation, let the native model finish validating the product set
+  // before switching off tracking, immediately before the movement claim.
+  const method=stage==='confirm'?'countDocuments':'findOne';
+  const proto=Object.getPrototypeOf(items),original=proto[method];
+  let changed=false;
+  const hook=t.mock.method(proto,method,async function(...args){
+    const value=await original.apply(this,args);
+    if(!changed && (stage==='confirm'?this.collectionName==='items' && args[0].$or && value===1:
+        this.collectionName==='receivings' && String(value?._id)===id)){
+      changed=true;
+      await enable(false);
+    }
+    return value;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',body:JSON.stringify(body),
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  }finally{
+    hook.mock.restore();
+    await enable(true);
+  }
+  const reply=await response.json(),after=await snapshot();
+  const evidence={stage,changed,status:response.status,returnedData:reply.data!=null,before,after};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,'tracking-'+stage+'.json'),JSON.stringify(evidence,null,2));
+  assert.ok(changed);
+  assert.equal(response.status,409);
+  assert.equal(evidence.returnedData,false);
+  assert.deepEqual(after,before);
+  await post(route,body);
+  const final=await snapshot();
+  if(stage==='confirm'||stage==='status')assert.deepEqual(final,{received:3.5,status:'Partial',reserved:false,stock:13.5,logs:1});
+  else assert.deepEqual(final,before);
+});
+
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const permit=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?['purchase_receive']:[]}},{upsert:true});

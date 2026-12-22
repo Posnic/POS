@@ -40,7 +40,18 @@ async function authorize(req,starting=false){
   const filter={...await purchaseScope(req.tenantContext),
     receiving_status:{$in:['Open','Ordered','Partial']},closed_short:{$ne:true},
     status:{$nin:['cancelled','draft','void']},stock_movement_pending:{$exists:false},'items_return.0':{$exists:false}};
-  return {filter,verifyAccess:require('./ai-assist-verified-read').beforeWrite(req,prefs)};
+  const verify = require('./ai-assist-verified-read').beforeWrite(req,prefs);
+  // Stock tracking is a branch setting, separate from the module switches.
+  // Check it again after loading the purchase and before claiming any movement.
+  const verifyAccess=async()=>{
+    await verify();
+    const enabled=await req.db.collection('branches').findOne(
+      {_id:branchId,license:licenseId,stock_management:true},{projection:{_id:1}}
+    );
+    if(!enabled)throw Object.assign(new Error('Check outlet stock tracking before receiving.'),
+      {statusCode:409,code:'PURCHASE_MOVEMENT_CONFLICT'});
+  };
+  return {filter,verifyAccess};
 }
 
 // Use one definition of purchase identity for review, stock reservation and recovery.
