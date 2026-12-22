@@ -1,7 +1,15 @@
+import { language, direction, checkoutText } from './language.mjs';
 import { mountSale } from './new-sale.mjs';
 
 async function start(client) {
     const local=client.local;
+    const locale=language(local,navigator.language);
+    document.documentElement.lang=locale;
+    document.documentElement.dir=direction(locale);
+    const t=await checkoutText(locale,local,location.origin+'/');
+    for(const label of document.querySelectorAll('lang,[data-t]')){
+        label.textContent=t(label.dataset.t||label.className,label.textContent);
+    }
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
     if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
@@ -35,7 +43,7 @@ async function start(client) {
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     mountSale(root,{
-        ...session,shop:session.shop+' · Sandbox · Walk-in cash',locale:navigator.language,
+        ...session,shop:session.shop+' · Sandbox · Walk-in cash',locale,t,
         loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
             response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),

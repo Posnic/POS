@@ -384,6 +384,9 @@
   "Cash added successfully": [
     "src/repositories/register.repository.js"
   ],
+  "Cash is unavailable. Use Classic.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Cashback issued": [
     "src/services/cashback.service.js"
   ],
@@ -446,6 +449,12 @@
   "Changes Retrieved": [
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
+  ],
+  "Check item availability.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
+  "Check quantities and discounts.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
@@ -1681,6 +1690,9 @@
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],
+  "Open your register in Classic first.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Operator review must finish before resuming this schedule.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2849,6 +2861,12 @@
   ],
   "Update info": [
     "src/models/setting.model.js"
+  ],
+  "Use Classic for a large catalogue.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
+  "Use Classic for this branch.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Use a paired handset and a current print request.": [
     "src/services/ai-assist-receipts.js"

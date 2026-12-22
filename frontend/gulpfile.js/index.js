@@ -308,4 +308,4 @@ function copyKeyboardSale() {
 function copyKeyboardPage() {
     return src('modern/keyboard-sale.html').pipe(dest(publicDir));
 }
-exports.build = series(parallel(copyKeyboardSale, copyKeyboardPage, copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+exports.build = series(parallel(copyRootPublicFiles, copyKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
