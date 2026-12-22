@@ -61,12 +61,22 @@ module.exports=async function count(page,db){
     if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'count-fixed.png')});
     await press('x');
     assert.equal(await page.$eval('#confirm',e=>e.disabled),true);
-    await press('Backspace');await press('Enter');
+    await press('Backspace');
+    let payments=0;
+    page.on('request',request=>{
+        if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')payments++;
+    });
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),false);
+    assert.equal(payments,0);
     assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
     assert.equal(await db.collection('sales').countDocuments(),0);
     await press('Enter');
     await page.waitForFunction(()=>document.activeElement.id==='product-query'&&!document.querySelector('.lines').childElementCount);
     assert.equal(await db.collection('sales').countDocuments(),1);
+    assert.equal(payments,1);
     assert.equal(Number((await db.collection('sales').findOne()).multi_payment.Cash),40);
     console.log('12 denominations, scope, retry, delayed focus, invalid count and committed cash passed');
 };

@@ -649,6 +649,7 @@
 }
 .modern-sale #note-editor footer { gap:8px; margin-block:12px; }
 .modern-sale #note-editor footer button { flex:1 1 auto; }
+.modern-sale #apply-note kbd { display:inline-block; margin-inline:6px; font:inherit; font-size:.85em; }
 .modern-sale #remove-note { width:100%; }
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
 .modern-sale #parked-list div button { width: 100%; text-align: start; overflow-wrap: anywhere; margin-block-end: 10px; }
