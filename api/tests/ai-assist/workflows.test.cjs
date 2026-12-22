@@ -20197,6 +20197,59 @@ test('recovery reconciles tax and bill discount even when the paid total has not
   },null,2));
 });
 
+for(const hold of [false,true])test('checkout recovery withholds removed or returned '+(hold?'parked bills':'paid receipts'),async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId(),sales=db.collection('sales');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('RETURNTEA',{selling_price:25});
+  const question='Sell two RETURNTEA for cash',draft=await ask(question);
+  const base='cash-sales/'+draft.cash_review+'/',route=base+(hold?'hold':'confirm');
+  const saved=await post(route,{revision:0}),key={...scope,_id:new ObjectId(saved.sales_id)};
+  const original=await sales.findOne(key);
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await sales.countDocuments(scope),
+    logs:await db.collection('stocklogs').countDocuments({view_item_id:sku}),
+    audit:await db.collection('audit_log').countDocuments({event:'assist_checkout',actor_user_id:owner})
+  });
+  const history=async()=>(await call(assistant+'history/'+draft.conversation_id)).messages.at(-1).payload;
+  const before=await snapshot(),checks=[];
+  assert.equal(before.sales,1);
+  assert.equal(before.stock,8);
+  assert.equal((await history()).checkout_status,hold?'held':'recorded');
+  for(const change of [{is_deleted:true},{is_deleted:1},{is_deleted:'1'},
+    {items_return:[{returnArray:{items:[{item_id:sku,item_quantity:1}]}}],items_return_total:0},
+    {items_return_total:-1},{items_return_total:'unknown'},{number_of_items_return:1},{sales_id:'  '}]){
+    await sales.updateOne(key,{$set:change});
+    const modified=await sales.findOne(key);
+    const retry=await post(route,{revision:0},{status:409,envelope:true});
+    assert.match(retry.message,/Sales History/);
+    assert.equal(retry.data?.sales_id,undefined);
+    if(!hold){
+      const status=await post(base+'status',{revision:0},{status:409,envelope:true});
+      assert.equal(status.data?.receipt,undefined);
+    }
+    const answer=await history();
+    assert.equal(answer.checkout_status,'unverified');
+    for(const field of ['receipt_context','sale_number','parked_sale'])assert.equal(answer[field],undefined);
+    assert.deepEqual(await sales.findOne(key),modified);
+    assert.deepEqual(await snapshot(),before);
+    checks.push({change,retry:retry.message,history:answer.checkout_status});
+    await sales.replaceOne(key,original);
+  }
+  const replay=await post(route,{revision:0});
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.sales_id,saved.sales_id);
+  const restored=await history();
+  assert.equal(restored.checkout_status,hold?'held':'recorded');
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_REMOVED_RECEIPTS)fs.writeFileSync(require('path').join(process.env.ASSIST_REMOVED_RECEIPTS,
+    hold?'parked.json':'paid.json'),JSON.stringify({question,answer:draft.answer,route,before,checks,
+    restored:restored.checkout_status,replay,after:await snapshot()},null,2));
+});
+
 test('checkout recovery rejects mismatched receipts without a second stock or payment effect',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
