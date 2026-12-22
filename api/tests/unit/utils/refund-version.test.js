@@ -21,7 +21,7 @@ const sale = {
   items_return_total: 20,
 };
 
-test('retains the version for earlier reviews until currency is explicitly stored', () => {
+test('treats absent and null currency fields alike until currency is explicitly stored', () => {
   const legacy = version(sale);
   expect(version({ ...sale, currencyDigits: null, currencyCode: null })).toEqual(legacy);
   expect(version({ ...sale, currencyDigits: 0 })).not.toEqual(legacy);

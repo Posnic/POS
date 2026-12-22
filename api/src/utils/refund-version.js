@@ -1,8 +1,9 @@
 'use strict';
 const { createHash } = require('node:crypto');
 
-// Keep the same inputs and order as existing saved refund reviews. The
-// return count is compared separately by the sales service.
+// Include receipt identity and settlement details in every new review.
+// Pending previews from older builds require a fresh review. Completed
+// refunds are recovered by review ID before comparing receipt versions.
 const monetaryFields = ['currencyCode', 'currencyDigits', 'currency_code', 'currency_digits'];
 const projection = Object.freeze({
   items: 1,
@@ -16,6 +17,12 @@ const projection = Object.freeze({
   coupon_discount_value: 1,
   loyalty_redeem_value: 1,
   ...Object.fromEntries(monetaryFields.map((key) => [key, 1])),
+  sales_id: 1,
+  date: 1,
+  cashregister_id: 1,
+  payment_mode: 1,
+  sale_process: 1,
+  items_return_total: 1,
 });
 function version(sale) {
   // Keep unversioned legacy bills compatible until a currency is recorded.
@@ -26,21 +33,9 @@ function version(sale) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 // Compare the same receipt at the database write, including fields needed to
-// route the return and its existing return history. Keep the saved version
-// format unchanged for reviews issued before this guard was added.
+// route the return and its existing return history.
 function writeFilter(sale) {
-  const fields = [
-    ...Object.keys(projection),
-    'license',
-    'branch_id',
-    'date',
-    'sales_id',
-    'sale_process',
-    'payment_mode',
-    'cashregister_id',
-    'items_return',
-    'items_return_total',
-  ];
+  const fields = [...Object.keys(projection), 'license', 'branch_id', 'items_return'];
   return Object.fromEntries(
     fields.map((key) => [key, Object.hasOwn(sale, key) ? { $eq: sale[key] } : { $exists: false }])
   );

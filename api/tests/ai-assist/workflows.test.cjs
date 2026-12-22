@@ -21913,6 +21913,41 @@ test('cashier checkout and refund recheck current permissions before posting and
     JSON.stringify({prompt,draft,denials,saved,paid,retry,paidReplay,preview,missingRegister,declined,refund,returned,replay,final},null,2),{flag:'wx'});
 });
 
+for(const [field,value] of [
+  ['sales_id','RENUMBERED'],['cashregister_id',new ObjectId()],['date',new Date(500)],
+  ['payment_mode','Card'],['sale_process','PartialReturn'],['items_return_total',10]
+])test('refund preview identity changes before approval for '+field,async t=>{
+  await preserveCheckoutBranch(t);
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const tag='PREVIEW'+field;
+  const {sku,snapshot,before}=await prepareRefundTask(tag);
+  const sales=db.collection('sales'),sale=await sales.findOne({...scope,billing_transaction_id:'review-steps-'+tag});
+  const key={_id:sale._id},prefix='receipts/'+sale._id+'/refund-';
+  const draft=await post(prefix+'preview',{selection:[{key:String(sku),quantity:3}],expected_return_count:0});
+  assert.equal(draft.return_amount,50);
+  const body={review_id:draft.review_id};
+  await sales.updateOne(key,{$set:{[field]:value}});
+  const changed=await sales.findOne(key);
+  assert.notDeepEqual(changed,sale);
+  const status=await post(prefix+'status',body,{status:409,envelope:true});
+  const refusal=await post(prefix+'confirm',body,{status:409,envelope:true});
+  assert.deepEqual(await sales.findOne(key),changed);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,before.stock);
+  assert.equal(await db.collection('audit_log').countDocuments({'details.assist_review_id':draft.review_id}),0);
+  assert.equal((await db.collection('assist_refund_reviews').findOne({_id:new ObjectId(draft.review_id)})).result,undefined);
+  await sales.replaceOne(key,sale);
+  assert.deepEqual(await snapshot(),before);
+  const saved=await post(prefix+'confirm',body);
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:50,returns:1,payments:1,stock:8,audit:[50]});
+  const replay=await post(prefix+'confirm',body);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.return_id,saved.return_id);
+  assert.deepEqual(await snapshot(),after);
+  if(process.env.ASSIST_REFUND_GUARD)fs.writeFileSync(require('path').join(process.env.ASSIST_REFUND_GUARD,
+    tag+'.json'),JSON.stringify({field,before,status,refusal,saved,after,replay},null,2));
+});
+
 for(const [stage,field,value] of [
   ['claim','deleted','1'],['claim','is_training',true],['claim','sale_process','Hold'],
   ['claim','branch_id',otherBranch],['write','is_deleted',1],['write','payment_status','Cancelled'],

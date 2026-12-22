@@ -899,8 +899,6 @@ async function resolveRefund(req, res, readOnly) {
     {
       projection: {
         ...refundVersion.projection,
-        sale_process: 1,
-        cashregister_id: 1,
         ...(readOnly
           ? {
               return_refund_lock: 1,
@@ -949,14 +947,15 @@ async function resolveRefund(req, res, readOnly) {
         .status(409)
         .json({ message: 'Check the refund in Sales History before continuing.' });
     if (sale.return_refund_lock) return outcome({ state: 'processing', summary });
-    if (
-      refundVersion.version(sale) !== review.receiptVersion ||
-      (sale.items_return || []).length !== review.count
-    )
-      return res
-        .status(409)
-        .json({ message: 'This receipt changed. Check the return in Sales History.' });
   }
+  if (
+    sale &&
+    (refundVersion.version(sale) !== review.receiptVersion ||
+      (readOnly && (sale.items_return || []).length !== review.count))
+  )
+    return res
+      .status(409)
+      .json({ message: 'This receipt changed. Check the return in Sales History.' });
   if (!sale || !['paid', 'completed'].includes(String(sale.payment_status).toLowerCase()))
     return res
       .status(409)
