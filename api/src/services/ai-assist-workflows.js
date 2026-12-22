@@ -53,14 +53,21 @@ const pages = [
   [/new sale|checkout/, 'sales/new', 'New sale', 'sales', 'write'],
   [/items?|catalog|inventory/, 'items', 'Items', 'item', 'read'],
 ];
+// Live order counts are outlet-wide, but contain no financial totals.
+// Apply the same grants to chat, polling and saved replies.
+function canReadOrderCounts(req, prefs) {
+  return (
+    req.assistAccess.cloud &&
+    req.user.access?.sales?.session_filter !== true &&
+    require('./ai-assist-operator').allowed(req.user, 'sales', 'read') &&
+    platform.capabilityAllowed(prefs, 'help', req.user) &&
+    platform.capabilityAllowed(prefs, 'insights', req.user)
+  );
+}
 async function orderStatus(req, prefs) {
   if (!req.assistAccess.cloud)
     catalog.fail('Checking live orders requires Cloud. Open Online orders to check manually.', 403);
-  catalog.right(req, 'sales', 'read');
-  if (
-    req.user.access?.sales?.session_filter === true ||
-    !platform.capabilityAllowed(prefs, 'insights', req.user)
-  )
+  if (!canReadOrderCounts(req, prefs))
     catalog.fail('This operator cannot view the outlet-wide order queue.', 403);
   const scope = catalog.outlet(req);
   const rows = await (
@@ -236,11 +243,7 @@ async function restaurantAnswer(req, question, prefs, saleRequest) {
     const allowed = canOpenKot(req.user);
     if (allowed) data.page = 'kot';
     if (target || floor) {
-      if (
-        !allowed ||
-        req.user.access?.sales?.session_filter === true ||
-        !platform.capabilityAllowed(prefs, 'insights', req.user)
-      )
+      if (!allowed || !canReadOrderCounts(req, prefs))
         catalog.fail('Your POS role cannot view the open tickets for this outlet.', 403);
       const scope = catalog.outlet(req);
       const result = await require('./sale.service').getTablesWithActiveOrders(scope.branch_id, {
@@ -738,4 +741,12 @@ async function answer(req, question, prefs) {
   await platform.saveMessage(req, conversation, 'assistant', data);
   return data;
 }
-module.exports = { answer, guides, orderStatus, restaurantAnswer, canOpenKot, cloudPrompt };
+module.exports = {
+  answer,
+  guides,
+  canReadOrderCounts,
+  orderStatus,
+  restaurantAnswer,
+  canOpenKot,
+  cloudPrompt,
+};

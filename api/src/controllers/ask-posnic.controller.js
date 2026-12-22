@@ -5325,11 +5325,10 @@ class AskPosnicController {
         const canReadEarnings =
           isEarnings &&
           earnings.permitted(req.user, metric, message.payload.includes_cash_book !== false);
+        const liveOrder = platform.liveOrderReport(message.payload);
         const allowed =
-          (!platform.liveOrderReport(message.payload) ||
-            (platform.capabilityAllowed(preferences, 'help', req.user) &&
-              req.user.access?.sales?.session_filter !== true &&
-              require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))) &&
+          (!liveOrder ||
+            require('../services/ai-assist-workflows').canReadOrderCounts(req, preferences)) &&
           canOpenSavedReceipt(message.payload) &&
           canOpenSavedPayment(message.payload) &&
           (!isEarnings || canReadEarnings) &&
@@ -5588,7 +5587,8 @@ class AskPosnicController {
                               : intent === 'employee_list'
                                 ? currentDirectory &&
                                   message.payload.scope?.branch_id === platform.scope(req).branch_id
-                                : Boolean(outletReport) ||
+                                : liveOrder ||
+                                  Boolean(outletReport) ||
                                   intent === 'item_availability' ||
                                   intent === 'branch_count' ||
                                   intent === 'branch_stock' ||

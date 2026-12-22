@@ -6988,13 +6988,63 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
+if(process.env.ASSIST_QUEUE_WEB)test('order watch refresh preserves unfinished messages and ignores stopped polls',async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB,sales=db.collection('sales');
+  const pending={...scope,order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING};
+  await sales.insertOne({...pending});
+  const {page,waitText}=await openReviewWidget(t,390,dir,'Check pending orders',false);
+  await waitText('#ai-assist-chat','Awaiting acceptance: 1');
+  const draft='How much did we sell today?';
+  await page.type('#ai-assist-chat textarea',draft);
+  await sales.insertOne({...pending});
+  await page.evaluate(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.innerText==='Refresh orders').click());
+  assert.equal(await page.$eval('#ai-assist-chat textarea',n=>n.value),draft);
+  await waitText('#ai-assist-chat','Awaiting acceptance: 2');
+  assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length),1);
+  await page.evaluate(()=>{
+    const send=PosnicPro.request;
+    let hold=true;
+    PosnicPro.request=(o,ok,fail)=>send(o,json=>{
+      if(hold&&o.url==='ask-posnic/orders/status'){
+        hold=false;
+        window.releaseOldPoll=()=>ok(json);
+      }else ok(json);
+    },fail);
+  });
+  await page.click('[data-watch]');
+  await page.waitForFunction(()=>!!window.releaseOldPoll);
+  await page.click('[data-watch]');
+  await sales.insertOne({...pending});
+  await page.click('[data-watch]');
+  await waitText('#ai-assist-chat','Awaiting acceptance: 3');
+  await page.evaluate(()=>window.releaseOldPoll());
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+  const result=await page.evaluate(()=>({
+    answer:document.querySelector('[data-order-status]').innerText,
+    draft:document.querySelector('#ai-assist-chat textarea').value,
+    calls:window.events.filter(e=>e.route==='ask-posnic/orders/status').map(e=>e.status)
+  }));
+  assert.match(result.answer,/Awaiting acceptance: 3/);
+  assert.equal(await page.$$eval('#ai-assist-chat .assist-answer',nodes=>nodes.filter(n=>n.innerText.includes('Awaiting acceptance')).length),1);
+  assert.equal(result.draft,draft);
+  assert.deepEqual(result.calls,[200,200,200]);
+  await page.screenshot({path:path.join(dir,'watch.png')});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{help_enabled:false}},{upsert:true});
+  await page.click('[data-watch]');
+  await page.click('[data-watch]');
+  await waitText('[data-watch]','Watch orders');
+  assert.doesNotMatch(await page.$eval('#ai-assist-chat',n=>n.innerText),/Awaiting acceptance/);
+  assert.equal(await page.evaluate(()=>window.events.at(-1).status),403);
+  fs.writeFileSync(path.join(dir,'watch.json'),JSON.stringify(result,null,2));
+});
+
 test('live order visibility follows current permissions across saved answers and both chat lists',async t=>{
   const features=db.collection('branch_features'),users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
   const feature=await features.insertOne({...scope,table_options:'enable'});
   t.after(()=>features.deleteOne({_id:feature.insertedId}));
   const auth={bearer:staffToken},filter={license:String(license)};
   const set=fields=>users.updateOne({_id:cashier},{$set:fields});
-  await set({'access.dashboard.financials':true});
+  await set({'access.dashboard.financials':false});
   await prefs.insertOne({...filter,help_enabled:true,insights_enabled:true});
   await db.collection('sales').insertOne({...scope,sale_process:'KOT',payment_status:'Unpaid',table_number:'Garden',dine_type:'Dine-in',
     order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING});
@@ -7015,18 +7065,28 @@ test('live order visibility follows current permissions across saved answers and
       }
     }
   };
+  const refresh=async status=>{
+    const result=await call(assistant+'orders/status',{...auth,status,envelope:true});
+    if(status===200)assert.equal(result.data.answer,queue.answer);
+    else assert.doesNotMatch(JSON.stringify(result),/Awaiting acceptance/);
+  };
+  await refresh(200);
   await visible(true,'initial');
+  await set({'access.dashboard.financials':true});
   for(const key of ['read','session_filter']){
     await set({['access.sales.'+key]:key==='session_filter'});
     await visible(false,key);
+    await refresh(403);
     await set({['access.sales.'+key]:key==='read'});
   }
   for(const key of ['help_enabled','insights_enabled']){
     await prefs.updateOne(filter,{$set:{[key]:false}});
     await visible(false,key);
+    await refresh(403);
     await prefs.updateOne(filter,{$set:{[key]:true}});
   }
   await visible(true,'restored');
+  await refresh(200);
 });
 
 test('restaurant occupancy separates tables from kitchen tickets, rooms and unassigned orders',async t=>{
@@ -27138,7 +27198,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
         const transferDecision=o.method==='POST' && /^ask-posnic\/transfers\/[a-f0-9]{24}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/supplier-payments/') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/supplier-payments/') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/orders/status','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
