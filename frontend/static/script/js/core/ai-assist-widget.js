@@ -4144,7 +4144,18 @@ $(function () {
             answer.text(directory===reply?currentLabel+'\n\n'+directory.answer:directory.answer);
         }
     }
-    const checkedReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
+    const breakdowns={
+        profit_opportunities:{page:'#/sales',file:'profit_opportunities',fields:['Product','Units below cost','Sale lines','Overall gross profit','Shortfall','Next step']},
+        purchase_budget:{page:'#/purchaseorders',file:'purchase_budget',fields:['Item','Need','Buy','Unit cost','Spend','Status']},
+        sales_forecast:{page:'#/sales',file:'sales_forecast',fields:['Month','Actual sales','Bills','Past estimate','Forecast month','Forecast sales','Mean absolute error']},
+        daily_discounts:{page:'#/sales',file:'daily_discounts',fields:['Sale date','Discounts','Discounted bills']},
+        daily_refunds:{page:'#/sales',file:'daily_refunds',fields:['Return date','Refunds','Returns']},
+        weekly_sales:{page:'#/sales',file:'weekly_sales',fields:['Week starting','Sales','Bills','Period']},
+        monthly_sales:{page:'#/sales',file:'monthly_sales',fields:['Month','Sales','Bills','Period']},
+        payment_mix:{page:'#/paymentReport',file:'sales_by_payment',fields:['Payment method','Sales','Share (%)']},
+        category_performance:{page:'#/categoryReport',file:'sales_by_category',fields:['Category','Sales','Share (%)','Units sold']},
+    };
+    const checkedReports=new Set([...Object.keys(breakdowns),'employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
         'business_health','business_review','comparison','quote_funnel']);
     async function currentReportAccess(id){
         if(id){
@@ -5477,17 +5488,6 @@ $(function () {
             }
             return;
         }
-        const breakdowns={
-            profit_opportunities:{page:'#/sales',file:'profit_opportunities',fields:['Product','Units below cost','Sale lines','Overall gross profit','Shortfall','Next step']},
-            purchase_budget:{page:'#/purchaseorders',file:'purchase_budget',fields:['Item','Need','Buy','Unit cost','Spend','Status']},
-            sales_forecast:{page:'#/sales',file:'sales_forecast',fields:['Month','Actual sales','Bills','Past estimate','Forecast month','Forecast sales','Mean absolute error']},
-            daily_discounts:{page:'#/sales',file:'daily_discounts',fields:['Sale date','Discounts','Discounted bills']},
-            daily_refunds:{page:'#/sales',file:'daily_refunds',fields:['Return date','Refunds','Returns']},
-            weekly_sales:{page:'#/sales',file:'weekly_sales',fields:['Week starting','Sales','Bills','Period']},
-            monthly_sales:{page:'#/sales',file:'monthly_sales',fields:['Month','Sales','Bills','Period']},
-            payment_mix:{page:'#/paymentReport',file:'sales_by_payment',fields:['Payment method','Sales','Share (%)']},
-            category_performance:{page:'#/categoryReport',file:'sales_by_category',fields:['Category','Sales','Share (%)','Units sold']},
-        };
         if(report.customer_profile && report.scope && /^[a-f0-9]{24}$/i.test(report.customer_id)) {
             const actions=$('<div class="assist-record-actions assist-profile-actions assist-sales-downloads">').appendTo(feed);
             const revision=scopeRevision;
@@ -5514,11 +5514,11 @@ $(function () {
             const views=report.presentations || [report.presentation];
             if (!views.some(view=>view?.rows?.length)) return;
             if (views.every(view=>view?.currency && view.columns.length+(report.intent==='sales_forecast'?3:0)===breakdown.fields.length)){
-                const actions=$('<div class="assist-record-actions">').appendTo(feed);
+                const actions=reportControls(report);
                 recordLink(actions,breakdown.page,breakdown.page==='#/sales'
                     ? i18n.t('lang_sales_history','Sales History') : i18n.t('lang_view_report','View report'));
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    if(!current())return 0;
+                    if(!await canExportSnapshot(report,current))return 0;
                     const warnings=views.some(view=>view.warning);
                     const ranges=report.intent==='sales_forecast' && views.every(view=>view.projection);
                     const lines=views.flatMap(view=>{
