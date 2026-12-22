@@ -22234,6 +22234,80 @@ test('pending review checks the quoted amount and binds approval to the exact re
   assert.equal(await db.collection('quotes').countDocuments(scope),0);
 });
 
+for(const stage of ['confirm','reopen','cancel','second supplier','recovery'])
+for(const change of ['shop','operator','read only'])
+test('draft permissions during '+stage+' after '+change+' changes',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const prefs=db.collection('ask_posnic_preferences'),shop={license:String(license)};
+  const users=db.collection('users'),operator={_id:owner};
+  const prior=await prefs.findOne(shop),user=await users.findOne(operator);
+  await setMode('ask');
+  const proposal=await ask(question);
+  const id=proposal.purchase_action_id,route='actions/'+id;
+  const key={_id:new ObjectId(id)},drafts=db.collection('ask_posnic_action_drafts');
+  const recovery=stage==='recovery';
+  if(recovery){
+    await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+    try{await post('actions/confirm',{token:proposal.purchase_review},{status:400});}
+    finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  }
+  const before=await drafts.findOne(key),start=await snapshot();
+  assert.equal(before.status,recovery?'needs_review':'pending');
+  assert.deepEqual(start,{orders:recovery?[[0,'Tea supplier',2,16]]:[],stock:[10,10]});
+  let changed=false;
+  const revoke=async()=>{
+    if(changed)return;
+    changed=true;
+    if(change==='shop')await prefs.updateOne(shop,{$pull:{allowed_actions:'purchase_order'}});
+    if(change==='operator')await users.updateOne(operator,{$set:{'access.receiving.write':false}});
+    if(change==='read only')await setMode('read');
+  };
+  const cancel=stage==='cancel',reopen=stage==='reopen',between=stage==='second supplier',partial=between||recovery;
+  const target=cancel?require('../../src/services/ask-posnic-platform.service'):
+    between?require('../../src/repositories/purchase-order.repository').prototype:
+      require('../../src/services/ask-posnic-action-validation.service');
+  const method=cancel?'getPreferences':between?'upsertOrder':'validateInventory';
+  const original=target[method];
+  const hook=t.mock.method(target,method,async function(...args){
+    const result=await original.apply(this,args);
+    if(!cancel||args[0].path.endsWith('/cancel'))await revoke();
+    return result;
+  });
+  const endpoint=cancel?route+'/cancel':(reopen||recovery)?route+'/resume':'actions/confirm';
+  const body=reopen?{reopen:true}:recovery?{}:{token:proposal.purchase_review};
+  const evidence={question,stage,change,start};
+  const save=()=>{if(process.env.ASSIST_MONEY_POLICY)fs.writeFileSync(
+    path.join(process.env.ASSIST_MONEY_POLICY,'access-'+stage+'-'+change+'.json'),JSON.stringify(evidence,null,2));};
+  try{
+    await post(endpoint,body,{status:403,onStatus:code=>{evidence.http=code;}});
+  }finally{
+    hook.mock.restore();
+    if(change==='shop')await prefs.replaceOne(shop,prior);
+    if(change==='operator')await users.updateOne(operator,{$set:{access:user.access}});
+    if(change==='read only')await setMode('ask');
+    const current=await drafts.findOne(key);
+    Object.assign(evidence,{changed,status:current.status,rotated:current.nonce!==before.nonce,after:await snapshot()});
+    save();
+  }
+  assert.ok(changed);
+  assert.equal(evidence.rotated,false);
+  assert.deepEqual(evidence.after,{orders:partial?[[0,'Tea supplier',2,16]]:[],stock:[10,10]});
+  if(reopen||cancel){
+    assert.deepEqual(await drafts.findOne(key),before);
+    await post('actions/confirm',{token:proposal.purchase_review});
+  }else{
+    assert.equal(evidence.status,'needs_review');
+    if(recovery)assert.deepEqual(await drafts.findOne(key),before);
+    const retry=await post(route+'/resume',{},{status:201});
+    assert.equal(retry.recovery.remaining,partial?1:2);
+    await post('actions/confirm',{token:retry.token});
+    await post('actions/confirm',{token:retry.token},{status:400});
+  }
+  evidence.recovered=await snapshot();
+  assert.deepEqual(evidence.recovered,{orders:[[0,'Tea supplier',2,16],[1,'Cup supplier',3,12]],stock:[10,10]});
+  save();
+});
+
 for(const stage of ['confirm','cancel','reopen','signed deadline','stored deadline','accepted'])
 test('pending draft database deadline during '+stage,async t=>{
   const {question,snapshot}=await twoSupplierOrder(t);

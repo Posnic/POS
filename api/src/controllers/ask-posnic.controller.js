@@ -3702,8 +3702,9 @@ class AskPosnicController {
           if (!preferences.allowed_actions.includes(type))
             throw Object.assign(new Error('That AI Assist action is disabled.'), { statusCode: 403 });
           if (!canPrepare(req, type)) throw Object.assign(new Error('Your role cannot confirm that action.'), { statusCode: 403 });
+          const verifyWrite = require('../services/ai-assist-verified-read').beforeWrite(req, preferences);
           if (type === 'purchase_return') {
-            await require('../services/ai-assist-access').requireMode(req,'write');
+            await verifyWrite();
             const result = await require('../models/receiving-return.model').returnReceivingOrder({id:payload.id,items_return:payload.lines},payload.revision,draft._id);
             if (!result.status) throw new Error(result.message);
             return {purchase_id:payload.id,return_id:result.data.receiving_id};
@@ -3723,6 +3724,9 @@ class AskPosnicController {
             const created = [];
             for (const [index, order] of (payload.orders || []).entries()) {
               const step = draft.resume_steps ? draft.resume_steps[index] : index;
+              // Each supplier order is an independent write. Keep recorded
+              // steps recoverable if access changes between suppliers.
+              await verifyWrite();
               const result = await repository.upsertOrder(
                 {
                   ...order,
@@ -3747,6 +3751,7 @@ class AskPosnicController {
           }
           if (type === 'stock_count') {
             const repository = new InventoryCountRepository();
+            await verifyWrite();
             const result = await repository.createDraft(
               { items: payload.items, scope: payload.scope, notes: 'Prepared by AI Assist' },
               actionContext
@@ -3756,6 +3761,7 @@ class AskPosnicController {
             return { stock_count: result.data };
           }
           if (type === 'campaign') {
+            await verifyWrite();
             const result = await new CampaignService().save('', payload, actionContext);
             if (!result.status)
               throw new Error(result.message || 'Could not create campaign draft');
@@ -3763,6 +3769,7 @@ class AskPosnicController {
           }
           if (type === 'sale_draft') {
             await validateQuotation(req,await dashboardController.ensureContext(req),payload);
+            await verifyWrite();
             const result = await new (require('../repositories/quote.repository'))().upsertQuote(
               payload,
               '',
@@ -3774,6 +3781,7 @@ class AskPosnicController {
           if (type === 'supplier_message') {
             const messages = require('../services/ask-posnic-supplier-message.service');
             await messages.validate(await dashboardController.ensureContext(req), payload);
+            await verifyWrite();
             return { supplier_message: await messages.save(payload, actionContext) };
           }
           throw new Error('That action executor is not available.');
@@ -3829,7 +3837,8 @@ class AskPosnicController {
     if (!platform.capabilityAllowed(preferences, 'actions', req.user))
       return res.status(403).json({type:'error', message:'Actions are disabled.', data:null});
     const data = await platform.cancelDraft(req, req.params.id, req.body?.token,
-      type => preferences.allowed_actions.includes(type) && canPrepare(req,type));
+      type => preferences.allowed_actions.includes(type) && canPrepare(req,type),
+      require('../services/ai-assist-verified-read').beforeWrite(req,preferences));
     if (!data) return res.status(409).json({type:'error', message:'Unable to cancel this review. Check its status.', data:null});
     return res.json({type:'success', message:'Review cancelled.', data});
   }
@@ -3845,23 +3854,25 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Your role cannot recover action drafts.', data: null });
     try {
       const model = await dashboardController.ensureContext(req);
+      const verifyWrite = require('../services/ai-assist-verified-read').beforeWrite(req,preferences);
       const data = await platform.resumeDraft(req, req.params.id, async (payload, type) => {
         if(type==='purchase_order' && payload.schedule_id)await require('../services/ai-assist-replenishment').recheck(req,model,payload);
         if (type === 'purchase_order' && payload.source === 'demand')
           requireReorderAccess(req, preferences);
         if (['purchase_order', 'stock_count'].includes(type))
-          return require('../services/ask-posnic-action-validation.service').validateInventory(
+          await require('../services/ask-posnic-action-validation.service').validateInventory(
             type,
             payload,
             model
           );
         if (type === 'sale_draft')
-          return validateQuotation(req,model,payload);
+          await validateQuotation(req,model,payload);
         if (type === 'supplier_message')
-          return require('../services/ask-posnic-supplier-message.service').validate(
+          await require('../services/ask-posnic-supplier-message.service').validate(
             model,
             payload
           );
+        await verifyWrite();
       },req.body?.reopen===true, type => preferences.allowed_actions.includes(type) && canPrepare(req,type));
       return res
         .status(201)

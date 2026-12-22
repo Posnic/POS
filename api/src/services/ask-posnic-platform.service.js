@@ -1052,7 +1052,7 @@ function verifyDraftToken(req, token) {
 
 // Only the approval shown to this operator can be withdrawn. Reopening
 // rotates the nonce. Recovery attempts may already have written records.
-async function cancelDraft(req, id, token, permitted) {
+async function cancelDraft(req, id, token, permitted, verifyWrite) {
   let review;
   try { review = verifyDraftToken(req, token); } catch { return null; }
   const {decoded,s} = review;
@@ -1061,6 +1061,7 @@ async function cancelDraft(req, id, token, permitted) {
   const drafts = await collection('ask_posnic_action_drafts');
   const match = {_id:new ObjectId(id), ...s, type:decoded.type, nonce:decoded.nonce,
     resume_steps:{$exists:false}, confirmed_at:{$exists:false}};
+  await verifyWrite();
   const cancelled = await drafts.updateOne({...match, status:'pending', expires_at:{$gt:now()},
     ...pendingDeadline(decoded.expires)},
     {$set:{status:'cancelled',cancelled_at:now()}});
