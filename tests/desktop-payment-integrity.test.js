@@ -418,6 +418,7 @@ test('successful-sale reset clears charges before the next customer is billed', 
   win.eval(source.slice(start,end));
   sales.charges=[{name:'Previous service',amount:20,taxed:true,tax_amount:.05}];
   sales._chargeTaxShown=true;
+  sales.saleDoneTimer={start(){}};
   sales.customerViewDisplay=()=>{};
   sales.chargesTotal=()=>sales.charges.reduce((n,c)=>n+c.amount,0);
   sales.chargesTax=()=>sales.charges.reduce((n,c)=>n+c.tax_amount,0);
