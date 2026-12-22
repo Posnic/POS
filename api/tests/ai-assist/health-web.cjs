@@ -150,6 +150,7 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
     for(const [kind,question,expected] of [
       ['profit','Explain why my revenue increased but profit decreased last month.',/Previous start UTC/],
       ['monthly','Generate a monthly business performance report.',/Net profit/],
+      ['quotes','Show quote conversion funnel today',/Quotes created/],
     ]){
       const count=await page.evaluate(()=>window.exports.length);
       await page.type('textarea[aria-label="Message AI Assist"]',question);
