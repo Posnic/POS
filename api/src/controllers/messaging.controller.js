@@ -321,6 +321,21 @@ class MessagingController extends BaseController {
       const runner = require('../services/ask-posnic-runner.service');
       const denied = reportPermissionError(req.user, row.report);
       if (denied) return this.error(res, denied, 403);
+      // The screen may predate a change made by another operator. Never use
+      // client fields for delivery, only to match what the operator reviewed.
+      const shown = req.body;
+      if (
+        !shown ||
+        !(row.updated_at instanceof Date) ||
+        !Number.isFinite(+row.updated_at) ||
+        shown.revision !== row.updated_at.toISOString() ||
+        ['destination', 'channel', 'report'].some((field) => shown[field] !== row[field])
+      )
+        return this.error(
+          res,
+          'Report delivery changed. Refresh and check the recipient before testing again.',
+          409
+        );
       const db = await BaseModel.getDb();
       const report = await runner.buildReport(row, new Date(), db);
       await runner.authorize(db, row, report);
