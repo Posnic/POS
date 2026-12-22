@@ -2,6 +2,8 @@ const { describe, test, before: beforeAll, after: afterAll } = require('node:tes
 const assert = require('node:assert/strict');
 const { MongoClient, ObjectId } = require('../api/node_modules/mongodb');
 const { withDatabase, ciDatabaseName } = require('../api/tests/api/ci-database');
+const Base = require('../api/src/models/base.model');
+const originalDatabase = Base.database;
 const demoData = require('../api/src/services/demo-data');
 const originalDemoFilter = demoData.filter;
 const ItemRepository = require('../api/src/repositories/item.repository');
@@ -16,7 +18,11 @@ describeDb('sales shelves page families in the database', () => {
   const context = { branchId, licenseId };
   beforeAll(async () => {
     client = new MongoClient(withDatabase(process.env.CI_MONGODB_URI, ciDatabaseName()), { serverSelectionTimeoutMS: 3000 });
-    await client.connect(); db = client.db(); demoData.filter = async () => ({});
+    await client.connect(); db = client.db();
+    // The item search constructs a settings repository even with a fixed
+    // settings group. Keep its eager connection on the same isolated database.
+    Base.database = db;
+    demoData.filter = async () => ({});
     SettingsRepository.prototype.resolveGroup = async () => ({ status: true, data: { values: {} } });
     repo = Object.create(ItemRepository.prototype); repo.collectionName = 'items'; repo.getCollection = async () => db.collection('items');
     const row = (name, extra = {}) => ({ name, branch_access: [{ branch_id: branchId }], license: licenseId,
@@ -34,7 +40,7 @@ describeDb('sales shelves page families in the database', () => {
       row('Excluded tenant', { license: new ObjectId() }),
     ]);
   });
-  afterAll(async () => { demoData.filter = originalDemoFilter; SettingsRepository.prototype.resolveGroup = originalResolveGroup; if (db) await db.dropDatabase(); if (client) await client.close(); });
+  afterAll(async () => { Base.database = originalDatabase; demoData.filter = originalDemoFilter; SettingsRepository.prototype.resolveGroup = originalResolveGroup; if (db) await db.dropDatabase(); if (client) await client.close(); });
   test('48 tiles on the first page, complete family, every item reachable exactly once', async () => {
     let offset = 0, ids = [];
     const first = await repo.getOnlineSalesItems({ tilePage: true, limit: 48 }, context);

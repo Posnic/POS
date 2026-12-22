@@ -32,6 +32,23 @@ async function prepare(model, input) {
   return { source: input.source === 'document' ? 'document' : 'pdf', orders: [...orders.values()] };
 }
 async function validate(model, payload) {
+  if (
+    payload.review_currency &&
+    payload.review_currency !==
+      (await require('./ai-assist-inventory-chat').purchaseCurrency(model))
+  )
+    throw Error('The outlet currency changed. Review purchase costs again.');
+  if (payload.requested_supplier) {
+    const supplier = await require('./ai-assist-inventory-chat').orderSupplier(
+      model,
+      payload.requested_supplier
+    );
+    if (
+      supplier.name !== payload.requested_supplier.name ||
+      payload.orders.some((order) => order.supplier_id !== supplier.id)
+    )
+      throw Error('The requested supplier changed. Prepare a new purchase order.');
+  }
   const items = await model.getCollection('items');
   for (const order of payload.orders)
     for (const line of order.items) {

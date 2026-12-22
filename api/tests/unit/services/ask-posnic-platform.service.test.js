@@ -42,6 +42,229 @@ describe('follow-up history scope and retention', () => {
   });
 });
 
+describe('Search across published cloud and shop sources', () => {
+  const BaseModel = require('../../../src/models/base.model');
+  const req = { user: { _id: 'user', license: 'shop', branch_id: 'outlet' } };
+  afterEach(() => {
+    delete BaseModel.prototype.getCollection;
+  });
+
+  test.each([0, 499, 500, 1001])('finds a shop FAQ after %i published documents', async (count) => {
+    const faq = {
+      _id: 'local',
+      title: 'Who approves a refund?',
+      kind: 'faq',
+      content: 'The duty manager.',
+    };
+    const find = jest.fn(async function* () {
+      for (let i = 0; i < count; i++)
+        yield { _id: i, title: 'Refund rules', content: 'A supervisor approves refund requests.' };
+      yield faq;
+    });
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'Who approves a REFUND')).toEqual([
+      expect.objectContaining({ exact: true, document_id: 'local', text: faq.content }),
+    ]);
+    expect(find).toHaveBeenCalledWith({
+      license: 'shop',
+      status: 'published',
+      visibility: 'customer',
+    });
+  });
+
+  test.each([
+    ['Who can change cashier privileges?', 'Manage employee permissions and staff access.'],
+    ['Why is the till printer silent?', 'Select a receipt printer and print a test receipt.'],
+    ['What merchandise is running low?', 'Review stock on hand and reorder levels for products.'],
+    [
+      'Can I give money back for a defective purchase?',
+      'Return sold goods and refund the customer from a paid invoice.',
+    ],
+    ['How do I see vendor dues?', 'Review outstanding supplier balances.'],
+    ['Where are client rewards?', 'Check customer loyalty points.'],
+    ['How do I print SKU stickers?', 'Print labels for each barcode.'],
+    ['Move goods between stores', 'Transfer inventory between outlets.'],
+  ])(
+    'retrieves approved wording for %s without asserting an exact answer',
+    async (question, content) => {
+      async function* find() {
+        yield {
+          _id: 'other',
+          title: 'Security',
+          content: 'A supervisor can change the till password.',
+        };
+        yield { _id: 'guide', title: 'Manual', content };
+      }
+      BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+      const [result] = await platform.retrieve(req, question);
+      expect(result).toMatchObject({ document_id: 'guide', text: content });
+      expect(result.exact).toBeFalsy();
+      expect(result.manual).toBeFalsy();
+    }
+  );
+
+  test.each([0, 500, 1001])(
+    'complete topic survives partial matches after %i documents',
+    async (count) => {
+      async function* find() {
+        yield { _id: 'partial', title: 'Register', content: 'Count the till in silent mode.' };
+        for (let i = 0; i < count; i++)
+          yield { _id: i, title: 'Billing', content: 'Accept cash at checkout.' };
+        yield {
+          _id: 'guide',
+          title: 'Hardware',
+          content: 'Print a test page on the receipt printer.',
+        };
+      }
+      BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+      const question = 'Why is the till printer silent?';
+      expect((await platform.retrieve(req, question, 1)).map((m) => m.document_id)).toEqual([
+        'guide',
+      ]);
+      expect((await platform.retrieve(req, question)).map((m) => m.document_id)).toEqual([
+        'guide',
+        'partial',
+      ]);
+    }
+  );
+
+  test.each(['own_key', 'managed'])(
+    'a partial vector match cannot displace a complete topic in %s',
+    async (mode) => {
+      const engine = require(
+        mode === 'own_key'
+          ? '../../../src/services/ask-posnic-own-key-semantic.service'
+          : '../../../src/services/ask-posnic-semantic.service'
+      );
+      const ai = require('../../../src/services/ai.service');
+      const partial = 'Check client phone numbers.';
+      async function* find() {
+        for (let i = 0; i < 10; i++)
+          yield { _id: i, title: 'Pricing', content: 'Apply discounts before payment.' };
+        yield { _id: 'a', title: 'Contacts', content: partial };
+        yield { _id: 'b', title: 'Benefits', content: 'Review customer loyalty points.' };
+      }
+      BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+      BaseModel.getDb = jest.fn().mockResolvedValue({});
+      try {
+        jest.spyOn(ai, 'settingsFor').mockResolvedValue({});
+        jest.spyOn(ai, 'modeFor').mockReturnValue(mode);
+        const retrieve = jest
+          .spyOn(engine, 'retrieve')
+          .mockResolvedValue([{ document_id: 'a', chunk: 0, text: partial }]);
+        const hits = await platform.retrieve(req, 'How do I check client rewards?');
+        expect(retrieve).toHaveBeenCalledTimes(1);
+        expect(hits.map((m) => m.document_id)).toEqual(['b', 'a']);
+        expect(hits[0].hybrid_score).toBeLessThan(hits[1].hybrid_score);
+      } finally {
+        delete BaseModel.getDb;
+        jest.restoreAllMocks();
+      }
+    }
+  );
+
+  test('ranks action-specific instructions across chunks and full batches', async () => {
+    const generic = 'Customers earn loyalty points on paid sales.';
+    const instructions = 'Check customer loyalty points under Benefits.';
+    async function* find() {
+      for (let i = 0; i < 502; i++) yield { _id: i, title: 'Points', content: generic };
+      yield { _id: 'late', title: 'Guide', chunks: [generic, instructions] };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'How do I check client rewards?', 1)).toEqual([
+      expect.objectContaining({ document_id: 'late', chunk: 1, text: instructions }),
+    ]);
+  });
+
+  test('unrelated paragraphs and separate documents cannot form one match', () => {
+    const search = require('../../../src/services/ai-assist-help-concepts').conceptSearch(
+      'cashier privileges'
+    );
+    expect(
+      search(
+        [
+          { content: 'Employee scheduling.\n\nDevice permissions.' },
+          { content: 'Employee scheduling.' },
+          { content: 'Device permissions.' },
+        ],
+        3
+      )
+    ).toEqual([]);
+  });
+
+  test('exact FAQ priority is stable across cursor orders and equal publication times', async () => {
+    const question = 'Who approves a refund?';
+    const faq = { title: question, kind: 'faq', published_at: new Date(1000) };
+    const sources = [
+      {
+        ...faq,
+        _id: '9',
+        origin: 'posnic-intranet',
+        content: 'Supervisor',
+        published_at: new Date(3000),
+      },
+      {
+        ...faq,
+        _id: '8',
+        content: 'Cashier',
+        published_at: new Date(999),
+        updated_at: new Date(4000),
+      },
+      { ...faq, _id: '1', content: 'Manager' },
+      { ...faq, _id: '2', content: 'Owner' },
+      { ...faq, _id: '3', content: '  ' },
+    ];
+    for (const rows of [sources, [...sources].reverse()]) {
+      BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find: () => rows });
+      expect(await platform.retrieve(req, 'Who approves a REFUND')).toEqual([
+        expect.objectContaining({ exact: true, document_id: '2', text: 'Owner' }),
+      ]);
+    }
+  });
+
+  test('topic search cannot displace a later exact FAQ', async () => {
+    async function* find() {
+      yield { _id: 'guide', title: 'Access', content: 'Review employee permissions.' };
+      for (let i = 0; i < 500; i++)
+        yield { _id: i, title: 'Accounting', content: 'Close a register.' };
+      yield {
+        _id: 'policy',
+        title: 'Cashier privileges',
+        kind: 'faq',
+        content: 'The shop owner assigns access.',
+      };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'Cashier privileges')).toEqual([
+      expect.objectContaining({ document_id: 'policy', exact: true }),
+    ]);
+  });
+
+  test.each([
+    'cashier privileges for satellite weather',
+    'vendor dues and customer rewards',
+    'employee',
+    'print',
+    'customer loyalty 9000',
+    'cashier privileges for cryptocurrency',
+  ])('does not drop unsupported subjects or combine unrelated sources for %s', (question) => {
+    expect(
+      require('../../../src/services/ai-assist-help-concepts').conceptSearch(question)
+    ).toBeNull();
+  });
+
+  test('retains earlier relevant passages after scanning a later batch', async () => {
+    async function* find() {
+      yield { _id: 'need', title: 'Receipt', content: 'Align receipt printer paper.' };
+      for (let i = 0; i < 501; i++) yield { _id: i, title: 'Inventory', content: 'Count items.' };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'receipt printer paper')).toEqual([
+      expect.objectContaining({ document_id: 'need' }),
+    ]);
+  });
+});
+
 describe('AI Assist capability policy', () => {
   const req = { user: { _id: 'user', license: 'shop', branch_id: 'outlet' } };
 
@@ -199,6 +422,21 @@ describe('AI Assist capability policy', () => {
     }
   });
 
+  test.each(['stock_count', 'sale_draft'])(
+    '%s cannot verify a missing approval or malformed saved line',
+    (type) => {
+      const { matchesApprovedRows } = require('../../../src/services/ask-posnic-action-identity');
+      const item = { item_id: 'product', expected_quantity: 7, qty: 1, unit_price: 3 };
+      const row = { quote_id: 'quote', items: [item] };
+      const key = type === 'stock_count' ? 'items' : 'lines';
+      expect(matchesApprovedRows({ type }, row)).toBe(false);
+      expect(matchesApprovedRows({ type, payload: { [key]: [null] } }, row)).toBe(false);
+      expect(
+        matchesApprovedRows({ type, payload: { [key]: [item] } }, { ...row, items: [null] })
+      ).toBe(false);
+    }
+  );
+
   test('confirmed-action telemetry counts only the first audit projection, including recovery replays', async () => {
     const BaseModel = require('../../../src/models/base.model');
     const metrics = require('../../../src/services/ask-posnic-metrics.service');
@@ -210,6 +448,7 @@ describe('AI Assist capability policy', () => {
       _id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
       type: 'stock_count',
       status: 'completed',
+      payload: { items: [{ item_id: 'product', expected_quantity: 7 }] },
       output: { private: 'business output' },
     };
     BaseModel.prototype.getCollection = jest.fn(async (name) =>
@@ -217,7 +456,9 @@ describe('AI Assist capability policy', () => {
         ? { updateOne }
         : {
             findOne: async () =>
-              name === 'ask_posnic_action_drafts' ? draft : { _id: 'saved-count' },
+              name === 'ask_posnic_action_drafts'
+                ? draft
+                : { _id: 'saved-count', items: [{ item_id: 'product', expected_quantity: 7 }] },
           }
     );
     const actor = {

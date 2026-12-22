@@ -63,7 +63,7 @@ const APP_SHELL_ORIGINS = [
 ];
 
 const REQUEST_HEADERS =
-  'Content-Type, Authorization, X-Requested-With, X-XSRF-TOKEN, X-Device-Id, X-Branch-Id, kioskkey';
+  'Content-Type, Authorization, X-Requested-With, X-XSRF-TOKEN, X-Device-Id, X-Branch-Id, X-Posnic-Assist-Scope, kioskkey';
 
 const REQUEST_METHODS = 'GET,PUT,POST,DELETE,PATCH,OPTIONS';
 

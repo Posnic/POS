@@ -64,7 +64,11 @@ test('the meter is drawn from the answer: the shop currency, a label per feature
     assert.match(JS, new RegExp(`${feature}: PosnicPro\\.i18n\\.t\\('lang_ai_feature_${feature}'`), `${feature} has no name a shopkeeper reads`);
   }
   assert.match(loadSpend, /row\.seconds > 0 \? \(row\.seconds \/ 60\)\.toFixed\(1\) : ''/, 'seconds of voice are not shown as minutes');
-  assert.match(loadSpend, /\$\('#ai_spend_total'\)\.text\(sym \+ ' ' \+ \(data\.total \|\| '0\.00'\)\)/);
+  assert.ok(loadSpend.includes("$('#ai_spend_total').text(amount(total))"));
+  assert.ok(loadSpend.includes('limit.counted != null ? limit.counted : data.total'));
+  assert.ok(loadSpend.includes('sum !== used'));
+  assert.ok(loadSpend.includes('units(limit.remaining) !== Math.max(0, units(data.cap) - used)'));
+  assert.match(pane, /role="meter" aria-labelledby="ai_spend_counted"/);
   assert.match(loadSpend, /Math\.min\(100, Math\.round\(\(total \/ cap\) \* 100\)\)/, 'the bar is not the share of the limit');
   assert.match(loadSpend, /toggleClass\('is-near', pct >= 80\)/, 'the bar does not warn as the limit nears');
   assert.match(loadSpend, /lang_ai_spend_no_cap/, 'a shop with no limit is told nothing');
@@ -73,7 +77,8 @@ test('the meter is drawn from the answer: the shop currency, a label per feature
 test('the folded line and the live switch say the money: spent so far, and the price of a minute', () => {
   assert.ok(pane.includes('id="ai_configured_spent"'), 'the folded line does not say what was spent');
   assert.ok(pane.indexOf('id="ai_configured_spent_wrap"') > pane.indexOf('id="ai_configured_cap"'), 'spent is not beside the limit on the folded line');
-  assert.match(loadSpend, /\$\('#ai_configured_spent'\)\.text\('\\u2248 ' \+ sym \+ ' ' \+ \(data\.total \|\| '0\.00'\)\)/);
+  assert.ok(loadSpend.includes("$('#ai_configured_spent').text('\\u2248 ' + amount(total))"));
+  assert.match(pane, /id="ai_configured_spent_wrap"[^\n]*lang_ai_own_key_total/);
   assert.ok(pane.includes('id="ai_live_voice_rate"'), 'the live switch does not say its price');
   assert.ok(pane.indexOf('id="ai_live_voice_rate"') < pane.indexOf('lang_ai_live_voice_hint">'), 'the price comes after the long hint, where nobody reads it');
   assert.match(loadSpend, /data\.voice\.per_minute/, 'the price of a minute is not taken from the server');
@@ -92,7 +97,14 @@ test('the meter is painted from theme variables, like the key badge above it', (
 
 test('the spend endpoint answers with the currency, the limit, the price of a minute, and the calls and seconds per feature', () => {
   const fn = SPEND.slice(SPEND.indexOf('  async aiSpend(req, res) {'), SPEND.indexOf('module.exports = new ItemsController();'));
-  assert.match(fn, /budget\.currencyOf\(context\)/, 'the currency is not read');
+  assert.match(fn, /budget\.monthlySnapshot\(context\)/, 'read the monthly spend for the selected outlet');
+  assert.match(fn, /const \{ spend, currency, [^}]+\} = snapshot;/, 'the spend and currency must share one snapshot');
+  const start = BUDGET.indexOf('async function monthlySnapshot(context)');
+  const end = BUDGET.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start, 'monthly snapshot function is missing');
+  const snapshot = BUDGET.slice(start, end);
+  assert.match(snapshot, /return\s*\{\s*spend,\s*currency,\s*month:/);
+  assert.match(snapshot, /await currencyOf\(context, \{ fresh: true \}\)/, 'a cached currency can misstate the limit');
   assert.match(fn, /currency: \{ code: currency\.code, symbol: currency\.symbol \}/);
   assert.match(fn, /cap: settings\.cap \? Number\(settings\.cap\)\.toFixed\(2\) : null/);
   assert.match(fn, /per_minute: \(budget\.voiceMinuteMinor\(settings\.model, currency\.rate\) \/ 100\)\.toFixed\(2\)/);
@@ -102,13 +114,15 @@ test('the spend endpoint answers with the currency, the limit, the price of a mi
 });
 
 test('the server clocks the line itself, prices it against the limit, and never counts a tick as a call', () => {
-  assert.match(METER, /const delta = Math\.max\(0, Math\.min\(TICK_MAX_SECONDS, Math\.round\(since\)\)\);/, 'a page could stretch a call by ticking late');
+  assert.match(METER, /new Date\(Math\.max\(Date\.now\(\), last\)\)/, 'clock rollback can reduce billed time');
+  assert.match(METER, /const elapsed = Math\.min\(TICK_MAX_SECONDS \* 1000, now\.getTime\(\) - last\);/, 'a page could stretch a call by ticking late');
+  assert.match(METER, /delta = Math\.round\(milliseconds \/ 1000\) - row\.seconds;/, 'fractional ticks must be rounded cumulatively');
   assert.match(METER, /\.\.\.budget\.voiceTokens\(delta\),\s*seconds: delta,\s*calls: 0/, 'a stretch of line is metered as a call of its own');
-  assert.match(METER, /budget\.withinCap\(context, cap\)/, 'the limit is not checked while the line is open');
+  assert.match(METER, /budget\.withinCap\(context, cap, \{\s*model: row\.model,\s*\.\.\.budget\.voiceTokens\(TICK_MAX_SECONDS\)/, 'the next voice interval must fit under the limit');
   assert.match(METER, /message: 'cap'/, 'past the limit the line is not told to close');
   assert.match(BUDGET, /'gpt-realtime': \{ in: 32, out: 64 \}/, 'the live model is not priced');
   assert.match(BUDGET, /const AUDIO_TOKENS_PER_SECOND = \{ in: 10, out: 8 \};/, 'a second of line has no price');
-  assert.match(BUDGET, /USD_RATES\[parsed\.code\]/, 'the shop currency is not read from the branch');
+  assert.match(BUDGET, /Object\.hasOwn\(USD_RATES, code\)[\s\S]*?rate: USD_RATES\[code\]/, 'the shop currency is not read from the branch');
 });
 
 test('the page keeps the meter wound, hangs up when told, and does not run on when the server is unreachable', () => {

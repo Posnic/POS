@@ -13,6 +13,8 @@ class RegisterModel extends BaseModel {
       register_status: { type: 'String', select: true },
       payment_note: { type: 'String', select: true },
       date: { type: 'Date', select: false },
+      currencyCode: { type: 'String', select: true },
+      currencyDigits: { type: 'Number', select: true },
       opening_float: { type: 'Double', select: true },
       register_opendate: { type: 'Date', select: true },
       register_closedate: { type: 'Date', select: true },

@@ -2432,6 +2432,8 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     // Let Chromium own the asynchronous chooser. A synchronous dialog here
     // blocks the embedded Captain API and KOT polling until somebody closes it.
     const filename = item.getFilename ? item.getFilename() : path.basename(item.getURL());
+    if (webContents && webContents === mainWindow?.webContents)
+      require('./assist-download')(item, webContents);
     const defaultPath = path.join(app.getPath('downloads'), filename || 'download');
     const ext = path.extname(filename || '').replace('.', '');
     const filters = ext

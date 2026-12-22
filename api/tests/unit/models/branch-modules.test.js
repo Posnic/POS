@@ -75,6 +75,23 @@ describe('updateBranchModules', () => {
     });
     expect(rows[0].updated_date).toBeInstanceOf(Date);
   });
+  test.each([false, 'false', 0, '0'])(
+    'preserves AI Assist off value %p across both settings writers',
+    async (value) => {
+      const rows = [{ _id: TARGET, license: LICENSE, module_ai_assist_enable: true }];
+      const model = makeModel(rows);
+      const change = { module_ai_assist_enable: value };
+      expect((await model.updateBranchModules(TARGET, change)).status).toBe(true);
+      expect(rows[0].module_ai_assist_enable).toBe(false);
+      rows.push({ _id: model.branchId, license: LICENSE, module_ai_assist_enable: true });
+      expect((await model.updateCommonSettings({ modules_only: true, ...change })).status).toBe(
+        true
+      );
+      expect(rows[1].module_ai_assist_enable).toBe(false);
+      expect(rows[0].module_ai_assist_enable).toBe(false);
+    }
+  );
+
   test('writes only the sent toggles, parsed by each key`s own rule', async () => {
     const rows = [{ _id: TARGET, license: LICENSE, module_tax_enable: true, sales_prefix: 'SAL' }];
     const model = makeModel(rows);

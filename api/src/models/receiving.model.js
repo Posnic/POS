@@ -1,3 +1,8 @@
+const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock');
+const { stockBalance } = require('../helpers/selling-units');
+const { quantity: purchaseUnits } = require('../services/business-stock-facts');
+const writeStockMovement = require('../utils/write-stock-movement');
+const { purchaseScope, purchaseProductScope } = require('../services/purchase-visibility');
 // src/models/receiving_model.js
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
@@ -476,86 +481,107 @@ receivingSchema.statics.pendingSupplierReportPage = async function (data, option
   }
 };
 
-receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
-  try {
-    const BaseModel = require('./base.model');
-    const baseModel = new BaseModel('receivings');
-    const { ObjectId } = require('mongodb');
+// Preserve the receipt's currency across both report pipelines. Never infer
+// historical precision from the shop's current settings.
+const returnCurrencyFields = Object.fromEntries(
+  Object.keys(require('./receiving-return.model').currencyProjection).map((field) => [
+    field,
+    '$' + field,
+  ])
+);
 
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
+async function supplierReturnQuery(value, options, byItem = false) {
+  const BaseModel = require('./base.model');
+  const baseModel = new BaseModel('receivings');
+  const { ObjectId } = require('mongodb');
 
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) {
-          branchIds.push(new ObjectId(id));
-        }
-      });
-    }
+  const fromDate = baseModel.startingDate(
+    value.starting_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
+  const toDate = baseModel.endingDate(
+    value.ending_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
 
-    let licenseId = value.license || BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
+  const branchIds = [];
+  if (Array.isArray(value.branchid)) {
+    value.branchid.forEach((id) => {
+      if (id && ObjectId.isValid(id)) {
+        branchIds.push(new ObjectId(id));
+      }
+    });
+  }
 
-    const matchFilter = {
-      receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
-    };
-    if (branchIds.length) matchFilter.branch_id = { $in: branchIds };
-    if (licenseId) matchFilter.license = licenseId;
+  let licenseId = value.license || BaseModel.license;
+  if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
+    licenseId = new ObjectId(licenseId);
+  }
 
-    if (value.supplierId) matchFilter.supplier_id = value.supplierId;
-    const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
-    const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-    const skip = (page - 1) * limit;
+  const matchFilter = {
+    is_deleted: { $ne: true },
+    receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
+  };
+  if (!licenseId || !branchIds.length) throw new Error('Branch access required');
+  matchFilter.branch_id = { $in: branchIds };
+  matchFilter.license = licenseId;
 
-    const collection = await baseModel.getCollection('receivings');
+  if (value.supplierId) matchFilter.supplier_id = value.supplierId;
+  const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
+  const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
+  const skip = (page - 1) * limit;
 
-    const unwindStages = [
-      { $unwind: '$items_return' },
-      { $unwind: '$items_return.returnArray' },
-      { $unwind: '$items_return.returnArray.returnValue' },
-      {
-        $set: {
-          eventDate: {
-            $convert: {
-              input: {
-                $ifNull: [
-                  '$items_return.returnArray.returnDate',
-                  '$items_return.returnArray.returnValue.return_date',
-                ],
-              },
-              to: 'date',
-              onNull: null,
-              onError: null,
+  const collection = await baseModel.getCollection('receivings');
+
+  const unwindStages = [
+    { $unwind: { path: '$items_return', includeArrayIndex: 'eventIndex' } },
+    { $unwind: { path: '$items_return.returnArray', includeArrayIndex: 'returnIndex' } },
+    { $unwind: { path: '$items_return.returnArray.returnValue', includeArrayIndex: 'lineIndex' } },
+    {
+      $set: {
+        eventDate: {
+          $convert: {
+            input: {
+              $ifNull: [
+                '$items_return.returnArray.returnDate',
+                '$items_return.returnArray.returnValue.return_date',
+              ],
             },
+            to: 'date',
+            onNull: null,
+            onError: null,
           },
         },
       },
-      { $match: { eventDate: { $gte: new Date(fromDate), $lte: new Date(toDate) } } },
-    ];
+    },
+    { $match: { eventDate: { $gte: new Date(fromDate), $lte: new Date(toDate) } } },
+  ];
 
-    if (value.search) {
-      const literal = new RegExp(value.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      unwindStages.push({
-        $match: {
-          $or: [
-            { receiving_id: literal },
-            { supplier_name: literal },
-            { 'items_return.returnArray.returnId': literal },
-            { 'items_return.returnArray.returnValue.return_id': literal },
-          ],
-        },
-      });
-    }
+  if (value.search) {
+    const literal = new RegExp(value.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const textFilter = {
+      $match: {
+        $or: [
+          { receiving_id: literal },
+          { supplier_name: literal },
+          { 'items_return.returnArray.returnId': literal },
+          { 'items_return.returnArray.returnValue.return_id': literal },
+        ],
+      },
+    };
+    // Searching a line reference in the register must retain the entire credit.
+    if (byItem) unwindStages.push(textFilter);
+    else unwindStages.splice(2, 0, textFilter);
+  }
+  return { collection, matchFilter, unwindStages, skip, page, limit };
+}
 
+receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
+  try {
+    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(
+      value,
+      options
+    );
     const listPipeline = [
       { $match: matchFilter },
       ...unwindStages,
@@ -565,10 +591,15 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
             id: '$_id',
             date: '$eventDate',
             event: '$items_return.returnArray.returnId',
+            eventIndex: '$eventIndex',
+            returnIndex: '$returnIndex',
             receiving_id: '$receiving_id',
             supplier_name: '$supplier_name',
             payment_mode: '$payment_mode',
           },
+          applied: { $first: '$items_return.returnArray.applied_to_balance' },
+          excess: { $first: '$items_return.returnArray.excess_credit' },
+          receiptCurrency: { $first: returnCurrencyFields },
           amount: {
             $sum: {
               $convert: {
@@ -585,8 +616,13 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
       {
         $sort:
           options.sort === 'new' || options.sort === 'old'
-            ? { '_id.date': options.sort === 'old' ? 1 : -1, '_id.id': -1 }
-            : { amount: -1, '_id.id': -1 },
+            ? {
+                '_id.date': options.sort === 'old' ? 1 : -1,
+                '_id.id': -1,
+                '_id.eventIndex': -1,
+                '_id.returnIndex': -1,
+              }
+            : { amount: -1, '_id.id': -1, '_id.eventIndex': -1, '_id.returnIndex': -1 },
       },
       { $skip: skip },
       { $limit: limit },
@@ -596,13 +632,20 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
 
     const list = (aggResults || []).map((doc) => {
       const id = doc._id || {};
+      const currency = require('../utils/currency').snapshot(doc.receiptCurrency);
+      const digits = currency.currencyDigits;
       return {
         date: id.date ? formatDate(id.date) : null,
         id: id.id ? id.id.toString?.() || id.id : '',
         receiving_id: id.receiving_id || '',
         supplier_name: id.supplier_name || '',
         payment_mode: id.payment_mode || '',
-        return: roundToTwo(doc.amount || 0),
+        return: Number((doc.amount || 0).toFixed(digits)),
+        return_id: id.event || '',
+        currency_digits: digits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
+        applied_to_balance: doc.applied ?? null,
+        excess_credit: doc.excess ?? null,
         count: doc.count || 0,
       };
     });
@@ -616,6 +659,8 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
             id: '$_id',
             receiving_id: '$receiving_id',
             event: '$items_return.returnArray.returnId',
+            eventIndex: '$eventIndex',
+            returnIndex: '$returnIndex',
             date: '$eventDate',
           },
         },
@@ -680,32 +725,18 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       }
     }
 
-    if (BaseModel.license) {
-      filters.push({ license: BaseModel.license });
-    }
-
+    const license = value.license || BaseModel.license;
+    if (
+      !ObjectId.isValid(license) ||
+      !branchIds.length ||
+      typeof value.receiving_id !== 'string' ||
+      !value.receiving_id
+    )
+      return { status: false, message: 'Select an outlet and purchase.' };
+    filters.push({ license: new ObjectId(license), is_deleted: { $ne: true } });
     const collection = await baseModel.getCollection('receivings');
-
-    // Debug: Check the filter being used
-    console.log('DEBUG - Filters:', JSON.stringify(filters, null, 2));
-    console.log('DEBUG - Looking for returnId:', value.receiving_id);
-
-    // Debug: Check if document exists with this returnId
-    const testDoc = await collection.findOne({
-      'items_return.returnArray.returnValue.return_id': value.receiving_id,
-    });
-    console.log('DEBUG - Document found:', testDoc ? 'YES' : 'NO');
-    if (testDoc) {
-      console.log('DEBUG - Document structure:', {
-        _id: testDoc._id,
-        receiving_id: testDoc.receiving_id,
-        items_return_count: testDoc.items_return?.length || 0,
-        first_return_returnId: testDoc.items_return?.[0]?.returnArray?.returnId,
-        first_returnValue_return_id:
-          testDoc.items_return?.[0]?.returnArray?.returnValue?.[0]?.return_id,
-      });
-    }
-
+    const page = Math.max(1, Number(options.page) || 1);
+    const limit = Math.max(1, Number(options.limit) || 5);
     const pipeline = [
       ...(filters.length ? [{ $match: { $and: filters } }] : []),
       { $unwind: '$items_return' },
@@ -713,9 +744,12 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       {
         $unwind: {
           path: '$items_return.returnArray.returnValue',
-          preserveNullAndEmptyArrays: true,
+          preserveNullAndEmptyArrays: false,
         },
       },
+      ...(ObjectId.isValid(value.receiving_id)
+        ? []
+        : [{ $match: { 'items_return.returnArray.returnValue.return_id': value.receiving_id } }]),
       {
         $addFields: {
           temp_return_date: '$items_return.returnArray.returnDate',
@@ -727,6 +761,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
             $mergeObjects: [
               { $ifNull: ['$items_return.returnArray.returnValue', {}] },
               {
+                receiptCurrency: returnCurrencyFields,
                 supplier_name: '$supplier_name',
                 supplier_phone: '$supplier_phone',
                 supplier_email: '$supplier_email',
@@ -739,29 +774,20 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
           },
         },
       },
+      {
+        $facet: {
+          rows: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          counts: [{ $count: 'total' }],
+        },
+      },
     ];
 
-    const docs = await collection.aggregate(pipeline).toArray();
-
-    // Debug: Check what fields are available in the results
-    console.log('DEBUG - Aggregated docs count:', docs.length);
-    if (docs.length > 0) {
-      console.log('DEBUG - First doc keys:', Object.keys(docs[0]));
-      console.log('DEBUG - First doc sample:', JSON.stringify(docs[0], null, 2));
-    }
-
-    // Get receiving details for custom_details
+    const [result] = await collection.aggregate(pipeline).toArray();
+    const docs = result.rows;
+    const total = result.counts[0]?.total || 0;
     let customDetails = {};
-    if (docs.length > 0) {
-      let receivingDoc = null;
-      if (value.receiving_id && ObjectId.isValid(value.receiving_id)) {
-        receivingDoc = await collection.findOne({ _id: new ObjectId(value.receiving_id) });
-      } else if (value.receiving_id) {
-        receivingDoc = await collection.findOne({
-          'items_return.returnArray.returnValue.return_id': value.receiving_id,
-        });
-      }
-
+    if (total) {
+      const receivingDoc = await collection.findOne({ $and: filters });
       if (receivingDoc) {
         customDetails = {
           receiving_id: receivingDoc.receiving_id || '',
@@ -800,6 +826,15 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       const taxAmount =
         taxType === 'exclusive' ? (subtotal * taxRate) / 100 : itemPrice * qty - baseSubtotal;
 
+      const currency = require('../utils/currency').snapshot(row.receiptCurrency);
+      const digits = currency.currencyDigits;
+      const gross =
+        row.total_amount != null &&
+        String(row.total_amount).trim() &&
+        Number.isFinite(Number(row.total_amount))
+          ? Number(row.total_amount)
+          : subtotal + taxAmount;
+      const credited = Number(gross.toFixed(digits));
       // Convert return_date to MongoDB extended JSON format
       let returnDateObj = {};
       if (row.return_date) {
@@ -815,7 +850,9 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         item_name: row.item_name || '',
         // Alias used by legacy frontend tables (it reads row.name)
         name: row.item_name || '',
-        total_amount: parseFloat((subtotal + taxAmount).toFixed(2)),
+        total_amount: credited,
+        currencyDigits: digits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
         item_quantity: qty,
         item_price: itemPrice,
         item_code: row.item_code || '',
@@ -823,10 +860,10 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         tax_type: taxType,
         item_discount: discountValue,
         item_discount_percentage: discountPercent,
-        subtotal: parseFloat(subtotal.toFixed(2)),
-        receiving_discount: parseFloat(discountAmount.toFixed(2)),
-        receiving_tax: parseFloat(taxAmount.toFixed(2)),
-        finaltotal: parseFloat((subtotal + taxAmount).toFixed(2)),
+        subtotal: parseFloat(subtotal.toFixed(digits)),
+        receiving_discount: parseFloat(discountAmount.toFixed(digits)),
+        receiving_tax: parseFloat(taxAmount.toFixed(digits)),
+        finaltotal: credited,
         supplier_name: row.supplier_name || '',
         supplier_phone: row.supplier_phone || '',
         supplier_email: row.supplier_email || '',
@@ -840,6 +877,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
     return {
       status: true,
       data: list,
+      total,
       custom_details: customDetails,
       message: 'Return receiving product details fetched successfully',
     };
@@ -962,139 +1000,66 @@ receivingSchema.statics.productBasedReceivingReturnReportPage = async function (
   options = {}
 ) {
   try {
-    const BaseModel = require('./base.model');
-    const baseModel = new BaseModel('receivings');
-    const { ObjectId } = require('mongodb');
-
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
+    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(
+      value,
+      options,
+      true
     );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) {
-          branchIds.push(new ObjectId(id));
-        }
-      });
-    }
-
-    let licenseId = BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
-
-    const matchFilter = {
-      receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
-      updated_date: { $gte: new Date(fromDate), $lte: new Date(toDate) },
-    };
-    if (branchIds.length) matchFilter.branch_id = { $in: branchIds };
-    if (licenseId) matchFilter.license = licenseId;
-
-    const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
-    const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-    const skip = (page - 1) * limit;
-
-    const collection = await baseModel.getCollection('receivings');
-
-    const unwindStages = [
-      { $unwind: '$items_return' },
-      { $unwind: '$items_return.returnArray' },
-      { $unwind: '$items_return.returnArray.returnValue' },
-    ];
-
-    const listPipeline = [
-      { $match: matchFilter },
-      ...unwindStages,
-      {
-        $group: {
-          _id: {
-            item_id: '$items_return.returnArray.returnValue.item_id',
-            item_name: '$items_return.returnArray.returnValue.item_name',
-            item_code: '$items_return.returnArray.returnValue.item_code',
-            supplier_id: '$supplier_id',
-            supplier_name: '$supplier_name',
-            return_id: '$items_return.returnArray.returnValue.return_id',
-            return_date: '$updated_date',
-          },
-          total_quantity: { $sum: '$items_return.returnArray.returnValue.item_quantity' },
-          total_amount: {
-            $sum: {
-              $multiply: [
-                '$items_return.returnArray.returnValue.item_price',
-                '$items_return.returnArray.returnValue.item_quantity',
-              ],
+    // Page actual return lines. A SKU can occur on several different credits.
+    const source = [{ $match: matchFilter }, ...unwindStages];
+    const sort = ['new', 'old'].includes(options.sort)
+      ? { eventDate: options.sort === 'old' ? 1 : -1 }
+      : { amount: -1 };
+    const docs = await collection
+      .aggregate([
+        ...source,
+        {
+          $project: {
+            eventIndex: 1,
+            returnIndex: 1,
+            lineIndex: 1,
+            eventDate: 1,
+            supplier_id: 1,
+            supplier_name: 1,
+            receiptCurrency: returnCurrencyFields,
+            line: '$items_return.returnArray.returnValue',
+            amount: {
+              $convert: {
+                input: '$items_return.returnArray.returnValue.total_amount',
+                to: 'double',
+                onError: null,
+                onNull: null,
+              },
             },
           },
-          count: { $sum: 1 },
         },
-      },
-      { $sort: { total_amount: -1 } },
-      { $skip: skip },
-      { $limit: limit },
-    ];
-
-    const aggResults = await collection.aggregate(listPipeline).toArray();
-
-    const list = (aggResults || []).map((doc) => {
-      const id = doc._id || {};
-      const formatDate = (date) => {
-        if (!date) return '';
-        const d = new Date(date);
-        return (
-          d
-            .toLocaleDateString('en-US', {
-              month: '2-digit',
-              day: '2-digit',
-              year: 'numeric',
-            })
-            .replace(/\//g, '/') +
-          ' ' +
-          d
-            .toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase()
-            .replace(/\s/g, ' ')
-        );
-      };
-
+        { $sort: { ...sort, _id: -1, eventIndex: -1, returnIndex: -1, lineIndex: 1 } },
+        { $skip: skip },
+        { $limit: limit },
+      ])
+      .toArray();
+    const list = docs.map((doc) => {
+      const currency = require('../utils/currency').snapshot(doc.receiptCurrency);
+      const line = doc.line;
       return {
-        _id: id.item_id?.toString() || '',
-        name: id.item_name || '',
-        total_amount: parseFloat((doc.total_amount || 0).toFixed(2)),
-        item_quantity: doc.total_quantity || 0,
-        item_code: id.item_code || '',
-        count: doc.count || 0,
-        supplier_id: id.supplier_id?.toString() || '',
-        supplier_name: id.supplier_name || '',
-        return_id: id.return_id?.toString() || '',
-        return_date: formatDate(id.return_date),
+        _id: String(line.item_id || ''),
+        name: line.item_name || '',
+        currencyDigits: currency.currencyDigits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
+        total_amount: Number.isFinite(doc.amount)
+          ? Number(doc.amount.toFixed(currency.currencyDigits))
+          : null,
+        item_quantity: line.item_quantity,
+        item_code: line.item_code || '',
+        count: 1,
+        supplier_id: String(doc.supplier_id || ''),
+        supplier_name: doc.supplier_name || '',
+        return_id: String(line.return_id || ''),
+        return_date: formatDate(doc.eventDate),
       };
     });
-
-    const countPipeline = [
-      { $match: matchFilter },
-      ...unwindStages,
-      {
-        $group: {
-          _id: {
-            item_id: '$items_return.returnArray.returnValue.item_id',
-          },
-        },
-      },
-      { $count: 'total' },
-    ];
-
-    const countDocs = await collection.aggregate(countPipeline).toArray();
-    const total = (countDocs[0] && countDocs[0].total) || 0;
+    const [count] = await collection.aggregate([...source, { $count: 'total' }]).toArray();
+    const total = count?.total || 0;
 
     return {
       status: true,
@@ -1325,15 +1290,31 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
     const skip = (page - 1) * limit;
     const collection = await baseModel.getCollection('receivings');
     const numeric = (input) => ({ $convert: { input, to: 'double', onNull: null, onError: null } });
+    // Native line totals include item tax. Freight and other invoice charges
+    // are stored separately from those lines.
+    const invoiceAmount = {
+      $round: [
+        {
+          $ifNull: [
+            {
+              $add: [
+                numeric('$items_total'),
+                { $ifNull: [numeric('$additional_charges_total'), 0] },
+              ],
+            },
+            numeric({ $ifNull: ['$total_amount', '$total'] }),
+          ],
+        },
+        2,
+      ],
+    };
     const [summary = { count: 0, purchased: 0, paid: 0, outstanding: 0, unknown: 0 }] =
       await collection
         .aggregate([
           { $match: filters },
           {
             $project: {
-              amount: numeric({
-                $ifNull: ['$items_total', { $ifNull: ['$total_amount', '$total'] }],
-              }),
+              amount: invoiceAmount,
               paid: numeric('$paid_amount'),
               due: numeric({ $ifNull: ['$balance', '$due_amount'] }),
               status: { $toLower: '$payment_status' },
@@ -1374,14 +1355,18 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         .toArray();
     const total = summary.count;
     const results = await collection
-      .find(filters)
-      .sort(
-        options.sort === 'amount'
-          ? { items_total: -1, _id: -1 }
-          : { date: options.sort === 'old' ? 1 : -1, _id: -1 }
-      )
-      .skip(skip)
-      .limit(limit)
+      .aggregate([
+        { $match: filters },
+        { $set: { invoice_amount: invoiceAmount } },
+        {
+          $sort:
+            options.sort === 'amount'
+              ? { invoice_amount: -1, _id: -1 }
+              : { date: options.sort === 'old' ? 1 : -1, _id: -1 },
+        },
+        { $skip: skip },
+        { $limit: limit },
+      ])
       .toArray();
 
     return {
@@ -1728,6 +1713,148 @@ receivingSchema.statics.getReceivingOrder = async function (receiving_id) {
   }
 };
 
+async function claimPurchaseMovement(collection, receipt, action, options, delivery) {
+  const token = new ObjectId();
+  const result = await collection.updateOne(
+    {
+      _id: receipt._id,
+      license: receipt.license,
+      branch_id: receipt.branch_id,
+      receiving_status: receipt.receiving_status ?? null,
+      ...(action === 'receive'
+        ? {
+            updated_date: receipt.updated_date ?? null,
+            supplier_id: receipt.supplier_id ?? null,
+            is_deleted: receipt.is_deleted ?? null,
+            source_po_id: receipt.source_po_id ?? null,
+          }
+        : {}),
+      ...delivery?.approvalFilter?.(receipt),
+      // Keep sample visibility separate from the approved receipt number.
+      // Either may change between loading the purchase and reserving stock.
+      ...(action === 'receive' && {
+        $and: [await purchaseScope({ licenseId: receipt.license, branchId: receipt.branch_id })],
+      }),
+      items: receipt.items ?? null,
+      stock_movement_pending: { $exists: false },
+    },
+    { $set: { stock_movement_pending: { token, action, at: new Date() } } },
+    options
+  );
+  if (!result.matchedCount)
+    throw Object.assign(
+      new Error(
+        'This purchase has changed or has an unfinished stock movement. Check the purchase and stock log before retrying.'
+      ),
+      { code: 'PURCHASE_MOVEMENT_CONFLICT' }
+    );
+  return token;
+}
+
+// A standalone receipt can overlap a stock adjustment. A physical count
+// replaces the balance, even if it happens to equal our original closing
+// quantity. Only replay a fully journalled sequence of relative changes.
+async function deliveryReversal(logs, line, product, updatedAt) {
+  const changes = await logs
+    .find(
+      {
+        license: line.license,
+        view_item_id: line.view_item_id,
+        _id: { $ne: line._id },
+        created_date: { $gte: line.created_date },
+      },
+      {
+        projection: {
+          adjustment_mode: 1,
+          branch_id: 1,
+          stocklog: 1,
+          created_date: 1,
+          opening_balance: 1,
+          count: 1,
+          closing_balance: 1,
+        },
+      }
+    )
+    .sort({ created_date: 1, _id: 1 })
+    .limit(51)
+    .toArray();
+  if (changes.length > 50) return null;
+  let opening = line.closing_balance;
+  for (const row of changes) {
+    if (
+      !['add', 'subtract'].includes(row.adjustment_mode) ||
+      String(row.branch_id) !== String(line.branch_id) ||
+      row.stocklog !== true ||
+      !(row.created_date instanceof Date) ||
+      ![row.opening_balance, row.count, row.closing_balance].every(
+        (value) =>
+          (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+          Number.isFinite(Number(value))
+      )
+    )
+      return null;
+    const delta = Number(row.count);
+    if (
+      (row.adjustment_mode === 'add' ? delta <= 0 : delta >= 0) ||
+      Number(row.opening_balance) !== opening ||
+      stockBalance(opening, delta) !== Number(row.closing_balance)
+    )
+      return null;
+    opening = Number(row.closing_balance);
+    // Do not consume later replenishments to undo stock already used.
+    if (opening < line.count) return null;
+    updatedAt = row.created_date;
+  }
+  const closing = stockBalance(opening, -line.count);
+  if (closing < 0 || !Number.isFinite(closing)) return null;
+  return {
+    filter: {
+      ...product,
+      available_quantity: opening,
+      updated_date: updatedAt ?? null,
+      'pending_stock_journals.0': { $exists: false },
+    },
+    opening,
+    closing,
+  };
+}
+
+async function reverseDeliveryLines(items, logs, posted, delivery) {
+  for (const { line, updatedAt } of posted.reverse()) {
+    const product = delivery.productFilters.get(String(line.view_item_id));
+    const plan = await deliveryReversal(logs, line, product, updatedAt);
+    if (!plan) return false;
+    const restored = await items.updateOne(plan.filter, {
+      $set: { available_quantity: plan.closing },
+    });
+    if (restored.matchedCount !== 1) return false;
+    const now = new Date();
+    await logs.insertOne({
+      ...line,
+      _id: new ObjectId(),
+      reversal_of: line._id,
+      process: 'Reverse Purchase Receipt',
+      action: 'Void',
+      count: -line.count,
+      opening_balance: plan.opening,
+      closing_balance: plan.closing,
+      date: now,
+      created_date: now,
+      updated_date: now,
+    });
+  }
+  return true;
+}
+
+async function syncPurchaseMovementOrder(receiving, license, options) {
+  if (!receiving.source_po_id) return;
+  const result = await require('../services/po-receive-bridge').syncPoFromReceivings(
+    receiving.source_po_id,
+    { branchId: receiving.branch_id, licenseId: license, ...options }
+  );
+  if (options.session && !result.status) throw new Error(result.message);
+}
+
 /**
  * PHP: receivingInsertUpdate()
  * Create or update a receiving order
@@ -1750,80 +1877,91 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
     const itemsCollection = await baseModel.getCollection('items');
     const stockLogsCollection = await baseModel.getCollection('stocklogs');
     const license = context.license || BaseModel.license;
+    const branchId = context.branchId || BaseModel.currentBranch;
+    if (!branchId || !license)
+      return { status: false, statusCode: 403, message: 'Choose an available outlet' };
     const loggedUser = context.userId || BaseModel.loggedUser;
     const loggedUserName = context.userName || BaseModel.loggedUserName || '';
     const now = new Date();
 
     const receiving = await collection.findOne({
       _id: new ObjectId(String(id)),
+      branch_id: new ObjectId(String(branchId)),
       license: new ObjectId(String(license)),
     });
-    if (!receiving) return { status: false, message: 'Purchase not found' };
+    if (!receiving) return { status: false, statusCode: 404, message: 'Purchase not found' };
     if (receiving.receiving_status === 'Cancelled') {
       return { status: false, message: 'This purchase is already voided' };
     }
 
-    if (receiving.receiving_status === 'Received' || receiving.receiving_status === 'Partial') {
-      for (const line of receiving.items || []) {
-        if (!line.item_id || !ObjectId.isValid(String(line.item_id))) continue;
-        const itemId = new ObjectId(String(line.item_id));
-        /* Reverse what actually went INTO stock - on a partial document
-           that is the cumulative qty_received, not the face quantity. */
-        const qty =
-          line.qty_received !== undefined && line.qty_received !== null
-            ? parseFloat(line.qty_received) || 0
-            : parseFloat(line.item_quantity || 0);
-        if (!qty) continue;
-        const itemDoc = await itemsCollection.findOne({
-          _id: itemId,
-          license: new ObjectId(String(license)),
-        });
-        if (!itemDoc) continue;
-        const tracks = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
-        if (!tracks) continue;
-        const currentQty = parseFloat(itemDoc.available_quantity || 0);
-        const newQty = currentQty - qty;
-        await itemsCollection.updateOne(
-          { _id: itemId, license: new ObjectId(String(license)) },
-          { $set: { available_quantity: newQty } }
-        );
-        await stockLogsCollection.insertOne({
-          stocklog: true,
-          branch_id: receiving.branch_id,
-          view_item_id: itemId,
-          item_barcode_id: itemDoc.barcode_id || '',
-          item_name: line.item_name || itemDoc.name || '',
-          item_quantity: qty,
-          process: 'Void Purchase',
-          reference: receiving.receiving_id,
-          opening_balance: currentQty,
-          closing_balance: newQty,
-          count: -qty,
-          date: now,
-          action: 'Void',
-          changed_by_userid: loggedUser ? new ObjectId(String(loggedUser)) : null,
-          changed_by: loggedUserName,
-          license: new ObjectId(String(license)),
-          created_date: now,
-          updated_date: now,
-        });
+    await writeStockMovement(async (options) => {
+      const movementToken = await claimPurchaseMovement(collection, receiving, 'void', options);
+      if (['Received', 'Partial', 'PartialReturn'].includes(receiving.receiving_status)) {
+        for (const line of receiving.items || []) {
+          if (!line.item_id || !ObjectId.isValid(String(line.item_id))) continue;
+          const itemId = new ObjectId(String(line.item_id));
+          /* Reverse what actually went INTO stock - on a partial document
+             that is the cumulative qty_received, not the face quantity. */
+          const qty =
+            line.qty_received !== undefined && line.qty_received !== null
+              ? parseFloat(line.qty_received) || 0
+              : parseFloat(line.item_quantity || 0);
+          if (!qty) continue;
+          const itemDoc = await moveTrackedPurchaseStock(
+            itemsCollection,
+            itemId,
+            license,
+            -qty,
+            options
+          );
+          if (!itemDoc) continue;
+          const currentQty = Number(itemDoc.available_quantity || 0);
+          const newQty = stockBalance(currentQty, -qty);
+          await stockLogsCollection.insertOne(
+            {
+              stocklog: true,
+              branch_id: receiving.branch_id,
+              view_item_id: itemId,
+              item_barcode_id: itemDoc.barcode_id || '',
+              item_name: line.item_name || itemDoc.name || '',
+              item_quantity: qty,
+              process: 'Void Purchase',
+              reference: receiving.receiving_id,
+              opening_balance: currentQty,
+              closing_balance: newQty,
+              count: -qty,
+              date: now,
+              action: 'Void',
+              changed_by_userid: loggedUser ? new ObjectId(String(loggedUser)) : null,
+              changed_by: loggedUserName,
+              license: new ObjectId(String(license)),
+              created_date: now,
+              updated_date: now,
+            },
+            options
+          );
+        }
       }
-    }
 
-    await collection.updateOne(
-      { _id: receiving._id },
-      {
-        $set: {
-          receiving_status: 'Cancelled',
-          voided_by: loggedUserName,
-          voided_by_id: loggedUser ? new ObjectId(String(loggedUser)) : null,
-          voided_at: now,
-          void_reason: String(reason || '').trim(),
-          updated_date: now,
-          updated_by: loggedUserName,
+      const settled = await collection.updateOne(
+        { _id: receiving._id, 'stock_movement_pending.token': movementToken },
+        {
+          $unset: { stock_movement_pending: '' },
+          $set: {
+            receiving_status: 'Cancelled',
+            voided_by: loggedUserName,
+            voided_by_id: loggedUser ? new ObjectId(String(loggedUser)) : null,
+            voided_at: now,
+            void_reason: String(reason || '').trim(),
+            updated_date: now,
+            updated_by: loggedUserName,
+          },
         },
-      }
-    );
+        options
+      );
+      if (!settled.matchedCount) throw new Error('Purchase void needs reconciliation.');
+      await syncPurchaseMovementOrder(receiving, license, options);
+    });
     return { status: true, message: 'Purchase voided - stock reversed, record kept' };
   } catch (error) {
     console.error('Error in voidReceiving:', error);
@@ -1847,15 +1985,23 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
     const itemsCollection = await baseModel.getCollection('items');
     const stockLogsCollection = await baseModel.getCollection('stocklogs');
     const license = context.license || BaseModel.license;
+    const branchId = context.branchId || BaseModel.currentBranch;
+    if (!branchId || !license)
+      return { status: false, statusCode: 403, message: 'Choose an available outlet' };
     const loggedUser = context.userId || BaseModel.loggedUser;
     const loggedUserName = context.userName || BaseModel.loggedUserName || '';
     const now = new Date();
 
     const receiving = await collection.findOne({
       _id: new ObjectId(String(id)),
-      license: new ObjectId(String(license)),
+      ...(await purchaseScope({ licenseId: license, branchId })),
     });
-    if (!receiving) return { status: false, message: 'Purchase not found' };
+    if (!receiving)
+      return {
+        status: false,
+        statusCode: context.delivery ? 409 : 404,
+        message: 'Purchase not found',
+      };
     if (receiving.receiving_status === 'Cancelled') {
       return { status: false, message: 'This purchase was voided - nothing can be received' };
     }
@@ -1863,6 +2009,24 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       return { status: false, message: 'This purchase is already fully received' };
     }
 
+    if (context.delivery && context.delivery.verify(receiving) !== context.delivery.signature)
+      return {
+        status: false,
+        statusCode: 409,
+        message: 'The purchase changed. Review the quantities again.',
+      };
+    const hasReturns = Boolean(receiving.items_return?.length);
+    if (
+      receiving.receiving_status === 'FullReturn' ||
+      (receiving.receiving_status === 'PartialReturn' &&
+        (receiving.closed_short ||
+          !receiving.items?.some(
+            (line) =>
+              line.qty_received != null && Number(line.qty_received) < Number(line.item_quantity)
+          )))
+    ) {
+      return { status: false, message: 'This returned purchase has no outstanding delivery.' };
+    }
     const receivedOf = (line) => {
       if (line.qty_received !== undefined && line.qty_received !== null) {
         return parseFloat(line.qty_received) || 0;
@@ -1876,15 +2040,24 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       for (const line of receiving.items || []) {
         if (!line.item_id) continue;
         const key = String(line.item_id);
-        const remaining = (parseFloat(line.item_quantity) || 0) - receivedOf(line);
-        if (remaining > 0) pool[key] = (pool[key] || 0) + remaining;
+        const remaining = stockBalance(parseFloat(line.item_quantity) || 0, -receivedOf(line));
+        if (remaining > 0) pool[key] = stockBalance(pool[key] || 0, remaining);
       }
     } else {
       for (const req of payload.lines || []) {
         if (!req || !req.item_id) continue;
-        const qty = parseFloat(req.qty);
-        if (!qty || qty <= 0) continue;
-        pool[String(req.item_id)] = (pool[String(req.item_id)] || 0) + qty;
+        if (req.qty == null || req.qty === '') continue;
+        let qty;
+        try {
+          qty = purchaseUnits(req.qty) / 1000;
+        } catch {
+          return {
+            status: false,
+            message: 'Enter a non-negative delivery quantity with up to three decimal places.',
+          };
+        }
+        if (!qty) continue;
+        pool[String(req.item_id)] = stockBalance(pool[String(req.item_id)] || 0, qty);
       }
     }
     const receivingNow = Object.keys(pool).length > 0;
@@ -1900,11 +2073,12 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       if (!line.item_id) continue;
       const key = String(line.item_id);
       const already = receivedOf(line);
-      const remaining = Math.max(0, (parseFloat(line.item_quantity) || 0) - already);
+      const remaining = Math.max(0, stockBalance(parseFloat(line.item_quantity) || 0, -already));
       const take = Math.min(remaining, pool[key] || 0);
-      pool[key] = (pool[key] || 0) - take;
-      line.qty_received = Math.round((already + take) * 1000) / 1000;
-      if (take > 0) stockDelta[key] = (stockDelta[key] || 0) + take;
+      pool[key] = stockBalance(pool[key] || 0, -take);
+      // Stock and receipt must advance by the same number of thousandths.
+      line.qty_received = (purchaseUnits(already) + purchaseUnits(take)) / 1000;
+      if (take > 0) stockDelta[key] = stockBalance(stockDelta[key] || 0, take);
     }
 
     /* Move the stock that arrived. The log is gated by stock_management,
@@ -1915,70 +2089,171 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       : null;
     const stockManagement = branchDoc?.stock_management === true;
     const stockLogStatus = branchDoc?.stock_management_log !== false;
-    for (const key of Object.keys(stockDelta)) {
-      if (!ObjectId.isValid(key)) continue;
-      const delta = stockDelta[key];
-      const itemDoc = await itemsCollection.findOne({
-        _id: new ObjectId(key),
-        license: new ObjectId(String(license)),
-      });
-      if (!itemDoc || !(itemDoc.track_inventory === true || itemDoc.track_inventory === 'true')) {
-        continue;
-      }
-      const currentQty = parseFloat(itemDoc.available_quantity || 0);
-      const newQty = currentQty + delta;
-      if (stockManagement) {
-        await stockLogsCollection.insertOne({
-          stocklog: stockLogStatus,
-          branch_id: receiving.branch_id,
-          view_item_id: itemDoc._id,
-          item_barcode_id: itemDoc.barcode_id || '',
-          item_name: itemDoc.name || '',
-          item_quantity: delta,
-          process: 'Receive Purchase',
-          reference: receiving.receiving_id,
-          opening_balance: currentQty,
-          closing_balance: newQty,
-          count: delta,
-          date: now,
-          action: 'Add',
-          changed_by_userid: loggedUser ? new ObjectId(String(loggedUser)) : null,
-          changed_by: loggedUserName,
-          license: new ObjectId(String(license)),
-          created_date: now,
-          updated_date: now,
-        });
-      }
-      await itemsCollection.updateOne(
-        { _id: itemDoc._id, license: new ObjectId(String(license)) },
-        { $set: { available_quantity: newQty } }
+    if (context.delivery && !stockManagement)
+      return {
+        status: false,
+        statusCode: 409,
+        message: 'Check outlet stock tracking before receiving.',
+      };
+    const newStatus = await writeStockMovement(async (options) => {
+      // Validate the entire selection before reserving a purchase, including
+      // on standalone servers where a late conflict cannot roll back other lines.
+      const productScope = await purchaseProductScope({ licenseId: license, branchId });
+      const selected = Object.keys(stockDelta);
+      const productFilters = new Map(
+        selected.map((key) => {
+          if (!ObjectId.isValid(key)) return [key, null];
+          const reviewed = context.delivery?.productFilters.get(key);
+          if (context.delivery && !reviewed) return [key, null];
+          const scoped = { ...productScope, _id: new ObjectId(key) };
+          return [key, reviewed ? { $and: [scoped, reviewed] } : scoped];
+        })
       );
-    }
+      const filters = [...productFilters.values()];
+      if (
+        (context.delivery && !filters.length) ||
+        filters.some((filter) => !filter) ||
+        (filters.length &&
+          (await itemsCollection.countDocuments({ $or: filters }, options)) !== filters.length)
+      )
+        throw Object.assign(
+          new Error('Product access or details changed. Review the delivery again.'),
+          { code: 'PURCHASE_MOVEMENT_CONFLICT' }
+        );
+      if (context.delivery) await context.delivery.verifyAccess();
+      const movementToken = await claimPurchaseMovement(
+        collection,
+        receiving,
+        'receive',
+        options,
+        context.delivery
+      );
+      const posted = [];
+      for (const key of selected) {
+        const delta = stockDelta[key];
+        const itemDoc = await moveTrackedPurchaseStock(
+          itemsCollection,
+          key,
+          license,
+          delta,
+          options,
+          productFilters.get(key)
+        );
+        if (!itemDoc && context.delivery) {
+          const claim = {
+            _id: receiving._id,
+            license: receiving.license,
+            branch_id: receiving.branch_id,
+            'stock_movement_pending.token': movementToken,
+          };
+          if (
+            !options.session &&
+            (await collection.findOne(claim, { projection: { _id: 1 } })) &&
+            (await reverseDeliveryLines(
+              itemsCollection,
+              stockLogsCollection,
+              posted,
+              context.delivery
+            ))
+          ) {
+            await collection.updateOne(claim, { $unset: { stock_movement_pending: '' } });
+          }
+          throw Object.assign(
+            new Error('Stock access changed. Check the purchase and stock log before retrying.'),
+            { code: 'PURCHASE_MOVEMENT_CONFLICT' }
+          );
+        }
+        if (!itemDoc) {
+          // Untracked lines are valid. A product that left this outlet after
+          // preflight must not be marked received without moving its stock.
+          if (
+            !(await itemsCollection.findOne(
+              { ...productScope, _id: new ObjectId(key) },
+              { ...options, projection: { _id: 1 } }
+            ))
+          )
+            throw new Error(
+              'Product access changed. Check the purchase and stock log before retrying.'
+            );
+          continue;
+        }
+        const currentQty = Number(itemDoc.available_quantity || 0);
+        const newQty = stockBalance(currentQty, delta);
+        if (stockManagement) {
+          const movement = {
+            stocklog: stockLogStatus,
+            branch_id: receiving.branch_id,
+            view_item_id: itemDoc._id,
+            item_barcode_id: itemDoc.barcode_id || '',
+            item_name: itemDoc.name || '',
+            item_quantity: delta,
+            process: 'Receive Purchase',
+            delivery_claim: movementToken,
+            ...(context.delivery?.eventId ? { assist_delivery: context.delivery.eventId } : {}),
+            reference: receiving.receiving_id,
+            opening_balance: currentQty,
+            closing_balance: newQty,
+            count: delta,
+            date: now,
+            action: 'Add',
+            changed_by_userid: loggedUser ? new ObjectId(String(loggedUser)) : null,
+            changed_by: loggedUserName,
+            license: new ObjectId(String(license)),
+            created_date: now,
+            updated_date: now,
+          };
+          const log = await stockLogsCollection.insertOne(movement, options);
+          if (!options.session && context.delivery)
+            posted.push({
+              line: { ...movement, _id: log.insertedId },
+              updatedAt: itemDoc.updated_date,
+            });
+        }
+      }
 
-    /* Settle the document. */
-    let anyReceived = false;
-    let allFull = true;
-    for (const line of lines) {
-      const ordered = parseFloat(line.item_quantity) || 0;
-      const got = receivedOf(line);
-      if (got > 0) anyReceived = true;
-      if (got < ordered) allFull = false;
-    }
-    let newStatus = allFull ? 'Received' : anyReceived ? 'Partial' : 'Open';
-    const set = {
-      items: lines,
-      receiving_status: newStatus,
-      updated_date: now,
-      updated_by: loggedUserName,
-    };
-    if (payload.close_short === true && newStatus !== 'Received') {
-      set.receiving_status = 'Received';
-      set.closed_short = true;
-      set.closed_short_at = now;
-      set.closed_short_by = loggedUserName;
-      newStatus = 'Received';
-    }
-    await collection.updateOne({ _id: receiving._id }, { $set: set });
+      /* Settle the document. */
+      let anyReceived = false;
+      let allFull = true;
+      for (const line of lines) {
+        const ordered = parseFloat(line.item_quantity) || 0;
+        const got = receivedOf(line);
+        if (got > 0) anyReceived = true;
+        if (got < ordered) allFull = false;
+      }
+      let newStatus = hasReturns
+        ? 'PartialReturn'
+        : allFull
+          ? 'Received'
+          : anyReceived
+            ? 'Partial'
+            : 'Open';
+      const set = {
+        items: lines,
+        receiving_status: newStatus,
+        ...(context.delivery?.eventId
+          ? { last_assist_delivery: context.delivery.eventId, last_delivery_claim: movementToken }
+          : receiving.last_assist_delivery
+            ? { last_assist_delivery: null }
+            : {}),
+        updated_date: now,
+        updated_by: loggedUserName,
+      };
+      if (payload.close_short === true && !allFull) {
+        set.receiving_status = hasReturns ? 'PartialReturn' : 'Received';
+        set.closed_short = true;
+        set.closed_short_at = now;
+        set.closed_short_by = loggedUserName;
+        newStatus = set.receiving_status;
+      }
+      const settled = await collection.updateOne(
+        { _id: receiving._id, 'stock_movement_pending.token': movementToken },
+        { $set: set, $unset: { stock_movement_pending: '' } },
+        options
+      );
+      if (!settled.matchedCount) throw new Error('Purchase receipt needs reconciliation.');
+      await syncPurchaseMovementOrder(receiving, license, options);
+      return newStatus;
+    });
     const movedTotal = Object.values(stockDelta).reduce((a, b) => a + b, 0);
     return {
       status: true,
@@ -1991,6 +2266,10 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       data: { receiving_status: newStatus },
     };
   } catch (error) {
+    if (context.delivery && error.statusCode === 403)
+      return { status: false, statusCode: 403, message: error.message };
+    if (context.delivery && error.code === 'PURCHASE_MOVEMENT_CONFLICT')
+      return { status: false, statusCode: 409, message: error.message };
     console.error('Error in receivePartial:', error);
     return { status: false, message: error.message };
   }
@@ -2061,6 +2340,55 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const itemsCollection = await baseModel.getCollection('items');
     const taxCollection = await baseModel.getCollection('grouptax');
 
+    // Resolve linked costs on the server. Neither a client-supplied price nor
+    // today's catalog cost is evidence of the supplier price on the order.
+    let orderedCosts;
+    const wall = { license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
+    const prior =
+      id &&
+      (await collection.findOne(
+        { _id: new ObjectId(id), ...wall },
+        { projection: { source_po_id: 1, supplier_id: 1 } }
+      ));
+    const source = prior?.source_po_id || data.source_po_id;
+    if (source) {
+      const invalid = {
+        status: false,
+        data: null,
+        message: 'Check the linked purchase order, supplier and items.',
+      };
+      if (
+        !ObjectId.isValid(String(source)) ||
+        (data.source_po_id && String(data.source_po_id) !== String(source))
+      )
+        return invalid;
+      const orders = await baseModel.getCollection('purchase_orders');
+      const order = await orders.findOne({ _id: new ObjectId(String(source)), ...wall });
+      const supplier =
+        data.supplier_id === '[object Object]'
+          ? prior?.supplier_id
+          : data.supplier_id?.$oid || data.supplier_id;
+      if (
+        !order ||
+        order.status === 'cancelled' ||
+        !order.supplier_id ||
+        String(order.supplier_id) !== String(supplier)
+      )
+        return invalid;
+      orderedCosts = new Map();
+      for (const line of order.items || []) {
+        const key = String(line.item_id);
+        if (
+          !Number.isFinite(line.unit_cost) ||
+          line.unit_cost < 0 ||
+          (orderedCosts.has(key) && orderedCosts.get(key) !== line.unit_cost)
+        )
+          return invalid;
+        orderedCosts.set(key, line.unit_cost);
+      }
+      if (items.some((line) => !orderedCosts.has(String(line.item_id)))) return invalid;
+    }
+
     // Process each item
     for (const item of items) {
       let itemId = item.item_id;
@@ -2102,7 +2430,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const itemAmount = (itemDoc.company_price || 0) * itemQuantity;
+      const unitCost = orderedCosts
+        ? orderedCosts.get(String(itemId))
+        : Number(itemDoc.company_price || 0);
+      const itemAmount = orderedCosts
+        ? require('../utils/purchase-order-amount').lineCents(itemQuantity, unitCost) / 100
+        : unitCost * itemQuantity;
 
       // Handle tax
       let itemTax, taxFields, taxName;
@@ -2179,8 +2512,8 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         itemDiscountAmountTotalCalculation = itemAmount;
         totalData.push({ total_Amount: itemDiscountAmountTotalCalculation });
 
-        const taxPrice = ((itemDoc.company_price || 0) * itemTax) / (100 + itemTax);
-        const taxItemPrice = (itemDoc.company_price || 0) - taxPrice;
+        const taxPrice = (unitCost * itemTax) / (100 + itemTax);
+        const taxItemPrice = unitCost - taxPrice;
         const taxDiscountMultiple = taxItemPrice * itemQuantity;
         const taxQuantityMultiple = taxDiscountMultiple;
         itemSubTaxTotalCalculation = (taxQuantityMultiple / 100) * itemTax;
@@ -2222,7 +2555,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       receivingItems.push({
         item_name: itemDoc.name,
         item_sku: itemDoc.itemid,
-        item_price: parseFloat(itemDoc.company_price || 0),
+        item_price: unitCost,
         item_quantity: parseFloat(itemQuantity),
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,
@@ -2404,13 +2737,8 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     if (data.invoice_total_declared !== undefined && String(data.invoice_total_declared) !== '') {
       const declared = parseFloat(data.invoice_total_declared);
       if (!Number.isNaN(declared)) {
-        /* The supplier's printed total includes the charges. */
-        const computedGrand =
-          parseFloat(receivingTotalAmount) +
-          chargesTotal +
-          ((data.exclusive_tax || '').trim() === 'on'
-            ? Math.round(receivingTaxAmount * 100) / 100
-            : 0);
+        /* The invoice includes freight and the tax already counted on each line. */
+        const computedGrand = updateData.total_amount;
         updateData.invoice_total_declared = Math.round(declared * 100) / 100;
         updateData.invoice_total_mismatch = Math.abs(declared - computedGrand) > 0.5;
       }
@@ -2418,7 +2746,32 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
     if (!id) {
       // INSERT new receiving
+      // Capture currency on the invoice itself. Later outlet settings must
+      // never change the denomination of a supplier balance.
+      const branchesCollection = await baseModel.getCollection('branches');
+      const branchDoc = await branchesCollection.findOne({
+        _id: insertData.branch_id,
+        license: insertData.license,
+      });
+      const currency = require('../utils/currency').policy(branchDoc || {});
       const receivingData = { ...insertData, ...updateData };
+      if (currency.currencyCode) {
+        receivingData.currencyCode = currency.currencyCode;
+        receivingData.currencyDigits = currency.currencyDigits;
+        receivingData.currencySymbol = currency.currencySymbol;
+      }
+      // Preserve only an explicit zero settlement. Unknown payment state
+      // stays unknown. Positive settlements require the payment endpoint.
+      if (
+        ['unpaid', 'pending'].includes(data.payment_status) &&
+        (data.paid_amount === 0 || data.paid_amount === '0') &&
+        data.balance == null &&
+        data.due_amount == null &&
+        data.payment_history == null
+      ) {
+        receivingData.payment_status = 'pending';
+        receivingData.paid_amount = 0;
+      }
       receivingData.wording_snapshot =
         await require('../services/document-wording-snapshot').capture(
           await new BaseModel('settings').getCollection('settings'),
@@ -2458,12 +2811,6 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         }
       }
 
-      // Get branch to check stock_management setting (PHP line 411)
-      const branchesCollection = await baseModel.getCollection('branches');
-      const branchDoc = await branchesCollection.findOne({
-        _id: new ObjectId(currentBranch),
-      });
-
       const stockManagement = branchDoc?.stock_management === true;
       const stockLogStatus = branchDoc?.stock_management_log !== false;
 
@@ -2495,7 +2842,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           // PHP checks: $documents['track_inventory'] === true (boolean or string 'true')
           if (itemDoc && (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true')) {
             const currentQty = parseFloat(itemDoc.available_quantity || 0);
-            const newQty = currentQty + itemQuantity;
+            const newQty = stockBalance(currentQty, itemQuantity);
 
             console.log('[RECEIVING MODEL DEBUG] Creating stock log for item:', item.item_id);
 
@@ -2547,7 +2894,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
           if (itemDoc && (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true')) {
             const currentQty = parseFloat(itemDoc.available_quantity || 0);
-            const newQty = currentQty + itemQuantity;
+            const newQty = stockBalance(currentQty, itemQuantity);
 
             await itemsCollection.updateOne(
               { _id: itemId, license: new ObjectId(license) },
@@ -2706,7 +3053,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
             continue;
           }
           const currentQty = parseFloat(itemDoc.available_quantity || 0);
-          const newQty = currentQty + delta;
+          const newQty = stockBalance(currentQty, delta);
           if (stockManagement) {
             await stockLogsCollection.insertOne({
               stocklog: stockLogStatus,
@@ -2870,7 +3217,7 @@ receivingSchema.statics.deleteReceivingCollectionData = async function (ids) {
           // PHP checks: $itemdocuments['track_inventory'] === true (boolean or string 'true')
           if (itemDoc && (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true')) {
             const openingBalance = parseFloat(itemDoc.available_quantity || 0);
-            const newQuantity = openingBalance - itemQuantity;
+            const newQuantity = stockBalance(openingBalance, -itemQuantity);
 
             // Create stock log for DELETE Receiving (PHP line 960-962)
             // Only if stock_management is enabled

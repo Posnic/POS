@@ -487,12 +487,21 @@ test("report editor offers SMS and keeps new schedules off", () => {
 });
 
 test("report submission keeps its result visible and blocks duplicate clicks", () => {
-  const { dom, w, $, writes } = setup();
-  $("body").append(
-    '<div><div><button data-report-test="one">Send test</button></div></div>',
-  );
+  const { dom, w, $, writes, requests } = setup();
+  w.PosnicPro.messageCentre.mount();
+  w.PosnicPro.messageCentre.reports();
+  const saved = {
+    _id: "one", report: "sales", channel: "email", frequency: "daily",
+    destination: "old@example.invalid", updated_at: new Date(100).toISOString(),
+    timezone: "UTC", hour: 8,
+  };
+  requests.at(-1).cb({ type: "success", data: [saved] });
   $("[data-report-test]").trigger("click").trigger("click");
   assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0].payload.data), {
+    revision: saved.updated_at, report: "sales", channel: "email",
+    destination: "old@example.invalid",
+  });
   writes[0].cb({
     type: "error",
     message: "SMS is not configured for this branch",
@@ -502,6 +511,21 @@ test("report submission keeps its result visible and blocks duplicate clicks", (
     "SMS is not configured for this branch",
   );
   assert.equal($("[data-report-test]").prop("disabled"), false);
+  $("[data-report-test]").trigger("click");
+  writes[1].failure({ status: 409 });
+  assert.match($(".report-test-result").text(), /not sent/i);
+  assert.equal($("[data-report-test]").length, 0);
+  $("[data-message-reports-retry]").trigger("click");
+  assert.equal(requests.at(-1).url, "messaging/reports");
+  requests.at(-1).cb({ type: "success", data: [
+    { ...saved, updated_at: new Date(200).toISOString(), destination: "new@example.invalid" },
+  ] });
+  assert.equal(writes.length, 2);
+  assert.match($("#message_report_list").text(), /new@example.invalid/);
+  $("[data-report-test]").trigger("click");
+  assert.equal(JSON.parse(writes[2].payload.data).destination, "new@example.invalid");
+  writes[2].failure({ status: 503 });
+  assert.match($(".report-test-result").text(), /Could not confirm sending/);
   dom.window.close();
 });
 

@@ -63,7 +63,8 @@ async function main(){
       await approve.click();
       await chooseMode('read');
       await chooseMode('ask');
-      assert.equal(await approve.isDisabled(),true);
+      assert.equal(await approve.count(),0);
+      assert.equal(await page.evaluate(()=>calls.filter(c=>c.route.endsWith('/confirm')).length),idx+1);
     }
     sheet.getCell('D2').value={formula:'35*2',result:70};
     await upload('formula.xlsx',Buffer.from(await book.xlsx.writeBuffer()));
@@ -130,7 +131,8 @@ async function main(){
     await upload('ambiguous.csv',Buffer.from('itemid;selling_price\n0007;1,234'));
     await click('Review SKU and selling price only');
     await page.getByText(/without thousands separators/).waitFor();
-    await upload('extra.csv',Buffer.from('itemid,selling_price\n0007,70,50'));
+    await click('Remove attachment');
+    await picker.setInputFiles({name:'extra.csv',mimeType:'text/csv',buffer:Buffer.from('itemid,selling_price\n0007,70,50')});
     await page.getByText(/more columns than its header/).waitFor();
     assert.equal(await page.evaluate(()=>calls.length),beforeInvalid);
     console.log('Verified local CSV and XLSX price-column selection, leading-zero SKUs, explicit approval, formulas and multi-sheet handling.');

@@ -455,13 +455,21 @@ workflow is used. The review modal shows all proposed lines, quantities and
 costs. Inventory, names, supplier assignments and costs are checked again on
 confirmation. If they changed, the user must prepare and review a new draft.
 
-Low-stock purchase orders top up at most 100 tracked active items to 10 units,
-subtracting unreceived quantities on ordered/partially received POs. Draft,
-cancelled and closed POs do not count as incoming. Items already at the target
-do not generate a one-unit order. The review states this rule. Confirmation and
-partial-batch recovery recheck incoming quantities; old drafts without that
-snapshot require fresh preparation. Malformed incoming quantities fail the
-action instead of becoming zero. Stock-count drafts include at most 1,000
+To order from one supplier, enter **Create a purchase order for Northern Drinks**.
+AI Assist asks which items and quantities to order. Enter **3 x SODA** and give
+the unit cost when prompted. Review the supplier, quantities and total, then
+choose **Save purchase order draft**. With chat history off, put the whole
+request in one message, such as **Buy 3 x SODA @ 12.50 from Northern Drinks**.
+The supplier must be visible to the outlet, and every line must belong to that
+supplier. If suppliers share a name, use the full company name.
+
+Low-stock purchase orders use the item's reorder point or the outlet threshold.
+They subtract available stock and the undelivered balance of ordered and
+partially received POs. AI Assist groups the remaining quantities by supplier and
+splits orders at 500 lines per draft. Each review shows the recorded unit costs,
+including explicit zero costs. Add missing costs in the catalog before preparing
+the order. Confirmation rechecks stock, reorder levels, supplier, cost and
+incoming quantities. Stock-count drafts include at most 1,000
 tracked active items. Both exclude soft-deleted items, and confirmation also
 checks unit/barcode changes. Sales drafts exclude soft-deleted catalog items at
 preparation and confirmation while still permitting legitimate untracked sales.
@@ -522,6 +530,34 @@ Owners can schedule daily or weekly sales, profit and low-stock summaries by
 email or WhatsApp. WhatsApp uses the branch's configured messaging provider;
 email uses shop SMTP or the existing platform transport. Console-only mail
 transport is rejected as a delivery configuration.
+
+### Low-stock purchase proposals
+
+In AI Assist settings, open **Schedules**, choose **Add schedule** and select
+**Low-stock purchase proposals**. Choose a daily, weekly or monthly check,
+verify the outlet timezone and save. A chat request such as “Automatically
+prepare purchase orders when stock is low” opens the same setup for review.
+Without a frequency, the proposal defaults to a daily check.
+
+The owner needs Cloud access, an account email, stock management, inventory
+and financial visibility, purchase write access, Insights and the purchase
+order action enabled. The proposal goes only to that account email. The worker
+rechecks access and quantities before delivery. A check with no shortages
+records no changes. An unassigned item appears separately for supplier setup.
+
+Each proposed quantity tops up to the product reorder point or outlet threshold.
+It subtracts on-hand stock and outstanding quantities on ordered or partially
+received orders. Existing drafts do not count as incoming stock. Check the
+Purchase Orders page for earlier drafts to avoid ordering twice. Costs are
+estimates before freight and tax.
+
+To act on the PDF, choose **Review current orders** on the saved schedule.
+AI Assist refreshes stock, incoming orders and costs under the signed-in account.
+Review each supplier and quantity before choosing **Save purchase order draft**.
+This creates a draft in Purchase Orders. No supplier receives the PDF or an order.
+Sending an order and receiving goods remain separate operations.
+
+### Scheduled report worker
 
 Both `api/server.js` and `api/shard.js` start a one-minute runner. The shared
 server opens an explicit tenant context for each active database and skips
@@ -711,7 +747,8 @@ tests are not a substitute for those features or for production acceptance.
 - `GET /api/ask-posnic/status`
 - `POST /api/ask-posnic/ask`
 - `GET|POST /api/ask-posnic/documents`
-- `PATCH /api/ask-posnic/documents/:id/status`
+- `GET /api/ask-posnic/documents/:id?review=1` returns the administrator review and its version.
+- `PATCH /api/ask-posnic/documents/:id/status` requires the [review version and an explicit decision](ai-assist-api.md#review-a-publication-change).
 - `POST /api/ask-posnic/documents/import-bundle`
 - `GET|DELETE /api/ask-posnic/history`
 - `POST /api/ask-posnic/feedback`
@@ -1259,6 +1296,22 @@ collect desktop/community activity. Requests rejected before authentication or
 rate limiting, process crashes and failed best-effort writes may be absent.
 Model-call health currently covers text generation and managed embeddings; own-key
 embedding costs are included when recorded, but their health is not instrumented.
+
+For a local performance review, pass daily rows from one shop and period to
+`latencySummary(rows, kind, domain)` in `ask-posnic-metrics.service.js`.
+Use `request` for response time and `provider` for individual model attempts.
+Omit the domain for the overall distribution. Domain names come from the
+report registry. The final delivered report determines the domain, so an
+interrupted request and its model calls count under `Unclassified`. Model
+calls outside an observed chat count under `OutsideChat`. Provider duration
+excludes the wait for the final response classification.
+
+`upperMs` gives the upper bounds for p50, p95 and p99 in that order.
+`overflow` means more than 120 seconds and null means no usable samples.
+Report `sampled` alongside `total`. Older domain counts can lack timing
+samples and older provider calls can lack domain counts altogether.
+Compare distributions using their sample counts. Subtracting percentiles
+cannot give the overhead of a request that may use zero or many model calls.
 
 The date range is limited to 31 days within the last 90 days. Intranet uses four
 concurrent host reads, one active batch and a bounded 60-second cache. Gateway

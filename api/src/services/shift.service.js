@@ -197,6 +197,88 @@ class ShiftService {
     return result;
   }
 
+  async outletStaff({ license, branch_id }, window, now = new Date()) {
+    const moment = require('moment-timezone');
+    const { ObjectId } = require('mongodb');
+    const { SHIFT_STATUS, STALE_SHIFT_AFTER_MINUTES } = require('../constants/shift.constants');
+    if (
+      ![license, branch_id].every((id) => ObjectId.isValid(id)) ||
+      !['day', 'planned', 'clocked', 'coverage', 'missing'].includes(window)
+    )
+      throw Object.assign(new Error('Select a valid outlet and shift window.'), {
+        statusCode: 400,
+      });
+    const scope = {
+      license: new ObjectId(String(license)),
+      branch_id: new ObjectId(String(branch_id)),
+    };
+    const branches = (await BaseModel.getDb()).collection('branches');
+    const clocked = window === 'clocked';
+    const readZone = async () => {
+      const branch = await branches.findOne(
+        { _id: scope.branch_id, license: scope.license },
+        { projection: { staff_roster_enable: 1, staff_shifts_enable: 1, time_zone: 1 } }
+      );
+      const off = (value) => [false, 'false', 0, '0'].includes(value);
+      if (
+        !branch ||
+        off(branch.staff_shifts_enable) ||
+        (!clocked && off(branch.staff_roster_enable))
+      )
+        throw Object.assign(
+          new Error('Check the shift and roster switches in Workforce settings.'),
+          { statusCode: 403 }
+        );
+      const zone = branch.time_zone;
+      if (typeof zone !== 'string' || !moment.tz.zone(zone))
+        throw Object.assign(new Error('Set the outlet time zone before checking shifts.'), {
+          statusCode: 409,
+        });
+      return zone;
+    };
+    const zone = await readZone();
+    const local = moment(now).tz(zone);
+    const minute = local.format('HH:mm');
+    const timecards = { status: SHIFT_STATUS.OPEN, clock_out: null, clock_in: { $lte: now } };
+    const coverage = ['coverage', 'missing'].includes(window)
+      ? { filter: timecards, missing: window === 'missing' }
+      : null;
+    const filter = clocked
+      ? timecards
+      : {
+          date: local.format('YYYY-MM-DD'),
+          ...(window === 'day' ? {} : { start: { $lte: minute }, end: { $gt: minute } }),
+        };
+    const records = await this.repository.staffingRows(scope, clocked, filter, coverage);
+    if ((await readZone()) !== zone)
+      throw Object.assign(new Error('The outlet time zone changed. Check shifts again.'), {
+        statusCode: 409,
+      });
+    const rows = records.slice(0, 100).map((row) => {
+      const name = row.name || 'Unnamed employee';
+      if (coverage) {
+        const status = !row.cards.length
+          ? 'No open timecard'
+          : row.cards.length > 1 || now - row.cards[0].clock_in >= STALE_SHIFT_AFTER_MINUTES * 60000
+            ? 'Check timecard'
+            : 'Open';
+        return [name, row.start, row.end, status];
+      }
+      if (!clocked) return [name, row.start, row.end];
+      const stale = now - row.clock_in >= STALE_SHIFT_AFTER_MINUTES * 60000;
+      return [
+        name,
+        moment(row.clock_in).tz(zone).format('YYYY-MM-DD HH:mm'),
+        stale ? 'Check timecard' : 'Open',
+      ];
+    });
+    return {
+      rows,
+      truncated: records.length > 100,
+      at: local.format('YYYY-MM-DD HH:mm') + ' ' + zone,
+    };
+  }
+
   listSchedules(opts = {}) {
     return this.repository.listSchedules(opts);
   }

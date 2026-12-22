@@ -69,6 +69,77 @@ test('actual stock delta writer crosses a reorder point and restocking clears it
   await repo.updateStock(f.row._id, -6);
   assert.equal((await f.read()).availableMilli, -875);
 });
+test('checkout deduction proofs stay outlet scoped and bounded under simultaneous reservations',async()=>{
+  const {row}=await fixture();
+  const scope={license:row.license,branch_id:row.branch_id};
+  const reserve=identity=>repo.deductStockIfAvailable(row._id,0.5,identity);
+  const read=()=>db.collection('items').findOne({_id:row._id});
+  assert.equal(await reserve({...scope,license:new ObjectId()}),null);
+  assert.equal(await reserve({...scope,branch_id:new ObjectId()}),null);
+  assert.deepEqual(await read(),row);
+  const replies=await Promise.all(Array.from({length:16},()=>reserve(scope)));
+  assert.equal(replies.filter(Boolean).length,12);
+  const saved=await read();
+  assert.equal(saved.available_quantity,0);
+  assert.equal(saved.stock_deduction_proofs.length,8);
+  assert.equal(new Set(saved.stock_deduction_proofs.map(p=>String(p.id))).size,8);
+  assert.deepEqual(saved.stock_deduction_proofs.map(p=>p.closing),[3.5,3,2.5,2,1.5,1,0.5,0]);
+});
+test('decimal text stock reserves once across tills and rejects malformed balances', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const reserve = () => repo.deductStockIfAvailable(row._id, 1);
+  for (const value of [true, [2], '2units', '1e3', ' ', '9007199254740992', '0.999']) {
+    await items.updateOne(key, {$set:{available_quantity:value}});
+    assert.equal(await reserve(), null);
+    assert.deepEqual((await items.findOne(key)).available_quantity, value);
+  }
+  await items.updateOne(key, {$set:{available_quantity:' 1.25 '}});
+  const results = await Promise.all([reserve(), reserve()]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await items.findOne(key)).available_quantity, 0.25);
+});
+test('two tills restore separate reservations without overwriting each other', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const opening = (await items.findOne(key)).available_quantity;
+  await repo.deductStockIfAvailable(row._id, 1);
+  await repo.deductStockIfAvailable(row._id, 2);
+  const results = await Promise.all([repo.restoreReservation(row._id, 1), repo.restoreReservation(row._id, 2)]);
+  assert.deepEqual(results, [true, true]);
+  assert.equal((await items.findOne(key)).available_quantity, opening);
+});
+
+test('a lost reply followed by a different release never repeats the first stock credit', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const opening = (await items.findOne(key)).available_quantity;
+  await repo.deductStockIfAvailable(row._id, 1);
+  await repo.deductStockIfAvailable(row._id, 2);
+  const prototype = Object.getPrototypeOf(items);
+  const original = prototype.updateOne;
+  let interrupted = false, other;
+  try {
+    prototype.updateOne = async function(filter, change, ...args) {
+      const result = await original.call(this, filter, change, ...args);
+      if (!interrupted && this.collectionName === 'items' && row._id.equals(filter._id)) {
+        interrupted = true;
+        other = await repo.restoreReservation(row._id, 2);
+        throw new Error('Lost the first acknowledgement after the competing release');
+      }
+      return result;
+    };
+    assert.equal(await repo.restoreReservation(row._id, 1), false);
+  } finally {
+    prototype.updateOne = original;
+  }
+  assert.equal(other, true);
+  assert.equal((await items.findOne(key)).available_quantity, opening);
+});
+
 test('actual conditional deduction permits only one competing sale and recognizes legacy explicit tracking', async () => {
   const f = await fixture('true');
   const results = await Promise.all([

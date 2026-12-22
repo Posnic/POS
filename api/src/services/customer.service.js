@@ -268,6 +268,7 @@ class CustomerService {
       console.error('Error in CustomerService.createCustomer:', error);
       return {
         status: false,
+        unconfirmed: true,
         data: null,
         message: error.message,
       };
@@ -277,7 +278,7 @@ class CustomerService {
   /**
    * Update customer
    */
-  async updateCustomer(id, updateData) {
+  async updateCustomer(id, updateData, reviewedContact) {
     try {
       // Check if customer exists
       const existing = await this.repository.findById(id);
@@ -318,7 +319,11 @@ class CustomerService {
       }
 
       // Update customer
-      const updateResult = await this.repository.update(id, updateData);
+      const updateResult = reviewedContact
+        ? await this.repository.update(id, updateData, reviewedContact)
+        : await this.repository.update(id, updateData);
+      if (reviewedContact && !updateResult)
+        return { status: false, data: null, message: 'Customer changed since review.' };
 
       // Fetch the updated customer to return
       const customer = await this.repository.findById(id);

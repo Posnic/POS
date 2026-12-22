@@ -211,7 +211,10 @@ router
 
 // Legacy item details endpoint
 // GET /api/items/category/:categoryId - Get items by category
-router.get('/category/:categoryId', bindController(itemsController.getByCategory));
+router.get(
+  ['/filter/category/:categoryId', '/category/:categoryId'],
+  bindController(itemsController.getByCategory)
+);
 
 // GET /api/items/search - Search items by name or barcode
 router.get('/search', bindController(itemsController.search));
@@ -318,7 +321,10 @@ router.post('/bulkUpdatePrices', bindController(itemsController.bulkUpdatePrices
 router.post('/bulkPricePreview', bindController(itemsController.bulkPricePreview));
 router.post('/bulkSetMargin', bindController(itemsController.bulkSetMargin));
 router.post('/marginPreview', bindController(itemsController.marginPreview));
-router.get('/priceHistory/:id', bindController(itemsController.getPriceHistory));
+router.get(
+  ['/history/prices/:id', '/priceHistory/:id'],
+  bindController(itemsController.getPriceHistory)
+);
 router.get('/bulkPriceHistory', bindController(itemsController.getBulkPriceUpdates));
 
 // Add/remove stock across many items at once, with a note, audited to stocklogs.
@@ -349,6 +355,7 @@ router.get('/getReceivingItemsAjaxList', bindController(itemsController.getRecei
 router.get('/bySupplier', bindController(itemsController.getItemsBySupplier));
 
 // Reasoned per-item stock adjustment: count sets, loss/damage subtract.
+router.post('/repairStockJournal', bindController(itemsController.repairStockJournal));
 router.post('/stockAdjustment', bindController(itemsController.stockAdjustment));
 
 // PHP: updateKioskStatus() - Update kiosk status

@@ -1,0 +1,57 @@
+'use strict';
+
+// A register row carries the net tender. The original invoice retains the
+// gross tender and each refund for history and payment-method reporting.
+function registerReturnBalance(sale, totals, digits) {
+  const factor = 10 ** digits;
+  const minor = (value) => Math.round(Number(value) * factor);
+  const paid = minor(sale.sales_total);
+  const refunded = minor(totals.items_return_total);
+  const settled = ['paid', 'completed'].includes(String(sale.payment_status).toLowerCase());
+  const usePayment =
+    settled &&
+    sale.sales_total != null &&
+    Number.isSafeInteger(paid) &&
+    paid >= 0 &&
+    Number.isSafeInteger(refunded) &&
+    refunded >= 0;
+  const balance =
+    totals.sale_process === 'FullReturn'
+      ? 0
+      : usePayment
+        ? Math.max(0, paid - refunded)
+        : Math.max(0, minor(totals.items_total));
+  const result = {
+    register_amount: balance / factor,
+    registerItems_return_total: totals.items_return_total,
+  };
+
+  // Match the proportional method split in the sales report. Start with the
+  // invoice on every return so prior rounded amounts never accumulate drift.
+  const tender = sale.multi_payment;
+  if (!usePayment || !tender || typeof tender !== 'object' || Array.isArray(tender)) return result;
+  const parts = Object.entries(tender).map(([method, amount]) => [method, minor(amount)]);
+  if (
+    !parts.length ||
+    paid === 0 ||
+    parts.some(([, n]) => !Number.isSafeInteger(n) || n < 0) ||
+    parts.reduce((sum, [, n]) => sum + n, 0) !== paid
+  )
+    return result;
+  // Split the remaining balance against the remaining weights at each
+  // step. Rounding two cumulative boundaries independently can increase a
+  // middle tender by a cent when another unit is refunded.
+  let weight = BigInt(paid);
+  let left = BigInt(balance);
+  result.multi_payment = Object.fromEntries(
+    parts.map(([method, amount]) => {
+      const share = weight ? (left * BigInt(amount) + weight / 2n) / weight : 0n;
+      left -= share;
+      weight -= BigInt(amount);
+      return [method, Number(share) / factor];
+    })
+  );
+  return result;
+}
+
+module.exports = { registerReturnBalance };

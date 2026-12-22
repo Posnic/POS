@@ -6,6 +6,7 @@ const Base = require('../models/base.model');
 const catalog = require('./ai-assist-catalog');
 const access = require('./ai-assist-access');
 const platform = require('./ask-posnic-platform.service');
+const verifiedRead = require('./ai-assist-verified-read');
 const drafts = require('./ask-posnic-sale-draft.service');
 const ordering = require('../utils/online-ordering');
 const { chatLines, spokenNumber, startsWithQuantity } = require('./ai-assist-order-lines');
@@ -25,6 +26,7 @@ async function authorize(req, write) {
     !prefs.allowed_actions.includes('sale_draft')
   )
     catalog.fail('Kitchen actions are disabled for this operator.', 403);
+  return prefs;
 }
 async function destinations(req, res) {
   await authorize(req, false);
@@ -34,7 +36,7 @@ async function destinations(req, res) {
     .find(catalog.outlet(req), { projection: { tableorder_value: 1 } })
     .sort({ tableorder_value: 1, _id: 1 })
     .toArray();
-  res.json({
+  return res.json({
     type: 'success',
     data: {
       tables: tables
@@ -77,7 +79,7 @@ async function snapshot(req, destination, linesText) {
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
   let order;
   try {
-    order = await drafts.prepare(model, { lines_text: linesText }, true);
+    order = await drafts.prepare(model, { lines_text: linesText }, true, 'tableside', { branch });
   } catch (error) {
     catalog.fail(error.message);
   }
@@ -93,10 +95,11 @@ async function snapshot(req, destination, linesText) {
     catalog.fail('Choose the modifiers for ' + options.name + ' in the POS kitchen ticket.');
   return { destination, table, lines: order.lines };
 }
-async function prepareReview(req, destination, linesText) {
+async function prepareReview(req, destination, linesText, verify) {
   const order = await snapshot(req, destination, linesText);
   const reviews = (await Base.getDb()).collection('assist_kitchen_reviews');
   await reviews.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  await verify();
   const inserted = await reviews.insertOne({
     session: access.session(req),
     linesText,
@@ -111,10 +114,10 @@ async function prepareReview(req, destination, linesText) {
   };
 }
 async function preview(req, res) {
-  await authorize(req, true);
+  const verify = verifiedRead.beforeWrite(req, await authorize(req, true));
   res.json({
     type: 'success',
-    data: await prepareReview(req, req.body?.destination, req.body?.lines_text),
+    data: await prepareReview(req, req.body?.destination, req.body?.lines_text, verify),
   });
 }
 async function configuredTable(req, label) {
@@ -145,17 +148,19 @@ async function fromChat(req, question) {
   let answer, offer, review;
   if (req.assistAccess.cloud) {
     const readOnly = (await access.get(req)) === 'read';
-    await authorize(req, !readOnly);
+    const prefs = await authorize(req, !readOnly);
+    const verify = readOnly ? verifiedRead.begin(req, prefs) : verifiedRead.beforeWrite(req, prefs);
     let destination = 'takeaway';
     if (order[2]) {
       const table = await configuredTable(req, order[2]);
       if (!table) catalog.fail('Choose an exact, unique table name from this outlet.');
       destination = String(table._id);
     }
-    const lines = await chatLines(req, order[1]);
+    const lines = await chatLines(req, order[1], { forSale: true, channel: 'tableside' });
     const prepared = readOnly
       ? await snapshot(req, destination, lines)
-      : await prepareReview(req, destination, lines);
+      : await prepareReview(req, destination, lines, verify);
+    if (readOnly) await verify();
     review = prepared.review;
     const target = destination === 'takeaway' ? 'takeaway' : 'table ' + prepared.table;
     const dishes = prepared.lines.map((l) => l.qty + ' × ' + l.item_name).join('\n');
@@ -189,7 +194,7 @@ async function fromChat(req, question) {
   return { ...data, ...(review ? { kitchen_review: review } : {}) };
 }
 async function confirm(req, res) {
-  await authorize(req, true);
+  const verify = verifiedRead.beforeWrite(req, await authorize(req, true));
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) catalog.fail('Invalid kitchen review.');
   const db = await Base.getDb(),
     review = await db.collection('assist_kitchen_reviews').findOne({
@@ -203,9 +208,18 @@ async function confirm(req, res) {
     .collection('sales')
     .findOne(
       { ...catalog.outlet(req), idempotency_key: key },
-      { projection: { sales_id: 1, table_number: 1 } }
+      { projection: { sales_id: 1, table_number: 1, date: 1 } }
     );
-  if (saved)
+  if (saved) {
+    const window = await require('./ai-assist-recorded-sales').recoveryWindow(req, db, [
+      saved.date,
+    ]);
+    if (!window.allowed)
+      catalog.fail(
+        'Ticket access changed. Ask a manager to check the order before sending it again.',
+        403
+      );
+    await verify();
     return res.json({
       type: 'success',
       data: {
@@ -214,6 +228,7 @@ async function confirm(req, res) {
         table_number: saved.table_number,
       },
     });
+  }
   const order = await snapshot(req, review.order.destination, review.linesText);
   if (!isDeepStrictEqual(order, review.order))
     catalog.fail('The table or menu changed. Review the order again.');
@@ -228,6 +243,7 @@ async function confirm(req, res) {
     dine_type: dine,
     items: order.lines.map((l) => ({ item_id: l.item_id, item_quantity: l.qty })),
   };
+  await verify();
   return require('../controllers/sales.controller').qrOrder(req, res);
 }
 module.exports = { authorize, destinations, preview, confirm, fromChat, configuredTable };

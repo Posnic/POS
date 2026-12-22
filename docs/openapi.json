@@ -663,6 +663,108 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/receipts/{id}/refund-status": {
+      "post": {
+        "summary": "receipts",
+        "operationId": "post_ask_posnic_receipts_id_refund_status",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/receipts/{id}/refund-confirm": {
+      "post": {
+        "summary": "receipts",
+        "operationId": "post_ask_posnic_receipts_id_refund_confirm",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/receipts/{id}/refund-preview": {
+      "post": {
+        "summary": "receipts",
+        "operationId": "post_ask_posnic_receipts_id_refund_preview",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/ask-posnic/receipts/{id}/print": {
       "post": {
         "summary": "receipts",
@@ -786,12 +888,258 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/purchases/search": {
+      "post": {
+        "summary": "purchaseSearch",
+        "operationId": "post_ask_posnic_purchases_search",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "purchase_supplier": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{24}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ask-posnic/cash-sales/search": {
       "post": {
         "summary": "sales",
         "operationId": "post_ask_posnic_cash_sales_search",
         "tags": [
           "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/cash-sales/{id}/repair-stock": {
+      "post": {
+        "summary": "sales",
+        "operationId": "post_ask_posnic_cash_sales_id_repair_stock",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/cash-sales/{id}/status": {
+      "post": {
+        "summary": "sales",
+        "operationId": "post_ask_posnic_cash_sales_id_status",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/cash-sales/{id}/cancel": {
+      "post": {
+        "summary": "sales",
+        "operationId": "post_ask_posnic_cash_sales_id_cancel",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/cash-sales/{id}/hold": {
+      "post": {
+        "summary": "sales",
+        "operationId": "post_ask_posnic_cash_sales_id_hold",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -844,6 +1192,206 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/cash-sales/calculate": {
+      "post": {
+        "summary": "Recalculate an AI Assist draft sale",
+        "operationId": "post_ask_posnic_cash_sales_calculate",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current draft quote. No sale or payment is created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "revision",
+                        "currency",
+                        "currencyDigits",
+                        "total",
+                        "tax"
+                      ],
+                      "properties": {
+                        "revision": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "currencyDigits": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "tax": {
+                          "type": "number"
+                        },
+                        "line_pricing": {
+                          "type": "object",
+                          "required": [
+                            "version",
+                            "subtotal",
+                            "discount",
+                            "rounding",
+                            "lines"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "subtotal": {
+                              "type": "number"
+                            },
+                            "discount": {
+                              "type": "number"
+                            },
+                            "rounding": {
+                              "type": "number"
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "item_id",
+                                  "qty",
+                                  "unit_price",
+                                  "line_total",
+                                  "line_tax"
+                                ],
+                                "properties": {
+                                  "item_id": {
+                                    "type": "string"
+                                  },
+                                  "item_name": {
+                                    "type": "string"
+                                  },
+                                  "qty": {
+                                    "type": "number"
+                                  },
+                                  "unit_price": {
+                                    "type": "number"
+                                  },
+                                  "line_total": {
+                                    "type": "number",
+                                    "description": "After product discounts and tax, before bill discount."
+                                  },
+                                  "line_tax": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Draft access denied or manager approval required."
+          },
+          "409": {
+            "description": "Review changed, expired or already submitted."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires sale draft access and a current receipt in the same session and outlet. Returns total, tax, currency, currencyDigits and revision without saving the changes or taking payment. Use the preview operation to review changes before confirmation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_id",
+                  "revision",
+                  "lines_text"
+                ],
+                "properties": {
+                  "review_id": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "lines_text": {
+                    "type": "string",
+                    "description": "One quantity x product ID per line."
+                  },
+                  "discount_percent": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "multipleOf": 0.01,
+                    "description": "Bill discount after product discounts. Subject to checkout approval rules."
+                  },
+                  "line_pricing_version": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ],
+                    "description": "Request item amounts and the bill discount and rounding breakdown."
+                  },
+                  "line_discounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "item_id",
+                        "percent"
+                      ],
+                      "properties": {
+                        "item_id": {
+                          "type": "string"
+                        },
+                        "percent": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ask-posnic/cash-sales/preview": {
       "post": {
         "summary": "data",
@@ -868,10 +1416,10 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/ask-posnic/reports/sales": {
+    "/ask-posnic/reports/stock-planning": {
       "post": {
-        "summary": "data",
-        "operationId": "post_ask_posnic_reports_sales",
+        "summary": "stockPlanningExport",
+        "operationId": "post_ask_posnic_reports_stock_planning",
         "tags": [
           "AI Assist"
         ],
@@ -890,6 +1438,703 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/purchase-review": {
+      "post": {
+        "summary": "Verify purchase order and supplier delivery reports before CSV export",
+        "operationId": "post_ask_posnic_reports_purchase_review",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified data.views, data.check and period when applicable."
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied or outlet changed."
+          },
+          "409": {
+            "description": "Report changed or unavailable. Run the report again."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the original operator session and outlet. Supply scope.branch_id as report_branch, the original intent, and window, repeat and check from purchase_export. The API rechecks access and recomputes all rows. Apply local filters only after successful verification.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "report_branch",
+                  "intent",
+                  "window",
+                  "repeat",
+                  "check"
+                ],
+                "properties": {
+                  "report_branch": {
+                    "type": "string",
+                    "description": "Original outlet ID"
+                  },
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "order_match",
+                      "order_exceptions",
+                      "supplier_performance",
+                      "late_suppliers"
+                    ]
+                  },
+                  "window": {
+                    "type": "string",
+                    "description": "Original relative period or an empty string for the default window"
+                  },
+                  "repeat": {
+                    "type": "boolean",
+                    "description": "Original repeated late deliveries filter"
+                  },
+                  "check": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/reports/expenses": {
+      "post": {
+        "summary": "spending",
+        "operationId": "post_ask_posnic_reports_expenses",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/accounts": {
+      "post": {
+        "summary": "accounts",
+        "operationId": "post_ask_posnic_reports_accounts",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/tax": {
+      "post": {
+        "summary": "statement",
+        "operationId": "post_ask_posnic_reports_tax",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/cash-flow": {
+      "post": {
+        "summary": "flow",
+        "operationId": "post_ask_posnic_reports_cash_flow",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/registers": {
+      "post": {
+        "summary": "registers",
+        "operationId": "post_ask_posnic_reports_registers",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/earnings": {
+      "post": {
+        "summary": "earnings",
+        "operationId": "post_ask_posnic_reports_earnings",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/business-health": {
+      "post": {
+        "summary": "health",
+        "operationId": "post_ask_posnic_reports_business_health",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/customer-profile": {
+      "post": {
+        "summary": "Verify customer report rows before CSV export",
+        "operationId": "post_ask_posnic_reports_customer_profile",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified columns, rows, customer name and period in data."
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied or outlet changed."
+          },
+          "409": {
+            "description": "Report changed or unavailable. Request a new report before export."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the current staff session and original outlet. Copy the customer ID, profile mode, period, scope dates and profile_check from the AI Assist report. The server checks permissions and recomputes the report. The fingerprint detects changes and grants no access.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "report_branch",
+                  "customer_id",
+                  "mode",
+                  "period",
+                  "from",
+                  "to",
+                  "check"
+                ],
+                "properties": {
+                  "report_branch": {
+                    "type": "string",
+                    "description": "Original scope.branch_id"
+                  },
+                  "customer_id": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "history",
+                      "recommend",
+                      "statement"
+                    ]
+                  },
+                  "period": {
+                    "type": "string",
+                    "pattern": "^[a-z_]{1,40}$"
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true,
+                    "description": "Exact scope.from, including milliseconds, or null for all time"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Exact scope.to in UTC with milliseconds"
+                  },
+                  "check": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "Original profile_check"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/reports/payment-reminders/verify": {
+      "post": {
+        "summary": "receivables",
+        "operationId": "post_ask_posnic_reports_payment_reminders_verify",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/supplier-balances": {
+      "post": {
+        "summary": "balances",
+        "operationId": "post_ask_posnic_reports_supplier_balances",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/supplier-prices": {
+      "post": {
+        "summary": "prices",
+        "operationId": "post_ask_posnic_reports_supplier_prices",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/purchase-orders": {
+      "post": {
+        "summary": "orders",
+        "operationId": "post_ask_posnic_reports_purchase_orders",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/settlements": {
+      "post": {
+        "summary": "settlements",
+        "operationId": "post_ask_posnic_reports_settlements",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/product-ranking": {
+      "post": {
+        "summary": "ranking",
+        "operationId": "post_ask_posnic_reports_product_ranking",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/catalog": {
+      "post": {
+        "summary": "review",
+        "operationId": "post_ask_posnic_reports_catalog",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reports/item-options": {
+      "post": {
+        "summary": "Find sellable items for a stock or price enquiry",
+        "operationId": "post_ask_posnic_reports_item_options",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current outlet product identities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "choices"
+                      ],
+                      "properties": {
+                        "choices": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-fA-F0-9]{24}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "next_after": {
+                          "type": "string",
+                          "pattern": "^[a-fA-F0-9]{24}$"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page position"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outlet changed or item access or AI Assist insights unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Read-only. Requires Cloud, item read permission and AI Assist insights. Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/reports/sales": {
+      "post": {
+        "summary": "Read sales for export or recheck the latest receipts",
+        "operationId": "post_ask_posnic_reports_sales",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the original report scope. For recent sales send recent_sales.latest to get scope and rows ordered by date and receipt ID descending. Check the outlet, dates, timezone, tender and every row against the displayed report before saving. Omit latest for a paginated export.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "report_branch",
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "report_branch": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "tender": {
+                    "type": "string",
+                    "enum": [
+                      "cash",
+                      "card",
+                      "credit card",
+                      "debit card",
+                      "upi"
+                    ]
+                  },
+                  "latest": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                },
+                "not": {
+                  "type": "object",
+                  "properties": {
+                    "latest": {},
+                    "after": {}
+                  },
+                  "required": [
+                    "latest",
+                    "after"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/access": {
@@ -984,6 +2229,39 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/files/{id}/recovery": {
+      "get": {
+        "summary": "recover",
+        "operationId": "get_ask_posnic_files_id_recovery",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
     "/ask-posnic/files/{id}/confirm": {
       "post": {
         "summary": "confirm",
@@ -1018,10 +2296,186 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/physical-stock/search": {
+      "post": {
+        "summary": "stock",
+        "operationId": "post_ask_posnic_physical_stock_search",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outlet changed or required permissions unavailable"
+          },
+          "409": {
+            "description": "The previous selection changed. Restart the search."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Send the original outlet ID as report_branch on every page. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "report_branch": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/physical-stock/{id}/{action}": {
+      "post": {
+        "summary": "stock",
+        "operationId": "post_ask_posnic_physical_stock_id_action",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/transfers/{id}/{action}": {
+      "post": {
+        "summary": "transfer",
+        "operationId": "post_ask_posnic_transfers_id_action",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/ask-posnic/reviews/{id}/confirm": {
       "post": {
         "summary": "confirm",
         "operationId": "post_ask_posnic_reviews_id_confirm",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/reviews/{id}/cancel": {
+      "post": {
+        "summary": "cancel",
+        "operationId": "post_ask_posnic_reviews_id_cancel",
         "tags": [
           "AI Assist"
         ],
@@ -1120,14 +2574,71 @@
     },
     "/ask-posnic/receipt-auto-print": {
       "patch": {
-        "summary": "print",
+        "summary": "Change automatic receipt printing for this outlet",
         "operationId": "patch_ask_posnic_receipt_auto_print",
         "tags": [
           "AI Assist"
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "receipt-auto-print"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -1135,23 +2646,124 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "enabled"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/receipt-footer": {
       "patch": {
-        "summary": "footer",
+        "summary": "Change the outlet receipt footer",
         "operationId": "patch_ask_posnic_receipt_footer",
         "tags": [
           "AI Assist"
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "receipt-footer"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120,
+                              "pattern": "^(?!\\s*$)[^<>&\\x00-\\x1f]+$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -1159,17 +2771,207 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "footer"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "footer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^(?!\\s*$)[^<>&\\x00-\\x1f]+$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/response-language": {
       "patch": {
-        "summary": "language",
+        "summary": "Change the account response language",
         "operationId": "patch_ask_posnic_response_language",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "response-language"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "string",
+                              "enum": [
+                                "auto",
+                                "en",
+                                "ta",
+                                "hi",
+                                "te",
+                                "ml",
+                                "kn",
+                                "ar",
+                                "fr",
+                                "es"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "language"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "en",
+                      "ta",
+                      "hi",
+                      "te",
+                      "ml",
+                      "kn",
+                      "ar",
+                      "fr",
+                      "es"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/reports/stock-movements/verify": {
+      "post": {
+        "summary": "verifyStockMovementExport",
+        "operationId": "post_ask_posnic_reports_stock_movements_verify",
         "tags": [
           "AI Assist"
         ],
@@ -1236,6 +3038,648 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/capabilities": {
+      "get": {
+        "summary": "Discover AI Assist reports and actions for the current operator",
+        "operationId": "get_ask_posnic_capabilities",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1,
+                2,
+                3
+              ],
+              "default": 1
+            },
+            "description": "Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified."
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(report|action|basket)\\.[A-Za-z][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "description": "Version 3 only. Request specific contracts by ID, separated by commas. Unknown or unavailable IDs are omitted."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current operator capabilities. Read-only mode returns no actions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                2
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "enquiries",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                3
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description",
+                                  "id",
+                                  "category",
+                                  "outputSchema",
+                                  "operations",
+                                  "permissions",
+                                  "subscription",
+                                  "tenantScope",
+                                  "outletScope",
+                                  "risk",
+                                  "access",
+                                  "approval",
+                                  "validation",
+                                  "executionHandler",
+                                  "verificationHandler",
+                                  "idempotency",
+                                  "reversal",
+                                  "dependencies",
+                                  "components",
+                                  "userActions",
+                                  "errors",
+                                  "testReferences",
+                                  "status",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "outputSchema": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "operations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "subscription": {
+                                    "type": "string"
+                                  },
+                                  "tenantScope": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "validation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "executionHandler": {
+                                    "type": "string"
+                                  },
+                                  "verificationHandler": {
+                                    "type": "string"
+                                  },
+                                  "idempotency": {
+                                    "type": "string"
+                                  },
+                                  "reversal": {
+                                    "type": "string"
+                                  },
+                                  "dependencies": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "components": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "userActions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "errors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "testReferences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "enquiries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "access",
+                                  "outletScope",
+                                  "permissions",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string",
+                                    "enum": [
+                                      "read"
+                                    ]
+                                  },
+                                  "outletScope": {
+                                    "type": "string",
+                                    "enum": [
+                                      "current"
+                                    ]
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review",
+                                  "id",
+                                  "outputSchema",
+                                  "operations",
+                                  "permissions",
+                                  "subscription",
+                                  "tenantScope",
+                                  "access",
+                                  "validation",
+                                  "executionHandler",
+                                  "verificationHandler",
+                                  "idempotency",
+                                  "reversal",
+                                  "dependencies",
+                                  "components",
+                                  "userActions",
+                                  "errors",
+                                  "testReferences",
+                                  "status"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "outputSchema": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "operations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "subscription": {
+                                    "type": "string"
+                                  },
+                                  "tenantScope": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "validation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "executionHandler": {
+                                    "type": "string"
+                                  },
+                                  "verificationHandler": {
+                                    "type": "string"
+                                  },
+                                  "idempotency": {
+                                    "type": "string"
+                                  },
+                                  "reversal": {
+                                    "type": "string"
+                                  },
+                                  "dependencies": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "components": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "userActions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "errors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "testReferences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outlet or AI Assist access denied"
+          },
+          "429": {
+            "description": "Request limit reached"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side."
       }
     },
     "/ask-posnic/status": {
@@ -1389,14 +3833,81 @@
     },
     "/ask-posnic/documents": {
       "get": {
-        "summary": "controller",
+        "summary": "Browse shop or imported knowledge sources",
         "operationId": "get_ask_posnic_documents",
         "tags": [
           "AI Assist"
         ],
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "shop",
+                "shared"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal title text. Requires library.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Use next from the previous page. Requires library.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Source summaries. A null next value marks the last page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -1404,10 +3915,14 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Help access required for staff"
+          },
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "description": "Choose a library for pages of eight sources, newest IDs first. Keep each library and title search paired with its own cursor. Without parameters the legacy list returns up to 200 recent sources."
       },
       "post": {
         "summary": "controller",
@@ -1434,7 +3949,7 @@
     },
     "/ask-posnic/documents/{id}": {
       "get": {
-        "summary": "controller",
+        "summary": "Read a published source or review it as an administrator",
         "operationId": "get_ask_posnic_documents_id",
         "tags": [
           "AI Assist"
@@ -1447,17 +3962,98 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "review",
+            "in": "query",
+            "description": "Use 1 for administrator review.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_version",
+            "in": "query",
+            "description": "Match a published citation or return 404 if its content changed.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "chunk",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Only administrator reviews include review_version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "string"
+                        },
+                        "source_version": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "review_version": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Source or revision unavailable"
           },
           "500": {
             "description": "Server error"
@@ -1515,7 +4111,7 @@
     },
     "/ask-posnic/documents/{id}/status": {
       "patch": {
-        "summary": "controller",
+        "summary": "Change the publication status of a reviewed source",
         "operationId": "patch_ask_posnic_documents_id_status",
         "tags": [
           "AI Assist"
@@ -1540,11 +4136,48 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Administrator and write mode required"
+          },
+          "409": {
+            "description": "Review changed or already used. Reopen the guide for a new decision."
+          },
+          "428": {
+            "description": "A review version is required."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Administrator only. Show the source from GET /ask-posnic/documents/{id}?review=1 and obtain an explicit decision. Send the unchanged review_version. Never retry a conflict with a new version automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "review_version"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "published",
+                      "retired"
+                    ]
+                  },
+                  "review_version": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/history/manage": {
@@ -1821,6 +4454,222 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/deliveries/review": {
+      "post": {
+        "summary": "delivery",
+        "operationId": "post_ask_posnic_deliveries_review",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/deliveries/status": {
+      "post": {
+        "summary": "delivery",
+        "operationId": "post_ask_posnic_deliveries_status",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/deliveries/confirm": {
+      "post": {
+        "summary": "delivery",
+        "operationId": "post_ask_posnic_deliveries_confirm",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/supplier-payments/review": {
+      "post": {
+        "summary": "balances",
+        "operationId": "post_ask_posnic_supplier_payments_review",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/supplier-payments/status": {
+      "post": {
+        "summary": "balances",
+        "operationId": "post_ask_posnic_supplier_payments_status",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/supplier-payments/confirm": {
+      "post": {
+        "summary": "balances",
+        "operationId": "post_ask_posnic_supplier_payments_confirm",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/expenses/decision": {
+      "post": {
+        "summary": "expenses",
+        "operationId": "post_ask_posnic_expenses_decision",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/invoices/payment": {
+      "post": {
+        "summary": "payment",
+        "operationId": "post_ask_posnic_invoices_payment",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/quotes/invoice": {
+      "post": {
+        "summary": "invoice",
+        "operationId": "post_ask_posnic_quotes_invoice",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/ask-posnic/actions/confirm": {
       "post": {
         "summary": "controller",
@@ -1843,6 +4692,65 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/actions": {
+      "get": {
+        "summary": "List recent AI Assist actions for this operator and outlet",
+        "operationId": "get_ask_posnic_actions",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unfinished",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "0"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase_order",
+                "purchase_return",
+                "stock_count",
+                "sale_draft"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Returns workflow_history.entries with id, type, created_at and status. Cancelled reviews appear only when unfinished is omitted or false (0). Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery."
       }
     },
     "/ask-posnic/actions/{id}": {
@@ -1878,9 +4786,68 @@
         }
       }
     },
+    "/ask-posnic/actions/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a pending quotation or purchase order review",
+        "operationId": "post_ask_posnic_actions_id_cancel",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The response data contains id, type and status cancelled."
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "AI Assist actions are disabled for this role."
+          },
+          "409": {
+            "description": "The review cannot be cancelled. Check its status."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Send the current signed review token for this action using the same operator and outlet. Cancellation invalidates approval and removes the review from unfinished actions. It never reverses a saved record. Repeating a successful cancellation with the same unexpired token returns the same status. If the response is lost, check GET /ask-posnic/actions/{id} before proceeding.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ask-posnic/actions/{id}/resume": {
       "post": {
-        "summary": "controller",
+        "summary": "Review a pending or interrupted action",
         "operationId": "post_ask_posnic_actions_id_resume",
         "tags": [
           "AI Assist"
@@ -1899,6 +4866,9 @@
           "200": {
             "description": "Success"
           },
+          "201": {
+            "description": "New review with token, expiry, type, action ID, payload and remaining step count."
+          },
           "400": {
             "description": "Validation failed"
           },
@@ -1909,7 +4879,22 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Read the action status first. When reopenable is true, send reopen=true to replace a pending approval for a quotation, stock count or purchase order. This invalidates the previous review and keeps its expiry. When resumable is true, omit reopen to review remaining steps after interruption. Show the returned payload and request separate approval before confirming. Never store the returned token in history.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reopen": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/supplier-messages": {
@@ -1958,14 +4943,14 @@
         }
       },
       "post": {
-        "summary": "controller",
+        "summary": "Create or edit an AI Assist report schedule",
         "operationId": "post_ask_posnic_schedules",
         "tags": [
           "AI Assist"
         ],
         "responses": {
-          "200": {
-            "description": "Success"
+          "201": {
+            "description": "Schedule saved or existing request recovered."
           },
           "400": {
             "description": "Validation failed"
@@ -1973,11 +4958,121 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Schedule owner or report access required."
+          },
+          "409": {
+            "description": "Conflicting or cancelled creation request."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Owner access required. Send the full schedule for edits. Keep enabled false when editing a paused schedule and use the resume endpoint to restart. Private reviews use the owner account email. Check the schedule history after a failure before retrying.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "report",
+                  "frequency"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Existing schedule ID for edits only"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Use updated_at from the latest schedule to reject stale edits."
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{16,100}$",
+                    "description": "Reuse the same ID when retrying an unchanged creation request."
+                  },
+                  "report": {
+                    "type": "string",
+                    "description": "Report identifier, for example sales, profit, stock_expiry or sales_drop."
+                  },
+                  "frequency": {
+                    "type": "string",
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "monthly",
+                      "watch"
+                    ],
+                    "description": "Only stockout_alert supports watch."
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6,
+                    "description": "Weekly schedules use 0 for Sunday."
+                  },
+                  "hour": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "minute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 59
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "example": "Asia/Kolkata"
+                  },
+                  "channel": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "whatsapp",
+                      "sms"
+                    ]
+                  },
+                  "destination": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "description": "Email address or international phone number. Required unless the account email is used automatically."
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "expiry_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 365,
+                    "description": "Required for stock_expiry."
+                  },
+                  "decline_percent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Required for sales_drop."
+                  },
+                  "proposal_limit": {
+                    "type": "string",
+                    "description": "Optional replenishment budget for each review."
+                  },
+                  "retry_limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3,
+                    "default": 2,
+                    "description": "Retries after preparation failure, spaced 15 minutes apart. Exhaustion pauses checks. An uncertain delivery always requires review."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/schedules/{id}": {
@@ -2013,9 +5108,132 @@
         }
       }
     },
+    "/ask-posnic/schedules/{id}/run": {
+      "post": {
+        "summary": "Request one immediate report check",
+        "operationId": "post_ask_posnic_schedules_id_run",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Check requested. The worker verifies access and records the delivery outcome separately."
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Owner or report permission required"
+          },
+          "404": {
+            "description": "Schedule unavailable for this owner and outlet"
+          },
+          "409": {
+            "description": "Refresh the schedule before retrying. It changed or is busy."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the current schedule owner’s session and outlet. Read updated_at from GET /ask-posnic/schedules before changing the schedule.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Exact updated_at value from the schedule."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ask-posnic/schedules/{id}/pause": {
+      "post": {
+        "summary": "Pause future report deliveries",
+        "operationId": "post_ask_posnic_schedules_id_pause",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Owner or report permission required"
+          },
+          "409": {
+            "description": "Refresh the schedule before retrying. It changed or is busy."
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Use the current schedule owner’s session and outlet. Read updated_at from GET /ask-posnic/schedules before changing the schedule.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Exact updated_at value from the schedule."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ask-posnic/schedules/{id}/resume": {
       "post": {
-        "summary": "controller",
+        "summary": "Resume a paused or reviewed schedule",
         "operationId": "post_ask_posnic_schedules_id_resume",
         "tags": [
           "AI Assist"
@@ -2040,11 +5258,31 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Owner or report permission required"
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Use the current schedule owner’s session and outlet. Read updated_at from GET /ask-posnic/schedules before changing the schedule.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Exact updated_at value from the schedule."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/schedules/run-due": {
@@ -8451,7 +11689,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/customers/tier/{tier}": {
+    "/customers/filter/tier/{tier}": {
       "get": {
         "summary": "getCustomersByTier",
         "operationId": "get_customers_tier_tier",
@@ -8481,7 +11719,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/customers/tier/{tier}"
       }
     },
     "/customers/{id}/summary": {
@@ -9335,147 +12574,6 @@
         }
       }
     },
-    "/easy-table": {
-      "get": {
-        "summary": "getAll",
-        "operationId": "get_easy_table",
-        "tags": [
-          "Easy tables"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      },
-      "post": {
-        "summary": "create",
-        "operationId": "post_easy_table",
-        "tags": [
-          "Easy tables"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      }
-    },
-    "/easy-table/{id}": {
-      "get": {
-        "summary": "getOne",
-        "operationId": "get_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      },
-      "put": {
-        "summary": "update",
-        "operationId": "put_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      },
-      "delete": {
-        "summary": "delete",
-        "operationId": "delete_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      }
-    },
     "/expenses/{id}/attachments": {
       "get": {
         "summary": "list",
@@ -9827,7 +12925,7 @@
         }
       }
     },
-    "/expenses/category/{category}": {
+    "/expenses/filter/category/{category}": {
       "get": {
         "summary": "getByCategory",
         "operationId": "get_expenses_category_category",
@@ -9857,10 +12955,11 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/expenses/category/{category}"
       }
     },
-    "/expenses/type/{type}": {
+    "/expenses/filter/type/{type}": {
       "get": {
         "summary": "getByType",
         "operationId": "get_expenses_type_type",
@@ -9890,7 +12989,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/expenses/type/{type}"
       }
     },
     "/expenses/{id}": {
@@ -11855,7 +14955,7 @@
         }
       }
     },
-    "/invoices/from-quote/{quoteId}": {
+    "/invoices/create/from-quote/{quoteId}": {
       "post": {
         "summary": "fromQuote",
         "operationId": "post_invoices_from_quote_quoteId",
@@ -11886,7 +14986,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/invoices/from-quote/{quoteId}"
       }
     },
     "/invoices/{id}": {
@@ -12796,7 +15897,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/items/category/{categoryId}": {
+    "/items/filter/category/{categoryId}": {
       "get": {
         "summary": "getByCategory",
         "operationId": "get_items_category_categoryId",
@@ -12826,7 +15927,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/items/category/{categoryId}"
       }
     },
     "/items/search": {
@@ -13555,7 +16657,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/items/priceHistory/{id}": {
+    "/items/history/prices/{id}": {
       "get": {
         "summary": "getPriceHistory",
         "operationId": "get_items_priceHistory_id",
@@ -13585,7 +16687,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/items/priceHistory/{id}"
       }
     },
     "/items/bulkPriceHistory": {
@@ -13915,6 +17018,30 @@
             "description": "Server error"
           }
         }
+      }
+    },
+    "/items/repairStockJournal": {
+      "post": {
+        "summary": "repairStockJournal",
+        "operationId": "post_items_repairStockJournal",
+        "tags": [
+          "Items"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/items/stockAdjustment": {
@@ -17872,6 +20999,40 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/receivings/{id}/paid-total": {
+      "post": {
+        "summary": "recordPaidTotal",
+        "operationId": "post_receivings_id_paid_total",
+        "tags": [
+          "Receivings"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/receivings/{id}/void": {
       "post": {
         "summary": "void",
@@ -20316,7 +23477,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/sales/business-decisions/operation/{operationId}": {
+    "/sales/business-decisions/lookup/operation/{operationId}": {
       "get": {
         "summary": "businessDiscountDecision",
         "operationId": "get_sales_business_decisions_operation_operationId",
@@ -20346,7 +23507,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/sales/business-decisions/operation/{operationId}"
       }
     },
     "/sales/business-decisions/{requestId}": {
@@ -20416,7 +23578,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/sales/{id}/kotPrint": {
+    "/sales/records/{id}/kotPrint": {
       "post": {
         "summary": "counterKotPrint",
         "operationId": "post_sales_id_kotPrint",
@@ -20447,7 +23609,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/kotPrint"
       }
     },
     "/sales": {
@@ -20592,7 +23755,7 @@
         }
       }
     },
-    "/sales/{id}/approval": {
+    "/sales/records/{id}/approval": {
       "post": {
         "summary": "decideOnOrder",
         "operationId": "post_sales_id_approval",
@@ -20623,7 +23786,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/approval"
       }
     },
     "/sales/servingPeriods": {
@@ -21318,7 +24482,7 @@
         }
       }
     },
-    "/sales/{id}/invoiceLink": {
+    "/sales/records/{id}/invoiceLink": {
       "post": {
         "summary": "createInvoiceLink",
         "operationId": "post_sales_id_invoiceLink",
@@ -21349,7 +24513,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/invoiceLink"
       }
     },
     "/sales/salesMailPdf": {
@@ -22355,40 +25520,9 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      },
-      "get": {
-        "summary": "cancel",
-        "operationId": "get_sales_cancel_id",
-        "tags": [
-          "Sales"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
       }
     },
-    "/sales/{id}/edit": {
+    "/sales/records/{id}/edit": {
       "get": {
         "summary": "getOne",
         "operationId": "get_sales_id_edit",
@@ -22418,7 +25552,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/sales/{id}/edit"
       }
     },
     "/sales/{id}": {
@@ -22497,37 +25632,6 @@
                 }
               }
             }
-          }
-        }
-      },
-      "delete": {
-        "summary": "delete",
-        "operationId": "delete_sales_id",
-        "tags": [
-          "Sales"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
           }
         }
       }

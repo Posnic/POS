@@ -10,11 +10,13 @@ async function main(){
         const page=await browser.newPage();
         await page.goto(url.href);
         await page.getByRole('button',{name:'Open AI Assist'}).click();
-        const mode=page.getByRole('combobox',{name:'AI Assist access'});
+        const mode=page.locator('button[data-picker="access"]');
+        const labels={read:'Read only',ask:'Ask before changes',auto:'Auto-approve routine changes'};
         async function changeMode(value){
+            await mode.click();
             const [response]=await Promise.all([
                 page.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/ask-posnic/access')),
-                mode.selectOption(value)
+                page.locator('.assist-picker-row').getByText(labels[value],{exact:true}).click()
             ]);
             assert.equal(response.status(),200);
         }
@@ -84,15 +86,15 @@ async function main(){
             else await route.fulfill({response});
         });
         await apply.click();
-        const retry=page.getByRole('button',{name:'Retry change',exact:true});
-        await retry.waitFor();
+        const check=page.getByRole('button',{name:'Check setting',exact:true});
+        await check.waitFor();
         await changeMode('read');
-        assert.equal(await retry.isDisabled(),true);
+        await check.click();
+        const verified=page.locator('.assist-setting-card').filter({hasText:'Current value'}).last();
+        await verified.getByText('Thank you for shopping here',{exact:true}).waitFor();
+        assert.deepEqual(saves,['Thank you for shopping here']);
+        assert.equal(await apply.count(),0);
         await changeMode('ask');
-        await retry.click();
-        await page.getByText('Setting saved.',{exact:true}).waitFor();
-        assert.deepEqual(saves,['Thank you for shopping here','Thank you for shopping here']);
-        assert.equal(await retry.count(),0);
         const savedMode=Promise.withResolvers(), showMode=Promise.withResolvers();
         await page.route('**/ask-posnic/access',async route=>{
             if(route.request().method()!=='PUT')return route.continue();
@@ -113,7 +115,7 @@ async function main(){
         await input.fill('Add Counter Coffee Rs45');
         await input.press('Enter');
         await approveItem.waitFor();
-        assert.equal(await mode.inputValue(),'read');
+        assert.equal(await mode.textContent(),labels.read);
         assert.equal(await approveItem.isDisabled(),true);
     }finally{await browser.close();}
 }

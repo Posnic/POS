@@ -28,13 +28,21 @@ jest.mock('../../../src/repositories/inventory-count.repository', () => ({}));
 jest.mock('../../../src/repositories/invoice.repository', () => ({}));
 jest.mock('../../../src/services/knowledge-document.service', () => ({}));
 jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({}));
+jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  managementRequest: () => false,
+  setupFromQuestion: () => null,
+}));
+jest.mock('../../../src/controllers/receivings.controller', () => ({
+  checkPermission: () => false,
+}));
+jest.mock('../../../src/controllers/users.controller', () => ({ checkPermission: () => false }));
+jest.mock('../../../src/controllers/sales.controller', () => ({ checkPermission: () => false }));
+jest.mock('../../../src/controllers/loyalty.controller', () => ({ _customerAccess: () => false }));
 jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
   asksBranchCount: () => false,
 }));
-jest.mock('../../../src/services/ask-posnic-reorder.service', () => ({}));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
 const ai = require('../../../src/services/ai.service');
@@ -45,13 +53,14 @@ const controller = require('../../../src/controllers/ask-posnic.controller');
 const request = (question) => ({
   body: { question, conversation_id: '012345678901234567890123' },
   user: { role: 'cashier' },
+  tenantContext: { branchId: 'outlet', licenseId: 'shop' },
   assistAccess: { cloud: true, restaurant: false },
 });
 const response = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  platform.getPreferences.mockResolvedValue({ default_period: 'today' });
+  platform.getPreferences.mockResolvedValue({ default_period: 'today', allowed_actions: [] });
   platform.capabilityAllowed.mockReturnValue(true);
   platform.saveMessage.mockResolvedValue('conversation');
   platform.audit.mockResolvedValue();

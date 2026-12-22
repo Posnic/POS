@@ -1,5 +1,6 @@
 (function () {
     'use strict';
+    var session = 0;
     var busy = false;
     var opened = false;
     var contextLoaded = false;
@@ -13,24 +14,76 @@
         node.hidden = false;
         node.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
         node.textContent = message;
+        if (typeof node.scrollIntoView === 'function') node.scrollIntoView({block:'nearest',behavior:'instant'});
     }
+    function clearAttachmentError() {
+        if (field('transcript').getAttribute('aria-invalid') !== 'true') return;
+        field('transcript').removeAttribute('aria-invalid');
+        field('status').hidden = true;
+        field('status').textContent = '';
+    }
+    $(document).on('input', '#posnic_feedback_transcript', function () {
+        if (this.value.trim()) clearAttachmentError();
+    });
+    function attachment(text) {
+        clearAttachmentError();
+        const visible = typeof text === 'string';
+        field('include_chat').checked = visible;
+        field('include_chat').setAttribute('aria-expanded', String(visible));
+        field('attachment').hidden = !visible;
+        field('transcript').disabled = !visible || busy;
+        field('transcript').value = visible ? text : '';
+    }
+    $(document).on('change', '#posnic_feedback_include_chat', function () {
+        const preview = $('#posnic_feedback_dialog').data('assistPreview');
+        try {
+            attachment(this.checked && preview ? preview() : undefined);
+            if (this.checked) field('transcript').focus();
+        } catch (error) {
+            attachment();
+            status(error.message, false);
+        }
+    });
     function pending(value) {
         busy = value;
+        field('include_chat').disabled = value || demo;
+        field('transcript').disabled = value || !field('include_chat').checked;
         field('send').disabled = value || demo;
         ['email', 'name', 'category', 'comment'].forEach(function (name) { field(name).disabled = value; });
         field('send').textContent = value
             ? t('lang_feedback_sending', 'Sending...') : t('lang_feedback_send', 'Send');
         field('form').setAttribute('aria-busy', String(value));
     }
+    // A draft belongs to the current operator and outlet. Late replies must
+    // never populate a different session, even while the modal is opening.
+    $(document).on('posnic:feedback-reset', '#posnic_feedback_dialog', function () {
+        session++;
+        opened = contextLoaded = demo = false;
+        field('form').reset();
+        ['email', 'name'].forEach(function (name) { delete field(name).dataset.edited; });
+        attachment();
+        pending(false);
+        field('assist_context').hidden = true;
+        field('context').textContent = '';
+        field('status').hidden = true;
+        field('status').textContent = '';
+        if ($(this).hasClass('show')) $(this).modal('hide');
+    });
     $(document).on('show.bs.modal', '#posnic_feedback_dialog', function () {
+        const scope = session;
+        // Bootstrap ignores hide() during its opening transition.
+        $(this).one('shown.bs.modal', function () {
+            if (scope !== session) $(this).modal('hide');
+        });
         // Only fetch after the user opens the form. Never overwrite manual edits
         // if context arrives after they have begun typing.
         const assist = !!$(this).data('assistSubmit');
         field('assist_context').hidden = !assist;
-        field('include_chat').checked = false;
+        attachment();
         if (opened || contextLoaded) { return; }
         opened = true;
         PosnicPro.get('base/help-feedback', function (response) {
+            if (scope !== session) return;
             opened = false;
             contextLoaded = true;
             var data = (response && response.data) || {};
@@ -45,7 +98,7 @@
             });
             var details = [data.branch, data.account, data.version].filter(Boolean).join(' · ');
             field('context').textContent = details ? t('lang_feedback_included', 'Shop / account / version included:') + ' ' + details : '';
-        }, function () { opened = false; });
+        }, function () { if (scope === session) opened = false; });
     });
     $(document).on('input', '#posnic_feedback_email, #posnic_feedback_name', function () {
         this.dataset.edited = 'true';
@@ -56,28 +109,43 @@
         if (busy) { event.preventDefault(); }
     });
     $(document).on('hidden.bs.modal', '#posnic_feedback_dialog', function () {
-        $(this).removeData('assistSubmit');
+        attachment();
+        if (!demo) {
+            field('status').hidden = true;
+            field('status').textContent = '';
+        }
+        $(this).removeData('assistSubmit').removeData('assistPreview');
     });
     $(document).on('submit', '#posnic_feedback_form', function (event) {
         event.preventDefault();
         if (demo || busy || !this.reportValidity()) { return; }
         if (!field('comment').value.trim()) { field('comment').focus(); return; }
+        const transcript = field('transcript').value;
+        if (field('include_chat').checked && !transcript.trim()) {
+            field('transcript').setAttribute('aria-invalid','true');
+            status(t('lang_feedback_transcript_required', 'Enter the conversation text or uncheck the attachment.'), false);
+            field('transcript').focus();
+            return;
+        }
+        const scope = session;
         pending(true);
         field('status').hidden = true;
         var data = {};
         ['email', 'name', 'category', 'comment', 'website'].forEach(function (name) { data[name] = field(name).value.trim(); });
         const sendChat = $('#posnic_feedback_dialog').data('assistSubmit');
-        if (field('include_chat').checked && sendChat) {
-            if (!contextLoaded || data.website) { pending(false); status(t('lang_feedback_failed', 'Could not send your message.'), false); return; }
-            Promise.resolve().then(function () { return sendChat(data); }).then(function (result) {
+        if (field('include_chat').checked) {
+            if (!sendChat || !contextLoaded || data.website) { pending(false); status(t('lang_feedback_failed', 'Could not send your message.'), false); return; }
+            Promise.resolve().then(function () { if (scope === session) return sendChat(data, transcript); }).then(function (result) {
+                if (scope !== session) return;
                 if (!result || !result.reference) throw Error(t('lang_feedback_failed', 'Could not send your message.'));
-                status(t('lang_feedback_received', 'Posnic support received your message. Reference:') + ' ' + result.reference, true);
                 field('comment').value = '';
-                field('include_chat').checked = false;
-            }).catch(function (error) { status(error.message, false); }).finally(function () { pending(false); });
+                attachment();
+                status(t('lang_feedback_received', 'Posnic support received your message. Reference:') + ' ' + result.reference, true);
+            }).catch(function (error) { if (scope === session) status(error.message, false); }).finally(function () { if (scope === session) pending(false); });
             return;
         }
         PosnicPro.request({ url: 'base/help-feedback', method: 'POST', timeout: 30000, data: JSON.stringify(data), quietStatuses: [400, 403, 429, 502, 503] }, function (response) {
+            if (scope !== session) return;
             pending(false);
             if (response.type !== 'success' || !response.data || !response.data.reference) {
                 status(t('lang_feedback_failed', 'Could not send your message. Your comment is kept; please retry.'), false);
@@ -86,6 +154,7 @@
             status(t('lang_feedback_received', 'Posnic support received your message. Reference:') + ' ' + response.data.reference, true);
             field('comment').value = '';
         }, function (xhr) {
+            if (scope !== session) return;
             pending(false);
             status((xhr.responseJSON && xhr.responseJSON.message) || t('lang_feedback_offline', 'Could not send. Check your internet connection and retry. Your comment is kept.'), false);
         });

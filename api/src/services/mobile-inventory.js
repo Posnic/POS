@@ -339,6 +339,26 @@ function result(doc) {
     cancellation: doc.cancellation || null,
   };
 }
+// Assist can spend time resolving an item or revalidating the operator.
+// Keep stricter approvals from either end of that interval.
+async function needsApproval(req, c, mode, assistReview) {
+  const original = permissions(req, c).approvalActions.includes(mode);
+  if (!assistReview) return original;
+  const branch = await req.db
+    .collection('branches')
+    .findOne(
+      { _id: c.branchId, license: c.license },
+      { projection: { inventory_policy: 1, isActive: 1, status: 1 } }
+    );
+  if (
+    !branch ||
+    branch.isActive === false ||
+    ['inactive', 'deleted', 'suspended'].includes(branch.status)
+  )
+    mobile.fail('Current branch unavailable.', 403);
+  return original || permissions(req, { branch }).approvalActions.includes(mode);
+}
+
 async function prepare(req, deps = {}) {
   const c = await access(req, true);
   const body = validate(req.body, deps.quickStock?.priceOnly === true);
@@ -351,6 +371,7 @@ async function prepare(req, deps = {}) {
   if (old) {
     if (old.payloadHash !== payloadHash)
       mobile.fail('This operation identity already has different contents.', 409);
+    await deps.verifyAccess?.();
     return result(old);
   }
   const lines = [];
@@ -385,8 +406,27 @@ async function prepare(req, deps = {}) {
       mobile.fail('Stock changed. Refresh and recount this item.', 409);
     if (![true, 'true', 1, '1'].includes(row.item_weight_machine_based) && line.quantity % 1000)
       mobile.fail('This item requires a whole quantity.', 400);
+    if (
+      deps.review &&
+      (await operations.findOne(
+        { ...wall(c), state: 'applying', 'lines.itemId': line.itemId },
+        { projection: { _id: 1 } }
+      ))
+    )
+      mobile.fail(
+        'A stock change is unfinished. Resume it in Stock Counts before starting another.',
+        409
+      );
+    if (
+      deps.review &&
+      (deps.review.revision !== revision(row) || deps.review.itemId !== line.itemId)
+    )
+      mobile.fail('Inventory changed. Review the new balance.', 409);
     lines.push({
       ...line,
+      ...(deps.review
+        ? { sku: row.itemid, unit: row.unit, branchAccess: row.branch_access ?? null }
+        : {}),
       name: String(row.name || ''),
       expected,
       original: row.available_quantity ?? 0,
@@ -395,6 +435,10 @@ async function prepare(req, deps = {}) {
       stockRevision: row.inventory_revision ?? null,
     });
   }
+  await deps.verifyAccess?.();
+  const approval = await needsApproval(req, c, body.mode, deps.review);
+  // The outlet policy read can outlive the operator's permission to prepare.
+  if (deps.review) await deps.verifyAccess?.();
   const doc = {
     _id,
     ...wall(c),
@@ -407,8 +451,10 @@ async function prepare(req, deps = {}) {
     actor: String(req.user.username || ''),
     createdAt: new Date(),
     lines,
-    approvalRequired:
-      deps.requireApproval === true || permissions(req, c).approvalActions.includes(body.mode),
+    approvalRequired: deps.requireApproval === true || approval,
+    ...(deps.review
+      ? { assistReview: { session: deps.review.session, expires: new Date(Date.now() + 600000) } }
+      : {}),
     ...(deps.spoilageReference ? { spoilageReference: deps.spoilageReference } : {}),
     state: 'prepared',
     applied: [],
@@ -512,7 +558,7 @@ async function list(req) {
     .toArray();
   return { rows: rows.slice(0, 50).map(result), next: rows.length > 50 ? rows[49]._id : null };
 }
-async function cancel(req) {
+async function cancel(req, deps = {}) {
   const { c, doc } = await operation(req, true);
   if (doc.spoilageReference) mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const manager = ['owner', 'admin', 'super_admin'].includes(
@@ -520,12 +566,17 @@ async function cancel(req) {
   );
   if (String(doc.userId) !== String(c.userId) && !manager)
     mobile.fail('Only the author or an administrator can cancel remaining changes.', 403);
-  if (doc.state === 'cancelled') return get(req);
+  if (doc.state === 'cancelled') {
+    const saved = await get(req);
+    await deps.verifyAccess?.();
+    return saved;
+  }
   if (!['prepared', 'conflict'].includes(doc.state))
     mobile.fail('This operation is processing or completed. Refresh its status.', 409);
   const reason = String(req.body?.reason || '').trim();
   if (doc.state === 'conflict' && (!reason || reason.length > 500))
     mobile.fail('Enter a cancellation reason (up to 500 characters).', 400);
+  await deps.verifyAccess?.();
   const cancelled = await req.db.collection('inventory_operations').updateOne(
     { _id: doc._id, ...wall(c), state: doc.state },
     {
@@ -560,22 +611,59 @@ async function confirm(req, deps = {}) {
   if (doc.spoilageReference && !deps.spoilageApproval)
     mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const operations = req.db.collection('inventory_operations');
-  if (['complete', 'cancelled'].includes(doc.state)) return result(doc);
-  const requiresApproval =
-    doc.approvalRequired || permissions(req, c).approvalActions.includes(doc.mode);
+  if (['complete', 'cancelled'].includes(doc.state)) {
+    await deps.verifyAccess?.();
+    return result(doc);
+  }
   if (
-    requiresApproval &&
+    doc.assistReview &&
+    !['owner', 'admin', 'super_admin'].includes(
+      String(req.user.usertype || req.user.role).toLowerCase()
+    ) &&
+    String(doc.userId) !== String(c.userId)
+  )
+    mobile.fail('Only the operator or an administrator can confirm this review.', 403);
+  if (doc.assistReview && doc.state === 'conflict')
+    mobile.fail('Inventory changed. Prepare a new review.', 409);
+  await deps.verifyAccess?.();
+  if (doc.assistReview && doc.state === 'prepared' && doc.assistReview.expires <= new Date())
+    mobile.fail('This inventory review expired. Request a fresh balance.', 409);
+  const requiresApproval = await needsApproval(req, c, doc.mode, doc.assistReview);
+  if (
+    (doc.approvalRequired || requiresApproval) &&
     !deps.spoilageApproval &&
     !['owner', 'admin', 'super_admin'].includes(
       String(req.user.usertype || req.user.role).toLowerCase()
     )
   )
     mobile.fail('A manager must approve this operation.', 403);
+  // Revalidate after the policy lookup, before the first change. Once claimed,
+  // finish the stock movement and journal together even if the login changes.
+  if (doc.assistReview) await deps.verifyAccess?.();
+  // Check expiry at the database claim itself. An interrupted operation may
+  // already have changed stock and must still be able to finish its journal.
+  const eligible = doc.assistReview
+    ? {
+        $or: [
+          { state: 'applying' },
+          {
+            state: 'prepared',
+            'assistReview.expires': { $type: 'date' },
+            $expr: { $gt: ['$assistReview.expires', '$$NOW'] },
+          },
+        ],
+      }
+    : { state: { $in: ['prepared', 'applying', 'conflict'] } };
   const claimed = await operations.updateOne(
-    { _id: doc._id, state: { $in: ['prepared', 'applying', 'conflict'] } },
+    { _id: doc._id, ...wall(c), ...eligible },
     { $set: { state: 'applying', confirmedBy: c.userId } }
   );
-  if (!claimed.matchedCount) return get(req);
+  if (!claimed.matchedCount) {
+    const current = await get(req);
+    if (doc.assistReview && current.state === 'prepared')
+      mobile.fail('This inventory review expired. Request a fresh balance.', 409);
+    return current;
+  }
   const conflicts = [];
   for (const line of doc.lines) {
     const marker = 'inventory_effects.' + doc._id;
@@ -587,7 +675,16 @@ async function confirm(req, deps = {}) {
       del_status: { $nin: [1, '1', true] },
       [marker]: { $exists: false },
     };
-    if (doc.mode === 'count')
+    if (doc.assistReview)
+      Object.assign(filter, {
+        ...require('./ask-posnic-catalog').activeCatalog(),
+        name: line.name,
+        itemid: line.sku,
+        unit: line.unit,
+        branch_access: line.branchAccess,
+        demo_pack: { $exists: false },
+      });
+    if (doc.mode === 'count' || doc.assistReview)
       Object.assign(filter, {
         available_quantity: line.originalMissing ? { $exists: false } : line.original,
         updated_date: line.updated,
@@ -696,7 +793,7 @@ async function confirm(req, deps = {}) {
     }
     if (!quick?.priceOnly)
       await req.db.collection('stocklogs').updateOne(
-        { _id: logId },
+        { _id: logId, ...wall(c), reference: doc._id, view_item_id: row._id },
         {
           $setOnInsert: {
             ...wall(c),
@@ -710,7 +807,7 @@ async function confirm(req, deps = {}) {
             note: line.reason || doc.reason,
             opening_balance: effect.opening,
             closing_balance: effect.closing,
-            count: String(effect.closing - effect.opening),
+            count: String((milli(effect.closing) - milli(effect.opening)) / 1000),
             action: doc.mode,
             stocklog: true,
             date: effect.at,

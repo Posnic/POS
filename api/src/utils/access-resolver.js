@@ -77,4 +77,144 @@ function sanitizePosInput(input) {
   return out;
 }
 
-module.exports = { resolveAccess, mergeAccess, sanitizePosInput };
+// A legacy role can survive a change to usertype. It must never grant a
+// second set of permissions after a demotion.
+function effectiveType(user) {
+  // Mongoose supplies a synthetic 'staff' default when a legacy account has
+  // no usertype. Treat that like the raw Mongo document used by the scheduler.
+  const type =
+    typeof user?.$isDefault === 'function' && user.$isDefault('usertype')
+      ? undefined
+      : user?.usertype;
+  return String(type || user?.role || '').toLowerCase();
+}
+
+function isShopAdmin(user) {
+  return ['admin', 'owner', 'super_admin'].includes(effectiveType(user));
+}
+
+function moduleAccessAllowed(user, module, verb) {
+  if (!user) return false;
+  const acl = resolveAccess(user);
+  const values = module === 'sales' ? [acl.sales?.[verb], acl.sale?.[verb]] : [acl[module]?.[verb]];
+  if (values.includes(false)) return false;
+  if (module === 'pos' && acl.pos_manager_approval?.includes(verb)) return false;
+  return isShopAdmin(user) || values.includes(true);
+}
+
+function canSeeFinancials(user) {
+  if (!user) return false;
+  const ownsShop = ['admin', 'super_admin'].includes(effectiveType(user));
+  return ownsShop || user.access?.dashboard?.financials === true;
+}
+
+function reportPermissionError(user, report) {
+  const reversals = require('../services/ai-assist-reversal-review');
+  if (
+    reversals.supports(report) &&
+    (!reversals.allowed({ user }) || user.access?.report?.read !== true)
+  )
+    return 'Full outlet sales, financial and report permissions are required to monitor reversals.';
+  if (
+    report === 'staff_signals' &&
+    !require('../services/ai-assist-staff-activity').allowed({ user })
+  )
+    return 'Employee, sales and full outlet report permissions are required for activity reviews.';
+  if (
+    report === 'replenishment' &&
+    (!canSeeFinancials(user) ||
+      user.access?.sales?.session_filter ||
+      !moduleAccessAllowed(user, 'item', 'read') ||
+      !moduleAccessAllowed(user, 'receiving', 'write'))
+  )
+    return 'Inventory, financial and purchase order permissions are required for replenishment.';
+  if (['low_stock', 'stock_expiry'].includes(report) && !moduleAccessAllowed(user, 'item', 'read'))
+    return 'Inventory read permission is required for this scheduled report.';
+  if (
+    ['dormant_stock', 'clearance_review'].includes(report) &&
+    (!canSeeFinancials(user) ||
+      user.access?.report?.read !== true ||
+      user.access.sales?.session_filter ||
+      !moduleAccessAllowed(user, 'item', 'read') ||
+      !moduleAccessAllowed(user, 'sales', 'read'))
+  )
+    return 'Inventory, sales and full financial report permissions are required for scheduled stock reviews.';
+  if (
+    report === 'stockout_alert' &&
+    (!moduleAccessAllowed(user, 'branch', 'write') ||
+      !moduleAccessAllowed(user, 'item', 'read') ||
+      user.access?.report?.read !== true)
+  )
+    return 'Stock log, inventory and report permissions are required for stock alerts.';
+  if (
+    report === 'business_alerts' &&
+    (!moduleAccessAllowed(user, 'register', 'read') ||
+      !moduleAccessAllowed(user, 'receiving', 'read'))
+  )
+    return 'Register and receiving read access are required for business alerts.';
+  if (
+    [
+      'business_alerts',
+      'business_review',
+      'business_health',
+      'sales_drop',
+      'branch_performance',
+    ].includes(report) &&
+    (!canSeeFinancials(user) ||
+      user.access?.sales?.session_filter ||
+      user.access?.report?.read !== true ||
+      !moduleAccessAllowed(user, 'sales', 'read'))
+  )
+    return 'Sales and full financial report permissions are required for sales monitoring.';
+  if (
+    report === 'purchase_increases' &&
+    (!canSeeFinancials(user) ||
+      user.access?.sales?.session_filter ||
+      user.access?.report?.read !== true ||
+      !moduleAccessAllowed(user, 'receiving', 'read'))
+  )
+    return 'Receiving and full financial report permissions are required for this schedule.';
+  if (
+    ['customer_balances', 'payment_reminders'].includes(report) &&
+    (!canSeeFinancials(user) ||
+      user.access?.report?.read !== true ||
+      user.access.sales?.session_filter ||
+      !moduleAccessAllowed(user, 'customer', 'read') ||
+      !moduleAccessAllowed(user, 'sales', 'read'))
+  )
+    return 'Customer, sales and full financial report permissions are required for this schedule.';
+  if (
+    ['product_loss', 'register_variance', 'register_outliers', 'stale_registers'].includes(report)
+  ) {
+    if (
+      !canSeeFinancials(user) ||
+      user.access?.report?.read !== true ||
+      user.access.sales?.session_filter === true
+    )
+      return 'Full outlet financial report access is required for scheduled monitoring.';
+    if (
+      ['register_variance', 'register_outliers', 'stale_registers'].includes(report) &&
+      user.access.register?.read === false
+    )
+      return 'Register read permission is required for this schedule.';
+    if (
+      report === 'product_loss' &&
+      (!moduleAccessAllowed(user, 'item', 'read') || !moduleAccessAllowed(user, 'sales', 'read'))
+    )
+      return 'Item and sales read permissions are required for this schedule.';
+  }
+  if (['sales', 'profit'].includes(report) && !canSeeFinancials(user))
+    return 'Financial access is required for this scheduled report.';
+  return null;
+}
+
+module.exports = {
+  effectiveType,
+  isShopAdmin,
+  canSeeFinancials,
+  reportPermissionError,
+  moduleAccessAllowed,
+  resolveAccess,
+  mergeAccess,
+  sanitizePosInput,
+};

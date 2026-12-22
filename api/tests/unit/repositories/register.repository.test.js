@@ -499,6 +499,33 @@ describe('RegisterRepository', () => {
       expect(r.data.over_short).toBe(-10);
     });
 
+    test('legacy sessions retain hundredths and custom tender labels remain distinct', async () => {
+      const session = {
+        register_status: 'Opened',
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: '1.005' },
+          { register_paymentmode: 'Cash', register_amount: '-0.005' },
+          { register_paymentmode: 'Gift card', register_amount: 7 },
+          { register_paymentmode: 'Giftcard', register_amount: 8 },
+        ],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const opened = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(opened.data.paymentTally).toEqual({ Cash: 1, 'Gift card': 7, Giftcard: 8 });
+      expect(repo._expectedCashAtClose(session)).toBe(1);
+    });
+
+    test('a register cannot report a total from entries with a different currency precision', () => {
+      expect(() =>
+        repo._expectedCashAtClose({
+          currencyCode: 'KWD',
+          currencyDigits: 3,
+          register_sales: [{ register_paymentmode: 'Cash', register_amount: 3, currencyDigits: 2 }],
+        })
+      ).toThrow('Precision mismatch');
+    });
+
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
         _id: FAKE_ID,
@@ -629,7 +656,7 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -644,7 +671,10 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({
+        _id: FAKE_ID,
+        countedAmount: [{ paymenttype: 'cash', value: 2 }],
+      });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -653,8 +683,12 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({
+          _id: expect.anything(),
+          register_status: 'Opened',
+          countedAmount: [{ paymenttype: 'cash', value: 2 }],
+        }),
+        { $set: { 'countedAmount.0.value': 500 } }
       );
     });
     test('returns error on exception', async () => {
@@ -867,7 +901,15 @@ describe('RegisterRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.CHANGES_RETRIEVED);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          'register_sales.sale_id': expect.anything(),
+          register_status: 'Opened',
+          register_sales: {
+            $elemMatch: {
+              $or: [
+                { sales_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+                { sale_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+              ],
+            },
+          },
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })

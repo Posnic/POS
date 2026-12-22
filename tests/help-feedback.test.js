@@ -179,7 +179,10 @@ test('chat handoff shares the footer form and attaches the conversation only by 
   const u = ui(t);
   const dialog = u.$(u.f('dialog'));
   let submitted = 0;
-  dialog.data('assistSubmit', async data => {
+  let sentTranscript;
+  dialog.data('assistPreview', () => 'Receipt question with private details');
+  dialog.data('assistSubmit', async (data, transcript) => {
+    sentTranscript = transcript;
     submitted++;
     assert.equal(data.comment, 'Need help');
     return { reference: 'TEST-CHAT' };
@@ -189,13 +192,25 @@ test('chat handoff shares the footer form and attaches the conversation only by 
   assert.equal(u.f('assist_context').hidden, false);
   assert.equal(u.f('include_chat').checked, false);
   u.f('comment').value='Need help';
-  u.f('include_chat').checked=true;
+  assert.equal(u.f('transcript').value,'');
+  u.$(u.f('include_chat')).prop('checked',true).trigger('change');
+  assert.equal(u.f('transcript').value,'Receipt question with private details');
+  u.f('transcript').value='   ';
+  u.send();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(submitted,0);
+  assert.equal(u.f('transcript').getAttribute('aria-invalid'),'true');
+  u.$(u.f('transcript')).val('Receipt question').trigger('input');
+  assert.equal(u.f('transcript').hasAttribute('aria-invalid'),false);
   u.send();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(submitted,1);
+  assert.equal(sentTranscript,'Receipt question');
   assert.equal(u.calls.length,0);
   assert.match(u.f('status').textContent,/TEST-CHAT/);
   dialog.trigger('hidden.bs.modal');
   u.open();
   assert.equal(u.f('assist_context').hidden,true);
+  assert.equal(u.f('transcript').value,'');
+  assert.equal(u.f('include_chat').checked,false);
 });

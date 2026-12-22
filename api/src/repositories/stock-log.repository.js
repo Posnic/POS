@@ -160,9 +160,11 @@ class StockLogsRepository extends BaseModel {
    * Create a new stock log entry (mirrors StockLogModel.createStockLog)
    * @param {Object} logData
    */
-  async createStockLog(logData) {
+  async createStockLog(logData, transaction) {
     try {
-      const collection = await this.getCollection(this.collectionName);
+      const collection = transaction
+        ? transaction.db.collection(this.collectionName)
+        : await this.getCollection(this.collectionName);
 
       // PHP uses passed stocklog status (true/false), not hardcoded true
       const stockLogStatus = logData.stocklog !== undefined ? logData.stocklog : true;
@@ -183,6 +185,9 @@ class StockLogsRepository extends BaseModel {
         item_name: logData.item_name,
         item_quantity: logData.item_quantity,
         process: logData.process,
+        ...(['add', 'set', 'subtract'].includes(logData.adjustment_mode)
+          ? { adjustment_mode: logData.adjustment_mode }
+          : {}),
         reference: logData.reference,
         // Optional free-text reason (e.g. from a bulk stock update). Empty for
         // the many callers that do not set one, so the field is always present.
@@ -197,7 +202,7 @@ class StockLogsRepository extends BaseModel {
         count: logData.count,
         changed_by: logData.changed_by,
         changed_by_userid: logData.changed_by_userid,
-        license: BaseModel.license,
+        license: transaction?.license || BaseModel.license,
       };
 
       // Convert string IDs to ObjectId safely (check if already ObjectId)
@@ -223,14 +228,60 @@ class StockLogsRepository extends BaseModel {
       // A stable operation id records its stock audit exactly once.
       if (logData.operationId && ObjectId.isValid(logData.operationId)) {
         const stableId = new ObjectId(logData.operationId);
-        await collection.updateOne({ _id: stableId }, { $setOnInsert: newLog }, { upsert: true });
+        await collection.updateOne(
+          { _id: stableId },
+          { $setOnInsert: newLog },
+          { upsert: true, session: transaction?.session }
+        );
         return {
           status: true,
           data: { _id: stableId, ...newLog },
           message: SUCCESS_MESSAGES.STOCK_LOG_CREATED,
         };
       }
-      const result = await collection.insertOne(newLog);
+      let result;
+      if (logData.verifyCheckout && !transaction) {
+        // Allocate once per line. A retry cannot append a second movement,
+        // even when the first write completed after a network timeout.
+        newLog._id = logData.checkoutMovementId || new ObjectId();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            result = await collection.insertOne(newLog);
+            if (result.acknowledged) break;
+            throw new Error('Unacknowledged stock movement');
+          } catch (error) {
+            const found = await collection.findOne(
+              {
+                _id: newLog._id,
+                license: newLog.license,
+                branch_id: newLog.branch_id,
+                view_item_id: newLog.view_item_id,
+                reference: newLog.reference,
+                count: newLog.count,
+                opening_balance: openingBalance,
+                closing_balance: closingBalance,
+                action: newLog.action,
+                process: newLog.process,
+                changed_by_userid: newLog.changed_by_userid,
+              },
+              {
+                readPreference: 'primary',
+                readConcern: { level: 'majority' },
+                projection: { _id: 1 },
+              }
+            );
+            if (found) {
+              result = { insertedId: found._id };
+              break;
+            }
+            if (attempt) throw error;
+          }
+        }
+      } else {
+        result = transaction?.session
+          ? await collection.insertOne(newLog, { session: transaction.session })
+          : await collection.insertOne(newLog);
+      }
 
       console.log('[STOCK LOG] Stock log created successfully:', result.insertedId.toString());
 

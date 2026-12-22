@@ -13,6 +13,22 @@ const source = (quantity) => ({
   item_discount: 0,
 });
 
+test.each([
+  [{ currencyCode: 'KWD', currencyDigits: 3 }, 'KWD', '1.235', 2.47],
+  [{ currency_code: 'JPY', currency_digits: 0 }, 'JPY', '1', 2],
+  [{ currencyCode: 'CLF' }, 'CLF', '1.2350', 2.47],
+  [{}, 'USD', '1.24', 2.47],
+])('receipt and print retain checkout precision for %j', (snapshot, code, rate, amount) => {
+  const branch = Object.freeze({ currencyCode: 'USD', currency: '$', currencyDigits: 2 });
+  const sale = { ...snapshot, items: [{ ...source(2), item_base_price: 1.235, tax: 0 }] };
+  const line = { rate, amount };
+  expect(itemLines(sale, branch)[0]).toMatchObject(line);
+  const payload = buildBillPayload(sale, branch);
+  expect(payload.currencyCode).toBe(code);
+  expect(payload.currencyDigits).toBe((rate.split('.')[1] || '').length);
+  expect(payload.items[0]).toMatchObject(line);
+});
+
 test('6 + 1 + 1 kitchen rounds display as eight without modifying the saved lines', () => {
   const items = [source(6), source(1), source(1)];
   items.forEach((item, index) => {

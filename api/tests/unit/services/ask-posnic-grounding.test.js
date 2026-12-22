@@ -15,6 +15,48 @@ const valid = () => ({
 });
 const response = (value) => ({ status: true, data: { text: JSON.stringify(value) } });
 
+test('live and cached references skip unused guides and follow first mention', async () => {
+  const other = { title: 'Payments', text: 'Refund the original payment method.' };
+  const sources = [{ title: 'Catalog', text: 'Choose an item.' }, other, source];
+  const draft = valid();
+  draft.statements[0].evidence[0].source = 3;
+  draft.statements.push({
+    text: other.text,
+    evidence: [
+      { source: 2, quote: other.text },
+      { source: 3, quote: source.text },
+    ],
+  });
+  const verdicts = [1, 2].map((statement) => ({
+    statement,
+    supported: true,
+    relevant: true,
+    conditions_preserved: true,
+    modality_preserved: true,
+  }));
+  const ask = jest
+    .fn()
+    .mockResolvedValueOnce(response(draft))
+    .mockResolvedValueOnce(response({ verdicts }));
+  const run = () =>
+    grounding.answerWithCache(
+      'How are approved returns paid?',
+      sources,
+      {},
+      { licenseId: 'citation-test', branchId: 'outlet' },
+      { operator: 'staff' },
+      { ask }
+    );
+  for (const mode of ['rag', 'verified_cache']) {
+    const result = await run();
+    expect(result.mode).toBe(mode);
+    expect(result.cited).toEqual([3, 2]);
+    expect(result.text).toBe(draft.statements[0].text + ' [1]\n\n' + other.text + ' [2] [1]');
+    expect(Object.isFrozen(result.cited)).toBe(true);
+  }
+  expect(ask).toHaveBeenCalledTimes(2);
+});
+
 test('constructs citation markers from validated evidence and meters a separate full-context claim check', async () => {
   const ask = jest
     .fn()
@@ -349,4 +391,69 @@ test('a shop-selected connection receives approved passages and keeps its own ca
   } finally {
     lookup.mockRestore();
   }
+});
+
+test('concurrent verified help shares work only within one reasoning effort and retries a failed request', async () => {
+  const selection = require('../../../src/services/ai-assist-models');
+  const id = 'c'.repeat(32);
+  const calls = [];
+  let fail = true;
+  const ask = async (request) => {
+    calls.push([selection.selectedEffort(), request.feature]);
+    if (fail) return { status: false };
+    return response(
+      JSON.parse(request.prompt).statements
+        ? {
+            verdicts: [
+              {
+                statement: 1,
+                supported: true,
+                relevant: true,
+                conditions_preserved: true,
+                modality_preserved: true,
+              },
+            ],
+          }
+        : valid()
+    );
+  };
+  const run = (effort) =>
+    selection.authorize(
+      {
+        assistAccess: { cloud: true, assignedModels: [{ id, efforts: ['low', 'high'] }] },
+        body: { assist_model: id, assist_effort: effort },
+      },
+      {},
+      () =>
+        grounding.answerWithCache(
+          'Can I return a purchase?',
+          [source],
+          { response_language: 'en' },
+          { licenseId: 'concurrent', branchId: 'one' },
+          {
+            provider: 'managed_profile',
+            model: 'test',
+            selection: id,
+            operator: 'one',
+            cloud: true,
+          },
+          { ask }
+        )
+    );
+  const burst = (effort) => Promise.all(Array.from({ length: 20 }, () => run(effort)));
+  expect((await burst('low')).every((row) => !row.text)).toBe(true);
+  expect(calls).toHaveLength(1);
+  fail = false;
+  const results = await Promise.all([burst('low'), burst('high')]);
+  expect(results.flat().every((row) => row.mode === 'rag')).toBe(true);
+  for (const effort of ['low', 'high']) {
+    expect(
+      calls
+        .slice(1)
+        .filter((row) => row[0] === effort)
+        .map((row) => row[1])
+    ).toEqual(['ask_posnic_help', 'ask_posnic_grounding_check']);
+    expect((await run(effort)).mode).toBe('verified_cache');
+  }
+  expect(calls).toHaveLength(5);
 });

@@ -1,0 +1,575 @@
+'use strict';
+
+const { policy, toMinor, fromMinor } = require('../utils/currency');
+const velocity =
+  /\b(?:fast(?:est)?[- ](?:moving|selling)|fast movers?|top[- ]selling|best[- ]selling)(?:\s+(?:items?|products?|skus?|stock))?\b/i;
+const currencies = new Set(Intl.supportedValuesOf('currency'));
+function moneyMention(text) {
+  return (
+    /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rupees?|dollars?|euros?)\b/i.test(text) ||
+    (text.match(/\b[A-Za-z]{3}(?=\s*\d)/g) || []).some((word) => currencies.has(word.toUpperCase()))
+  );
+}
+const follow =
+  /^(?:and |what about |how about |make it |instead )?(?:a )?(?:budget(?: of)? |under |below |less than |up to |no more than |within |with |only )?(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*\s*(?:k|lakhs?|lacs?)?\s*(?:rupees?|inr)?[?!.]*$/i;
+// Money and a replenishment goal disambiguate an allocation from a stock count.
+function allocationTopic(text) {
+  return (
+    /\b(?:stock|inventory|restock\w*|reorder\w*|replenish\w*|procurement|shelves|shortages?)\b/i.test(
+      text
+    ) &&
+    /\b(?:allocat\w*|afford\w*|to spend|spending power|funds?|stretch|earmark\w*|available cash)\b/i.test(
+      text
+    ) &&
+    moneyMention(text)
+  );
+}
+function matches(text) {
+  if (
+    !/\b(?:budget|spending limit|cap|spend|afford)\b/i.test(text) &&
+    (!moneyMention(text) ||
+      !/\b(?:purchas\w*|restock\w*|reorder\w*|replenish\w*|buy|buying|procurement)\b/i.test(text))
+  )
+    return false;
+  return (
+    /\b(?:stock|inventory|purchas(?:e|es|ing)|restock\w*|reorder\w*|replenish\w*|buy|buying|procurement)\b/i.test(
+      text
+    ) &&
+    (/\b(?:budget|spending limit|spend up to|cap)\b/i.test(text) ||
+      /\b(?:with|under|below|within|up to|afford|worth|spend|less than|no more than)\s*(?:a\s+)?(?:₹|rs\.?\s*\d|[A-Za-z]{3}\s*\d|\d|\$|€|£)/i.test(
+        text
+      ))
+  );
+}
+function parse(text, currency, previous) {
+  const code = currency.currencyCode;
+  if (!code) return { error: 'Set the outlet currency before planning purchases.' };
+  const clean = text
+    .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
+    .replace(velocity, 'all products')
+    .replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi, '')
+    .trim();
+  const amounts = clean.match(/\d(?:[\d,]*\d)?(?:\.\d+)?/g) || [];
+  if (
+    !amounts.length &&
+    previous &&
+    previous.currency === code &&
+    !matches(text) &&
+    Number.isSafeInteger(previous.limit) &&
+    previous.limit > 0
+  )
+    return { limit: previous.limit };
+  const invalid = {
+    error:
+      'Enter one positive purchase budget in ' +
+      code +
+      ' for this outlet. Use digits and the outlet currency.',
+  };
+  if (
+    /\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(
+      clean
+    ) ||
+    (/\b(?:except|excluding|only|just)\b/i.test(clean) && !follow.test(text.trim()))
+  )
+    return {
+      error:
+        'I can allocate a budget across the whole outlet. Remove the filter to plan for all tracked items.',
+    };
+  if (
+    /[-−+%/()]|\b(?:million|crores?|thousand|hundred|billion|between|excluding|only for|except|specific|categories|category|suppliers?|branches|outlets|brand|discount|promotions?|send|confirm|place|create|submit|record)\b/i.test(
+      clean
+    )
+  )
+    return invalid;
+  if (!amounts.length && matches(text)) return { ...invalid, missing: true };
+  if (amounts.length !== 1 || /\.\d/.test(clean.replace(amounts[0], ''))) return invalid;
+  const amount = amounts[0];
+  if (
+    clean.slice(0, clean.indexOf(amount)).endsWith('.') &&
+    !/rs\.$/i.test(clean.slice(0, clean.indexOf(amount)))
+  )
+    return invalid;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d\d)*,\d{3})(?:\.\d+)?$/.test(amount))
+    return invalid;
+  const labels = {
+    INR: /₹|\b(?:rs|rupees?)\b/i,
+    EUR: /€|\beuros?\b/i,
+    USD: /\$|\bdollars?\b/i,
+    GBP: /£|\bpounds?\b/i,
+  };
+  if (Object.entries(labels).some(([key, re]) => key !== code && re.test(clean))) return invalid;
+  const codes = clean.match(/\b[A-Za-z]{3}(?=\d|\b)/g) || [];
+  if (
+    codes.some(
+      (c) =>
+        (c.toLowerCase() !== 'all' || c === 'ALL') &&
+        c.toUpperCase() !== code &&
+        currencies.has(c.toUpperCase())
+    )
+  )
+    return invalid;
+  // A purchase review has one outlet-wide cap for this order window. Never
+  // reinterpret a minimum, recurring allowance or unit price as that cap.
+  if (
+    /\b(?:each|per|apiece|daily|weekly|monthly|yearly|every|a (?:day|week|month|year|piece|unit)|annually)\b/i.test(
+      clean
+    )
+  )
+    return {
+      error:
+        'Enter one total budget in ' +
+        code +
+        ' for this purchase plan, across all selected products.',
+    };
+  if (
+    /\b(?:(?:or|and) (?:more|higher|above|greater|over)|upwards?|at (?:a )?minimum|minimum spend|starting (?:at|from)|(?:more|greater) than or equal to)\b/i.test(
+      clean
+    )
+  )
+    return {
+      error:
+        'What is the maximum total you can spend in ' +
+        code +
+        '? A minimum is not a spending limit.',
+    };
+  if (/\p{Sc}/u.test(clean.replace(/[₹€£$]/g, ''))) return invalid;
+  const suffix = clean.slice(clean.indexOf(amount) + amount.length);
+  const scale = /^\s*(k|lakhs?|lacs?)\b/i.exec(suffix);
+  const rest = suffix.slice(scale?.[0].length || 0);
+  if (/^[a-z]/i.test(rest) && !/^(?:inr|rs|rupees?)\b/i.test(rest)) return invalid;
+  if (/\b(?:k|lakhs?|lacs?|crore|cr|mn|bn|paise?|paisa|cents?|minimum|exclusive)\b/i.test(rest))
+    return invalid;
+  // Shift the decimal before converting to minor units. For example, 0.0035
+  // lakh is 350 rupees, even though the coefficient has four decimal places.
+  const power = scale ? (scale[1].toLowerCase() === 'k' ? 3 : 5) : 0;
+  const n = amount.replace(/,/g, '');
+  if (n.length > 16 || (n.split('.')[1] || '').length > currency.currencyDigits + power)
+    return invalid;
+  let cap;
+  try {
+    cap = toMinor(n + 'e' + power, currency);
+  } catch {
+    return invalid;
+  }
+  // The signed review and edited draft both use an inclusive minor-unit cap.
+  // Bind the comparison to the money amount, not a stock threshold elsewhere.
+  const prefix = clean
+    .slice(0, clean.indexOf(amount))
+    .replace(/\s+/g, ' ')
+    .replace(/(?:[₹€£$]|\b(?:rs\.?|[A-Za-z]{3}))\s*$/i, '')
+    .trim();
+  if (/[<>≤≥]/.test(clean)) return invalid;
+  if (
+    /\b(?:no|not)\s+(?:less than|under|below)$|\b(?:over|above|at least|more than|greater than)$/i.test(
+      prefix
+    ) &&
+    !/\b(?:no|not)\s+(?:more than|over|above)$/i.test(prefix)
+  )
+    return invalid;
+  const strict =
+    /\b(?:under|below|less than)$/i.test(prefix) &&
+    !/\b(?:at|equal to)\s+or\s+(?:under|below)$/i.test(prefix);
+  const limit = cap - (strict ? 1 : 0);
+  return Number.isSafeInteger(limit) && limit > 0 ? { limit, strict } : invalid;
+}
+
+function validLot(lot) {
+  return (
+    lot &&
+    Object.keys(lot).length === 2 &&
+    [lot.minimum, lot.multiple].every((n) => Number.isSafeInteger(n) && n >= 1 && n <= 1000000)
+  );
+}
+
+// A stated rule applies to each product, never to a supplier's total invoice.
+const lotFollow =
+  /^(?:(?:in|with|use|make it) )?(?:packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?) \d+(?: units?)?(?: per (?:item|sku|product)| each)?[?!.]*$/i;
+function lotScope(question, previous) {
+  const editing = previous && lotFollow.test(question.trim());
+  if (editing) question = question.trim().replace(/^(?:use|make it) /i, '');
+  const lot = { minimum: 1, multiple: 1, ...previous?.lot },
+    seen = new Set();
+  const text = question
+    .replace(
+      /(?:\b(?:in|with|and)\s+)?\b(packs? of|cases? of|multiples? of|moq(?: of)?|minimum(?: of)?)\s+(\d+)(?!\s*(?:rupees?|dollars?|total|in total|per order|per supplier|[₹$€£]))(?:\s+units?)?(?:\s+(?:per (?:sku|product|item)|each))?(?=\s|[?!,;.]?(?:\s|$))/gi,
+      (_, rule, digits) => {
+        const key = /^(?:moq|minimum)/i.test(rule) ? 'minimum' : 'multiple';
+        lot[key] = seen.has(key) ? 0 : Number(digits);
+        seen.add(key);
+        return ' ';
+      }
+    )
+    .replace(/\s+([,;])/g, '$1')
+    .replace(/[,;]\s*$/, '')
+    .trim();
+  if (/\b(?:moq|minimum|packs? of|cases? of|multiples? of)\b/i.test(text) || !validLot(lot))
+    return null;
+  return { text: editing ? '' : text, lot: seen.size ? lot : previous?.lot };
+}
+
+// Unit benefit is one fully covered SKU. Within each urgency tier, ascending
+// total cost maximises completed lines. Only then spend spare funds on partials.
+function allocate(rows, limit, currency, lot = { minimum: 1, multiple: 1 }) {
+  const lines = rows
+    .map((r) => {
+      const price = r.unit_cost;
+      const need = Math.ceil(r.qty_ordered);
+      const qty = Math.ceil(Math.max(need, lot.minimum) / lot.multiple) * lot.multiple;
+      const unit =
+        price > 0 && price <= Number.MAX_SAFE_INTEGER / currency.factor
+          ? toMinor(price, currency)
+          : 0;
+      const valid =
+        unit > 0 && fromMinor(unit, currency) === price && Number.isSafeInteger(qty * unit);
+      return {
+        r,
+        need,
+        qty,
+        unit: valid ? unit : 0,
+        full: valid ? qty * unit : Infinity,
+        urgent: r.current_quantity + r.incoming <= 0,
+        buy: 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.urgent) - Number(a.urgent) ||
+        a.full - b.full ||
+        String(a.r.item_id).localeCompare(String(b.r.item_id))
+    );
+  let left = limit;
+  for (const line of lines) {
+    if (line.full <= left) {
+      line.buy = line.qty;
+      left -= line.full;
+    }
+  }
+  for (const line of lines) {
+    if (!line.buy && line.unit) {
+      line.buy = Math.min(
+        line.qty,
+        Math.floor(Math.floor(left / line.unit) / lot.multiple) * lot.multiple
+      );
+      if (line.buy < lot.minimum) line.buy = 0;
+      left -= line.buy * line.unit;
+    }
+  }
+  if (left < 0 || lines.reduce((n, l) => n + l.buy * l.unit, 0) !== limit - left)
+    throw new Error('Purchase budget did not reconcile.');
+  return { lines, left };
+}
+
+// Compare like units among shortages only. Include ties and exclude dormant products.
+function eligible(rows, fast) {
+  if (!fast) return rows;
+  const best = new Map();
+  for (const r of rows) best.set(r.unit, Math.max(best.get(r.unit) || 0, r.sold));
+  return rows.filter((r) => r.sold > 0 && r.sold === best.get(r.unit));
+}
+
+// A supplier constraint is resolved against the same scoped shortages
+// used for the draft. Never widen an unknown or ambiguous name to all items.
+const supplierClause =
+  /(?:^|\s)(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+(.+?)(?=\s+(?:within|under|below|less than|no more than|with|up to|for the next|for next|budget|spending limit)\s+|[?!.]*$)/i;
+const supplierFollow =
+  /^(?:(?:only\s+)?(?:from(?:\s+supplier)?|for\s+supplier)\s+.+|(?:include\s+)?all suppliers)[?!.]*$/i;
+function supplierScope(question, prior) {
+  const text = question.trim();
+  if (/^(?:include\s+)?all suppliers[?!.]*$/i.test(text)) return { text: '' };
+  const match = supplierClause.exec(text);
+  if (!match) return { text, supplier: prior?.supplier };
+  return { text: text.replace(match[0], ' ').trim(), supplier: match[1].trim() };
+}
+function scopedRows(rows, supplier) {
+  if (supplier === undefined) return rows;
+  if (typeof supplier !== 'string' || !supplier.trim() || supplier.length > 120) return null;
+  const key = (name) =>
+    String(name || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  const target = key(supplier);
+  const matched = rows.filter((row) => key(row.supplier_name) === target);
+  if (
+    !matched.length ||
+    !matched[0].supplier_id ||
+    matched.some((row) => row.supplier_id !== matched[0].supplier_id)
+  )
+    return null;
+  return matched;
+}
+
+function snapshot(model, lines, limit, code, fast, plan, supplier, lot) {
+  const key = require('../db/tenant-context').currentSecret(
+    'SESSION_SECRET',
+    process.env.ASK_POSNIC_ACTION_SECRET || undefined
+  );
+  return require('crypto')
+    .createHmac('sha256', key)
+    .update(
+      JSON.stringify([
+        'purchase-budget-v1',
+        model.licenseId,
+        model.branchId,
+        ...(supplier ? ['supplier', supplier] : []),
+        ...(lot ? ['lot', lot.minimum, lot.multiple] : []),
+        limit,
+        code,
+        fast,
+        plan.from,
+        plan.to,
+        plan.coverage_days,
+        lines.map((l) => l.r.planning_fingerprint),
+      ])
+    )
+    .digest('hex');
+}
+
+async function select(model, result, budget) {
+  const { limit, currency: code, fast, version, quantities, supplier, lot } = budget || {};
+  if (
+    version !== 1 ||
+    (lot !== undefined && !validLot(lot)) ||
+    Object.keys(budget).length !== (supplier === undefined ? 6 : 7) + (lot === undefined ? 0 : 1) ||
+    !Number.isSafeInteger(limit) ||
+    limit <= 0 ||
+    typeof fast !== 'boolean' ||
+    !Array.isArray(quantities) ||
+    !quantities.length ||
+    quantities.length > 500 ||
+    result.count !== result.rows.length
+  )
+    throw Error('Refresh the purchase budget and select quantities.');
+  const branch = await (
+    await model.getCollection('branches')
+  ).findOne({ _id: model.branchId, license: model.licenseId });
+  if (!branch) throw Error('Select an active outlet.');
+  const currency = policy(branch);
+  if (code !== currency.currencyCode || currency.currencyDigits !== 2)
+    throw Error('Check the outlet currency before preparing purchase orders.');
+  const scoped = scopedRows(result.rows, supplier);
+  if (!scoped) throw Error('Supplier assignments changed. Refresh the purchase budget.');
+  const { lines } = allocate(eligible(scoped, fast), limit, currency, lot);
+  if (
+    lines.length !== quantities.length ||
+    budget.snapshot !== snapshot(model, lines, limit, code, fast, result.plan, supplier, lot)
+  )
+    throw Error('Demand, stock, supplier or costs changed. Refresh the purchase budget.');
+  const selected = [];
+  let left = limit;
+  for (const [i, { r, qty, unit }] of lines.entries()) {
+    const amount = quantities[i];
+    if (
+      !Number.isSafeInteger(amount) ||
+      amount < 0 ||
+      amount > qty ||
+      (amount && lot && (amount < lot.minimum || amount % lot.multiple)) ||
+      (amount && (!unit || !r.supplier_name))
+    )
+      throw Error('Check quantities, suppliers and costs before preparing orders.');
+    if (!amount) continue;
+    left -= amount * unit;
+    if (left < 0) throw Error('The selected quantities exceed the purchase budget.');
+    selected.push({ ...r, qty_ordered: amount });
+  }
+  if (!selected.length) throw Error('Choose at least one product to order.');
+  return selected;
+}
+
+async function plan(req, model, settings, question, prior) {
+  const { branchId, licenseId } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch || (prior && prior.branch_id !== String(branchId)))
+    throw Object.assign(new Error('Reopen the plan in its original outlet.'), { statusCode: 403 });
+  const currency = policy(branch),
+    code = currency.currencyCode;
+  const previous = prior?.budget || prior?.pendingBudget;
+  const rules = lotScope(question, previous);
+  if (!rules)
+    return {
+      intent: 'clarification',
+      source: 'Purchase planning',
+      answer: 'Specify one whole pack size and one minimum quantity per product.',
+    };
+  const { lot } = rules;
+  const request = supplierScope(rules.text, previous);
+  const {
+    limit,
+    strict,
+    error,
+    missing: needsAmount,
+  } = parse(request.text, currency, prior?.budget);
+  const clarify = (answer) => ({ intent: 'clarification', answer, source: 'Purchase planning' });
+  if (error) {
+    if (needsAmount) {
+      const fast = velocity.test(request.text);
+      const pendingBudget = {
+        currency: code,
+        fast,
+        ...(lot ? { lot } : {}),
+        ...(request.supplier ? { supplier: request.supplier } : {}),
+      };
+      return {
+        ...clarify(
+          'How much can you spend in ' + code + '? I’ll prepare a restocking plan for review.'
+        ),
+        scope: { ...settings, branch_id: String(branchId), pendingBudget },
+      };
+    }
+    return clarify(error);
+  }
+  if (prior?.pendingBudget && prior.pendingBudget.currency !== code)
+    return clarify('The outlet currency has changed. Start a new purchase plan.');
+  const result = await require('./ask-posnic-reorder.service').read(model, settings);
+  if (result.count !== result.rows.length)
+    return clarify(
+      'More than 500 items need stock. Review the full reorder list before allocating this budget.'
+    );
+  const scoped = scopedRows(result.rows, request.supplier);
+  if (!scoped)
+    return clarify(
+      'I could not identify one supplier with items to restock here. Check the supplier name and item assignments in this outlet.'
+    );
+  const supplier = request.supplier === undefined ? undefined : scoped[0].supplier_name;
+  const fast =
+    velocity.test(request.text) ||
+    prior?.budget?.fast === true ||
+    prior?.pendingBudget?.fast === true;
+  const { lines, left } = allocate(eligible(scoped, fast), limit, currency, lot);
+  const filter = fast
+    ? 'Top sellers among products that need stock, ranked separately by unit. Ties included. '
+    : '';
+  const money = (n) => fromMinor(n, currency).toFixed(currency.currencyDigits);
+  const lotNote = lot
+    ? 'Order at least ' +
+      lot.minimum +
+      ' per product in multiples of ' +
+      lot.multiple +
+      '. Orders may exceed the quantity needed. '
+    : '';
+  const capNote = strict
+    ? 'To stay under ' +
+      code +
+      ' ' +
+      money(limit + 1) +
+      ', the maximum is ' +
+      code +
+      ' ' +
+      money(limit) +
+      '. '
+    : '';
+  const full = lines.filter((l) => l.buy === l.qty).length;
+  const missing = lines.filter((l) => !l.unit).length;
+  const unassigned = lines.filter((l) => l.buy && !l.r.supplier_name).length;
+  const partial = lines.filter((l) => l.buy && l.buy < l.qty).length;
+  return {
+    scope: {
+      ...result.plan,
+      branch_id: String(branchId),
+      outlet: branch.branch_name,
+      budget: {
+        currency: code,
+        limit,
+        fast,
+        ...(lot ? { lot } : {}),
+        ...(supplier ? { supplier } : {}),
+      },
+    },
+    ...(currency.currencyDigits === 2 && lines.some((l) => l.unit && l.r.supplier_name)
+      ? {
+          budget_review: {
+            version: 1,
+            snapshot: snapshot(model, lines, limit, code, fast, result.plan, supplier, lot),
+            products: lines.map(({ r }) => ({ id: r.item_id, supplier: r.supplier_name })),
+          },
+        }
+      : {}),
+    source: 'Outlet purchase costs, tracked stock, synced sales and incoming orders',
+    link: '#/purchaseorders',
+    answer:
+      lotNote +
+      capNote +
+      (supplier ? 'Supplier · ' + supplier + '. ' : '') +
+      filter +
+      (lines.length
+        ? 'Estimated spend ' +
+          code +
+          ' ' +
+          money(limit - left) +
+          ' of ' +
+          money(limit) +
+          '. ' +
+          full +
+          ' fully covered, ' +
+          partial +
+          ' partly funded and ' +
+          (lines.length - full - partial) +
+          ' deferred.'
+        : 'No eligible items need replenishment.') +
+      ' ' +
+      money(left) +
+      ' ' +
+      code +
+      ' remains. No order was created.' +
+      (unassigned
+        ? ' Assign suppliers to ' + unassigned + ' funded products before ordering them.'
+        : '') +
+      (missing ? ' ' + missing + ' items need a valid purchase cost.' : '') +
+      (result.excluded ? ' ' + result.excluded + ' invalid stock records excluded.' : ''),
+    ...(lines.length
+      ? {
+          presentation: {
+            version: 1,
+            layout: 'stockPlanning',
+            paginate: true,
+            currency: code,
+            currencyDigits: currency.currencyDigits,
+            warning:
+              lotNote +
+              'Estimate before tax and shipping. ' +
+              (capNote || 'Budget ' + money(limit) + ' ' + code + '. ') +
+              result.excluded +
+              ' stock records excluded.',
+            title:
+              (fast ? 'Fast-moving products · ' : 'Purchase plan · ') +
+              code +
+              (supplier ? ' · ' + supplier : ''),
+            stats: [
+              ['Budget', money(limit)],
+              ['Estimated spend', money(limit - left)],
+              ['Unallocated', money(left)],
+              ['Fully covered', full + ' / ' + lines.length],
+            ],
+            columns: ['Item', 'Need', 'Buy', 'Unit cost', 'Spend', 'Status'],
+            rows: lines.map(({ r, need, qty, buy, unit }) => [
+              r.item_name +
+                (r.barcode_id && r.barcode_id !== r.item_name ? ' · ' + r.barcode_id : '') +
+                (r.unit ? ' (' + r.unit + ')' : ''),
+              need,
+              buy,
+              unit ? money(unit) : '—',
+              money(buy * unit),
+              !unit ? 'Check cost' : !buy ? 'Deferred' : buy < qty ? 'Partial' : 'Covered',
+            ]),
+            note:
+              'Next ' +
+              settings.coverage_days +
+              ' days based on ' +
+              settings.lookback_days +
+              ' days of sales, reorder levels, stock and incoming orders. Whole units, stockouts first, then lowest full-line cost. Remaining funds cover partial lines. Check supplier prices, tax and shipping before ordering.',
+          },
+        }
+      : {}),
+  };
+}
+module.exports = {
+  select,
+  allocationTopic,
+  matches,
+  follow,
+  supplierFollow,
+  lotFollow,
+  plan,
+  allocate,
+  parse,
+};
