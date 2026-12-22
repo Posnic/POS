@@ -69,7 +69,7 @@ test('the guard trusts this application and refuses everything else', () => {
     /* Ours. */
     assert.ok(isTrustedFrame({ url: 'http://localhost:42590/public/login.html' }));
     assert.ok(isTrustedFrame({ url: 'http://127.0.0.1:42590/public/dashboard.html' }));
-    assert.ok(isTrustedFrame({ url: 'file:///C:/app/resources/app.asar/backup-manager.html' }));
+    assert.ok(isTrustedFrame({ url: require('url').pathToFileURL(path.join(__dirname, '../src/backup-manager.html')).href }));
 
     /* Not ours. Each of these is a way in that existed before the guard. */
     assert.ok(!isTrustedFrame({ url: 'https://evil.example/page' }), 'a remote page');
@@ -212,4 +212,52 @@ test('permissions are denied by default and navigation is confined', () => {
     /will-attach-webview/,
     'a webview could be attached, creating a renderer nothing here configured',
   );
+});
+
+test('only application files can navigate locally or send file IPC', () => {
+  const { isTrustedFrame, isPackagedPage, PACKAGED_PAGES } = require('../src/ipc-guard');
+  const { pathToFileURL } = require('url');
+  const src = read('src/main.js');
+  const start = src.indexOf("mainWindow.webContents.on('will-navigate'");
+  let navigate;
+  const mainWindow = { webContents: { on: (_, handler) => { navigate = handler; } } };
+  require('vm').runInNewContext(src.slice(start, src.indexOf('\n  });', start) + 6),
+    { mainWindow, isPackagedPage, URL, console: { log() {} } });
+  function check(url, expected) {
+    let prevented = false;
+    navigate({ preventDefault() { prevented = true; } }, url);
+    assert.equal(prevented, !expected, url);
+    assert.equal(isTrustedFrame({ url }), expected, url);
+  }
+  for (const name of PACKAGED_PAGES) {
+    const page = pathToFileURL(path.join(__dirname, '../src', name));
+    check(page.href + '?mode=setup#status', true);
+    check(pathToFileURL(path.join(__dirname, name)).href, false);
+    page.hostname = 'untrusted.invalid';
+    check(page.href, false);
+  }
+  check('file:///bad%ZZ/loading.html', false);
+  check('file:///bad%2Fpath/loading.html', false);
+  check(pathToFileURL(path.join(__dirname, '../src/unknown.html')).href, false);
+});
+
+test('only the main setup frame can request installation credentials', () => {
+  const src = read('src/main.js');
+  const start = src.indexOf("ipcMain.handle('install:credentials'");
+  const frame = { url: require('url').pathToFileURL(path.join(__dirname, '../src/install-wizard.html')).href };
+  const sender = { mainFrame: frame };
+  const mainWindow = { webContents: sender, isDestroyed: () => false };
+  let handler;
+  let calls = 0;
+  require('vm').runInNewContext(
+    src.slice(src.indexOf('function assertSetupPage('), src.indexOf("ipcMain.handle('install:state'")) +
+    src.slice(start, src.indexOf('\n});', start) + 4),
+    { require, path, __dirname: path.resolve(__dirname, '../src'), mainWindow,
+      ipcMain: { handle: (_, fn) => { handler = fn; } }, getInstallCredentials: () => ++calls });
+  assert.equal(handler({ sender, senderFrame: frame }), 1);
+  assert.throws(() => handler({ sender: { ...sender }, senderFrame: frame }), /Open setup/);
+  assert.throws(() => handler({ sender, senderFrame: { ...frame } }), /Open setup/);
+  frame.url = frame.url.replace('install-wizard.html', 'loading.html');
+  assert.throws(() => handler({ sender, senderFrame: frame }), /Open setup/);
+  assert.equal(calls, 1);
 });
