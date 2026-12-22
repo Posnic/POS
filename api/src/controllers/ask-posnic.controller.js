@@ -941,7 +941,15 @@ class AskPosnicController {
         req.user,
         req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
       );
-      if (restriction || visible) {
+      // Only open multi-outlet reports need a fresh assignment check.
+      let visibleOutlets;
+      if (req.body.recheck_outlets === true) {
+        visibleOutlets =
+          req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
+            ? [...(await outletInsights.historyAccess(req))]
+            : [];
+      }
+      if (restriction || visible || visibleOutlets) {
         const send = res.json;
         res.json = (payload) => {
           res.json = send;
@@ -949,6 +957,7 @@ class AskPosnicController {
             ...payload,
             ...(restriction ? { catalog_restriction: restriction } : {}),
             ...(visible ? { visible_rankings: visible } : {}),
+            ...(visibleOutlets ? { visible_outlets: visibleOutlets } : {}),
           });
         };
       }

@@ -444,6 +444,8 @@ $(function () {
         }
         if(!currentChatSession())throw Error('The active sign-in or outlet changed.');
         const issuedScope=scopeRevision;
+        if(url==='ask' && feed.children('.assist-outlet-report').length)
+            data={...data,recheck_outlets:true};
         // A history, preview or approval response can arrive before the
         // dashboard reports a sign-in change. Discard it before rendering.
         const stillCurrent=()=>issuedScope===scopeRevision && currentChatSession();
@@ -4058,6 +4060,11 @@ $(function () {
     }
     function applyReportRestrictions(url,response){
         if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
+        if(url==='ask' && feed.children('.assist-outlet-report').length){
+            const allowed=new Set(Array.isArray(response?.visible_outlets)?response.visible_outlets:[]);
+            removeReportViews(null,i18n.t('lang_report_access_is_required','Report access is required.'),
+                row=>row.outlets && (!row.outlets.length || row.outlets.some(id=>!allowed.has(id))));
+        }
         if(!['ask','reports/product-ranking'].includes(url) || !Array.isArray(response?.visible_rankings))return;
         const branch=String(PosnicPro.local.get('branch_id_set'));
         const message=i18n.t('lang_report_access_is_required','Report access is required.');
@@ -4150,7 +4157,8 @@ $(function () {
         // endpoint. It still belongs to the current outlet's item permissions.
         const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
         const dashboard=['business_performance','inventory_health','commerce_review'].includes(reply.intent);
-        const reportStart=reply.intent==='employee_list' || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const outletReport=['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(reply.intent);
+        const reportStart=reply.intent==='employee_list' || outletReport || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4186,13 +4194,14 @@ $(function () {
             const financial=!itemOnlyCatalog.has(reply.intent) &&
                 !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
             const view={catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,
+                outlets:outletReport?(reply.scope?.outlets||[]).map(row=>String(row.branch_id)):undefined,
                 rankingBranch:(dashboard || reply.ranking_export) && reply.scope?.branch_id,
                 sections:dashboard && Array.isArray(reply.components)?reply.components:undefined,
                 nodes:nodes.add(nodes.first().prev('.assist-saved-report'))};
             reportViews.set(reply,view);
-            // A dashboard has no CSV toolbar. Anchor it to its first message
-            // node so removal covers the summary, section links and all cards.
-            if(dashboard && nodes.length)downloadViews.set(nodes[0],view);
+            // Track the first node so removal covers the summary, links and cards.
+            if(outletReport)nodes.first().addClass('assist-outlet-report');
+            if((dashboard || outletReport) && nodes.length)downloadViews.set(nodes[0],view);
         }
         const titles=new Map();
         for(const [index,citation] of citations.entries()){

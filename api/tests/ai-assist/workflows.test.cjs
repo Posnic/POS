@@ -44463,6 +44463,61 @@ test('outlet comparison rejects unreliable money without showing partial results
   if(process.env.OUTLET_AMOUNT_PROOF)fs.writeFileSync(process.env.OUTLET_AMOUNT_PROOF,JSON.stringify({question,failures,before,report,after}));
 });
 
+if(process.env.ASSIST_OUTLET_WEB)for(const mode of ['lost','kept','bills','compare'])test('open outlet ranking after reassignment '+mode,async t=>{
+  const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
+  const other=new ObjectId(),key={_id:owner},dir=process.env.ASSIST_OUTLET_WEB;
+  const prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,prior.branch_access?{$set:{branch_access:prior.branch_access}}:{$unset:{branch_access:''}}));
+  await shops.insertOne({_id:other,branch_name:'River Terrace',currency:'INR',license});
+  await users.updateOne(key,{$set:{branch_access:[{branch_id:branch},{branch_id:other}]}});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  await sales.insertMany([{...bill,sales_total:120},{...bill,branch_id:other,sales_total:30}]);
+  const [question,intent]=mode==='bills'?['Which branch had the fewest transactions today?','outlet_bill_ranking']:
+    mode==='compare'?['Compare outlet sales today','outlet_comparison']:['Which branch is performing poorly?','outlet_sales_ranking'];
+  const report=await ask(question);
+  assert.equal(report.intent,intent);
+  if(intent==='outlet_sales_ranking')assert.match(report.answer,/River Terrace.*lowest/);
+  const {page,panel}=await openReviewWidget(t,mode==='lost'?320:1200,dir,null,false,760);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  await page.waitForSelector('button[data-chat="'+report.conversation_id+'"]',{visible:true});
+  await page.click('button[data-chat="'+report.conversation_id+'"]');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('River Terrace'),{timeout:12000});
+  const state=()=>page.evaluate(()=>{
+    const feed=document.querySelector('.assist-feed');
+    return {name:feed.textContent.includes('River Terrace'),tables:feed.querySelectorAll('.assist-business-report').length,
+      focused:document.activeElement===document.querySelector('#ai-assist-chat textarea')};
+  });
+  const before=await state();
+  await panel.screenshot({path:path.join(dir,mode+'-before.png')});
+  assert.ok(before.tables>0);
+  if(mode!=='kept')await users.updateOne(key,{$set:{branch_access:[{branch_id:branch}]}});
+  const flags=[];
+  page.on('request',request=>{
+    if(request.url().endsWith('/ask-posnic/ask') && request.method()==='POST')
+      flags.push(JSON.parse(request.postData()).recheck_outlets===true);
+  });
+  const help='How do I record a cash sale?';
+  await page.type('#ai-assist-chat textarea',help);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+    document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},help);
+  const after=await state();
+  await panel.screenshot({path:path.join(dir,mode+'-after.png')});
+  fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify({question,help,before,after},null,2));
+  assert.equal(after.name,mode==='kept');
+  assert.equal(after.tables,mode==='kept'?before.tables:0);
+  assert.equal(after.focused,true);
+  assert.deepEqual(flags,[true]);
+  if(mode==='lost'){
+    const next='How do I add an item?';
+    await page.type('#ai-assist-chat textarea',next);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200),{timeout:10000},next);
+    assert.deepEqual(flags,[true,false]);
+  }
+});
+
 test('weakest outlet ranks recorded sales within currency and rechecks branch assignments',async t=>{
   const shops=db.collection('branches'),users=db.collection('users'),sales=db.collection('sales');
   const second=new ObjectId(),third=new ObjectId(),foreign=new ObjectId();
