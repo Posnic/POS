@@ -80,6 +80,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const discount=get('.discount input');
     action(tools,'discount',t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
     const payment=action(tools,'review',t('lang_payment_2','Payment'),'F9',()=>review.click());
+    const noteHint=make('kbd','');
+    noteHint.dir='ltr';
+    noteHint.setAttribute('aria-hidden','true');
+    get('#sale-note').append(noteHint);
+    hints.set('Alt+8',noteHint);
     tools.append(more);
     const facts=make('div','kb-facts');
     foot.append(facts);

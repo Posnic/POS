@@ -86,13 +86,15 @@ module.exports=async function saleLabels(page){
                         keyGap:Math.round(parseFloat(style.paddingInlineStart)-inset),
                         offset:Math.round(Math.abs(center('#choose-customer')-center('#new-customer'))),
                         page:document.documentElement.scrollWidth-innerWidth,
+                        noteFits:get('#sale-note').scrollWidth<=get('#sale-note').clientWidth+1 &&
+                            get('#sale-note kbd').getBoundingClientRect().width>1,
                         rowHeight:get('.lines>div').offsetHeight,
                         quantity:get('.lines [role=spinbutton]').ariaValueNow,
                         height:get('.cart-heading').offsetHeight
                     };
                 });
                 console.log(locale,layout,width,JSON.stringify(info));
-                if(info.rowHeight>52||info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
+                if(!info.noteFits||info.rowHeight>52||info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
             }
         }
         await page.select('.layout-choice','keyboard');
