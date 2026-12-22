@@ -1,0 +1,352 @@
+// The layout owns presentation only. Keep the live cart, service and payment dialog.
+export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+    review,editCount,finish,canPrint,contributions=[],signal}) {
+    const get = selector=>root.querySelector(selector);
+    const make = (tag,cls,label='')=>{
+        const node=document.createElement(tag);
+        node.className=cls;
+        node.textContent=label;
+        return node;
+    };
+    const header=get('header'), cart=get('#sale-cart'), lines=get('.lines');
+    const toggle=make('select','layout-choice');
+    toggle.setAttribute('aria-label',t('lang_sale_layout','Sale layout'));
+    toggle.add(new Option(t('lang_touch_layout','Touch'),'grid'));
+    toggle.add(new Option(t('lang_keyboard_sales','Keyboard sales'),'keyboard'));
+    toggle.add(new Option(t('lang_modern_layout','Modern'),'modern'));
+    header.prepend(toggle);
+    const scope=bindings.profile();
+    const storage=scope && 'posnic.sale.layout.v1.'+scope;
+    try {
+        const saved=storage && localStorage.getItem(storage);
+        if(saved==='keyboard' || saved==='modern')toggle.value=saved;
+    } catch {}
+    const active=()=>toggle.value!=='grid' && wide.matches;
+    const help=make('span','kb-line-help',t('lang_keyboard_line_help','↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity'));
+    get('.line-count').after(help);
+    const last=make('div','kb-last');
+    last.setAttribute('aria-live','polite');
+    last.append(make('small','',t('lang_last_change','Last change')),make('bdi','','—'));
+    get('.search').append(last);
+    const columns=make('div','kb-cols');
+    for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
+        columns.append(make('span','',t('lang_'+id,label)));
+    lines.before(columns);
+    const tools=make('div','kb-tools'), foot=make('div','kb-foot');
+    const info=make('div','kb-info');
+    const more=make('details','kb-extra');
+    more.append(make('summary','',t('lang_more_actions','More actions')));
+    const menu=make('div','kb-menu');
+    more.append(menu);
+    const notice=make('span','');
+    notice.setAttribute('role','status');
+    menu.append(notice);
+    const hints=new Map(), actions=[];
+    const scanHint=make('kbd','kb-scan-key');
+    scanHint.dir='ltr';
+    scanHint.setAttribute('aria-hidden','true');
+    search.before(scanHint);
+    hints.set('F2',scanHint);
+    function action(parent,id,label,chord,handler){
+        const button=make('button','kb-action',label);
+        button.id='kb-'+id;
+        const hint=make('kbd','');
+        hint.dir='ltr';
+        button.append(hint);
+        hints.set(chord,hint);
+        parent.append(button);
+        on(button,'click',handler);
+        if(chord.startsWith('page:'))actions.push([chord,label,'#'+button.id]);
+        return button;
+    }
+    const qty=()=>get('.lines [data-current] :is([role=spinbutton],.edit-weight,.edit-quantity)');
+    function quantity(){
+        const target=qty();
+        if(target)editCount(target.closest('.lines>div'));
+    }
+    action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
+    const discount=get('.discount input');
+    action(tools,'discount',t('lang_discount','Discount'),'Alt+5',()=>discount.focus());
+    const payment=action(tools,'review',t('lang_payment','Payment'),'F9',()=>review.click());
+    tools.append(more);
+    const facts=make('div','kb-facts');
+    foot.append(facts);
+    const save=action(foot,'save',t('lang_save','Save')+' · '+t('lang_cash','Cash'),'page:keyboard-sale.save',()=>finish(false));
+    const print=canPrint && action(foot,'print',t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
+    const defaults=new Map([[actions[0][0],'Shift+F9']]);
+    if(print)defaults.set(actions[1][0],'F7');
+    if(get('#seller-selection .seller-trigger')){
+        actions.push(['page:keyboard-sale.seller',t('lang_salesperson','Salesperson'),'#seller-selection .seller-trigger']);
+        defaults.set('page:keyboard-sale.seller','Alt+T');
+    }
+    // Only host-resolved, authorized actions. Never interpret manifest code.
+    const ids=new Set();
+    for(const item of contributions){
+        if(item?.target!=='sale.actions.v1' || typeof item.id!=='string' || !/^[a-z][a-z0-9-]{0,48}$/.test(item.id) ||
+            ids.has(item.id) || !item.label || typeof item.invoke!=='function')continue;
+        ids.add(item.id);
+        const id='page:keyboard-sale.ext-'+item.id;
+        const button=action(menu,'ext-'+item.id,item.label,id,async()=>{
+            button.disabled=true;
+            notice.textContent='';
+            try { await item.invoke({signal}); }
+            catch { more.open=true; notice.textContent=t('lang_action_failed','Action unavailable. Try again.'); }
+            finally { button.disabled=false; }
+        });
+        defaults.set(id,null);
+    }
+    cart.append(tools,foot);
+    const original=new Map();
+    const placeholder=search.placeholder;
+    function move(node,parent,before=null){
+        if(!node)return;
+        const anchor=document.createComment('product layout');
+        node.before(anchor);
+        original.set(node,anchor);
+        parent.insertBefore(node,before);
+    }
+    function layout(){
+        toggle.hidden=!wide.matches;
+        root.dataset.view=active()?toggle.value:'touch';
+        root.classList.toggle('keyboard-sale',active());
+        search.placeholder=active()?t('lang_scan_search','Scan or type an item name'):placeholder;
+        if(active() && !original.size){
+            const heading=get('.cart-heading');
+            move(customer.parentElement,heading);
+            for(const id of ['new-customer','edit-sale-customer','seller-selection'])move(get('#'+id),heading);
+            move(get('#sale-note'),tools,more);
+            move(get('#hold-sale'),heading);
+            move(get('.total'),foot,save);
+            move(get('#about-design'),menu);
+            move(get('#classic'),menu);
+            move(get('#shelf-photos'),menu);
+            move(get('#barcode-mode'),menu);
+            move(get('#scan-camera'),menu);
+            if(registerName)info.textContent=get('header span').textContent;
+            header.querySelector('strong').after(info);
+        }else if(!active()){
+            for(const [node,anchor] of original)anchor.replaceWith(node);
+            original.clear();
+            info.remove();
+            more.open=false;
+        }
+        sync();
+    }
+    on(toggle,'change',()=>{
+        try { if(storage)localStorage.setItem(storage,toggle.value); } catch {}
+        layout();
+    });
+    on(wide,'change',layout);
+    on(root,'focusin',e=>{ if(!more.contains(e.target))more.open=false; });
+    let pendingResult=0;
+    on(search,'input',()=>{pendingResult=0;});
+    on(search,'blur',()=>{pendingResult=0;});
+    on(window,'blur',()=>{pendingResult=0;});
+    on(root,'keydown',e=>{
+        if(!active() || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || get('dialog[open]'))return;
+        if(e.key==='Escape' && more.open){ more.open=false; more.firstChild.focus(); return; }
+        const key=e.key;
+        const results=get('.shelf');
+        const inResults=results.contains(e.target);
+        const vertical=key==='ArrowUp' || key==='ArrowDown';
+        const horizontal=key==='ArrowLeft' || key==='ArrowRight';
+        if(root.hasAttribute('data-scanning') || (e.shiftKey && key!=='+'))return;
+        if((vertical || horizontal || key==='+' || key==='-') &&
+            [...bindings.mapping().values()].includes(bindings.chord(e)))return;
+        if(inResults || (e.target===search && search.value)){
+            if(inResults && key==='Escape'){
+                e.preventDefault();
+                search.focus();
+                search.select();
+                return;
+            }
+            if(!vertical && !(inResults && horizontal))return;
+            const choices=[...results.querySelectorAll('button:enabled')].filter(el=>el.getClientRects().length);
+            if(!choices.length){
+                if(vertical && e.target===search){
+                    e.preventDefault();
+                    pendingResult+=key==='ArrowUp'?-1:1;
+                }
+                return;
+            }
+            e.preventDefault();
+            const index=choices.indexOf(e.target);
+            const back=vertical ? key==='ArrowUp' : (key==='ArrowLeft')!==results.matches(':dir(rtl)');
+            if(index<0)choices[back?choices.length-1:0].focus();
+            else if(index===0 && back)search.focus();
+            else choices[index+(back?-1:1)]?.focus();
+            return;
+        }
+        const focused=e.target.closest('.lines > div');
+        if(!focused && e.target!==search)return;
+        if(focused && search.value)return;
+        const current=focused || get('.lines [data-current]');
+        if(!current)return;
+        if(focused && key==='Escape'){
+            e.preventDefault();
+            search.focus();
+            return;
+        }
+        if(vertical){
+            e.preventDefault();
+            const next=(key==='ArrowUp'?current.previousElementSibling:current.nextElementSibling)||current;
+            selectRow(next);
+            qty()?.focus({preventScroll:true});
+            return;
+        }
+        if((focused && /^\p{Nd}$/u.test(key)) ||
+            (key==='Enter' && (e.target===search || e.target.matches('[role=spinbutton]')))){
+            e.preventDefault();
+            if(!e.repeat)editCount(current,key==='Enter'?undefined:key);
+            return;
+        }
+        if(!horizontal && key!=='+' && key!=='-')return;
+        if(!focused && get('#barcode-mode')?.getAttribute('aria-pressed')==='true' && !horizontal)return;
+        e.preventDefault();
+        if(e.repeat)return;
+        if(current.querySelector('.edit-weight')){
+            editCount(current);
+            return;
+        }
+        const add=key==='+' || key==='ArrowRight';
+        const control=current.querySelector(add?':scope > button:last-child':':scope > button:first-of-type');
+        control?.click();
+        if(focused && lines.childElementCount)qty()?.focus({preventScroll:true});
+        else if(!focused)search.focus();
+    });
+    function selectRow(row){
+        const old=get('.lines [data-current]');
+        if(old!==row){
+            if(old)delete old.dataset.current;
+            row.dataset.current='';
+        }
+        row.scrollIntoView({block:'nearest'});
+    }
+    on(lines,'focusin',event=>{
+        const row=event.target.closest('.lines>div');
+        if(active() && row)selectRow(row);
+    });
+    on(lines,'click',event=>{
+        if(!active() || event.target.closest('button,input,select,a,textarea,label'))return;
+        const row=event.target.closest('.lines>div');
+        if(!row || !lines.contains(row))return;
+        selectRow(row);
+        if(event.target.matches('[role=spinbutton]'))editCount(row);
+        else qty()?.focus({preventScroll:true});
+    });
+    function sync(){
+        payment.disabled=review.disabled;
+        save.disabled=review.disabled || !!search.value.trim();
+        if(print)print.disabled=save.disabled;
+        root.classList.toggle('kb-searching',!!search.value.trim());
+    }
+    on(search,'input',sync);
+    const observer=new MutationObserver(sync);
+    observer.observe(review,{attributes:true,attributeFilter:['disabled']});
+    on(signal,'abort',()=>{
+        observer.disconnect();
+        delete root.dataset.view;
+        root.classList.remove('keyboard-sale','kb-searching');
+    });
+    layout();
+    return {
+        active,actions,defaults,quantity,sync,
+        resultsReady(){
+            const step=pendingResult;
+            pendingResult=0;
+            if(!step || !active() || document.activeElement!==search || !search.value)return;
+            const choices=[...root.querySelectorAll('.shelf button:enabled')].filter(el=>el.getClientRects().length);
+            choices[step>0?Math.min(step,choices.length)-1:Math.max(0,choices.length+step)]?.focus();
+        },
+        hints(map){ for(const [id,el] of hints)el.textContent=map.get(id)||''; },
+        render(cart,key){
+            let i=0;
+            for(const {row,item} of cart.values()){
+                row.prepend(make('bdi','kb-line',String(++i).padStart(2,'0')),make('bdi','kb-code',item.sku||'—'),make('bdi','kb-amount','…'));
+            }
+            const current=cart.get(key)?.row || lines.lastElementChild;
+            if(current)current.dataset.current='';
+            last.lastChild.textContent=current?.querySelector('b')?.textContent || '—';
+        },
+        clear(){
+            facts.replaceChildren();
+            for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
+            if(!lines.childElementCount)last.lastChild.textContent='—';
+            sync();
+        },
+        price(cart,{items,header}){
+            let i=0;
+            for(const {row} of cart.values())row.querySelector('.kb-amount').textContent=money(items[i++].total);
+            facts.replaceChildren();
+            for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
+                [t('lang_tax','Tax'),money(items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
+                [t('lang_modern_order_discount','Order discount'),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
+                if(value===null)continue;
+                const part=make('div','');
+                part.append(make('small','',label),make('bdi','',value));
+                facts.append(part);
+            }
+        }
+    };
+}
+
+export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
+    const details=document.createElement('details');
+    details.id='cash-count';
+    const summary=document.createElement('summary');
+    summary.textContent=t('lang_denominations','Count denominations');
+    const fields=document.createElement('fieldset');
+    details.append(summary,fields);
+    given.closest('#change-panel').append(details);
+    let updating=false;
+    function reset(){
+        fields.replaceChildren();
+        details.open=false;
+    }
+    on(given,'input',()=>{ if(!updating)reset(); });
+    on(dialog,'close',reset);
+    on(details,'toggle',async()=>{
+        if(!details.open || fields.childElementCount)return;
+        let list=[];
+        try { list=await load(); } catch {}
+        if(!dialog.open || !details.open || fields.childElementCount)return;
+        const values=[...new Set(list.map(value=>amounts.parse(String(value))).filter(n=>n>0))].sort((a,b)=>b-a);
+        if(!values.length){
+            fields.textContent=t('lang_no_denominations','No denominations available. Enter cash received above.');
+            return;
+        }
+        fields.textContent='';
+        for(const minor of values){
+            const label=document.createElement('label');
+            label.textContent=money(minor/scaleMoney);
+            const input=document.createElement('input');
+            input.inputMode='numeric';
+            input.placeholder='0';
+            input.dataset.minor=minor;
+            label.append(input);
+            fields.append(label);
+        }
+    });
+    on(fields,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.repeat)return;
+        event.preventDefault();
+        dialog.querySelector('#confirm:enabled')?.focus();
+    });
+    on(fields,'input',()=>{
+        if(given.disabled)return;
+        let sum=0;
+        for(const input of fields.elements){
+            const count=amounts.parse(input.value.trim() || '0');
+            const valid=count!==null && count%scaleMoney===0 && count/scaleMoney<=99999;
+            input.setAttribute('aria-invalid',String(!valid));
+            sum+=valid?count/scaleMoney*Number(input.dataset.minor):NaN;
+        }
+        updating=true;
+        given.value=Number.isSafeInteger(sum)?amounts.format(sum/scaleMoney):'';
+        given.dispatchEvent(new Event('input',{bubbles:true}));
+        updating=false;
+    });
+    const lock=new MutationObserver(()=>{ fields.disabled=given.disabled; });
+    lock.observe(given,{attributes:true,attributeFilter:['disabled']});
+    return ()=>lock.disconnect();
+}

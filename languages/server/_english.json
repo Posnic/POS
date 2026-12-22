@@ -441,6 +441,9 @@
   "Cash flow changed. Run the report again.": [
     "src/services/ai-assist-cash-flow.js"
   ],
+  "Cash is unavailable. Use Classic.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Cash received is below the current sale total.": [
     "src/services/sale.service.js"
   ],
@@ -520,11 +523,17 @@
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Check item availability.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Check outlet sales and invoice access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Check outlet stock tracking before receiving.": [
     "src/models/receiving.model.js"
+  ],
+  "Check quantities and discounts.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Check stock history and retry the same request.": [
     "src/routes/inventory-counts.routes.js"
@@ -2118,6 +2127,9 @@
   ],
   "Open order not found": [
     "src/repositories/sale.repository.js"
+  ],
+  "Open your register in Classic first.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Operator review must finish before resuming this schedule.": [
     "src/controllers/ask-posnic.controller.js"
@@ -3723,6 +3735,12 @@
   ],
   "Update info": [
     "src/models/setting.model.js"
+  ],
+  "Use Classic for a large catalogue.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
+  "Use Classic for this branch.": [
+    "src/controllers/keyboard-sale.controller.js"
   ],
   "Use a current app or the web with item write permission for damaged goods.": [
     "src/services/ai-assist-receipts.js"

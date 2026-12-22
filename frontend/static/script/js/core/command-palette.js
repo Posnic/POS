@@ -48,6 +48,17 @@
 
   var ACTIONS = [
     {
+      name: 'Keyboard sales',
+      group: 'Sales',
+      keywords: 'keyboard till quick new sale touch modern cash barcode',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write');
+      },
+      run: function () {
+        window.open('keyboard-sale.html', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Help & feedback',
       nameKey: 'lang_help_feedback',
       keywords: 'help feedback complaint suggestion customization customisation custom work request support contact email problem',
@@ -352,7 +363,7 @@
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
-        group: 'Settings' });
+        group: action.group || 'Settings' });
     for (const label of document.querySelectorAll('#v-pills-tabContent label[for]')) {
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');
       const control = document.getElementById(label.htmlFor);
