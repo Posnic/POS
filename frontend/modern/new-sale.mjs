@@ -1313,6 +1313,11 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     });
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
+    // Enter can move focus from a denomination to Confirm. A held key
+    // must never count as a second, deliberate payment action.
+    on(confirm, 'keydown', event => {
+        if(event.key==='Enter' && event.repeat)event.preventDefault();
+    });
     on(confirm, 'click', async () => {
         if (!quote || pending || saleTime?.rejected || (!creditPanel.hidden && !quote.credit)) return;
         if(!uncertain && !changePanel.hidden && !checkCash()) {
