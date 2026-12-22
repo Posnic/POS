@@ -57,9 +57,22 @@ module.exports=async function checkout(page,db){
     await wait('#split-toggle');
     await tabTo('#split-toggle');await press('Enter');
     await type('15');
+    await tabTo('#cash-given');
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await type('100');
     await shot('split');
     await tabTo('#confirm');await press('Enter');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount,{timeout:8000});
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await tabTo('.sandbox-preview');await press('Enter');
+    await wait('.sandbox-receipt');
+    const rows=await page.$$eval('.sandbox-receipt dl:last-of-type dt',labels=>
+        labels.map(el=>[el.textContent,Number(el.nextElementSibling.textContent.replace(/[^0-9.]/g,''))]));
+    assert.deepEqual(rows.map(row=>row[1]),[25,15,100,75]);
+    assert.match(rows[2][0],/cash received/i);
+    await shot('change');
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
     const sales=await db.collection('sales').find().sort({_id:1}).toArray();
     assert.equal(sales.length,2);
     const customer=await db.collection('customers').findOne({name});
