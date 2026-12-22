@@ -4284,7 +4284,7 @@ $(function () {
         }
         let prefs={};try { prefs=JSON.parse(PosnicPro.local.get('general_settings')||'{}')||{}; }catch{}
         const enabled= ![false,'false',0,'0'].includes(prefs.module_ai_assist_enable);
-        launcher.toggle(enabled);
+        launcher.prop('hidden',!enabled);
         if(!enabled && featureEnabled)clearSession();
         featureEnabled=enabled;
     }
