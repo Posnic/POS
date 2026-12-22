@@ -48,7 +48,14 @@
 .qs-box .qs-totals svg{color:var(--sub);margin-top:24px}
 .qs-box .qs-fields{padding-top:17px;align-items:flex-end}
 .qs-box .qs-fields label{font-size:14px;color:var(--sub)}
-.qs-box .qs-fields label:first-child{flex-grow:2.2}
+.qs-box .qs-supplier-wrap{position:relative;flex:2.2 1 180px;min-width:0}
+.qs-box .qs-supplier-wrap label{display:block}
+.qs-box [data-id=matches],.qs-box .qs-suppliers{max-height:min(36vh,320px);overflow-y:auto;overscroll-behavior:contain}
+.qs-box .qs-suppliers{position:absolute;z-index:5;top:100%;left:0;width:100%;padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px #142a441f}
+.qs-box .qs-suppliers.qs-above{top:auto;bottom:calc(100% - 20px)}
+.qs-box .qs-suppliers .qs-match{margin:0;border-color:transparent;min-height:40px;padding:8px 10px;font-size:14px}
+.qs-box .qs-suppliers .qs-match[aria-selected=true],.qs-box .qs-match[aria-selected=true]{background:var(--tint);border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.qs-box .qs-fields .qs-supplier-wrap input{text-overflow:ellipsis}
 .qs-box .qs-fields :is(input,select){display:block;width:100%;font-size:16px;color:var(--ink);margin-top:5px}
 .qs-box .qs-fields output{color:var(--accent);display:block;line-height:46px;font-size:17px;font-weight:650}
 .qs-box .qs-fields label:last-child{flex-basis:78px}
@@ -77,7 +84,7 @@
 .qs-box .qs-item{padding:16px 0;gap:10px}
 .qs-box .qs-item strong{font-size:18px}
 .qs-box .qs-print span,.qs-box .qs-save kbd{display:none}
-.qs-box .qs-fields label:first-child{flex-basis:100%}
+.qs-box .qs-supplier-wrap{flex-basis:100%}
 .qs-box .qs-fields label{flex-basis:75px}
 .qs-box .qs-fields{gap:10px;padding-top:12px}
 .qs-box .qs-opts{padding:15px 0;gap:10px}
