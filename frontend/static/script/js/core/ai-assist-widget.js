@@ -3720,6 +3720,7 @@ $(function () {
                         if(rect.top<box.top || rect.bottom>box.bottom)opener.scrollIntoView({block:'nearest'});
                     }
                 }
+                finish.cards=cards;
                 reportWorkspace=finish;
                 close.on('click',()=>finish());
                 dialog.on('cancel',e=>{e.preventDefault();finish();}).on('close',()=>finish());
@@ -4023,7 +4024,9 @@ $(function () {
         if(!['ask','reports/product-ranking'].includes(url) || !Array.isArray(response?.visible_rankings))return;
         const branch=String(PosnicPro.local.get('branch_id_set'));
         const message=i18n.t('lang_report_access_is_required','Report access is required.');
-        removeReportViews(null,message,row=>row.rankingBranch===branch && !response.visible_rankings.includes(row.intent));
+        const visible=new Set(response.visible_rankings);
+        removeReportViews(null,message,row=>row.rankingBranch===branch &&
+            (!visible.has(row.intent) || row.sections?.some(section=>!visible.has(section))));
     }
     function applyCatalogRestriction(restriction){
         if(restriction!=='items' && restriction!=='costs')return;
@@ -4041,22 +4044,33 @@ $(function () {
         const active=document.activeElement;
         const affected=new Set();
         if(view?.actions && restricted(view))affected.add(view);
-        feed.children('.assist-record-actions').each((_,node)=>{
+        feed.children().each((_,node)=>{
             const other=downloadViews.get(node);
             if(other && restricted(other))affected.add(other);
         });
         if(!affected.size)return false;
-        const {actions}=affected.values().next().value;
+        const first=affected.values().next().value;
+        const actions=first.actions || $('<div class="assist-record-actions">').insertBefore(first.nodes.first());
         const exchanges=new Set([...affected].map(row=>row.exchange).filter(Boolean));
         const ratings=feed.children('.assist-rating').filter((_,node)=>exchanges.has($(node).data('exchange')));
-        const restore=ratings.has(active).length || [...affected].some(row=>row.actions[0].contains(active) ||
+        const closeWorkspace=reportWorkspace?.cards?.some(card=>
+            [...affected].some(row=>row.nodes.is(card)));
+        const restore=closeWorkspace || ratings.has(active).length || [...affected].some(row=>row.actions?.[0].contains(active) ||
             row.nodes.toArray().some(node=>node.contains(active)));
         ratings.remove();
-        reportWorkspace?.(false);
+        if(closeWorkspace)reportWorkspace(false);
         for(const row of affected){
+            // Leave each question paired with an explanation. Announce the
+            // permission change once, even when it removes several answers.
+            if(row!==first && row.nodes.length){
+                const note=$('<div class="assist-record-actions">').insertBefore(row.nodes.first());
+                $('<small data-error="true">').text(message).appendTo(note);
+            }
             row.nodes.remove();
-            downloadViews.delete(row.actions[0]);
-            if(row.actions!==actions)row.actions.remove();
+            if(row.actions){
+                downloadViews.delete(row.actions[0]);
+                if(row.actions!==actions)row.actions.remove();
+            }
         }
         const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(message);
         actions.empty().append(notice);
@@ -4098,7 +4112,8 @@ $(function () {
         // Low stock links to the native watchlist instead of the catalog CSV
         // endpoint. It still belongs to the current outlet's item permissions.
         const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
-        const reportStart=reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const dashboard=['business_performance','inventory_health','commerce_review'].includes(reply.intent);
+        const reportStart=dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4133,9 +4148,14 @@ $(function () {
             const nodes=feed.children().slice(reportStart);
             const financial=!itemOnlyCatalog.has(reply.intent) &&
                 !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
-            reportViews.set(reply,{catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,
-                rankingBranch:reply.ranking_export && reply.scope?.branch_id,
-                nodes:nodes.add(nodes.first().prev('.assist-saved-report'))});
+            const view={catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,
+                rankingBranch:(dashboard || reply.ranking_export) && reply.scope?.branch_id,
+                sections:dashboard && Array.isArray(reply.components)?reply.components:undefined,
+                nodes:nodes.add(nodes.first().prev('.assist-saved-report'))};
+            reportViews.set(reply,view);
+            // A dashboard has no CSV toolbar. Anchor it to its first message
+            // node so removal covers the summary, section links and all cards.
+            if(dashboard && nodes.length)downloadViews.set(nodes[0],view);
         }
         const titles=new Map();
         for(const [index,citation] of citations.entries()){

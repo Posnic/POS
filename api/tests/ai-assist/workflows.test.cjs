@@ -67841,6 +67841,101 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
   });
 }
 
+if(process.env.ASSIST_DASH_VISIBLE)for(const mode of ['items','sales','financials','unchanged','restricted','retained'])
+test('open dashboard sections follow cashier access on '+mode,async t=>{
+  const dir=process.env.ASSIST_DASH_VISIBLE,base=path.join(dir,'Dashboard-'+mode);
+  const width=mode==='items'||mode==='financials'?320:1200;
+  const key={_id:cashier},users=db.collection('users'),prior=await users.findOne(key),auth={bearer:staffToken};
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await users.updateOne(key,{$set:{'access.dashboard.financials':true,'access.report.read':true,
+    'access.sales.read':true,'access.item.read':true}});
+  await call(assistant+'access',{method:'PUT',body:{mode:'read'},...auth});
+  await rankedFixture('profit');
+  await db.collection('sales').updateOne(scope,{$set:{items_total:14000,payment_mode:'Cash','items.$[].category_name':'Tea'}});
+  const prompts=[
+    ['business_performance','How was my business doing today?'],
+    ['commerce_review','Show daily sales, sales by category and payment breakdown today'],
+    ['inventory_health','Show my inventory health today'],
+    ['commerce_review','Show sales by category and unsold stock today']
+  ];
+  const reports=[];
+  for(const [intent,question] of prompts){
+    const reply=await post('ask',{question,conversation_id:reports[0]?.conversation_id},auth);
+    assert.equal(reply.intent,intent,reply.answer);
+    reports.push(reply);
+  }
+  const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?680:880,null,null,staffToken);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  const button='button[data-chat="'+reports[0].conversation_id+'"]';
+  await page.waitForSelector(button,{visible:true});
+  await page.click(button);
+  await page.waitForSelector('.assist-feed .assist-dashboard-links',{visible:true,timeout:12000});
+  const read=()=>page.evaluate(()=>{
+    const feed=document.querySelector('.assist-feed');
+    return {titles:[...feed.querySelectorAll('.assist-business-report h3')].map(e=>e.textContent),
+      shortcuts:feed.querySelectorAll('.assist-dashboard-links').length,
+      controls:feed.querySelectorAll('.assist-open-report').length,
+      alerts:feed.querySelectorAll('[role=alert]').length,
+      notices:feed.querySelectorAll('.assist-record-actions small[data-error="true"]').length,
+      headers:feed.querySelectorAll('.assist-saved-report').length,
+      composer:document.activeElement===document.querySelector('#ai-assist-chat textarea')};
+  });
+  const before=await read();
+  const sections=reports.map(r=>r.presentations.map(v=>v.title));
+  fs.writeFileSync(base+'.json',JSON.stringify({prompts,width,sections,before},null,2));
+  assert.deepEqual(sections.map(s=>s.length),[3,3,3,2]);
+  assert.deepEqual(before.titles,sections.flat());
+  await page.evaluate(()=>document.querySelectorAll('.assist-dashboard-links')[1].scrollIntoView({block:'start'}));
+  await panel.screenshot({path:base+'-before.png'});
+  const dialog=mode==='restricted'||mode==='retained';
+  const field=dialog?'item.read':{items:'item.read',sales:'sales.read',financials:'dashboard.financials'}[mode];
+  if(field)await users.updateOne(key,{$set:{['access.'+field]:false}});
+  const history=await call(assistant+'history/'+reports[0].conversation_id,auth);
+  const intents=history.messages.map(m=>m.payload?.intent).filter(Boolean);
+  const count=field==='item.read'?2:field?0:4;
+  assert.deepEqual(intents,prompts.map(([intent],i)=>i<count?intent:'restricted'));
+  if(dialog)await page.evaluate(()=>{
+    const request=PosnicPro.request;
+    PosnicPro.request=(o,ok,fail)=>request(o,json=>{
+      if(o.url!=='ask-posnic/ask')return ok(json);
+      PosnicPro.request=request;
+      window.releaseHelp=()=>ok(json);
+    },fail);
+  });
+  const help='How do I record a cash sale?';
+  await page.type('#ai-assist-chat textarea',help);
+  await page.keyboard.press('Enter');
+  if(dialog){
+    await page.waitForFunction(()=>!!window.releaseHelp,{timeout:10000});
+    await page.evaluate(openStock=>document.querySelectorAll('.assist-dashboard-links')[openStock?1:0].querySelector('button').click(),mode==='restricted');
+    await page.waitForSelector('.assist-report-workspace[open]',{visible:true,timeout:5000});
+    await page.evaluate(()=>window.releaseHelp());
+  }
+  await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+    document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},help);
+  const modal=await page.evaluate(()=>({open:!!document.querySelector('.assist-report-workspace[open]'),
+    focus:document.activeElement.getAttribute('role'),inside:!!document.activeElement.closest('.assist-report-workspace')}));
+  if(modal.open){
+    await page.screenshot({path:base+'-workspace.png'});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.assist-report-workspace',{hidden:true});
+  }
+  const after=await read();
+  await page.evaluate(()=>{
+    const feed=document.querySelector('.assist-feed');
+    const anchor=feed.querySelector('[role=alert]')||feed.querySelectorAll('.assist-dashboard-links')[1];
+    anchor?.scrollIntoView({block:'center'});
+  });
+  await panel.screenshot({path:base+'-after.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({prompts,width,sections,before,after,intents,modal},null,2));
+  assert.equal(modal.open,mode==='retained');
+  if(mode==='retained')assert.ok(modal.inside);
+  if(mode==='restricted')assert.equal(modal.focus,'alert');
+  const titles=sections.slice(0,count).flat();
+  assert.deepEqual(after,{titles,shortcuts:count/2,controls:titles.length,alerts:field?1:0,notices:4-count,headers:count,composer:!dialog});
+});
+
 test('combined dashboard permissions follow sales access in active and saved chats',async()=>{
   const auth={bearer:staffToken};
   const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
