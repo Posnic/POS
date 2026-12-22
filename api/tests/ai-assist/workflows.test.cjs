@@ -9620,6 +9620,69 @@ test('receipt list follow-ups preserve displayed identity across new sales and r
     JSON.stringify({initial:ledger(initial),after:ledger(after),newer,trace},null,2));
 });
 
+for(const action of ['confirm','hold','preview','cancel'])
+test('checkout enforces expiry at the database update for '+action,async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  t.after(()=>db.collection('customers').deleteOne({_id:customer}));
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const sku=await item('OATS',{selling_price:80});
+  const question='Sell one OATS for cash',draft=await ask(question);
+  assert.equal(draft.receipt_summary.total,80);
+  const reviews=db.collection('assist_cash_reviews'),filter={_id:new ObjectId(draft.cash_review)};
+  const route=id=>action==='preview'?'cash-sales/preview':'cash-sales/'+id+'/'+action;
+  const payload=id=>action==='preview'?{review_id:id,revision:0,lines_text:'2 x '+sku}:{revision:0};
+  const snapshot=async()=>{
+    const review=await reviews.findOne(filter);
+    const sales=await db.collection('sales').find(scope).toArray();
+    return {bills:sales.length,total:sales.reduce((sum,s)=>sum+s.sales_total,0),
+      stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+      movements:await db.collection('stocklogs').countDocuments({view_item_id:sku}),
+      revision:review?.revision||0,started:!!review?.started,cancelled:!!review?.cancelled};
+  };
+  const before=await snapshot(),proto=Object.getPrototypeOf(reviews),write=proto.updateOne;
+  let expired=false;
+  const hook=t.mock.method(proto,'updateOne',async function(key,update,...args){
+    if(!expired && this.collectionName==='assist_cash_reviews' && String(key._id)===draft.cash_review){
+      // Move the deadline to the database clock after the application has built
+      // its filter. A previously captured timestamp must not extend this review.
+      await new Promise(resolve=>setTimeout(resolve,20));
+      const result=await write.call(reviews,filter,{$currentDate:{expires:true}});
+      expired=result.matchedCount===1;
+    }
+    return write.call(this,key,update,...args);
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route(draft.cash_review),url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(payload(draft.cash_review))});
+  }finally{hook.mock.restore();}
+  const reply=await response.json(),after=await snapshot();
+  const evidence={question,action,expired,status:response.status,returned:reply.data!=null,before,after};
+  const save=()=>{if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,action+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.ok(expired);
+  assert.equal(response.status,409);
+  assert.equal(evidence.returned,false);
+  assert.deepEqual(after,before);
+  const fresh=await ask(question);
+  assert.ok(fresh.cash_review && fresh.cash_review!==draft.cash_review);
+  const submit=()=>post(route(fresh.cash_review),payload(fresh.cash_review));
+  const control=await submit();
+  if(action==='confirm'||action==='hold'){
+    const replay=await submit();
+    assert.equal(replay.sales_id,control.sales_id);
+    assert.ok(replay.duplicate);
+  }else if(action==='preview')assert.equal(control.receipt_summary.total,160);
+  else assert.ok(control.cancelled);
+  const final=await snapshot(),paidOrHeld=action==='confirm'||action==='hold';
+  assert.deepEqual(final,{...before,...(paidOrHeld?{bills:1,total:80,stock:9,movements:1}:{})});
+  evidence.final=final;
+  save();
+});
+
 test('cash checkout status observes a claimed review without creating or resubmitting it',async t=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});

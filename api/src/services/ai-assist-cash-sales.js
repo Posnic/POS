@@ -527,6 +527,11 @@ async function calculate(req) {
     fail('Unsupported line pricing version.');
   return prepareReview(req, preferences, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, {calculateOnly:true});
 }
+// Repricing and permission checks can outlast a review. Evaluate the deadline
+// on the database clock at the write, without blocking cleanup of a prior claim.
+function liveReview() {
+  return { expires: { $type: 'date' }, $expr: { $gt: ['$expires', '$$NOW'] } };
+}
 function revisionFilter(value) {
   if (value === undefined || value === 0) return { revision: { $exists: false } };
   if (!Number.isSafeInteger(value) || value < 1) fail('Invalid receipt revision.');
@@ -717,7 +722,7 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
     const filter = {
       _id,
       session,
-      expires: { $gt: new Date() },
+      ...liveReview(),
       cancelled: { $exists: false },
       started: { $exists: false },
       ...revisionFilter(edit.revision),
@@ -1165,7 +1170,7 @@ async function cancel(req, res) {
     _id: new ObjectId(req.params.id),
     session: access.session(req),
     started: { $exists: false },
-    expires: { $gt: new Date() },
+    ...liveReview(),
     ...revisionFilter(req.body?.revision),
   }, { $set: { cancelled: true } });
   if (!result.matchedCount) fail('This checkout changed, expired or was already submitted. Check Sales History.', 409);
@@ -1370,12 +1375,12 @@ async function confirm(req, res, next, hold = false) {
   }
   const started = new Date();
   const claimed = await reviews.updateOne(
-    { ...key, started: expectedStart },
+    { ...key, ...liveReview(), started: expectedStart },
     { $set: { started, held: hold,
       ...(received !== undefined ? { receivedMinor: req.cashReceivedMinor } : {}) } }
   );
   if (!claimed.modifiedCount)
-    fail('This checkout was already submitted. Check Sales History before starting another.', 409);
+    fail('This checkout expired or was already submitted. Check Sales History before starting another.', 409);
   req.createSalePayload = {
     billing_transaction_id: transaction,
     ...(bill.discountPercent ? { extra_discount_type: 'percent', extra_discount: bill.discountPercent } : {}),
