@@ -6,7 +6,9 @@ const SettingsRepository = require('../repositories/settings.repository');
 async function enabled(context) {
   const result = await new SettingsRepository().resolveGroup('features', context);
   const value = result?.status && result.data?.values?.ask_posnic_enabled;
-  return value === true || value === 'true';
+  // A scheduled delivery requires its original opt-in AND a currently enabled outlet.
+  return (value === true || value === 'true') &&
+    require('../utils/ai-assist-switch')(result.data.values.module_ai_assist_enable);
 }
 
 async function requireEnabled(req, res, next) {

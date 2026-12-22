@@ -442,7 +442,7 @@ class RegistersController extends BaseController {
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerCountedAmount:', error);

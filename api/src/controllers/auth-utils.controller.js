@@ -46,7 +46,7 @@ const signToken = (id, version = 0) => {
 
 const createSendToken = (user, statusCode, res) => {
   const token = signToken(user._id, authVersion.version(user));
-  authVersion.stampSession(res.req, user);
+  authVersion.stampSession(res.req, user, token);
 
   // Remove password from output
   user.password = undefined;
@@ -82,7 +82,7 @@ const createAndSendToken = async (user, statusCode, res, req) => {
   console.log('🔥 req exists:', !!req);
 
   const token = signToken(user._id, authVersion.version(user));
-  authVersion.stampSession(req, user);
+  authVersion.stampSession(req, user, token);
 
   // 🔍 SESSION CREATION DEBUG - ADD THIS
   console.log('=======================');

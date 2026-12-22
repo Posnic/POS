@@ -2,43 +2,151 @@
 
 const assistant = require('./ask-posnic.service');
 // Only read-only reports can inherit context. Never repeat a write/action.
+const {employeeReportIntents} = require('./ai-assist-report-capabilities');
 const REPORTS = new Set([
+  'business_performance',
+  'inventory_health',
   'sales',
   'recorded_total',
   'customer_revenue',
+  'customer_breakdown',
   'employee_sales',
+  ...employeeReportIntents,
+  ...require('./ai-assist-spending').intents,
   'sales_averages',
   'daily_sales_average',
   'receipt_average',
-  'profit',
+  'profit','gross_profit','financial_summary',
+  'net_margin',
+  'gross_margin',
   'tax',
   'tax_payable',
+  'cash_flow',
+  ...require('./ai-assist-registers').intents,
   'payment_mix',
   'top_items',
   'slow_items',
   'no_sale_items',
   'category_performance',
+  'product_revenue','product_profit',
+  'profit_opportunities',
+  'product_loss',
+  'product_margin',
+  'customer_average',
   'customer_segments',
   'promotion_performance',
   'outlet_comparison',
+  'outlet_sales_ranking',
+  'outlet_bill_ranking',
   'comparison',
-  'hourly_sales',
-  'daily_sales',
+  'busy_hours', 'weekday_sales', 'hourly_sales',
+  'daily_sales','daily_discounts','daily_refunds',
   'receivables',
   'low_stock',
 ]);
 const periodOnly =
   /^(?:(?:and|what about|how about|show me|show|for|in)\s+)*(?:today|yesterday|(?:(?:this|last|previous)\s+)?(?:week|month|year))[?.!]*$/i;
+const rollingPeriodOnly =
+  /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:last|past|previous)\s+(?:[+-]?\d+(?:\.\d+)?|[a-z]+(?:[ -][a-z]+){0,3})\s+(?:days?|weeks?)[?.!]*$/i;
 const allTimeOnly =
-  /^(?:not today[., ]+)?(?:and |what about |for )?(?:all[ -]time|lifetime)[?.!]*$/i;
+  /^(?:not today[., ]+)?(?:and |what about |for )?(?:all[ -]time|lifetime|since opening|since the beginning|from the beginning)[?.!]*$/i;
 const feedbackOnly =
   /^(?:(?:please|can you)\s+)?(?:explain(?: that)?(?: better| more| again)?|(?:tell me|give me) more(?: details)?|be more specific|that(?:'s| is) (?:wrong|not helpful)|(?:you(?:'re| are) )?(?:repeating|same answer)|try again)[?.!]*$/i;
 
+const explainMovement = /^(?:why(?: did (?:that|it|they|sales) (?:change|fall|drop|rise|increase|decrease))?|what (?:caused|drove) (?:that|the (?:change|drop|increase|decline))|explain (?:that|the (?:change|drop|increase|decline)))[?.!]*$/i;
+
+const countOnly = /^(?:(?:and|just|only|show me|what about|how about)\s+)*(?:how many(?: of those| bills| sales| receipts| transactions)?|(?:the )?(?:bill |transaction |receipt )?count)(?: instead)?[?.!]*$/i;
+const amountOnly = /^(?:(?:and|just|only|show me|what about|how about)\s+)*(?:how much|(?:the )?(?:total amount|sales amount|revenue))(?: instead)?[?.!]*$/i;
+const tenderOnly = /^(?:(?:and|what about|how about|show me|just|only)\s+)*(?:cash|(?:credit[ -]|debit[ -])?card|upi|all payment methods)(?: only| instead)?[?.!]*$/i;
+const teamMember = /^(?:just|only|what about|how about|same report for|show me)\s+(.{1,100}?)[?!.]*$/iu;
+const otherCashier = /^(?:and|what about|how about|same (?:report )?for)\s+(?:cashier|employee|staff member)\s+([\p{L}\p{N}][\p{L}\p{M}\p{N} ._@'’-]{0,99}?)[?!]*$/iu;
+const tenderReports = new Set(['employee_sales', 'customer_revenue', 'receipt_average', 'sales_averages', 'daily_sales_average', 'recorded_total']);
+
 const downloadOnly =
   /^(?:please\s+)?(?:download|export|save)(?:\s+(?:it|this|that|the|a|full|report|as|csv|file))+[.!?]*$/i;
+const earningsMeasure = /^(?:i (?:mean|meant)\s+)?(?:the\s+)?(sales|revenue|turnover|total sales|profit|net profit)[.!?]*$/i;
+
+function earningsQuestion(question) {
+  return /^(?:how much (?:did|have) (?:i|we|the (?:shop|business)) (?:earn(?:ed)?|ma[dk]e)|(?:what (?:are|were) |show (?:me )?)?(?:my|our|shop|business) earnings)(?:\s+(?:so far|today|yesterday|(?:(?:this|last|previous) (?:week|month|year))))*[?.!]*$/i.test(question.trim());
+}
+
+const visitWindow = /^(?:(?:and|what about|how about|show me|for|in|the|last|past|previous)\s+)*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a)\s+(?:days?|weeks?|months?|years?)[?.!]*$/i;
+const planningWindow = /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:next|last|past|previous)\s+(?:\d+|one|two|three|four)\s+(?:days?|weeks?)[?.!]*$/i;
+const regroup = /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
+const groupingChoices = /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
+function relativeFollowup(question) {
+  const phrase = question.trim().replace(/^¿/,'').replace(/[?.!।]+$/u,'').trim()
+    .replace(/^(?:what about|how about|and|aur|और|அப்போ|e|y|et|und)\s+/iu,'');
+  // Only unwrap short conversational replies when what remains is a
+  // complete date. Never strip product names or filters from a new request.
+  const date = phrase.normalize('NFC').replace(/\s+/gu,' ')
+    .replace(/^(?:just|only|sirf|bas|सिर्फ़?|बस|solo|só|seulement|nur) /iu,'')
+    .replace(/,? (?:please|por favor|merci|bitte|s’il vous plaît|s'il vous plaît)$/iu,'')
+    .replace(/ (?:only|ही|மட்டும்)$/iu,'')
+    .replace(/^(aaj|beete kal) (?:ka|ki|ke)$/iu,'$1')
+    .replace(/^(आज|बीते कल) (?:का|की|के)$/u,'$1');
+  if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(date))
+    return date.toLowerCase();
+  if (/^beete kal$/i.test(date)) return 'yesterday';
+  const period = assistant.localPeriod(date,true);
+  if (!period) return question;
+  return ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
+}
+
+const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{M}\p{N}._+’-]+@[\p{L}\p{M}\p{N}.-]+?)[?!]?$/iu;
+const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
+// "Made before costs" leaves the treatment of cost of goods open. Only
+// normalize a complete earnings request, without dropping filters or dates.
+function costQuestion(question) {
+  const text=question.trim().replace(/[’‘]/g,"'").replace(/^(?:hey|hi)[, ]+/i,'')
+    .replace(/^(?:just (?:checking|quickly|wondering)|quick (?:question|q))[,: —–-]+/i,'')
+    .replace(/^how much (?:(?:did|have) )?(?:we|i) (?:actually )?(?:make|made|earn|earned|bring in|brought in|take in|taken in) /i,'how much profit ')
+    .replace(/ before (?:takin[g’']?|taking) out /i,' before subtracting ');
+  // Takings do not specify whether product costs were deducted.
+  return text.replace(/^(?:(?:what's|what is|what was|show me|show) )?(?:the |our )?gross (?:takings|receipts|sales|revenue)( (?:today|yesterday|(?:this|last) (?:week|month|year)))? before (?:(?:knocking off|subtracting|deducting|paying) )?(?:any |all )?(?:operating|running) (?:expenses|costs)[?.!]*$/i,
+    'profit$1 before costs');
+}
+// Only a short change of measure can carry over a product report window.
+// A named item, filter or new request must go through normal routing.
+function productMeasureReply(question) {
+  const match=/^(?:(?:what about|how about|and|by|rank by|show me|show)\s+)?(?:by\s+)?(gross profit margins?|gross margins?|profit margins?|gross profit|revenue|sales revenue|losses)(?:\s+instead)?(?:\s+(?:for\s+)?(today|yesterday|(?:this|last|previous) (?:week|month|year)))?[?.!]*$/i.exec(question.trim());
+  if (!match) return;
+  const intent=/margin/i.test(match[1])?'product_margin':/revenue/i.test(match[1])?'product_revenue':
+    /losses/i.test(match[1])?'product_loss':'product_profit';
+  return {intent,period:match[2] && assistant.periodFrom(match[2])};
+}
+
 function needsContext(question) {
+  if(productMeasureReply(question))return true;
+  if(require('./ai-assist-stock-window').rangeReply(question))return true;
+  if(require('./ai-assist-stock-window').reply(question))return true;
+  if(ambiguousCosts.test(costQuestion(question)))return true;
+  if (staffReply.test(question.trim())) return true;
+  const visits=require('./ai-assist-customer-visits');
+  if(visits.repeatFollow.test(question.trim()) || visits.repeatGroup(question))return true;
+  question = relativeFollowup(question);
+  const promotions=require('./ai-assist-promotion-review');
+  if(promotions.follow.test(question) || promotions.switchCode(question) || promotions.replyCode(question))return true;
+  if(regroup.test(question) || groupingChoices.test(question)) return true;
+  if(require('./ai-assist-outlet-exceptions').needsContext(question))return true;
+  if(require('./ai-assist-staff-sales').follow.test(question.trim()))return true;
+  const purchasing=require('./ai-assist-purchase-budget');
+  if(purchasing.follow.test(question.trim()) || purchasing.supplierFollow.test(question.trim()) || purchasing.lotFollow.test(question.trim()))return true;
+  const trends=require('./ai-assist-monthly-sales');
+  if(trends.needsContext(question) || trends.weekChange(question)) return true;
   return (
+    explainMovement.test(question.trim()) ||
+    earningsMeasure.test(question.trim()) ||
+    otherCashier.test(question.trim()) ||
+    teamMember.test(question.trim()) ||
+    countOnly.test(question.trim()) || amountOnly.test(question.trim()) ||
+    tenderOnly.test(question.trim()) ||
     downloadOnly.test(question.trim()) ||
+    visitWindow.test(question.trim()) ||
+    planningWindow.test(question.trim()) ||
+    !!require('./ask-posnic-reorder.service').coverRefinement(question) ||
+    require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) ||
+    rollingPeriodOnly.test(question.trim()) ||
     allTimeOnly.test(question.trim()) ||
     periodOnly.test(question.trim()) ||
     feedbackOnly.test(question.trim())
@@ -46,12 +154,251 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if (['product_margin','product_profit','product_revenue','product_loss'].includes(previous?.intent) &&
+      previous.scope?.from && previous.scope.to && previous.period) {
+    const change=productMeasureReply(question);
+    if(change)return change.period ? change : {
+      intent:change.intent,period:previous.period,productWindow:previous.scope
+    };
+  }
+  const hours=previous?.sales_hours;
+  if(hours && (hours.intent===previous.intent || previous.intent==='clarification') &&
+      ['recorded_total','receipt_average','gross_profit'].includes(hours.intent) &&
+      (periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim()) || allTimeOnly.test(question.trim()))){
+    const day=/\b(today|yesterday)[?.!]*$/i.exec(question.trim())?.[1].toLowerCase();
+    if(!day)return {salesHours:hours,suggestions:['Today','Yesterday'],clarification:'That report covers specific hours. Choose a single day to keep those hours, or ask for a full-period report.'};
+    return {intent:hours.intent,period:day,receiptHours:{...hours,period:day}};
+  }
+  const pending=previous?.pending_sales_hours;
+  if(previous?.intent==='clarification' && pending &&
+      ['recorded_total','receipt_average','gross_profit'].includes(pending.intent) &&
+      ['today','yesterday'].includes(pending.period)){
+    const bounds=require('./ai-assist-stock-window').rangeReply(question);
+    if(bounds)return {intent:pending.intent,period:pending.period,receiptHours:{...pending,...bounds}};
+  }
+  if(previous?.intent==='clarification' && previous.pending_calendar==='averageTransactionValue' &&
+      previous.suggestions?.length===1 && ['today','yesterday'].includes(previous.suggestions[0])){
+    const period=previous.suggestions[0];
+    const clock=require('./ai-assist-stock-window').reply(question);
+    if(clock)return {intent:'receipt_average',period,receiptHours:{start:clock.start,period}};
+  }
+  if(previous?.intent==='clarification' && previous.pending_calendar==='unsold' &&
+      (previous.pending_stock_start==='today' ||
+       (previous.pending_stock_start===undefined && previous.suggestions?.length===1 && previous.suggestions[0]==='today'))){
+    const stockHours=require('./ai-assist-stock-window').reply(question);
+    if(stockHours)return {intent:'no_sale_items',period:'today',stockHours};
+  }
+  if (previous?.intent === 'employee_sales' && previous.employee_options && previous.scope?.to) {
+    const name = staffReply.exec(question.trim())?.[1];
+    if (name) {
+      const selected = previous.employee_options.find(o=>o.name.toLowerCase()===name.toLowerCase());
+      if (!selected) return {clarification:'Run a new sales report with the full cashier username.'};
+      return {intent:'employee_sales',period:previous.period,reuseReportWindow:true,
+        employee:{...selected,selection:previous.scope.branch_id,filters:previous.scope.tender || ''}};
+    }
+  }
+  question = relativeFollowup(question);
+  // Carry the selected measure, never the previous result. Changing the
+  // payment filter retains the exact previous window and vice versa.
+  if (['recorded_total','sales'].includes(previous?.intent) && previous.scope?.branch_id && previous.scope.to &&
+      (previous.scope.measure === 'receipt_count' || previous.sales_export)) {
+    const isCount = previous.scope.measure === 'receipt_count';
+    if (countOnly.test(question.trim()) || (isCount && amountOnly.test(question.trim()))) {
+      return { intent:'recorded_total', measure:countOnly.test(question.trim()) ? 'receipt_count' : 'amount',
+        reuseReportWindow:true, keepTender:true, period:previous.period, receiptBranch:previous.scope.branch_id };
+    }
+  }
+  if (previous?.intent === 'recorded_total' && previous.scope?.measure === 'receipt_count' &&
+      previous.scope.branch_id && previous.scope.to) {
+    const count = { intent:'recorded_total', measure:'receipt_count', receiptBranch:previous.scope.branch_id };
+    const phrase = question.trim();
+    if (tenderOnly.test(phrase)) return {...count, reuseReportWindow:true, period:previous.period};
+    if (periodOnly.test(phrase) || allTimeOnly.test(phrase) || rollingPeriodOnly.test(phrase) ||
+        require('./ai-assist-largest-bill').calendarOnly.test(phrase))
+      return {...count, period:allTimeOnly.test(phrase) ? 'all_time' : assistant.periodFrom(phrase)};
+  }
+  const visits=require('./ai-assist-customer-visits');
+  if(previous?.scope?.from && previous.scope.to && previous.period &&
+    (previous.intent==='customer_segments' || previous.intent==='repeat_buyers' ||
+      (previous.intent==='returning_customers' && previous.scope.repeatGroup))){
+    const group=visits.repeatGroup(question);
+    if(group)return {intent:group==='separate'?'returning_customers':'repeat_buyers',repeatGroup:group,period:previous.period,repeatScope:previous.scope};
+    if(previous.scope.repeatGroup && periodOnly.test(question.trim()))
+      return {intent:previous.intent,repeatGroup:previous.scope.repeatGroup,period:assistant.periodFrom(question)};
+  }
+  if(previous?.intent==='customer_segments' && previous.scope?.from &&
+    require('./ai-assist-customer-visits').repeatFollow.test(question.trim()))
+    return {intent:'repeat_buyers',period:previous.period,repeatScope:previous.scope};
+  if(previous?.intent==='repeat_buyers' && periodOnly.test(question.trim()))
+    return {intent:'repeat_buyers',period:assistant.periodFrom(question)};
+  if(previous?.intent==='quote_funnel' && (periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim()) || allTimeOnly.test(question.trim())))
+    return {intent:'quote_funnel'};
+  if(previous?.intent==='weekly_sales' && previous.scope?.weeks && require('./ai-assist-monthly-sales').weekChange(question))
+    return {intent:'weekly_sales',branch:previous.scope.branch_id,weeks:previous.scope.weeks};
+  if(previous?.intent==='weekly_sales' && (periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim())))
+    return {intent:'weekly_sales',branch:previous.scope?.branch_id};
+  if(previous?.intent==='promotion_losses' && periodOnly.test(question.trim()))
+    return {intent:previous.intent,period:assistant.periodFrom(question)};
+  if(['promotion_margin','promotion_windows'].includes(previous?.intent)){
+    const promotions=require('./ai-assist-promotion-review');
+    const promotionCode=promotions.switchCode(question) ||
+      (Array.isArray(previous.promotion_choices) && promotions.replyCode(question));
+    if(promotionCode)return {intent:previous.intent,promotionCode,promotionPeriod:previous.period};
+    if(previous.intent==='promotion_margin' && /^[a-f0-9]{24}$/i.test(previous.promotion_id) &&
+        /^(?:(?:and|what about|how about)\s+)?(?:(?:this|last|previous)\s+(?:week|month|year)|today|yesterday)[?.!]*$/i.test(question.trim()))
+      return {intent:previous.intent,promotionId:previous.promotion_id};
+  }
+  if(['promotion_margin','promotion_windows'].includes(previous?.intent) && /^[a-f0-9]{24}$/i.test(previous.promotion_id) &&
+    require('./ai-assist-promotion-review').follow.test(question))
+    return {intent:/before and after/i.test(question)?'promotion_windows':'promotion_margin',promotionId:previous.promotion_id};
+  // Unqualified "before costs" can mean sales before product costs or
+  // profit before overhead. Preserve the requested period in both choices.
+  const unclearCosts=ambiguousCosts.exec(costQuestion(question));
+  if(unclearCosts && !(unclearCosts[1] && unclearCosts[2])){
+    const when=unclearCosts[1] || unclearCosts[2] || '';
+    return {clarification:'Should I subtract the cost of goods? Gross profit subtracts product costs and leaves out operating expenses. Sales totals leave out both costs.',
+      suggestions:['Show gross profit','Show total sales'].map(label=>(label+' '+when).trim())};
+  }
+  const choices=groupingChoices.exec(question);
+  if(choices) return {salesGrouping:true,clarification:'How would you like to group sales?',
+    suggestions:[...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g))].map(key=>'Show sales by '+key+(choices[2]?' '+choices[2]:''))};
+  const dimension=regroup.exec(question);
+  if(dimension && ['customer_breakdown','employee_performance','category_performance','outlet_comparison','recorded_total','sales'].includes(previous?.intent)){
+    if(previous.scope?.tender || !/^(today|yesterday|(?:last_)?(?:week|month|year))$/.test(previous.period))
+      return {clarification:'Which period should I use for the new breakdown across all payment methods?',
+        suggestions:['today','yesterday','this month'].map(label=>'Show sales by '+dimension[2]+' '+label)};
+    return {intent:require('./ai-assist-report-capabilities').salesGrouping('sales by '+dimension[2]),period:previous.period};
+  }
+  const exception=require('./ai-assist-outlet-exceptions').resolve(question,previous,periodOnly.test(question.trim())||allTimeOnly.test(question.trim()));
+  if(exception)return exception;
+  const member=otherCashier.exec(question.trim())?.[1] ||
+    (/^(?:just|only|same report for)\s/i.test(question.trim()) && teamMember.exec(question.trim())?.[1]);
+  const staffSales=require('./ai-assist-staff-sales').resolve(question,previous,
+    periodOnly.test(question.trim())||allTimeOnly.test(question.trim())||rollingPeriodOnly.test(question.trim()),member);
+  if(staffSales)return staffSales;
+  if(['business_review','business_health'].includes(previous?.intent) && periodOnly.test(question.trim()))
+    return {intent:previous.intent,period:assistant.periodFrom(question),reviewBranch:previous.scope?.branch_id};
+  const monthly=require('./ai-assist-monthly-sales').followUp(question,previous);
+  if(monthly)return monthly;
+  if (['open_accounts','payable_ageing','receivable_ageing','customer_balances','overdue_customers','supplier_balances'].includes(previous?.intent) &&
+      (periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim()) || allTimeOnly.test(question.trim())))
+    return {clarification:'These balances show what is still open now. A past balance needs historical payment records.',
+      suggestions:['Show accounts payable ageing','Show accounts receivable ageing']};
+  if (['employee_discounts','cashier_comparison'].includes(previous?.intent) && previous.scope?.selected_employee &&
+      (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim()))) {
+    const {id,name}=previous.scope.selected_employee;
+    return {intent:previous.intent, period:allTimeOnly.test(question.trim())?'all_time':assistant.periodFrom(question),
+      teamSelection:{id,name,branch:previous.scope.branch_id,newPeriod:true}};
+  }
+  if (periodOnly.test(question.trim()) && require('./ai-assist-report-capabilities').customerTrendIntents.includes(previous?.intent))
+    return {intent:previous.intent};
+  if (previous?.intent === 'customer_ranking' && (periodOnly.test(question.trim()) ||
+      rollingPeriodOnly.test(question.trim()) || allTimeOnly.test(question.trim())))
+    return {intent:previous.intent,customerLimit:previous.scope?.limit};
+  if (previous?.intent === 'returning_customers' && periodOnly.test(question.trim()) &&
+      /\b(?:this|last|previous)\s+(?:week|month|year)\b/i.test(question)) return {intent:previous.intent};
+  if (visitWindow.test(question.trim()) && ['lapsed_customers','returning_customers'].includes(previous?.intent))
+    return {intent:previous.intent};
+  if(previous?.intent==='clarification' && previous.scope?.pendingBudget &&
+     require('./ai-assist-purchase-budget').follow.test(question.trim()))
+    return {intent:'purchase_budget',planning:previous.scope};
+  if(previous?.intent==='purchase_budget' && previous.scope?.budget &&
+      (require('./ai-assist-purchase-budget').follow.test(question.trim()) ||
+       require('./ai-assist-purchase-budget').supplierFollow.test(question.trim()) ||
+       require('./ai-assist-purchase-budget').lotFollow.test(question.trim())))
+    return {intent:previous.intent,planning:previous.scope};
+  if(previous?.intent==='stock_cover' && previous.scope?.lookback_days && previous.scope.coverage_days){
+    const change=require('./ask-posnic-reorder.service').coverRefinement(question);
+    if(change){
+      if(change.coverage_days<1 || change.coverage_days>90 || change.lookback_days<7 || change.lookback_days>90)
+        return {clarification:'Choose 1 to 90 days for the stock forecast and 7 to 90 days of sales history.',
+          suggestions:['Which items will run out within 7 days?', 'Which products will run out within 30 days?']};
+      return {intent:previous.intent,planning:previous.scope,coverChange:change};
+    }
+  }
+  if (planningWindow.test(question.trim()) && previous?.scope?.lookback_days && previous.scope.coverage_days &&
+      require('./ai-assist-report-capabilities').planningIntents.includes(previous.intent))
+    return {intent: previous.intent, planning: previous.scope};
+  if(explainMovement.test(question.trim()) && previous?.intent==='comparison' &&
+      ['profit','gross_profit'].includes(previous.comparison_metric))
+    return {intent:'comparison',comparison_metric:previous.comparison_metric,period:previous.period,
+      explain_profit:true,profit_branch:previous.scope?.branch_id};
+  if (explainMovement.test(question.trim()) && previous?.intent === 'comparison' &&
+      (previous.comparison_metric === 'sales' || previous.source === 'Sales period comparison'))
+    return { intent: 'comparison', comparison_metric: 'sales', explain_sales_change: true, period: previous.period };
+  const measure=earningsMeasure.exec(question.trim());
+  if (measure && previous?.intent === 'earnings_choice')
+    return {intent: /profit/i.test(measure[1]) ? 'profit' : 'recorded_total', period:previous.period};
+  if (require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) &&
+      ['tax_payable','business_performance','daily_discounts','daily_refunds','daily_sales','hourly_sales','busy_hours',
+       'weekday_sales','slow_items','no_sale_items','customer_segments','customer_average','category_performance',...employeeReportIntents].includes(previous?.intent))
+    return {intent:previous.intent};
+  if (rollingPeriodOnly.test(question.trim()) &&
+      ['business_performance','inventory_health','daily_sales','daily_discounts','daily_refunds','hourly_sales','busy_hours','weekday_sales','slow_items','no_sale_items','customer_segments','customer_average','category_performance',...employeeReportIntents].includes(previous?.intent))
+    return { intent: previous.intent };
+  if (previous?.intent === 'cancelled_invoices' && (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim()))) {
+    const period = assistant.periodFrom(question);
+    const window = allTimeOnly.test(question.trim()) ? '' :
+      ['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
+    return {intent:previous.intent, cancelledList:{window,page:1}};
+  }
+  const cashier = otherCashier.exec(question.trim());
+  if (employeeReportIntents.includes(previous?.intent) && previous.scope?.to && !require('./ai-assist-staff-activity').supports(previous.intent)) {
+    const selection = teamMember.exec(question.trim());
+    const name = cashier?.[1] || selection?.[1]?.replace(/^(?:employee|cashier|staff member)\s+/i,'');
+    if (name && !periodOnly.test(question.trim()) && !rollingPeriodOnly.test(question.trim())) {
+      const normalized = name.replace(/^the\s+/i,'').trim().toLowerCase();
+      const views = previous.presentations || [previous.presentation];
+      const rows = views.flatMap(view => view?.rows || []);
+      const matches = new Set(rows.flatMap((row,i) => row[0]?.toLowerCase() === normalized && previous.employee_ids?.[i] ? [previous.employee_ids[i]] : []));
+      if (['employee_discounts','cashier_comparison'].includes(previous.intent)) {
+        if (matches.size===1) return {intent:previous.intent,period:previous.period,
+          teamSelection:{id:[...matches][0],name:normalized,branch:previous.scope.branch_id,from:previous.scope.from,to:previous.scope.to}};
+        if (matches.size>1 || cashier || /^(?:just|only)\s/i.test(question))
+          return {clarification:'Choose one unique employee name from the current report.'};
+        return {};
+      }
+      if (matches.size === 1 || (cashier && !matches.size)) return {
+        intent: 'employee_sales', reuseReportWindow: true, period: previous.period,
+        employee: {name: cashier?.[1] || name, ...(matches.size === 1 ? {id: [...matches][0]} : {}), filters:''},
+      };
+      if (matches.size > 1 || /^(?:the )?(?:cashier|employee|staff member)$/i.test(name))
+        return {clarification:'Which employee do you mean? Enter their full username from Employees.'};
+    }
+  }
+  if (cashier && previous?.intent === 'employee_sales' && previous.scope?.to)
+    return {
+      intent: previous.intent, reuseReportWindow: true, period: previous.period,
+      employee: { name: cashier[1], filters: previous.scope.tender || '' },
+    };
+  // Reuse only plain receipt lists. Never drop a customer, employee or
+  // invoice constraint when a user changes a payment method or period.
+  if (previous?.intent==='recent_sales' && previous.scope?.branch_id && previous.scope.to &&
+      !previous.scope.invoice_selector && !previous.customer_id && !previous.employee_id) {
+    const changeMethod=tenderOnly.test(question.trim());
+    const changePeriod=periodOnly.test(question.trim()) || allTimeOnly.test(question.trim());
+    const list=previous.recent_sales;
+    if (list?.printed && (changeMethod || changePeriod)) {
+      const period=changeMethod ? previous.period : allTimeOnly.test(question.trim())?'all_time':assistant.periodFrom(question);
+      return {intent:'recent_sales',period,receiptBranch:previous.scope.branch_id,
+        reuseReportWindow:changeMethod,keepReceiptTender:!changeMethod,
+        recent:{count:'1',single:true,printed:true,period}};
+    }
+    const count=list?.single ? 1 : (list?.latest ?? previous.receipt_limit);
+    if ((changeMethod || (changePeriod && previous.scope.tender)) &&
+        (list?.periodList || (Number.isInteger(count) && count>=1 && count<=100))) {
+      const period=changeMethod ? previous.period : allTimeOnly.test(question.trim())?'all_time':assistant.periodFrom(question);
+      return {intent:'recent_sales',period,receiptBranch:previous.scope.branch_id,
+        reuseReportWindow:changeMethod,keepReceiptTender:!changeMethod,
+        recent:list?.periodList ? {periodList:true,period} : {count:String(count),single:list?.single===true,period}};
+    }
+  }
+  if (tenderOnly.test(question.trim()) && tenderReports.has(previous?.intent) && previous.scope?.to)
+    return { intent: previous.intent, reuseReportWindow: true, period: previous.period };
   if (downloadOnly.test(question.trim())) {
-    if (
-      previous?.scope &&
-      ['top_items', 'category_performance', 'payment_mix'].includes(previous.intent)
-    )
-      return { intent: previous.intent, download: true };
+    const {intents,breakdowns}=require('./ai-assist-product-ranking');
+    if (previous?.scope && (intents.includes(previous.intent) || breakdowns.includes(previous.intent)))
+      return {intent:previous.intent,rankingDownload:true};
     if (previous?.sales_export && ['recorded_total', 'recent_sales'].includes(previous.intent))
       return { intent: previous.intent, download: true };
     return {
@@ -61,10 +408,27 @@ function resolve(question, previous) {
   }
   if (
     (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim())) &&
-    previous?.intent === 'stock_received'
+    ['stock_received','stock_movements'].includes(previous?.intent)
   )
-    return { intent: 'stock_received' };
+    return { intent: previous.intent };
+  if (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim())) {
+    const saved = previous?.intent === 'clarification' ? previous.pending_receipts :
+      previous?.intent === 'recent_sales' && !previous.scope?.invoice_selector &&
+      !previous.scope?.tender && !previous.customer_id && !previous.employee_id
+        ? { count:previous.recent_sales?.single ? 1 : (previous.recent_sales?.latest ?? previous.receipt_limit),
+            single:previous.recent_sales?.single === true, branch:previous.scope?.branch_id } : null;
+    if (saved?.branch && Number.isInteger(saved.count) && saved.count >= 1 && saved.count <= 100) {
+      const period = allTimeOnly.test(question.trim()) ? 'all_time' : assistant.periodFrom(question);
+      return {intent:'recent_sales', period, receiptBranch:saved.branch,
+        recent:{count:String(saved.count),single:saved.single === true && saved.count === 1,period}};
+    }
+  }
   if (allTimeOnly.test(question.trim())) {
+    if (previous?.intent==='no_sale_items' || (previous?.intent==='clarification' && previous.pending_calendar==='unsold'))
+      return {intent:'no_sale_items',period:'all_time'};
+    if (employeeReportIntents.includes(previous?.intent))
+      return {intent:previous.intent, period:'all_time'};
+    if (previous?.intent === 'recent_sales' && previous.scope?.invoice_selector) return {intent:'recent_sales'};
     if (
       [
         'employee_sales',
@@ -82,13 +446,50 @@ function resolve(question, previous) {
       suggestions: ['All time total sales', 'Largest sale of all time'],
     };
   }
+  if(previous?.intent==='clarification' && typeof previous.pending_calendar==='string' && periodOnly.test(question.trim())){
+    const {reportCapabilities}=require('./ai-assist-report-capabilities');
+    const key=previous.pending_calendar;
+    const report=Object.hasOwn(reportCapabilities,key) && reportCapabilities[key];
+    if((report.calendarActivity || report.combine) &&
+        (REPORTS.has(report.intent) || ['largest_bill','peak_sales_day'].includes(report.intent)) &&
+        !['employee_sales','customer_revenue','recent_sales'].includes(report.intent))
+      return {intent:report.intent,period:assistant.periodFrom(question)};
+  }
+  const priorReports=previous?.intent==='commerce_review' ? previous.components :
+    previous?.intent==='clarification' ? previous.pending_reports : undefined;
+  if ((periodOnly.test(question.trim()) || rollingPeriodOnly.test(question.trim())) &&
+      Array.isArray(priorReports)) {
+      const {
+        commerceReports,
+        commercePlan,
+        reportCapabilities,
+      } = require('./ai-assist-report-capabilities');
+      const keys = priorReports.map((intent) =>
+        commerceReports.find((key) => reportCapabilities[key].intent === intent)
+      );
+      const components = commercePlan(keys);
+      if (components)
+        return { intent: 'commerce_review', components, period: assistant.periodFrom(question) };
+  }
   if (periodOnly.test(question.trim())) {
+    const pending = previous?.intent === 'clarification' && previous.pending_profit;
+    if (pending?.branch_id && ['gross_profit','profit'].includes(pending.metric))
+      return {intent:'comparison', comparison_metric:pending.metric, period:assistant.periodFrom(question),
+        explain_profit:true, profit_branch:pending.branch_id};
     if (
-      previous?.recent_sales?.periodList ||
+      (previous?.recent_sales?.periodList && previous.intent !== 'customer_revenue') ||
       (previous?.sales_export && previous.intent === 'recent_sales')
     )
       return { intent: 'recent_sales' };
     if (previous && REPORTS.has(previous.intent)) {
+      if (previous.ranking_hours && ['top_items','no_sale_items'].includes(previous.intent)) {
+        const period=assistant.periodFrom(question);
+        if (!['today','yesterday'].includes(period))
+          return {clarification:'The previous report used specific hours. Choose today or yesterday to keep those hours, or ask for a new full-period report.',
+            suggestions:['today','yesterday']};
+        const {start,end}=previous.ranking_hours;
+        return {intent:previous.intent,period,stockHours:{start,end,period}};
+      }
       // These reports have no period filter; don't relabel current balances/stock.
       if (['receivables', 'low_stock'].includes(previous.intent))
         return {
@@ -99,12 +500,28 @@ function resolve(question, previous) {
             'Show sales today',
           ],
         };
-      // Comparison also needs its original metric, which a bare intent does not retain.
-      if (previous.intent === 'comparison')
+      if (previous.intent === 'comparison') {
+        // Older saved comparisons identify their metric in the report source.
+        const metric = previous.comparison_metric ?? ({
+          'Net profit period comparison': 'profit',
+          'Gross profit period comparison': 'gross_profit',
+          'Profit by currency': 'profit',
+          'Dashboard profit summary': 'profit',
+          'Sales period comparison': 'sales',
+        })[previous.source];
+        if (['profit', 'sales', 'gross_profit', 'gross_margin', 'net_margin'].includes(metric))
+          return {
+            intent: 'comparison', comparison_metric: metric, period: assistant.periodFrom(question),
+            ...(previous.explain_profit?{explain_profit:true,profit_branch:previous.scope?.branch_id}:{}),
+            ...(metric === 'sales' && (previous.explain_sales_change ??
+              previous.presentations?.some(view => view.rows?.some(row => row[0] === 'Bill count effect')))
+              ? { explain_sales_change: true } : {}),
+          };
         return {
           clarification: 'Which figure would you like to compare for that period: sales or profit?',
           suggestions: ['Compare sales this month', 'Compare profit this month'],
         };
+      }
       return { intent: previous.intent, period: assistant.periodFrom(question) };
     }
     return {
@@ -201,4 +618,54 @@ function fallback(question, reason) {
   };
 }
 
-module.exports = { needsContext, resolve, fallback, outsideScope, scopeReply };
+// Clarify the business operation before a model can turn a status query
+// into an action or substitute a static reorder point for sales velocity.
+function operationChoice(question) {
+  const text = question.normalize('NFC').toLowerCase();
+  const tamil = /திரும்ப|ரிட்டர்ன்|திருப்பி/.test(text) && /பில்|விற்பனை|ரசீது/.test(text) &&
+    /(?:தயார்|பதிவு|திருப்பி|ரிட்டர்ன்).{0,42}(?:ட்டாங்களா|ட்டார்களா|யாச்சா|ப்பட்டதா|ச்சா)/u.test(text);
+  const status = /\b(?:returns?|refunds?)\b/.test(text) && /\b(?:bill|receipt|sale|invoice)\b/.test(text) &&
+    /\b(?:has|have|was|were|did|is)\b.{0,90}\b(?:prepared|started|processed|completed|drafted|issued|submitted|recorded)\b/.test(text);
+  // Only a complete, unqualified latest-receipt request may select a bill.
+  // Keep dates, customer names, outlet qualifiers and ownership out of this lookup.
+  const latest = /^(?:has|have|did|was|were|is) (?:(?:someone|anyone|we|you|already|been|a|the|full|partial|return|refund|for|on|from|against|started|prepared|processed|completed|issued|submitted|recorded) )*(?:last|latest|most recent) (?:sale|bill|receipt|invoice)(?: (?:already|been|started|prepared|processed|completed|issued|submitted|recorded|returned|refunded))*[?.! ]*$/.test(text);
+  const tamilBill = tamil && /^(?:(?:ஏங்கோ|வணக்கம்|சார்)[, ]+)?(?:கடைசி|சமீபத்திய) (?:பில்(?:லில்|லுக்கு)?|ரசீது|விற்பனை) (.+)$/u.exec(text);
+  const lastTamil = tamilBill && tamilBill[1].split(/\s+/)
+      .every(word=>/^(?:இருக்குற|உள்ள|எல்லா|அனைத்து|பொருளையும்|பொருட்களையும்|முழுசா|முழுமையாக|திரும்பக்?|திருப்பி|கொடுக்க|யாராவது|ஒருத்தரும்|ரிட்டர்ன்|பதிவு|தயார்|பண்ணிட்டா(?:ங்களா|ர்களா)|செய்யப்பட்டதா|செய்தாச்சா)[?.!]*$/u.test(word));
+  if ((latest && (status || /\b(?:returned|refunded)\b/.test(text))) || (tamil && lastTamil))
+    return {lookup:'return_status', tamil};
+  if (tamil || status || /\b(?:was|has|is)\b.*\b(?:sale|bill|receipt|invoice)\b.*\b(?:returned|refunded)\b/.test(text)) return {
+    answer: tamil
+      ? 'ரிட்டர்ன் நிலையை இங்கே உறுதிப்படுத்த முடியவில்லை. விற்பனை வரலாற்றில் பில்லைத் திறந்து பதிவான ரிட்டர்னைச் சரிபார்க்கவும். புதிய ரிட்டர்ன் தொடங்கவில்லை.'
+      : 'I can’t verify a pending return here. Open the receipt in Sales History to check recorded returns. No new return was started.',
+    suggestions: /\b(?:last|latest|most recent)\b|கடைசி/.test(text) ? ['Show latest sale'] : [],
+  };
+  if (/\b(?:run out|sell out|go out of stock)\b.*\b(?:within|next|in \d+|tomorrow)\b/.test(text)) {
+    const projection = require('./ask-posnic-reorder.service').coverWindow(question);
+    if (projection && (projection.lookback_days<7 || projection.lookback_days>90)) return {
+      answer:'Choose 7 to 90 complete days of sales history for the stock forecast.',
+      suggestions:['Which items will run out within 7 days using the last 30 days of sales?'],
+    };
+    if (!projection || projection.days < 1 || projection.days > 90) return {
+      answer: 'I can forecast stock across this outlet for 1 to 90 days. Which period should I check for all products?',
+      suggestions: ['Which items will run out within 7 days?', 'Which products will run out within 30 days?'],
+    };
+  }
+  // Walk-in receipts cannot establish how many distinct people paid.
+  const walkIns=/^(?:what(?:['’]s| is) (?:the )?|show (?:me )?)?(?:average|mean) (?:(?:customer|shopper) spend|(?:amount spent|spend) per (?:customer|shopper)) (today|yesterday|(?:this|last) (?:week|month|year)),? (?:including|counting) walk[ -]?ins[?.! ]*$/.exec(text.trim());
+  if (walkIns) return {
+    answer: 'Walk-in receipts can include repeat visits by the same person. Should I average all bills, including walk-ins, or count each identified customer once?',
+    suggestions: ['Average bill '+walkIns[1], 'Average spend per customer '+walkIns[1]],
+  };
+  const comparison = /\b(?:below|less than|short of|lower than|meet|cover|enough for|keep up with)\b/.test(text)
+    || /\b(?:kam|kum|ghat)\b|कम/.test(text);
+  if (comparison && /\b(?:demand|maang|mang)\b|मांग|माँग/.test(text) &&
+      /\b(?:stock|inventory|supply|supplies)\b|स्टॉक/.test(text) &&
+      !/\b(?:purchase|order|reorder|transfer|days?|weeks?|months?)\b/.test(text)) return {
+    answer: 'A reorder point alone cannot tell us whether stock will meet demand. Check how many days the current stock will last at recent sales rates, then compare that with your next delivery.',
+    suggestions: ['Calculate how many days the current inventory will last', 'Which products will run out in the next 7 days?'],
+  };
+  return null;
+}
+
+module.exports = { operationChoice, earningsQuestion, needsContext, resolve, fallback, outsideScope, scopeReply };

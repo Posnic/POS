@@ -6,6 +6,7 @@ const {
   InvokeModelCommand,
 } = require('@aws-sdk/client-bedrock-runtime');
 const { fromIni } = require('@aws-sdk/credential-provider-ini');
+const { nativeReportPrompt } = require('./ai-managed-input');
 const DEFAULT_MODEL = 'global.amazon.nova-2-lite-v1:0';
 const EMBEDDING_MODEL = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSIONS = 256;
@@ -25,7 +26,8 @@ async function embed(text, clientOverride) {
   // Titan's 8,192-token input limit. Never silently truncate an indexed passage.
   if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text, 'utf8') > 8000)
     throw new Error('Embedding text must contain between 1 and 8,000 UTF-8 bytes.');
-  const client = clientOverride || new BedrockRuntimeClient(clientConfig());
+  const runtime = clientOverride ? null : acquireRuntime();
+  const client = clientOverride || runtime.client;
   try {
     const response = await client.send(
       new InvokeModelCommand({
@@ -55,34 +57,48 @@ async function embed(text, clientOverride) {
       throw new Error('Invalid embedding response.');
     return { vector, tokensIn: data.inputTextTokenCount, tokensOut: 0, model: EMBEDDING_MODEL };
   } finally {
-    if (!clientOverride) client.destroy();
+    releaseRuntime(runtime);
   }
 }
 
+// Reuse only the managed SDK transport. Requests, results and usage stay per call.
+// Retire a previous region/profile after its last outstanding call completes.
+let current;
+function acquireRuntime() {
+  const key = JSON.stringify([
+    process.env.AWS_REGION || 'ap-south-1',
+    process.env.POSNIC_MANAGED_AI_AWS_PROFILE || process.env.AWS_PROFILE || '',
+    Boolean(process.env.POSNIC_MANAGED_AI_AWS_PROFILE),
+  ]);
+  if (current?.key !== key) {
+    const previous = current;
+    current = { key, client: new BedrockRuntimeClient(clientConfig()), active: 0 };
+    if (previous && !previous.active) previous.client.destroy();
+  }
+  current.active++;
+  return current;
+}
+
+function releaseRuntime(runtime) {
+  if (runtime && --runtime.active === 0 && runtime !== current) runtime.client.destroy();
+}
+
 async function ask(
-  { prompt, system, images = [], tools, effort, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
+  { prompt, system, images = [], tools, feature, effort, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
   clientOverride = undefined
 ) {
   // SSO locally; a workload role or dedicated server profile in production.
   // Never copy SSO tokens into tenant settings or return credentials to clients.
-  const client =
-    clientOverride ||
-    new BedrockRuntimeClient({
-      region: process.env.AWS_REGION || 'ap-south-1',
-      maxAttempts: 1,
-      // A Lightsail-specific profile applies only to this client. Setting the
-      // process-wide AWS_PROFILE would also change S3 and other AWS integrations.
-      ...(process.env.POSNIC_MANAGED_AI_AWS_PROFILE
-        ? { credentials: fromIni({ profile: process.env.POSNIC_MANAGED_AI_AWS_PROFILE }) }
-        : {}),
-    });
   const content = images.map((image) => ({
     image: {
       format: image.mimeType.replace('image/', '').replace('jpg', 'jpeg'),
       source: { bytes: Buffer.from(image.data, 'base64') },
     },
   }));
-  content.push({ text: prompt });
+  const text = feature === 'assist_report_routing' ? nativeReportPrompt(prompt, tools) : prompt;
+  content.push({ text });
+  const runtime = clientOverride ? null : acquireRuntime();
+  const client = clientOverride || runtime.client;
   try {
     const result = await client.send(
       new ConverseCommand({
@@ -114,12 +130,12 @@ async function ask(
             .map((part) => part.text || '')
             .join('')
             .trim(),
-      tokensIn: Number(result.usage?.inputTokens || 0),
-      tokensOut: Number(result.usage?.outputTokens || 0),
+      tokensIn: result.usage?.inputTokens,
+      tokensOut: result.usage?.outputTokens,
       model: model || DEFAULT_MODEL,
     };
   } finally {
-    if (!clientOverride) client.destroy();
+    releaseRuntime(runtime);
   }
 }
 

@@ -42,6 +42,15 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "ai_usage_holds": "Short-lived capacity reservations must expire and settle against the same local AI usage meter.",
+    "assist_expense_reviews": "Operator approvals are tied to the originating session and ledger. Replication would permit duplicate spending.",
+    "assist_feature_reviews": "Pending settings approvals are bound to one revision on the installation that requested them.",
+    "assist_refund_reviews": "A refund approval is redeemable only at the issuer against the original payment state.",
+    "audit_log": "Installation audit events retain their originating identity and ordering outside last-writer-wins replication.",
+    "invoices": "Invoice numbering and cancellation history belong to the issuing ledger. Replicate sales independently.",
+    "product_bundles": "Bundle definitions depend on local component identifiers and prices. They have no gateway replication contract.",
+    "stock_transfer_reviews": "The issuing server verifies both branch balances and the approving operator before executing a transfer.",
+    "stock_transfers": "This cross-branch execution journal must stay with its transaction. Replaying it on a till would duplicate stock movement.",
     "spoilage_commands": "Authoritative approval/rejection and stock execution journal belongs to the originating installation. Read-only spoilage_entries snapshots sync for reports; another till must never execute their commands. Review actions direct users to the originating cloud or till.",
     "app_brand": "White-label branding is provisioned by the tenant/build configuration, not by catalogue replication between installations.",
     "price_sheet_jobs": "Price update staging, execution leases and recovery jobs belong to the installation applying them. Updated item prices sync normally; jobs must never replay on another installation.",

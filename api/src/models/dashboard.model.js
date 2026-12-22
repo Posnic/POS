@@ -1,4 +1,4 @@
-const { reportableSales, reportSaleTotal, reportSaleTax } = require('../helpers/reportable-sales');
+const { reportPaymentEntries, postedSales, reportSaleValue, reportSaleTotal, reportSaleTax, reportStockUnits } = require('../helpers/reportable-sales');
 const BaseModel = require('./base.model');
 const { ObjectId } = require('mongodb');
 const path = require('path');
@@ -61,7 +61,7 @@ class DashboardModel extends BaseModel {
    * @param {Object} data - Filter data with start and end dates
    * @returns {Promise<Object>} - Payment mode statistics
    */
-  async getDashboardPaymentModeDataModel(data) {
+  async getDashboardPaymentModeDataModel(data, currencyDigits = 2) {
     try {
       const salesCollection = await this.getCollection('sales');
 
@@ -73,75 +73,19 @@ class DashboardModel extends BaseModel {
           $gte: new Date(fromTimestamp || 0),
           $lte: new Date(toTimestamp || Date.now()),
         },
-        ...reportableSales(),
+        ...postedSales(),
       });
 
       const paymentModes = await salesCollection
         .aggregate([
           { $match: condition },
-          {
-            $project: {
-              items_total: reportSaleTotal(),
-              multi_payment: 1,
-              payment_mode: 1,
-              // Convert multi_payment object to array of key-value pairs.
-              // Guard against non-object types (arrays, strings, null), which
-              // would cause $objectToArray to throw.
-              payment_entries: {
-                $cond: [
-                  { $eq: [{ $type: '$multi_payment' }, 'object'] },
-                  { $objectToArray: '$multi_payment' },
-                  [],
-                ],
-              },
-            },
-          },
-          {
-            $addFields: {
-              has_split: { $gt: [{ $size: '$payment_entries' }, 0] },
-            },
-          },
-          {
-            $facet: {
-              // For sales with multi_payment (split payments)
-              split_payments: [
-                { $match: { has_split: true } },
-                { $unwind: '$payment_entries' },
-                {
-                  $group: {
-                    _id: '$payment_entries.k',
-                    count: { $sum: 1 },
-                    total_amount: { $sum: { $toDouble: '$payment_entries.v' } },
-                  },
-                },
-              ],
-              // For sales without split payments (use payment_mode string)
-              single_payments: [
-                { $match: { has_split: false } },
-                {
-                  $group: {
-                    _id: '$payment_mode',
-                    count: { $sum: 1 },
-                    total_amount: { $sum: '$items_total' },
-                  },
-                },
-              ],
-            },
-          },
-          {
-            $project: {
-              combined: { $concatArrays: ['$split_payments', '$single_payments'] },
-            },
-          },
-          { $unwind: '$combined' },
-          { $replaceRoot: { newRoot: '$combined' } },
-          {
-            $group: {
-              _id: '$_id',
-              count: { $sum: '$count' },
-              total_amount: { $sum: '$total_amount' },
-            },
-          },
+          { $project: { payment_entries: reportPaymentEntries() } },
+          { $unwind: '$payment_entries' },
+          { $group: {
+            _id: '$payment_entries.k',
+            count: { $sum: 1 },
+            total_amount: { $sum: { $toDouble: '$payment_entries.v' } },
+          } },
         ])
         .toArray();
       const paymodeData = [];
@@ -162,8 +106,8 @@ class DashboardModel extends BaseModel {
         paymodeData.push({
           payment_mode: paymentMode,
           sales_count: count,
-          amount: parseFloat(amount.toFixed(2)), // Frontend expects 'amount' field
-          total_amount: parseFloat(amount.toFixed(2)),
+          amount: parseFloat(amount.toFixed(currencyDigits)), // Frontend expects 'amount' field
+          total_amount: parseFloat(amount.toFixed(currencyDigits)),
           percentage: parseFloat(percentage.toFixed(2)),
         });
       });
@@ -178,7 +122,7 @@ class DashboardModel extends BaseModel {
           paymode_data: paymodeData,
           percentage_series: percentageSeries,
           pay_mode_series: payModeSeries,
-          total_amount: parseFloat(totalAmount.toFixed(2)), // Frontend expects total_amount at root level
+          total_amount: parseFloat(totalAmount.toFixed(currencyDigits)), // Frontend expects total_amount at root level
         },
         message: 'success',
       };
@@ -355,6 +299,40 @@ class DashboardModel extends BaseModel {
     }
   }
 
+  employeeReceiptStages(dateRange, sellerId) {
+    const { branch_id: outlet, ...context } = this.getContextMatch({ date: dateRange });
+    // Use the saved branch_id when present. Older Node receipts used branch.
+    const { $and, ...flags } = postedSales();
+    const predicates = [{
+      $or: [
+        { $and },
+        { branch: { $ne: null }, created_by: { $ne: null }, total: { $ne: null },
+          sale_process: { $exists: false }, payment_status: { $ne: 'Cancelled' } },
+      ],
+    }];
+    if (outlet) predicates.push({ $or: [{ branch_id: outlet }, { branch_id: null, branch: outlet }] });
+    // Narrow before converting IDs. The canonical seller check downstream still
+    // applies, and the creator only owns receipts without an explicit seller.
+    if (sellerId && ObjectId.isValid(String(sellerId))) {
+      const ids = [String(sellerId), new ObjectId(String(sellerId))];
+      predicates.push({ $or: [{ user_id: { $in: ids } }, { user_id: null, created_by: { $in: ids } }] });
+    }
+    return [
+      { $match: { ...context, ...flags, $and: predicates } },
+      { $set: { seller: { $convert: { input: { $ifNull: ['$user_id', '$created_by'] },
+        to: 'string', onError: null, onNull: null } } } },
+      { $match: { seller: { $nin: [null, ''] } } },
+    ];
+  }
+
+  employeeSalesStages(dateRange) {
+    return [
+      ...this.employeeReceiptStages(dateRange),
+      { $set: { amount: { $convert: { input: reportSaleValue(), to: 'double', onError: null, onNull: null } } } },
+      { $match: { amount: { $gte: 0, $lte: Number.MAX_VALUE } } },
+    ];
+  }
+
   /**
    * Get top performers (users with highest sales)
    * @param {Object} data - Filter data with start and end dates
@@ -373,67 +351,13 @@ class DashboardModel extends BaseModel {
         $lte: new Date(toTimestamp || Date.now()),
       };
 
-      // Primary path: legacy PHP-style sales documents
-      const legacyCondition = this.getContextMatch({
-        date: dateRange,
-        ...reportableSales(),
-      });
-
-      let topPerformer = await salesCollection
-        .aggregate([
-          { $match: legacyCondition },
-          {
-            $group: {
-              _id: { user_id: '$user_id' },
-              sales_amount: { $sum: reportSaleTotal() },
-              sales_count: { $sum: 1 },
-            },
-          },
-          { $sort: { sales_amount: -1 } },
-          { $limit: 1 },
-        ])
-        .toArray();
-
-      // Fallback path: Node-style sales documents (branch/total/created_by)
-      if (topPerformer.length === 0) {
-        const normalizeId = (value) => {
-          if (!value) return value;
-          if (value instanceof ObjectId) return value;
-          try {
-            return new ObjectId(String(value));
-          } catch (err) {
-            return value;
-          }
-        };
-
-        const altMatch = {
-          date: dateRange,
-        };
-
-        const branchId = this.branchId || BaseModel.currentBranch;
-        if (branchId) {
-          altMatch.branch = normalizeId(branchId);
-        }
-
-        const altTopPerformer = await salesCollection
-          .aggregate([
-            { $match: altMatch },
-            {
-              $group: {
-                _id: { user_id: '$created_by' },
-                sales_amount: { $sum: '$total' },
-                sales_count: { $sum: 1 },
-              },
-            },
-            { $sort: { sales_amount: -1 } },
-            { $limit: 1 },
-          ])
-          .toArray();
-
-        if (altTopPerformer.length) {
-          topPerformer = altTopPerformer;
-        }
-      }
+      const {license} = this.getContextMatch();
+      const topPerformer = await salesCollection.aggregate([
+        ...this.employeeSalesStages(dateRange),
+        { $group: { _id: '$seller', sales_amount: { $sum: '$amount' }, sales_count: { $sum: 1 } } },
+        { $sort: { sales_amount: -1, sales_count: -1, _id: 1 } },
+        { $limit: 1 },
+      ]).toArray();
 
       if (topPerformer.length === 0) {
         return {
@@ -443,25 +367,10 @@ class DashboardModel extends BaseModel {
         };
       }
 
-      const rawUserId = topPerformer[0]._id.user_id;
-      const normalizeId = (value) => {
-        if (!value) return value;
-        if (value instanceof ObjectId) return value;
-        try {
-          return new ObjectId(String(value));
-        } catch (err) {
-          return value;
-        }
-      };
-
-      const userFilter = {};
-      if (rawUserId) {
-        userFilter._id = normalizeId(rawUserId);
-      }
-      if (this.licenseId) {
-        userFilter.license = normalizeId(this.licenseId);
-      }
-
+      const seller = topPerformer[0]._id;
+      const ids = ObjectId.isValid(seller) ? [seller, new ObjectId(seller)] : [seller];
+      const userFilter = { _id: { $in: ids } };
+      if (license) userFilter.license = license;
       const userData = await usersCollection.findOne(userFilter);
 
       const result = {
@@ -488,65 +397,73 @@ class DashboardModel extends BaseModel {
   }
 
   async sumCollectionField(collectionName, match, field) {
-    try {
-      const collection = await this.getCollection(collectionName);
-      const pipeline = [
-        { $match: match },
-        {
-          $group: {
-            _id: null,
-            total: {
-              $sum:
-                collectionName === 'sales' && field === 'items_total'
-                  ? reportSaleTotal()
-                  : collectionName === 'sales' && field === 'tax_amount'
-                    ? reportSaleTax()
-                    : `$${field}`,
-            },
+    const collection = await this.getCollection(collectionName);
+    const pipeline = [
+      { $match: match },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum:
+              collectionName === 'sales' && field === 'items_total'
+                ? reportSaleTotal()
+                : collectionName === 'sales' && field === 'tax_amount'
+                  ? reportSaleTax()
+                  : `$${field}`,
           },
         },
-      ];
-      const [result] = await collection.aggregate(pipeline).toArray();
-      return result?.total || 0;
-    } catch (error) {
-      console.error(`Error in sumCollectionField for ${collectionName}.${field}:`, error);
-      return 0;
-    }
+      },
+    ];
+    const [result] = await collection.aggregate(pipeline).toArray();
+    if (result === undefined) return 0;
+    if (!Number.isFinite(result?.total)) throw new Error('Invalid report total.');
+    return result.total;
   }
 
-  async getDashboardBestSellingProductsModel(data) {
+  async getDashboardBestSellingProductsModel(data, fullRanking = false, category) {
     try {
       const salesCollection = await this.getCollection('sales');
-      const fromTimestamp = BaseModel.startingDate(data.starting_date, this.timeZone);
-      const toTimestamp = BaseModel.endingDate(data.ending_date, this.timeZone);
+      const fromTimestamp = fullRanking ? data.starting_date : BaseModel.startingDate(data.starting_date, this.timeZone);
+      const toTimestamp = fullRanking ? data.ending_date : BaseModel.endingDate(data.ending_date, this.timeZone);
       const match = this.getContextMatch({
         date: {
           $gte: new Date(fromTimestamp || 0),
           $lte: new Date(toTimestamp || Date.now()),
         },
-        ...reportableSales(),
+        ...postedSales(),
       });
 
       const pipeline = [
         { $match: match },
         { $unwind: '$items' },
-        {
-          $group: {
-            // Match legacy PHP aggregation: group by items.item_name and
-            // sum items.item_quantity and items.total_amount
-            _id: '$items.item_name',
-            total_qty: { $sum: '$items.item_quantity' },
-            total_amount: { $sum: '$items.total_amount' },
-          },
-        },
-        { $sort: { total_qty: -1 } },
-        { $limit: 5 },
+        // Only the recorded receipt label counts, even after a catalogue move.
+        ...(category ? [{ $match: { 'items.category_name': new RegExp(
+          '^'+category.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')+'$', 'i') } }] : []),
+        { $set: {
+          productId: { $convert: { input: { $ifNull: ['$items.item_id', '$items.item'] }, to: 'string', onError: '', onNull: '' } },
+          name: { $ifNull: ['$items.item_name', '$items.name'] },
+          sku: { $ifNull: ['$items.item_sku', ''] },
+        } },
+        { $group: {
+          _id: { $switch: { branches: [
+            { case: { $ne: ['$productId', ''] }, then: { id: '$productId' } },
+            { case: { $ne: ['$sku', ''] }, then: { sku: '$sku' } },
+          ], default: { name: '$name' } } },
+          name: { $max: '$name' }, sku: { $max: '$sku' },
+          total_qty: { $sum: reportStockUnits() },
+          total_amount: { $sum: { $ifNull: ['$items.total_amount','$items.total'] } },
+        } },
+        { $match: { total_qty: { $gt: 0 } } },
+        { $sort: { total_qty: -1, name: 1, _id: 1 } },
+        ...(fullRanking ? [] : [{ $limit: 5 }]),
       ];
 
-      const result = await salesCollection.aggregate(pipeline).toArray();
+      const result = await salesCollection.aggregate(pipeline, {allowDiskUse:true,maxTimeMS:15000}).toArray();
       const bestSellingProducts = result.map((item) => ({
-        item_name: item._id,
-        total_qty: item.total_qty || 0,
+        item_name: item.name || item.sku || (typeof item._id === 'string' ? item._id : 'Unnamed item'),
+        ...(item._id?.id ? { item_id: item._id.id } : {}),
+        ...(item.sku ? { item_sku: item.sku } : {}),
+        total_qty: Number((item.total_qty || 0).toFixed(9)),
         total_amount: parseFloat((item.total_amount || 0).toFixed(2)),
       }));
 
@@ -577,7 +494,7 @@ class DashboardModel extends BaseModel {
           $gte: new Date(fromTimestamp || 0),
           $lte: new Date(toTimestamp || Date.now()),
         },
-        ...reportableSales(),
+        ...postedSales(),
       });
       const purchaseMatch = this.getContextMatch({
         date: {
@@ -627,7 +544,7 @@ class DashboardModel extends BaseModel {
    * alongside as cash out, and a cash-flow line (sales - purchases - expenses)
    * too, because the two answer different questions and an owner wants both.
    */
-  async getProfitSummaryModel(data) {
+  async getProfitSummaryModel(data, currencyDigits = 2) {
     try {
       const from = new Date(BaseModel.startingDate(data.starting_date, this.timeZone) || 0);
       const to = new Date(BaseModel.endingDate(data.ending_date, this.timeZone) || Date.now());
@@ -635,7 +552,7 @@ class DashboardModel extends BaseModel {
 
       const salesMatch = this.getContextMatch({
         ...inRange,
-        ...reportableSales(),
+        ...postedSales(),
       });
       const purchaseMatch = this.getContextMatch({
         ...inRange,
@@ -646,19 +563,24 @@ class DashboardModel extends BaseModel {
            Goods are IN unless the status says they never arrived. */
         receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
       });
-      const expenseMatch = this.getContextMatch({ ...inRange });
+      const expenseMatch = this.getContextMatch({ ...inRange, ...require('../utils/cash-book-debits')() });
 
       const salesCol = await this.getCollection('sales');
-      const [revenue, cogs, returns, purchases, expenses] = await Promise.all([
+      const [revenue, cogs, returns, purchases, expenses, damage] = await Promise.all([
         this.sumCollectionField('sales', salesMatch, 'items_total'),
         this.sumCollectionField('sales', salesMatch, 'total_companyprice'),
         this.sumCollectionField('sales', salesMatch, 'items_return_total'),
         this.sumCollectionField('receivings', purchaseMatch, 'items_total'),
         this.sumCollectionField('expenses', expenseMatch, 'amount'),
+        require('../helpers/return-loss')(this, inRange.date),
       ]);
+      if (damage[0]?.bad) throw new Error('Check damaged return costs and refund reconciliation.');
+      const {toMinor,fromMinor} = require('../utils/currency');
+      const damageLoss = fromMinor(toMinor(String(damage[0]?.loss || 0), {currencyDigits}), {currencyDigits});
       const salesCount = await salesCol.countDocuments(salesMatch);
 
       const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const roundAmount = value => Number(value.toFixed(currencyDigits));
       const grossProfit = revenue - cogs;
 
       /*
@@ -680,7 +602,7 @@ class DashboardModel extends BaseModel {
       } catch (e) {
         /* default: include */
       }
-      const netProfit = grossProfit - (includeCashbook ? expenses : 0);
+      const netProfit = grossProfit - damageLoss - (includeCashbook ? expenses : 0);
 
       /*
        * How much of this rests on real cost data.
@@ -699,7 +621,7 @@ class DashboardModel extends BaseModel {
       const missingCost = await salesCol.countDocuments(
         this.getContextMatch({
           ...inRange,
-          ...reportableSales(),
+          ...postedSales(),
           items_total: { $gt: 0 },
           $or: [
             { total_companyprice: { $exists: false } },
@@ -717,14 +639,15 @@ class DashboardModel extends BaseModel {
         status: true,
         data: {
           filter: data.filter || 'month',
-          revenue: round(revenue),
-          cogs: round(cogs),
-          gross_profit: round(grossProfit),
-          returns: round(returns),
-          expenses: round(expenses),
-          net_profit: round(netProfit),
-          purchases: round(purchases),
-          cash_flow: round(revenue - purchases - expenses),
+          revenue: roundAmount(revenue),
+          cogs: roundAmount(cogs),
+          gross_profit: roundAmount(grossProfit),
+          returns: roundAmount(returns),
+          expenses: roundAmount(expenses),
+          damage_loss: damageLoss,
+          net_profit: roundAmount(netProfit),
+          purchases: roundAmount(purchases),
+          cash_flow: roundAmount(revenue - purchases - expenses),
           margin_percent: revenue ? round((netProfit / revenue) * 100) : 0,
           sales_count: salesCount || 0,
           pl_includes_cashbook: includeCashbook,
@@ -748,31 +671,16 @@ class DashboardModel extends BaseModel {
    * glance without another round trip.
    */
   async getLowStockSummary(data) {
-    try {
-      const items = await this.getCollection('items');
-      const threshold =
-        Number(data && data.low_stock_threshold) > 0 ? Number(data.low_stock_threshold) : 10;
-      const match = this.getContextMatch({
-        available_quantity: { $lte: threshold },
-        track_inventory: true,
-        item_status: { $ne: 'instant' },
-      });
-      const [count, list] = await Promise.all([
-        items.countDocuments(match),
-        items
-          .find(match, { projection: { name: 1, available_quantity: 1, unit: 1 } })
-          .sort({ available_quantity: 1 })
-          .limit(5)
-          .toArray(),
-      ]);
-      return {
-        count,
-        items: list.map((i) => ({ name: i.name, qty: i.available_quantity, unit: i.unit || '' })),
-      };
-    } catch (error) {
-      console.error('Error in getLowStockSummary:', error);
-      return { count: 0, items: [] };
-    }
+    const ItemService = require('../services/item.service');
+    const result = await new ItemService().getLowStockItems(
+      { limit: 5, notificationRange: data?.low_stock_threshold },
+      { branchId: this.branchId || BaseModel.currentBranch, licenseId: this.licenseId }
+    );
+    if (!result.status) throw new Error('Could not read low-stock items.');
+    return {
+      count: result.data.total,
+      items: result.data.list.map(item => ({ name: item.name, qty: Number(item.available_quantity), unit: item.unit || '' })),
+    };
   }
 
   /*
@@ -789,30 +697,39 @@ class DashboardModel extends BaseModel {
   async getOverviewModel(data, options = {}) {
     const financials = !!(options && options.financials);
     const [totalsR, paymentR, topR, lowStock, profitR] = await Promise.all([
-      this.getDashboardTotalAmountsModel(data),
-      this.getDashboardPaymentModeDataModel(data),
+      this.getDashboardTotalAmountsModel(data, options.currencyDigits),
+      this.getDashboardPaymentModeDataModel(data, options.currencyDigits),
       this.getDashboardBestSellingProductsModel(data),
-      this.getLowStockSummary(data),
-      financials ? this.getProfitSummaryModel(data) : Promise.resolve(null),
+      options.inventory === true ? this.getLowStockSummary(data) : null,
+      financials ? this.getProfitSummaryModel(data, options.currencyDigits) : Promise.resolve(null),
     ]);
 
-    const totals = (totalsR && totalsR.data) || {};
-    const payment = (paymentR && paymentR.data) || {};
-    const top = (topR && topR.data && topR.data.best_selling_products) || [];
+    // These readers return a failure object on query errors. Promise.all
+    // resolving does not mean every requested section was read successfully.
+    const sections = [totalsR, paymentR, topR];
+    if (financials) sections.push(profitR);
+    if (sections.some(section => !section?.status || !section.data)) {
+      return { status: false, data: null, message: 'The dashboard could not load all requested reports.' };
+    }
+    const totals = totalsR.data;
+    const payment = paymentR.data;
+    const top = topR.data.best_selling_products || [];
     const list = totals.list_data || {};
     const totalData = totals.total_data || {};
     const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
+    const roundAmount = value => Number((Number(value) || 0).toFixed(options.currencyDigits ?? 2));
     // Payment mix: percentages for everyone; rupee amounts only for financials.
     const paymentMix = (payment.pay_mode_series || []).map((mode, i) => {
       const row = { mode, pct: round((payment.percentage_series || [])[i] || 0) };
       if (financials) {
-        row.amount = round(((payment.paymode_data || [])[i] || {}).amount || 0);
+        row.amount = roundAmount(((payment.paymode_data || [])[i] || {}).amount || 0);
       }
       return row;
     });
 
-    const salesAmounts = (list.sales_y_axis || []).map((v) => round(v));
+    const salesAmounts = (list.sales_y_axis || []).map(Number);
+    const salesTotal = Number(salesAmounts.reduce((a,b)=>a+b,0).toFixed(options.currencyDigits ?? 2));
 
     /*
      * The six headline totals a manager flicks between periods to read: sales,
@@ -828,7 +745,7 @@ class DashboardModel extends BaseModel {
       const to = new Date(BaseModel.endingDate(data.ending_date, this.timeZone) || Date.now());
       const salesMatch = this.getContextMatch({
         date: { $gte: from, $lte: to },
-        ...reportableSales(),
+        ...postedSales(),
       });
       const tax = await this.sumCollectionField('sales', salesMatch, 'tax_amount');
       let cash = 0;
@@ -844,13 +761,13 @@ class DashboardModel extends BaseModel {
         else if (/^(?:(?:credit|debit)[ _-]*)?cards?$/.test(m.trim())) card += amt;
       });
       kpis = {
-        total_sales: round(salesAmounts.reduce((a, b) => a + b, 0)),
-        total_purchase: round(profit.purchases || 0),
-        total_expenses: round(profit.expenses || 0),
-        total_tax: round(tax),
-        total_cash: round(cash),
-        total_upi: round(upi),
-        total_card: round(card),
+        total_sales: salesTotal,
+        total_purchase: roundAmount(profit.purchases || 0),
+        total_expenses: roundAmount(profit.expenses || 0),
+        total_tax: roundAmount(tax),
+        total_cash: roundAmount(cash),
+        total_upi: roundAmount(upi),
+        total_card: roundAmount(card),
       };
     }
 
@@ -863,12 +780,12 @@ class DashboardModel extends BaseModel {
           sales_days: list.sales_x_axis || [],
           sales_amounts: salesAmounts,
           sales_count: totalData.Total_Sales_Amount || 0,
-          sales_amount: round(salesAmounts.reduce((a, b) => a + b, 0)),
+          sales_amount: salesTotal,
         },
         kpis,
         paymentMix,
         topItems: top,
-        lowStock,
+        ...(lowStock && { lowStock }),
         profit: financials ? (profitR && profitR.data) || null : null,
       },
       message: 'overview',
@@ -885,30 +802,14 @@ class DashboardModel extends BaseModel {
     try {
       const itemsCollection = await this.getCollection('items');
 
-      // Use current date directly for expired products comparison
-      const normalizeId = (value) => {
-        if (!value) return value;
-        if (value instanceof ObjectId) return value;
-        try {
-          return new ObjectId(String(value));
-        } catch (err) {
-          return value;
-        }
-      };
-
+      const { license, branch_id } = this.getContextMatch();
+      if (!license || !branch_id) throw new Error('An outlet and shop are required for the expiry report.');
       const match = {
-        items_expiry_date: {
-          $exists: true,
-          $lte: new Date().toISOString().slice(0, 10), // Compare with string format YYYY-MM-DD
-        },
+        license,
+        ...require('../utils/item-barcodes').branchScope(branch_id),
+        items_expiry_date: { $exists: true, $lte: new Date().toISOString().slice(0, 10) },
         available_quantity: { $gt: 0 },
       };
-
-      const branchId = this.branchId || BaseModel.currentBranch;
-      if (branchId) {
-        const branchObjectId = normalizeId(branchId);
-        match.$or = [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }];
-      }
 
       const cursor = await itemsCollection.find(match, {
         projection: {
@@ -955,7 +856,7 @@ class DashboardModel extends BaseModel {
     }
   }
 
-  async getDashboardTotalAmountsModel(data) {
+  async getDashboardTotalAmountsModel(data, currencyDigits = 2) {
     try {
       const salesCollection = await this.getCollection('sales');
       const purchaseCollection = await this.getCollection('receivings');
@@ -971,7 +872,7 @@ class DashboardModel extends BaseModel {
       // Conditions matching PHP
       const condition = this.getContextMatch({
         date: dateRange,
-        ...reportableSales(),
+        ...postedSales(),
       });
 
       const purchasecondition = this.getContextMatch({
@@ -1003,125 +904,49 @@ class DashboardModel extends BaseModel {
         ],
       });
 
-      // Grouping Logic
-      let groupDate;
       const filter = data.filter || 'month';
-      if (filter === 'year') {
-        groupDate = { $month: { date: '$updated_date', timezone: this.timeZone } };
-      } else {
-        groupDate = {
-          $dateToString: { format: '%Y-%m-%d', date: '$updated_date', timezone: this.timeZone },
-        };
-      }
+      const groupDate = {
+        $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: this.timeZone },
+      };
 
-      const salesList = await salesCollection
-        .aggregate([
-          { $match: condition },
-          {
-            $group: {
-              _id: {
-                datetime: groupDate,
-                sales_id: '$sales_id',
-                sale_amount: { $sum: reportSaleTotal() },
-              },
-            },
-          },
-          { $sort: { _id: 1 } },
-        ])
-        .toArray();
+      // Keep one graph point per persisted receipt, including legacy documents
+      // without an external receipt number. Identical amounts are distinct sales.
+      const receiptSeries = (collection, match, amount) => collection.aggregate([
+        { $match: match },
+        { $project: { datetime: groupDate, amount: { $sum: amount } } },
+        { $sort: { datetime: 1, _id: 1 } },
+      ]).toArray();
+      const [salesList, purchaseList, returnList, returnPurchaseList] = await Promise.all([
+        receiptSeries(salesCollection, condition, reportSaleTotal()),
+        receiptSeries(purchaseCollection, purchasecondition, '$items_total'),
+        receiptSeries(salesCollection, return_condition, '$items_return_total'),
+        receiptSeries(purchaseCollection, returnpurchase_condition, '$items_return_total'),
+      ]);
 
-      const purchaseList = await purchaseCollection
-        .aggregate([
-          { $match: purchasecondition },
-          {
-            $group: {
-              _id: {
-                datetime: groupDate,
-                receiving_id: '$receiving_id',
-                purchase_amount: { $sum: '$items_total' },
-              },
-            },
-          },
-          { $sort: { _id: 1 } },
-        ])
-        .toArray();
-
-      const returnList = await salesCollection
-        .aggregate([
-          { $match: return_condition },
-          {
-            $group: {
-              _id: {
-                datetime: groupDate,
-                sales_id: '$sales_id',
-                return_amount: { $sum: '$items_return_total' },
-              },
-            },
-          },
-          { $sort: { _id: 1 } },
-        ])
-        .toArray();
-
-      const returnPurchaseList = await purchaseCollection
-        .aggregate([
-          { $match: returnpurchase_condition },
-          {
-            $group: {
-              _id: {
-                datetime: groupDate,
-                receiving_id: 'receiving_id',
-                return_amount: { $sum: '$items_return_total' },
-              },
-            },
-          },
-          { $sort: { _id: 1 } },
-        ])
-        .toArray();
-
-      const processGraphData = (list, amountField, xAxisFormatter) => {
+      const processGraphData = (list) => {
         const x_axis = [];
         const y_axis = [];
-        list.forEach((item) => {
-          const datetime = item._id.datetime;
-          const amount = item._id[amountField] || 0;
-
+        list.forEach(({ datetime, amount }) => {
+          // MongoDB has already converted the receipt date to the outlet calendar.
+          const day = new Date(datetime + 'T00:00:00Z');
+          const format = options => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
           let label;
-
-          if (filter === 'year') {
-            const currentYear = new Date().getFullYear();
-            const d = new Date(currentYear, datetime - 1, 1);
-            label = d.toLocaleString('default', { month: 'short', year: 'numeric' });
-          } else {
-            const d = new Date(datetime);
-            if (filter === 'day') {
-              label = new Date()
-                .toLocaleDateString('en-US', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                  weekday: 'short',
-                })
-                .replace(/,/g, '');
-            } else if (filter === 'week') {
-              label = d.toLocaleDateString('en-US', { weekday: 'long' });
-            } else {
-              const month = d.toLocaleDateString('en-US', { month: 'short' });
-              const day = d.getDate().toString().padStart(2, '0');
-              const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-              label = `${month}-${day} ${weekday}`;
-            }
-          }
-
+          if (filter === 'year') label = format({ month: 'short', year: 'numeric' });
+          else if (filter === 'week') label = format({ weekday: 'long' });
+          else if (filter === 'day') label = format({
+            day: '2-digit', month: 'short', year: 'numeric', weekday: 'short',
+          }).replace(/,/g, '');
+          else label = format({ month: 'short' }) + '-' + datetime.slice(-2) + ' ' + format({ weekday: 'short' });
           x_axis.push(label);
-          y_axis.push(parseFloat(amount.toFixed(2)));
+          y_axis.push(parseFloat(amount.toFixed(currencyDigits)));
         });
         return { x_axis, y_axis };
       };
 
-      const salesGraph = processGraphData(salesList, 'sale_amount');
-      const purchaseGraph = processGraphData(purchaseList, 'purchase_amount');
-      const returnGraph = processGraphData(returnList, 'return_amount');
-      const returnPurchaseListGraph = processGraphData(returnPurchaseList, 'return_amount');
+      const salesGraph = processGraphData(salesList);
+      const purchaseGraph = processGraphData(purchaseList);
+      const returnGraph = processGraphData(returnList);
+      const returnPurchaseListGraph = processGraphData(returnPurchaseList);
 
       const arrGraphData = {
         sales_x_axis: salesGraph.x_axis,

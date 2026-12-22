@@ -855,6 +855,9 @@
       for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
       if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
       if (page.hash === 'sales') register('Sales', page.hash);
+      if (page.hash === 'settings/cashbook') {
+        for (const term of ['Cash Book', 'Cashbook', 'Money Out', 'Money In']) register(term, page.hash);
+      }
     }
     const labels = [...destinations.keys()].filter(key => destinations.get(key) && text.toLowerCase().includes(key));
     if (!labels.length) return;
@@ -865,6 +868,9 @@
     let end = 0;
     for (const match of text.matchAll(pattern)) {
       const label = match[0];
+      // Never fall back to the Money report for an unavailable Cash Book action.
+      if (/^money$/i.test(label) && /^\s+(in|out)\b/i.test(text.slice(match.index + label.length))) continue;
+      if (/^money (in|out)$/i.test(label) && label === label.toLowerCase()) continue;
       // A lowercase noun in prose ("your sales today") is rarely a navigation instruction.
       if (!label.includes(' ') && label === label.toLowerCase() && /[a-z]/i.test(label) &&
           !/\b(?:open|visit|under|choose|go to|select|in)\s+$/i.test(text.slice(0,match.index))) continue;

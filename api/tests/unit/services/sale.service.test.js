@@ -1,3 +1,6 @@
+/** @jest-environment ./tests/native-mongo-environment.cjs */
+jest.mock('mongodb', () => global.nativeMongoDriver);
+
 jest.mock('../../../src/services/desktop-submission', () => ({
   prepare: jest.fn(async () => null),
   lookup: jest.fn(async () => null),
@@ -199,7 +202,7 @@ describe('SalesService', () => {
     });
     salesRepository.createSaleUnique.mockImplementation((data) => salesRepository.create(data));
     salesRepository.save.mockResolvedValue({ _id: 'savedId' });
-    mockCustomerRepositoryInstance.findById.mockResolvedValue(null);
+    mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance:0 });
     mockItemRepositoryInstance.updateStock.mockResolvedValue({});
     mockItemRepositoryInstance.deductStockIfAvailable.mockImplementation(
       async (itemId, quantity) => ({
@@ -755,7 +758,11 @@ describe('SalesService', () => {
         makeContext()
       );
       expect(result.status).toBe(true);
-      expect(salesRepository.create.mock.calls[0][0].payment_status).toBe('Unpaid');
+      expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+        payment_status: 'Unpaid',
+        partial_balance: 0,
+        payment_pending: 262.5,
+      });
     });
   });
 

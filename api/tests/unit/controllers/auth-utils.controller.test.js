@@ -6,7 +6,7 @@
  *   getTokenFromRequest, createAndSendToken
  *
  * Mocked dependencies:
- *   jsonwebtoken  (jwt.sign / jwt.verify)
+ *   jsonwebtoken  (jwt.sign / jwt.verify / jwt.decode)
  *   mongodb       (ObjectId — dynamic require inside createAndSendToken)
  *
  * Notes:
@@ -24,6 +24,7 @@
 jest.mock('jsonwebtoken', () => ({
   sign: jest.fn(() => 'mock.jwt.token'),
   verify: jest.fn(),
+  decode: jest.fn(() => ({ exp: 1900000000 })),
 }));
 
 jest.mock('mongodb', () => ({
@@ -389,6 +390,17 @@ describe('getTokenFromRequest', () => {
 // =============================================================================
 
 describe('createAndSendToken — response and cookie', () => {
+  test('binds the restored POS login to the issuing user, token digest and expiry', async () => {
+    const req = mockReq();
+    await createAndSendToken({ _id: VALID_ID }, 200, mockRes(), req);
+    expect(jwt.decode).toHaveBeenCalledWith(MOCK_TOKEN);
+    expect(req.session.restoredLogin).toEqual({
+      user: String(VALID_ID),
+      digest: require('crypto').createHash('sha256').update(MOCK_TOKEN).digest('hex'),
+      expires: 1900000000,
+    });
+  });
+
   test("calls res.cookie with name 'jwt' and the generated token", async () => {
     const user = baseUser();
     const res = mockRes();

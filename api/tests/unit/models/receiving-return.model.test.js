@@ -48,6 +48,7 @@ jest.mock('../../../src/models/base.model', () => {
   class MockBaseModel {
     static mongoClient = {};
     static database = {};
+    static async getDb() { return this.database; }
     static license = null;
     static loggedUser = null;
     static loggedUserName = null;
@@ -76,15 +77,17 @@ const fakeBranchId = new ObjectId().toHexString();
 const fakeLicenseId = new ObjectId().toHexString();
 const fakeUserId = new ObjectId().toHexString();
 const fakeItemId = new ObjectId().toHexString();
+const secondItemId = new ObjectId().toHexString();
 const fakeReceivingId = new ObjectId().toHexString();
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Mock collection factories
 // ══════════════════════════════════════════════════════════════════════════════
-function makeReceivingsColl(findOneResult, overrides = {}) {
+function makeReceivingsColl(findOneResult, overrides = {}, line = {}) {
   return {
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-    findOne: jest.fn().mockResolvedValue(
+    findOne: jest.fn().mockImplementation(async (_filter, options) =>
+      options?.projection ? { receiving_status:'Received', items: [fakeItemId, secondItemId].map(item_id => ({ item_id, item_quantity: 8, item_price: 100, tax: 5, ...line })) } :
       findOneResult ?? {
         items: [{ total_amount: 100, item_quantity: 2, item_price: 50, tax: 5 }],
         items_return: [],
@@ -107,6 +110,7 @@ function makeItemsColl(itemDoc, overrides = {}) {
         company_price: 100,
       }
     ),
+    findOneAndUpdate: jest.fn().mockResolvedValue(itemDoc ?? { available_quantity: 20 }),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     ...overrides,
   };
@@ -222,10 +226,18 @@ describe('receiving-return.model — exports', () => {
     return result; // avoid unhandled rejection
   });
 
-  test('module exports exactly one key', () => {
+  test('exports only the receiving return operation and its review and allocation helpers', () => {
     const mod = require('../../../src/models/receiving-return.model');
-    expect(Object.keys(mod)).toHaveLength(1);
-    expect(Object.keys(mod)[0]).toBe('returnReceivingOrder');
+    expect(Object.keys(mod).sort()).toEqual([
+      'allocate', 'currencyProjection', 'dueFields', 'lineGross', 'matchesReview',
+      'returnReceivingOrder', 'reviewProjection', 'reviewRevision',
+    ]);
+    const { reviewProjection, currencyProjection, ...operations } = mod;
+    expect(currencyProjection).toMatchObject({ currency: 1, currency_digits: 1, currencyDigits: 1 });
+    expect(reviewProjection).toMatchObject({ ...currencyProjection, balance: 1, due_amount: 1 });
+    expect(mod.dueFields({ due_amount: 0 })).toEqual(['due_amount']);
+    expect(reviewProjection).toMatchObject({ items: 1, receiving_status: 1, stock_movement_pending: 1 });
+    for (const fn of Object.values(operations)) expect(typeof fn).toBe('function');
   });
 });
 
@@ -322,16 +334,11 @@ describe('returnReceivingOrder — success path', () => {
     expect(names).toContain('stocklogs');
   });
 
-  test('empty items_return processes without error', async () => {
-    setupCollections();
-    const result = await returnReceivingOrder(makeData({ items_return: [] }));
-    expect(result.status).toBe(true);
-  });
-
-  test('missing items_return defaults to empty array', async () => {
-    setupCollections();
-    const result = await returnReceivingOrder({ id: fakeReceivingId, supplier_state: 'Karnataka' });
-    expect(result.status).toBe(true);
+  test.each([[],undefined])('rejects a return with no selected lines (%p)', async items_return => {
+    const cols = setupCollections();
+    const result = await returnReceivingOrder(makeData({items_return}));
+    expect(result.status).toBe(false);
+    expect(cols.receivings.updateOne).not.toHaveBeenCalled();
   });
 });
 
@@ -342,11 +349,9 @@ describe('returnReceivingOrder — inventory update', () => {
   test('updates item available_quantity when track_inventory=true', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).toHaveBeenCalledWith(
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ _id: expect.any(Object) }),
-      expect.objectContaining({
-        $set: expect.objectContaining({ available_quantity: expect.any(Number) }),
-      })
+      expect.any(Array), expect.objectContaining({returnDocument:"before"})
     );
   });
 
@@ -362,9 +367,10 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData()); // return_quantity = 3
-    expect(cols.items.updateOne).toHaveBeenCalledWith(
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledWith(
       expect.any(Object),
-      { $set: { available_quantity: 17 } } // 20 - 3 = 17
+      expect.arrayContaining([expect.objectContaining({ $set: expect.objectContaining({ available_quantity: { $round: [{ $add: [expect.objectContaining({ $toDouble: expect.any(Object) }), -3] }, 9] } }) })]),
+      expect.objectContaining({returnDocument:'before'})
     );
   });
 
@@ -380,7 +386,7 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).not.toHaveBeenCalled();
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   test('treats track_inventory="true" (string) as truthy and updates inventory', async () => {
@@ -395,24 +401,24 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).toHaveBeenCalledTimes(1);
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledTimes(1);
   });
 
-  test('skips item when findOne returns null (item not in DB) and continues', async () => {
+  test('rejects missing catalog items before stock updates', async () => {
     const cols = setupCollections({
       items: makeItemsColl(null, { findOne: jest.fn().mockResolvedValue(null) }),
     });
     const result = await returnReceivingOrder(makeData());
-    expect(result.status).toBe(true);
-    expect(cols.items.updateOne).not.toHaveBeenCalled();
+    expect(result.status).toBe(false);
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  test('result is still success when all items are skipped due to not-found', async () => {
+  test('reports a missing item as a failed return', async () => {
     setupCollections({
       items: makeItemsColl(null, { findOne: jest.fn().mockResolvedValue(null) }),
     });
     const result = await returnReceivingOrder(makeData());
-    expect(result.status).toBe(true);
+    expect(result.status).toBe(false);
   });
 });
 
@@ -539,7 +545,7 @@ describe('returnReceivingOrder — receiving $set vs $pull', () => {
 
   test('uses $pull on receiving item when item_quantity = 0 (full item return)', async () => {
     const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0 })] }));
+    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0, return_quantity: 8 })] }));
     const pullCall = cols.receivings.updateOne.mock.calls.find(
       ([, u]) => u.$pull?.items !== undefined
     );
@@ -562,7 +568,7 @@ describe('returnReceivingOrder — receiving $set vs $pull', () => {
 
   test('$pull filter uses item_id of the returned item', async () => {
     const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0 })] }));
+    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0, return_quantity: 8 })] }));
     const pullCall = cols.receivings.updateOne.mock.calls.find(
       ([, u]) => u.$pull?.items !== undefined
     );
@@ -623,6 +629,7 @@ describe('returnReceivingOrder — tax handling', () => {
 
   test('new tax name follows "<rate>% Tax" format', async () => {
     const cols = setupCollections({
+      receivings: makeReceivingsColl(null, {}, { tax:18 }),
       grouptax: makeTaxColl(null, {
         findOne: jest.fn().mockResolvedValue(null),
         insertOne: jest.fn().mockResolvedValue({ insertedId: new ObjectId() }),
@@ -675,7 +682,7 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   }
 
   test('uses IGST (full rate) when supplier_state !== currentBranchState', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({receivings:makeReceivingsColl(null, {}, {igst_tax:48})});
     // currentBranchState='Tamil Nadu', supplier_state='Karnataka' → IGST
     await returnReceivingOrder(
       makeData({
@@ -690,7 +697,7 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   });
 
   test('uses CGST/SGST (rate/2) when supplier_state === currentBranchState', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({receivings:makeReceivingsColl(null, {}, {cgst_tax:24, sgst_tax:24})});
     // Both 'Tamil Nadu' → CGST/SGST
     await returnReceivingOrder(
       makeData({
@@ -705,7 +712,7 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   });
 
   test('CGST equals SGST (symmetric split)', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({receivings:makeReceivingsColl(null, {}, {cgst_tax:16, sgst_tax:16})});
     await returnReceivingOrder(
       makeData({
         supplier_state: 'Tamil Nadu',
@@ -893,7 +900,7 @@ describe('returnReceivingOrder — return record structure', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 describe('returnReceivingOrder — multiple return items', () => {
   test('processes all items when items_return has two entries', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let callIndex = 0;
     const itemsColl = {
       findOne: jest.fn().mockImplementation(async () => {
@@ -919,6 +926,7 @@ describe('returnReceivingOrder — multiple return items', () => {
         ];
         return docs[callIndex++] ?? null;
       }),
+      findOneAndUpdate: jest.fn().mockResolvedValue({available_quantity:20}),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     jest.spyOn(MockBaseModel.prototype, 'getCollection').mockImplementation(async (name) => {
@@ -933,19 +941,19 @@ describe('returnReceivingOrder — multiple return items', () => {
     const result = await returnReceivingOrder(
       makeData({
         items_return: [
-          makeItem({ item_id: fakeItemId, item_name: 'Widget A', return_quantity: 2 }),
-          makeItem({ item_id: item2Id, item_name: 'Widget B', return_quantity: 1 }),
+          makeItem({ item_id: fakeItemId, item_name: 'Widget A', item_quantity: 6, return_quantity: 2 }),
+          makeItem({ item_id: item2Id, item_name: 'Widget B', item_quantity: 7, return_quantity: 1 }),
         ],
       })
     );
 
     expect(result.status).toBe(true);
     expect(itemsColl.findOne).toHaveBeenCalledTimes(2);
-    expect(itemsColl.updateOne).toHaveBeenCalledTimes(2);
+    expect(itemsColl.findOneAndUpdate).toHaveBeenCalledTimes(2);
   });
 
   test('returnValue array has one entry per processed item', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let ci = 0;
     const itemsColl = {
       findOne: jest.fn().mockImplementation(async () => {
@@ -1007,7 +1015,7 @@ describe('returnReceivingOrder — multiple return items', () => {
   });
 
   test('creates a stock log for each tracked item', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let ci2 = 0;
     const itemsColl = {
       findOne: jest.fn().mockImplementation(
@@ -1033,6 +1041,7 @@ describe('returnReceivingOrder — multiple return items', () => {
             },
           ][ci2++]
       ),
+      findOneAndUpdate: jest.fn().mockResolvedValue({available_quantity:20}),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     const stocklogsColl = makeStocklogsColl();
@@ -1048,8 +1057,8 @@ describe('returnReceivingOrder — multiple return items', () => {
     await returnReceivingOrder(
       makeData({
         items_return: [
-          makeItem({ item_id: fakeItemId, return_quantity: 2 }),
-          makeItem({ item_id: item2Id, return_quantity: 1 }),
+          makeItem({ item_id: fakeItemId, item_quantity: 6, return_quantity: 2 }),
+          makeItem({ item_id: item2Id, item_quantity: 7, return_quantity: 1 }),
         ],
       })
     );

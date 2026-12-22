@@ -81,7 +81,8 @@ await assert.rejects(service.policy({...owner(),body:{approvers:[String(new Obje
 test('real stock screen saves stock directly without approval controls',async()=>{
 const {JSDOM}=require('jsdom'),fs=require('fs');const dom=new JSDOM('<div id="inventory_count_detail"></div>',{runScripts:'outside-only',url:'http://localhost'}),w=dom.window;
 try{
-w.eval(fs.readFileSync(require('path').join(__dirname,'../../frontend/static/script/js/jquery.min.js'),'utf8'));
+for(const script of ['jquery.min.js','moment.js','daterangepicker.min.js'])
+  w.eval(fs.readFileSync(require('path').join(__dirname,'../../frontend/static/script/js',script),'utf8'));
 w.scrollTo=()=>{}; w.HTMLElement.prototype.scrollIntoView=function(){}; w.crypto.randomUUID=require('crypto').randomUUID;w.confirm=()=>true;
 w.prompt=()=>{throw Error('prompt() is not supported.');};
 w.swal=async options=>options.preConfirm('Local test reversal');

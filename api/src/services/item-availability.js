@@ -5,9 +5,9 @@ const mobile = require('./mobile-pos');
 
 // Audit and availability are one atomic item write, replicated with the item.
 // No stock effect, deletion, approval workflow or offline command replay.
-async function change(req) {
+async function change(req, command = req.body, reviewedProduct) {
   const c = await inventory.access(req, true);
-  const { id, changes } = req.body || {};
+  const { id, changes } = command || {};
   if (
     !/^[a-zA-Z0-9_-]{12,80}$/.test(id || '') ||
     !Array.isArray(changes) ||
@@ -61,6 +61,17 @@ async function change(req) {
       const result = await items.updateOne(
         {
           ...scope,
+          ...(reviewedProduct ? {
+            ...require('./ask-posnic-catalog').activeCatalog(),
+            name: { $eq: reviewedProduct.name },
+            itemid: { $eq: reviewedProduct.sku },
+            available_for_sale: x.available ? false : { $ne: false },
+            merged_into: null,
+            ...await require('./demo-data').filter(req.tenantContext),
+            branch_access: { $not: { $elemMatch: {
+              branch_id: { $nin: [c.branchId, String(c.branchId)] },
+            } } },
+          } : {}),
           ...(x.revision
             ? { availability_revision: x.revision }
             : {

@@ -576,7 +576,7 @@ class CategoriesController extends BaseController {
     } catch (e) {
       return this.error(res, e.message, 403);
     }
-    const result = await this.service.createCategory(categoryData);
+    const result = await this.service.createCategory(categoryData, req.user);
     if (result.status)
       result.data.branch_results = await sharing.distribute(sharingPlan, result.data);
 

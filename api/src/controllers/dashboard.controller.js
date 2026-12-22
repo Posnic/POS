@@ -1,3 +1,4 @@
+const { moduleAccessAllowed, canSeeFinancials } = require('../utils/access-resolver');
 const BaseController = require('./base.controller');
 const DashboardModel = require('../models/dashboard.model');
 const Branch = require('../models/branch.model');
@@ -120,14 +121,7 @@ class DashboardController extends BaseController {
    * dashboard endpoint runs through here.
    */
   canSeeFinancials(user) {
-    if (!user) return false;
-    // The account owner is 'super_admin' on a fresh install and 'admin' on older
-    // ones - either way they own the shop and see its money. The role can live on
-    // either field depending on how the account was made, so both are checked.
-    // A manager or anyone else still needs the flag granted explicitly.
-    const OWNER_ROLES = ['admin', 'super_admin'];
-    const isOwner = OWNER_ROLES.includes(user.role) || OWNER_ROLES.includes(user.usertype);
-    return isOwner || user.access?.dashboard?.financials === true;
+    return canSeeFinancials(user);
   }
 
   /*
@@ -157,7 +151,10 @@ class DashboardController extends BaseController {
           ending_date: filteredDateRange.end_date,
           filter,
         },
-        { financials: this.canSeeFinancials(req.user) }
+        {
+          financials: this.canSeeFinancials(req.user),
+          inventory: moduleAccessAllowed(req.user, 'item', 'read'),
+        }
       );
 
       if (result?.status) {
@@ -683,6 +680,8 @@ class DashboardController extends BaseController {
    */
   async getDashboardExpiredProducts(req, res) {
     try {
+      if (!moduleAccessAllowed(req.user, 'item', 'read'))
+        return res.status(403).json({ type: 'error', message: 'Item read permission is required.', data: null });
       await this.ensureContext(req);
 
       const filter = req.query.filter || 'day';

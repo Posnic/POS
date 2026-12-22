@@ -153,6 +153,7 @@ describe('syncSale', () => {
 });
 
 describe('recordPayment', () => {
+  const scope = { branchId: BRANCH, licenseId: LICENSE };
   const invoice = () => ({
     _id: new ObjectId(INVOICE),
     invoice_id: 'INV-000009',
@@ -167,11 +168,11 @@ describe('recordPayment', () => {
     const r = await sync.recordPayment(
       invoice(),
       { method: 'Bank transfer', reference: 'UTR123' },
-      { userName: 'owner' }
+      { ...scope, userName: 'owner' }
     );
     expect(r.status).toBe(true);
     expect(r.data).toMatchObject({ amount: 200, balance: 0 });
-    const inserted = collections.transaction.insertOne.mock.calls.map((c) => c[0]);
+    const inserted = collections.transaction.updateOne.mock.calls.map((c) => c[1].$setOnInsert).filter(Boolean);
     /* the money received, in the customer page's own shape */
     expect(inserted[0]).toMatchObject({ type: 'in', amount: 200, pending: 0, sale_id: '' });
     expect(inserted[0].description).toMatch(/INV-000009 paid - Bank transfer \(UTR123\)/);
@@ -179,7 +180,7 @@ describe('recordPayment', () => {
        it is created, then paid down */
     expect(inserted[1]).toMatchObject({ type: 'out', amount: 0, pending: 200 });
     expect(String(inserted[1].sale_id)).toBe(SALE);
-    const rowUpdate = collections.transaction.updateOne.mock.calls[0][1];
+    const rowUpdate = collections.transaction.updateOne.mock.calls.find((call) => call[1].$inc)[1];
     expect(rowUpdate.$inc).toEqual({ amount: 200 });
     expect(rowUpdate.$set.pending).toBe(0);
     /* the sale's PHP-era fields move exactly as the customer page moves them */
@@ -204,14 +205,14 @@ describe('recordPayment', () => {
   test('a part payment leaves the rest pending, on the sale and on the ledger row', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
     collections.transaction.findOne.mockResolvedValue({ _id: 'existing' });
-    const r = await sync.recordPayment(invoice(), { amount: 75, method: 'Cash' }, {});
+    const r = await sync.recordPayment(invoice(), { amount: 75, method: 'Cash' }, scope);
     expect(r.status).toBe(true);
     expect(r.data).toMatchObject({ amount: 75, balance: 125 });
     expect(r.message).toMatch(/125\.00 still due/);
     /* the sale row already existed: not duplicated, paid down */
-    expect(collections.transaction.insertOne).toHaveBeenCalledTimes(1);
-    expect(collections.transaction.insertOne.mock.calls[0][0].type).toBe('in');
-    const rowUpdate = collections.transaction.updateOne.mock.calls[0][1];
+    expect(collections.transaction.updateOne.mock.calls.filter(call => call[1].$setOnInsert)).toHaveLength(1);
+    expect(collections.transaction.updateOne.mock.calls[0][1].$setOnInsert.type).toBe('in');
+    const rowUpdate = collections.transaction.updateOne.mock.calls.find((call) => call[1].$inc)[1];
     expect(rowUpdate.$inc).toEqual({ amount: 75 });
     expect(rowUpdate.$set.pending).toBe(125);
     const saleUpdate = collections.sales.updateOne.mock.calls[0][1];
@@ -231,7 +232,7 @@ describe('recordPayment', () => {
         partial_balance: 75,
       })
     );
-    const r = await sync.recordPayment(invoice(), { amount: 125 }, {});
+    const r = await sync.recordPayment(invoice(), { amount: 125 }, scope);
     expect(r.status).toBe(true);
     const saleUpdate = collections.sales.updateOne.mock.calls[0][1];
     expect(saleUpdate.$set).toMatchObject({
@@ -243,9 +244,9 @@ describe('recordPayment', () => {
 
   test('without a customer the sale alone is written - there is no ledger to keep', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: null }));
-    const r = await sync.recordPayment(invoice(), { method: 'Cash' }, { userName: 'owner' });
+    const r = await sync.recordPayment(invoice(), { method: 'Cash' }, { ...scope, userName: 'owner' });
     expect(r.status).toBe(true);
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
     expect(collections.customers.updateOne).not.toHaveBeenCalled();
     const set = collections.sales.updateOne.mock.calls[0][1].$set;
     expect(set).toMatchObject({ payment_status: 'Paid', payment_pending: 0, partial_balance: 200 });
@@ -253,12 +254,12 @@ describe('recordPayment', () => {
 
   test('more than the balance, or nothing at all, is refused before anything is written', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
-    const over = await sync.recordPayment(invoice(), { amount: 250 }, {});
+    const over = await sync.recordPayment(invoice(), { amount: 250 }, scope);
     expect(over.status).toBe(false);
     expect(over.message).toMatch(/more than the 200\.00 still owed/);
-    const zero = await sync.recordPayment(invoice(), { amount: 0 }, {});
+    const zero = await sync.recordPayment(invoice(), { amount: 0 }, scope);
     expect(zero.status).toBe(false);
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
     expect(collections.sales.updateOne).not.toHaveBeenCalled();
   });
 
@@ -266,15 +267,15 @@ describe('recordPayment', () => {
     collections.sales.findOne.mockResolvedValue(
       sale({ payment_status: 'Paid', payment_pending: 0 })
     );
-    const r = await sync.recordPayment(invoice(), {}, {});
+    const r = await sync.recordPayment(invoice(), {}, scope);
     expect(r.status).toBe(true);
     expect(r.data.already).toBe(true);
     expect(mockApply).toHaveBeenCalled();
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
   });
 
   test('an invoice with no sale cannot be paid here - issuing comes first', async () => {
-    const r = await sync.recordPayment({ _id: new ObjectId(INVOICE), sale_id: null }, {}, {});
+    const r = await sync.recordPayment({ _id: new ObjectId(INVOICE), sale_id: null }, {}, scope);
     expect(r.status).toBe(false);
     expect(r.message).toMatch(/Issue the invoice first/);
   });

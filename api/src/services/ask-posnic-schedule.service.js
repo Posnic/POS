@@ -3,12 +3,111 @@
 const { ObjectId } = require('mongodb');
 const moment = require('moment-timezone');
 const crypto = require('node:crypto');
+const { nextDelivery, reportingInstant } = require('./assist-report-calendar');
 const { isEmail } = require('validator');
 const BaseModel = require('../models/base.model');
 
 const COLLECTION = 'ask_posnic_schedules';
 const FREQUENCIES = new Set(['daily', 'weekly', 'monthly']);
-const REPORTS = new Set(['sales', 'profit', 'low_stock']);
+const alerts=require('./ai-assist-business-alerts');
+const monitors = new Map([
+  ...require('./ai-assist-reversal-review').monitors,
+  ['business_alerts',{label:'Unusual business activity',conditional:true,privateFinancial:true,
+    matches:alerts.matches,summary:alerts.summary}],
+  ['business_health',{
+    label:'Business health check',privateFinancial:true,
+    matches:text=>require('./ai-assist-business-health').matches(text) &&
+      /\b(?:monthly|weekly|daily|every|each|subscribe|schedule|automatically|email|send)\b/i.test(text),
+    summary:'Compares completed financial periods with a separate snapshot of current stock and balances. Goes only to your account email.',
+  }],
+  ['business_review',{
+    label:'Business performance review',privateFinancial:true,
+    matches:text=>!require('./ai-assist-business-health').matches(text) && require('./ai-assist-business-review').topic(text) &&
+      /\b(?:automatically|each|every|schedule|subscribe|send|email|deliver|receive)\b/i.test(text) &&
+      !/\b(?:branches|outlets|stores)\b/i.test(text),
+    summary:'Compares completed periods and recommends actions based on recorded sales, costs and profit. Goes only to your account email.',
+  }],
+  ['replenishment', {
+    label:'Low-stock purchase proposals',conditional:true,
+    matches:text=>/\b(?:purchase orders?|pos?|supplier orders?|orders? for suppliers?)\b/i.test(text) &&
+      /\b(?:low[- ]stock|stock (?:is |runs? |gets? |falls? |goes? )?low|reorder (?:point|level)s?|running low|low inventory|inventory is low)\b/i.test(text),
+    summary:'Checks tracked stock at the scheduled time and prepares a private draft PDF by supplier after deducting incoming orders. You review current quantities before saving. Suppliers are never contacted.',
+  }],
+  ['dormant_stock', {
+    label:'Potential dead stock', inventory:true,
+    matches:text=>/\b(?:dead[- ]stock|dormant (?:stock|inventory)|unsold (?:items?|products?|stock))\b/i.test(text),
+    summary:'Checks on-hand products listed throughout the previous complete period with no recorded sales. Daily reviews use 30 days.',
+  }],
+  ['clearance_review', {
+    label:'Clearance recommendations', inventory:true,
+    matches:text=>/\bclearance\b/i.test(text) && /\b(?:recommend\w*|suggest\w*|identify|review|ideas?|opportunities)\b/i.test(text),
+    summary:'Reviews 30 complete days of demand and reorder levels to suggest surplus products for promotion. Prices stay unchanged.',
+  }],
+  ['stockout_alert', {
+    label:'Stockout alert', conditional:true,
+    matches:text=>/\b(?:out[- ]of[- ]stock|stock[- ]?outs?|sold[- ]out|(?:runs?|running|ran) out(?: of (?:stock|inventory))?|stock (?:hits?|reaches?|falls to) zero)\b/i.test(text),
+    summary:'Alerts only when tracked stock moves from positive to zero or below. Requires recorded balances. Late or unlogged movements can be missed.',
+  }],
+  ['branch_performance', {
+    label:'Branch performance', assignedOutlets:true,
+    matches:text=>/\b(?:branch(?:es)?|outlets?|locations?)\b/i.test(text) &&
+      /\b(?:performance|performing|sales|turnover|revenue)\b/i.test(text),
+    summary:'Compares sales with the preceding period and shows bills and average bill by currency for all assigned branches. Delivered only to your account email.',
+  }],
+  ['sales_drop', {
+    label:'Sales decline alert', conditional:true,
+    matches:text=>/\b(?:sales|revenue|turnover)\b/i.test(text) &&
+      /\b(?:decreas\w*|declin\w*|drop\w*|fall\w*|dip\w*|down|lower|slump\w*)\b/i.test(text),
+    summary:'Compares each completed period against the preceding one by currency. Alerts only on a qualifying decline or unreliable totals.',
+  }],
+  ['purchase_increases', {
+    conditional:true,
+    label:'Supplier price increases',
+    matches:text=>/\b(?:suppliers?|vendors?)\b/i.test(text) && /\b(?:prices?|costs?)\b/i.test(text) &&
+      /\b(?:increase\w*|rise\w*|raise\w*|higher|go(?:es)? up|hike\w*)\b/i.test(text),
+    summary:'Checks each completed period. You receive a report only for increases or incomplete prices.',
+  }],
+  ['customer_balances', {
+    label:'Outstanding customer payments', ownerOnly:true,
+    matches:text=>/\breceivables?\b/i.test(text) || (/\b(?:customers?|clients?|buyers?)\b/i.test(text) &&
+      /\b(?:outstanding|unpaid|owe|owing|balances? due)\b/i.test(text) && !/\breminders?\b/i.test(text)),
+    summary:'Current outstanding and overdue balances by customer and currency. Delivered only to your account email.',
+  }],
+  ['payment_reminders', {
+    label:'Payment reminder drafts', ownerOnly:true,
+    matches:text=>/\b(?:reminders?|notices?)\b/i.test(text) && /\b(?:payments?|invoices?|past due|overdue|unpaid)\b/i.test(text) &&
+      !/\b(?:suppliers?|vendors?|payables?|employees?|staff)\b/i.test(text),
+    summary:'Drafts for overdue balances go only to your account email for review. Customers are never contacted.',
+  }],
+  ['product_loss', {
+    label:'Products sold at a loss',exceptions:true,
+    matches:text=>/\b(?:products?|items?|skus?|merchandise)\b/i.test(text) &&
+      /\b(?:at (?:a )?loss|below (?:purchase )?cost|negative (?:gross )?margins?|loss[- ]making|losing money)\b/i.test(text),
+    summary:'Products with negative gross profit over the completed period, grouped by currency.',
+  }],
+  ['staff_signals',{
+    label:'Employee activity review',privateStaff:true,
+    matches:text=>require('./ai-assist-staff-signals').matches(text),
+    summary:require('./ai-assist-staff-signals').summary,
+  }],
+  ['register_outliers', {
+    label:'Unusual cash register differences',
+    matches:text=>require('./ai-assist-registers').unusualCash(text),
+    summary:'Compare cash differences to each register’s prior 90 days. Show unusual closes and incomplete records separately.',
+  }],
+  ['stale_registers', {
+    label:'Open tills needing review',exceptions:true,
+    matches:text=>require('./ai-assist-registers').staleTopic(text),
+    summary:'Check tills currently open for at least 24 hours and sessions with unverified timestamps. No drawer is closed.',
+  }],
+  ['register_variance', {
+    label:'Cash register discrepancies',exceptions:true,
+    matches:text=>!require('./ai-assist-registers').unusualCash(text) && /\b(?:registers?|drawers?|tills?)\b/i.test(text) &&
+      /\b(?:discrepanc\w*|mismatch\w*|variances?|shortages?|overages?|differences?|out of balance)\b/i.test(text),
+    summary:'Expected and counted cash for closed registers, including shortages, overages and unverified counts. Also check tills currently open for at least 24 hours or with unverified timestamps.',
+  }],
+]);
+const REPORTS = new Set(['sales', 'profit', 'low_stock', 'stock_expiry', ...monitors.keys()]);
 const bounded = (value, fallback, maximum) =>
   Number.isInteger(Number(value)) &&
   value !== null &&
@@ -18,26 +117,456 @@ const bounded = (value, fallback, maximum) =>
     ? Number(value)
     : fallback;
 
-function nextRun(schedule, from = new Date()) {
-  const zone = moment.tz.zone(schedule.timezone) ? schedule.timezone : 'UTC';
-  const hour = bounded(schedule.hour, 8, 23);
-  const next = moment.tz(from, zone).startOf('hour').hour(hour).minute(0).second(0).millisecond(0);
-  if (schedule.frequency === 'monthly') {
-    next.startOf('month').hour(hour);
-    if (!next.isAfter(moment(from))) next.add(1, 'month');
-  } else if (schedule.frequency === 'weekly') {
-    const weekday = bounded(schedule.weekday, 1, 6);
-    while (next.day() !== weekday || !next.isAfter(moment(from))) next.add(1, 'day');
-  } else if (!next.isAfter(moment(from))) next.add(1, 'day');
-  return next.toDate();
+// The editor stores one local clock per schedule. Never silently discard a
+// requested day or convert an invalid time into the default morning delivery.
+function deliveryClock(question, frequency, weekdays) {
+  const choose = {clarification:'Choose one local delivery time, such as 08:30 or 6 pm. Use separate schedules for different times.'};
+  const text = question.toLowerCase().replace(/\b([ap])\.\s*m\.?/g,'$1m');
+  const cadences = [
+    /\b(?:daily|(?:every|each) (?:day|morning|afternoon|evening|night))\b/,
+    /\b(?:weekly|(?:every|each) week)\b/,
+    /\b(?:monthly|(?:every|each) month)\b/,
+  ];
+  if (cadences.filter(pattern=>pattern.test(text)).length>1 ||
+      (weekdays.length && cadences[0].test(text)))
+    return {clarification:'Choose one frequency per report. Save separate schedules for daily, weekly or monthly delivery.'};
+  if (weekdays.length>1 || (weekdays.length && frequency!=='weekly') ||
+      /\b(?:weekdays?|weekends?|every other|twice|fortnightly|alternate weeks?)\b/.test(text))
+    return {clarification:'Choose one weekday per weekly schedule. To receive a report on several days, save one schedule for each day.'};
+  if (frequency==='monthly' && /\b(?:on (?:the )?(?!1st\b)\d+|(?:last|second|third|fourth|final) day|(?:\d+)(?:nd|rd|th))\b/.test(text))
+    return {clarification:'Monthly reports are delivered on the first day of the month. Choose a time on that day or a different frequency.'};
+  // A timezone in prose must not silently become the outlet's default.
+  if (/\b(?:utc|gmt|ist|[pecm][ds]t|[ce]e[s]?t|bst|(?:asia|america|europe|africa|australia|pacific)\/[a-z_]+)\b/.test(text))
+    return {clarification:'Choose a local time without a zone in the request, then set the delivery time zone in the schedule editor before saving.'};
+  const periods = new Set(text.match(/\b(?:morning|afternoon|evening|night)\b/g));
+  if (periods.size>1) return choose;
+  const [period]=periods;
+  const words='zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
+  const clocks=[...text.matchAll(/\b(noon|midnight)\b|\b(at\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::(\d+))?\s*(am|pm)?\b/g)]
+    .filter(m=>m[1]||m[2]||m[4]||m[5]);
+  if (!clocks.length) {
+    if (period && period!=='morning' || /\bat\s+(?!least\b|most\b|a loss\b)(?:\d|[a-z]+(?:\s+o['’]clock)?\s*$)/.test(text)) return choose;
+    return {};
+  }
+  if (clocks.length!==1 || /\d:(?!\d)|\d:\d+:\d|\d[.]\d+\s*(?:am|pm)|\bat\s+\d+[.]\d+/.test(text)) return choose;
+  if (/\b(?:noon|midnight|\d+\s*(?:am|pm)?)\s*(?:and|or|,|&|to|-)\s*(?:at\s+)?\d/.test(text)) return choose;
+  if (/\b(?:between|from|before|after)\s+(?:\d|noon|midnight)/.test(text)) return choose;
+  const [,named,,raw,minutes,meridiem]=clocks[0];
+  let hour=named ? (named==='noon'?12:0) : /^\d+$/.test(raw) ? Number(raw) : words.indexOf(raw);
+  const minute=Number(minutes || 0);
+  if (hour>23 || minute>59 || (minutes && minutes.length!==2) || (raw && /^\d{3}/.test(raw))) return choose;
+  if (meridiem) {
+    if (hour<1 || hour>12) return choose;
+    hour=hour%12+(meridiem==='pm'?12:0);
+  } else if (period && period!=='morning' && !named && hour>0 && hour<12) hour+=12;
+  if ((period==='morning' && hour>=12) || (period==='afternoon' && (hour<12 || hour>17)) ||
+      (period==='evening' && hour<16) || (period==='night' && hour>=6 && hour<18)) return choose;
+  return {hour,minute};
 }
 
-async function save(context, input) {
+// Management is always read-only until the operator chooses a saved schedule
+// and confirms an action against its current revision in the schedule manager.
+// Historical failures stay visible in the timeline. Triage only uses the
+// latest persisted state, so a successful retry clears the outstanding issue.
+function attentionQuery(text){
+  if(!/\b(?:schedules?|scheduled|recurring|report delivery|(?:daily|weekly|monthly) (?:sales |profit |low stock |expiry )?(?:reports?|emails?|alerts?))\b/i.test(text) ||
+     /\b(?:create|new|setup|set up|subscribe|send me|start|add|history|timeline|yesterday|last (?:week|month|year))\b/i.test(text))return null;
+  if(/\b(?:retries (?:stopped|exhausted)|out of retries)\b/i.test(text))return 'suspended';
+  if(/\b(?:unconfirmed|needs? (?:my |our )?review)\b/i.test(text))return 'needs_review';
+  if(/\bstill queued\b/i.test(text))return 'queued';
+  if(/\bstill (?:unsent|not sent|not delivered|pending)\b/i.test(text))return 'pending';
+  if(/\b(?:retrying|being retried|waiting (?:for|on) (?:a )?retry|next retry|retry pending|will retry|will be retried)\b/i.test(text))return 'retry';
+  if(/\b(?:needs? (?:my |our )?(?:attention|action)|still (?:failing|failed|broken)|unresolved|(?:outstanding|current) (?:issues?|failures?))\b/i.test(text))return 'attention';
+  return null;
+}
+
+function managementRequest(question) {
+  const text=question.toLowerCase().replace(/\s+/g,' ').trim();
+  if(attentionQuery(text))return true;
+  if(activityQuestion(text) && !/\b(?:create|new|setup|set up|subscribe|send me|start|add)\b/.test(text))return true;
+  const saved=/\b(?:schedules|scheduled (?:reports?|emails?|alerts?)|recurring (?:reports?|emails?|alerts?)|report subscriptions?)\b/.test(text);
+  const changes=/\b(?:stop|pause|suspend|disable|unsubscribe|cancel|remove|delete|resume|restart|edit|change|turn off|turn on|no longer send)\b/.test(text);
+  const withhold=/\b(?:do not|don['’]?t) send\b/.test(text);
+  const cadence=/\b(?:daily|weekly|monthly|every (?:day|morning|week|month)|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/.test(text);
+  // "Do not send" can constrain a one-off draft without touching a subscription.
+  if(withhold && (saved || cadence) && /\b(?:reports?|alerts?|reminders?|emails?|summary|digest)\b/.test(text))return true;
+  if(changes && (saved || /\b(?:schedule|alerts?|reminders?|notifications?)\b/.test(text) ||
+    (cadence && /\b(?:reports?|summary|send|sending|emails?|emailing|digest)\b/.test(text))))return true;
+  return (saved || /\b(?:my|saved|active|paused) (?:alerts?|report schedule|reminders?)\b/.test(text)) &&
+    !/\b(?:create|new|setup|set up|subscribe|send me|start|add)\b/.test(text);
+}
+
+const activityLabels=new Map([
+  ['requested','Run requested'],['edited','Settings changed'],['paused','Paused'],['resumed','Resumed'],
+  ['no_changes','No changes to send'],['failed','Preparation failed'],['suspended','Retries stopped'],
+  ['interrupted','Preparation interrupted'],['needs_review','Delivery unconfirmed'],
+  ['queued','Queued'],['sent','Sent to provider'],
+]);
+const reportLabels=new Map([['sales','Sales'],['profit','Profit'],['low_stock','Low stock'],['stock_expiry','Expiry']]);
+function activityQuestion(text){
+  const normalized=text.replace(/\b(scheduled|recurring) (?:(?:daily|weekly|monthly|sales|profit|low stock|expiry) )+/gi,'$1 ');
+  return /\b(?:schedule(?:d reports?)? (?:activity|history|timeline|runs?)|(?:report|alert) delivery (?:history|status)|(?:scheduled|recurring) (?:reports?|emails?|alerts?).*\b(?:fail(?:ed|ures?)?|issues?|queued|sent|delivered|history|activity|ran|run|status|timeline)|(?:failed|queued|sent|delivered|history of|status of) (?:my )?(?:scheduled|recurring) (?:reports?|emails?|alerts?))\b/i.test(normalized);
+}
+
+function scheduleView(rows,question,context){
+  const zone=typeof context.timezone==='string' && moment.tz.zone(context.timezone)?context.timezone:'UTC';
+  const timestamp=date=>date instanceof Date && Number.isFinite(+date)
+    ?moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z'):null;
+  const timeline=activityQuestion(question);
+  const measured=timeline && rows.some(row=>Array.isArray(row.activity) && row.activity.some(event=>event?.usage));
+  const filters=new Set();
+  const unsent=/\b(?:not|never|wasn['’]?t|weren['’]?t|isn['’]?t|aren['’]?t|hasn['’]?t|haven['’]?t) (?:been )?(?:sent|delivered)\b/i.test(question);
+  if(unsent || /\b(?:fail(?:ed|ures?)?|unsuccessful|issues?)\b/i.test(question))
+    for(const status of ['failed','suspended','interrupted','needs_review'])filters.add(status);
+  if(unsent || /\bqueued\b/i.test(question))filters.add('queued');
+  if(!unsent && /\b(?:sent|delivered)\b/i.test(question))filters.add('sent');
+  const period=question.toLowerCase().match(/\b(?:today|yesterday|(?:last|this) (?:week|month|year))\b/)?.[0];
+  const range=timeline && period && require('./ask-posnic.service').dateRange(period.replace('this ','').replace(' ','_'),zone);
+  const cadenceFilter=timeline && question.toLowerCase().match(/\b(?:daily|weekly|monthly)\b/)?.[0];
+  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().replace(/low-stock/g,'low stock').includes(label.toLowerCase()));
+  const entries=[];
+  let omitted=0;
+  for(const [index,row] of rows.entries()){
+    const label=monitors.get(row.report)?.label || reportLabels.get(row.report) || 'Other report';
+    const cadence=FREQUENCIES.has(row.frequency) || row.frequency==='watch'?row.frequency:'unknown';
+    if(cadenceFilter && cadenceFilter!==cadence)continue;
+    if(timeline && topics.length && !topics.some(([key])=>row.report===key))continue;
+    const name=label+' · '+cadence+' #'+(index+1);
+    if(!timeline){
+      const phase=row.run_phase==='preparing'?'Preparing':row.run_phase==='delivering'?'Sending':null;
+      const status=row.last_status==='needs_review'?'Delivery unconfirmed':phase ||
+        activityLabels.get(row.last_status) || (row.last_status?'Unknown':'No runs yet');
+      const next=row.enabled===true && !phase && !['needs_review','queued'].includes(row.last_status)
+        ?timestamp(row.next_run_at) || 'Unavailable':'—';
+      entries.push([name,row.enabled===true?'Enabled':row.enabled===false?'Paused':'Unknown',status,next]);
+      continue;
+    }
+    if(row.activity!=null && !Array.isArray(row.activity)){omitted++;continue;}
+    for(const event of (row.activity || []).slice().reverse()){
+      const at=timestamp(event?.at),status=activityLabels.get(event?.status);
+      if(!at || !status){omitted++;continue;}
+      if(filters.size && !filters.has(event.status))continue;
+      if(range && (event.at<range.start_date || event.at>range.end_date))continue;
+      const values=[at,name,status];
+      if(measured){
+        const {duration_ms:ms,model_calls:calls}=event.usage || {};
+        const display=n=>Number.isSafeInteger(n)&&n>=0;
+        values.push(display(ms)?ms+' ms':'—',display(calls)?String(calls):'—');
+      }
+      entries.push({at:+event.at,values});
+    }
+  }
+  if(timeline)entries.sort((a,b)=>b.at-a.at);
+  const note=[timeline?'Newest recorded events first. Each schedule retains up to 50 events.':'Numbers identify schedules in this snapshot.',
+    unsent?'Showing delivery issues and queued events. Later retries may have succeeded.':'',
+    'Times in '+zone+'.',entries.length>100?'Showing 100 of '+entries.length+'.':'',
+    omitted?'Some activity records could not be verified.':'',
+    measured?'Run time includes delivery handoff. Model calls exclude messaging. A dash means no measurement.':'',
+    'Queued or sent does not confirm receipt. Check unconfirmed deliveries before retrying.'].filter(Boolean).join(' ');
+  return {version:1,layout:'visitHistory',paginate:true,
+    title:timeline?['Schedule activity',cadenceFilter,period].filter(Boolean).join(' · '):'Your schedules',
+    columns:timeline?['Recorded','Report','Event',...(measured?['Run time','Model calls']:[])]:['Report','State','Latest activity','Next run'],
+    rows:entries.slice(0,100).map(entry=>timeline?entry.values:entry),note};
+}
+
+function attentionSummary(rows,question,context,mode){
+  const zone=typeof context.timezone==='string' && moment.tz.zone(context.timezone)?context.timezone:'UTC';
+  const cadence=question.toLowerCase().match(/\b(?:daily|weekly|monthly)\b/)?.[0];
+  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().replace(/low-stock/g,'low stock').includes(label.toLowerCase()));
+  const matches=[];
+  for(const [index,row] of rows.entries()){
+    if(cadence && row.frequency!==cadence)continue;
+    if(topics.length && !topics.some(([key])=>key===row.report))continue;
+    const status=row.last_status;
+    const retry=['failed','interrupted'].includes(status) && row.enabled===true;
+    if(mode==='retry' && !retry)continue;
+    if(['suspended','needs_review','queued'].includes(mode) && status!==mode)continue;
+    let action,priority;
+    if(status==='needs_review'){
+      priority=0;
+      action='Check delivery with support before resending.';
+    }else if(status==='suspended'){
+      priority=1;
+      action='Check access and settings before resuming.';
+    }else if((mode==='pending' || mode==='queued') && ['queued','requested'].includes(status)){
+      priority=3;
+      action='Wait for the current request before trying again.';
+    }else if(retry){
+      priority=2;
+      const date=row.next_run_at;
+      action=row.run_phase==='delivering'?'Sending now':row.run_phase==='preparing'?'Preparing now':
+        date instanceof Date && Number.isFinite(+date)?'Retry due '+moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z'):
+        'Check the retry time in Settings.';
+    }else continue;
+    const label=monitors.get(row.report)?.label || reportLabels.get(row.report) || 'Other report';
+    const frequency=FREQUENCIES.has(row.frequency)||row.frequency==='watch'?row.frequency:'unknown';
+    matches.push({priority,values:[label+' · '+frequency+' #'+(index+1),activityLabels.get(status),action]});
+  }
+  const title=({retry:'Pending retries',needs_review:'Unconfirmed deliveries',suspended:'Retries stopped',
+    queued:'Queued reports',pending:'Pending or unresolved reports'})[mode] || 'Reports needing attention';
+  const answer=matches.length?title+' at this outlet · '+matches.length+'.':
+    'No matching schedules for “'+title.toLowerCase()+'” at this outlet.';
+  return {answer:answer+' No schedules were changed.',...(matches.length?{presentation:{
+    version:1,layout:'visitHistory',paginate:true,title,columns:['Report','Latest issue','Next step'],
+    rows:matches.sort((a,b)=>a.priority-b.priority).slice(0,100).map(m=>m.values),
+    note:'Times in '+zone+'. Numbers identify schedules in this snapshot. '+(matches.length>100?'Showing the first 100. ':'')+
+      'Recovered failures stay in schedule history. Queued messages are still pending.'
+  }}:{})};
+}
+
+async function managementSummary(context,question=''){
+  const rows=await list(context,true,{_id:0,report:1,frequency:1,enabled:1,last_status:1,
+    next_run_at:1,run_phase:1,'activity.at':1,'activity.status':1,'activity.usage.duration_ms':1,'activity.usage.model_calls':1});
+  const mode=attentionQuery(question);
+  if(mode)return {intent:'schedule_management',...attentionSummary(rows,question,context,mode),
+    link:'#/settings/ai',schedule_owner:{branch_id:context.branchId,user_id:context.userId}};
+  const enabled=rows.filter(row=>row.enabled===true).length;
+  const paused=rows.filter(row=>row.enabled===false).length;
+  const attention=rows.filter(row=>row.last_status==='needs_review').length;
+  const answer=rows.length
+    ? 'Your reports at this outlet · '+enabled+' enabled, '+paused+' paused.'+
+      (attention?' '+attention+(attention===1?' needs review.':' need review.'):'')+
+      ' Choose a saved report to review or change it. No schedules were changed.'
+    : 'You have no saved AI Assist schedules at this outlet.';
+  const presentation=rows.length?scheduleView(rows,question,context):null;
+  const empty=presentation && !presentation.rows.length;
+  return {intent:'schedule_management',answer:empty?'No matching verified events in your saved schedules. '+answer:answer,
+    ...(presentation?{presentation}:{}),link:'#/settings/ai',
+    schedule_owner:{branch_id:context.branchId,user_id:context.userId}};
+}
+
+function setupFromQuestion(question) {
+  const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
+  const topics = [...monitors].filter(([,definition])=>definition.matches(question));
+  const manage=/\b(?:manage|take care of|stay on top of|maintain|handle|replenish|restock|automate)\b/i.test(question) &&
+    /\b(?:stock|inventory|restocking|replenishment)\b/i.test(question) &&
+    /\b(?:automatic\w*|automate|daily|weekly|monthly|every (?:day|week|month|morning)|on autopilot)\b/i.test(question);
+  if(manage && !topics.length && !expiry && !/\b(?:sales|profit|payments?|customers?|reports?|alerts?)\b/i.test(question)){
+    if(/\b(?:do not|don.t|never|stop|cancel|disable|delete|remove|unsubscribe|how|why|explain)\b/i.test(question))return null;
+    topics.push(['replenishment',monitors.get('replenishment')]);
+  }
+  const replenishment=topics.some(([key])=>key==='replenishment');
+  let cap;
+  if(replenishment && /\b(?:automatic\w*|automate|on autopilot|every|daily|weekly|monthly|whenever|schedule|monitor|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/i.test(question)){
+    const limit=/\b(?:budget(?: of)?|limit(?: of)?|cap(?: of)?|up to|within|under)\s*((?:[a-z]{3}\s*|₹|[$€£]|rs\.?\s*)?\d+(?:\.\d+)?)(?=\s|[?!.]?$)/i.exec(question);
+    const rest=question.replace(limit?.[0]||'','').replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(am|pm)?\b/i,'');
+    if(/\b(?:submit|confirm|place|purchase automatically|pay|whatsapp|text|sms|immediately|named|per item|for supplier|for vendor|for sku|specific|custom|category|brands?|products? called|real time|hourly|monthly budget|weekly budget|daily budget|send to|to suppliers?|to vendors?|budget|limit|cap|except|only|under|below|excluding|all outlets|all branches|transfer|adjust|discard|delete|spend|buy|thousand|lakh|million|k|rupees|dollars|euros|including tax|after tax|including freight|per month|per week|per day)\b|[\d@₹$%€£]/i.test(rest))
+      return {clarification:'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight. Use digits in the outlet currency. You review before saving. Suppliers are never contacted.'};
+    cap=limit?.[1];
+  }
+  const lowStock=/\b(?:low[- ](?:stock|inventory)|(?:stock|inventory) (?:is |runs? |gets? |falls? |goes? )?low|reorder (?:point|level)s?|(?:products?|items?|stock|inventory) (?:are |is )?running low|(?:stock|inventory) (?:falls? |drops? )?(?:below|under))\b/i.test(question);
+  const monitor = (expiry || lowStock || topics.length) && /\b(?:monitor|track|watch|alert|remind|notify|keep an eye on)\b/i.test(question);
+  const reversals=topics.some(([,topic])=>topic.privateReversals);
+  if(reversals) {
+    if(/\b(?:stop|disable|delete|remove|cancel|unsubscribe|never|don.t|do not|how|why|explain)\b/i.test(question)) return null;
+    const filters=question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i,'');
+    if((monitor || /\b(?:schedule|send|email|daily|weekly|monthly|every)\b/i.test(question)) &&
+       (topics.length>1 || expiry || /[@\d₹%$]|\b(?:text|whatsapp|sms|cash|only|above|over|under|below|except|excluding|card|upi|per sale|immediately|instant\w*|real[ -]time|hourly|each time|whenever|every time|as soon as|outlets|branches|employees?|cashiers?|yesterday|today|last week|last month|to (?!me\b|my (?:account|email)\b))/i.test(filters)))
+      return {clarification:'Choose a daily, weekly or monthly review for this outlet without filters. Alerts go only to your account email.'};
+  }
+  const businessAlerts=topics.some(([key])=>key==='business_alerts');
+  if(businessAlerts && /\b(?:cancel|stop|disable|delete|remove|change|edit|unsubscribe|never|don.t|do not)\b/i.test(question))return null;
+  if(businessAlerts && (topics.length>1 || expiry || /@|[%₹$]|\b(?:text|sms|whatsapp|specific|named|only|except|excluding|every time|immediately|instant\w*|real[ -]time|hourly|all outlets|all branches|to (?!me\b|my (?:account|email)\b))/i.test(question)))
+    return {clarification:'Choose a daily, weekly or monthly check for this outlet without filters. '+alerts.summary};
+  const review=topics.some(([,topic])=>topic.privateFinancial);
+  if(review && !businessAlerts && (!(topics.some(([key])=>key==='business_health')?require('./ai-assist-business-health'):require('./ai-assist-business-review')).supported(question) || /@|\b(?:text|whatsapp|sms)\b/i.test(question)))
+    return {clarification:'Choose an unfiltered financial review for this outlet, delivered only to your account email.'};
+  const staff=topics.some(([,topic])=>topic.privateStaff);
+  const recommendations=(reversals && /\b(?:daily|weekly|monthly|every|each)\b/i.test(question)) || staff || review || replenishment || topics.some(([,topic])=>topic.inventory || topic.assignedOutlets) &&
+    /\b(?:automatically|recommend\w*|identify|review|suggest\w*|find|list|show)\b/i.test(question) &&
+    !/\b(?:create|apply|activate|publish|launch)\b/i.test(question);
+  if ((!monitor && !recommendations && !/\b(prepare|send|email|text|schedule|subscribe|deliver|receive|whatsapp)\b/i.test(question)) ||
+      /\b(cancel|stop|disable|delete|remove|change|edit|unsubscribe|never|don.t|do not)\b/i.test(question)) return null;
+  const days = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+  const weekdays = days.filter(day => new RegExp('\\b' + day + 's?\\b','i').test(question));
+  const weekday = days.indexOf(weekdays[0]);
+  let frequency;
+  if((review || reversals) && /\beach (week|month|day)\b/i.test(question))
+    frequency=({day:'daily',week:'weekly',month:'monthly'})[question.match(/\beach (week|month|day)\b/i)[1].toLowerCase()];
+  else if (/\b(monthly|every month|each month)\b/i.test(question)) frequency = 'monthly';
+  else if (/\b(weekly|every week|each week)\b/i.test(question) || weekday >= 0) frequency = 'weekly';
+  else if (/\b(daily|(?:every|each) (?:day|morning|afternoon|evening|night)|weekdays?|weekends?)\b/i.test(question)) frequency = 'daily';
+  const stockout=topics.length===1 && topics[0][0]==='stockout_alert' && !expiry;
+  if (stockout && !frequency && monitor && weekday<0) frequency='watch';
+  if(!frequency && replenishment && (manage || /\b(?:automatically|whenever|schedule)\b/i.test(question)))frequency='daily';
+  if (!frequency && (monitor||businessAlerts)) frequency = 'daily';
+  if (!frequency) return null;
+  let report;
+  const openTills=topics.some(([key])=>key==='stale_registers');
+  let staleHours;
+  if(openTills){
+    // reviewHours validates both the duration and any leftover time filters.
+    staleHours=require('./ai-assist-registers').reviewHours(question);
+    if(!staleHours ||
+        /\b(?:close|automatically|instant\w*|hourly|only|specific|all outlets|all branches)\b/i.test(question))
+      return {clarification:'I can check this outlet for tills open for 1 to 168 whole hours and flag invalid timestamps. Choose daily, weekly or monthly monitoring. Tills stay open for the cashier to review.'};
+  }
+  if(lowStock && !topics.length && !expiry){
+    const rest=question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i,'');
+    if(/\d|[%₹$@]|\b(?:immediately|instant\w*|real[ -]time|hourly|all (?:branches|outlets)|except|excluding|specific|only|category|sku|supplier|sales|profit)\b/i.test(rest))
+      return {clarification:'Low-stock checks cover all tracked products in this outlet at their saved reorder levels. Choose daily, weekly or monthly checks. Adjust individual thresholds in Items.'};
+  }
+  if (staff && /@|\b(?:sms|text|whatsapp|named|specific|except|excluding|only|all outlets|all branches|to (?!me\b|my (?:account|email)\b))/.test(question.toLowerCase()))
+    return {clarification:'Employee activity reviews cover the current outlet and go only to your account email. Remove recipients and extra filters.'};
+  if (topics.some(([,topic])=>topic.ownerOnly) &&
+      /\b(?:text|sms|whatsapp|contact|named|specific|suppliers?|vendors?|payables?|per invoice|each invoice|to (?:my |our |the )?(?:clients?|customers?|buyers?))\b|@/i.test(question))
+    return {clarification:'Customer reports can go only to your account email. You can review outstanding balances or overdue reminder drafts there. Customers are never contacted.'};
+  if (topics.some(([,topic])=>topic.assignedOutlets) &&
+      /\b(?:profit|expenses?|costs?|targets?|margin|named|specific|text|sms|whatsapp|products?|employees?|staff|cashiers?|my branch|this (?:outlet|branch)|branch \d+)\b|@/i.test(question))
+    return {clarification:'This review covers recorded sales in all your assigned branches. It goes only to your account email. Choose a daily, weekly or monthly sales comparison.'};
+  let decline;
+  if (topics.length===1 && topics[0][0]==='sales_drop' && !expiry) {
+    const percentages=[...question.matchAll(/(\d+)\s*(?:%|percent\b)/gi)];
+    const rest=question.replace(/\bwhenever\b/gi,'').replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/gi,'').replace(/\d+\s*(?:%|percent\b)/gi,'');
+    decline=percentages.length ? Number(percentages[0][1]) : 20;
+    if (/[+.-]\s*\d+\s*(?:%|percent\b)/i.test(question) || percentages.length>1 || decline<1 || decline>100 ||
+        /\d|[%₹$]|\b(?:above|over|more than|less than|below|under|except|excluding|card|upi|cash|per sale|immediately|real time|hourly|each time|every time|as soon as|last year|average|products?|percent|per cent|yoy|yesterday|last week|last month|categories|branches|employees?|items?|profit|compared to|versus|vs)\b/i.test(rest))
+      return {clarification:'Choose a decline of at least 1 to 100 percent for the outlet. Each completed period is compared with the previous one in the same currency.'};
+  }
+  if (stockout && (/\b(?:only|except|excluding|specific|sku|below|under|immediately|real time|hourly|low stock|all branches)\b|[%₹$]/i.test(question) ||
+      (frequency==='watch' && /\bat\s+\d/i.test(question))))
+    return {clarification:'Watch all tracked products in this outlet on each scheduled check, or choose a daily, weekly or monthly digest. Instant and filtered alerts are unavailable.'};
+  const filterText=openTills?require('./ai-assist-registers').normalizeReviewHours(question)
+    .replace(/\b(?:over|more than|greater than)\s+\d+\s*(?:hours?|hrs?|h)\b/i,''):question;
+  if ((!replenishment || topics.length>1 || expiry) && !stockout && !decline && topics.length && (topics.length>1 || expiry ||
+      /\b(?:only|above|over|more than|greater than|except|excluding|card|upi|per sale|immediately|real time|hourly|each time|whenever|every time|as soon as)\b|[%₹$]/i.test(filterText)))
+    return {clarification:'Choose one outlet report without extra filters. Scheduled reviews cover a complete day, week or month and are sent even when there are no issues.'};
+  if (topics.length) report=topics[0][0];
+  else if (expiry) report = 'stock_expiry';
+  else if (lowStock) report='low_stock';
+  else if (/\b(?:profit|p\s*&\s*l|pnl|income statement)\b/i.test(question)) report = 'profit';
+  else if (/\b(sales|business summary)\b/i.test(question)) report = 'sales';
+  if (!report) return null;
+  const draft = {report, frequency};
+  if(monitors.get(report)?.exceptions && monitor)draft.exceptions_only=true;
+  if(report==='low_stock' && monitor)draft.stock_alert=true;
+  if(cap)draft.proposal_limit=cap;
+  if(report==='stale_registers')draft.stale_hours=staleHours;
+  if (decline) draft.decline_percent=decline;
+  if (expiry) {
+    const duration = /\b(\d+)\s+days?\b/i.exec(question);
+    if (/\b(?:past|expired|last|yesterday|tomorrow|except|only|next (?:week|month)|low[- ]stock)\b/i.test(question) ||
+        (duration && Number(duration[1]) > 365))
+      return { clarification: 'Expiry monitoring checks stock from today through a chosen number of days ahead. Choose 0 to 365 days and a daily, weekly or monthly delivery.' };
+    if (monitor) draft.expiry_alert=true;
+    draft.expiry_days = duration ? Number(duration[1]) : /\btoday\b/i.test(question) ? 0 : 30;
+  }
+  if (weekday >= 0 && frequency === 'weekly') draft.weekday = weekday;
+  const clock=deliveryClock(question,frequency,weekdays);
+  if (clock.clarification) return clock;
+  Object.assign(draft,clock);
+  if (/\bwhatsapp\b/i.test(question)) draft.channel = 'whatsapp';
+  else if (/\b(text|sms)\b/i.test(question)) draft.channel = 'sms';
+  return draft;
+}
+
+function nextRun(schedule, from = new Date()) {
+  if (schedule.report==='stockout_alert' && schedule.frequency==='watch') return new Date(+from+60000);
+  return nextDelivery({
+    timezone: schedule.timezone,
+    frequency: schedule.frequency,
+    hour: bounded(schedule.hour, 8, 23),
+    minute: bounded(schedule.minute, 0, 59),
+    weekday: bounded(schedule.weekday, 1, 6),
+  }, from);
+}
+
+// Store a bounded timeline on the schedule so each transition and its evidence
+// commit together. Never copy report data, addresses or provider references here.
+function activity(status, at, meter) {
+  return { $push: { activity: { $each: [{status,at,...(meter ? {usage:meter.snapshot()} : {})}], $slice: -50 } } };
+}
+
+async function requestRun(context,id,revision) {
+  if(!/^[a-f0-9]{24}$/i.test(id) || typeof revision!=='string' || !Number.isFinite(Date.parse(revision)))return false;
+  const col=await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  const at=new Date();
+  // Advance one future occurrence. A concurrent worker, double click or stale tab
+  // cannot enqueue a second copy. The normal worker still authorizes delivery.
+  const result=await col.updateOne({
+    _id:new ObjectId(id),license:String(context.licenseId),branch_id:String(context.branchId),
+    user_id:String(context.userId),source:{$ne:'messaging'},updated_at:new Date(revision),
+    next_run_at:{$gt:at},enabled:true,running_at:{$exists:false},
+    manual_retry:{$ne:true},last_status:{$nin:['needs_review','queued','requested']}
+  },{$set:{last_status:'requested',next_run_at:at,updated_at:new Date(Math.max(+at,Date.parse(revision)+1)),last_error:null},
+    ...activity('requested',at)});
+  return result.matchedCount===1;
+}
+
+async function pause(context,id,revision) {
+  if (!/^[a-f0-9]{24}$/i.test(id) || !context.userId || typeof revision!=='string' ||
+      !Number.isFinite(Date.parse(revision))) return false;
+  const col=await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  const at=new Date();
+  const result=await col.updateOne({
+    _id:new ObjectId(id),license:String(context.licenseId),branch_id:String(context.branchId),
+    user_id:String(context.userId),enabled:true,running_at:{$exists:false},
+    last_status:{$nin:['needs_review','queued']},source:{$ne:'messaging'},
+    updated_at:new Date(revision)
+  },{$set:{enabled:false,updated_at:new Date(Math.max(+at,Date.parse(revision)+1)),last_status:'paused',last_error:null},...activity('paused',at)});
+  return result.matchedCount===1;
+}
+
+// Keep the latest *committed* cursor in the same atomic operation as an
+// edit. A worker can finish a page after the operator opens the settings.
+// A different recipient must never inherit an earlier recipient's backlog.
+function scheduleEdit(doc, resume) {
+  const history = activity(resume ? 'resumed' : 'edited', doc.updated_at);
+  const fields = {...doc,last_status:resume?'resumed':doc.enabled?'edited':'paused',last_error:null};
+  const clear = {manual_retry:'',preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
+    ...(!doc.stale_hours?{stale_hours:''}:{}),
+    ...(!doc.exceptions_only?{exceptions_only:''}:{}),
+    stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
+    ...(!doc.expiry_alert?{expiry_alert:''}:{}),...(!doc.proposal_limit?{proposal_limit:''}:{})};
+  if (doc.report !== 'stockout_alert') {
+    return {...history,$set:fields,$unset:{...clear,stock_checked_until:'',stock_after_id:''}};
+  }
+  const sameWatch = {$and:[
+    {$eq:['$report','stockout_alert']}, {$eq:['$channel',doc.channel]},
+    {$eq:['$destination',{$literal:doc.destination}]},
+    {$eq:[{$type:'$stock_checked_until'},'date']},
+    {$or:[{$eq:['$enabled',true]},{$in:['$last_status',['reviewed','suspended']]}]},
+  ]};
+  return [{$set:{
+    ...Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{$literal:value}])),
+    stock_checked_until:{$cond:[sameWatch,'$stock_checked_until',doc.updated_at]},
+    stock_after_id:{$cond:[sameWatch,{$ifNull:['$stock_after_id',null]},null]},
+    activity:{$slice:[{$concatArrays:[{$ifNull:['$activity',[]]},{$literal:history.$push.activity.$each}]},-50]},
+  }},{$unset:Object.keys(clear)}];
+}
+
+async function save(context, input, resume) {
   if (!context.licenseId || !context.branchId || !context.userId)
     throw new Error('A shop, outlet and owner are required.');
-  if (!FREQUENCIES.has(input.frequency))
+  for (const [field,max] of [['hour',23],['minute',59],['weekday',6]]) {
+    const value=input[field];
+    if (value!==undefined && (!['number','string'].includes(typeof value) ||
+        !/^\d{1,2}$/.test(String(value)) || Number(value)>max))
+      throw new Error('Choose a valid schedule '+field+'.');
+  }
+  if (input.timezone!==undefined && (typeof input.timezone!=='string' || !moment.tz.zone(input.timezone)))
+    throw new Error('Choose a valid delivery time zone.');
+  if (input.exceptions_only!==undefined && (!monitors.get(input.report)?.exceptions || typeof input.exceptions_only!=='boolean'))
+    throw new Error('Choose a valid exceptions-only reporting mode.');
+  if (input.stock_alert!==undefined && (input.report!=='low_stock' || typeof input.stock_alert!=='boolean'))
+    throw new Error('Choose a valid low-stock notification mode.');
+  if (input.expiry_alert!==undefined && (input.report!=='stock_expiry' || typeof input.expiry_alert!=='boolean'))
+    throw new Error('Choose a valid expiry notification mode.');
+  if (input.retry_limit!==undefined &&
+      (!Number.isInteger(input.retry_limit) || input.retry_limit<0 || input.retry_limit>3))
+    throw new Error('Choose zero to three preparation retries.');
+  if (!FREQUENCIES.has(input.frequency) && !(input.report==='stockout_alert' && input.frequency==='watch'))
     throw new Error('Choose daily, weekly or monthly delivery.');
-  if (!REPORTS.has(input.report)) throw new Error('Choose a supported report.');
+  if (!supportsReport(input.report, context.source)) throw new Error('Choose a supported report.');
+  if(input.report==='stale_registers' && (!Number.isInteger(input.stale_hours)||input.stale_hours<1||input.stale_hours>168))
+    throw new Error('Choose a till opening duration of 1 to 168 hours.');
+  if (input.report==='sales_drop' && (!Number.isInteger(input.decline_percent) || input.decline_percent<1 || input.decline_percent>100))
+    throw new Error('Choose a sales decline from 1 to 100 percent.');
+  if (input.report === 'stock_expiry' && (!Number.isInteger(input.expiry_days) ||
+      input.expiry_days < 0 || input.expiry_days > 365))
+    throw new Error('Choose 0 to 365 days ahead for the expiry report.');
+  if (input.timezone && (typeof input.timezone !== 'string' || !moment.tz.zone(input.timezone)))
+    throw new Error('Enter a valid delivery timezone.');
   if (typeof input.destination !== 'string' || input.destination.length > 254)
     throw new Error('Enter a valid delivery destination (maximum 254 characters).');
   let destination = input.destination.trim().toLowerCase();
@@ -53,18 +582,42 @@ async function save(context, input) {
     user_id: String(context.userId || ''),
     ...(context.source === 'messaging' ? { source: 'messaging' } : {}),
     report: input.report,
+    ...(input.report==='replenishment' && input.proposal_limit!=null ?
+      {proposal_limit:require('./ai-assist-replenishment').budget(input.proposal_limit,context.branch)}:{}),
+    ...(input.report==='stale_registers'?{stale_hours:input.stale_hours}:{}),
+    ...(input.report==='sales_drop' ? {decline_percent:input.decline_percent} : {}),
+    ...(input.report === 'stock_expiry' ? { expiry_days: input.expiry_days } : {}),
+    ...(input.exceptions_only ? {exceptions_only:true} : {}),
+    ...(input.stock_alert ? {stock_alert:true} : {}),
+    ...(input.expiry_alert ? {expiry_alert:true} : {}),
+    ...(input.retry_limit!==undefined ? {retry_limit:input.retry_limit} : {}),
     frequency: input.frequency,
     weekday: bounded(input.weekday, 1, 6),
     hour: bounded(input.hour, 8, 23),
+    minute: bounded(input.minute, 0, 59),
     timezone: moment.tz.zone(input.timezone) ? input.timezone : 'UTC',
     channel,
     destination,
     enabled: input.enabled !== false,
-    updated_at: new Date(),
   };
+  // The unique Mongo _id serializes simultaneous retries without a prior read.
+  if (!input.id && input.request_id !== undefined) {
+    if (typeof input.request_id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.request_id))
+      throw new Error('Invalid schedule request ID.');
+    const scope = [doc.license, doc.branch_id, doc.user_id, doc.source || 'assist', input.request_id];
+    doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
+    doc._id = new ObjectId(crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0,12));
+  }
+  doc.updated_at = new Date();
   doc.next_run_at = nextRun(doc);
+  if (input.report==='stockout_alert') Object.assign(doc,{stock_checked_until:doc.updated_at,stock_after_id:null});
   const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
-  if (input.id && ObjectId.isValid(String(input.id))) {
+  if (input.id!=null && !ObjectId.isValid(String(input.id)))throw new Error('Invalid schedule ID.');
+  if (input.id) {
+    if (input.revision!==undefined && (typeof input.revision!=='string'||!Number.isFinite(Date.parse(input.revision))))
+      throw new Error('Refresh the schedule before editing.');
+    const revision=resume?.updated_at || input.revision;
+    if(revision)doc.updated_at=new Date(Math.max(+doc.updated_at,+new Date(revision)+1));
     const result = await col.findOneAndUpdate(
       {
         _id: new ObjectId(String(input.id)),
@@ -72,60 +625,125 @@ async function save(context, input) {
         branch_id: doc.branch_id,
         running_at: { $exists: false },
         last_status: { $nin: ['needs_review', 'queued'] },
+        ...(revision?{updated_at:new Date(revision),enabled:doc.enabled}:{}),
+        ...(context.source==='messaging'?{source:'messaging'}:{user_id:doc.user_id,source:{$ne:'messaging'}}),
+        ...(resume ? {enabled:false,last_status:resume.last_status,updated_at:resume.updated_at,
+          user_id:doc.user_id,source:{$ne:'messaging'}} : {}),
       },
-      { $set: doc },
-      { returnDocument: 'after' }
+      scheduleEdit(doc, resume),
+      { returnDocument: 'after', projection: { 'activity.usage': 0 } }
     );
     if (!result)
       throw new Error(
         'Schedule not found or its queued or interrupted delivery needs operator review.'
       );
     const visible = { ...result };
+    delete visible.create_fingerprint;
     delete visible.execution_owner;
     delete visible.running_claim;
     delete visible.recovery;
+    delete visible.pending_stock_checkpoint;
     return visible;
   }
   doc.created_at = new Date();
-  const result = await col.insertOne(doc);
-  return { ...doc, _id: result.insertedId };
+  try {
+    const result = await col.insertOne(doc);
+    delete doc.create_fingerprint;
+    return { ...doc, _id: result.insertedId };
+  } catch (error) {
+    if (error.code !== 11000 || !doc.create_fingerprint) throw error;
+    const existing = await col.findOne(
+      { _id: doc._id, license: doc.license, branch_id: doc.branch_id, user_id: doc.user_id,
+        create_fingerprint: doc.create_fingerprint },
+      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, pending_stock_checkpoint: 0, 'activity.usage': 0 } }
+    );
+    if (!existing) throw Object.assign(new Error('This submission was cancelled or used for different schedule details.'), { status: 409 });
+    return existing;
+  }
 }
 
-async function list(context) {
+async function list(context, mine = false, projection) {
   return (await new BaseModel(COLLECTION).getCollection(COLLECTION))
     .find(
-      { license: String(context.licenseId || ''), branch_id: String(context.branchId || '') },
-      { projection: { execution_owner: 0, running_claim: 0, recovery: 0 } }
+      { license: String(context.licenseId || ''), branch_id: String(context.branchId || ''),
+        ...(mine ? { user_id: String(context.userId), source: { $ne: 'messaging' } } : {}) },
+      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, pending_stock_checkpoint: 0, 'activity.usage': 0 } }
     )
-    .sort({ created_at: -1 })
+    .sort({ created_at: -1, _id: -1 })
     .toArray();
 }
 
-async function remove(context, id) {
+async function remove(context, id, revision) {
+  if(revision!==undefined && (typeof revision!=='string'||!Number.isFinite(Date.parse(revision))))return false;
   if (!ObjectId.isValid(String(id))) return false;
-  const result = await (
-    await new BaseModel(COLLECTION).getCollection(COLLECTION)
-  ).deleteOne({
+  const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  const filter = {
     _id: new ObjectId(String(id)),
+    ...(revision?{updated_at:new Date(revision)}:{}),
+    ...(context.source==='messaging'?{source:'messaging'}:{user_id:String(context.userId),source:{$ne:'messaging'}}),
     license: String(context.licenseId || ''),
     branch_id: String(context.branchId || ''),
     running_at: { $exists: false },
     last_status: { $nin: ['needs_review', 'queued'] },
-  });
+  };
+  // Keep just the used creation ID so a delayed retry cannot recreate a cancelled delivery.
+  const cancelled = await col.replaceOne(
+    { ...filter, create_fingerprint: { $exists: true } }, { cancelled: true }
+  );
+  if (cancelled.matchedCount) return true;
+  const result = await col.deleteOne({ ...filter, create_fingerprint: { $exists: false } });
   return result.deletedCount === 1;
 }
 
-async function runDue(context, buildReport, deliver, at = new Date()) {
+const expiredClaim = at => new Date(at.getTime() - 15 * 60 * 1000);
+
+async function runDue(context, buildReport, deliver, at = new Date(), beforeDelivery) {
+  if (!context?.licenseId || !context?.branchId) throw new Error('Schedule company and outlet are required.');
+  // Carry the original scope through every transition, including completion
+  // and failure after an asynchronous report build or provider call.
+  const scope = { license: String(context.licenseId), branch_id: String(context.branchId) };
   const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  // Only new claims explicitly in preparation may be retried. The same atomic
+  // transition that allows delivery removes this phase, even for a late worker.
+  const preparing={
+    enabled:true,run_phase:'preparing',running_claim:{$type:'string',$ne:''},
+    delivering_at:{$exists:false},last_status:{$nin:['needs_review','queued']},
+  };
+  const expired={
+    ...scope,
+    running_at:{$lte:expiredClaim(at)},
+  };
+  const interrupted=await col.find({...expired,...preparing})
+    .sort({running_at:1,_id:1}).limit(25).toArray();
+  for(const row of interrupted){
+    const failures=(row.preparation_failures||0)+1;
+    const stop=failures>(row.retry_limit??2);
+    await col.updateOne({
+      ...expired,...preparing,_id:row._id,running_claim:row.running_claim,running_at:row.running_at,
+    },{
+      ...activity(stop?'suspended':'interrupted',at),
+      $set:{
+        preparation_failures:failures,retry_period_at:reportingInstant(row,row.running_at),
+        last_run_at:at,enabled:!stop,
+        last_status:stop?'suspended':'interrupted',
+        ...(!stop && row.last_status==='requested' ? {manual_retry:true} : {}),
+        last_error:stop?'Preparation was interrupted. Check the worker before resuming.':
+          'Preparation was interrupted before delivery. Retrying the same reporting period.',
+        ...(!stop?{next_run_at:at}:{}),
+      },
+      $unset:{running_claim:'',running_at:'',run_phase:'',execution_owner:'',...(stop?{manual_retry:''}:{})},
+    });
+  }
   // A crash may occur after the provider accepted a message. Require a human
   // review instead of retrying a delivery whose outcome cannot be established.
   await col.updateMany(
     {
-      license: String(context.licenseId),
-      branch_id: String(context.branchId),
-      running_at: { $lte: new Date(at.getTime() - 15 * 60 * 1000) },
+      ...expired,
+      last_status: { $ne: 'needs_review' },
+      $nor:[preparing],
     },
     {
+      ...activity('needs_review',at),
       $set: {
         enabled: false,
         last_status: 'needs_review',
@@ -136,26 +754,31 @@ async function runDue(context, buildReport, deliver, at = new Date()) {
   );
   const due = await col
     .find({
-      license: String(context.licenseId || ''),
-      branch_id: String(context.branchId || ''),
+      ...scope,
       enabled: true,
-      last_status: { $ne: 'queued' },
+      last_status: { $nin: ['queued', 'needs_review'] },
+      running_at: { $exists: false },
       next_run_at: { $lte: at },
     })
+    .sort({ next_run_at: 1, _id: 1 })
     .limit(25)
     .toArray();
   const outcomes = [];
   for (const schedule of due) {
     const claim = await col.findOneAndUpdate(
       {
+        ...scope,
         _id: schedule._id,
         next_run_at: schedule.next_run_at,
+        updated_at: schedule.updated_at,
+        last_status: {$nin:['needs_review','queued']},
         enabled: true,
         running_at: { $exists: false },
       },
       {
         $set: {
           running_at: at,
+          run_phase: 'preparing',
           running_claim: crypto.randomUUID(),
           execution_owner: require('./ask-posnic-execution-owner').current(),
         },
@@ -164,18 +787,61 @@ async function runDue(context, buildReport, deliver, at = new Date()) {
       { returnDocument: 'after' }
     );
     if (!claim) continue;
-    const claimed = { _id: schedule._id, running_claim: claim.running_claim };
+    const claimed = { ...scope, _id: schedule._id, running_claim: claim.running_claim, enabled:true };
+    const meter = require('./ask-posnic-metrics.service').scheduledRun(scope.license);
+    // The last outcome must still say "failed" for history and retry controls.
+    // Keep the explicit request separate until this occurrence is settled.
+    const manual = claim.last_status==='requested' || claim.manual_retry===true;
     let delivering = false;
     try {
-      const report = await buildReport(schedule);
+      const report = await meter.run(() => buildReport(claim));
+      const checkpoint=claim.report==='stockout_alert' ? {stock_checked_until:report.stockCheckedUntil,stock_after_id:report.stockAfterId} : {};
+      if (claim.report==='stockout_alert' && (!(report.stockCheckedUntil instanceof Date) ||
+          !(report.stockCheckedUntil<=at && (report.stockCheckedUntil>claim.stock_checked_until ||
+            (+report.stockCheckedUntil===+claim.stock_checked_until && report.stockAfterId &&
+              String(report.stockAfterId)>String(claim.stock_after_id||''))))))
+        throw new Error('Invalid stock checkpoint.');
+      if (beforeDelivery) await meter.run(() => beforeDelivery(claim, report));
+      let quiet=monitors.get(claim.report)?.conditional && report.quiet===true;
+      if(claim.exceptions_only && monitors.get(claim.report)?.exceptions){
+        if(typeof report.needsAttention!=='boolean')throw new Error('The report could not verify exception counts.');
+        quiet=!manual && !report.needsAttention;
+      }
+      if(claim.report==='low_stock' && claim.stock_alert===true){
+        if(!Number.isSafeInteger(report.stockCount) || report.stockCount<0 || !/^[a-f0-9]{64}$/.test(report.stockDigest))
+          throw new Error('Missing low-stock watchlist.');
+        checkpoint.stock_digest=report.stockDigest;
+        quiet=!manual && (!report.stockCount || claim.stock_digest===report.stockDigest);
+      }
+      if(claim.report==='stock_expiry' && claim.expiry_alert===true){
+        if(!Array.isArray(report.expiryRows))throw new Error('Missing expiry stock records.');
+        // Ignore the moving window label and countdown, but alert again on the last day.
+        const snapshot=report.expiryRows.map(row=>JSON.stringify([row.id,row.sku,row.name,
+          Number(row.quantity),row.expiryDate,row.daysRemaining===0])).sort();
+        checkpoint.expiry_snapshot=crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+        quiet=!manual && (!snapshot.length || checkpoint.expiry_snapshot===claim.expiry_snapshot);
+      }
+      if (quiet) {
+        const updated=await col.updateOne({...claimed,enabled:true},{
+          ...activity('no_changes',at,meter),
+          $set:{...checkpoint,last_run_at:at,last_status:'no_changes',last_error:null,next_run_at:nextRun(claim,at)},
+          $unset:{running_at:'',running_claim:'',run_phase:'',manual_retry:'',preparation_failures:'',retry_period_at:''},
+        });
+        outcomes.push({id:String(schedule._id),status:updated.matchedCount?'no_changes':'superseded'});
+        continue;
+      }
       const permission = await col.updateOne(
-        { ...claimed, enabled: true },
-        { $set: { delivering_at: new Date() } }
+        { ...claimed, run_phase:'preparing', delivering_at:{$exists:false} },
+        { $set: { run_phase:'delivering', delivering_at: new Date(),
+          // Save the precise end of the prepared page before contacting the provider.
+          ...(claim.report==='stockout_alert'?{pending_stock_checkpoint:checkpoint}:{}),
+        } }
       );
       if (permission.matchedCount !== 1)
         throw new Error('Delivery was paused or its claim changed.');
       delivering = true;
-      const receipt = await deliver(claim, report);
+      meter.delivering();
+      const receipt = await meter.run(() => deliver(claim, report));
       if (
         !receipt ||
         !['sent', 'queued'].includes(receipt.status) ||
@@ -199,9 +865,14 @@ async function runDue(context, buildReport, deliver, at = new Date()) {
       )
         throw new Error('Delivery acknowledgement is missing or invalid.');
       const status = receipt.status;
-      const following = nextRun(schedule, new Date(at.getTime() + 1000));
+      // nextRun is strictly after the supplied instant. Rounding forward
+      // would skip a delivery when the preceding job starts just before it.
+      const following = nextRun(claim, at);
+      const awaitingStock = status==='queued' && claim.report==='stockout_alert';
       const updated = await col.updateOne(claimed, {
+        ...activity(status,at,meter),
         $set: {
+          ...(awaitingStock ? {} : checkpoint),
           next_run_at: following,
           last_run_at: at,
           last_status: status,
@@ -213,62 +884,101 @@ async function runDue(context, buildReport, deliver, at = new Date()) {
             recorded_at: new Date(),
           },
         },
-        $unset: { running_at: '', running_claim: '', delivering_at: '' },
+        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', manual_retry:'',preparation_failures:'',retry_period_at:'',
+          ...(!awaitingStock ? {pending_stock_checkpoint:''} : {}) },
       });
       outcomes.push({
         id: String(schedule._id),
         status: updated.matchedCount === 1 ? status : 'needs_review',
       });
     } catch (error) {
-      const status = delivering ? 'needs_review' : 'failed';
-      await col.updateOne(claimed, {
+      // Only pre-delivery failures are safe to retry. Preserve the reporting
+      // window, but re-read business data and authority on every attempt.
+      const failures=(claim.preparation_failures || 0)+1;
+      const limit=claim.retry_limit ?? 2;
+      const stop=failures>limit;
+      const status=delivering?'needs_review':stop?'suspended':'failed';
+      // Persist only fixed messages. Report contents and internal error details
+      // must stay out of the schedule list.
+      const changed=error?.code==='REGISTER_REPORT_CHANGED'?'Register':
+        error?.code==='PRODUCT_REPORT_CHANGED'?'Product':null;
+      const updated=await col.updateOne(claimed, {
+        ...activity(status,at,meter),
         $set: {
-          next_run_at: new Date(at.getTime() + 15 * 60 * 1000),
           last_run_at: at,
           last_status: status,
           last_error: delivering
             ? 'Delivery was not confirmed. Check the provider before re-enabling.'
-            : 'The report could not be prepared. Check owner access and report settings.',
-          ...(delivering ? { enabled: false } : {}),
+            : changed ? changed+' figures changed. Nothing was sent. '+(stop
+              ? 'Review the '+(changed==='Product'?'receipts':'register')+' before resuming.'
+              : 'Retry scheduled.')
+            : stop ? 'Preparation stopped. Check owner access and report settings before resuming.'
+              : 'Preparation failed. Check owner access and report settings.',
+          ...(!delivering && !stop && manual ? {manual_retry:true} : {}),
+          ...(!delivering ? {preparation_failures:failures,retry_period_at:reportingInstant(claim,at)} : {}),
+          ...(delivering || stop ? {enabled:false} : {next_run_at:new Date(+at+15*60*1000)}),
         },
-        $unset: { running_at: '', running_claim: '', delivering_at: '' },
+        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '',
+          ...(delivering || stop ? {manual_retry:''} : {}) },
       });
-      outcomes.push({ id: String(schedule._id), status });
+      outcomes.push({ id: String(schedule._id), status:updated.matchedCount===1?status:delivering?'needs_review':'superseded' });
     }
   }
   return outcomes;
 }
 
+function committedStockPage(row) {
+  const page = row.pending_stock_checkpoint;
+  if (!page) return {};
+  return {stock_checked_until:page.stock_checked_until,stock_after_id:page.stock_after_id};
+}
+
 async function reconcileQueued(db, { context, at = new Date() } = {}) {
   const col = db.collection(COLLECTION);
-  const rows = await col
-    .find({
-      last_status: 'queued',
-      ...(context
-        ? { license: String(context.licenseId), branch_id: String(context.branchId) }
-        : {}),
-    })
-    .limit(500)
-    .toArray();
   const outbox = require('./whatsapp-outbox');
+  // Apply the batch limit to actionable deliveries. An active queue must not hide
+  // later acknowledgements. Join only the scoped status fields, never the message.
+  const rows = await col.aggregate([
+    { $match: {
+      last_status: 'queued',
+      ...(context ? { license: String(context.licenseId), branch_id: String(context.branchId) } : {}),
+    } },
+    { $project: {
+      license: 1, branch_id: 1, 'last_delivery.reference': 1, pending_stock_checkpoint: 1,
+      ref: { $convert: { input: '$last_delivery.reference', to: 'objectId', onError: null, onNull: null } },
+    } },
+    { $lookup: {
+      from: outbox.OUTBOX,
+      let: { ref: '$ref', job: { $toString: '$_id' }, tenant: '$license', outlet: '$branch_id' },
+      pipeline: [
+        { $match: { $expr: { $and: [
+          { $eq: ['$_id', '$$ref'] },
+          { $eq: ['$scheduled.id', '$$job'] },
+          { $eq: ['$scheduled.license', '$$tenant'] },
+          { $eq: ['$scheduled.branch_id', '$$outlet'] },
+        ] } } },
+        { $project: { status: 1, claimed_at: 1, created_date: 1, updated_date: 1, sent_at: 1 } },
+      ],
+      as: 'queue',
+    } },
+    { $unwind: { path: '$queue', preserveNullAndEmptyArrays: true } },
+    { $match: { $nor: [
+      { 'queue.status': 'pending', 'queue.created_date': { $gt: new Date(+at - 86400000) } },
+      { 'queue.status': 'claimed', 'queue.claimed_at': { $gt: new Date(+at - outbox.CLAIM_TTL_MS) } },
+    ] } },
+    { $limit: 500 },
+  ]).toArray();
   for (const row of rows) {
     const reference = row.last_delivery?.reference;
-    const queue = ObjectId.isValid(String(reference))
-      ? await db.collection(outbox.OUTBOX).findOne({
-          _id: new ObjectId(reference),
-          'scheduled.id': String(row._id),
-          'scheduled.license': row.license,
-          'scheduled.branch_id': row.branch_id,
-        })
-      : null;
+    const queue = row.queue;
     if (queue?.status === 'pending' || queue?.status === 'claimed') {
-      const stale =
-        queue.status === 'claimed'
-          ? new Date(queue.claimed_at).getTime() <= at.getTime() - outbox.CLAIM_TTL_MS
-          : new Date(queue.created_date).getTime() <= at.getTime() - 86400000;
-      if (!stale) continue;
       const paused = await db.collection(outbox.OUTBOX).updateOne(
-        { _id: queue._id, status: queue.status, updated_date: queue.updated_date },
+        {
+          _id: queue._id, status: queue.status, updated_date: queue.updated_date,
+          'scheduled.id': String(row._id), 'scheduled.license': row.license,
+          'scheduled.branch_id': row.branch_id,
+          ...(queue.status === 'claimed' ? { claimed_at: queue.claimed_at } : { created_date: queue.created_date }),
+        },
         {
           $set: {
             status: 'needs_review',
@@ -281,10 +991,16 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
     }
     const sent = queue?.status === 'sent';
     await col.updateOne(
-      { _id: row._id, last_status: 'queued', 'last_delivery.reference': reference },
       {
+        _id: row._id, license: row.license, branch_id: row.branch_id,
+        last_status: 'queued', 'last_delivery.reference': reference,
+      },
+      {
+        ...activity(sent?'sent':'needs_review',at),
+        ...(sent ? {$unset:{pending_stock_checkpoint:''}} : {}),
         $set: {
           last_status: sent ? 'sent' : 'needs_review',
+          ...(sent ? committedStockPage(row) : {}),
           'last_delivery.status': sent ? 'sent' : 'needs_review',
           last_error: sent
             ? null
@@ -296,12 +1012,25 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
   }
 }
 
+function supportsReport(report, source) {
+  return REPORTS.has(report) && !(source === 'messaging' && monitors.has(report));
+}
+
 module.exports = {
+  supportsReport,
+  committedStockPage,
+  monitors,
+  managementRequest,
+  managementSummary,
+  setupFromQuestion,
   save,
+  pause,
+  requestRun,
   list,
   remove,
   runDue,
   reconcileQueued,
+  expiredClaim,
   nextRun,
   COLLECTION,
   FREQUENCIES,

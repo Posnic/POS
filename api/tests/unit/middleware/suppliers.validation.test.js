@@ -1,6 +1,7 @@
 'use strict';
 
 jest.mock('../../../src/constants/suppliers.constants', () => ({
+  PAYMENT_TERMS: jest.requireActual('../../../src/constants/suppliers.constants').PAYMENT_TERMS,
   FIELD_LIMITS: {
     NAME_MIN: 2,
     NAME_MAX: 20,
@@ -24,6 +25,8 @@ jest.mock('express-validator', () => {
     withMessage: jest.fn().mockReturnThis(),
     isLength: jest.fn().mockReturnThis(),
     optional: jest.fn().mockReturnThis(),
+    isString: jest.fn().mockReturnThis(),
+    isIn: jest.fn().mockReturnThis(),
     isEmail: jest.fn().mockReturnThis(),
     matches: jest.fn().mockReturnThis(),
     custom: jest.fn().mockReturnThis(),

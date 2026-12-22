@@ -976,7 +976,23 @@ PosnicPro.sales.view = {
             done();
         }, function () { done(); /* print what we have rather than nothing */ });
     },
-    printSale: function (id, name, isKotHistoryPrint, layoutOverride) {
+    printSale: function (id, name, isKotHistoryPrint, layoutOverride, options) {
+        // Assist reprints must leave the active checkout and its paper choice untouched.
+        if (options?.propagateFailure && options.preserveWorkspace && name === 'sale') {
+            return new Promise(function (resolve, reject) {
+                PosnicPro.get('sales/' + id, function (response) {
+                    try {
+                        const sale = response?.data;
+                        if (response?.type !== 'success' || !sale || String(sale._id) !== String(id))
+                            throw new Error('Could not verify this receipt. Reopen the sale before printing.');
+                        if (!PosnicPro.receiptDesigner?.printSale || /Return/.test(sale.sale_process || ''))
+                            throw new Error('Open the sale to print this document.');
+                        options.beforeDispatch?.();
+                        resolve(PosnicPro.receiptDesigner.printSale(sale, layoutOverride, !!isKotHistoryPrint, options));
+                    } catch (error) { reject(error); }
+                }, function () { reject(new Error('Could not load this receipt. Check your connection.')); });
+            });
+        }
         PosnicPro.sales.view._layoutOverride =
             (layoutOverride === 'a4' || layoutOverride === 'standard') ? layoutOverride : null;
         /* The PAPER has to follow the same choice. printView resolves the page
@@ -2071,10 +2087,15 @@ PosnicPro.sales.view = {
                 var currency = PosnicPro.local.get('currencySign');
                 $('.tax-print-hideshow,.percentage-print-hideshow,.amount-print-hideshow').hide();
                 $('.print_date').text(data.date);
-                $('.print_view_id').html('#' + data.return_id);
+                const digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 && data.currencyDigits <= 4
+                    ? data.currencyDigits : 2;
+                // Multiple partial returns share one invoice and have distinct receipt numbers.
+                $('.print_view_id').empty().append($('<span>').css('overflow-wrap','anywhere').text('#' + (data.return_id || data.sales_id)));
+                if (data.return_id && data.sales_id && data.return_id !== data.sales_id) {
+                    $('<small>').css({display:'block', overflowWrap:'anywhere'}).text('#' + data.sales_id).appendTo('.print_view_id');
+                }
                 $('.print-title').html(PosnicPro.local.get('sale_return_title'));
                 $('.print_date').text(data.date);
-                $('.print_view_id').html('#' + data.sales_id);
                 $('.print-invoice-payment-mode').html(data.payment_mode);
                 $('.barcodeValue').val(data.sales_id);
                 $('.hide_customer_details,.print-payment-status-hide').hide();
@@ -2121,9 +2142,9 @@ PosnicPro.sales.view = {
                         subTotal += (price * response.data.return_data[i].item_quantity);
                         grandTotal += response.data.return_data[i].item_total_amount;
                         if (discountSign === '%') {
-                            var priceAmount = (((price.toFixed(2)) * response.data.return_data[i].item_quantity) - (((price.toFixed(2)) * response.data.return_data[i].item_quantity) * (discount / 100)));
+                            var priceAmount = (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) - (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) * (discount / 100)));
                         } else {
-                            var priceAmount = (((price.toFixed(2)) * response.data.return_data[i].item_quantity) - (discount * response.data.return_data[i].item_quantity));
+                            var priceAmount = (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) - (discount * response.data.return_data[i].item_quantity));
                         }
                         var discount_percentage = '--';
                         if (discount !== 0) {
@@ -2148,7 +2169,7 @@ PosnicPro.sales.view = {
                         let rowHTMLLine = '<tr><td height="1" colspan="7" style="border-top:1px solid #e4e4e4"></td></tr><tr>\n\
                                 <td style="color: #506fe4;" class="article print-deatils-size-family print-details-align">' + PosnicPro.textOverflowPrintEllipsis(PosnicPro.printItemName ? PosnicPro.printItemName(response.data.return_data[i], 'receipt') : response.data.return_data[i].item_name, PosnicPro.local.get('printing_max_char'), true) + '</td>' +
                             '<td class="print-deatils-size-family print-details-align lineitem_hsn" style="color: #646a6e;">' + hsn + '</td>' +
-                            '<td class="print-deatils-size-family print-details-align lineitem_price" style="color: #646a6e;" align="center">' + price.toFixed(2) + '</td>' +
+                            '<td class="print-deatils-size-family print-details-align lineitem_price" style="color: #646a6e;" align="center">' + price.toFixed(digits) + '</td>' +
                             '<td class="print-deatils-size-family print-details-align lineitem_qty" style="color: #646a6e;" align="center">' + PosnicPro.formatQuantity(response.data.return_data[i].item_quantity, item_unit) + ' ' + item_unit + '</td>' +
                             '<td class="print-deatils-size-family print-details-align lineitem_disc" style="color: #646a6e;" align="center">' + discount_percentage + '</td>' +
                             '<td class="print-deatils-size-family print-details-align lineitem_tax" style="color: #646a6e;" align="center">' + tax + ' ' + taxSigns + '</td>' +
@@ -2184,7 +2205,7 @@ PosnicPro.sales.view = {
                     }
                     var taxPrintItemData = PosnicPro.nestedTaxCalculation(itemPrintTaxDetails);
                     $(taxPrintItemData).each(function (key, val) {
-                        if ((val.amount).toFixed(2) > 0.00) {
+                        if ((val.amount).toFixed(digits) > 0.00) {
                             rowHTMLTaxLine += ' <tr> ' +
                                 '    <td style="display:none;">' + val.tax_id + '</td>' +
                                 '    <td class="print-deatils-size-family" style="color: #5b5b5b; line-height: 20px; vertical-align: top;">' + val.tax_name + '%</td>' +
@@ -2223,9 +2244,9 @@ PosnicPro.sales.view = {
                             var price = response.data.return_data[i].item_price / ((tax / 100) + 1);
                         }
                         if (discountSign === '%') {
-                            var priceAmount = (((price.toFixed(2)) * response.data.return_data[i].item_quantity) - (((price.toFixed(2)) * response.data.return_data[i].item_quantity) * (discount / 100)));
+                            var priceAmount = (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) - (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) * (discount / 100)));
                         } else {
-                            var priceAmount = (((price.toFixed(2)) * response.data.return_data[i].item_quantity) - (discount * response.data.return_data[i].item_quantity));
+                            var priceAmount = (((price.toFixed(digits)) * response.data.return_data[i].item_quantity) - (discount * response.data.return_data[i].item_quantity));
                         }
 
 
@@ -2237,7 +2258,7 @@ PosnicPro.sales.view = {
                         itemTotalQty += response.data.return_data[i].item_quantity;
                         let rowHTMLLine = '<div class="row receipt-row-item-holder" style="margin-top:8px;"><div class="col-md-5 col-sm-5 col-xs-5"><div class="invoice-content invoice-con"><div class="invoice-content-heading">' + PosnicPro.textOverflowPrintEllipsis(PosnicPro.printItemName ? PosnicPro.printItemName(response.data.return_data[i], 'receipt') : response.data.return_data[i].item_name, PosnicPro.local.get('printing_max_char'), true) + '</div></div></div>' +
                             '<div class="col-md-3 col-sm-3 col-xs-3 gift_receipt_element"><div class="invoice-content item-qty text-left">' + PosnicPro.formatQuantity(response.data.return_data[i].item_quantity, item_unit) + ' ' + item_unit + '</div></div>' +
-                            '<div class="col-md-4 col-sm-4 col-xs-4 gift_receipt_element"><div class="invoice-content item-total pull-right ">' + currency + '&nbsp;<span class="number">' + price * response.data.return_data[i].item_quantity + '</span></div></div></div>';
+                            '<div class="col-md-4 col-sm-4 col-xs-4 gift_receipt_element"><div class="invoice-content item-total pull-right ">' + currency + '&nbsp;<span class="number">' + response.data.return_data[i].item_total_amount + '</span></div></div></div>';
 
                         $('.print-invoice-table-content').append(rowHTMLLine);
 
@@ -2268,7 +2289,7 @@ PosnicPro.sales.view = {
                     }
                     var taxPrintItemData = PosnicPro.nestedTaxCalculation(itemPrintTaxDetails);
                     $(taxPrintItemData).each(function (key, val) {
-                        if ((val.amount).toFixed(2) > 0.00) {
+                        if ((val.amount).toFixed(digits) > 0.00) {
                             var rowHTMLTaxLine = '<div class="row">' +
                                 '<div class="col-md-offset-2 col-sm-offset-2 col-xs-offset-2 col-md-8 col-sm-8 col-xs-8"><div class="invoice-footer-heading"></div></div>' +
                                 '<div class="col-md-8 col-sm-8 col-xs-6"><div class="invoice-footer-value">' + val.tax_name + '%</div></div>' +
@@ -2295,7 +2316,7 @@ PosnicPro.sales.view = {
                 }
                 if (parseFloat(itemTotalTax) > 0) {
                     $('.tax-print-hideshow').show();
-                    $('.view_sales_tax').html(currency + ' &nbsp;<span class="number">' + itemTotalTax.toFixed(2) + '</span>');
+                    $('.view_sales_tax').html(currency + ' &nbsp;<span class="number">' + itemTotalTax.toFixed(digits) + '</span>');
                 }
 
                 /* Indian gst calculation */
@@ -2309,12 +2330,12 @@ PosnicPro.sales.view = {
                         $('.hide-show-igst').show();
                         $('.hide-show-scgst').hide();
                         $('.gst-text-value').html(PosnicPro.removeDuplicates(taxText));
-                        $('.print_igst_tax_view').html(currency + '<span class="number">' + igst.toFixed(2) + '</span>');
+                        $('.print_igst_tax_view').html(currency + '<span class="number">' + igst.toFixed(digits) + '</span>');
                     } else if (parseFloat(cgst) > 0) {
                         $('.hide-show-scgst').show();
                         $('.hide-show-igst').hide();
                         $('.cgst-text-value').html(PosnicPro.removeDuplicates(taxCgstText));
-                        $('.print_csgst_tax_view').html(currency + '<span class="number">' + cgst.toFixed(2) + '</span>');
+                        $('.print_csgst_tax_view').html(currency + '<span class="number">' + cgst.toFixed(digits) + '</span>');
                     } else {
                         $('.indian-gstr').hide();
                     }
@@ -2323,8 +2344,8 @@ PosnicPro.sales.view = {
                     if (PosnicPro.sales.view._isA4()) {
                         if (data.partial_check === 'true' && data.sale_process !== 'PartialReturn' && data.sale_process !== 'FullReturn') {
                             $('.print-payment-status-hide').hide();
-                            $('.print-payment-balance').html(currency + '&nbsp;' + data.partial_balance.toFixed(2));
-                            $('.print-payment-pending').html(currency + '&nbsp;' + data.payment_pending.toFixed(2));
+                            $('.print-payment-balance').html(currency + '&nbsp;' + data.partial_balance.toFixed(digits));
+                            $('.print-payment-pending').html(currency + '&nbsp;' + data.payment_pending.toFixed(digits));
                             $('.print-payment-status').html(data.payment_status);
                         }
                         if (parseFloat(itemTotalTax) > 0) {
@@ -2337,6 +2358,11 @@ PosnicPro.sales.view = {
                         $('#tax_print_hide').show();
                     }
                 }
+                // Coupon and loyalty shares are included in the saved payment,
+                // even when the original flat invoice discount is zero.
+                const gross = response.data.return_data.reduce((sum, line) => sum + line.item_total_amount, 0);
+                const allocated = Number((gross + roundOffValue - grandTotal).toFixed(digits));
+                if (allocated > extraDisValue) extraDisValue = allocated;
                 let extraDiscPrintView = '';
                 let extraDiscStandardPrint = '';
                 if (extraDisValue !== 0) {
@@ -2349,7 +2375,7 @@ PosnicPro.sales.view = {
                         '<div class="invoice-footer-value"><lang class="lang_extra_disc_2">Extra-Disc</lang></div>' +
                         '</div>' +
                         '<div class="col-md-4 col-sm-4 col-xs-6">' +
-                        '<div class="invoice-footer-value invoice-payment text-dark">' + currency + "&nbsp;" + '-' + extraDisValue + '</div>' +
+                        '<div class="invoice-footer-value invoice-payment text-dark">' + currency + "&nbsp;" + '-' + extraDisValue.toFixed(digits) + '</div>' +
                         '</div>';
                 }
                 $('#extra_disc_print_view').html(extraDiscPrintView);
@@ -2361,23 +2387,22 @@ PosnicPro.sales.view = {
                     roundOff =
                         '<td class="print-deatils-size-family print-footer-align"> Round-Off: &nbsp; &nbsp; </td>' +
                         '<td class="print-deatils-size-family print-footer-align">' +
-                        currency + '&nbsp;(' + sign + ')&nbsp;<span class="number">' + Math.abs(roundOffValue).toFixed(2) + '</span></td>';
+                        currency + '&nbsp;(' + sign + ')&nbsp;<span class="number">' + Math.abs(roundOffValue).toFixed(digits) + '</span></td>';
                     roundOffStandardPrint =
                         '<div class="col-md-8 col-sm-8 col-xs-6">' +
                         '<div class="invoice-footer-value"><lang class="lang_round_off_3">Round-Off</lang></div>' +
                         '</div>' +
                         '<div class="col-md-4 col-sm-4 col-xs-6">' +
-                        '<div class="invoice-footer-value invoice-payment text-dark">' + currency + sign + Math.abs(roundOffValue).toFixed(2) + '</div>' +
+                        '<div class="invoice-footer-value invoice-payment text-dark">' + currency + sign + Math.abs(roundOffValue).toFixed(digits) + '</div>' +
                         '</div>';
                 }
                 $('#roundoff-value').html(roundOff);
                 $('#roundoff_standard_print').html(roundOffStandardPrint);
-                //                grandTotal = (PosnicPro.roundoff === true) ? Math.round(grandTotal).toFixed(2) : Number(grandTotal).toFixed(2);
                 $('.total-noof-item').html(String(Number(itemTotalQty.toFixed(3))));
                 $('.print-subtotal').html(currency + '&nbsp;<span class="number">' + subTotal + '</span>');
                 $('.print-total').html('<strong>' + currency + '&nbsp;<span class="number">' + grandTotal + '</span></strong>');
 
-                $('span.number').number(true, 2);
+                $('.print-modal-body, .print-modal-a4-body').find('span.number').number(true, digits);
                 var contents = $(".print-modal-body").html();
                 var contentone = $(".print-modal-a4-body").html();
                 var canvas = document.getElementById("canvasTarget");

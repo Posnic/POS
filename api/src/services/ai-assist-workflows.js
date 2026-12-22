@@ -149,16 +149,7 @@ function asksForCheckoutSteps(question) {
     question
   );
 }
-function checkoutLanguage(req, prefs, detected) {
-  if (prefs.response_language && prefs.response_language !== 'auto') return prefs.response_language;
-  if (detected) return detected;
-  const client = req.body?.client;
-  const locale =
-    client?.surface === 'mobile' && typeof client.locale === 'string'
-      ? client.locale.toLowerCase().split(/[-_]/)[0]
-      : '';
-  return locale !== 'auto' && Object.hasOwn(languages.names, locale) ? locale : 'en';
-}
+const { checkoutLanguage } = languages;
 async function restaurantAnswer(req, question, prefs, saleRequest) {
   if (!req.assistAccess?.restaurant) return null;
   const text = question.normalize('NFC').trim();
@@ -343,39 +334,33 @@ const discountScopes = {
   'item defaults': 'items',
 };
 async function discountRequest(req, question, prefs) {
-  const text = question
-    .trim()
-    .toLowerCase()
-    .replace(/[?.!]$/, '');
+  const {text,rate:requestedRate,scope:requestedScope}=require('./ai-assist-discount-scope').scopeOfDiscount(question);
   const command =
     /^(?:(?:please|can you|could you)\s+)*(?:add|apply|give|set|take)\b/.test(text) &&
-    /\b(?:discount|off)\b/.test(text);
+    /\b(?:discount|off)\b/.test(text) &&
+    // Taking a line off the menu is a catalogue action, even without a SKU label.
+    (requestedRate !== undefined || !/^take\b.*\boff (?:sale|the menu|the till)\b/.test(text));
   let rate, scope;
-  if (command) {
-    const rates = [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*(?:%|percent\b)/g)];
-    if (rates.length !== 1)
+  if (command || requestedScope) {
+    if (requestedRate === undefined)
       return {
         intent: 'help',
         answer: 'What percentage should I use? For example, “Apply a 10% discount to this sale”.',
       };
-    rate = Number(rates[0][1]);
+    rate = requestedRate;
     if (rate <= 0 || rate > 100)
       return { intent: 'help', answer: 'Enter a discount greater than 0% and at most 100%.' };
     if (/\b(?:this|current|whole|entire) (?:sale|cart|bill|basket)\b/.test(text)) scope = 'bill';
     if (/\bcoupon\b/.test(text)) scope = 'coupon';
-    if (
-      /^(?:please )?(?:apply|add|set|give) (?:a )?\d+(?:\.\d+)?\s*(?:%|percent) discount (?:to|on) (?:all (?:catalog(?:ue)? )?(?:items|products)|every (?:item|product))$/.test(
-        text
-      )
-    )
-      scope = 'items';
+    if (requestedScope) scope = requestedScope;
     if (/\b(?:except|excluding|only if|category|until|starting|tomorrow|weekend)\b/.test(text))
       return {
         intent: 'help',
         answer:
           'This request includes a restriction. The bulk item discount supports all eligible items at this outlet. For a limited offer, configure the eligible items or validity before saving.',
       };
-    if (!scope && !/\b(?:all|every|each)\b/.test(text)) return null;
+    // A menu-wide offer may mean one bill, a coupon or future item prices.
+    if (!scope && !/\b(?:all|every|each)\b/.test(text) && !/\boff (?:the |our )?(?:entire |whole )?menu$/.test(text)) return null;
   } else {
     if (!Object.hasOwn(discountScopes, text)) return null;
     const previous = await platform.previousAnswer(req, req.body.conversation_id);
@@ -386,7 +371,18 @@ async function discountRequest(req, question, prefs) {
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help' };
-  if (!req.assistAccess.cloud) {
+  if (scope === 'guide') {
+    catalog.right(req,'item','read');
+    data.page='items';
+    data.answer='Open Items to check current discounts. To set '+rate+'% for future sales, ask “Apply a '+rate+
+      '% discount to all items”. Review the eligible items at this outlet before approving. Items with existing discounts are excluded. For a temporary offer, use a coupon instead.';
+    const language = prefs.response_language && prefs.response_language!=='auto' ? prefs.response_language :
+      /[\u0900-\u097f]/u.test(question) ? 'hi' : /[\u0b80-\u0bff]/u.test(question) ? 'ta' : 'en';
+    if(language==='hi')data.answer='Items खोलकर मौजूदा छूट देखें। भविष्य की बिक्री के लिए “पूरी दुकान पर '+rate+'% छूट लगाएं” लिखें। मंज़ूरी से पहले इस दुकान के पात्र आइटम देखें। जिन पर पहले से छूट है वे नहीं बदलेंगे। सीमित समय के लिए कूपन इस्तेमाल करें।';
+    if(language==='ta')data.answer='Items பக்கத்தில் தற்போதைய தள்ளுபடிகளைப் பார்க்கவும். இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் '+rate+'% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள். ஒப்புதல் அளிக்கும் முன் இந்தக் கிளையில் தகுதியான பொருட்களைச் சரிபார்க்கவும். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது. குறிப்பிட்ட காலத்திற்கு மட்டும் கூப்பனைப் பயன்படுத்தவும்.';
+    if(req.assistAccess.cloud)data.suggestions=[language==='hi'?'पूरी दुकान पर '+rate+'% छूट लगाएं':
+      language==='ta'?'அனைத்து பொருட்களுக்கும் '+rate+'% தள்ளுபடி அமைக்கவும்':'Apply a '+rate+'% discount to all items'];
+  } else if (!req.assistAccess.cloud) {
     Object.assign(data, cloudPrompt(req.assistAccess.state, 'open discount workflows from chat'));
     data.answer =
       (scope === 'items'
@@ -461,7 +457,7 @@ async function answer(req, question, prefs) {
   const detected = languages.salesLanguage(q);
   const saleHelp = detected || asksForCheckoutSteps(q);
   const page = pages.find(([pattern]) => pattern.test(q));
-  const navigation = page && /\b(open|navigate|take me|go to|show me the .*page)\b/.test(q);
+  const navigation = page && /\b(open(?!\s+(?:balances?|receivables?|payables?)\b)|navigate|take me|go to|show me the .*page)\b/.test(q);
   const lookup =
     !/purchase order/.test(q) &&
     /\b(orders?|queue)\b/.test(q) &&
@@ -474,11 +470,16 @@ async function answer(req, question, prefs) {
     /\b(?:scanned|scan|photos?|images?|pdfs?)\b/.test(q) &&
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
+  const supplierItems = /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(q);
   const file =
+    supplierItems ||
     chooseFile ||
     scannedOrderHelp ||
     bulkPrices ||
-    /\b(import|spreadsheet|excel|xlsx|csv|photos?|pictures?|pdf|upload)\b/.test(q);
+    /\b(import|spreadsheet|excel|xlsx|csv|pdf|upload)\b/.test(q) ||
+    (/(\battach\b|\badd\b|\bselect\b|\bchoose\b|\breplace\b)/.test(q) &&
+      /\b(?:photos?|pictures?|images?)\b/.test(q)) ||
+    /^(?:photos?|pictures?|images?)[?.!]*$/.test(q.trim());
   const stuck =
     /\b(stuck|not helpful|didn.t help|not satisfied|contact support|talk to support|still.*work)\b/.test(
       q
@@ -575,7 +576,7 @@ async function answer(req, question, prefs) {
     !scannedOrderHelp &&
     !/\bpdf\b/.test(q) &&
     /\b(customers?|suppliers?|purchase orders?)\b/.test(q) &&
-    !/\b(items?|catalog)\b/.test(q)
+    !/\b(items?|products?|catalogues?|catalogs?)\b/.test(q)
   ) {
     data.answer =
       'The chat importer supports items and item prices. Which records do you need to import, and which columns does your file contain?';

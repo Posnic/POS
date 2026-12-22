@@ -19,6 +19,11 @@ module.exports = async function purchaseHistory(db, context, params) {
     phone: '$supplier_phone',
     expected: asDate('$expected_date'),
   };
+  const outstanding = params.status === 'outstanding';
+  const lineQuantity = field => ({ $toDouble: { $ifNull: ['$$line.' + field, 0] } });
+  const sumLines = expression => ({ $sum: { $map: { input: '$items', as: 'line', in: expression } } });
+  const ordered = lineQuantity('qty_ordered'), received = lineQuantity('qty_received');
+  const remaining = sumLines({ $max: [0, { $subtract: [ordered, received] }] });
   const order = {
     ...common,
     kind: { $literal: 'po' },
@@ -26,8 +31,9 @@ module.exports = async function purchaseHistory(db, context, params) {
     date: asDate('$order_date'),
     total: asNumber('$grand_total'),
     status: 1,
-    ordered: { $sum: '$items.qty_ordered' },
-    received: { $sum: '$items.qty_received' },
+    ordered: outstanding ? sumLines(ordered) : { $sum: '$items.qty_ordered' },
+    received: outstanding ? sumLines(received) : { $sum: '$items.qty_received' },
+    ...(outstanding ? { remaining } : {}),
   };
   const receiving = {
     ...common,
@@ -56,7 +62,8 @@ module.exports = async function purchaseHistory(db, context, params) {
       Object.hasOwn(fields, params.field) ? [fields[params.field]] : Object.values(fields)
     ).map((k) => ({ [k]: regex }));
   }
-  if (params.status)
+  if (outstanding) match.remaining = { $gt: 0 };
+  else if (params.status)
     match.status =
       params.status === 'ordered'
         ? { $in: ['draft', 'ordered'] }
@@ -91,9 +98,9 @@ module.exports = async function purchaseHistory(db, context, params) {
   const [result] = await db
     .collection('purchase_orders')
     .aggregate([
-      { $match: wall },
+      { $match: outstanding ? { ...wall, status: { $in: ['ordered', 'partial'] } } : wall },
       { $project: order },
-      {
+      ...(outstanding ? [] : [{
         $unionWith: {
           coll: 'receivings',
           pipeline: [
@@ -101,7 +108,7 @@ module.exports = async function purchaseHistory(db, context, params) {
             { $project: receiving },
           ],
         },
-      },
+      }]),
       { $match: match },
       { $set: { missingExpected: { $eq: ['$expected', null] } } },
       {

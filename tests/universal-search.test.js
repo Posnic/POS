@@ -102,3 +102,26 @@ test('Assist links names to permitted POS pages while preserving the exact reply
     assert.equal(answer.querySelector('a'),null);
   } finally {dom.window.close();}
 });
+
+test('Cash Book actions use the visible recording page and never fall back to the Money report', () => {
+  const dom = new JSDOM('<nav class="vertical-menu"><a href="#/settings/cashbook" data-module="expense" data-access="read||write||delete">Cash Book</a><a href="#/paymentreport" data-module="report" data-access="read">Money</a></nav>', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  try {
+    const w = dom.window;
+    w.PosnicPro = {userACL:{expense:{write:true},report:{read:true}},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    function links() {
+      const answer=w.document.createElement('div');
+      const text='Open Cash Book. Choose Money Out or Money In. Open Money. Count the money in your drawer.';
+      answer.textContent=text;
+      w.PosnicPro.palette.linkPageMentions(answer);
+      assert.equal(answer.textContent,text);
+      return [...answer.querySelectorAll('a')].map(a=>a.hash);
+    }
+    assert.deepEqual(links(),['#/settings/cashbook','#/settings/cashbook','#/settings/cashbook','#/paymentreport']);
+    w.PosnicPro.userACL.expense.write=false;
+    assert.deepEqual(links(),['#/paymentreport']);
+    w.PosnicPro.userACL.expense.read=true;
+    w.document.querySelector('nav a').hidden=true;
+    assert.deepEqual(links(),['#/paymentreport']);
+  } finally {dom.window.close();}
+});

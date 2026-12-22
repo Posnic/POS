@@ -1,4 +1,5 @@
 'use strict';
+const { isShopAdmin } = require('../utils/access-resolver');
 
 const ai = require('./ai.service');
 const { allowed } = require('./ai-assist-operator');
@@ -160,7 +161,7 @@ async function enabledList(req, question) {
     answer: count
       ? count +
         ' features are on for this outlet.\n\n' +
-        groups.map(([name, labels]) => name + ' — ' + labels.join(', ')).join('\n\n')
+        groups.map(([name, labels]) => name + ' · ' + labels.join(', ')).join('\n\n')
       : 'All feature switches are off for this outlet.',
   };
   if (allowed(req.user, 'branch', 'write')) data.page = 'settings/modules';
@@ -174,10 +175,7 @@ function guidance(id, values, user) {
     .filter(Boolean)
     .map((k) => features[k])
     .filter((f) => !isOn(f, values));
-  const admin =
-    ['admin', 'owner', 'super_admin'].includes(
-      String(user?.role || user?.usertype).toLowerCase()
-    ) || user?.access?.setting?.write === true;
+  const admin = isShopAdmin(user) || user?.access?.setting?.write === true;
   const steps = [feature.label + ' is ' + (on ? 'on' : 'off') + ' for this outlet.'];
   if (required.length)
     steps.push(
@@ -257,7 +255,7 @@ async function direct(req, question, prefs) {
     );
   let id = statusId || localMatch(question);
   const activateRestaurant =
-    /^(?:(?:please|can you|could you|would you)\s+)*(?:enable|turn on|switch on|activate) (?:the )?(?:restaurant(?: (?:features?|module|mode))?|it)(?: (?:now|please|for this outlet))*[?!. ]*$/i.test(
+    /^(?:(?:please|can you|could you|would you)\s+)*(?:enable|turn on|switch on|activate)\s+(?:the\s+)?(?:restaurant(?:\s+(?:features?|module|mode))?|it)(?:\s+(?:now|please|(?:for|at|in)\s+(?:this|the current)\s+(?:outlet|shop|store|branch|location)))*[?!. ]*$/i.test(
       question.trim()
     );
   const followup =
@@ -288,7 +286,8 @@ async function direct(req, question, prefs) {
     const permitted = allowed(req.user, 'branch', 'write') && allowed(req.user, 'setting', 'write');
     const enabled = isOn(features.restaurant, req.assistFeatureValues);
     const canReview =
-      permitted && req.assistAccess.cloud && platform.capabilityAllowed(prefs, 'actions', req.user);
+      permitted && req.assistAccess.cloud && platform.capabilityAllowed(prefs, 'actions', req.user) &&
+      await require('./ai-assist-access').get(req) !== 'read';
     const data = { intent: 'help', mode: 'feature_guide', feature: id, conversation_id };
     if (enabled) {
       data.answer =
@@ -308,12 +307,17 @@ async function direct(req, question, prefs) {
         'Restaurant is off for this outlet. Ask an operator with outlet and settings access to turn it on in Settings → Features.';
     }
     await platform.saveMessage(req, conversation_id, 'assistant', data);
+    if (data.restaurant_enable) {
+      const restaurant_review = await require('./ai-assist-feature-review').issue(
+        req, 'restaurant', conversation_id, prefs.store_conversations!==false);
+      return {...data, restaurant_review};
+    }
     return data;
   }
   const answer = overview
     ? 'Here are some features you can use at this outlet:\n' +
       Object.values(features)
-        .map((f) => '• ' + f.label + ' — ' + (isOn(f, req.assistFeatureValues) ? 'on' : 'off'))
+        .map((f) => '• ' + f.label + ' · ' + (isOn(f, req.assistFeatureValues) ? 'on' : 'off'))
         .join('\n') +
       '\n\nAsk how to set up any of these features.'
     : guidance(id, req.assistFeatureValues, req.user);

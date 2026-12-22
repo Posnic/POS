@@ -102,18 +102,23 @@ async function embed(db, text, context, preferences, dependencies = {}) {
   if (!bytes || bytes > 8000 || !text.trim())
     throw new Error('Embedding input must be between 1 and 8000 UTF-8 bytes.');
   const meter = dependencies.budget || budget;
-  if (!(await meter.withinCap(context, settings.cap)).ok)
-    throw new Error('The overall AI spending limit has been reached.');
-  const currency = await meter.currencyOf(context);
-  // Each UTF-8 byte bounds a token. Reserve against the documented 8192 input
-  // limit as an additional margin; returned usage must fit before settlement.
-  const hold = await reserve(
-    db,
-    context,
-    Number(preferences.own_key_semantic_budget),
-    meter.costMicrominor({ model: MODEL, tokensIn: 8192, tokensOut: 0, rate: currency.rate }),
-    currency.code
-  );
+  const estimate = { model: MODEL, tokensIn: 8192, tokensOut: 0 };
+  const room = await meter.withinCap(context, settings.cap, estimate);
+  if (!room.ok) throw new Error('The overall AI spending limit has been reached.');
+  let hold, currency;
+  try {
+    currency = room.hold?.currency || await meter.currencyOf(context);
+    hold = await reserve(
+      db,
+      context,
+      Number(preferences.own_key_semantic_budget),
+      meter.costMicrominor({ ...estimate, rate: currency.rate }),
+      currency.code
+    );
+  } catch (error) {
+    if (room.hold) await meter.releaseHold(room.hold);
+    throw error;
+  }
   let sent = false,
     completed = false;
   try {
@@ -133,6 +138,7 @@ async function embed(db, text, context, preferences, dependencies = {}) {
     if (!response.ok) {
       if ([400, 401, 403, 404, 413, 422, 429].includes(response.status)) {
         await settle(db, hold, 0);
+        if (room.hold) await meter.releaseHold(room.hold);
         completed = true;
       }
       throw new Error('The embedding provider did not accept the request.');
@@ -144,6 +150,7 @@ async function embed(db, text, context, preferences, dependencies = {}) {
       data.data?.length !== 1 ||
       data.data[0].index !== 0 ||
       !validVector(data.data[0].embedding) ||
+      (data.usage?.prompt_tokens !== undefined && data.usage.prompt_tokens !== tokens) ||
       !Number.isInteger(tokens) ||
       tokens < 1 ||
       tokens > 8192
@@ -167,14 +174,18 @@ async function embed(db, text, context, preferences, dependencies = {}) {
           tokensIn: tokens,
           tokensOut: 0,
           payer: 'shop',
+          ...(room.hold ? { hold: room.hold } : {}),
         },
         context
       );
+      if (room.hold) await meter.releaseHold(room.hold);
     } catch (_error) {
       console.warn('[ask-posnic] own-key embedding usage display unavailable');
     }
     return data.data[0].embedding;
   } catch (_error) {
+    if (sent && !completed && room.hold)
+      await meter.closeUnconfirmedRequest(room.hold).catch(() => {});
     throw Object.assign(
       new Error(
         completed

@@ -12,6 +12,7 @@
 
 const InvoiceRepository = require('../repositories/invoice.repository');
 const QuoteRepository = require('../repositories/quote.repository');
+const {moduleAccessAllowed} = require('../utils/access-resolver');
 const invoiceSync = require('../services/invoice-sync');
 const invoiceBooking = require('../services/invoice-booking');
 
@@ -34,7 +35,7 @@ function contextOf(req) {
 }
 
 function can(req, perm) {
-  return req.user?.access?.sale?.[perm] !== false;
+  return moduleAccessAllowed(req.user,'sales',perm);
 }
 
 const fail = (res, message, code = 400) =>
@@ -79,22 +80,30 @@ module.exports = {
       const q = await quotes.getQuote(req.params.quoteId, ctx);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
+      await req.assistConversionClaim?.verify();
       if (quote.status === 'invoiced' && quote.invoice_id) {
         return ok(
           res,
-          { id: String(quote.invoice_id), invoice_id: quote.invoice_number || '', existing: true },
+          await require('../services/ai-assist-invoice-conversion').verified(req,
+            { id: String(quote.invoice_id), invoice_id: quote.invoice_number || '', existing: true }),
           'This quote already has an invoice'
         );
       }
       if (!['open', 'draft', 'sent', 'accepted'].includes(quote.status)) {
         return fail(res, 'Only an open or accepted quote can become an invoice');
       }
-      const created = await repository.createFromQuote(quote, ctx);
+      if (req.assistQuoteVersion !== undefined && String(quote.updated_date ? new Date(quote.updated_date).getTime() : '') !== req.assistQuoteVersion)
+        return fail(res, 'The quotation changed. Review the updated quotation before converting.', 409);
+      if (req.assistQuoteDigest && require('../services/ai-assist-invoice-conversion').sourceDigest(quote) !== req.assistQuoteDigest)
+        return fail(res, 'The quotation changed. Review the updated quotation before converting.', 409);
+      const created = await repository.createFromQuote(quote, {
+        ...ctx, conversionClaim:req.assistConversionClaim
+      });
       if (!created.status) return fail(res, created.message);
       const stamped = await quotes.transition(
         String(quote._id),
         'invoice',
-        { invoice_id: created.data.id, invoice_number: created.data.invoice_id },
+        { invoice_id: created.data.id, invoice_number: created.data.invoice_id, quote_version: quote.updated_date ?? null },
         ctx
       );
       if (!stamped.status) {
@@ -103,10 +112,11 @@ module.exports = {
       }
       return ok(
         res,
-        created.data,
+        await require('../services/ai-assist-invoice-conversion').verified(req, created.data),
         'Invoice ' + created.data.invoice_id + ' created from the quote'
       );
     } catch (error) {
+      if ([403, 409].includes(error.statusCode)) return fail(res, error.message, error.statusCode);
       console.error('Error in invoices fromQuote:', error);
       return fail(res, error.message, 500);
     }
@@ -223,7 +233,7 @@ module.exports = {
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
-        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id });
+        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id, context: ctx });
         return r.synced ? ok(res, r.data, r.message) : fail(res, r.message);
       }
       const r = await repository.transition(req.params.id, action, req.body || {}, ctx);
@@ -246,18 +256,31 @@ module.exports = {
       let found = await repository.getInvoice(req.params.id, ctx);
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
+      if (req.assistInvoiceSale && String(inv.sale_id) !== req.assistInvoiceSale) return fail(res, 'Review the updated invoice before recording a payment', 409);
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      if (req.body?.request_id !== undefined && !invoiceSync.validPaymentRequestId(req.body.request_id)) {
+        return fail(res, 'Invalid payment request ID');
+      }
+      if (inv.status === 'paid' && !req.body?.request_id) return fail(res, 'This invoice is already paid');
       if (!inv.sale_id) {
-        const issued = await invoiceBooking.issueInvoice(req.params.id, ctx);
+        const issued = await invoiceBooking.issueInvoice(req.params.id, ctx, { payment: req.body || {} });
         if (!issued.status) return fail(res, issued.message);
         found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         inv = found.data;
       }
-      const r = await invoiceSync.recordPayment(inv, req.body || {}, ctx);
+      const r = await invoiceSync.recordPayment(inv, req.body || {}, {
+        ...ctx, reviewedBalance:req.assistInvoiceBalance, reviewedIdentity:req.assistPaymentIdentity,
+        beforePayment:req.verifyAssistPayment, paymentClaimFilter:req.assistPaymentFilter
+      });
+      if (r.status && req.assistCollection) {
+        const { request_id, invoice_id, branch_id } = req.assistCollection;
+        return ok(res, { ...r.data, payment_receipt: { request_id, invoice_id, branch_id } }, r.message);
+      }
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
+      if (error.statusCode===409) return fail(res,error.message,409);
+      if (error.statusCode === 403) return fail(res, error.message, 403);
       console.error('Error in invoices payment:', error);
       return fail(res, error.message, 500);
     }

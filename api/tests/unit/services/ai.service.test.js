@@ -422,3 +422,89 @@ describe('reading JSON back out of an answer', () => {
     });
   });
 });
+
+test('empty provider answers retain reported usage once without an automatic retry', async () => {
+  configured('anthropic','fixture');
+  const budget=require('../../../src/services/ai-budget');
+  const meter=jest.spyOn(budget,'record').mockResolvedValue(0);
+  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({
+    content:[],usage:{input_tokens:121,output_tokens:7}
+  })});
+  const result=await service.ask({feature:'assist_report_routing',prompt:'fixture'},context);
+  expect(result.status).toBe(false);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(meter).toHaveBeenCalledTimes(1);
+  expect(meter).toHaveBeenCalledWith(expect.objectContaining({
+    feature:'assist_report_routing',tokensIn:121,tokensOut:7,payer:'shop',
+  }),context);
+});
+
+describe('AI Assist text provider operation discovery', () => {
+  const { clarify } = require('../../../src/services/ask-posnic-routing');
+  const { reportGates } = require('../../../src/services/ai-assist-report-capabilities');
+  const { manifest } = require('../../../src/services/ai-assist-action-registry');
+  const { textPlannerRequest } = require('../../../src/services/ai-assist-report-ranking');
+  const question = 'Please create a customer group named Family';
+  const selection = JSON.stringify({toolUse:{name:'customer_group',input:{name:'Family'}}});
+
+  test.each(['anthropic','openai','google','openrouter'])('%s receives only the offered action contract', async provider => {
+    configured(provider,'fixture');
+    jest.spyOn(require('../../../src/services/ai-budget'),'record').mockResolvedValue(0);
+    global.fetch = jest.fn().mockResolvedValue({ok:true,json:async()=>({
+      choices:[{message:{content:selection}}],content:[{text:selection}],
+      candidates:[{content:{parts:[{text:selection}]}}],
+      usage:{input_tokens:150,output_tokens:30,prompt_tokens:150,completion_tokens:30},
+      usageMetadata:{promptTokenCount:150,candidatesTokenCount:30,totalTokenCount:180}
+    })});
+    const run = commands => clarify(question,'action',{mode:'ask',commands},request=>service.ask(request,context));
+    const result = await run(['customer_group']);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    const prompt = JSON.parse(body.contents?.[0].parts[0].text || body.messages.at(-1).content[0].text);
+    expect(prompt.question).toBe(question);
+    expect(prompt.tools.customer_group.input.required).toEqual(['name']);
+    expect(prompt.tools.customer_group.input.properties.name.type).toBe('string');
+    expect(prompt.tools).not.toHaveProperty('discount_items');
+    expect(result).toMatchObject({proposedTool:'customer_group'});
+    const denied = await run(['cash_sale']);
+    expect(denied.proposedTool).toBeUndefined();
+    expect(denied.command).toBeUndefined();
+  });
+
+  test('wide discovery preserves every offered schema and prior context within the prompt limit',async()=>{
+    const grants=Object.fromEntries(Object.values(reportGates).flat().map(key=>[key,true]));
+    const commands=manifest().map(entry=>entry.name);
+    let inspected=false;
+    await clarify('Which products had the highest quantity sold?', 'interpret',
+      {...grants,mode:'ask',commands,basketAllowed:true,expiryAllowed:true,expiryPricingAllowed:true},
+      async request=>{
+        const original=JSON.stringify(request);
+        const data=JSON.parse(request.prompt);
+        data.lastReport={intent:'recorded_total',period:'yesterday'};
+        const projected=textPlannerRequest({...request,prompt:JSON.stringify(data)},service.MAX_PROMPT_CHARS);
+        expect(projected.prompt.length).toBeLessThanOrEqual(service.MAX_PROMPT_CHARS);
+        const payload=JSON.parse(projected.prompt);
+        expect(payload.lastReport).toEqual(data.lastReport);
+        expect(payload.question).toEqual(data.question);
+        expect(payload.reports.total).toEqual(data.reports.total);
+        expect(payload.reports.items).toEqual(data.reports.items);
+        expect(payload.tools.report.input.properties.report.enum).toEqual(Object.keys(data.reports));
+        expect(Object.keys(payload.tools).length).toBeGreaterThan(20);
+        for(const {toolSpec:t} of request.tools) expect(payload.tools[t.name].input).toEqual(t.inputSchema.json);
+        expect(JSON.stringify(request)).toBe(original);
+        inspected=true;
+        return {status:false};
+      });
+    expect(inspected).toBe(true);
+  });
+
+  test('an oversized planner request cannot send partial JSON or incur a charge',async()=>{
+    configured('anthropic','fixture');
+    global.fetch=jest.fn();
+    const result=await service.ask({feature:'assist_report_routing',
+      tools:[{toolSpec:{name:'clarify',description:'Request more information',inputSchema:{json:{type:'object',properties:{}}}}}],
+      prompt:JSON.stringify({question:'a'.repeat(service.MAX_PROMPT_CHARS)})},context);
+    expect(result.status).toBe(false);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

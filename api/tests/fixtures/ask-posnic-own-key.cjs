@@ -50,6 +50,36 @@ test('provider request is fixed-origin, bounded and uses the configured own key;
   assert.ok((await budget.spentThisMonth(context)).total > 0);
 });
 
+test('knowledge indexing respects outstanding voice costs and settles both budgets', async () => {
+  const voice = await budget.withinCap(context, 1.04, {
+    model: 'gpt-realtime-mini', ...budget.voiceTokens(45),
+  });
+  assert.equal(voice.hold.amount, 102960000);
+  let calls = 0;
+  const deps = {
+    settingsFor: async () => ({ ...(await settingsFor()), cap: 1.04 }),
+    fetch: async () => { calls++; return okResponse(); },
+  };
+  const run = (prefs = preferences) => embedding.embed(db, 'tea', context, prefs, deps);
+  await assert.rejects(run(), /overall AI spending limit/);
+  assert.equal(calls, 0);
+  await budget.releaseHold(voice.hold);
+  const balance = async () => (await db.collection('ai_usage_holds').findOne({})).reserved;
+  await assert.rejects(run({ ...preferences, own_key_semantic_budget: 0 }));
+  assert.equal(await balance(), 0);
+  assert.equal(calls, 0);
+  assert.deepEqual(await run(), vector());
+  assert.equal(await balance(), 0);
+  assert.equal((await db.collection(embedding.ledgerCollection).findOne({})).spent, 3520);
+  assert.equal((await budget.spentThisMonth(context)).total, 0.00352);
+  deps.fetch = async () => ({ ok: false, status: 403 });
+  await assert.rejects(run());
+  assert.equal(await balance(), 0);
+  deps.fetch = async () => { throw new Error('timeout'); };
+  await assert.rejects(run(), (error) => error.uncertain);
+  assert.equal(await balance(), Math.ceil(8192 * 0.02 * 8800));
+});
+
 test('concurrent reservations cannot overdraw the independent monthly budget and settle only once', async () => {
   const results = await Promise.allSettled(Array.from({ length: 20 }, () => embedding.reserve(db, context, 1, 25e6, 'INR')));
   const holds = results.filter((x) => x.status === 'fulfilled').map((x) => x.value);
@@ -58,6 +88,21 @@ test('concurrent reservations cannot overdraw the independent monthly budget and
   await assert.rejects(embedding.settle(db, holds[0], 1e6));
   const ledger = await db.collection(embedding.ledgerCollection).findOne({});
   assert.equal(ledger.held, 75e6); assert.equal(ledger.spent, 1e6);
+});
+
+test('inconsistent embedding totals preserve both limits without confirming spend', async () => {
+  const request = () => embedding.embed(db, 'query', context, preferences, {
+    settingsFor: async () => ({...await settingsFor(), cap: 1}),
+    fetch: async () => ({ok:true,json:async()=>({...await okResponse().json(),usage:{prompt_tokens:200,total_tokens:20}})})
+  });
+  await assert.rejects(request(),error=>error.uncertain);
+  const amount=Math.ceil(8192*0.02*8800);
+  assert.equal((await db.collection(embedding.ledgerCollection).findOne({})).held,amount);
+  const state=await budget.monthlySnapshot(context);
+  assert.equal(state.pending,0);
+  assert.equal(state.requests,amount/1e8);
+  assert.equal(state.used,state.requests);
+  assert.equal(state.spend.total,0);
 });
 
 test('known rejection releases its hold while timeout and malformed usage retain holds', async () => {

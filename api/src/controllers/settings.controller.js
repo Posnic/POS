@@ -525,6 +525,9 @@ class SettingController extends BaseController {
       if (!result.status) {
         return res.status(404).json({ type: 'error', message: result.message, data: null });
       }
+      Object.assign(result.data.modules, await require('../services/assist-feature-settings').effective({
+        branchId: result.data.branch_id, licenseId: settingModel.licenseId,
+      }));
       return res.json({ type: 'success', message: 'success', data: result.data });
     } catch (error) {
       console.error('Error in getBranchModules:', error);
@@ -561,6 +564,13 @@ class SettingController extends BaseController {
 
   async updateCommonSettings(req, res) {
     try {
+      // A failed outlet selection must never fall back to editing this till.
+      if (req.body?.target_branch_id !== undefined &&
+          (typeof req.body.target_branch_id !== 'string' || !/^[0-9a-f]{24}$/i.test(req.body.target_branch_id)))
+        return this.error(res, 'Select a valid branch before saving.', 400);
+      if (req.user?.access?.setting?.write === false &&
+          ['module_ai_assist_enable', 'ask_posnic_enabled', 'ai_enabled'].some(key => req.body?.[key] !== undefined))
+        return this.error(res, 'Settings permission required.', 403);
       const messageFields = ['whatsapp_receipt', 'sales_sms', 'sales_mail'];
       if (
         messageFields.some((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key)) &&
@@ -663,6 +673,11 @@ class SettingController extends BaseController {
         }
       }
       const result = await settingsService.updateCommonSettings(data);
+      if (result.status && result.data?.target_branch_id) {
+        await require('../services/assist-feature-settings').reconcile({
+          branchId: result.data.target_branch_id, licenseId: settingModel.licenseId,
+        }, data);
+      }
 
       if (result.status) {
         const response = {
@@ -1278,6 +1293,8 @@ class SettingController extends BaseController {
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.getPriceListsModel();
+      if (result.status && !require('../utils/access-resolver').moduleAccessAllowed(req.user,'customer','read'))
+        result.data = result.data.filter(list => !list.customer_id);
       const code = result.status ? 200 : 400;
       return res.status(code).json({
         type: result.status ? 'success' : 'error',
@@ -1291,6 +1308,9 @@ class SettingController extends BaseController {
   }
 
   async savePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (!moduleAccessAllowed(req.user,'setting','write') || !moduleAccessAllowed(req.user,'customer','read'))
+      return res.status(403).json({type:'error', message:'Customer pricing access required.'});
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.savePriceListModel(req.body || {});
@@ -1307,6 +1327,9 @@ class SettingController extends BaseController {
   }
 
   async deletePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (!moduleAccessAllowed(req.user,'setting','write') || !moduleAccessAllowed(req.user,'customer','read'))
+      return res.status(403).json({type:'error', message:'Customer pricing access required.'});
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.deletePriceListModel(req.params.id || req.query.id);

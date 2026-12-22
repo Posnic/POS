@@ -204,7 +204,7 @@ class CustomerRepository extends BaseModel {
   /**
    * Update customer
    */
-  async update(id, updateData) {
+  async update(id, updateData, reviewedContact) {
     const collection = await this.getCollection(this.collectionName);
     const normalizedData = { ...updateData };
     const unsetEmail =
@@ -218,6 +218,7 @@ class CustomerRepository extends BaseModel {
 
     const result = await collection.findOneAndUpdate(
       {
+        ...(reviewedContact ? {$and:[reviewedContact]} : {}),
         _id: new ObjectId(id),
         license: BaseModel.license,
         is_deleted: { $ne: true },

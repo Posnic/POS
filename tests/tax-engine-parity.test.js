@@ -56,3 +56,37 @@ test('both engines expose the same surface', () => {
   assert.deepStrictEqual(Object.keys(fe).sort(), Object.keys(api).sort());
   assert.strictEqual(fe.round2(30.505), api.round2(30.505));
 });
+
+test('whole units match an independent integer tax calculation at each currency precision', () => {
+  for (const factor of [1, 10, 100, 1000]) {
+    for (const minor of [1, 10, 105, 19999, 78541]) {
+      for (const rate of [350, 500, 1825, 2800]) {
+        for (const qty of [1, 3, 12]) {
+          const price = minor / factor;
+          const numerator = BigInt(minor * qty) * BigInt(rate);
+          const roundedTax = Number((numerator + 5000n) / 10000n) / factor;
+          const gross = Number(BigInt(minor * qty) * 10000n + numerator) / (factor * 10000);
+          for (const engine of [api, fe]) {
+            const result = engine.computeLineTax({
+              sellingPrice: price, itemAmount: price * qty, itemQuantity: qty,
+              taxType: 'exclusive', itemTax: rate / 100, currencyFactor: factor,
+            });
+            assert.strictEqual(result.total, gross);
+            assert.strictEqual(result.taxForItem, roundedTax);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('currency precision also applies to discounts, weighed goods and gross unit pricing', () => {
+  for (const currencyFactor of [1, 10, 1000]) {
+    for (const roundGrossUnit of [false, true]) {
+      for (const v of VECTORS) {
+        const line = { ...v, currencyFactor, roundGrossUnit };
+        assert.deepStrictEqual(fe.computeLineTax(line), api.computeLineTax(line), JSON.stringify(line));
+      }
+    }
+  }
+});

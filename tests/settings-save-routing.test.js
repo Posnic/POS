@@ -22,7 +22,7 @@ function setup() {
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -122,4 +122,91 @@ test('the single Core Save includes changed account sharing only after the branc
     next();
     assert.equal(sharing, 1, 'unchanged account sharing must not be overwritten');
     h.dom.window.close();
+});
+
+test('Features ignores stale outlet responses and disables save until the selected branch loads', () => {
+    const h = setup();
+    try {
+        const p = h.w.PosnicPro, pending = [], errors = [];
+        let selected = 'east';
+        p.settings._modulesRemoteBranch = () => selected;
+        p.settings._moduleToggleIds = ['module_ai_assist_enable','ai_enabled','ask_posnic_enabled'];
+        p.settings.refreshModuleCards = () => {};
+        p.local.get = () => 'home';
+        p.get = (url, ok, fail) => pending.push({url,ok,fail});
+        p.alert = (_, message) => errors.push(message);
+        p.i18n = {t: (_, fallback) => fallback};
+        const panel = h.$('#v-pills-modules');
+        panel.append('<button onclick="PosnicPro.settings.saveModulesTab()">Save</button><div class="module-card"></div>');
+        for (const key of p.settings._moduleToggleIds) panel.find('.module-card').append('<input type="checkbox" id="'+key+'">');
+        const response = (branch_id, value) => ({data:{branch_id,modules:{
+            module_ai_assist_enable:value, ai_enabled:value, ask_posnic_enabled:value
+        }}});
+        p.settings.modulesBranchChanged();
+        selected = 'west';
+        p.settings.modulesBranchChanged();
+        assert.equal(panel.find('button').prop('disabled'),true);
+        p.settings.saveModulesTab();
+        assert.equal(h.requests.length,0);
+        pending[1].ok(response('west',false));
+        pending[0].ok(response('east',true));
+        assert.equal(panel.find('button').prop('disabled'),false);
+        p.settings.saveModulesTab();
+        assert.equal(h.requests[0].data.target_branch_id,'west');
+        for (const key of p.settings._moduleToggleIds) assert.equal(h.requests[0].data[key],'false');
+        selected = 'east';
+        p.settings.modulesBranchChanged();
+        pending[2].fail();
+        p.settings.saveModulesTab();
+        assert.equal(h.requests.length,1);
+        assert.equal(errors.length,1);
+        selected = null;
+        p.settings.modulesBranchChanged();
+        pending[3].ok(response('home',true));
+        p.settings.saveModulesTab();
+        assert.equal(h.requests[1].data.target_branch_id,undefined);
+        for (const key of p.settings._moduleToggleIds) assert.equal(h.requests[1].data[key],'true');
+    } finally { h.dom.window.close(); }
+});
+
+test('the labelled AI Assist switch updates both legacy flags and refreshes only this till after Save', () => {
+    const h = setup();
+    try {
+        const { w, $ } = h;
+        const p = w.PosnicPro;
+        const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/settings_write.html'), 'utf8');
+        const doc = new w.DOMParser().parseFromString(html, 'text/html');
+        const toggle = doc.getElementById('module_ai_assist_enable');
+        assert.equal(doc.getElementById(toggle.getAttribute('aria-labelledby')).textContent.trim(), 'AI Assist');
+        const panel = $('#v-pills-modules');
+        panel.append(toggle.closest('.module-card'),doc.getElementById('ai_enabled'),doc.getElementById('ask_posnic_enabled'));
+        const keys = p.settings._moduleToggleIds = ['module_ai_assist_enable','ai_enabled','ask_posnic_enabled'];
+        const updates = [];
+        p.local = { get: () => '{}', set() {} };
+        p.features = { keepFirstRunFlag: () => true };
+        p.items = { _aiAvailable:true };
+        p.askposnic = { setEnabled: value => updates.push(value) };
+        p.alert = p.applyKotVisibility = p.settings.refreshModuleCards = p.settings.suggestPartner =
+            p.settings.applyModuleNav = p.settings.syncDemoDataAfterSave = () => {};
+        p.shiftWidget = { applyEnabled() {} };
+        const handler = blockAt(source, "$(document).on('change', '#v-pills-modules .module-card-head input.custom-control-input', function () {");
+        w.eval(handler + ');');
+        let complete;
+        p.put = (req,success) => { h.requests.push(JSON.parse(req.data)); complete = success; };
+        for (const value of [true,false,true]) {
+            const count = updates.length;
+            $('#module_ai_assist_enable').prop('checked',value).trigger('change');
+            p.settings.saveModulesTab();
+            for (const key of keys) assert.equal(h.requests.at(-1)[key],String(value));
+            assert.equal(updates.length,count);
+            complete({type:'success'});
+            assert.equal(p.items._aiAvailable,null);
+            assert.equal(updates.at(-1),value);
+        }
+        p.settings._modulesRemoteBranch = () => 'other';
+        $('#module_ai_assist_enable').prop('checked',false).trigger('change');
+        p.settings.saveModulesTab();
+        complete({type:'success'});
+        assert.deepEqual(updates,[true,false,true]);
+    } finally { h.dom.window.close(); }
 });

@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs/promises');
+const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const { currentTenant } = require('../db/tenant-context');
 const platform = require('./ask-posnic-platform.service');
@@ -10,7 +11,7 @@ async function featureState(branchId, licenseId) {
   const values = resolved.data?.values || {};
   return {
     values,
-    enabled: resolved.status && ![false, 'false', 0, '0'].includes(values.module_ai_assist_enable),
+    enabled: resolved.status && require('../utils/ai-assist-switch')(values.module_ai_assist_enable),
     restaurant: ['true', 'enable', 'enabled', '1', 'on', 'yes'].includes(
       String(values.table_options || '')
         .trim()
@@ -44,6 +45,7 @@ async function website(path, body, token) {
             : 6500
     ),
   });
+  if (path === 'support') return require('./help-feedback.service').ticketResult(response);
   if (response.status === 204) return {};
   const data = await response.json();
   if (!response.ok)
@@ -125,13 +127,27 @@ async function access() {
         cloud: data.cloud === true,
         ...(data.cloud === true && Array.isArray(data.assignedModels)
           ? {
-              assignedModels: data.assignedModels.filter(
-                (m) =>
-                  m &&
-                  /^[a-f0-9]{32}$/.test(m.id) &&
-                  typeof m.label === 'string' &&
-                  ['openai', 'anthropic', 'bedrock'].includes(m.provider)
-              ),
+              // Only publish picker fields. The same list authorizes reasoning choices.
+              assignedModels: data.assignedModels
+                .filter(
+                  (m) =>
+                    typeof m?.id === 'string' &&
+                    /^[a-f0-9]{32}$/.test(m.id) &&
+                    typeof m.label === 'string' &&
+                    m.label.trim() &&
+                    ['openai', 'anthropic', 'bedrock'].includes(m.provider)
+                )
+                .map(({ id, label, provider, efforts }) => {
+                  const levels = Array.isArray(efforts)
+                    ? [...new Set(efforts.filter((e) => ['low', 'medium', 'high'].includes(e)))]
+                    : [];
+                  return {
+                    id,
+                    label: label.trim(),
+                    provider,
+                    ...(levels.length ? { efforts: levels } : {}),
+                  };
+                }),
             }
           : {}),
         voice: data.cloud === true && data.voice === true,
@@ -169,9 +185,56 @@ async function guard(req, res, next) {
     next(error);
   }
 }
+async function supportContext(req, s, preferences) {
+  const { transcript, conversation_id } = req.body;
+  const db = await BaseModel.getDb();
+  // Bound outbound diagnostics to one shop retention window. Audit records
+  // stay intact, and a receipt's own expiration can shorten this window.
+  const now = new Date();
+  const at = { $type: 'date', $gte: require('./ask-posnic-retention.service').cutoffFor(preferences, now), $lte: now };
+  const audit = await db
+    .collection('ask_posnic_audit')
+    .find({ ...s, at }, { projection: { event: 1, at: 1 } })
+    .sort({ at: -1 })
+    .limit(20)
+    .toArray();
+  const exchangeId = req.body.exchange_id;
+  const receipt =
+    typeof exchangeId === 'string' &&
+    /^[a-f0-9-]{36}$/i.test(exchangeId) &&
+    (await db
+      .collection('ai_assist_feedback_receipts')
+      .findOne({ ...s, _id: exchangeId, at, expires: { $gt: now } }, { projection: { _id: 1 } }));
+  const chat = typeof conversation_id === 'string' && /^[a-f0-9]{24}$/i.test(conversation_id) &&
+    await db.collection('ask_posnic_conversations').findOne({
+      ...s,
+      _id: new ObjectId(conversation_id),
+      messages: { $elemMatch: { at } },
+    }, { projection: { _id: 1 } });
+  const edition = req.assistAccess.cloud
+    ? 'Cloud'
+    : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
+  const logTail = [
+    'Shop: ' + s.license,
+    'Outlet: ' + s.branch_id,
+    'Operator: ' + s.user_id,
+    'Edition: ' + edition,
+    'Conversation: ' + (chat ? String(chat._id) : 'New chat'),
+    'Server: ' + process.platform,
+    'Client: ' + String(req.headers['user-agent'] || 'unknown').slice(0, 280),
+    'Time: ' + new Date().toISOString(),
+    ...audit.reverse().map((entry) => new Date(entry.at).toISOString() + ' ' + entry.event),
+  ];
+  return {
+    ...(receipt ? { assistExchange: receipt._id } : {}),
+    logTail,
+    attachments: [{ name: 'conversation.txt', data: transcript }],
+  };
+}
+
 async function support(req, res) {
   const s = platform.scope(req);
-  const { email, detail, transcript, conversation_id } = req.body || {};
+  const { email, detail, transcript, include_chat = true } = req.body || {};
   if (
     typeof email !== 'string' ||
     email.length > 180 ||
@@ -184,48 +247,33 @@ async function support(req, res) {
       type: 'error',
       message: 'Enter a reply email and a description (up to 6,500 characters).',
     });
-  if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000)
+  // Existing clients always include a transcript. An explicit opt-out must
+  // contain neither attachment text nor references to archived exchanges.
+  if (typeof include_chat !== 'boolean' ||
+      (!include_chat && ['transcript', 'conversation_id', 'exchange_id'].some(key => Object.hasOwn(req.body, key))))
+    return res.status(400).json({ type: 'error', message: 'Check the selected support attachment.' });
+  if (include_chat && (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000))
     return res
       .status(400)
       .json({ type: 'error', message: 'Include the displayed conversation with your request.' });
-  const db = await BaseModel.getDb();
-  const audit = await db
-    .collection('ask_posnic_audit')
-    .find(s, { projection: { event: 1, at: 1 } })
-    .sort({ at: -1 })
-    .limit(20)
-    .toArray();
-  const exchangeId = req.body.exchange_id;
-  const receipt =
-    typeof exchangeId === 'string' &&
-    /^[a-f0-9-]{36}$/i.test(exchangeId) &&
-    (await db
-      .collection('ai_assist_feedback_receipts')
-      .findOne({ ...s, _id: exchangeId }, { projection: { _id: 1 } }));
-  const edition = req.assistAccess.cloud
-    ? 'Cloud'
-    : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
-  const logTail = [
-    'Shop: ' + s.license,
-    'Outlet: ' + s.branch_id,
-    'Operator: ' + s.user_id,
-    'Edition: ' + edition,
-    'Conversation: ' + (/^[a-f0-9]{24}$/i.test(conversation_id) ? conversation_id : 'New chat'),
-    'Server: ' + process.platform,
-    'Client: ' + String(req.headers['user-agent'] || 'unknown').slice(0, 280),
-    'Time: ' + new Date().toISOString(),
-    ...audit.reverse().map((entry) => new Date(entry.at).toISOString() + ' ' + entry.event),
-  ];
+  const preferences = await platform.getPreferences(req);
+  const verify = require('./ai-assist-verified-read').begin(req, preferences);
+  const context = include_chat ? await supportContext(req, s, preferences) : { logTail: [], attachments: [] };
+  // Contacting support is also available in read mode and Community.
+  await verify();
   const result = await website('support', {
     kind: 'ai-assist',
     email,
     subject: 'AI Assist support',
     name: String(req.user.username || s.user_id),
     detail: detail.trim(),
-    ...(receipt ? { assistExchange: receipt._id } : {}),
-    logTail,
-    attachments: [{ name: 'conversation.txt', data: transcript }],
-  });
+    ...context,
+  }).catch(() => ({
+    status: 503,
+    message: 'Could not confirm your support request. Check your connection before retrying.',
+  }));
+  if (result.status !== 200)
+    return res.status(result.status).json({ type: 'error', message: result.message });
   return res.json({ type: 'success', data: { reference: result.reference } });
 }
 async function dictate(req, res) {
@@ -261,5 +309,6 @@ module.exports = {
   access,
   website,
   publishedKnowledge,
+  featureState,
   enabled,
 };

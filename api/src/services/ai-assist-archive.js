@@ -1,4 +1,5 @@
 'use strict';
+const { effectiveType } = require('../utils/access-resolver');
 
 const { randomUUID, randomBytes, createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
@@ -45,7 +46,7 @@ function reportedContext(req) {
   return {
     operatorName: clean(req.user?.username),
     operatorEmail: clean(req.user?.email),
-    operatorRole: clean(req.user?.role || req.user?.usertype),
+    operatorRole: clean(effectiveType(req.user)),
     outletName: clean(req.tenantContext?.branchName),
     outletCountry: clean(req.tenantContext?.branchCountry),
     ...(typeof req.assistAccess?.restaurant === 'boolean'

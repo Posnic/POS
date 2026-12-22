@@ -2149,32 +2149,54 @@ if ($wrapper.length) {
         return v && String(v) !== String(sessionBranch) ? v : null;
     },
     modulesBranchChanged: function () {
-        var remote = PosnicPro.settings._modulesRemoteBranch();
-        if (!remote) {
-            $('#modules_remote_note').hide();
-            // Back home: the server is the truth for this till's switches.
-            PosnicPro.settings.viewSettings();
-            return;
+        var settings = PosnicPro.settings;
+        var remote = settings._modulesRemoteBranch();
+        var target = remote || PosnicPro.local.get('branch_id_set');
+        var request = settings._moduleRequest = (settings._moduleRequest || 0) + 1;
+        var $panel = $('#v-pills-modules');
+        var $save = $panel.find('button[onclick*="saveModulesTab"]');
+        var $cards = $panel.find('.module-card');
+        settings._modulesPending = true;
+        $panel.attr('aria-busy', 'true');
+        $save.prop('disabled', true);
+        $cards.attr('inert', '');
+        $('#modules_remote_note').hide();
+        function current() {
+            return settings._moduleRequest === request && settings._modulesRemoteBranch() === remote;
         }
-        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(remote), function (response) {
+        function failed() {
+            if (!current()) return;
+            $panel.removeAttr('aria-busy');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
+        }
+        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(target), function (response) {
+            if (!current()) return;
             var d = response && response.data;
-            if (!d || !d.modules) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch')); return; }
-            PosnicPro.settings._moduleToggleIds.forEach(function (key) {
+            if (!d || !d.modules || String(d.branch_id) !== String(target)) { failed(); return; }
+            settings._moduleToggleIds.forEach(function (key) {
                 if (d.modules[key] !== undefined) {
                     $('#' + key).prop('checked', d.modules[key] === true);
                 }
             });
-            PosnicPro.settings.refreshModuleCards();
-            $('#modules_remote_note span').text(
-                'Editing ' + (d.branch_name || 'another branch') + ' - saving here changes THAT branch only; this till is untouched.'
-            );
-            $('#modules_remote_note').show();
-        }, function () {
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
-        });
+            settings._demoWasOn = d.modules.module_demo_data_enable !== false;
+            settings._featuresDirty = false;
+            settings._modulesPending = false;
+            $panel.removeAttr('aria-busy');
+            $cards.removeAttr('inert');
+            $save.prop('disabled', false);
+            settings.refreshModuleCards();
+            if (remote) {
+                $('#modules_remote_note span').text(
+                    'Editing ' + (d.branch_name || 'another branch') + '. Changes apply only to this branch.'
+                );
+                $('#modules_remote_note').show();
+            }
+        }, failed);
     },
     saveModulesTab: function () {
+        if (PosnicPro.settings._modulesPending) return;
         var remote = PosnicPro.settings._modulesRemoteBranch();
+        var request = PosnicPro.settings._moduleRequest;
         // Features never submits hidden Core Settings fields or receipt data.
         var payload = { modules_only: true };
         if (remote) payload.target_branch_id = remote;
@@ -2190,7 +2212,7 @@ if ($wrapper.length) {
             data: JSON.stringify(payload)
         }, function (response) {
             if (response.type === 'success') {
-                PosnicPro.settings._featuresDirty = false;
+                if (request === PosnicPro.settings._moduleRequest) PosnicPro.settings._featuresDirty = false;
                 if (!remote) {
                     var general = {};
                     try { general = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* empty cache */ }
@@ -2208,10 +2230,14 @@ if ($wrapper.length) {
                     PosnicPro.applyKotVisibility(general.table_options);
                     PosnicPro.shiftWidget.applyEnabled();
                     PosnicPro.settings.applyModuleNav();
+                    if (PosnicPro.items) PosnicPro.items._aiAvailable = null;
+                    if (PosnicPro.askposnic && typeof PosnicPro.askposnic.setEnabled === 'function') {
+                        PosnicPro.askposnic.setEnabled(general.module_ai_assist_enable !== false);
+                    }
                     $('.cashRegisterModule').toggle(general.cash_register_enable);
                     if (general.cash_register_enable) PosnicPro.local.set('branch_has_no_registers', '');
                 }
-                PosnicPro.settings.syncDemoDataAfterSave();
+                if (!remote && request === PosnicPro.settings._moduleRequest) PosnicPro.settings.syncDemoDataAfterSave();
                 PosnicPro.alert('success', remote ? 'Features saved for ' + branchLabel : 'Feature switches saved');
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -10119,7 +10145,7 @@ PosnicPro.settings.ai = {
         $('#ai_key_status').toggle(on && saved && !replacing);
         $('#ai_api_key').toggle(on && (!saved || replacing));
         $('#ai_key_cancel').toggle(on && saved && replacing);
-        $('#ai_spend_row').toggle(on && $('#ai_spend_table').children().length > 0);
+        $('#ai_spend_row').toggle($('#ai_spend_table').children().length > 0 || !!$('#ai_spend_status').text() || !!$('#ai_spend_total').text());
         /*
          * SET UP: with a key saved, the provider, the key, the how-to and the
          * limit are answered questions, and the form folds to one line that
@@ -10183,6 +10209,10 @@ PosnicPro.settings.ai = {
             dish_facts: PosnicPro.i18n.t('lang_ai_dish_details', 'Dish details'),
             item_translation: PosnicPro.i18n.t('lang_item_translations', 'Translations'),
             item_description: PosnicPro.i18n.t('lang_ai_feature_item_description', 'Item descriptions'),
+            assist_report_routing: PosnicPro.i18n.t('lang_ai_feature_report_routing', 'Report selection'),
+            assist_feature_discovery: PosnicPro.i18n.t('lang_ai_feature_discovery', 'Feature lookup'),
+            assist_pdf_lines: PosnicPro.i18n.t('lang_ai_feature_pdf_lines', 'Document review'),
+            assist_ocr_text: PosnicPro.i18n.t('lang_ai_feature_ocr_text', 'Text recognition'),
             ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'AI Assist answers'),
             ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'AI Assist source checks'),
             ask_posnic_document_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_document_embedding', 'Knowledge indexing'),
@@ -10211,9 +10241,65 @@ PosnicPro.settings.ai = {
      * a shop that set up and left still sees the month at a glance.
      */
     loadSpend: function () {
+        var panel = $('#ai_spend_table')[0];
+        if (!panel) return;
+        var sequence = panel.spendSequence = (panel.spendSequence || 0) + 1;
+        var outlet = PosnicPro.local.get('branch_id_set');
+        var current = function () {
+            return sequence === panel.spendSequence && panel === $('#ai_spend_table')[0] && outlet === PosnicPro.local.get('branch_id_set');
+        };
+        var region = $('#ai_spend_row');
+        var status = $('#ai_spend_status');
+        var title = $('#ai_spend_heading');
+        if (panel.contains(document.activeElement)) title.trigger('focus');
+        $(panel).empty();
+        $('#ai_spend_overview,#ai_configured_spent_wrap,#ai_spend_meter,#ai_spend_row > small').hide();
+        $('#ai_spend_total,#ai_spend_remaining,#ai_spend_meter_text,#ai_configured_spent,#ai_live_voice_rate').empty();
+        $('#ai_spend_meter').removeAttr('aria-valuenow aria-valuetext');
+        region.show();
+        status.text(PosnicPro.i18n.t('lang_ai_usage_loading', 'Checking monthly usage…'));
+        var active = function () {
+            if (current()) return true;
+            if (panel.spendSequence === sequence && panel === $('#ai_spend_table')[0]) {
+                status.empty();
+                region.hide();
+            }
+            return false;
+        };
+        var unavailable = function () {
+            if (!active()) return;
+            status.text(PosnicPro.i18n.t('lang_ai_spend_unavailable',
+                'Monthly usage is unavailable. Check again before relying on your remaining limit.'));
+            $('<button type="button" class="ai-usage-retry">')
+                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).appendTo($(panel).empty())
+                .on('click', function () { if (current()) PosnicPro.settings.ai.loadSpend(); });
+            PosnicPro.settings.ai.syncRows();
+        };
         PosnicPro.get('items/aiSpend', {}, function (response) {
+            if (!active()) return;
             var data = (response && response.data) || {};
-            var rows = data.features || [];
+            if (data.unavailable || !Array.isArray(data.features)) return unavailable();
+            var rows = data.features;
+            var limit = data.budget || {};
+            var valid = function (value) {
+                return (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+                    Number.isFinite(Number(value)) && Number(value) >= 0;
+            };
+            if (!valid(data.total) || (data.cap != null && !valid(data.cap)) ||
+                rows.some(function (row) { return !row || !valid(row.spent); })) return unavailable();
+            if (data.budget) {
+                var parts = [limit.recorded, limit.pending, limit.unconfirmed_voice, limit.unconfirmed_requests ?? 0];
+                if (!parts.every(valid) || !valid(limit.counted)) return unavailable();
+                var units = function (value) { return Math.round(Number(value) * 1e8); };
+                var used = units(limit.counted);
+                var sum = parts.reduce(function (acc, value) { return acc + units(value); }, 0);
+                if (!Number.isSafeInteger(used) || sum !== used) return unavailable();
+                if (Number(data.cap) > 0 && (!valid(limit.remaining) ||
+                    units(limit.remaining) !== Math.max(0, units(data.cap) - used) ||
+                    limit.exhausted !== (used >= units(data.cap)))) return unavailable();
+            }
+            $('#ai_spend_overview,#ai_spend_row > small').show();
+            status.empty();
             var host = $('#ai_spend_table').empty();
             var sym = PosnicPro.settings.ai.currencySymbol(data);
             var esc = PosnicPro.escapeHtml;
@@ -10221,32 +10307,66 @@ PosnicPro.settings.ai = {
                 $('#ai_live_voice_rate').text(PosnicPro.i18n.t('lang_ai_live_voice_rate', 'About {amount} for each minute of conversation, counted against the monthly limit while the call is on.')
                     .replace('{amount}', sym + ' ' + data.voice.per_minute));
             }
-            if (!rows.length) {
-                $('#ai_configured_spent_wrap').hide();
-                PosnicPro.settings.ai.syncRows();
-                return;
+            var managed = Number(data.managed_calls) || 0;
+            if (!rows.length && !managed && !Number(limit.counted ?? data.total)) {
+                $('<p class="ai-spend-empty">').text(PosnicPro.i18n.t('lang_ai_usage_empty',
+                    'No AI usage recorded this month.')).appendTo(host);
             }
+            var showMinutes = rows.some(function (row) { return row.seconds > 0; });
             var html = '<table class="ai-spend"><thead><tr>'
-                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_spend_feature', 'What')) + '</th>'
+                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_usage_feature', 'Feature')) + '</th>'
                 + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_calls', 'Calls')) + '</th>'
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>'
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_cost', 'About')) + '</th>'
+                + (showMinutes ? '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>' : '')
+                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_usage_estimate', 'Estimate')) + '</th>'
                 + '</tr></thead><tbody>';
             for (var i = 0; i < rows.length; i += 1) {
                 var row = rows[i];
                 var minutes = row.seconds > 0 ? (row.seconds / 60).toFixed(1) : '';
                 html += '<tr><td>' + esc(PosnicPro.settings.ai.featureLabel(row.feature)) + '</td>'
                     + '<td class="num">' + esc(row.calls != null ? String(row.calls) : '') + '</td>'
-                    + '<td class="num">' + esc(minutes) + '</td>'
+                    + (showMinutes ? '<td class="num">' + esc(minutes) + '</td>' : '')
                     + '<td class="num">' + esc(sym + ' ' + row.spent) + '</td></tr>';
             }
             html += '</tbody></table>';
-            host.html(html);
-            $('#ai_spend_total').text(sym + ' ' + (data.total || '0.00'));
+            if (rows.length) host.html(html);
+            if (managed) {
+                $('<div class="ai-spend-managed">').append(
+                    $('<strong>').text(PosnicPro.i18n.t('lang_ai_managed_calls', 'Posnic-managed calls') + ' · ' + managed),
+                    $('<small class="d-block mt-1">').text(PosnicPro.i18n.t('lang_ai_managed_limit', 'These calls are tracked separately from your own API key limit.'))
+                ).appendTo(host);
+            }
+            if (data.legacy_calls > 0) {
+                $('<small class="d-block my-2">').text(PosnicPro.i18n.t('lang_ai_legacy_calls',
+                    'Older calls with no payer breakdown still count toward the limit ({count}).').replace('{count}', String(data.legacy_calls))).appendTo(host);
+            }
             var cap = Number(data.cap) || 0;
-            var total = Number(data.total) || 0;
+            var total = Number(limit.counted != null ? limit.counted : data.total) || 0;
+            function amount(n) {
+                if (n > 0 && n < 0.0001) return '< ' + sym + ' 0.0001';
+                return sym + ' ' + Number(n).toFixed(4).replace(/(\.\d{2}\d?)0$/, '$1').replace(/(\.\d{2})0$/, '$1');
+            }
+            var hasBalance = cap > 0 && limit.remaining != null;
+            $('#ai_spend_balance').toggle(hasBalance);
+            if (hasBalance) $('#ai_spend_remaining').text(limit.exhausted ?
+                PosnicPro.i18n.t('lang_ai_cap_reached', 'Limit reached') : amount(limit.remaining));
+            if (limit.pending || limit.unconfirmed_voice || limit.unconfirmed_requests) {
+                var summary = $('<div class="ai-spend-breakdown">').prependTo(host);
+                function entry(key, label, value) {
+                    var line = $('<div>').appendTo(summary);
+                    $('<span>').text(PosnicPro.i18n.t(key, label)).appendTo(line);
+                    $('<strong>').text(amount(value)).appendTo(line);
+                }
+                entry('lang_ai_spend_recorded', 'Recorded usage', limit.recorded);
+                if (limit.pending) entry('lang_ai_spend_pending', 'Reserved for requests', limit.pending);
+                if (limit.unconfirmed_requests) entry('lang_ai_unconfirmed_requests', 'Unconfirmed requests', limit.unconfirmed_requests);
+                if (limit.unconfirmed_voice) entry('lang_ai_voice_pending', 'Unconfirmed voice', limit.unconfirmed_voice);
+                $('<small>').text(PosnicPro.i18n.t('lang_ai_spend_commitments',
+                    'Reservations and unconfirmed usage reduce the available limit. Check the provider’s records before retrying an interrupted request.')).appendTo(summary);
+            }
+            $('#ai_spend_total').text(amount(total));
             if (cap > 0) {
                 var pct = Math.min(100, Math.round((total / cap) * 100));
+                if (pct === 100 && limit.exhausted === false) pct = Math.min(99.9, Math.round(1000 * total / cap) / 10);
                 $('#ai_spend_meter').show();
                 $('#ai_spend_meter_bar').css('width', pct + '%').toggleClass('is-near', pct >= 80);
                 $('#ai_spend_meter_text').text(PosnicPro.i18n.t('lang_ai_spend_of_cap', '{pct}% of the {cap} monthly limit')
@@ -10255,10 +10375,12 @@ PosnicPro.settings.ai = {
                 $('#ai_spend_meter').hide();
                 $('#ai_spend_meter_text').text(PosnicPro.i18n.t('lang_ai_spend_no_cap', 'No monthly limit is set.'));
             }
-            $('#ai_configured_spent').text('\u2248 ' + sym + ' ' + (data.total || '0.00'));
+            $('#ai_spend_meter').attr({'aria-valuenow': cap > 0 ? pct : null,
+                'aria-valuetext': cap > 0 ? $('#ai_spend_meter_text').text() : null});
+            $('#ai_configured_spent').text('\u2248 ' + amount(total));
             $('#ai_configured_spent_wrap').show();
             PosnicPro.settings.ai.syncRows();
-        }, function () { /* no meter is not a broken page */ });
+        }, unavailable);
     },
 
     /*
@@ -10501,13 +10623,60 @@ $(document).on('click', '#save_restaurant_requirements', function() {
 });
 
 
+var assistShopLoad=0;
+function assistShopIdentity(){
+    return JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
+}
+function lockAssistShopModels(host,message){
+    if(!host?.isConnected)return;
+    assistShopLoad++;
+    assistCatalogRequest++;
+    delete host.dataset.scope;
+    delete host.dataset.identity;
+    $('#assist_shop_available').empty();
+    $('#assist_shop_key,#assist_shop_custom_model').val('');
+    $('#assist_shop_add,#assist_shop_save,#assist_shop_signin,#assist_shop_key').prop('disabled',true);
+    $('#assist_shop_model').empty().trigger('change');
+    var editor=document.getElementById('assist_model_editor');
+    if(editor?.open)editor.close();
+    $('#assist_shop_list').removeAttr('aria-busy').empty();
+    $('#assist_shop_mode_notice').remove();
+    $('#assist_shop_status').text(message+' ').append(
+        $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels)
+    );
+}
 function loadAssistShopModels(){
     var host=document.getElementById('assist_shop_setup');
     if(!host)return;
+    var version=++assistShopLoad, identity=assistShopIdentity();
     PosnicPro.get('ask-posnic/access',function(response){
-        if(!host.isConnected)return;
+        if(!host.isConnected || version!==assistShopLoad)return;
         var models=response.data && response.data.models;
         host.hidden=!models || !models.canConfigure;
+        if(identity!==assistShopIdentity() || host.hidden){
+            lockAssistShopModels(host,'Shop access changed.');
+            host.hidden=true;
+            $('#ask-tab-models').prop('hidden',true);
+            var settings=PosnicPro.askposnic;
+            if(settings?.activeSettingsTab==='models')settings.settingsTab(settings.admin && settings.enabled?'general':'history');
+            return;
+        }
+        $('#assist_shop_status button').parent().empty();
+        var readOnly=!models?.configurationScope || !['ask','auto'].includes(response.data?.mode);
+        var editor=document.getElementById('assist_model_editor');
+        if(editor?.open && (readOnly || host.hidden || host.dataset.scope!==models.configurationScope))editor.close();
+        host.dataset.scope=models?.configurationScope||'';
+        host.dataset.identity=identity;
+        $('#assist_shop_add').prop('disabled',readOnly);
+        $('#assist_shop_mode_notice').remove();
+        if(!host.hidden && readOnly){
+            $('<div id="assist_shop_mode_notice" role="status">')
+                .append($('<div>').append($('<strong>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')))
+                    .append($('<span>').text(PosnicPro.i18n.t('lang_choose_ask_before_changes_in_ai_assist_the', 'Choose Ask before changes in AI Assist, then refresh access here.'))))
+                .append($('<button type="button" class="btn btn-outline-primary btn-sm">')
+                    .text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels))
+                .insertBefore('#assist_shop_list');
+        }
         $('#ask-tab-models').prop('hidden',host.hidden);
         var assist = PosnicPro.askposnic;
         if (PosnicPro.openAssistModelEditor && location.hash === '#/settings/ai' && $('#v-pills-ai').hasClass('active')) {
@@ -10515,16 +10684,11 @@ function loadAssistShopModels(){
             if (!host.hidden) {
                 assist.preferredSettingsTab = 'models';
                 assist.settingsTab('models');
-                $('#assist_shop_add').trigger('click');
+                if(!readOnly)$('#assist_shop_add').trigger('click');
             }
         }
-        if (assist?.activeSettingsTab === 'models' && host.hidden) {
-            assist.settingsTab(assist.admin && assist.enabled ? 'general' : 'history');
-        } else if (!host.hidden && assist?.preferredSettingsTab === 'models') {
-            assist.settingsTab('models');
-        }
-        var list=$('#assist_shop_list').empty();
-        if(host.hidden)return;
+        if (assist?.preferredSettingsTab === 'models') assist.settingsTab('models');
+        var list=$('#assist_shop_list').removeAttr('aria-busy').empty();
         var workflow = $('#ai_workflow_model');
         var current = workflow.val(), currentLabel = workflow.find(':selected').text();
         workflow.find('option').not(':first').remove();
@@ -10547,45 +10711,102 @@ function loadAssistShopModels(){
             $('<small>').text(PosnicPro.i18n.t('lang_posnic_cloud', 'Posnic Cloud')).appendTo(row);
         });
         var sharedDemo=models.publicDemo||location.hostname==='develop.posnic.io';
-        $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo);
-        $('#assist_shop_key').prop('disabled',sharedDemo);
+        $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo||readOnly);
+        $('#assist_shop_key').prop('disabled',sharedDemo||readOnly);
+        if(readOnly)$('#assist_shop_key').val('');
         if(sharedDemo)$('#assist_shop_status').text(PosnicPro.i18n.t('lang_explore_setup_here_connect_a_real_provider', 'Explore setup here. Connect a real provider on your private Cloud shop.'));
         var endpoints=models.endpoints||[];
         if(endpoints.length && !$('#assist_shop_provider option[value=compatible]').length)$('#assist_shop_provider').append(new Option('Custom compatible provider','compatible'));
         $('#assist_shop_endpoint').empty().append(endpoints.map(url=>new Option(url,url)));
         (models.configured||models.shop||[]).forEach(function(m){
-            var row=$('<div class="d-flex flex-wrap align-items-center justify-content-between mb-2">').appendTo(list);
-            $('<strong>').text(m.label).appendTo(row);
-            function update(action){
-                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),method:'PATCH',data:JSON.stringify({action:action})},function(r){
-                    $('#assist_shop_status').text(r.message||'Model settings updated.');loadAssistShopModels();
-                });
-            }
-            var visibility=$('<label class="mb-0">').appendTo(row);
-            $('<input type="checkbox">').prop('checked',m.visible).appendTo(visibility).on('change',function(){update(this.checked?'show':'hide');});
+            var currentDefault=m.id===models.defaultModel, visible=m.visible!==false;
+            var row=$('<div class="assist-shop-row" role="group">').attr('aria-label',m.label).appendTo(list);
+            var name=$('<div class="assist-shop-name">').appendTo(row);
+            $('<strong>').text(m.label).appendTo(name);
+            var providerLabel=({openrouter:'OpenRouter',openai:'OpenAI',anthropic:'Anthropic',compatible:'Custom provider'})[m.provider]||m.provider;
+            $('<small>').text([providerLabel,currentDefault?'Default for new chats':''].filter(Boolean).join(' · ')).appendTo(name);
+            var visibility=$('<label>').appendTo(row);
+            var toggle=$('<input type="checkbox">').prop('checked',visible).appendTo(visibility);
             visibility.append(' Show in chat');
-            $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(m.id===models.defaultModel?'Use included default':'Make default').prop('disabled',!m.visible).appendTo(row).on('click',()=>update(m.id===models.defaultModel?'included':'default'));
-            $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(PosnicPro.i18n.t('lang_disconnect', 'Disconnect')).appendTo(row).on('click',function(){
-                if(!window.confirm('Disconnect '+m.label+' for this shop?'))return;
-                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),method:'DELETE'},function(r){
-                    $('#assist_shop_status').text(r.message||'Model disconnected.');loadAssistShopModels();
-                });
+            var actions=$('<div class="assist-shop-actions">').appendTo(row);
+            var useDefault=$('<button type="button" class="btn btn-outline-primary btn-sm">')
+                .text(currentDefault?'Use included default':'Make default').prop('disabled',!visible).appendTo(actions);
+            var remove=$('<button type="button" class="btn btn-outline-danger btn-sm">')
+                .text(PosnicPro.i18n.t('lang_disconnect','Disconnect')).appendTo(actions);
+            if(readOnly)toggle.add(useDefault).add(remove).prop('disabled',true);
+            function update(action){
+                if(readOnly||list.attr('aria-busy')==='true')return;
+                var status=$('#assist_shop_status'), disconnect=action==='disconnect';
+                var controls=list.find(':input:enabled');
+                list.attr('aria-busy','true');
+                controls.prop('disabled',true);
+                status.text(disconnect?'Disconnecting model…':'Saving model settings…');
+                function finish(ok,message){
+                    if(!row[0].isConnected)return;
+                    if(identity!==assistShopIdentity()){
+                        lockAssistShopModels(host,'Shop or operator changed.');
+                        return;
+                    }
+                    list.removeAttr('aria-busy');
+                    if(!ok){
+                        controls.prop('disabled',false);
+                        toggle.prop('checked',visible);
+                        status.text(message||'Could not verify the change. Refresh model settings before retrying.');
+                        return;
+                    }
+                    status.text(disconnect?'Model disconnected.':'Model settings updated.');
+                    loadAssistShopModels();
+                }
+                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),assistScope:models.configurationScope,method:disconnect?'DELETE':'PATCH',
+                    quietStatuses:[400,403,404,409],data:disconnect?undefined:JSON.stringify({action:action})},
+                    function(r){finish(r?.type==='success',r?.message);},
+                    function(xhr){
+                        if(row[0].isConnected && xhr?.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+                            lockAssistShopModels(host,'Shop or operator changed.');
+                            return;
+                        }
+                        finish(false,xhr?.responseJSON?.message);
+                    });
+            }
+            toggle.on('change',function(){update(this.checked?'show':'hide');});
+            useDefault.on('click',()=>update(currentDefault?'included':'default'));
+            remove.on('click',function(){
+                if(window.confirm('Disconnect '+m.label+' for this shop?'))update('disconnect');
             });
         });
+    },function(){
+        if(!host.isConnected || version!==assistShopLoad)return;
+        lockAssistShopModels(host,'Could not refresh model settings.');
     });
 }
 $(document).on('click','[data-assist-dialog]',function(){
     var dialog=document.getElementById(this.dataset.assistDialog);
     if(!dialog || dialog.open)return;
     if(dialog.id==='assist_model_editor'){
-        $('#assist_model_result').text($('#assist_shop_status').text());
+        var host=document.getElementById('assist_shop_setup');
+        if(!host.dataset.scope || host.dataset.identity!==assistShopIdentity() || this.disabled){
+            loadAssistShopModels();return;
+        }
+        var session=assistEditorSession={host:host,dialog:dialog,scope:host.dataset.scope,identity:host.dataset.identity};
+        $('#assist_model_editor-tab-0').trigger('click');
+        $('#assist_shop_limit,#assist_shop_timeout').each(function(){this.value=this.defaultValue;});
+        $('#assist_model_result').text('');
+        $('#assist_shop_key,#assist_shop_custom_model').val('');
+        $('#assist_shop_custom_notice').prop('hidden',true);
+        updateAssistCredentialActions();
+        dialog.showModal();
         loadAssistProviderCatalog();
         dialog.addEventListener('close',function(){
+            if(assistEditorSession!==session)return;
+            assistEditorSession=null;
+            session.controls?.prop('disabled',false);
+            if($('#assist_shop_add').prop('disabled'))$('#assist_shop_key,#assist_shop_save,#assist_shop_signin').prop('disabled',true);
             assistCatalogRequest++;
             $('#assist_shop_key,#assist_shop_custom_model').val('');
             $('#assist_shop_model').empty().trigger('change');
             if(!$('#assist_shop_cancel').prop('hidden'))$('#assist_shop_cancel').trigger('click');
         },{once:true});
+        return;
     }
     dialog.showModal();
 }).on('click','[data-assist-dismiss]',function(){ this.closest('dialog').close(); })
@@ -10603,8 +10824,30 @@ $(document).on('click','[data-assist-dialog]',function(){
     if(next===undefined)return;
     e.preventDefault();tabs[next].click();tabs[next].focus();
 });
-var assistCatalogRequest = 0;
+var assistCatalogRequest = 0, assistEditorSession=null;
+function currentAssistEditor(session){
+    if(!session || session!==assistEditorSession || !session.dialog.open || !session.host.isConnected)return false;
+    if(session.identity!==assistShopIdentity() || session.scope!==session.host.dataset.scope){
+        lockAssistShopModels(session.host,'Shop or operator changed.');
+        return false;
+    }
+    return true;
+}
+function updateAssistCredentialActions(){
+    var openRouter=$('#assist_shop_provider').val()==='openrouter';
+    var signIn=openRouter && !$('#assist_shop_key').val().trim();
+    $('#assist_shop_signin').prop('hidden',!signIn);
+    $('#assist_shop_save').prop('hidden',signIn);
+    $('#assist_shop_key_help').prop('hidden',!openRouter);
+}
+function updateAssistModelChoice(){
+    var custom=$('#assist_shop_custom_model').val().trim();
+    $('#assist_shop_custom_notice').prop('hidden',!custom).find('span').text(custom?'Custom model · '+custom:'');
+    $('#assist_shop_model').prop('disabled',!!custom || $('#assist_shop_model option').length<2).trigger('change.select2');
+}
 function loadAssistProviderCatalog() {
+    var session=assistEditorSession;
+    if(!currentAssistEditor(session)||session.saving)return;
     var request = ++assistCatalogRequest;
     var provider = $('#assist_shop_provider').val();
     var select = $('#assist_shop_model'), status = $('#assist_shop_catalog_status');
@@ -10620,56 +10863,115 @@ function loadAssistProviderCatalog() {
     if (provider !== 'openrouter') body.key = key;
     if (provider === 'compatible') body.endpoint = $('#assist_shop_endpoint').val();
     function failed(message) {
-        if (request === assistCatalogRequest) status.text(message || PosnicPro.i18n.t('lang_assist_catalog_failed', 'Could not load models. Choose Refresh models to retry.'));
+        if (request === assistCatalogRequest && currentAssistEditor(session)) status.text(message || PosnicPro.i18n.t('lang_assist_catalog_failed', 'Could not load models. Choose Refresh models to retry.'));
     }
-    PosnicPro.request({url:'ask-posnic/shop-models/catalog',method:'POST',data:JSON.stringify(body)}, function(response) {
-        if (request !== assistCatalogRequest) return;
+    PosnicPro.request({url:'ask-posnic/shop-models/catalog',assistScope:session.scope,quietStatuses:[400,403,429,502,503],method:'POST',data:JSON.stringify(body)}, function(response) {
+        if (request !== assistCatalogRequest || !currentAssistEditor(session)) return;
         if (!Array.isArray(response.data)) { failed(response.message); return; }
         select.append(new Option(PosnicPro.i18n.t('lang_assist_choose_model', 'Choose model'), ''));
         response.data.forEach(function(model) { select.append(new Option(model.label, model.id)); });
         if (previous && response.data.some(function(model) { return model.id === previous; })) select.val(previous);
-        select.prop('disabled', !response.data.length).trigger('change');
+        updateAssistModelChoice();select.trigger('change');
         if ($.fn.select2 && !select.hasClass('select2-hidden-accessible')) {
             select.select2({width:'100%', dropdownParent:$('#assist_model_editor'), minimumResultsForSearch:0});
         }
         status.text(response.data.length ? '' : PosnicPro.i18n.t('lang_assist_catalog_empty', 'This provider returned no chat models.'));
-    }, function(error) { failed(error.responseJSON?.message); });
+    }, function(error) {
+        if(request===assistCatalogRequest && currentAssistEditor(session) && error.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+            lockAssistShopModels(session.host,'Shop or operator changed.');
+            return;
+        }
+        failed(error.responseJSON?.message);
+    });
 }
-$(document).on('change','#assist_shop_provider,#assist_shop_endpoint',function(){
+$(document).on('input','#assist_shop_custom_model',updateAssistModelChoice)
+.on('click','#assist_shop_custom_notice button',function(){
+    $('#assist_shop_custom_model').val('');updateAssistModelChoice();
+    $('#assist_shop_model').trigger('focus');
+}).on('change','#assist_shop_provider,#assist_shop_endpoint',function(){
     var provider = $('#assist_shop_provider').val();
     $('#assist_shop_key,#assist_shop_custom_model').val('');
-    $('#assist_shop_signin').prop('hidden',provider !== 'openrouter');
+    updateAssistModelChoice();
+    $('#assist_model_result').text('');
+    updateAssistCredentialActions();
     $('#assist_shop_endpoint').prop('hidden',provider !== 'compatible');
     loadAssistProviderCatalog();
 }).on('input','#assist_shop_key',function(){
+    updateAssistCredentialActions();
     if ($('#assist_shop_provider').val() === 'openrouter') return;
     assistCatalogRequest++;
     $('#assist_shop_model').empty().prop('disabled',true).trigger('change');
 }).on('change','#assist_shop_key',function(){
+    updateAssistCredentialActions();
     if ($('#assist_shop_provider').val() !== 'openrouter') loadAssistProviderCatalog();
 }).on('click','#assist_shop_reload',loadAssistProviderCatalog);
 $(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
-    var host=document.getElementById('assist_shop_setup'),provider=$('#assist_shop_provider').val(),model=($('#assist_shop_custom_model').val() || $('#assist_shop_model').val() || '').trim();
-    var status=$('#assist_model_result'),buttons=$('#assist_shop_save,#assist_shop_signin');
-    if(!model){status.text(PosnicPro.i18n.t('lang_assist_choose_test_model', 'Choose a model to test.'));$('#assist_shop_model').trigger('focus');return;}
-    var originShop=JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
+    var session=assistEditorSession;
+    if(!currentAssistEditor(session)||session.saving||this.disabled)return;
+    var provider=$('#assist_shop_provider').val();
+    var model=$('#assist_shop_custom_model').val().trim() || $('#assist_shop_model').val();
+    var status=$('#assist_model_result');
+    function explain(message,field,advanced){
+        $('#assist_model_editor-tab-'+(advanced?'1':'0')).trigger('click');
+        status.text(message);
+        $(field).trigger('focus');
+        status[0].scrollIntoView({block:'nearest'});
+    }
+    var signin=this.id==='assist_shop_signin';
+    if(!signin && !$('#assist_shop_key').val().trim()){
+        explain('Enter your provider API key.','#assist_shop_key');return;
+    }
+    if(!model){
+        explain(PosnicPro.i18n.t('lang_assist_choose_test_model','Choose a model to test.'),'#assist_shop_model');return;
+    }
+    for(var field of $('#assist_shop_limit,#assist_shop_timeout').get()){
+        if(!field.value || !field.checkValidity()){
+            explain('Enter a whole number from '+field.min+' to '+field.max+'.',field,true);return;
+        }
+    }
     var body={provider:provider,model:model,maxTokens:Number($('#assist_shop_limit').val()),timeout:Number($('#assist_shop_timeout').val()),endpoint:$('#assist_shop_endpoint').val()};
-    buttons.prop('disabled',true);
+    var controls=$(session.dialog).find('input:enabled,select:enabled,button:enabled').not('[data-assist-dismiss],#assist_shop_cancel');
+    session.saving=true;
+    session.controls=controls;
+    controls.prop('disabled',true);
     try{
-        if(this.id==='assist_shop_signin'){
-            var result=await authorizeAssistOpenRouter();
-            Object.assign(body,result);
-        }else body.key=$('#assist_shop_key').val();
-        if(!host.isConnected || $('#assist_shop_provider').val()!==provider || originShop!==JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]))return;
-        status.text('Testing the model…');
+        if(signin){
+            status.text('Waiting for OpenRouter sign-in…');
+            Object.assign(body,await authorizeAssistOpenRouter());
+        }else body.key=$('#assist_shop_key').val().trim();
+        if(!currentAssistEditor(session))return;
+        status.text('Testing '+model+'…');
+        status[0].scrollIntoView({block:'nearest'});
         await new Promise(function(resolve,reject){
-            PosnicPro.request({url:'ask-posnic/shop-models',method:'POST',data:JSON.stringify(body)},function(r){
-                if(r.type!=='success'){reject(Error(r.message||'Connection failed.'));return;}
+            PosnicPro.request({url:'ask-posnic/shop-models',assistScope:session.scope,method:'POST',
+                quietStatuses:[400,403,409,422,429,502,503,504],data:JSON.stringify(body)},function(r){
+                if(r.type!=='success' || r.data?.model!==model){reject(Error(r.message||'Could not verify this connection.'));return;}
                 resolve();
-            },function(r){reject(Error(r.responseJSON?.message||'Connection failed. Check the model, account and key.'));});
+            },function(r){
+                if(currentAssistEditor(session) && r.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+                    lockAssistShopModels(session.host,'Shop or operator changed.');
+                }
+                reject(Error(r.responseJSON?.message||'Connection failed. Check the model, account and key.'));
+            });
         });
-        $('#assist_model_editor')[0].close();$('#assist_shop_key').val('');$('#assist_shop_status').text(PosnicPro.i18n.t('lang_connected_open_ai_assist_and_choose_your_m', 'Connected. Open AI Assist and choose your model.'));loadAssistShopModels();
-    }catch(error){status.text(error.message);}finally{buttons.prop('disabled',false);}
+        if(!currentAssistEditor(session)){
+            if(session.host.isConnected && session.identity===assistShopIdentity() &&
+               session.scope===session.host.dataset.scope && !assistEditorSession)loadAssistShopModels();
+            return;
+        }
+        session.dialog.close();
+        $('#assist_shop_key').val('');
+        $('#assist_shop_status').text(PosnicPro.i18n.t('lang_connected_open_ai_assist_and_choose_your_m','Connected. Open AI Assist and choose your model.'));
+        loadAssistShopModels();
+    }catch(error){
+        if(currentAssistEditor(session)){
+            status.text(error.message);
+            status[0].scrollIntoView({block:'nearest'});
+        }
+    }finally{
+        session.saving=false;
+        if(assistEditorSession===session && session.dialog.open){controls.prop('disabled',false);updateAssistModelChoice();}
+    }
 });
 async function authorizeAssistOpenRouter(){
     if(!window.isSecureContext || !window.BroadcastChannel)throw Error('Open settings in a secure browser or enter an API key manually.');

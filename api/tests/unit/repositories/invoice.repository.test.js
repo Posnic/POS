@@ -3,7 +3,7 @@
 /*
  * Invoices: the invariant worth pinning is the one the design is built on -
  * AN INVOICE NEVER HOLDS MONEY. The mock records every collection name the
- * repository opens; every WRITE must land in 'invoices' and nothing else.
+ * repository opens; drafts write invoices and reserve a branch sequence in counters.
  * `branches` may be READ for the shop's defaults, exactly as quotes do.
  *
  * The lifecycle it pins is the international one: a draft is a proforma
@@ -12,6 +12,9 @@
  */
 
 const mockRequestedCollections = [];
+const mockCounter = {findOneAndUpdate:jest.fn(async (_key,pipeline)=>({
+  seq:pipeline[0].$set.seq.$add[0].$max[1]+1
+}))};
 const mockCollection = {
   find: jest.fn(),
   findOne: jest.fn(),
@@ -29,6 +32,7 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if(name==='counters')return mockCounter;
       return mockCollection;
     }
   };
@@ -84,7 +88,7 @@ describe('InvoiceRepository', () => {
     require('../../../src/db/ensure-index')._reset();
   });
 
-  test('create writes only the invoices collection, numbers INV-000001 and starts from the shop defaults', async () => {
+  test('create reserves the branch sequence and writes only the invoice document, numbers INV-000001 and starts from the shop defaults', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockResolvedValue({
       invoice_due_days: 15,
@@ -99,7 +103,12 @@ describe('InvoiceRepository', () => {
     );
     expect(r.status).toBe(true);
     expect(r.data.invoice_id).toBe('INV-000001');
-    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches','counters']);
+    expect(mockCounter.findOneAndUpdate).toHaveBeenCalledWith(
+      {_id:'invoice-number:'+BRANCH},
+      [{$set:{seq:{$add:[{$max:[{$ifNull:['$seq',0]},0]},1]}}}],
+      {upsert:true,returnDocument:'after',includeResultMetadata:false}
+    );
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     const doc = mockCollection.insertOne.mock.calls[0][0];
@@ -271,6 +280,16 @@ describe('InvoiceRepository', () => {
       expect(set.status).toBe('paid');
       /* the issue date was stamped the first time - not rewritten */
       expect(set.issued_date).toBeUndefined();
+    });
+
+    test('a stale sale snapshot cannot overwrite a newly cancelled or linked invoice', async () => {
+      mockCollection.findOne.mockResolvedValueOnce(invoice()).mockResolvedValueOnce(null);
+      mockCollection.updateOne.mockResolvedValue({ matchedCount: 0 });
+      const result = await repo.applySaleSnapshot(INVOICE, {sale_id: SALE, total: 200, paid_amount: 0}, ctx);
+      expect(mockCollection.updateOne.mock.calls[0][0]).toMatchObject({
+        _id: new ObjectId(INVOICE), status: {$ne:'cancelled'}, sale_id:null
+      });
+      expect(result.status).toBe(false);
     });
 
     test('a cancelled invoice is left alone', async () => {
