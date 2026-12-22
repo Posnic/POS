@@ -49,6 +49,29 @@ test('scan, create and continuously receive through the browser and inventory se
       return { type: 'error', message: e.message };
     }
   });
+  // The sidebar mixes font icons and SVGs. Compare actual label positions.
+  const sidebar = readFileSync(path.join(ui, 'layouts/sidebar.html'), 'utf8');
+  await page.setContent(sidebar);
+  await page.addStyleTag({ path: path.join(ui, 'static/style/css/bootstrap.min.css') });
+  await page.addStyleTag({ path: path.join(ui, 'static/style/css/custom.css') });
+  const inventory = page.locator('#v-pills-inventory');
+  await inventory.evaluate((el) => {
+    document.body.replaceChildren(el);
+    el.className = '';
+    el.style.width = '220px';
+  });
+  const shortcut = inventory.locator('a.qs-entry');
+  assert.equal(await shortcut.isVisible(), false);
+  await shortcut.evaluate((el) => (el.hidden = false));
+  const offsets = await inventory.locator('.vertical-menu > li > a').evaluateAll((links) =>
+    links.map((link) => {
+      const label = document.createRange();
+      label.selectNodeContents(link.querySelector('lang'));
+      return label.getBoundingClientRect().left;
+    })
+  );
+  assert.ok(offsets.length >= 8);
+  assert.equal(new Set(offsets).size, 1);
   await page.setContent(
     readFileSync(path.join(ui, 'modules/quickstock.html'), 'utf8') +
       '<a class="qs-entry" hidden id="qs-sale" href="#">Stock</a>'
