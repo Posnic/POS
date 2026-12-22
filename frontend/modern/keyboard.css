@@ -50,6 +50,8 @@
     border:0;border-bottom:var(--edge);border-radius:0;padding:6px 12px;min-height:46px;
 }
 .keyboard-sale #sale-cart .kb-cols{border-top:2px solid var(--kb-mark);background:var(--kb-tint);color:var(--kb-muted);min-height:37px}
+/* The column already says Unit price. Keep the suffix for speech and Touch. */
+.keyboard-sale #sale-cart .lines .unit-each{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 .keyboard-sale #sale-cart .lines>div{font-size:1.12em;background:transparent}
 .keyboard-sale #sale-cart .lines>div[data-current]{background:var(--kb-active);border-inline-start:4px solid var(--kb-mark);padding-inline-start:8px}
 .keyboard-sale #sale-cart .lines>div>*{grid-row:1;min-width:0;margin:0}

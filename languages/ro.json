@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Aspectul ecranului de vânzare",
+  "lang_touch_layout": "Tactil",
+  "lang_keyboard_sales": "Vânzare din tastatură",
+  "lang_modern_layout": "Modern",
+  "lang_last_change": "Ultima modificare",
   "lang_quick_stock": "Stoc rapid",
   "lang_add_stock": "Adaugă stoc",
   "lang_reduce_stock": "Redu stocul",

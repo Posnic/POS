@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Rozloženie predaja",
+  "lang_touch_layout": "Dotykové",
+  "lang_keyboard_sales": "Predaj klávesnicou",
+  "lang_modern_layout": "Moderné",
+  "lang_last_change": "Posledná zmena",
   "lang_quick_stock": "Rýchly sklad",
   "lang_add_stock": "Pridať zásoby",
   "lang_reduce_stock": "Odobrať zásoby",

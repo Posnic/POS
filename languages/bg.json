@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Изглед на продажбите",
+  "lang_touch_layout": "Сензорен екран",
+  "lang_keyboard_sales": "Продажби с клавиатура",
+  "lang_modern_layout": "Модерен",
+  "lang_last_change": "Последна промяна",
   "lang_quick_stock": "Бърза наличност",
   "lang_add_stock": "Добави наличност",
   "lang_reduce_stock": "Намали наличността",

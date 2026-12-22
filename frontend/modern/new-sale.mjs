@@ -663,9 +663,16 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             const unitPrice=document.createElement('bdi');
             amount.append(unitPrice);
             const unit = item.selectedUnit || item.baseUnit;
+            const showUnit=item.weighed || (promptQuantity && unit);
+            if(!showUnit){
+                const each=document.createElement('span');
+                each.className='unit-each';
+                each.textContent=' '+t('lang_each','each');
+                amount.append(each);
+            }
             line.showPrice=price=>{
                 line.price=price;
-                unitPrice.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' ' + t('lang_each', 'each'));
+                unitPrice.textContent=money(price)+(showUnit?' / '+unit:'');
             };
             line.showPrice(item.price);
             if (item.weighed) {

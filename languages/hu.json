@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Értékesítési nézet",
+  "lang_touch_layout": "Érintőképernyő",
+  "lang_keyboard_sales": "Eladás billentyűzettel",
+  "lang_modern_layout": "Modern",
+  "lang_last_change": "Utolsó módosítás",
   "lang_quick_stock": "Gyors készletkezelés",
   "lang_add_stock": "Készlet növelése",
   "lang_reduce_stock": "Készlet csökkentése",

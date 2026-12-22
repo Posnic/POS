@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Распоред за продажба",
+  "lang_touch_layout": "Допир",
+  "lang_keyboard_sales": "Продажба со тастатура",
+  "lang_modern_layout": "Модерен",
+  "lang_last_change": "Последна промена",
   "lang_quick_stock": "Брза залиха",
   "lang_add_stock": "Додај залиха",
   "lang_reduce_stock": "Намали залиха",

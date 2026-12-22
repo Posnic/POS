@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "बिक्री स्क्रीन का लेआउट",
+  "lang_touch_layout": "टच",
+  "lang_keyboard_sales": "कीबोर्ड से बिक्री",
+  "lang_modern_layout": "आधुनिक",
+  "lang_last_change": "पिछला बदलाव",
   "lang_add_stock": "स्टॉक जोड़ें",
   "lang_reduce_stock": "स्टॉक घटाएँ",
   "lang_scan_next": "अगला स्कैन करें",

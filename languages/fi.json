@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Myyntinäkymä",
+  "lang_touch_layout": "Kosketus",
+  "lang_keyboard_sales": "Näppäimistömyynti",
+  "lang_modern_layout": "Moderni",
+  "lang_last_change": "Viimeisin muutos",
   "lang_quick_stock": "Pikakirjaus",
   "lang_add_stock": "Lisää varastoon",
   "lang_reduce_stock": "Vähennä varastosta",

@@ -9,12 +9,20 @@ module.exports=async function saleLabels(page){
         await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
         await page.reload();
         await page.waitForSelector('.keyboard-sale');
+        assert.deepEqual(await page.$eval('.layout-choice',el=>[el.getAttribute('aria-label'),...Array.from(el.options,o=>o.text)]),
+            [labels.lang_sale_layout,labels.lang_touch_layout,labels.lang_keyboard_sales,labels.lang_modern_layout]);
+        assert.equal(await page.$eval('.kb-last small',el=>el.textContent),labels.lang_last_change);
         await page.keyboard.press('F2');
         await page.keyboard.sendCharacter('Croissant');
         await page.keyboard.press('Enter');
         await page.waitForSelector('#kb-save:enabled',{timeout:10000});
         assert.ok((await page.$eval('#kb-discount',el=>el.textContent)).startsWith(labels.lang_discount_title));
         assert.equal(await page.$eval('#new-customer',el=>el.textContent),labels.lang_new_customer);
+        await page.keyboard.press('ArrowUp');
+        assert.ok((await page.$eval('.kb-line-help',el=>el.textContent)).includes(labels.lang_scan_next));
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+        assert.ok(!(await page.$eval('.kb-line-help',el=>el.textContent)).includes('Esc'));
         if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,locale+'.png')});
         assert.equal(await page.evaluate(()=>document.documentElement.dir),locale==='ar'?'rtl':'ltr');
         for(const id of ['#kb-save','#kb-print']){
@@ -78,12 +86,13 @@ module.exports=async function saleLabels(page){
                         keyGap:Math.round(parseFloat(style.paddingInlineStart)-inset),
                         offset:Math.round(Math.abs(center('#choose-customer')-center('#new-customer'))),
                         page:document.documentElement.scrollWidth-innerWidth,
+                        rowHeight:get('.lines>div').offsetHeight,
                         quantity:get('.lines [role=spinbutton]').ariaValueNow,
                         height:get('.cart-heading').offsetHeight
                     };
                 });
                 console.log(locale,layout,width,JSON.stringify(info));
-                if(info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
+                if(info.rowHeight>52||info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
             }
         }
         await page.select('.layout-choice','keyboard');
@@ -95,6 +104,7 @@ module.exports=async function saleLabels(page){
         assert.equal(barcodeHint,labels.lang_modern_scan||labels.lang_barcode_title);
         for(const layout of ['grid','modern','keyboard']){
             await page.select('.layout-choice',layout);
+            assert.equal(await page.$eval('.unit-each',el=>el.getBoundingClientRect().width>1),layout==='grid');
             assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
             assert.equal(await page.$eval('#product-query',el=>el.placeholder),barcodeHint);
             assert.equal((await page.$$('.lines > div')).length,1);
