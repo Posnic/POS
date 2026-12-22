@@ -923,7 +923,9 @@ class SalesController extends BaseController {
         let creditCheck;
         if (payload.customer_id && (String(payload.unpaid) === 'true' || String(payload.partial_check) === 'true')) {
           try {
-            creditClaim = await creditService.claimCheckout(payload.customer_id, context.branchId, req.assistCheckoutKey);
+            creditClaim = await creditService.claimCheckout(
+              payload.customer_id, context.branchId, req.assistCheckoutKey, req.assistCreditStarted
+            );
             if (!creditClaim) creditCheck = { blocked: true, statusCode: 409,
               error: 'Another credit checkout is pending for this customer. Check Sales History before retrying.' };
           } catch {

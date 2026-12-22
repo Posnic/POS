@@ -34951,6 +34951,116 @@ test('credit checkout recovers interrupted claims during '+fault,async t=>{
   assert.ok(after.receipts.every(row=>row.payment_pending===100));
 });
 
+async function startCreditServer(t,stopAt){
+  const child=require('node:child_process').fork(path.join(__dirname,'credit-restart-server.cjs'),[],{
+    windowsHide:true,execArgv:[],stdio:['ignore','ignore','inherit','ipc']
+  });
+  const exit=new Promise((resolve,reject)=>{
+    child.once('exit',resolve);
+    child.once('error',reject);
+  });
+  t.after(async()=>{
+    if(child.connected)child.disconnect();
+    await exit;
+  });
+  const ready=new Promise(resolve=>child.once('message',resolve));
+  child.send({uri:mongo.getUri('assist_workflows'),secret,stopAt});
+  const {port}=await Promise.race([ready,exit.then(code=>assert.fail('Test server exited during startup '+code))]);
+  assert.ok(Number.isInteger(port));
+  const send=async route=>{
+    const response=await nativeFetch('http://127.0.0.1:'+port+route,{method:'POST',redirect:'error',
+      signal:AbortSignal.timeout(30000),headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),
+        'content-type':'application/json'},body:'{}'});
+    const {data,message}=await response.json();
+    return {status:response.status,message,duplicate:data?.duplicate,state:data?.state};
+  };
+  return {send,exit,pid:child.pid};
+}
+
+for(const [stage,code] of Object.entries({checking:71,reserved:72,inserted:73,posted:74}))
+test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
+  const {first,second,question,lines,inspect,customer}=await creditCheckoutPair(t,'parallel');
+  const claims=db.collection('credit_checkout_claims'),key={license:scope.license,'_id.customer':String(customer)};
+  t.after(()=>claims.deleteOne(key));
+  const status=first.replace('/confirm','/status');
+  const snapshot=async()=>{
+    const state=await inspect();
+    const lock=await claims.findOne(key);
+    const pending=await db.collection('sales').countDocuments({...scope,customer_id:customer,assist_posting_pending:true});
+    return {...state,phase:lock?.phase||null,pending};
+  };
+  const before=await snapshot(),original=await startCreditServer(t,stage);
+  await assert.rejects(original.send(first),/fetch failed|socket|closed/i);
+  const exit=await original.exit;
+  assert.equal(exit,code);
+  const stopped=await snapshot(),restart=await startCreditServer(t);
+  assert.notEqual(restart.pid,original.pid);
+  const recovered=await restart.send(status);
+  const immediate=await restart.send(first);
+  const early=await snapshot();
+  assert.deepEqual(early,stopped);
+  const realWait=stage==='checking' && process.env.ASSIST_REAL_CREDIT_WAIT==='1';
+  const start=performance.now();
+  if(realWait)await new Promise(resolve=>setTimeout(resolve,121000));
+  else{
+    const aged=await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
+    assert.equal(aged.modifiedCount,1);
+  }
+  const waitedMs=Math.round(performance.now()-start);
+  let mismatched,contender,retry;
+  if(stage==='checking'){
+    const lock=await claims.findOne(key);
+    assert.ok(lock.reviewStarted instanceof Date);
+    await claims.updateOne(key,{$set:{reviewStarted:new Date(0)}});
+    mismatched=await restart.send(first);
+    assert.equal(mismatched.status,409);
+    assert.deepEqual(await snapshot(),stopped);
+    await claims.updateOne(key,{$set:{reviewStarted:lock.reviewStarted}});
+    const results=await Promise.all([restart.send(first),restart.send(first)]);
+    retry=results.find(row=>row.status===200 && !row.duplicate);
+    contender=results.find(row=>row!==retry);
+    assert.ok(retry);
+    assert.ok(contender.status===409 || (contender.status===200 && contender.duplicate));
+  }else retry=await restart.send(first);
+  const after=await snapshot();
+  const replay=await restart.send(first);
+  const again=await snapshot();
+  const proof={stage,question,lines,exit,originalPid:original.pid,restartPid:restart.pid,before,stopped,
+    recovered,immediate,early,ageSeconds:121,realWait,waitedMs,mismatched,contender,retry,after,replay,again};
+  const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,
+    'restart-'+stage+'.json'),JSON.stringify(proof,null,2));};
+  save();
+  assert.deepEqual(again,after);
+  assert.equal(recovered.status,200);
+  assert.equal(recovered.state,stage==='posted'?'recorded':'processing');
+  assert.equal(immediate.status,stage==='posted'?200:409);
+  assert.deepEqual([stopped.stock,stopped.logs,stopped.receipts.length,stopped.pending],
+    {checking:[10,0,0,0],reserved:[8,0,0,0],inserted:[8,0,1,1],posted:[8,1,1,0]}[stage]);
+  assert.equal(stopped.phase,stage==='checking'?'checking':'posting');
+  if(stage==='reserved'||stage==='inserted'){
+    assert.equal(retry.status,409);
+    assert.equal(replay.status,409);
+    assert.deepEqual(after,stopped);
+    proof.other=await restart.send(second);
+    assert.ok([400,409].includes(proof.other.status));
+    assert.deepEqual(await snapshot(),stopped);
+  }else{
+    assert.equal(retry.status,200);
+    assert.equal(replay.duplicate,true);
+    assert.deepEqual([after.stock,after.logs,after.receipts.length,after.receipts[0].payment_pending],[8,1,1,100]);
+    if(stage==='checking')assert.equal(after.phase,null);
+    if(stage==='posted'){
+      assert.equal(immediate.duplicate,true);
+      await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:200}});
+      proof.other=await restart.send(second);
+      assert.equal(proof.other.status,200);
+      proof.final=await snapshot();
+      assert.deepEqual([proof.final.stock,proof.final.logs,proof.final.receipts.length,proof.final.phase],[6,2,2,null]);
+    }
+  }
+  save();
+});
+
 test('credit checkout counts partial payments once alongside unpaid receipts and independent ledger balances',async t=>{
   const product=await item('PARTTAB',{negative_stock:false});
   const customers=db.collection('customers');

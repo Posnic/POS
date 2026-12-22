@@ -6,6 +6,8 @@ const BaseModel = require('../models/base.model');
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+const CHECK_TIMEOUT_MS = 120000;
+
 const DEFAULTS = {
   default_credit_limit: 0, // 0 = unlimited
   credit_terms_days: 0, // 0 = no due date
@@ -104,8 +106,21 @@ class CreditService {
 
   // ============================ outstanding ============================
 
+  // Fence the old writer before allowing the same reviewed sale to be
+  // submitted again. Only one of this transition and beginPosting can win.
+  static async retireCheck(db, { license, branchId, customerId, checkout, reviewStarted }) {
+    if (!(reviewStarted instanceof Date) || !/^assist-cash-[a-f0-9]{24}$/.test(checkout)) return false;
+    const retired = await db.collection('credit_checkout_claims').updateOne({
+      _id: { license: String(license), customer: String(oid(customerId)) },
+      license, branch_id: oid(branchId), checkout, reviewStarted,
+      phase: { $in: ['checking', 'retired'] },
+      started: { $type: 'date', $lte: new Date(Date.now() - CHECK_TIMEOUT_MS) },
+    }, { $set: { phase: 'retired' } });
+    return retired.matchedCount === 1;
+  }
+
   // The balance is company-wide, so simultaneous outlets must share this key.
-  async claimCheckout(customerId, branchId, assistKey) {
+  async claimCheckout(customerId, branchId, assistKey, reviewStarted) {
     const db = await BaseModel.getDb();
     const claims = db.collection('credit_checkout_claims');
     const license = BaseModel.license;
@@ -113,7 +128,10 @@ class CreditService {
     const _id = { license: String(license), customer: String(customer) };
     const key = { _id, license, owner: new ObjectId() };
     const claim = { ...key, branch_id: oid(branchId), started: new Date(), phase: 'checking' };
-    if (/^assist-cash-[a-f0-9]{24}$/.test(assistKey || '')) claim.checkout = assistKey;
+    if (/^assist-cash-[a-f0-9]{24}$/.test(assistKey || '')) {
+      claim.checkout = assistKey;
+      if (reviewStarted instanceof Date) claim.reviewStarted = reviewStarted;
+    }
 
     // A lost acknowledgement may mean the write already succeeded. Retrying
     // with this exact owner cannot release a replacement checkout.
@@ -133,7 +151,8 @@ class CreditService {
         if (!prior || !prior.owner || !(prior.started instanceof Date)) return null;
         // Only an uncommitted check can be displaced by age. The owner must
         // still win the conditional transition below before touching stock.
-        const abandoned = prior.phase === 'checking' && Date.now() - prior.started.getTime() >= 120000;
+        const abandoned = prior.phase === 'retired' ||
+          (prior.phase === 'checking' && Date.now() - prior.started.getTime() >= CHECK_TIMEOUT_MS);
         if (!abandoned) {
           if (prior.phase !== 'posting' || !prior.branch_id ||
               !/^assist-cash-[a-f0-9]{24}$/.test(prior.checkout || '')) return null;

@@ -1336,9 +1336,17 @@ async function confirm(req, res, next, hold = false) {
   }
   // The shop may revoke checkout during basket repricing. Recheck before claiming it.
   await beforeWrite();
+  let expectedStart = { $exists: false };
+  if (review.started && !hold && review.tender?.creditCustomer && bill.credit) {
+    const retired = await require('./credit.service').retireCheck(await Base.getDb(), {
+      license: req.tenantContext.licenseId, branchId: req.tenantContext.branchId,
+      customerId: bill.customerId, checkout: transaction, reviewStarted: review.started,
+    });
+    if (retired) expectedStart = review.started;
+  }
   const started = new Date();
   const claimed = await reviews.updateOne(
-    { ...key, started: { $exists: false } },
+    { ...key, started: expectedStart },
     { $set: { started, held: hold,
       ...(received !== undefined ? { receivedMinor: req.cashReceivedMinor } : {}) } }
   );
@@ -1371,7 +1379,10 @@ async function confirm(req, res, next, hold = false) {
     })),
   };
   req.assistCheckoutKey = transaction;
-  if (review.tender?.creditCustomer) req.verifyAssistCheckout = beforeWrite;
+  if (review.tender?.creditCustomer) {
+    req.verifyAssistCheckout = beforeWrite;
+    req.assistCreditStarted = started;
+  }
   req.markStockUncertain = (number, repair) => reviews.updateOne(
     { ...key, started, held: hold }, { $set: { verifyStock: true, ...(repair ? { repair } : {}), ...(number ? { reviewNumber:number } : {}) } }
   );
