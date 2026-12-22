@@ -6988,7 +6988,7 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
-if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply','late history list','late history detail'])
+if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply','late history list','late history detail','late history userid','late history session','reopen'])
 test('same-outlet operator handover isolates '+scenario,async t=>{
   const dir=process.env.ASSIST_QUEUE_WEB;
   const {page,waitText}=await openReviewWidget(t,390,dir,'Check pending orders',false);
@@ -7008,6 +7008,30 @@ test('same-outlet operator handover isolates '+scenario,async t=>{
     if(path===assistant+'ask'||path===assistant+'orders/status')
       trace.push({path,status:response.status(),paired:response.request().headers()['x-posnic-assist-scope']===expected});
   });
+  if(scenario==='reopen'){
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector('#ai-assist-chat',{hidden:true});
+    await page.evaluate(staff=>{
+      window.staff=true;
+      localStorage.setItem('posnic_jwt_token',staff);
+      const send=PosnicPro.request;
+      PosnicPro.request=(options,ok,fail)=>send(options,json=>{
+        if(options.url==='ask-posnic/access')window.accessLoaded=true;
+        ok(json);
+      },fail);
+    },staffToken);
+    await page.click('#ai-assist-launch');
+    await page.waitForFunction(()=>window.accessLoaded||document.querySelector('#ai-assist-chat').hidden);
+    const result=await page.evaluate(()=>({
+      open:!document.querySelector('#ai-assist-chat').hidden,
+      loaded:!!window.accessLoaded,
+      focused:document.activeElement===document.querySelector('#ai-assist-chat textarea'),
+      counts:document.querySelectorAll('[data-order-status]').length
+    }));
+    fs.writeFileSync(path.join(dir,'handover-reopen.json'),JSON.stringify(result));
+    assert.deepEqual(result,{open:true,loaded:true,focused:true,counts:0});
+    return;
+  }
   if(scenario.startsWith('late history')){
     const detail=scenario.endsWith('detail');
     await page.evaluate(detail=>{
@@ -7028,9 +7052,12 @@ test('same-outlet operator handover isolates '+scenario,async t=>{
       await page.click('.assist-history [data-chat]');
     }
     await page.waitForFunction(()=>!!window.releaseHistory);
-    const result=await page.evaluate(async()=>{
+    const result=await page.evaluate(async({scenario,staff})=>{
       const get=PosnicPro.local.get;
-      PosnicPro.local.get=key=>key==='username'?'next cashier':get(key);
+      // Same-window sign-in changes do not send a storage event to this tab.
+      if(scenario.endsWith('session'))localStorage.setItem('posnic_jwt_token',staff);
+      else if(scenario.endsWith('userid'))PosnicPro.local.get=key=>key==='userid'?'next-id':get(key);
+      else PosnicPro.local.get=key=>key==='username'?'next cashier':get(key);
       window.staff=true;
       window.releaseHistory();
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -7039,7 +7066,7 @@ test('same-outlet operator handover isolates '+scenario,async t=>{
         history:document.querySelectorAll('.assist-history [data-chat]').length,
         counts:document.querySelectorAll('[data-order-status]').length
       };
-    });
+    },{scenario,staff:staffToken});
     fs.writeFileSync(path.join(dir,'handover-'+scenario.replaceAll(' ','-')+'.json'),JSON.stringify(result));
     assert.deepEqual(result,{closed:true,history:0,counts:0});
     return;

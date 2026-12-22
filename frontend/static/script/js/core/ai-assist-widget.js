@@ -155,7 +155,19 @@ $(function () {
     });
     let branch = PosnicPro.local.get('branch_id_set'), conversation = null, access = {}, turn = 0, capture = null, sending = false;
     let orderWatch=null;
-    let chatUser=PosnicPro.local.get('username'), chatScope=null;
+    // A sign-in in this window can replace the employee ID or Electron
+    // session without changing the displayed username or firing storage.
+    function desktopSession(){
+        try{return localStorage.getItem('posnic_jwt_token');}catch{return null;}
+    }
+    function chatIdentity(){
+        return {name:PosnicPro.local.get('username'),id:PosnicPro.local.get('userid'),session:desktopSession()};
+    }
+    let chatUser=chatIdentity(), chatScope=null;
+    function sameOperator(){
+        return chatUser.name===PosnicPro.local.get('username') &&
+            chatUser.id===PosnicPro.local.get('userid') && chatUser.session===desktopSession();
+    }
     const fileUrls=new Set();
     let receiptContext=null, pendingCash=null, pendingRefund=null, salePicker=null;
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
@@ -4165,6 +4177,12 @@ $(function () {
         if(!target || document.activeElement!==target)launcher.trigger('focus');
     }
     function setOpen(open, opener=null) {
+        // Reset a previous operator's hidden chat before the first access
+        // request so the new cashier can open a clean chat in one click.
+        if(open){
+            visible();
+            if(!featureEnabled)return;
+        }
         chatOpener=open?opener:null;
         clearTimeout(accessTimer);
         reportWorkspace?.(false);
@@ -4232,7 +4250,7 @@ $(function () {
     }
     let featureEnabled=true;
     function clearSession(){
-        chatUser=PosnicPro.local.get('username');
+        chatUser=chatIdentity();
         chatScope=null;
         displayedAccess=null;
         feed.css('visibility','');
@@ -4248,12 +4266,12 @@ $(function () {
     // A storage update can arrive before the dashboard's change event.
     // Invalidate the entire old turn, including queued questions, on a switch.
     function currentChatSession(){
-        if(branch===PosnicPro.local.get('branch_id_set') && chatUser===PosnicPro.local.get('username'))return true;
+        if(branch===PosnicPro.local.get('branch_id_set') && sameOperator())return true;
         visible();
         return false;
     }
     function visible(){
-        const active=PosnicPro.local.get('branch_id_set');if(active!==branch || chatUser!==PosnicPro.local.get('username')){
+        const active=PosnicPro.local.get('branch_id_set');if(active!==branch || !sameOperator()){
             branch=active;clearSession();
         }
         let prefs={};try { prefs=JSON.parse(PosnicPro.local.get('general_settings')||'{}')||{}; }catch{}
@@ -11681,7 +11699,7 @@ $(function () {
     $(document).on('posnic:till-locked',clearSession);
     $(window).on('hashchange',visible).on('storage',e=>{
         const key=e.originalEvent.key;
-        if([null,'posnic_jwt_token','username'].includes(key))clearSession();
+        if([null,'posnic_jwt_token','username','userid'].includes(key))clearSession();
         if([null,'general_settings','branch_id_set'].includes(key))visible();
     }).on('pagehide',()=>capture?.abort());
     $(document).ajaxComplete(visible);reset();visible();
