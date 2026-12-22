@@ -4145,7 +4145,7 @@ $(function () {
         }
     }
     const checkedReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
-        'business_health','business_review']);
+        'business_health','business_review','comparison']);
     async function currentReportAccess(id){
         if(id){
             try{
@@ -4160,6 +4160,13 @@ $(function () {
     function applyReportAccess(allowed){
         removeReportViews(null,i18n.t('lang_report_access_is_required','Report access is required.'),
             row=>checkedReports.has(row.intent) && (!row.exchange || !allowed.has(row.exchange)));
+    }
+    async function canExportSnapshot(report,current){
+        if(!current())return false;
+        const id=conversation, allowed=await currentReportAccess(id);
+        if(!current() || conversation!==id)return false;
+        applyReportAccess(allowed);
+        return current() && report.exchange_id && allowed.has(report.exchange_id);
     }
     async function refreshOpenReports(reply,revision){
         const id=conversation;
@@ -5396,13 +5403,7 @@ $(function () {
             }
             if(views.length && report.complete===true)
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    if(!current())return 0;
-                    // The CSV uses the original snapshot. Verify its exchange
-                    // is still readable before copying it into a download.
-                    const id=conversation, allowed=await currentReportAccess(id);
-                    if(!current() || conversation!==id)return 0;
-                    applyReportAccess(allowed);
-                    if(!current() || !report.exchange_id || !allowed.has(report.exchange_id))return 0;
+                    if(!await canExportSnapshot(report,current))return 0;
                     const numeric=v=>typeof v==='string' && /^[+-]?\d+(?:\.\d+)?$/.test(v)?Number(v):v;
                     const lines=views.flatMap(v=>v.rows.map(([label,...values])=>
                         csvRow([v.currency,label,...values.map(numeric),v.note,v.warning||''])));
@@ -5413,11 +5414,11 @@ $(function () {
         }
         if(report.explain_profit && report.scope){
             const tables=(report.presentations||[]).filter(v=>v.layout==='profitReconciliation' && v.rows?.length);
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,'#/dashboard',i18n.t('lang_view_report','View report'));
             if(tables.length && !/unavailable/i.test(report.answer)){
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    if(!current())return 0;
+                    if(!await canExportSnapshot(report,current))return 0;
                     const {previous_from,previous_to,from,to}=report.scope;
                     const lines=tables.flatMap(v=>v.rows.map(row=>csvRow([v.currency,...row,previous_from,previous_to,from,to])));
                     await current.saveCsv(['\uFEFF',csvRow(['Currency','Component','Previous','Current','Impact',
