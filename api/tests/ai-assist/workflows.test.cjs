@@ -8148,6 +8148,72 @@ test('dated largest bill includes the full DST day and uses the configured date 
   const manual=await ask(peakQuestion);
   assert.equal(manual.cloud_offer,'signup');assert.equal(manual.metrics,undefined);
 });
+async function installReceiptScripts(page){
+    for(const script of ['api/src/helpers/sale-payment-summary.js','src/receipt-page-layout.js',
+      'api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js',
+      'frontend/static/script/js/modules/js/sales_view.js'])
+      await page.addScriptTag({path:require('path').resolve(__dirname,'../../..',script)});
+}
+
+if(process.env.ASSIST_PRINT_WEB)for(const stage of ['preparing','between printers','acknowledged','failed','browser preparation','browser unchanged'])
+test('receipt printer handover at '+stage,async t=>{
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const sales=db.collection('sales');
+  const receipt={...scope,_id:new ObjectId(),sales_id:'REG-8713',date:new Date(),sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total:52,items_total:52,sales_sub_total:52,
+    items:[{item_name:'Notebook',item_quantity:1,item_price_total:52,total_amount:52}]};
+  await sales.insertOne(receipt);
+  t.after(async()=>{await setMode('ask');await sales.deleteOne({_id:receipt._id});});
+  await setMode('auto');
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:390,height:844},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  await installReceiptScripts(page);
+  await page.evaluate(stage=>{
+    PosnicPro.record_id='pending-cart';
+    PosnicPro.escapeHtml=v=>$('<span>').text(v).html();
+    PosnicPro.afterPrint=()=>{throw Error('Unexpected checkout reset');};
+    const get=PosnicPro.local.get;
+    const change=()=>{PosnicPro.local.get=k=>k==='userid'?'next-cashier':get(k);};
+    const targets=stage==='between printers'?['Counter','Office']:['Counter'];
+    PosnicPro.printSettings={ready:async()=>{},get:()=>targets.map(name=>({name,pageSize:'80mm',copies:1}))};
+    PosnicPro.syncPrinterPreferences=async()=>{if(stage==='preparing')change();};
+    window.jobs=[];
+    if(stage.startsWith('browser ')){
+      PosnicPro.printSettings.saleFormat=()=>'80';
+      PosnicPro.waitForPrintAssets=async doc=>{
+        const win=doc.defaultView;
+        win.focus=()=>{};
+        win.print=()=>{jobs.push('browser');win.onafterprint();};
+        if(stage==='browser preparation')change();
+      };
+      return;
+    }
+    window.electronAPI={printer:{print:async(html,config)=>{
+      jobs.push(config.printerName);
+      change();
+      return stage==='failed'?{success:false,error:'Test device offline'}:{success:true};
+    }}};
+  },stage);
+  await page.type('textarea[aria-label="Message AI Assist"]','Reprint receipt '+receipt.sales_id);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').hidden||
+    document.querySelector('.assist-print-requested,.assist-print-error'));
+  const result=await page.evaluate(()=>({
+    closed:document.querySelector('#ai-assist-chat').hidden,
+    controls:document.querySelectorAll('.assist-print-action,.assist-print-error').length,
+    cart:PosnicPro.record_id,jobs:window.jobs,error:document.querySelector('.assist-print-error')?.innerText
+  }));
+  fs.writeFileSync(path.join(process.env.ASSIST_PRINT_WEB,'print-'+stage.replace(' ','-')+'.json'),JSON.stringify({result,errors}));
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(await sales.findOne({_id:receipt._id}),receipt);
+  const unchanged=stage==='browser unchanged';
+  const jobs=unchanged?['browser']:['preparing','browser preparation'].includes(stage)?[]:['Counter'];
+  assert.deepEqual(result,{closed:!unchanged,controls:unchanged?1:0,cart:'pending-cart',jobs});
+});
+
 if(process.env.ASSIST_PRINT_WEB)test('receipt dispatch checks access at device handoff and waits for acknowledgement',async t=>{
   const {openTill}=require('./responsive-checkout.cjs');
   const dir=process.env.ASSIST_PRINT_WEB;
@@ -8167,10 +8233,7 @@ if(process.env.ASSIST_PRINT_WEB)test('receipt dispatch checks access at device h
     await page.setCacheEnabled(false);
     const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
-    for(const script of ['api/src/helpers/sale-payment-summary.js','src/receipt-page-layout.js',
-      'api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js',
-      'frontend/static/script/js/modules/js/sales_view.js'])
-      await page.addScriptTag({path:require('path').resolve(__dirname,'../../..',script)});
+    await installReceiptScripts(page);
     const calls=[];
     page.on('response',r=>{
       if(r.url().endsWith('/print')||r.url().endsWith('/sales/'+receipt._id))
