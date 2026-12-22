@@ -5247,6 +5247,7 @@ class AskPosnicController {
       'customer_breakdown',
       'business_health',
       'business_review',
+      'comparison',
     ];
     const checkedReport = (message) =>
       message.role === 'assistant' && reportIntents.includes(message.payload?.intent);
