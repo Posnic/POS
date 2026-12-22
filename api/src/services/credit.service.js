@@ -107,10 +107,14 @@ class CreditService {
   // ============================ outstanding ============================
 
   static expiredCheck({ license, branchId, customerId, checkout, reviewStarted }) {
-    if (!(reviewStarted instanceof Date) || !/^assist-cash-[a-f0-9]{24}$/.test(checkout)) return null;
+    if (!(reviewStarted instanceof Date) || !/^assist-cash-[a-f0-9]{24}$/.test(checkout))
+      return null;
     return {
       _id: { license: String(license), customer: String(oid(customerId)) },
-      license, branch_id: oid(branchId), checkout, reviewStarted,
+      license,
+      branch_id: oid(branchId),
+      checkout,
+      reviewStarted,
       phase: { $in: ['checking', 'retired'] },
       started: { $type: 'date', $lte: new Date(Date.now() - CHECK_TIMEOUT_MS) },
     };
@@ -126,7 +130,7 @@ class CreditService {
     if (!prior) return false;
     const scope = { license: filter.license, branch_id: filter.branch_id };
     const Item = require('../repositories/item.repository');
-    if (!await Item.recoverCreditStock(db, scope, prior.owner, prior.reservations)) return false;
+    if (!(await Item.recoverCreditStock(db, scope, prior.owner, prior.reservations))) return false;
     if (!apply) return true;
     const owned = { ...filter, owner: prior.owner, reservations: prior.reservations };
     // beginInsert removes the plan atomically. Never restore after that point.
@@ -139,7 +143,8 @@ class CreditService {
       const last = remaining.length === 1;
       const updated = await claims.updateOne(
         { ...owned, phase: 'restoring', reservations: remaining },
-        last ? { $set: { phase: 'retired' }, $unset: { reservations: '' } }
+        last
+          ? { $set: { phase: 'retired' }, $unset: { reservations: '' } }
           : { $pop: { reservations: -1 } }
       );
       // A concurrent retry may have already advanced this exact plan.
@@ -152,9 +157,13 @@ class CreditService {
 
   static async canRetryCheck(db, attempt) {
     const filter = this.expiredCheck(attempt);
-    return Boolean(filter && await db.collection('credit_checkout_claims').findOne(filter, {
-      projection: { _id: 1 }, readPreference: 'primary',
-    }));
+    return Boolean(
+      filter &&
+      (await db.collection('credit_checkout_claims').findOne(filter, {
+        projection: { _id: 1 },
+        readPreference: 'primary',
+      }))
+    );
   }
 
   // Fence the old writer before allowing the same reviewed sale to be
@@ -162,7 +171,9 @@ class CreditService {
   static async retireCheck(db, attempt) {
     const filter = this.expiredCheck(attempt);
     if (!filter) return false;
-    const retired = await db.collection('credit_checkout_claims').updateOne(filter, { $set: { phase: 'retired' } });
+    const retired = await db
+      .collection('credit_checkout_claims')
+      .updateOne(filter, { $set: { phase: 'retired' } });
     return retired.matchedCount === 1;
   }
 
@@ -199,23 +210,45 @@ class CreditService {
         if (!prior || !prior.owner || !(prior.started instanceof Date)) return null;
         // Only an uncommitted check can be displaced by age. The owner must
         // still win the conditional transition below before touching stock.
-        const abandoned = prior.phase === 'retired' ||
+        const abandoned =
+          prior.phase === 'retired' ||
           (prior.phase === 'checking' && Date.now() - prior.started.getTime() >= CHECK_TIMEOUT_MS);
         if (!abandoned) {
-          if (prior.phase !== 'posting' || !prior.branch_id ||
-              !/^assist-cash-[a-f0-9]{24}$/.test(prior.checkout || '')) return null;
+          if (
+            prior.phase !== 'posting' ||
+            !prior.branch_id ||
+            !/^assist-cash-[a-f0-9]{24}$/.test(prior.checkout || '')
+          )
+            return null;
           // The server-issued review key is unique within this company. A
           // receipt still waiting for stock or audit posting is insufficient.
-          const posted = await db.collection('sales').findOne({
-            license, branch_id: prior.branch_id, customer_id: customer,
-            billing_transaction_id: prior.checkout, sale_process: 'Add',
-            assist_posting_pending: { $exists: false },
-          }, { projection: { _id: 1 }, readPreference: 'primary', readConcern: { level: 'majority' } });
+          const posted = await db.collection('sales').findOne(
+            {
+              license,
+              branch_id: prior.branch_id,
+              customer_id: customer,
+              billing_transaction_id: prior.checkout,
+              sale_process: 'Add',
+              assist_posting_pending: { $exists: false },
+            },
+            {
+              projection: { _id: 1 },
+              readPreference: 'primary',
+              readConcern: { level: 'majority' },
+            }
+          );
           if (!posted) return null;
         }
-        const replaced = await claims.replaceOne({
-          _id, license, owner: prior.owner, phase: prior.phase, started: prior.started,
-        }, claim);
+        const replaced = await claims.replaceOne(
+          {
+            _id,
+            license,
+            owner: prior.owner,
+            phase: prior.phase,
+            started: prior.started,
+          },
+          claim
+        );
         if (replaced.modifiedCount !== 1) return null;
       }
     } catch (error) {
@@ -225,18 +258,25 @@ class CreditService {
     return {
       release,
       owner: key.owner,
-      record: async reservations => {
-        const result = await claims.updateOne({ ...key, phase: 'posting', reservations: { $exists: false } },
-          { $set: { reservations, started: new Date() } });
+      record: async (reservations) => {
+        const result = await claims.updateOne(
+          { ...key, phase: 'posting', reservations: { $exists: false } },
+          { $set: { reservations, started: new Date() } }
+        );
         return result.modifiedCount === 1;
       },
       beginInsert: async () => {
-        const result = await claims.updateOne({ ...key, phase: 'posting', 'reservations.0': { $exists: true } },
-          { $unset: { reservations: '' } });
+        const result = await claims.updateOne(
+          { ...key, phase: 'posting', 'reservations.0': { $exists: true } },
+          { $unset: { reservations: '' } }
+        );
         return result.modifiedCount === 1;
       },
       beginPosting: async () => {
-        const changed = await claims.updateOne({ ...key, phase: 'checking' }, { $set: { phase: 'posting' } });
+        const changed = await claims.updateOne(
+          { ...key, phase: 'checking' },
+          { $set: { phase: 'posting' } }
+        );
         return changed.modifiedCount === 1;
       },
     };
@@ -245,26 +285,38 @@ class CreditService {
   async checkoutDue(customerId) {
     const db = await BaseModel.getDb();
     const scope = { license: BaseModel.license, customer_id: oid(customerId) };
-    const rows = await db.collection('transaction').aggregate([
-      { $match: scope },
-      { $project: { pending: 1, receipt: { $toString: { $ifNull: ['$sale_id', '$_id'] } } } },
-      { $unionWith: { coll: 'sales', pipeline: [
-        { $match: {
-          ...scope,
-          sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
-          status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
-          deleted: { $ne: true }, is_deleted: { $ne: true },
-          training: { $ne: true }, is_training: { $ne: true },
-          payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
-          payment_pending: { $gt: 0 },
-        } },
-        { $project: { receipt: { $toString: '$_id' }, unpaid: '$payment_pending' } },
-      ] } },
-      // Keep standalone ledger entries. For a partial sale with both records,
-      // use the open receipt balance once, even when sale_id is a string.
-      { $group: { _id: '$receipt', ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' } } },
-      { $group: { _id: null, due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } } } },
-    ]).toArray();
+    const rows = await db
+      .collection('transaction')
+      .aggregate([
+        { $match: scope },
+        { $project: { pending: 1, receipt: { $toString: { $ifNull: ['$sale_id', '$_id'] } } } },
+        {
+          $unionWith: {
+            coll: 'sales',
+            pipeline: [
+              {
+                $match: {
+                  ...scope,
+                  sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
+                  status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
+                  deleted: { $ne: true },
+                  is_deleted: { $ne: true },
+                  training: { $ne: true },
+                  is_training: { $ne: true },
+                  payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
+                  payment_pending: { $gt: 0 },
+                },
+              },
+              { $project: { receipt: { $toString: '$_id' }, unpaid: '$payment_pending' } },
+            ],
+          },
+        },
+        // Keep standalone ledger entries. For a partial sale with both records,
+        // use the open receipt balance once, even when sale_id is a string.
+        { $group: { _id: '$receipt', ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' } } },
+        { $group: { _id: null, due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } } } },
+      ])
+      .toArray();
     return rows.length ? round2(rows[0].due) : 0;
   }
 

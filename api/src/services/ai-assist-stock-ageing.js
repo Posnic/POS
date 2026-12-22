@@ -9,7 +9,14 @@ const { allowed } = require('./ai-assist-operator');
 const demoData = require('./demo-data');
 
 const intent = 'stock_ageing';
-const defaultBands = ['0-30 days', '31-60 days', '61-90 days', '91-180 days', '181+ days', 'Unknown age'];
+const defaultBands = [
+  '0-30 days',
+  '31-60 days',
+  '61-90 days',
+  '91-180 days',
+  '181+ days',
+  'Unknown age',
+];
 // Whole days are measured on the outlet calendar. Keep equality explicit.
 const threshold = /\b(older than|more than|over|at least)\s+([1-9]\d{0,3})\s+days?\b(?:\s+old\b)?/i;
 function cutoff(question) {
@@ -20,11 +27,18 @@ function cutoff(question) {
   const label = days + (days === 1 ? ' day' : ' days');
   return {
     through: inclusive ? days - 1 : days,
-    bands: [(inclusive ? 'Under ' : 'Up to ') + label, (inclusive ? 'At least ' : 'Over ') + label, 'Unknown age'],
+    bands: [
+      (inclusive ? 'Under ' : 'Up to ') + label,
+      (inclusive ? 'At least ' : 'Over ') + label,
+      'Unknown age',
+    ],
   };
 }
 function change(question) {
-  const text = question.trim().replace(/[?.!]+$/, '').trim()
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
     .replace(/^(?:what about|how about|and|show(?: me)?|instead)\s+/i, '');
   if (/^all age (?:bands|buckets)$/i.test(text)) return { all: true };
   if (threshold.exec(text)?.[0] !== text) return null;
@@ -33,7 +47,9 @@ function change(question) {
 function matches(question) {
   return (
     /\b(?:stock|inventory)\b/i.test(question) &&
-    (/\b(?:ageing|aging|age (?:bands?|buckets?|breakdown|profile|distribution)|by age|how old|older than|days? old)\b/i.test(question) ||
+    (/\b(?:ageing|aging|age (?:bands?|buckets?|breakdown|profile|distribution)|by age|how old|older than|days? old)\b/i.test(
+      question
+    ) ||
       (threshold.test(question) && /\b(?:worth|tied up|value|cost)\b/i.test(question))) &&
     !/\b(?:adjust|create|delete|change|discount|move|send|schedule|enable|configure|what is (?:stock|inventory) ag[e]?ing|how to)\b/i.test(
       question
@@ -41,18 +57,64 @@ function matches(question) {
   );
 }
 const scopeWords = new Set([
-  'please', 'show', 'me', 'our', 'my', 'the', 'current', 'what', 'is', 'how', 'much',
-  'money', 'cash', 'capital', 'tied', 'up', 'in', 'at', 'cost', 'of', 'stock', 'inventory',
-  'value', 'worth', 'ageing', 'aging', 'that', 'which', 'has', 'been', 'sitting', 'for',
-  'on', 'hand', 'today', 'this', 'outlet', 'right', 'now', 'fifo', 'estimate',
+  'please',
+  'show',
+  'me',
+  'our',
+  'my',
+  'the',
+  'current',
+  'what',
+  'is',
+  'how',
+  'much',
+  'money',
+  'cash',
+  'capital',
+  'tied',
+  'up',
+  'in',
+  'at',
+  'cost',
+  'of',
+  'stock',
+  'inventory',
+  'value',
+  'worth',
+  'ageing',
+  'aging',
+  'that',
+  'which',
+  'has',
+  'been',
+  'sitting',
+  'for',
+  'on',
+  'hand',
+  'today',
+  'this',
+  'outlet',
+  'right',
+  'now',
+  'fifo',
+  'estimate',
 ]);
 function supported(q) {
   if (threshold.test(q)) {
     // A time span alone could be a request for historical values.
     if (!/\b(?:older than|days? old|ageing|aging|sitting)\b/i.test(q)) return false;
-    const rest = q.replace(threshold, ' ').trim().replace(/[?.!]+$/, '').trim();
-    return /\b(?:stock|inventory)\b/i.test(rest) &&
-      rest.toLowerCase().split(/\s+/).every(word => scopeWords.has(word));
+    const rest = q
+      .replace(threshold, ' ')
+      .trim()
+      .replace(/[?.!]+$/, '')
+      .trim();
+    return (
+      /\b(?:stock|inventory)\b/i.test(rest) &&
+      rest
+        .toLowerCase()
+        .split(/\s+/)
+        .every((word) => scopeWords.has(word))
+    );
   }
   if (/\b(?:days? old|older than)\b/i.test(q)) return false;
   return !/\d|\b(?:as of|yesterday|last|previous|month|year|week|since|before|after|between|only|over|under|above|below|older|younger|supplier|brand|category|categories|warehouse|branches|outlets|stores|retail|selling|sku|except|excluding|lifo|compare|expiry|expiring|expired|for (?!this outlet|today|my shop))\b/i.test(
@@ -108,7 +170,15 @@ function layers(onHand, logs, now, bands, limit) {
         .diff(moment.tz(log.date, now.tz()).startOf('day'), 'days');
       const index = limit
         ? Number(age > limit.through)
-        : age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : age <= 180 ? 3 : 4;
+        : age <= 30
+          ? 0
+          : age <= 60
+            ? 1
+            : age <= 90
+              ? 2
+              : age <= 180
+                ? 3
+                : 4;
       units[index] += taken;
     } else units[bands.length - 1] += taken;
     remaining -= taken;
@@ -320,7 +390,9 @@ async function answer(req, question, preferences, refinement) {
       now.format('D MMM YYYY') +
       ' at current cost. ' +
       money(values[older]) +
-      ' is ' + olderLabel.toLowerCase() + ' old. ' +
+      ' is ' +
+      olderLabel.toLowerCase() +
+      ' old. ' +
       money(values.at(-1)) +
       ' has no reliable age.',
     presentation: {

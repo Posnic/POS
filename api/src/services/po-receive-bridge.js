@@ -33,16 +33,23 @@ async function syncPoFromReceivings(poId, context = {}) {
     if (context.licenseId && ObjectId.isValid(String(context.licenseId))) {
       wall.license = new ObjectId(String(context.licenseId));
     }
-    const options = context.session ? {session:context.session} : {};
-    const po = await poCollection.findOne(wall,options);
+    const options = context.session ? { session: context.session } : {};
+    const po = await poCollection.findOne(wall, options);
     if (!po) return { status: false, message: 'purchase order not found' };
 
     const receivings = await receivingsCollection
-      .find({
-        source_po_id: po._id, branch_id: po.branch_id,
-        ...(po.license ? { license: po.license } : {}),
-        receiving_status: { $ne: 'Cancelled' },
-      }, { projection: { items: 1, receiving_status: 1, 'items_return.returnArray.returnValue': 1 }, ...options })
+      .find(
+        {
+          source_po_id: po._id,
+          branch_id: po.branch_id,
+          ...(po.license ? { license: po.license } : {}),
+          receiving_status: { $ne: 'Cancelled' },
+        },
+        {
+          projection: { items: 1, receiving_status: 1, 'items_return.returnArray.returnValue': 1 },
+          ...options,
+        }
+      )
       .toArray();
 
     // Received per item, from scratch - the idempotent recompute.
@@ -69,8 +76,11 @@ async function syncPoFromReceivings(poId, context = {}) {
         const key = String(line.item_id != null ? line.item_id : line.item);
         // A dated order may already carry its invoice and full planned quantity
         // while the delivery is still open. Only arrived units count.
-        const delivered = line.qty_received ??
-          (['Open', 'Ordered', 'Partial'].includes(receiving.receiving_status) ? 0 : line.item_quantity ?? line.quantity);
+        const delivered =
+          line.qty_received ??
+          (['Open', 'Ordered', 'Partial'].includes(receiving.receiving_status)
+            ? 0
+            : (line.item_quantity ?? line.quantity));
         const qty = Number(delivered) || 0;
         receivedByItem.set(key, (receivedByItem.get(key) || 0) + qty);
       }
@@ -92,7 +102,14 @@ async function syncPoFromReceivings(poId, context = {}) {
        may re-sync (replays), but its status never reopens. */
     let status = po.status;
     if (!['cancelled', 'closed'].includes(po.status)) {
-      status = outstanding === 0 ? 'closed' : anyReceived ? 'partial' : po.status === 'partial' ? 'ordered' : po.status;
+      status =
+        outstanding === 0
+          ? 'closed'
+          : anyReceived
+            ? 'partial'
+            : po.status === 'partial'
+              ? 'ordered'
+              : po.status;
     }
 
     await poCollection.updateOne(
@@ -104,7 +121,8 @@ async function syncPoFromReceivings(poId, context = {}) {
           received_receiving_ids: receivings.map((r) => r._id),
           updated_date: new Date(),
         },
-      }, options
+      },
+      options
     );
     return { status: true, data: { status, outstanding } };
   } catch (error) {

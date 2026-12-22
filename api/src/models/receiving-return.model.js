@@ -17,18 +17,42 @@ function allocate(value, returned, units, currency) {
   return { retained: (minor - credit) / currency.factor, returned: credit / currency.factor };
 }
 
-const currencyProjection = { currencyCode:1, currency_code:1, currencySymbol:1, currency_symbol:1,
-  currency:1, currency_type:1, currency_text:1, currency_digits:1, currencyDigits:1 };
-const reviewProjection = { ...currencyProjection, items:1, receiving_status:1, stock_movement_pending:1, source_po_id:1,
-  balance:1, due_amount:1, payment_status:1, receiving_id:1, receiving_number:1, supplier_id:1, supplier_name:1 };
+const currencyProjection = {
+  currencyCode: 1,
+  currency_code: 1,
+  currencySymbol: 1,
+  currency_symbol: 1,
+  currency: 1,
+  currency_type: 1,
+  currency_text: 1,
+  currency_digits: 1,
+  currencyDigits: 1,
+};
+const reviewProjection = {
+  ...currencyProjection,
+  items: 1,
+  receiving_status: 1,
+  stock_movement_pending: 1,
+  source_po_id: 1,
+  balance: 1,
+  due_amount: 1,
+  payment_status: 1,
+  receiving_id: 1,
+  receiving_number: 1,
+  supplier_id: 1,
+  supplier_name: 1,
+};
 
 function reviewRevision(receipt) {
-  const values = Object.keys(reviewProjection).map(field => receipt[field] ?? null);
+  const values = Object.keys(reviewProjection).map((field) => receipt[field] ?? null);
   return require('node:crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
 }
 
 function lineGross(line) {
-  return line.total_amount ?? Number(line.item_price) * Number(line.item_quantity) * (1 + Number(line.tax || 0) / 100);
+  return (
+    line.total_amount ??
+    Number(line.item_price) * Number(line.item_quantity) * (1 + Number(line.tax || 0) / 100)
+  );
 }
 
 /**
@@ -48,7 +72,9 @@ async function returnReceivingOrder(data, reviewedRevision, actionId) {
       };
     }
 
-    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision, actionId, progress));
+    return await writeStockMovement((options) =>
+      applyReturn(data, options, reviewedRevision, actionId, progress)
+    );
   } catch (error) {
     console.error('Error in returnReceivingOrder:', error);
     return {
@@ -64,7 +90,9 @@ async function returnReceivingOrder(data, reviewedRevision, actionId) {
 // Sum the same minor-unit amounts used by the supplier payment ledger.
 // Subtotals and taxes are computed from unit costs and rounded once per group.
 function lineTotals(lines, currency) {
-  let gross = 0, subtotal = 0, tax = 0;
+  let gross = 0,
+    subtotal = 0,
+    tax = 0;
   for (const line of lines) {
     gross += money.toMinor(line.total_amount ?? 0, currency);
     const amount = Number(line.item_price ?? 0) * Number(line.item_quantity ?? 0);
@@ -80,10 +108,17 @@ function lineTotals(lines, currency) {
 
 function returnTotals(items, history, currency) {
   const retained = lineTotals(items, currency);
-  const returned = lineTotals(history.flatMap(event => event.returnArray?.returnValue ?? []), currency);
+  const returned = lineTotals(
+    history.flatMap((event) => event.returnArray?.returnValue ?? []),
+    currency
+  );
   return {
-    tax: retained.tax, items_subtotal: retained.subtotal, items_total: retained.gross,
-    return_tax: returned.tax, items_return_subtotal: returned.subtotal, items_return_total: returned.gross,
+    tax: retained.tax,
+    items_subtotal: retained.subtotal,
+    items_total: retained.gross,
+    return_tax: returned.tax,
+    items_return_subtotal: returned.subtotal,
+    items_return_total: returned.gross,
   };
 }
 
@@ -104,14 +139,24 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   if (!Array.isArray(returnItems) || !returnItems.length)
     throw new Error('Select at least one purchase line to return.');
   const itemsReturn = [];
-  const receiptFilter = { _id: receivingId, ...await purchaseScope({ licenseId: license, branchId: currentBranch }) };
-  const receipt = await collection.findOne(receiptFilter, { projection: { ...reviewProjection, items_return: 1 }, ...options });
+  const receiptFilter = {
+    _id: receivingId,
+    ...(await purchaseScope({ licenseId: license, branchId: currentBranch })),
+  };
+  const receipt = await collection.findOne(receiptFilter, {
+    projection: { ...reviewProjection, items_return: 1 },
+    ...options,
+  });
   if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
   if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
-    throw new Error('This purchase changed after review. Review the latest quantities and amounts again.');
+    throw new Error(
+      'This purchase changed after review. Review the latest quantities and amounts again.'
+    );
   if (receipt.stock_movement_pending)
-    throw new Error('This purchase has an unfinished stock movement. Check the receipt, stock log and supplier credit.');
-  if (!['Received','Partial','PartialReturn'].includes(receipt.receiving_status))
+    throw new Error(
+      'This purchase has an unfinished stock movement. Check the receipt, stock log and supplier credit.'
+    );
+  if (!['Received', 'Partial', 'PartialReturn'].includes(receipt.receiving_status))
     throw new Error('Only goods on a received or partially received purchase can be returned.');
   const originals = new Map();
   for (const line of receipt.items || []) {
@@ -125,15 +170,26 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   for (const item of returnItems) {
     const key = String(item.item_id);
     const line = originals.get(key);
-    if (!line || line.item_price == null || String(line.item_price).trim() === '' ||
-        !Number.isFinite(Number(line.item_price)))
+    if (
+      !line ||
+      line.item_price == null ||
+      String(line.item_price).trim() === '' ||
+      !Number.isFinite(Number(line.item_price))
+    )
       throw new Error('The return requires a matching receipt line with a recorded unit cost.');
     const returned = quantity(item.return_quantity);
-    const delivered = line.qty_received ?? (receipt.receiving_status === 'Partial' ? 0 : line.item_quantity);
+    const delivered =
+      line.qty_received ?? (receipt.receiving_status === 'Partial' ? 0 : line.item_quantity);
     if (returned > quantity(delivered))
       throw new Error('Return quantity exceeds the units delivered on this purchase line.');
-    if (catalogItems.has(key) || returned <= 0 || quantity(line.item_quantity) - returned !== quantity(item.item_quantity))
-      throw new Error('Return quantities have changed. Reopen the purchase receipt and review the remaining units.');
+    if (
+      catalogItems.has(key) ||
+      returned <= 0 ||
+      quantity(line.item_quantity) - returned !== quantity(item.item_quantity)
+    )
+      throw new Error(
+        'Return quantities have changed. Reopen the purchase receipt and review the remaining units.'
+      );
     const units = quantity(line.item_quantity);
     const gross = lineGross(line);
     amounts.set(key, {
@@ -142,15 +198,19 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
       cgst: allocate(line.cgst_tax ?? 0, returned, units, currency),
       sgst: allocate(line.sgst_tax ?? 0, returned, units, currency),
     });
-    const itemDoc = await itemsCollection.findOne({...outlet, _id:new ObjectId(key)},options);
-    if (!itemDoc) throw new Error('A selected purchase item is unavailable at this outlet. Review the catalog before returning stock.');
-    catalogItems.set(key,itemDoc);
+    const itemDoc = await itemsCollection.findOne({ ...outlet, _id: new ObjectId(key) }, options);
+    if (!itemDoc)
+      throw new Error(
+        'A selected purchase item is unavailable at this outlet. Review the catalog before returning stock.'
+      );
+    catalogItems.set(key, itemDoc);
   }
 
   // Standalone databases cannot roll back a failed final totals calculation.
   // Validate the projected lines, including prior returns, before touching stock.
-  const changes = new Map(returnItems.map(item => [String(item.item_id), item]));
-  const projected = [], credits = [];
+  const changes = new Map(returnItems.map((item) => [String(item.item_id), item]));
+  const projected = [],
+    credits = [];
   for (const line of receipt.items) {
     const key = String(line.item_id);
     const change = changes.get(key);
@@ -162,26 +222,39 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     const { retained, returned } = amount.gross;
     if (Number(change.item_quantity) > 0) {
       projected.push({
-        ...line, item_quantity: Number(change.item_quantity), total_amount: retained,
+        ...line,
+        item_quantity: Number(change.item_quantity),
+        total_amount: retained,
         ...(line.qty_received != null && {
           qty_received: (quantity(line.qty_received) - quantity(change.return_quantity)) / 1000,
         }),
-        igst_tax: amount.igst.retained, cgst_tax: amount.cgst.retained, sgst_tax: amount.sgst.retained,
+        igst_tax: amount.igst.retained,
+        cgst_tax: amount.cgst.retained,
+        sgst_tax: amount.sgst.retained,
       });
     }
     credits.push({ ...line, item_quantity: change.return_quantity, total_amount: returned });
   }
   try {
-    returnTotals(projected, [...(receipt.items_return || []), {returnArray:{returnValue:credits}}], currency);
+    returnTotals(
+      projected,
+      [...(receipt.items_return || []), { returnArray: { returnValue: credits } }],
+      currency
+    );
   } catch {
-    throw new Error('Check the purchase amounts and previous return credits. No stock was changed.');
+    throw new Error(
+      'Check the purchase amounts and previous return credits. No stock was changed.'
+    );
   }
 
   // Get branch to check stock_management setting (PHP line 562)
   const branchesCollection = await baseModel.getCollection('branches');
-  const branchDoc = await branchesCollection.findOne({
-    _id: new ObjectId(currentBranch),
-  },options);
+  const branchDoc = await branchesCollection.findOne(
+    {
+      _id: new ObjectId(currentBranch),
+    },
+    options
+  );
 
   const stockManagement = branchDoc?.stock_management === true;
   const stockLogStatus = branchDoc?.stock_management_log !== false;
@@ -195,28 +268,37 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   // An assignment can change while the remaining lines are being read.
   // Recheck the complete selection outside the transaction snapshot before
   // the first receipt write, including on standalone installations.
-  const selected = Array.from(catalogItems.values(), product => product._id);
-  if (await itemsCollection.countDocuments({ ...outlet, _id: { $in: selected } }) !== selected.length)
+  const selected = Array.from(catalogItems.values(), (product) => product._id);
+  if (
+    (await itemsCollection.countDocuments({ ...outlet, _id: { $in: selected } })) !==
+    selected.length
+  )
     throw new Error('Product access changed. Check the outlet before returning stock.');
 
   // Keep the original receipt intact until posting succeeds. The request
   // describes intent only. A missing log does not prove stock stayed put.
   const returnObjId = new ObjectId();
   const movement = {
-    token: returnObjId, action: 'return', at: new Date(),
-    lines: returnItems.map(item => ({
+    token: returnObjId,
+    action: 'return',
+    at: new Date(),
+    lines: returnItems.map((item) => ({
       item_id: originals.get(String(item.item_id)).item_id,
       return_quantity: Number(item.return_quantity),
     })),
   };
   const snapshot = [...Object.keys(reviewProjection), 'items_return']
-    .filter(field => field !== 'stock_movement_pending')
-    .map(field => ({ [field]: receipt[field] ?? null }));
+    .filter((field) => field !== 'stock_movement_pending')
+    .map((field) => ({ [field]: receipt[field] ?? null }));
   const claimed = await collection.updateOne(
     { ...receiptFilter, stock_movement_pending: { $exists: false }, $and: snapshot },
-    { $set: { stock_movement_pending: movement } }, options);
+    { $set: { stock_movement_pending: movement } },
+    options
+  );
   if (claimed.modifiedCount !== 1)
-    throw new Error('This purchase receipt changed during the return. Reopen it to review the current quantities.');
+    throw new Error(
+      'This purchase receipt changed during the return. Reopen it to review the current quantities.'
+    );
   progress.pending = !options.session;
 
   for (const item of returnItems) {
@@ -241,8 +323,18 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     });
 
     if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
-      const before = await moveTrackedPurchaseStock(itemsCollection,item.item_id,license,-returnQuantity,options,outlet);
-      if (!before) throw new Error('Stock tracking changed during the return. Review the receipt and stock log.');
+      const before = await moveTrackedPurchaseStock(
+        itemsCollection,
+        item.item_id,
+        license,
+        -returnQuantity,
+        options,
+        outlet
+      );
+      if (!before)
+        throw new Error(
+          'Stock tracking changed during the return. Review the receipt and stock log.'
+        );
       const openingBalance = Number(before.available_quantity || 0);
       const newQuantity = stockBalance(openingBalance, -returnQuantity);
 
@@ -274,21 +366,23 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
         };
 
         const stockLogsCollection = await baseModel.getCollection('stocklogs');
-        await stockLogsCollection.insertOne(stockLogData,options);
+        await stockLogsCollection.insertOne(stockLogData, options);
         console.log('[RETURN RECEIVING] Stock log created successfully');
       } else {
         console.log('[RETURN RECEIVING DEBUG] Stock management disabled, skipping stock log');
       }
-
     }
 
     // Get or create tax
     let taxFields, itemTax, taxName;
-    const taxDoc = await taxCollection.findOne({
-      branch_id: new ObjectId(currentBranch),
-      rate: taxRate,
-      license: new ObjectId(license),
-    },options);
+    const taxDoc = await taxCollection.findOne(
+      {
+        branch_id: new ObjectId(currentBranch),
+        rate: taxRate,
+        license: new ObjectId(license),
+      },
+      options
+    );
 
     if (taxDoc) {
       taxFields = taxDoc.tax_fields || [];
@@ -311,7 +405,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
         license: new ObjectId(license),
       };
 
-      const insertResult = await taxCollection.insertOne(newTaxData,options);
+      const insertResult = await taxCollection.insertOne(newTaxData, options);
       const taxArrayData = {
         tax_id: insertResult.insertedId,
         tax_name: `${taxRate}% Tax`,
@@ -320,7 +414,8 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
 
       await taxCollection.updateOne(
         { _id: insertResult.insertedId, license: new ObjectId(license) },
-        { $push: { tax_fields: taxArrayData } }, options
+        { $push: { tax_fields: taxArrayData } },
+        options
       );
 
       taxFields = [taxArrayData];
@@ -368,7 +463,9 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   const history = [...(receipt.items_return || []), itemsReturnData];
   const update = {
     items: { $literal: projected },
-    receiving_status: projected.some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
+    receiving_status: projected.some((line) => Number(line.item_quantity) > 0)
+      ? 'PartialReturn'
+      : 'FullReturn',
     ...returnTotals(projected, history, currency),
     updated_date: new Date(),
     stock_movement_pending: '$$REMOVE',
@@ -380,23 +477,36 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   const dueFields = trackedDues(receipt);
   const paidInFull = String(receipt.payment_status || '').toLowerCase() === 'paid';
   if (dueFields.length || paidInFull) {
-    const credit = itemsReturn.reduce((sum, line) => sum + money.toMinor(line.total_amount, currency), 0) / currency.factor;
-    const due = dueFields.length ? { $max: [0, { $toDouble: '$'+dueFields[0] }] } : 0;
+    const credit =
+      itemsReturn.reduce((sum, line) => sum + money.toMinor(line.total_amount, currency), 0) /
+      currency.factor;
+    const due = dueFields.length ? { $max: [0, { $toDouble: '$' + dueFields[0] }] } : 0;
     const applied = { $min: [credit, due] };
-    event = { $mergeObjects: [
-      event,
-      { applied_to_balance: applied, excess_credit: { $round: [{ $subtract: [credit, applied] }, currency.currencyDigits] } },
-    ] };
+    event = {
+      $mergeObjects: [
+        event,
+        {
+          applied_to_balance: applied,
+          excess_credit: { $round: [{ $subtract: [credit, applied] }, currency.currencyDigits] },
+        },
+      ],
+    };
     for (const field of dueFields) {
-      const outstanding = { $toDouble: '$'+field };
+      const outstanding = { $toDouble: '$' + field };
       const deduction = { $min: [credit, { $max: [0, outstanding] }] };
-      update[field] = { $round: [{ $subtract: [outstanding, deduction] }, currency.currencyDigits] };
+      update[field] = {
+        $round: [{ $subtract: [outstanding, deduction] }, currency.currencyDigits],
+      };
     }
   }
-  update.items_return = { $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]] };
+  update.items_return = {
+    $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]],
+  };
   const final = await collection.updateOne(
     { ...receiptFilter, 'stock_movement_pending.token': returnObjId, $and: snapshot },
-    [{ $set: update }], options);
+    [{ $set: update }],
+    options
+  );
   if (final.matchedCount !== 1) throw new Error('Could not verify the return event.');
   progress.pending = false;
 
@@ -411,34 +521,59 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
 }
 
 function trackedDues(receipt) {
-  return ['balance', 'due_amount'].filter(key => receipt[key] != null &&
-    String(receipt[key]).trim() !== '' && Number.isFinite(Number(receipt[key])));
+  return ['balance', 'due_amount'].filter(
+    (key) =>
+      receipt[key] != null &&
+      String(receipt[key]).trim() !== '' &&
+      Number.isFinite(Number(receipt[key]))
+  );
 }
 
 // Only project completion for the exact quantities and credit approved in chat.
 function matchesReview(receipt, returnId, payload) {
-  const matches = (receipt?.items_return || []).filter(r=>String(r.returnArray?.returnObjId) === returnId);
+  const matches = (receipt?.items_return || []).filter(
+    (r) => String(r.returnArray?.returnObjId) === returnId
+  );
   if (matches.length !== 1 || !payload.expected) return false;
   const event = matches[0].returnArray;
   const lines = event.returnValue;
   if (!Array.isArray(lines) || lines.length !== payload.lines.length || !lines.length) return false;
   const currency = money.snapshot(receipt);
-  if (payload.expected.unit !== undefined && payload.expected.unit !== (currency.currencyCode || currency.currencySymbol)) return false;
+  if (
+    payload.expected.unit !== undefined &&
+    payload.expected.unit !== (currency.currencyCode || currency.currencySymbol)
+  )
+    return false;
   if (currency.currencyDigits !== payload.expected.digits) return false;
-  const byItem = new Map(lines.map(line=>[String(line.item_id),line]));
+  const byItem = new Map(lines.map((line) => [String(line.item_id), line]));
   if (byItem.size !== lines.length) return false;
   for (const [i, approved] of payload.lines.entries()) {
     const saved = byItem.get(approved.item_id);
-    if (!saved || saved.total_amount == null ||
-        quantity(saved.item_quantity) !== quantity(approved.return_quantity) ||
-        money.toMinor(saved.total_amount,currency) !== payload.expected.credits[i]) return false;
+    if (
+      !saved ||
+      saved.total_amount == null ||
+      quantity(saved.item_quantity) !== quantity(approved.return_quantity) ||
+      money.toMinor(saved.total_amount, currency) !== payload.expected.credits[i]
+    )
+      return false;
     byItem.delete(approved.item_id);
   }
   const split = payload.expected.split;
-  return split == null ? event.applied_to_balance == null && event.excess_credit == null :
-    event.applied_to_balance != null && event.excess_credit != null &&
-    money.toMinor(event.applied_to_balance,currency) === split.applied &&
-    money.toMinor(event.excess_credit,currency) === split.excess;
+  return split == null
+    ? event.applied_to_balance == null && event.excess_credit == null
+    : event.applied_to_balance != null &&
+        event.excess_credit != null &&
+        money.toMinor(event.applied_to_balance, currency) === split.applied &&
+        money.toMinor(event.excess_credit, currency) === split.excess;
 }
 
-module.exports = { currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = {
+  currencyProjection,
+  matchesReview,
+  dueFields: trackedDues,
+  returnReceivingOrder,
+  reviewProjection,
+  reviewRevision,
+  allocate,
+  lineGross,
+};

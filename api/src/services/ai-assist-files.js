@@ -624,11 +624,12 @@ async function confirm(req, res) {
   }
   await verifyAccess();
   if (
-    !(await reviews.updateOne(
-      { ...filter, state: 'pending', expires: { $gt: new Date() } },
-      { $set: { state: 'executing' } }
-    ))
-      .modifiedCount
+    !(
+      await reviews.updateOne(
+        { ...filter, state: 'pending', expires: { $gt: new Date() } },
+        { $set: { state: 'executing' } }
+      )
+    ).modifiedCount
   )
     catalog.fail('This review was already submitted. Check the item list.');
   await require('./reviewed-item-changes').appendPhoto(req, row);

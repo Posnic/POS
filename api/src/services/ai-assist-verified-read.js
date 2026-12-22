@@ -9,11 +9,13 @@ const platform = require('./ask-posnic-platform.service');
 // Compare persisted values, excluding Mongoose document state and object identity.
 // A role change can revoke access even when the module flags stay the same.
 function grants(user) {
-  return JSON.parse(JSON.stringify({
-    type: effectiveType(user),
-    access: resolveAccess(user),
-    outlets: (user.branch_access || []).map(entry => String(entry?.branch_id ?? entry)).sort(),
-  }));
+  return JSON.parse(
+    JSON.stringify({
+      type: effectiveType(user),
+      access: resolveAccess(user),
+      outlets: (user.branch_access || []).map((entry) => String(entry?.branch_id ?? entry)).sort(),
+    })
+  );
 }
 
 function begin(req, preferences, featureAllowed) {
@@ -31,11 +33,15 @@ function begin(req, preferences, featureAllowed) {
       require('./ai-assist-beta').featureState(branchId, licenseId),
       require('../middleware/auth').revalidateOperator(req),
     ]);
-    if (!features.enabled || (typeof restaurant === 'boolean' && features.restaurant !== restaurant) ||
-        invoicesEnabled(features.values) !== invoices ||
-        (featureAllowed && !featureAllowed(features.values)) ||
-        !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
-        !isDeepStrictEqual(preferences, current)) {
+    if (
+      !features.enabled ||
+      (typeof restaurant === 'boolean' && features.restaurant !== restaurant) ||
+      invoicesEnabled(features.values) !== invoices ||
+      (featureAllowed && !featureAllowed(features.values)) ||
+      !activeOperator(user) ||
+      !isDeepStrictEqual(original, grants(user)) ||
+      !isDeepStrictEqual(preferences, current)
+    ) {
       throw Object.assign(new Error('Access changed. Refresh and try again.'), { statusCode: 403 });
     }
   };
@@ -50,9 +56,17 @@ module.exports = function verifiedRead(handler, { requireWriteMode = false } = {
     const verify = begin(req, await platform.getPreferences(req));
     let status = 200;
     const reply = {
-      status(code) { status = code; return reply; },
-      set(name, value) { res.set(name, value); return reply; },
-      json(body) { return body; },
+      status(code) {
+        status = code;
+        return reply;
+      },
+      set(name, value) {
+        res.set(name, value);
+        return reply;
+      },
+      json(body) {
+        return body;
+      },
     };
     const body = await handler(req, reply);
     if (body === undefined) throw new Error('Missing AI Assist read response.');

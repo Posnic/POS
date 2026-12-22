@@ -58,7 +58,9 @@ describe('sales stock moves on transitions (source contract)', () => {
     expect(ret.slice(0, 4000)).toMatch(/action: 'Add'/);
     // The atomic update itself must exclude untracked products.
     const movement = ret.slice(0, ret.indexOf("process: 'Return Sale'"));
-    expect(movement).toMatch(/itemsCollection\.findOneAndUpdate\(\s*\{\s*\.\.\.itemFilter,\s*track_inventory: \{ \$in: \[true, 'true'\] \}/);
+    expect(movement).toMatch(
+      /itemsCollection\.findOneAndUpdate\(\s*\{\s*\.\.\.itemFilter,\s*track_inventory: \{ \$in: \[true, 'true'\] \}/
+    );
     expect(movement).toContain("returnDocument: 'before'");
     expect(movement).toContain('if (!itemDoc) continue;');
   });

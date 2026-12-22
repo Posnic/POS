@@ -997,7 +997,9 @@ const formatSaleListEntry = (saleDoc) => {
   // when presenting it in the desktop list.
   const allocation = doc.captain_transfer_allocation;
   const money = require('../utils/currency');
-  const recorded = doc.currencyCode || doc.currency_code ||
+  const recorded =
+    doc.currencyCode ||
+    doc.currency_code ||
     Number.isInteger(doc.currencyDigits ?? doc.currency_digits);
   const currency = allocation || recorded ? money.policy(allocation || doc) : null;
   if (allocation) require('../utils/transfer-allocation').read(doc, currency);

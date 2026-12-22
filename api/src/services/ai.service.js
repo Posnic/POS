@@ -78,34 +78,51 @@ const ANTHROPIC_DEFAULT = 'claude-sonnet-5';
 // Cache hits and writes are separate from ordinary input. The TTL
 // breakdown subdivides writes and must not be added a second time.
 function anthropicUsage(usage) {
-  const {input_tokens:base,cache_read_input_tokens:read=0,
-    cache_creation_input_tokens:written=0,cache_creation:split}=usage;
-  if (read===0 && written===0 && split==null) return {tokensIn:base};
-  const short=split==null ? written : split.ephemeral_5m_input_tokens;
-  const long=split==null ? 0 : split.ephemeral_1h_input_tokens;
-  const tokensIn=base+read+written;
-  if (![base,read,written,short,long,tokensIn].every(n=>Number.isSafeInteger(n) && n>=0) ||
-      short+long!==written)
-    throw Object.assign(new Error('Inconsistent Claude usage'), {name:'InvalidProviderUsage'});
-  return {tokensIn,cacheUsage:{read,short,long}};
+  const {
+    input_tokens: base,
+    cache_read_input_tokens: read = 0,
+    cache_creation_input_tokens: written = 0,
+    cache_creation: split,
+  } = usage;
+  if (read === 0 && written === 0 && split == null) return { tokensIn: base };
+  const short = split == null ? written : split.ephemeral_5m_input_tokens;
+  const long = split == null ? 0 : split.ephemeral_1h_input_tokens;
+  const tokensIn = base + read + written;
+  if (
+    ![base, read, written, short, long, tokensIn].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    short + long !== written
+  )
+    throw Object.assign(new Error('Inconsistent Claude usage'), { name: 'InvalidProviderUsage' });
+  return { tokensIn, cacheUsage: { read, short, long } };
 }
 
 // GenerateContent reports prompt and tool inputs separately, as it does
 // answer and reasoning outputs. A cached prefix is already in the prompt.
 function googleUsage(usage, text) {
   if (!usage) return {};
-  const { promptTokenCount: prompt, toolUsePromptTokenCount: tools = 0,
-    candidatesTokenCount: answer = 0, thoughtsTokenCount: thoughts = 0,
-    totalTokenCount: total } = usage;
-  const valid = [prompt,tools,answer,thoughts].every(n=>Number.isSafeInteger(n) && n>=0);
-  if (valid && prompt>0 && (!text || answer>0) &&
-      (usage.candidatesTokenCount!==undefined || total!==undefined)) {
+  const {
+    promptTokenCount: prompt,
+    toolUsePromptTokenCount: tools = 0,
+    candidatesTokenCount: answer = 0,
+    thoughtsTokenCount: thoughts = 0,
+    totalTokenCount: total,
+  } = usage;
+  const valid = [prompt, tools, answer, thoughts].every((n) => Number.isSafeInteger(n) && n >= 0);
+  if (
+    valid &&
+    prompt > 0 &&
+    (!text || answer > 0) &&
+    (usage.candidatesTokenCount !== undefined || total !== undefined)
+  ) {
     const tokensIn = prompt + tools;
     const tokensOut = answer + thoughts;
-    if (Number.isSafeInteger(tokensIn + tokensOut) &&
-        (total===undefined || total===tokensIn + tokensOut)) return {tokensIn,tokensOut};
+    if (
+      Number.isSafeInteger(tokensIn + tokensOut) &&
+      (total === undefined || total === tokensIn + tokensOut)
+    )
+      return { tokensIn, tokensOut };
   }
-  throw Object.assign(new Error('Incomplete Google usage'), {name:'InvalidProviderUsage'});
+  throw Object.assign(new Error('Incomplete Google usage'), { name: 'InvalidProviderUsage' });
 }
 const TIMEOUT_MS = 90000;
 
@@ -165,16 +182,17 @@ const PROVIDERS = {
       redirect: 'error',
       signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
-      $metadata: { httpStatusCode: response.status },
-    });
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const usage = body.usage || {};
-    const {tokensIn,cacheUsage}=anthropicUsage(usage);
+    const { tokensIn, cacheUsage } = anthropicUsage(usage);
     return {
       text: String((body.content || []).map((part) => part.text || '').join('')).trim(),
       tokensIn,
-      ...(cacheUsage ? {cacheUsage} : {}),
+      ...(cacheUsage ? { cacheUsage } : {}),
       tokensOut: usage.output_tokens,
     };
   },
@@ -231,9 +249,10 @@ const PROVIDERS = {
       }),
       signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
-      $metadata: { httpStatusCode: response.status },
-    });
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const usage = body.usage || {};
     // Compatible endpoints may omit the breakdown. Where supplied, the
@@ -241,10 +260,14 @@ const PROVIDERS = {
     const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = usage;
     const invalidSubset = (n, limit) =>
       n !== undefined && (!Number.isSafeInteger(n) || n < 0 || n > limit);
-    if ((total !== undefined && (!Number.isSafeInteger(total) || total !== input + output)) ||
-        invalidSubset(usage.prompt_tokens_details?.cached_tokens, input) ||
-        invalidSubset(usage.completion_tokens_details?.reasoning_tokens, output))
-      throw Object.assign(new Error('Inconsistent inference usage'), { name: 'InvalidProviderUsage' });
+    if (
+      (total !== undefined && (!Number.isSafeInteger(total) || total !== input + output)) ||
+      invalidSubset(usage.prompt_tokens_details?.cached_tokens, input) ||
+      invalidSubset(usage.completion_tokens_details?.reasoning_tokens, output)
+    )
+      throw Object.assign(new Error('Inconsistent inference usage'), {
+        name: 'InvalidProviderUsage',
+      });
     return {
       text: String(body.choices?.[0]?.message?.content || '').trim(),
       tokensIn: usage.prompt_tokens,
@@ -253,7 +276,15 @@ const PROVIDERS = {
   },
 
   /* Google, generateContent. Takes base64 inline, which is what arrives. */
-  async google({ prompt, system, images, key, model, maxTokens = MAX_OUTPUT_TOKENS, timeout = TIMEOUT_MS }) {
+  async google({
+    prompt,
+    system,
+    images,
+    key,
+    model,
+    maxTokens = MAX_OUTPUT_TOKENS,
+    timeout = TIMEOUT_MS,
+  }) {
     const parts = [
       ...images.map((image) => ({
         inline_data: { mime_type: image.mimeType, data: image.data },
@@ -277,13 +308,17 @@ const PROVIDERS = {
         signal: AbortSignal.timeout(timeout),
       }
     );
-    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
-      $metadata: { httpStatusCode: response.status },
-    });
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const said = body.candidates?.[0]?.content?.parts || [];
-    const text = said.filter(part=>!part.thought && typeof part.text==='string')
-      .map(part=>part.text).join('').trim();
+    const text = said
+      .filter((part) => !part.thought && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('')
+      .trim();
     const { tokensIn, tokensOut } = googleUsage(body.usageMetadata, text);
     return { text, tokensIn, tokensOut };
   },
@@ -632,7 +667,8 @@ async function exchangeRealtimeSdp({ secret, model, sdp, current }) {
     body: sdp,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!response.ok) throw Object.assign(new Error('Session refused'), { responseStatus: response.status });
+  if (!response.ok)
+    throw Object.assign(new Error('Session refused'), { responseStatus: response.status });
   const answer = await response.text();
   if (!/^v=0/m.test(answer)) throw new Error('no SDP answer');
   return answer;
@@ -660,10 +696,16 @@ async function realtimeAnswer(request, context) {
   const sdp = String(request.sdp || '');
   if (!sdp.trim()) return { status: false, message: 'Nothing to connect', data: null };
   const wanted = model && /realtime/.test(model) ? model : REALTIME_MODEL;
-  const reserve = (model) => budget.withinCap(context, cap, {
-    model, ...budget.voiceTokens(require('./voice-meter').TICK_MAX_SECONDS),
-  });
-  const denied = { status: false, message: 'This shop has reached its monthly AI spending limit', data: null };
+  const reserve = (model) =>
+    budget.withinCap(context, cap, {
+      model,
+      ...budget.voiceTokens(require('./voice-meter').TICK_MAX_SECONDS),
+    });
+  const denied = {
+    status: false,
+    message: 'This shop has reached its monthly AI spending limit',
+    data: null,
+  };
   let hold;
   let exchanging = false;
   try {
@@ -698,9 +740,16 @@ async function realtimeAnswer(request, context) {
     /* One line opened. The minutes are billed by the provider and read on
        its dashboard; this meter counts the calls so the shop can see the
        feature is in use. */
-    const opening = budget.record({
-      feature, model: session.model, tokensIn: 0, tokensOut: 0, ...(hold ? { hold } : {}),
-    }, context);
+    const opening = budget.record(
+      {
+        feature,
+        model: session.model,
+        tokensIn: 0,
+        tokensOut: 0,
+        ...(hold ? { hold } : {}),
+      },
+      context
+    );
     if (hold) await opening;
     else opening.catch(() => console.error('[ai] could not record voice usage'));
     // Internal only. The storefront returns an explicit allowlist of fields.
@@ -751,8 +800,15 @@ async function ask(request, context) {
   }
   const { provider, key, cap, enabled } = settings;
   // Reserve and settle for the model actually sent by the native adapter.
-  const model = settings.model || (provider === 'google' ? GOOGLE_DEFAULT :
-    provider === 'anthropic' ? ANTHROPIC_DEFAULT : provider === 'openai' ? OPENAI_DEFAULT : settings.model);
+  const model =
+    settings.model ||
+    (provider === 'google'
+      ? GOOGLE_DEFAULT
+      : provider === 'anthropic'
+        ? ANTHROPIC_DEFAULT
+        : provider === 'openai'
+          ? OPENAI_DEFAULT
+          : settings.model);
   const pricing = provider === 'google' ? { provider } : {};
   const mode = modeFor(settings);
 
@@ -777,12 +833,17 @@ async function ask(request, context) {
 
   if (feature === 'assist_report_routing' && Array.isArray(request.tools)) {
     const ranking = require('./ai-assist-report-ranking');
-    request = provider === 'bedrock'
-      ? ranking.focusReports(request)
-      : ranking.textPlannerRequest(request, MAX_PROMPT_CHARS);
+    request =
+      provider === 'bedrock'
+        ? ranking.focusReports(request)
+        : ranking.textPlannerRequest(request, MAX_PROMPT_CHARS);
     // Refuse an incomplete planner contract before reserving or spending.
     if (request.prompt?.length > MAX_PROMPT_CHARS)
-      return { status: false, message: 'The available tools exceed the planning limit. Ask for one task at a time.', data: null };
+      return {
+        status: false,
+        message: 'The available tools exceed the planning limit. Ask for one task at a time.',
+        data: null,
+      };
   }
   const prompt = String(request.prompt || '').slice(0, MAX_PROMPT_CHARS);
   if (!prompt.trim()) return { status: false, message: 'Nothing was asked', data: null };
@@ -814,37 +875,54 @@ async function ask(request, context) {
       // Reserve prompt bytes, message framing and the configured output ceiling.
       // Image token counts depend on provider-specific resizing.
       const room = await budget.withinCap(context, cap, {
-        ...pricing, model,
-        tokensIn: Buffer.byteLength(prompt + String(request.system || '')) + 128 + images.length * 4096,
+        ...pricing,
+        model,
+        tokensIn:
+          Buffer.byteLength(prompt + String(request.system || '')) + 128 + images.length * 4096,
         tokensOut: settings.shopOptions?.maxTokens || MAX_OUTPUT_TOKENS,
       });
-      if (!room.ok) return {
-        status: false,
-        message: 'This request would exceed the remaining monthly AI budget, including pending calls.',
-        data: null,
-      };
+      if (!room.ok)
+        return {
+          status: false,
+          message:
+            'This request would exceed the remaining monthly AI budget, including pending calls.',
+          data: null,
+        };
       hold = room.hold;
     } catch {
-      return { status: false, message: 'Could not verify the AI spending limit. Try again.', data: null };
+      return {
+        status: false,
+        message: 'Could not verify the AI spending limit. Try again.',
+        data: null,
+      };
     }
   }
-  const tools = provider === 'bedrock' && feature === 'assist_report_routing'
-    && Array.isArray(request.tools) ? request.tools : undefined;
+  const tools =
+    provider === 'bedrock' && feature === 'assist_report_routing' && Array.isArray(request.tools)
+      ? request.tools
+      : undefined;
   // Reserve the same ceiling we send. Only reasoning on the default
   // Bedrock model needs the larger output allowance.
   const effort = require('./ai-assist-models').selectedEffort();
-  const maxOutputTokens = provider === 'bedrock' && !(effort && model === bedrock.DEFAULT_MODEL)
-    ? 1000 : MAX_OUTPUT_TOKENS;
+  const maxOutputTokens =
+    provider === 'bedrock' && !(effort && model === bedrock.DEFAULT_MODEL)
+      ? 1000
+      : MAX_OUTPUT_TOKENS;
   let reservation = null;
   let providerReturned = false;
   try {
     if (mode === 'managed' && !usesIncludedInference(context, feature)) {
       reservation = await managedCredits.reserve(context, {
-        ...pricing, feature,
+        ...pricing,
+        feature,
         model,
-        promptChars: require('./ai-managed-input').managedInputAllowance({
-          prompt, system: request.system, tools, feature,
-        }) * 3,
+        promptChars:
+          require('./ai-managed-input').managedInputAllowance({
+            prompt,
+            system: request.system,
+            tools,
+            feature,
+          }) * 3,
         maxOutputTokens,
       });
       if (!reservation.ok) return { status: false, message: reservation.message, data: null };
@@ -874,8 +952,14 @@ async function ask(request, context) {
           error.name = 'InvalidProviderUsage';
           throw error;
         }
-        return { text, tokensIn: validInput ? tokensIn : 0, tokensOut: validOutput ? tokensOut : 0,
-          ...(provider==='anthropic' && response?.cacheUsage ? {cacheUsage:response.cacheUsage} : {}) };
+        return {
+          text,
+          tokensIn: validInput ? tokensIn : 0,
+          tokensOut: validOutput ? tokensOut : 0,
+          ...(provider === 'anthropic' && response?.cacheUsage
+            ? { cacheUsage: response.cacheUsage }
+            : {}),
+        };
       }
     );
     providerReturned = true;
@@ -891,7 +975,7 @@ async function ask(request, context) {
           tokensIn: answer?.tokensIn || 0,
           tokensOut: answer?.tokensOut || 0,
           ...pricing,
-          ...(answer?.cacheUsage ? {cacheUsage:answer.cacheUsage} : {}),
+          ...(answer?.cacheUsage ? { cacheUsage: answer.cacheUsage } : {}),
           payer: mode === 'managed' ? 'posnic' : 'shop',
           ...(hold ? { hold } : {}),
         },
@@ -905,7 +989,7 @@ async function ask(request, context) {
         model,
         tokensIn: answer?.tokensIn || 0,
         tokensOut: answer?.tokensOut || 0,
-        ...(answer?.cacheUsage ? {cacheUsage:answer.cacheUsage} : {}),
+        ...(answer?.cacheUsage ? { cacheUsage: answer.cacheUsage } : {}),
       });
     if (!text || !text.trim())
       return { status: false, message: 'The AI service had no answer', data: null };

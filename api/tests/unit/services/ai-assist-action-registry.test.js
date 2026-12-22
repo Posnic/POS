@@ -3,12 +3,20 @@ const registry = require('../../../src/services/ai-assist-action-registry');
 const all = registry.manifest();
 const context = {
   enabled: true,
-  actions: ['campaign','supplier_message','stock_count', 'sale_checkout', 'sale_draft'],
+  actions: ['campaign', 'supplier_message', 'stock_count', 'sale_checkout', 'sale_draft'],
   permissions: () => true,
   checks: Object.fromEntries(
-    ['campaignMessaging', 'insights', 'invoices', 'expenses', 'purchasing', 'loyalty', 'coupons', 'financials', 'retail'].map(
-      (key) => [key, () => true]
-    )
+    [
+      'campaignMessaging',
+      'insights',
+      'invoices',
+      'expenses',
+      'purchasing',
+      'loyalty',
+      'coupons',
+      'financials',
+      'retail',
+    ].map((key) => [key, () => true])
   ),
 };
 test('closed access and omitted checks cannot advertise a gated workflow', () => {
@@ -22,13 +30,18 @@ test('closed access and omitted checks cannot advertise a gated workflow', () =>
   expect(Object.keys(registry.catalogKinds)).toHaveLength(17);
   expect(registry.catalogKinds.restore_product).toBe('restore');
   expect(registry.available(context)).toContain('restore_product');
-  for (const denied of ['item.read','item.write'])
-    expect(registry.available({...context,permissions: (resource,verb)=>resource+'.'+verb!==denied})).not.toContain('restore_product');
+  for (const denied of ['item.read', 'item.write'])
+    expect(
+      registry.available({
+        ...context,
+        permissions: (resource, verb) => resource + '.' + verb !== denied,
+      })
+    ).not.toContain('restore_product');
 });
 test('receipt scope and operation are request-local', () => {
   const receipt = (operation, target) =>
-    registry.manifest(operation, new Set([target])).find((e) => e.name === 'receipt_review').inputSchema
-      .json;
+    registry.manifest(operation, new Set([target])).find((e) => e.name === 'receipt_review')
+      .inputSchema.json;
   const returns = receipt('return', 'latest');
   const editor = receipt('editor', 'current');
   const call = {
@@ -82,9 +95,16 @@ test.each(all)('$name requires every gate and only accepts declared fields', (en
 test('malformed grants cannot expose actions, including tools gated only by a module check', () => {
   const checks = Object.keys(context.checks);
   for (const value of ['false', 1, {}, Promise.resolve(true)]) {
-    expect(registry.available({...context, enabled:value})).toEqual([]);
-    expect(registry.available({...context, permissions:()=>value,
-      checks:Object.fromEntries(checks.map(key=>[key,()=>value]))})).toEqual([]);
+    expect(registry.available({ ...context, enabled: value })).toEqual([]);
+    expect(
+      registry.available({
+        ...context,
+        permissions: () => value,
+        checks: Object.fromEntries(checks.map((key) => [key, () => value])),
+      })
+    ).toEqual([]);
   }
-  expect(registry.available({...context,checks:Object.create(context.checks)})).not.toContain('supplier_order');
+  expect(registry.available({ ...context, checks: Object.create(context.checks) })).not.toContain(
+    'supplier_order'
+  );
 });

@@ -5,7 +5,7 @@ const decimalText = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
 function catalogNumber(raw) {
   if (typeof raw === 'string') {
     if (!decimalText.test(raw.trim())) return NaN;
-  } else if (typeof raw !== 'number' && !['Long','Decimal128'].includes(raw?._bsontype)) {
+  } else if (typeof raw !== 'number' && !['Long', 'Decimal128'].includes(raw?._bsontype)) {
     return NaN;
   }
   const n = Number(raw);
@@ -14,17 +14,26 @@ function catalogNumber(raw) {
 
 // Validate before sorting or limiting alternatives so bad rows cannot hide valid ones.
 function catalogExpression(field) {
-  const normalized = {$switch:{
-    branches:[
-      {case:{$eq:[{$type:field},'string']},then:{$let:{
-        vars:{text:{$trim:{input:field}}},
-        in:{$cond:[{$regexMatch:{input:'$$text',regex:decimalText}},'$$text',null]},
-      }}},
-      {case:{$isNumber:field},then:field},
-    ],
-    default:null,
-  }};
-  return {$convert:{input:normalized,to:'double',onError:null,onNull:null}};
+  const normalized = {
+    $switch: {
+      branches: [
+        {
+          case: { $eq: [{ $type: field }, 'string'] },
+          then: {
+            $let: {
+              vars: { text: { $trim: { input: field } } },
+              in: {
+                $cond: [{ $regexMatch: { input: '$$text', regex: decimalText } }, '$$text', null],
+              },
+            },
+          },
+        },
+        { case: { $isNumber: field }, then: field },
+      ],
+      default: null,
+    },
+  };
+  return { $convert: { input: normalized, to: 'double', onError: null, onNull: null } };
 }
 
 // Use the outlet's calendar day and the same timezone fallback as expiry reports.
@@ -38,7 +47,8 @@ function expiryIssue(raw, today) {
   // BSON dates represent calendar labels, independent of the till's timezone.
   const label = typeof raw === 'string' ? raw.trim() : '';
   if (label.includes('T')) {
-    const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/;
+    const timestamp =
+      /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/;
     if (!timestamp.test(label)) return 'Check expiry date';
   }
   const day = raw instanceof Date ? moment.utc(raw).format('YYYY-MM-DD') : label.split('T')[0];

@@ -514,7 +514,10 @@ router.post(
   bindController(salesController.businessDiscountDecision)
 );
 router.get(
-  ['/business-decisions/lookup/operation/:operationId', '/business-decisions/operation/:operationId'],
+  [
+    '/business-decisions/lookup/operation/:operationId',
+    '/business-decisions/operation/:operationId',
+  ],
   businessDecisionLimit,
   bindController(salesController.businessDiscountDecision)
 );
@@ -728,7 +731,10 @@ function privateReceipt(req, res, next) {
 router.get('/salesPdf', privateReceipt, bindController(salesController.salesPdf));
 
 // Permanent S3 invoice link (cloud): the key is the secret.
-router.post(['/records/:id/invoiceLink', '/:id/invoiceLink'], bindController(salesController.createInvoiceLink));
+router.post(
+  ['/records/:id/invoiceLink', '/:id/invoiceLink'],
+  bindController(salesController.createInvoiceLink)
+);
 
 // PHP: salesMailPdf() - Generate and email PDF invoice
 router.get(
@@ -950,7 +956,12 @@ router.get(
 
 // Single sale routes
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
-router.get(['/records/:id/edit', '/:id/edit'], privateReceipt, ensureValidSaleIdParam, bindController(salesController.getOne));
+router.get(
+  ['/records/:id/edit', '/:id/edit'],
+  privateReceipt,
+  ensureValidSaleIdParam,
+  bindController(salesController.getOne)
+);
 router.get('/:id', privateReceipt, ensureValidSaleIdParam, bindController(salesController.getOne));
 router.put(
   '/:id',

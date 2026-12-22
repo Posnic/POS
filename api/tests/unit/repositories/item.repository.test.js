@@ -501,7 +501,9 @@ describe('ItemRepository', () => {
 
   describe('getLowStockItems', () => {
     test('returns low stock list', async () => {
-      col.aggregate.mockReturnValue(mkChain([{ count: [{ total: 1 }], items: [{ name: 'A', available_quantity: 2 }] }]));
+      col.aggregate.mockReturnValue(
+        mkChain([{ count: [{ total: 1 }], items: [{ name: 'A', available_quantity: 2 }] }])
+      );
       const r = await repo.getLowStockItems({ branchId: FAKE_BRANCH, notificationRange: 5 });
       expect(r.status).toBe(true);
       expect(r.data.list).toHaveLength(1);
@@ -736,7 +738,9 @@ describe('ItemRepository', () => {
   });
 
   describe('stockAdjustment', () => {
-    beforeEach(() => { BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => col }); });
+    beforeEach(() => {
+      BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => col });
+    });
     const ctx = { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE, userId: 'u1', userName: 'admin' };
     const tracked = {
       _id: FAKE_ID,

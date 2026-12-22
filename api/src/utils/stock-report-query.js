@@ -8,7 +8,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 // is visible to a subsequent request. No completed results are cached.
 const waiting = new WeakMap();
 function stockQuery(collection, pipeline) {
-  const run = () => collection.aggregate(pipeline, { maxTimeMS: 15000, allowDiskUse: true }).toArray();
+  const run = () =>
+    collection.aggregate(pipeline, { maxTimeMS: 15000, allowDiskUse: true }).toArray();
   if (!collection.client || !collection.namespace) return run();
   let queue = waiting.get(collection.client);
   if (!queue) {

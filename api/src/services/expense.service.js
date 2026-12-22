@@ -91,7 +91,7 @@ class ExpenseService {
       const expense = review
         ? await this.repository.create(expenseData, review)
         : await this.repository.create(expenseData);
-      if (review) return {status:true, data:expense._id.toString(), already:expense.already};
+      if (review) return { status: true, data: expense._id.toString(), already: expense.already };
 
       return {
         status: true,

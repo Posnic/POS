@@ -79,17 +79,20 @@ test.each(['low_stock', 'stock_expiry', 'sales', 'profit'])(
   }
 );
 
-test.each([undefined, 'unknown_report'])('invalid report %p is rejected before reading settings or records', async (report) => {
-  mockResolve.mockClear();
-  const db = { collection: jest.fn() };
-  await expect(
-    require('../../../src/services/ask-posnic-runner.service').authorize(db, {
-      license: 'shop',
-      branch_id: 'outlet',
-      user_id: 'owner',
-      report,
-    })
-  ).rejects.toThrow('Unsupported scheduled report.');
-  expect(mockResolve).not.toHaveBeenCalled();
-  expect(db.collection).not.toHaveBeenCalled();
-});
+test.each([undefined, 'unknown_report'])(
+  'invalid report %p is rejected before reading settings or records',
+  async (report) => {
+    mockResolve.mockClear();
+    const db = { collection: jest.fn() };
+    await expect(
+      require('../../../src/services/ask-posnic-runner.service').authorize(db, {
+        license: 'shop',
+        branch_id: 'outlet',
+        user_id: 'owner',
+        report,
+      })
+    ).rejects.toThrow('Unsupported scheduled report.');
+    expect(mockResolve).not.toHaveBeenCalled();
+    expect(db.collection).not.toHaveBeenCalled();
+  }
+);

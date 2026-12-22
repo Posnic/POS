@@ -323,7 +323,7 @@ class CustomerService {
         ? await this.repository.update(id, updateData, reviewedContact)
         : await this.repository.update(id, updateData);
       if (reviewedContact && !updateResult)
-        return {status:false,data:null,message:'Customer changed since review.'};
+        return { status: false, data: null, message: 'Customer changed since review.' };
 
       // Fetch the updated customer to return
       const customer = await this.repository.findById(id);

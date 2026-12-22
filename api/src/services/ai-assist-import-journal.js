@@ -8,20 +8,26 @@ const lease = () => new Date(Date.now() + 60000);
 
 async function claimImport(reviews, filter) {
   const run = new ObjectId();
-  const claimed = await reviews.updateOne({
-    ...filter, expires: { $gt: new Date() },
-    $or: [
-      { state: { $in: ['pending', 'interrupted'] } },
-      { state: 'executing', leaseUntil: { $lte: new Date() } },
-    ],
-  }, { $set: { state: 'executing', run, leaseUntil: lease() } });
+  const claimed = await reviews.updateOne(
+    {
+      ...filter,
+      expires: { $gt: new Date() },
+      $or: [
+        { state: { $in: ['pending', 'interrupted'] } },
+        { state: 'executing', leaseUntil: { $lte: new Date() } },
+      ],
+    },
+    { $set: { state: 'executing', run, leaseUntil: lease() } }
+  );
   if (!claimed.modifiedCount) return null;
   const owner = { _id: filter._id, session: filter.session, run, state: 'executing' };
   const current = await reviews.findOne(owner, { projection: { writes: 1, history: 1 } });
   if (!current) throw new Error('Import ownership changed.');
   const writes = current.writes || [];
   return {
-    owner, writes, history: current.history,
+    owner,
+    writes,
+    history: current.history,
     async prepare(index, before, history) {
       const prior = writes[index];
       const write = prior || {

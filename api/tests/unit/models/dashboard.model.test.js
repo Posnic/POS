@@ -250,11 +250,16 @@ describe('DashboardModel — sumCollectionField()', () => {
     await expect(dm.sumCollectionField('sales', {}, 'items_total')).rejects.toThrow('DB down');
   });
 
-  test.each([null, NaN, Infinity, '12'])('rejects malformed financial totals (%s)', async total => {
-    const col = makeCollection({ aggregate: makeAggregateMock([{ _id: null, total }]) });
-    jest.spyOn(dm, 'getCollection').mockResolvedValue(col);
-    await expect(dm.sumCollectionField('sales', {}, 'tax_amount')).rejects.toThrow(/invalid report total/i);
-  });
+  test.each([null, NaN, Infinity, '12'])(
+    'rejects malformed financial totals (%s)',
+    async (total) => {
+      const col = makeCollection({ aggregate: makeAggregateMock([{ _id: null, total }]) });
+      jest.spyOn(dm, 'getCollection').mockResolvedValue(col);
+      await expect(dm.sumCollectionField('sales', {}, 'tax_amount')).rejects.toThrow(
+        /invalid report total/i
+      );
+    }
+  );
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -465,9 +470,13 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
   test('uses the request license for both the ranking and employee lookup', async () => {
     dm.licenseId = newId();
     const id = newId();
-    const sales = makeCollection({ aggregate: makeAggregateMock([{ _id: String(id), sales_amount: 15, sales_count: 1 }]) });
+    const sales = makeCollection({
+      aggregate: makeAggregateMock([{ _id: String(id), sales_amount: 15, sales_count: 1 }]),
+    });
     const users = makeCollection();
-    jest.spyOn(dm, 'getCollection').mockImplementation(async name => name === 'users' ? users : sales);
+    jest
+      .spyOn(dm, 'getCollection')
+      .mockImplementation(async (name) => (name === 'users' ? users : sales));
     await dm.getDashboardTopPerformersModel(dateData);
     const scope = { $in: [dm.licenseId, String(dm.licenseId)] };
     expect(sales.aggregate.mock.calls[0][0][0].$match.license).toEqual(scope);
@@ -810,19 +819,32 @@ describe('DashboardModel — getOverviewModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
   test.each([
-    'getDashboardTotalAmountsModel', 'getDashboardPaymentModeDataModel',
-    'getDashboardBestSellingProductsModel', 'getProfitSummaryModel',
-  ])('a failed %s cannot appear as a zero on the dashboard', async failed => {
+    'getDashboardTotalAmountsModel',
+    'getDashboardPaymentModeDataModel',
+    'getDashboardBestSellingProductsModel',
+    'getProfitSummaryModel',
+  ])('a failed %s cannot appear as a zero on the dashboard', async (failed) => {
     const data = {
-      getDashboardTotalAmountsModel: { total_data: { Total_Sales_Amount: 0 }, list_data: { sales_y_axis: [] } },
-      getDashboardPaymentModeDataModel: { pay_mode_series: [], percentage_series: [], paymode_data: [] },
+      getDashboardTotalAmountsModel: {
+        total_data: { Total_Sales_Amount: 0 },
+        list_data: { sales_y_axis: [] },
+      },
+      getDashboardPaymentModeDataModel: {
+        pay_mode_series: [],
+        percentage_series: [],
+        paymode_data: [],
+      },
       getDashboardBestSellingProductsModel: { best_selling_products: [] },
       getProfitSummaryModel: { net_profit: 0, purchases: 0, expenses: 0 },
     };
     for (const [name, result] of Object.entries(data))
-      jest.spyOn(dm, name).mockResolvedValue(name === failed
-        ? { status: false, message: 'internal database detail', data: null }
-        : { status: true, data: result });
+      jest
+        .spyOn(dm, name)
+        .mockResolvedValue(
+          name === failed
+            ? { status: false, message: 'internal database detail', data: null }
+            : { status: true, data: result }
+        );
     const tax = jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
     const report = await dm.getOverviewModel(range, { financials: true });
     expect(report).toMatchObject({ status: false, data: null });

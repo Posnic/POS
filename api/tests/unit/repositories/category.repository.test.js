@@ -298,7 +298,8 @@ describe('CategoryRepository (class, extends BaseModel)', () => {
       expect(filter.name).toBe('Food');
       expect(filter.branch_id.toString()).toBe(FAKE_BRANCH_ID.toString());
       expect(CategoryModel.findOne.mock.results[0].value.collation).toHaveBeenCalledWith({
-        locale: 'en', strength: 2,
+        locale: 'en',
+        strength: 2,
       });
     });
 

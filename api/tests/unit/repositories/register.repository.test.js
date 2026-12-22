@@ -517,10 +517,13 @@ describe('RegisterRepository', () => {
     });
 
     test('a register cannot report a total from entries with a different currency precision', () => {
-      expect(() => repo._expectedCashAtClose({
-        currencyCode: 'KWD', currencyDigits: 3,
-        register_sales: [{ register_paymentmode: 'Cash', register_amount: 3, currencyDigits: 2 }],
-      })).toThrow('Precision mismatch');
+      expect(() =>
+        repo._expectedCashAtClose({
+          currencyCode: 'KWD',
+          currencyDigits: 3,
+          register_sales: [{ register_paymentmode: 'Cash', register_amount: 3, currencyDigits: 2 }],
+        })
+      ).toThrow('Precision mismatch');
     });
 
     test('a blind close (nothing counted) stores expected with null counted', async () => {
@@ -668,7 +671,10 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [{ paymenttype: 'cash', value: 2 }] });
+      col.findOne.mockResolvedValue({
+        _id: FAKE_ID,
+        countedAmount: [{ paymenttype: 'cash', value: 2 }],
+      });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -677,7 +683,11 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), register_status: 'Opened', countedAmount: [{ paymenttype: 'cash', value: 2 }] }),
+        expect.objectContaining({
+          _id: expect.anything(),
+          register_status: 'Opened',
+          countedAmount: [{ paymenttype: 'cash', value: 2 }],
+        }),
         { $set: { 'countedAmount.0.value': 500 } }
       );
     });
@@ -892,10 +902,14 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
           register_status: 'Opened',
-          register_sales: { $elemMatch: { $or: [
-            { sales_id: { $in: [expect.anything(), String(FAKE_ID)] } },
-            { sale_id: { $in: [expect.anything(), String(FAKE_ID)] } },
-          ] } },
+          register_sales: {
+            $elemMatch: {
+              $or: [
+                { sales_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+                { sale_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+              ],
+            },
+          },
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })

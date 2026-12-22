@@ -78,11 +78,16 @@ async function loadSale(saleId, filter = {}) {
 }
 
 function loadInvoiceSale(saleId, invoiceId, context = {}) {
-  if (![context.branchId, context.licenseId, invoiceId].every(value => ObjectId.isValid(String(value)))) return null;
+  if (
+    ![context.branchId, context.licenseId, invoiceId].every((value) =>
+      ObjectId.isValid(String(value))
+    )
+  )
+    return null;
   return loadSale(saleId, {
     branch_id: new ObjectId(String(context.branchId)),
     license: new ObjectId(String(context.licenseId)),
-    source_invoice_id: { $in: [null, new ObjectId(String(invoiceId)), String(invoiceId)] }
+    source_invoice_id: { $in: [null, new ObjectId(String(invoiceId)), String(invoiceId)] },
   });
 }
 
@@ -99,8 +104,11 @@ const contextOfSale = (sale) => ({
  * converted with the same sale, so quote -> invoice -> sale reads end to end.
  */
 async function syncSale(saleId, { invoiceId, context } = {}) {
-  const sale = invoiceId ? await loadInvoiceSale(saleId, invoiceId, context) : await loadSale(saleId);
-  if (!sale) return { synced: false, unavailable: true, message: 'Sale not found for this invoice' };
+  const sale = invoiceId
+    ? await loadInvoiceSale(saleId, invoiceId, context)
+    : await loadSale(saleId);
+  if (!sale)
+    return { synced: false, unavailable: true, message: 'Sale not found for this invoice' };
   const invId = invoiceId || sale.source_invoice_id;
   if (!invId || !ObjectId.isValid(String(invId))) {
     return { synced: false, message: 'No invoice on this sale' };
@@ -182,31 +190,68 @@ function paymentAmount(value, balance) {
  */
 // Only stable identifiers and denomination belong in this check. A successful
 // collection changes the outstanding balance and must still allow safe replay.
-const paymentFields=['customer_id','source_invoice_id','currencyCode','currency_code','currency',
-  'currencyDigits','currency_digits','sales_total','total','items_total'];
-function paymentIdentity(sale,invoice){
-  return require('node:crypto').createHash('sha256').update(JSON.stringify([
-    ...paymentFields.map(key=>sale[key]??null),invoice.invoice_id,invoice.customer_id,
-    invoice.currencyCode,invoice.currency_code,invoice.currency,invoice.currencyDigits,invoice.currency_digits
-  ])).digest('hex');
+const paymentFields = [
+  'customer_id',
+  'source_invoice_id',
+  'currencyCode',
+  'currency_code',
+  'currency',
+  'currencyDigits',
+  'currency_digits',
+  'sales_total',
+  'total',
+  'items_total',
+];
+function paymentIdentity(sale, invoice) {
+  return require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        ...paymentFields.map((key) => sale[key] ?? null),
+        invoice.invoice_id,
+        invoice.customer_id,
+        invoice.currencyCode,
+        invoice.currency_code,
+        invoice.currency,
+        invoice.currencyDigits,
+        invoice.currency_digits,
+      ])
+    )
+    .digest('hex');
 }
 function validPaymentRequestId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
 }
 
 function ledgerConflict() {
-  throw Object.assign(new Error('The sale ledger needs reconciliation. Check the customer and debit before retrying.'), { statusCode: 409, code: 'INVOICE_LEDGER_CONFLICT' });
+  throw Object.assign(
+    new Error(
+      'The sale ledger needs reconciliation. Check the customer and debit before retrying.'
+    ),
+    { statusCode: 409, code: 'INVOICE_LEDGER_CONFLICT' }
+  );
 }
 
 function paymentCustomer(sale) {
   return sale.customer_id && ObjectId.isValid(String(sale.customer_id))
-    ? new ObjectId(String(sale.customer_id)) : null;
+    ? new ObjectId(String(sale.customer_id))
+    : null;
 }
 
 async function saleDebit(transactions, saleKey, customerId) {
-  const rows = await transactions.find(saleKey, { projection: { customer_id: 1, type: 1 } }).limit(2).toArray();
-  if (rows.length > 1 || (rows.length && (!(rows[0]._id instanceof ObjectId) || rows[0].type !== 'out' ||
-      !(rows[0].customer_id instanceof ObjectId) || !customerId.equals(rows[0].customer_id)))) ledgerConflict();
+  const rows = await transactions
+    .find(saleKey, { projection: { customer_id: 1, type: 1 } })
+    .limit(2)
+    .toArray();
+  if (
+    rows.length > 1 ||
+    (rows.length &&
+      (!(rows[0]._id instanceof ObjectId) ||
+        rows[0].type !== 'out' ||
+        !(rows[0].customer_id instanceof ObjectId) ||
+        !customerId.equals(rows[0].customer_id)))
+  )
+    ledgerConflict();
   return rows[0];
 }
 
@@ -231,12 +276,19 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (!invoice || !invoice.sale_id) {
     return { status: false, data: null, message: 'Issue the invoice first' };
   }
-  if (payment.request_id !== undefined && !validPaymentRequestId(payment.request_id)) return { status: false, message: 'Invalid payment request ID' };
+  if (payment.request_id !== undefined && !validPaymentRequestId(payment.request_id))
+    return { status: false, message: 'Invalid payment request ID' };
   const normalized = {
     amount: payment.amount == null || payment.amount === '' ? null : Number(payment.amount),
-    method: String(payment.method || '').trim().slice(0, 40),
-    reference: String(payment.reference || '').trim().slice(0, 80),
-    note: String(payment.note || '').trim().slice(0, 200)
+    method: String(payment.method || '')
+      .trim()
+      .slice(0, 40),
+    reference: String(payment.reference || '')
+      .trim()
+      .slice(0, 80),
+    note: String(payment.note || '')
+      .trim()
+      .slice(0, 200),
   };
   if (normalized.amount !== null && !['number', 'string'].includes(typeof payment.amount)) {
     return { status: false, message: 'Enter the amount received' };
@@ -245,30 +297,50 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const sales = db.collection('sales');
   const sale = await loadInvoiceSale(invoice.sale_id, invoice._id, context);
   if (!sale) return { status: false, message: 'The sale behind this invoice was not found' };
-  if(context.reviewedIdentity && paymentIdentity(sale,invoice)!==context.reviewedIdentity)
-    throw Object.assign(new Error('The invoice or customer changed. Review the payment again.'),{statusCode:409});
-  const requestId = payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
+  if (context.reviewedIdentity && paymentIdentity(sale, invoice) !== context.reviewedIdentity)
+    throw Object.assign(new Error('The invoice or customer changed. Review the payment again.'), {
+      statusCode: 409,
+    });
+  const requestId =
+    payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
   const scope = { branch_id: sale.branch_id, license: sale.license };
   const identity = { _id: sale._id, ...scope };
   const customerId = paymentCustomer(sale);
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
-  let entry = sale.invoice_payment_receipts?.find(row => row.requestId === requestId);
+  let entry = sale.invoice_payment_receipts?.find((row) => row.requestId === requestId);
   if (entry) {
     if (context.beforePayment) await context.beforePayment();
-    if (Object.keys(normalized).some(key => normalized[key] !== entry.input[key])) {
-      return { status: false, message: 'This payment request was already used with different details' };
+    if (Object.keys(normalized).some((key) => normalized[key] !== entry.input[key])) {
+      return {
+        status: false,
+        message: 'This payment request was already used with different details',
+      };
     }
     if (sale.invoice_payment_pending !== requestId) {
-      return { status: true, data: { already: true, amount: entry.amount, balance: entry.balance }, message: 'Payment already recorded' };
+      return {
+        status: true,
+        data: { already: true, amount: entry.amount, balance: entry.balance },
+        message: 'Payment already recorded',
+      };
     }
   } else {
     if (sale.invoice_payment_pending) {
-      const pending = sale.invoice_payment_receipts?.find(row => row.requestId === sale.invoice_payment_pending);
+      const pending = sale.invoice_payment_receipts?.find(
+        (row) => row.requestId === sale.invoice_payment_pending
+      );
       if (!pending) return { status: false, message: 'The pending payment needs reconciliation' };
-      const recovered = await recordPayment(invoice, { ...pending.input, request_id: pending.requestId }, context);
+      const recovered = await recordPayment(
+        invoice,
+        { ...pending.input, request_id: pending.requestId },
+        context
+      );
       if (!recovered.status) return recovered;
-      return { status: false, message: 'An earlier payment was submitted. Refresh the invoice and review the remaining balance.' };
+      return {
+        status: false,
+        message:
+          'An earlier payment was submitted. Refresh the invoice and review the remaining balance.',
+      };
     }
     const before = snapshotFromSale(sale);
     if (!before) return { status: false, message: 'A parked cart cannot be paid' };
@@ -279,71 +351,113 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       return { status: true, data: { already: true }, message: 'This invoice is already paid' };
     }
     if (context.reviewedBalance !== undefined && context.reviewedBalance !== before.balance) {
-      return { status: false, message: 'The outstanding balance changed. Review the payment again.' };
+      return {
+        status: false,
+        message: 'The outstanding balance changed. Review the payment again.',
+      };
     }
     const { amount, error } = paymentAmount(payment.amount, before.balance);
     if (error) return { status: false, message: error };
     const balance = round2(before.balance - amount);
     const debit = customerId ? await saleDebit(transactions, saleKey, customerId) : null;
-    entry = { customerId, existingDebit: !!debit, requestId, input: normalized, amount, balance, previous: before.balance, total: before.total,
-      date: new Date(), by: String(context.userName || ''), ledgerId: new ObjectId(), debitId: debit?._id ?? new ObjectId() };
+    entry = {
+      customerId,
+      existingDebit: !!debit,
+      requestId,
+      input: normalized,
+      amount,
+      balance,
+      previous: before.balance,
+      total: before.total,
+      date: new Date(),
+      by: String(context.userName || ''),
+      ledgerId: new ObjectId(),
+      debitId: debit?._id ?? new ObjectId(),
+    };
     // Authorization must follow every asynchronous lookup for a new claim.
     // Once claimed, finish the same payment without splitting its writes.
     if (context.beforePayment) await context.beforePayment();
-    const claim = await sales.updateOne({
-      // The database may receive the claim after the signed review expires.
-      ...context.paymentClaimFilter,
-      ...identity, customer_id: { $eq: sale.customer_id ?? null },
-      ...(context.reviewedIdentity ? Object.fromEntries(paymentFields.map(key=>[key,{$eq:sale[key]??null}])) : {}),
-      invoice_payment_pending: null, 'invoice_payment_receipts.requestId': { $ne: requestId },
-      payment_pending: sale.payment_pending ?? null, payment_status: sale.payment_status ?? null,
-      partial_balance: sale.partial_balance ?? null, sales_total: sale.sales_total ?? null
-    }, {
-      $set: { partial_balance: round2(before.paid_amount + amount), payment_pending: balance,
-        payment_status: balance > 0 ? 'Partialy Paid' : 'Paid', updated_date: entry.date, updated_by: entry.by,
-        invoice_payment_pending: requestId },
-      $push: { invoice_payment_receipts: entry },
-      ...(customerId ? { $inc: { wallet_amount: amount } } : {})
-    });
+    const claim = await sales.updateOne(
+      {
+        // The database may receive the claim after the signed review expires.
+        ...context.paymentClaimFilter,
+        ...identity,
+        customer_id: { $eq: sale.customer_id ?? null },
+        ...(context.reviewedIdentity
+          ? Object.fromEntries(paymentFields.map((key) => [key, { $eq: sale[key] ?? null }]))
+          : {}),
+        invoice_payment_pending: null,
+        'invoice_payment_receipts.requestId': { $ne: requestId },
+        payment_pending: sale.payment_pending ?? null,
+        payment_status: sale.payment_status ?? null,
+        partial_balance: sale.partial_balance ?? null,
+        sales_total: sale.sales_total ?? null,
+      },
+      {
+        $set: {
+          partial_balance: round2(before.paid_amount + amount),
+          payment_pending: balance,
+          payment_status: balance > 0 ? 'Partialy Paid' : 'Paid',
+          updated_date: entry.date,
+          updated_by: entry.by,
+          invoice_payment_pending: requestId,
+        },
+        $push: { invoice_payment_receipts: entry },
+        ...(customerId ? { $inc: { wallet_amount: amount } } : {}),
+      }
+    );
     if (claim.matchedCount === 0) {
       if (context.beforePayment) await context.beforePayment();
-      const current = await sales.findOne(identity, { projection: { 'invoice_payment_receipts.requestId': 1 } });
-      if (current?.invoice_payment_receipts?.some(row => row.requestId === requestId)) {
+      const current = await sales.findOne(identity, {
+        projection: { 'invoice_payment_receipts.requestId': 1 },
+      });
+      if (current?.invoice_payment_receipts?.some((row) => row.requestId === requestId)) {
         return recordPayment(invoice, { ...payment, request_id: requestId }, context);
       }
-      return { status: false, message: 'The invoice balance changed. Refresh and review the payment.' };
+      return {
+        status: false,
+        message: 'The invoice balance changed. Refresh and review the payment.',
+      };
     }
   }
 
   const { amount, balance: pendingAfter, date: now, by: userName } = entry;
   const { method, reference, note } = entry.input;
-  if (Object.hasOwn(entry, 'customerId') && String(entry.customerId) !== String(customerId)) ledgerConflict();
+  if (Object.hasOwn(entry, 'customerId') && String(entry.customerId) !== String(customerId))
+    ledgerConflict();
   if (customerId) {
     const own = await saleDebit(transactions, saleKey, customerId);
     // Older pending requests generated an unused debitId even for existing rows.
     const debitId = !Object.hasOwn(entry, 'existingDebit') && own ? own._id : entry.debitId;
-    if (own ? !(own._id instanceof ObjectId && own._id.equals(debitId)) : entry.existingDebit) ledgerConflict();
+    if (own ? !(own._id instanceof ObjectId && own._id.equals(debitId)) : entry.existingDebit)
+      ledgerConflict();
     const debitKey = { _id: debitId, ...saleKey, customer_id: customerId, type: 'out' };
     /* The sale's own row exists only for sales tendered as partial; an
        unpaid sale never wrote one. It must exist to carry the money
        consumed and the pending that remains. */
     if (!own) {
-      await transactions.updateOne(debitKey, { $setOnInsert: {
-        sale_id: sale._id,
-        customer_id: customerId,
-        customer_name: String(sale.customer_name || ''),
-        transaction_image: 'category.svg',
-        branch_id: sale.branch_id || null,
-        license: sale.license,
-        amount: 0,
-        type: 'out',
-        pending: entry.previous,
-        sale_total: entry.total,
-        description: 'Add sale',
-        date: now,
-        created_date: now,
-        updated_date: now,
-      } }, { upsert: true });
+      await transactions.updateOne(
+        debitKey,
+        {
+          $setOnInsert: {
+            sale_id: sale._id,
+            customer_id: customerId,
+            customer_name: String(sale.customer_name || ''),
+            transaction_image: 'category.svg',
+            branch_id: sale.branch_id || null,
+            license: sale.license,
+            amount: 0,
+            type: 'out',
+            pending: entry.previous,
+            sale_total: entry.total,
+            description: 'Add sale',
+            date: now,
+            created_date: now,
+            updated_date: now,
+          },
+        },
+        { upsert: true }
+      );
     }
     const applied = await transactions.updateOne(
       { ...debitKey, invoice_payment_ids: { $ne: requestId } },
@@ -353,9 +467,14 @@ async function recordPayment(invoice, payment = {}, context = {}) {
         $set: { pending: pendingAfter, updated_date: now },
       }
     );
-    if (!applied.matchedCount && !await transactions.findOne(
-      { ...debitKey, invoice_payment_ids: requestId }, { projection: { _id: 1 } }
-    )) ledgerConflict();
+    if (
+      !applied.matchedCount &&
+      !(await transactions.findOne(
+        { ...debitKey, invoice_payment_ids: requestId },
+        { projection: { _id: 1 } }
+      ))
+    )
+      ledgerConflict();
     const description =
       'Invoice ' +
       (invoice.invoice_id || '') +
@@ -363,24 +482,30 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       (method ? ' - ' + method : '') +
       (reference ? ' (' + reference + ')' : '');
     /* Payment received: the row the customer page's "add transaction" writes. */
-    await transactions.updateOne({ _id: entry.ledgerId }, { $setOnInsert: {
-      sale_id: '',
-      customer_id: customerId,
-      customer_name: String(sale.customer_name || ''),
-      customer_phone: String(sale.customer_phone || ''),
-      branch_id: sale.branch_id || null,
-      branch_name: String(sale.branch_name || ''),
-      amount,
-      type: 'in',
-      pending: 0,
-      description,
-      transaction_image: '',
-      date: now,
-      created_date: now,
-      updated_date: now,
-      license: sale.license,
-      invoice_id: invoice._id,
-    } }, { upsert: true });
+    await transactions.updateOne(
+      { _id: entry.ledgerId },
+      {
+        $setOnInsert: {
+          sale_id: '',
+          customer_id: customerId,
+          customer_name: String(sale.customer_name || ''),
+          customer_phone: String(sale.customer_phone || ''),
+          branch_id: sale.branch_id || null,
+          branch_name: String(sale.branch_name || ''),
+          amount,
+          type: 'in',
+          pending: 0,
+          description,
+          transaction_image: '',
+          date: now,
+          created_date: now,
+          updated_date: now,
+          license: sale.license,
+          invoice_id: invoice._id,
+        },
+      },
+      { upsert: true }
+    );
     /* customer balance = money in - money out, the same sum the customer
        page and the transaction endpoint compute */
     const filter = { customer_id: customerId, license: sale.license };
@@ -400,7 +525,10 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     const balance = agg.length ? round2((agg[0].totalIn || 0) - (agg[0].totalOut || 0)) : 0;
     await db
       .collection('customers')
-      .updateOne({ _id: customerId, license: scope.license }, { $set: { balance, updated_date: now } });
+      .updateOne(
+        { _id: customerId, license: scope.license },
+        { $set: { balance, updated_date: now } }
+      );
   }
 
   const InvoiceRepository = require('../repositories/invoice.repository');
@@ -413,7 +541,10 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (!recorded.status) throw new Error(recorded.message);
   const synced = await syncSale(sale._id, { invoiceId: String(invoice._id), context });
   if (!synced.synced) throw new Error(synced.message);
-  await sales.updateOne({ ...identity, invoice_payment_pending: requestId }, { $unset: { invoice_payment_pending: '' } });
+  await sales.updateOne(
+    { ...identity, invoice_payment_pending: requestId },
+    { $unset: { invoice_payment_pending: '' } }
+  );
   /* the word comes from what was just written, not from the mirror's reply -
      the reply is the same truth a moment later, but the message must not
      depend on a round trip */

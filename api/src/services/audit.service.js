@@ -56,7 +56,9 @@ class AuditService {
       };
 
       const db = transaction ? transaction.db : this.requestDb;
-      const collection = db ? db.collection('audit_log') : await this.model.getCollection('audit_log');
+      const collection = db
+        ? db.collection('audit_log')
+        : await this.model.getCollection('audit_log');
 
       const doc = {
         at: ctx.at instanceof Date ? ctx.at : new Date(),
@@ -64,7 +66,10 @@ class AuditService {
         license: toId(ctx.license) || BaseModel.license || this.model.licenseId || null,
         branch_id: toId(ctx.branch_id) || BaseModel.currentBranch || this.model.branchId || null,
         actor_user_id: toId(ctx.actor_user_id) || toId(BaseModel.loggedUser) || null,
-        actor_name: event === AUDIT_EVENTS.ACCESS_DENIED ? null : ctx.actor_name || BaseModel.loggedUserName || null,
+        actor_name:
+          event === AUDIT_EVENTS.ACCESS_DENIED
+            ? null
+            : ctx.actor_name || BaseModel.loggedUserName || null,
         approved_by_user_id: toId(ctx.approved_by_user_id),
         approved_by_name: ctx.approved_by_name || null,
         entity: ctx.entity || null,
@@ -81,7 +86,7 @@ class AuditService {
         if (doc[k] === null || doc[k] === undefined) delete doc[k];
       });
 
-      await collection.insertOne(doc, transaction ? {session:transaction.session} : undefined);
+      await collection.insertOne(doc, transaction ? { session: transaction.session } : undefined);
       return { status: true };
     } catch (error) {
       // Swallow - auditing must never break the primary operation.

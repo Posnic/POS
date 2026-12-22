@@ -16,18 +16,16 @@ async function deliver(db, id, event) {
     // An event belonging to a different operation must never count as a match.
     if (!(await audits.findOne(exact, { projection: { _id: 1 } }))) throw error;
   }
-  await db
-    .collection('assist_proposals')
-    .updateOne(
-      { _id: id, state: 'done', pendingAudit: event },
-      // Restore the original TTL only once the exact event is durable.
-      // Older rows without reviewExpires keep their existing expiry.
-      // A separate revocation may have shortened the deadline in the meantime.
-      [
-        { $set: { expires: { $min: ['$expires', '$reviewExpires'] } } },
-        { $unset: ['pendingAudit', 'auditDue', 'reviewExpires'] },
-      ]
-    );
+  await db.collection('assist_proposals').updateOne(
+    { _id: id, state: 'done', pendingAudit: event },
+    // Restore the original TTL only once the exact event is durable.
+    // Older rows without reviewExpires keep their existing expiry.
+    // A separate revocation may have shortened the deadline in the meantime.
+    [
+      { $set: { expires: { $min: ['$expires', '$reviewExpires'] } } },
+      { $unset: ['pendingAudit', 'auditDue', 'reviewExpires'] },
+    ]
+  );
 }
 
 async function flush(db, id, event) {
@@ -79,15 +77,28 @@ async function sweep(db, context) {
         { _id: row._id, state: 'done', pendingAudit: event, auditDue: { $exists: true } },
         [
           { $set: { auditDue: new Date(now.getTime() + 60000) } },
-          { $replaceWith: { $cond: [
-            { $and: [
-              { $eq: [{ $type: '$reviewExpires' }, 'date'] },
-              { $lte: ['$reviewExpires', now] },
-            ] },
-            { _id: '$_id', state: '$state', license: '$license', branch_id: '$branch_id',
-              pendingAudit: '$pendingAudit', auditDue: '$auditDue', reviewExpires: '$reviewExpires' },
-            '$$ROOT',
-          ] } },
+          {
+            $replaceWith: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: [{ $type: '$reviewExpires' }, 'date'] },
+                    { $lte: ['$reviewExpires', now] },
+                  ],
+                },
+                {
+                  _id: '$_id',
+                  state: '$state',
+                  license: '$license',
+                  branch_id: '$branch_id',
+                  pendingAudit: '$pendingAudit',
+                  auditDue: '$auditDue',
+                  reviewExpires: '$reviewExpires',
+                },
+                '$$ROOT',
+              ],
+            },
+          },
         ]
       );
     }

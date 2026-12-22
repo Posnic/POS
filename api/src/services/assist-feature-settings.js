@@ -12,14 +12,17 @@ async function effective(context) {
   if (!result.status) throw new Error('Could not resolve outlet features.');
   const map = SettingModel.moduleToggleMap();
   const values = result.data.values;
-  return Object.fromEntries(switches.filter(key => values[key] !== undefined)
-    .map(key => [key, map[key].parse(values[key])]));
+  return Object.fromEntries(
+    switches
+      .filter((key) => values[key] !== undefined)
+      .map((key) => [key, map[key].parse(values[key])])
+  );
 }
 
 // Only call after the scoped branch update matched. Use its returned target,
 // never an unchecked request id. Leave untouched account defaults inherited.
 async function reconcile(context, input) {
-  const submitted = switches.filter(key => input[key] !== undefined);
+  const submitted = switches.filter((key) => input[key] !== undefined);
   if (!submitted.length) return;
   const values = await effective(context);
   const map = SettingModel.moduleToggleMap();

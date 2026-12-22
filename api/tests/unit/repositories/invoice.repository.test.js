@@ -12,9 +12,11 @@
  */
 
 const mockRequestedCollections = [];
-const mockCounter = {findOneAndUpdate:jest.fn(async (_key,pipeline)=>({
-  seq:pipeline[0].$set.seq.$add[0].$max[1]+1
-}))};
+const mockCounter = {
+  findOneAndUpdate: jest.fn(async (_key, pipeline) => ({
+    seq: pipeline[0].$set.seq.$add[0].$max[1] + 1,
+  })),
+};
 const mockCollection = {
   find: jest.fn(),
   findOne: jest.fn(),
@@ -32,7 +34,7 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
-      if(name==='counters')return mockCounter;
+      if (name === 'counters') return mockCounter;
       return mockCollection;
     }
   };
@@ -103,11 +105,11 @@ describe('InvoiceRepository', () => {
     );
     expect(r.status).toBe(true);
     expect(r.data.invoice_id).toBe('INV-000001');
-    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches','counters']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches', 'counters']);
     expect(mockCounter.findOneAndUpdate).toHaveBeenCalledWith(
-      {_id:'invoice-number:'+BRANCH},
-      [{$set:{seq:{$add:[{$max:[{$ifNull:['$seq',0]},0]},1]}}}],
-      {upsert:true,returnDocument:'after',includeResultMetadata:false}
+      { _id: 'invoice-number:' + BRANCH },
+      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, 0] }, 1] } } }],
+      { upsert: true, returnDocument: 'after', includeResultMetadata: false }
     );
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
@@ -285,9 +287,15 @@ describe('InvoiceRepository', () => {
     test('a stale sale snapshot cannot overwrite a newly cancelled or linked invoice', async () => {
       mockCollection.findOne.mockResolvedValueOnce(invoice()).mockResolvedValueOnce(null);
       mockCollection.updateOne.mockResolvedValue({ matchedCount: 0 });
-      const result = await repo.applySaleSnapshot(INVOICE, {sale_id: SALE, total: 200, paid_amount: 0}, ctx);
+      const result = await repo.applySaleSnapshot(
+        INVOICE,
+        { sale_id: SALE, total: 200, paid_amount: 0 },
+        ctx
+      );
       expect(mockCollection.updateOne.mock.calls[0][0]).toMatchObject({
-        _id: new ObjectId(INVOICE), status: {$ne:'cancelled'}, sale_id:null
+        _id: new ObjectId(INVOICE),
+        status: { $ne: 'cancelled' },
+        sale_id: null,
       });
       expect(result.status).toBe(false);
     });

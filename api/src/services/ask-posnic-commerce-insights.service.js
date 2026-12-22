@@ -4,26 +4,43 @@ const { activeCatalog } = require('./ask-posnic-catalog');
 
 // An explicit full-history stock check still runs the scoped, time-limited
 // aggregation. Never extend custom date windows or other ranking types.
-function recordedHistory(intent,from,to) {
-  return intent==='no_sale_items' && from===null && +to<=Date.now();
+function recordedHistory(intent, from, to) {
+  return intent === 'no_sale_items' && from === null && +to <= Date.now();
 }
 function unsoldHistory(question) {
-  const text=question.trim().replace(/[?!.]+$/,'').replace(/\s+/g,' ');
-  const subject=text.replace(/^(?:(?:please )?(?:show|list|find)(?: me)? |which |what )(?:all )?/i,'');
-  if (/^unsold (?:stock|items|products|skus)(?: for)? (?:all[ -]time|since opening|since the beginning)$/i.test(subject)) return true;
-  const product=/^(?:in[ -]stock |stocked )?(?:products|items|skus) (.*)$/i.exec(subject);
+  const text = question
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  const subject = text.replace(
+    /^(?:(?:please )?(?:show|list|find)(?: me)? |which |what )(?:all )?/i,
+    ''
+  );
+  if (
+    /^unsold (?:stock|items|products|skus)(?: for)? (?:all[ -]time|since opening|since the beginning)$/i.test(
+      subject
+    )
+  )
+    return true;
+  const product = /^(?:in[ -]stock |stocked )?(?:products|items|skus) (.*)$/i.exec(subject);
   if (!product) return false;
-  return /^(?:(?:that|which) )?(?:have |has )?(?:never (?:been )?sold|(?:with |had )?(?:zero|no) sales (?:ever|since opening|for all time))$/i.test(product[1]);
+  return /^(?:(?:that|which) )?(?:have |has )?(?:never (?:been )?sold|(?:with |had )?(?:zero|no) sales (?:ever|since opening|for all time))$/i.test(
+    product[1]
+  );
 }
 function scopedMatch(model, range, intent) {
   if (!model?.branchId || !model?.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
   const from = new Date(range?.start_date),
     to = new Date(range?.end_date);
-  if (!Number.isFinite(+from) || !Number.isFinite(+to) || (+to - +from > 367 * 86400000 && !recordedHistory(intent,range?.start_date,to)))
+  if (
+    !Number.isFinite(+from) ||
+    !Number.isFinite(+to) ||
+    (+to - +from > 367 * 86400000 && !recordedHistory(intent, range?.start_date, to))
+  )
     throw new Error('Choose a valid report period up to one year.');
   return model.getContextMatch({
-    date: range.start_date===null ? { $lte: to } : { $gte: from, $lte: to },
+    date: range.start_date === null ? { $lte: to } : { $gte: from, $lte: to },
     ...postedSales(),
   });
 }
@@ -51,17 +68,26 @@ async function read(model, range, intent, fullRanking = false) {
     // each partition. Keep the database collation and ID tie-breaker when
     // merging those candidates, including any negative net quantities.
     const partitions = [
-      { $group: {
-        _id: { $eq: ['$units', 0] },
-        total: { $sum: 1 },
-        best: { $topN: { sortBy: rank.$sort, output: '$$ROOT', n: limit } },
-      } },
-      { $facet: {
-        rows: [{ $unwind: '$best' }, { $replaceWith: '$best' }, ...top],
-        count: [{ $group: { _id: null, value: { $sum: '$total' } } }],
-        unsoldRows: [{ $match: { _id: true } }, { $unwind: '$best' }, { $replaceWith: '$best' }, rank],
-        unsoldCount: [{ $match: { _id: true } }, { $project: { value: '$total' } }],
-      } },
+      {
+        $group: {
+          _id: { $eq: ['$units', 0] },
+          total: { $sum: 1 },
+          best: { $topN: { sortBy: rank.$sort, output: '$$ROOT', n: limit } },
+        },
+      },
+      {
+        $facet: {
+          rows: [{ $unwind: '$best' }, { $replaceWith: '$best' }, ...top],
+          count: [{ $group: { _id: null, value: { $sum: '$total' } } }],
+          unsoldRows: [
+            { $match: { _id: true } },
+            { $unwind: '$best' },
+            { $replaceWith: '$best' },
+            rank,
+          ],
+          unsoldCount: [{ $match: { _id: true } }, { $project: { value: '$total' } }],
+        },
+      },
     ];
     const combined = intent === 'inventory_health';
     // Group sales and scoped catalog entries once by product ID. This
@@ -112,12 +138,12 @@ async function read(model, range, intent, fullRanking = false) {
       ...(fullRanking ? [rank] : combined ? partitions : [{ $facet: { rows: top, count } }]),
     ];
   } else if (intent === 'category_performance') {
-    return require('./ai-assist-category-revenue').read(model,sales,match);
+    return require('./ai-assist-category-revenue').read(model, sales, match);
   } else if (intent === 'customer_segments' || intent === 'customer_average') {
-    return segments.read(model,sales,match);
+    return segments.read(model, sales, match);
   } else throw new Error('Unsupported commerce insight.');
   const result = await stockQuery(sales, pipeline);
-  if (fullRanking) return stockRows({rows:result,count:[{value:result.length}]});
+  if (fullRanking) return stockRows({ rows: result, count: [{ value: result.length }] });
   const data = result[0] || {};
   if (intent === 'inventory_health') {
     return {
@@ -141,8 +167,9 @@ function stockRows(data) {
   };
 }
 
-function answer(data, intent, period, question='') {
-  const selected = period==='all_time' ? 'all available outlet history' : String(period).replace(/_/g, ' ');
+function answer(data, intent, period, question = '') {
+  const selected =
+    period === 'all_time' ? 'all available outlet history' : String(period).replace(/_/g, ' ');
   if (['slow_items', 'no_sale_items'].includes(intent))
     return {
       answer: data.count
@@ -153,19 +180,24 @@ function answer(data, intent, period, question='') {
         value: `${row.units} sold · ${row.stock}${row.unit ? ` ${row.unit}` : ''} in stock`,
       })),
       presentation: {
-        version: 1, title: intent === 'no_sale_items' ? 'Stock without sales' : 'Slow-moving stock',
+        version: 1,
+        title: intent === 'no_sale_items' ? 'Stock without sales' : 'Slow-moving stock',
         columns: ['Product', 'Units sold', 'In stock', 'Unit'],
-        itemIds: data.rows.map(row => row.id),
-        rows: data.rows.map(row => [row.label, row.units, row.stock, row.unit]),
+        itemIds: data.rows.map((row) => row.id),
+        rows: data.rows.map((row) => [row.label, row.units, row.stock, row.unit]),
         stats: [['Eligible products', data.count]],
       },
       source: 'Sales quantities and current inventory',
       link: '#/itemReport',
     };
-  if (intent === 'category_performance') return require('./ai-assist-category-revenue').answer(data,selected,/\b(?:pareto|concentration)\b/i.test(question));
-  if (intent === 'customer_average') return segments.average(data,selected);
-  return segments.answer(data,selected);
-
+  if (intent === 'category_performance')
+    return require('./ai-assist-category-revenue').answer(
+      data,
+      selected,
+      /\b(?:pareto|concentration)\b/i.test(question)
+    );
+  if (intent === 'customer_average') return segments.average(data, selected);
+  return segments.answer(data, selected);
 }
 
 module.exports = { read, answer, recordedHistory, unsoldHistory };

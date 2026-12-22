@@ -36,9 +36,11 @@ class CouponService {
     if (coupon.calendar_zone) {
       const moment = require('moment-timezone');
       if (!moment.tz.zone(coupon.calendar_zone)) return false;
-      return now > moment.tz(end.toISOString().slice(0,10),coupon.calendar_zone).endOf('day').valueOf();
+      return (
+        now > moment.tz(end.toISOString().slice(0, 10), coupon.calendar_zone).endOf('day').valueOf()
+      );
     }
-    end.setHours(23,59,59,999);
+    end.setHours(23, 59, 59, 999);
     return now > end.getTime();
   }
 
@@ -51,17 +53,20 @@ class CouponService {
     if (!c.active) return { valid: false, discount: 0, error: MESSAGES.INACTIVE };
 
     if (c.calendar_zone && !require('moment-timezone').tz.zone(c.calendar_zone))
-      return { valid:false, discount:0, error:MESSAGES.INVALID_CODE };
+      return { valid: false, discount: 0, error: MESSAGES.INVALID_CODE };
     if (c.start_date) {
       const date = new Date(c.start_date);
-      const start = c.calendar_zone && Number.isFinite(+date)
-        ? require('moment-timezone').tz(date.toISOString().slice(0,10),c.calendar_zone).valueOf()
-        : date.getTime();
+      const start =
+        c.calendar_zone && Number.isFinite(+date)
+          ? require('moment-timezone')
+              .tz(date.toISOString().slice(0, 10), c.calendar_zone)
+              .valueOf()
+          : date.getTime();
       if (Number.isFinite(start) && nowMs < start)
-        return { valid:false, discount:0, error:MESSAGES.NOT_STARTED };
+        return { valid: false, discount: 0, error: MESSAGES.NOT_STARTED };
     }
-    if (CouponService.expired(c,nowMs))
-      return { valid:false, discount:0, error:MESSAGES.EXPIRED };
+    if (CouponService.expired(c, nowMs))
+      return { valid: false, discount: 0, error: MESSAGES.EXPIRED };
 
     // A code bound to a customer, or one that limits uses per customer, needs to
     // know who is buying.
@@ -85,9 +90,9 @@ class CouponService {
     }
 
     if (c.quantity_rule) {
-      const quote = require('./coupon-quantity').quote(c.quantity_rule,opts.lines);
+      const quote = require('./coupon-quantity').quote(c.quantity_rule, opts.lines);
       if (quote.valid && quote.discount > round2(bill))
-        return {valid:false,discount:0,error:'Review the coupon against the current bill.'};
+        return { valid: false, discount: 0, error: 'Review the coupon against the current bill.' };
       return quote;
     }
 
@@ -168,30 +173,57 @@ class CouponService {
     if (set.type === COUPON_TYPE.PERCENT) set.value = Math.min(100, set.value);
 
     if (id) {
-      const original=await col.findOne({_id:oid(id),license:BaseModel.license});
-      if (original?.discount_budget && (set.type!==original.type || set.value!==original.value ||
-          set.usage_limit!==original.usage_limit || set.code!==original.code || set.min_spend!==original.min_spend ||
-          String(set.branch_id)!==String(original.branch_id) || set.currency!==original.currency))
-        return {status:false,message:'The campaign budget and redemption rules are fixed. Create a new code to change them.'};
-      if (original?.quantity_rule && (set.type!==original.type || set.value!==original.value || set.max_discount!==original.max_discount))
-        return {status:false,message:'The quantity offer has fixed pricing rules. Create a new code to change them.'};
+      const original = await col.findOne({ _id: oid(id), license: BaseModel.license });
+      if (
+        original?.discount_budget &&
+        (set.type !== original.type ||
+          set.value !== original.value ||
+          set.usage_limit !== original.usage_limit ||
+          set.code !== original.code ||
+          set.min_spend !== original.min_spend ||
+          String(set.branch_id) !== String(original.branch_id) ||
+          set.currency !== original.currency)
+      )
+        return {
+          status: false,
+          message:
+            'The campaign budget and redemption rules are fixed. Create a new code to change them.',
+        };
+      if (
+        original?.quantity_rule &&
+        (set.type !== original.type ||
+          set.value !== original.value ||
+          set.max_discount !== original.max_discount)
+      )
+        return {
+          status: false,
+          message: 'The quantity offer has fixed pricing rules. Create a new code to change them.',
+        };
       await col.updateOne({ _id: oid(id), license: BaseModel.license }, { $set: set });
       const row = await col.findOne({ _id: oid(id), license: BaseModel.license });
       return { status: true, data: row, message: MESSAGES.SAVED };
     }
     if (ctx.reviewed) {
-      if (!set.branch_id || !ctx.license || String(ctx.license)!==String(set.license) ||
-          String(ctx.branchId)!==String(set.branch_id)) return {status:false};
+      if (
+        !set.branch_id ||
+        !ctx.license ||
+        String(ctx.license) !== String(set.license) ||
+        String(ctx.branchId) !== String(set.branch_id)
+      )
+        return { status: false };
       if (ctx.budget) {
-        if (!validBudget(set,ctx.budget)) return {status:false};
-        set.discount_budget=ctx.budget;
+        if (!validBudget(set, ctx.budget)) return { status: false };
+        set.discount_budget = ctx.budget;
       }
       if (ctx.quantityRule) {
-        if (!require('./coupon-quantity').describe(ctx.quantityRule)) return {status:false};
-        set.quantity_rule=ctx.quantityRule;
+        if (!require('./coupon-quantity').describe(ctx.quantityRule)) return { status: false };
+        set.quantity_rule = ctx.quantityRule;
       }
       if (ctx.calendarZone) set.calendar_zone = ctx.calendarZone;
-      await col.createIndex({license:1,code:1},{unique:true,partialFilterExpression:{code:{$type:'string'}}});
+      await col.createIndex(
+        { license: 1, code: 1 },
+        { unique: true, partialFilterExpression: { code: { $type: 'string' } } }
+      );
     }
     const doc = {
       ...set,
@@ -205,16 +237,29 @@ class CouponService {
 
   // Compare reviewed fields atomically so an extension or edit wins over cleanup.
   async disableExpired(snapshot, ctx) {
-    if (!ctx.branchId || !ctx.license || String(ctx.license)!==String(BaseModel.license)) return false;
+    if (!ctx.branchId || !ctx.license || String(ctx.license) !== String(BaseModel.license))
+      return false;
     const db = await BaseModel.getDb();
-    const filter = { _id:oid(snapshot.id), license:BaseModel.license, branch_id:oid(ctx.branchId),
-      active:true, code:snapshot.code, end_date:snapshot.end_date, calendar_zone:snapshot.calendar_zone,
-      updated_date:snapshot.updated_date };
+    const filter = {
+      _id: oid(snapshot.id),
+      license: BaseModel.license,
+      branch_id: oid(ctx.branchId),
+      active: true,
+      code: snapshot.code,
+      end_date: snapshot.end_date,
+      calendar_zone: snapshot.calendar_zone,
+      updated_date: snapshot.updated_date,
+    };
     if (!CouponService.expired(filter)) return false;
-    const saved = await db.collection('coupons').updateOne(filter,{$set:{
-      active:false, updated_by:ctx.userName, updated_date:new Date(), disabled_by_review:ctx.review
-    }});
-    return saved.modifiedCount===1;
+    const saved = await db.collection('coupons').updateOne(filter, {
+      $set: {
+        active: false,
+        updated_by: ctx.userName,
+        updated_date: new Date(),
+        disabled_by_review: ctx.review,
+      },
+    });
+    return saved.modifiedCount === 1;
   }
 
   async remove(id) {
@@ -238,7 +283,7 @@ class CouponService {
       return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     }
     const db = await BaseModel.getDb();
-    if (deferQuantity && coupon.quantity_rule) return {valid:false,deferred:coupon};
+    if (deferQuantity && coupon.quantity_rule) return { valid: false, deferred: coupon };
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
@@ -256,27 +301,44 @@ class CouponService {
     }
     // Enforce one-use codes at the sale insert, where two tills can otherwise
     // both pass validation before either redemption reaches the ledger.
-    const budget=coupon.discount_budget;
-    let claim=Number(coupon.usage_limit)===1 ? String(coupon._id) : null;
+    const budget = coupon.discount_budget;
+    let claim = Number(coupon.usage_limit) === 1 ? String(coupon._id) : null;
     if (claim || budget) {
       const sales = db.collection('sales');
-      await sales.createIndex({license:1,single_use_coupon:1},{
-        name:'single_use_coupon_sale',unique:true,
-        partialFilterExpression:{single_use_coupon:{$type:'string'}}
-      });
+      await sales.createIndex(
+        { license: 1, single_use_coupon: 1 },
+        {
+          name: 'single_use_coupon_sale',
+          unique: true,
+          partialFilterExpression: { single_use_coupon: { $type: 'string' } },
+        }
+      );
       if (budget) {
-        if (!validBudget(coupon,budget)) return {status:false,valid:false,message:MESSAGES.INVALID_CODE};
+        if (!validBudget(coupon, budget))
+          return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
         // Claim one numbered place at the same atomic insert as the receipt.
         // Concurrent checkouts can propose the same place but only one can commit.
-        const prefix=String(coupon._id)+':';
-        const latest=await sales.findOne({license:BaseModel.license,single_use_coupon:{$gte:prefix,$lt:prefix+';'}},
-          {projection:{single_use_coupon:1},sort:{single_use_coupon:-1}});
-        const used=await redemptions.countDocuments({license:BaseModel.license,coupon_id:coupon._id});
-        const next=1+Math.max(used,latest?Number(latest.single_use_coupon.slice(prefix.length)):0);
-        if (!Number.isSafeInteger(next) || next>budget.limit) return {status:false,valid:false,message:MESSAGES.USAGE_LIMIT};
-        claim=prefix+String(next).padStart(7,'0');
-      } else if (await sales.findOne({license:BaseModel.license,single_use_coupon:String(coupon._id)},{projection:{_id:1}}))
-        return {status:false,valid:false,message:MESSAGES.USAGE_LIMIT};
+        const prefix = String(coupon._id) + ':';
+        const latest = await sales.findOne(
+          { license: BaseModel.license, single_use_coupon: { $gte: prefix, $lt: prefix + ';' } },
+          { projection: { single_use_coupon: 1 }, sort: { single_use_coupon: -1 } }
+        );
+        const used = await redemptions.countDocuments({
+          license: BaseModel.license,
+          coupon_id: coupon._id,
+        });
+        const next =
+          1 + Math.max(used, latest ? Number(latest.single_use_coupon.slice(prefix.length)) : 0);
+        if (!Number.isSafeInteger(next) || next > budget.limit)
+          return { status: false, valid: false, message: MESSAGES.USAGE_LIMIT };
+        claim = prefix + String(next).padStart(7, '0');
+      } else if (
+        await sales.findOne(
+          { license: BaseModel.license, single_use_coupon: String(coupon._id) },
+          { projection: { _id: 1 } }
+        )
+      )
+        return { status: false, valid: false, message: MESSAGES.USAGE_LIMIT };
     }
     const r = CouponService.computeDiscount(coupon, billTotal, {
       lines,
@@ -290,9 +352,11 @@ class CouponService {
       data: r.valid
         ? {
             code: coupon.code,
-            ...(coupon.quantity_rule ? {quantityRule:coupon.quantity_rule,freeUnits:r.freeUnits}:{}),
+            ...(coupon.quantity_rule
+              ? { quantityRule: coupon.quantity_rule, freeUnits: r.freeUnits }
+              : {}),
             couponId: coupon._id,
-            ...(claim ? {singleUseCoupon:claim} : {}),
+            ...(claim ? { singleUseCoupon: claim } : {}),
             type: coupon.type,
             discount: r.discount,
             capped: !!r.capped,
@@ -364,17 +428,24 @@ class CouponService {
     let reversed = 0;
     for (const row of rows) {
       const changed = await redemptions.updateOne(
-        { _id: row._id, license:BaseModel.license, voided:{$ne:true} },
+        { _id: row._id, license: BaseModel.license, voided: { $ne: true } },
         { $set: { voided: true, voided_date: now } }
       );
       if (!changed.modifiedCount) continue;
       if (row.coupon_id) {
         await db
           .collection('coupons')
-          .updateOne({ _id: row.coupon_id, license:BaseModel.license }, { $inc: { times_used: -1 } });
+          .updateOne(
+            { _id: row.coupon_id, license: BaseModel.license },
+            { $inc: { times_used: -1 } }
+          );
         await db.collection('sales').updateOne(
-          { _id:oid(saleId),license:BaseModel.license,single_use_coupon:String(row.coupon_id) },
-          { $unset:{single_use_coupon:''} }
+          {
+            _id: oid(saleId),
+            license: BaseModel.license,
+            single_use_coupon: String(row.coupon_id),
+          },
+          { $unset: { single_use_coupon: '' } }
         );
       }
       reversed += 1;
@@ -383,11 +454,17 @@ class CouponService {
   }
 }
 
-function validBudget(coupon,budget) {
-  return [budget.total,budget.each,budget.limit].every(n=>Number.isSafeInteger(n)&&n>0) &&
-    budget.limit<=1000000 && Math.floor(budget.total/budget.each)===budget.limit &&
-    coupon.usage_limit===budget.limit && coupon.type===COUPON_TYPE.FIXED &&
-    coupon.value===budget.each/100 && coupon.min_spend===coupon.value && !!coupon.branch_id;
+function validBudget(coupon, budget) {
+  return (
+    [budget.total, budget.each, budget.limit].every((n) => Number.isSafeInteger(n) && n > 0) &&
+    budget.limit <= 1000000 &&
+    Math.floor(budget.total / budget.each) === budget.limit &&
+    coupon.usage_limit === budget.limit &&
+    coupon.type === COUPON_TYPE.FIXED &&
+    coupon.value === budget.each / 100 &&
+    coupon.min_spend === coupon.value &&
+    !!coupon.branch_id
+  );
 }
 
 module.exports = CouponService;

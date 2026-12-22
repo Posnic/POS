@@ -36,10 +36,14 @@ router.get('/getExpenseDetails', (req, res) => expensesController.getExpenseDeta
 router.get('/summary', (req, res) => expensesController.getSummary(req, res));
 
 // GET /api/expenses/category/:category - Get expenses by category
-router.get(['/filter/category/:category', '/category/:category'], (req, res) => expensesController.getByCategory(req, res));
+router.get(['/filter/category/:category', '/category/:category'], (req, res) =>
+  expensesController.getByCategory(req, res)
+);
 
 // GET /api/expenses/type/:type - Get expenses by type
-router.get(['/filter/type/:type', '/type/:type'], (req, res) => expensesController.getByType(req, res));
+router.get(['/filter/type/:type', '/type/:type'], (req, res) =>
+  expensesController.getByType(req, res)
+);
 
 // GET /api/expenses/:id - Get expense by ID (with ObjectId validation)
 router.get('/:id', validateId, (req, res) => expensesController.getOne(req, res));

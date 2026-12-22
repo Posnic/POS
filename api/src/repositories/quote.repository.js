@@ -494,10 +494,15 @@ class QuoteRepository extends BaseModel {
         );
         if (!changed.matchedCount) {
           const current = await collection.findOne({ _id: doc._id, ...wall });
-          const sameSale = fields.converted_sale_id &&
+          const sameSale =
+            fields.converted_sale_id &&
             String(current?.converted_sale_id) === String(fields.converted_sale_id);
           if (current?.status !== fields.status || (action === 'convert' && !sameSale)) {
-            return { status: false, data: null, message: 'The quotation changed. Review it before continuing.' };
+            return {
+              status: false,
+              data: null,
+              message: 'The quotation changed. Review it before continuing.',
+            };
           }
         }
         return { status: true, data: { id: String(doc._id) }, message };
@@ -529,7 +534,10 @@ class QuoteRepository extends BaseModel {
         if (!EDITABLE.includes(doc.status)) {
           return { status: false, data: null, message: 'This quote is closed - nothing to send' };
         }
-        return await transitionIfCurrent({ status: 'sent', sent_date: new Date() }, 'Quote marked sent');
+        return await transitionIfCurrent(
+          { status: 'sent', sent_date: new Date() },
+          'Quote marked sent'
+        );
       }
 
       /* The customer said yes / no. Accepting freezes edits - the numbers
@@ -543,7 +551,10 @@ class QuoteRepository extends BaseModel {
           };
         }
         const status = action === 'accept' ? 'accepted' : 'declined';
-        return await transitionIfCurrent({ status, [action + 'ed_date']: new Date() }, 'Quote ' + status);
+        return await transitionIfCurrent(
+          { status, [action + 'ed_date']: new Date() },
+          'Quote ' + status
+        );
       }
 
       /*
@@ -572,8 +583,12 @@ class QuoteRepository extends BaseModel {
           };
         }
         const change = await collection.updateOne(
-          { _id: doc._id, ...wall, status: doc.status,
-            ...(data.quote_version !== undefined ? {updated_date:data.quote_version} : {}) },
+          {
+            _id: doc._id,
+            ...wall,
+            status: doc.status,
+            ...(data.quote_version !== undefined ? { updated_date: data.quote_version } : {}),
+          },
           {
             $set: {
               status: 'invoiced',
@@ -585,8 +600,18 @@ class QuoteRepository extends BaseModel {
           }
         );
         if (!change.matchedCount) {
-          const linked = await collection.findOne({_id: doc._id, ...wall, status:'invoiced', invoice_id:invoiceId});
-          if (!linked) return {status:false,data:null,message:'The quotation changed. Review it before converting.'};
+          const linked = await collection.findOne({
+            _id: doc._id,
+            ...wall,
+            status: 'invoiced',
+            invoice_id: invoiceId,
+          });
+          if (!linked)
+            return {
+              status: false,
+              data: null,
+              message: 'The quotation changed. Review it before converting.',
+            };
         }
         return { status: true, data: { id: String(doc._id) }, message: 'Quote invoiced' };
       }

@@ -364,7 +364,10 @@ class ItemsController extends BaseController {
       // A cached browser preference must not change its fallback.
       const belowReorderPoint = req.query.reorder === 'below';
       const atReorderPoint = req.query.reorder === 'at';
-      const notificationRaw = belowReorderPoint || atReorderPoint ? null : (req.query.notificationrange ?? req.query.notificationRange);
+      const notificationRaw =
+        belowReorderPoint || atReorderPoint
+          ? null
+          : (req.query.notificationrange ?? req.query.notificationRange);
       const notificationRange =
         notificationRaw !== undefined && notificationRaw !== null
           ? parseInt(notificationRaw, 10)
@@ -390,7 +393,9 @@ class ItemsController extends BaseController {
         },
         {
           branchId,
-          licenseId, belowReorderPoint, atReorderPoint,
+          licenseId,
+          belowReorderPoint,
+          atReorderPoint,
         }
       );
 
@@ -456,10 +461,14 @@ class ItemsController extends BaseController {
   async getFamily(req, res) {
     try {
       await this.ensureContext(req);
-      if (!this.checkPermission('item','read',req.user) || !this.model?.branchId || !this.model?.licenseId)
+      if (
+        !this.checkPermission('item', 'read', req.user) ||
+        !this.model?.branchId ||
+        !this.model?.licenseId
+      )
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       const result = await this.service.repository.getFamily(req.query.group_id, {
-        branchId:this.model.branchId,
+        branchId: this.model.branchId,
         licenseId: this.model?.licenseId || null,
       });
       if (result && result.status) return this.success(res, result.data, result.message);
@@ -553,7 +562,8 @@ class ItemsController extends BaseController {
    */
   async edit(req, res) {
     try {
-      if (!this.checkPermission('item', 'write', req.user)) return this.error(res, 'Item write permission is required.', 403);
+      if (!this.checkPermission('item', 'write', req.user))
+        return this.error(res, 'Item write permission is required.', 403);
       await this.ensureContext(req);
 
       const id = req.params.id;
@@ -2061,7 +2071,10 @@ class ItemsController extends BaseController {
    */
   async bulkUpdateStock(req, res) {
     try {
-      if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user)) {
+      if (
+        req.user?.access?.item?.write === false ||
+        !this.checkPermission('item', 'write', req.user)
+      ) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.ensureContext(req);
@@ -2380,23 +2393,33 @@ class ItemsController extends BaseController {
    * sets, Loss/Damage subtract; every change lands in stocklogs with the
    * reason as its process.
    */
-  async repairStockJournal(req,res){
-    if(req.user?.access?.item?.write===false || !this.checkPermission('item','write',req.user))
-      return this.error(res,ERROR_MESSAGES.UNAUTHORIZED,403);
-    try{
+  async repairStockJournal(req, res) {
+    if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user))
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    try {
       await this.setRequestContext(req);
-      const {branchId,licenseId}=req.tenantContext;
-      const {recoverAdjustmentJournals}=require('../repositories/stock-adjustment-journal');
-      const recovered=await recoverAdjustmentJournals(req.db,{branch_id:branchId,license:licenseId});
-      return this.success(res,{recovered},'Stock journal is up to date.');
-    }catch{
-      return this.error(res,'Stock journal repair could not finish. Retry the repair when the journal is available.',503);
+      const { branchId, licenseId } = req.tenantContext;
+      const { recoverAdjustmentJournals } = require('../repositories/stock-adjustment-journal');
+      const recovered = await recoverAdjustmentJournals(req.db, {
+        branch_id: branchId,
+        license: licenseId,
+      });
+      return this.success(res, { recovered }, 'Stock journal is up to date.');
+    } catch {
+      return this.error(
+        res,
+        'Stock journal repair could not finish. Retry the repair when the journal is available.',
+        503
+      );
     }
   }
 
   async stockAdjustment(req, res) {
     try {
-      if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user)) {
+      if (
+        req.user?.access?.item?.write === false ||
+        !this.checkPermission('item', 'write', req.user)
+      ) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.setRequestContext(req);
@@ -2414,7 +2437,8 @@ class ItemsController extends BaseController {
           userName: req.user?.username || req.user?.email || '',
         }
       );
-      if (!result.status) return this.error(res, result.message || 'Adjustment failed', result.statusCode || 400);
+      if (!result.status)
+        return this.error(res, result.message || 'Adjustment failed', result.statusCode || 400);
       return this.success(res, result.data, result.message);
     } catch (error) {
       console.error('Error in stockAdjustment:', error);
@@ -3085,7 +3109,11 @@ class ItemsController extends BaseController {
         total: (spend.total / 100).toFixed(2),
         budget: {
           ...(requests ? { unconfirmed_requests: requests } : {}),
-          month, pending, unconfirmed_voice: voice, counted: used, recorded: Math.round(spend.total * 1e6) / 1e8,
+          month,
+          pending,
+          unconfirmed_voice: voice,
+          counted: used,
+          recorded: Math.round(spend.total * 1e6) / 1e8,
           remaining: limit ? Math.max(0, room) / 1e8 : null,
           exhausted: Boolean(limit && room <= 0),
         },

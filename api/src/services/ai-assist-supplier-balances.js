@@ -61,11 +61,18 @@ function paymentRequest(question, allowPosition = false) {
   // equally refer to a customer collection. Never interpret "pay" as "paid".
   const reference = /,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120})$/i.exec(text);
   const body = reference ? text.slice(0, reference.index) : text;
-  const invoice = /^(?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})$/i;
-  const record = /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i;
+  const invoice =
+    /^(?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})$/i;
+  const record =
+    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i;
   const paid = /^(?:(?:i|we) )?(?:already )?paid (.+)$/i;
   const parts = /^(.*?) (?:for|on|against|towards?) (.+)$/i.exec(body);
-  const relative = allowPosition && parts && /^(?:it|(?:this|that) (?:one|bill|purchase|invoice)|(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)) (?:one|bill|purchase|invoice))$/i.exec(parts[2]);
+  const relative =
+    allowPosition &&
+    parts &&
+    /^(?:it|(?:this|that) (?:one|bill|purchase|invoice)|(?:the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)) (?:one|bill|purchase|invoice))$/i.exec(
+      parts[2]
+    );
   let bill, input;
   if (parts && (relative || invoice.test(parts[2]))) {
     const command = record.exec(parts[1]) || paid.exec(parts[1]);
@@ -77,7 +84,10 @@ function paymentRequest(question, allowPosition = false) {
     // from the payment. Commas within the amount belong to the number.
     const first = /^(?:for )?([^,:]+)(?:: ?|, )(.+)$/i.exec(body);
     if (!first) return;
-    const log = /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment (?:for|on|against) (.+)$/i.exec(first[1]);
+    const log =
+      /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment (?:for|on|against) (.+)$/i.exec(
+        first[1]
+      );
     bill = log ? log[1] : first[1];
     input = log ? first[2] : paid.exec(first[2])?.[1];
     if (!input) return;
@@ -87,17 +97,28 @@ function paymentRequest(question, allowPosition = false) {
   const result = reference ? { reference: reference[1] } : {};
   if (relative) {
     const word = relative[1]?.toLowerCase();
-    result.position = !word ? null : /^\d/.test(word) ? parseInt(word, 10)
-      : 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(word) + 1;
+    result.position = !word
+      ? null
+      : /^\d/.test(word)
+        ? parseInt(word, 10)
+        : 'first second third fourth fifth sixth seventh eighth ninth tenth'
+            .split(' ')
+            .indexOf(word) + 1;
   } else result.invoice = target[1];
   if (!input) return result;
-  const amount = /^(?:(₹|rs\.?|[a-z]{3}) *)?([\d,]{1,19}(?:\.\d{1,4})?)(?: ([a-z]{3}))?$/i.exec(input);
+  const amount = /^(?:(₹|rs\.?|[a-z]{3}) *)?([\d,]{1,19}(?:\.\d{1,4})?)(?: ([a-z]{3}))?$/i.exec(
+    input
+  );
   if (!amount || (amount[1] && amount[3])) return;
   const code = amount[1] || amount[3];
   if (code) result.currency = /^(?:₹|rs\.?)$/i.test(code) ? 'INR' : code.toUpperCase();
   const whole = amount[2].split('.')[0];
-  if (whole.includes(',') && !/^\d{1,3}(?:,\d{3})+$/.test(whole) &&
-      !(result.currency === 'INR' && /^\d{1,2}(?:,\d{2})+,\d{3}$/.test(whole))) return;
+  if (
+    whole.includes(',') &&
+    !/^\d{1,3}(?:,\d{3})+$/.test(whole) &&
+    !(result.currency === 'INR' && /^\d{1,2}(?:,\d{2})+,\d{3}$/.test(whole))
+  )
+    return;
   result.amount = amount[2].replace(/,/g, '');
   if (result.amount.split('.')[0].length > 13) return;
   return result;
@@ -171,41 +192,70 @@ function reconcile(doc, currency) {
 // Recheck record visibility, not the old amount. Settling an invoice later
 // does not invalidate a snapshot the operator still has permission to see.
 async function savedAccess(req, prefs, chats) {
-  const reports = new Map(), ids = new Set(), legacy = [];
+  const reports = new Map(),
+    ids = new Set(),
+    legacy = [];
   if (!req.assistAccess.cloud || !canRead(req, prefs)) return () => false;
-  for (const chat of chats) for (const {role,payload} of chat.messages || []) {
-    if (role !== 'assistant' || payload?.intent !== 'supplier_balances' ||
-        payload.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
-    if (payload.presentations !== undefined && !Array.isArray(payload.presentations)) continue;
-    const views = [payload.presentation, ...(payload.presentations || [])].filter(Boolean);
-    if (views.some(view => !Array.isArray(view.rows) || !Array.isArray(view.orderIds) ||
-        view.rows.length !== view.orderIds.length)) continue;
-    // Older truncated lists and messages without a table do not identify
-    // all contributing purchases. Only accept an unchanged source report.
-    if (payload.balance_refs === null || (payload.balance_refs === undefined &&
-        (!views.length || views.some(view => view.rows.length >= 50)))) {
-      if (payload.scope.signature) legacy.push(payload);
-      continue;
+  for (const chat of chats)
+    for (const { role, payload } of chat.messages || []) {
+      if (
+        role !== 'assistant' ||
+        payload?.intent !== 'supplier_balances' ||
+        payload.scope?.branch_id !== String(req.tenantContext.branchId)
+      )
+        continue;
+      if (payload.presentations !== undefined && !Array.isArray(payload.presentations)) continue;
+      const views = [payload.presentation, ...(payload.presentations || [])].filter(Boolean);
+      if (
+        views.some(
+          (view) =>
+            !Array.isArray(view.rows) ||
+            !Array.isArray(view.orderIds) ||
+            view.rows.length !== view.orderIds.length
+        )
+      )
+        continue;
+      // Older truncated lists and messages without a table do not identify
+      // all contributing purchases. Only accept an unchanged source report.
+      if (
+        payload.balance_refs === null ||
+        (payload.balance_refs === undefined &&
+          (!views.length || views.some((view) => view.rows.length >= 50)))
+      ) {
+        if (payload.scope.signature) legacy.push(payload);
+        continue;
+      }
+      if (payload.balance_refs !== undefined && !Array.isArray(payload.balance_refs)) continue;
+      const refs = new Set([
+        ...views.flatMap((view) => view.orderIds),
+        ...(payload.balance_refs || []),
+      ]);
+      if (payload.scope.selected) refs.add(payload.scope.selected);
+      if ([...refs].some((id) => typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id))) continue;
+      reports.set(payload, refs);
+      for (const id of refs) ids.add(id);
     }
-    if (payload.balance_refs !== undefined && !Array.isArray(payload.balance_refs)) continue;
-    const refs = new Set([...views.flatMap(view => view.orderIds), ...(payload.balance_refs || [])]);
-    if (payload.scope.selected) refs.add(payload.scope.selected);
-    if ([...refs].some(id => typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id))) continue;
-    reports.set(payload,refs);
-    for (const id of refs) ids.add(id);
-  }
   if (legacy.length) {
-    const {signature} = await read(req,prefs);
-    for (const payload of legacy) if (payload.scope.signature === signature) reports.set(payload,new Set());
+    const { signature } = await read(req, prefs);
+    for (const payload of legacy)
+      if (payload.scope.signature === signature) reports.set(payload, new Set());
   }
   const visible = new Set();
   if (ids.size) {
-    const cursor = req.db.collection('receivings').find({
-      ...await paymentScope(req.tenantContext), _id:{$in:Array.from(ids,id=>new ObjectId(id))},
-    },{projection:{_id:1}}).maxTimeMS(15000);
+    const cursor = req.db
+      .collection('receivings')
+      .find(
+        {
+          ...(await paymentScope(req.tenantContext)),
+          _id: { $in: Array.from(ids, (id) => new ObjectId(id)) },
+        },
+        { projection: { _id: 1 } }
+      )
+      .maxTimeMS(15000);
     for await (const doc of cursor) visible.add(String(doc._id));
   }
-  return payload => reports.has(payload) && [...reports.get(payload)].every(id => visible.has(id));
+  return (payload) =>
+    reports.has(payload) && [...reports.get(payload)].every((id) => visible.has(id));
 }
 
 async function read(req, prefs, ageSummary = false) {
@@ -220,16 +270,13 @@ async function read(req, prefs, ageSummary = false) {
   const timezone = branchTimezone(branch);
   const cursor = db
     .collection('receivings')
-    .find(
-      await paymentScope(req.tenantContext),
-      {
-        projection: {
-          ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
-          total: 1,
-          payment_due_date: 1,
-        },
-      }
-    )
+    .find(await paymentScope(req.tenantContext), {
+      projection: {
+        ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
+        total: 1,
+        payment_due_date: 1,
+      },
+    })
     .sort({ payment_due_date: 1, _id: 1 })
     .maxTimeMS(15000);
   const ageing = [];
@@ -258,7 +305,11 @@ async function read(req, prefs, ageSummary = false) {
     if (!value) {
       unknown.push([
         ...info,
-        doc.stock_movement_pending ? 'Unfinished stock movement' : doc.invoice_total_mismatch ? 'Invoice mismatch' : 'Check payment or credit',
+        doc.stock_movement_pending
+          ? 'Unfinished stock movement'
+          : doc.invoice_total_mismatch
+            ? 'Invoice mismatch'
+            : 'Check payment or credit',
       ]);
       reviewIds.push(id);
       continue;
@@ -292,7 +343,7 @@ async function read(req, prefs, ageSummary = false) {
     return { ageing, timezone, uncertain: unknown.length, outlet: branch.branch_name };
   // Include settled invoices in the uniqueness check, even though they
   // do not appear in the list of outstanding balances.
-  const unique = rows.map(row => numbers.get(row[0].toLowerCase()) === 1);
+  const unique = rows.map((row) => numbers.get(row[0].toLowerCase()) === 1);
   for (let i = 0; i < rows.length; i++) {
     if (!unique[i]) eligible[i] = false;
   }
@@ -304,29 +355,46 @@ async function read(req, prefs, ageSummary = false) {
     .createHash('sha256')
     .update(JSON.stringify([rows, ids, unknown, reviewIds, fingerprints, eligible]))
     .digest('hex');
-  return { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, fingerprints, unique };
+  return {
+    rows,
+    ids,
+    unknown,
+    reviewIds,
+    stats,
+    signature,
+    timezone,
+    eligible,
+    fingerprints,
+    unique,
+  };
 }
 
 async function chatPayment(req, question) {
   const payment = paymentRequest(question, Boolean(req.body.conversation_id));
   if (!payment || !Object.hasOwn(payment, 'position')) return payment;
-  const prior = await platform.previousAnswer(req, req.body.conversation_id, { requireLastMessage: true });
-  if (prior?.intent !== 'supplier_balances' || prior.scope?.branch_id !== platform.scope(req).branch_id)
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    prior?.intent !== 'supplier_balances' ||
+    prior.scope?.branch_id !== platform.scope(req).branch_id
+  )
     return;
   // A second table contains unverified purchases. A bare ordinal cannot
   // tell us which table the operator is reading.
   const displayed = prior.presentations?.length > 1 ? undefined : prior.presentation?.orderIds;
   const position = payment.position ?? (displayed?.length === 1 ? 1 : 0);
-  return { ...payment, priorSignature: prior.scope.signature,
-    selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined };
+  return {
+    ...payment,
+    priorSignature: prior.scope.signature,
+    selectedId: Array.isArray(displayed) && position > 0 ? displayed[position - 1] : undefined,
+  };
 }
 
 async function fromChat(req, question, prefs, payment) {
   if (payment) await authorize(req);
-  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique } = await read(
-    req,
-    prefs
-  );
+  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique } =
+    await read(req, prefs);
   const summary =
     (rows.length
       ? rows.length + (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
@@ -370,7 +438,8 @@ async function fromChat(req, question, prefs, payment) {
     ];
   // Keep off-page contributors on the server. Bound the extra size per
   // message and use the report signature for exceptionally large lists.
-  let extraIds = ids.length + reviewIds.length > 1000 ? null : [...ids.slice(50), ...reviewIds.slice(50)];
+  let extraIds =
+    ids.length + reviewIds.length > 1000 ? null : [...ids.slice(50), ...reviewIds.slice(50)];
   let reviewOnly = false;
   let paymentPrompt;
   // A list can change between turns. Never apply an old position to a new
@@ -378,9 +447,10 @@ async function fromChat(req, question, prefs, payment) {
   if (payment && Object.hasOwn(payment, 'position')) {
     const index = ids.indexOf(payment.selectedId);
     if (payment.priorSignature !== signature || index < 0) {
-      data.answer = data.summary = (payment.priorSignature !== signature
-        ? 'Supplier balances have changed. '
-        : 'I couldn’t identify one purchase from that selection. ') +
+      data.answer = data.summary =
+        (payment.priorSignature !== signature
+          ? 'Supplier balances have changed. '
+          : 'I couldn’t identify one purchase from that selection. ') +
         'Check the updated list and specify the purchase number. No payment was recorded.';
       reviewOnly = true;
     } else {
@@ -394,11 +464,25 @@ async function fromChat(req, question, prefs, payment) {
     const [index] = indexes;
     extraIds = indexes.length === 1 ? [ids[index]] : [];
     const collision = unknown.some((row) => row[0].toLowerCase() === payment.invoice.toLowerCase());
-    if (indexes.length === 1 && !collision && unique[index] && !eligible[index] && Number(rows[index][5]) > 0) {
+    if (
+      indexes.length === 1 &&
+      !collision &&
+      unique[index] &&
+      !eligible[index] &&
+      Number(rows[index][5]) > 0
+    ) {
       const [invoice, , currency, , , credit, due] = rows[index];
       data.answer = data.summary =
-        'Purchase ' + invoice + ' has a return credit of ' + currency + ' ' + credit +
-        '. The remaining balance is ' + currency + ' ' + due +
+        'Purchase ' +
+        invoice +
+        ' has a return credit of ' +
+        currency +
+        ' ' +
+        credit +
+        '. The remaining balance is ' +
+        currency +
+        ' ' +
+        due +
         '. Check the return and payment records in Purchases before recording another payment. No payment was recorded.';
       view.rows = [rows[index]];
       view.orderIds = [ids[index]];
@@ -437,12 +521,21 @@ async function fromChat(req, question, prefs, payment) {
     } else {
       paymentPrompt =
         (Number(rows[index][5]) > 0
-          ? 'After the return credit of ' + rows[index][2] + ' ' + rows[index][5] +
-            ', the remaining balance is ' + rows[index][2] + ' ' + rows[index][6] + '. '
-          : '') + 'Review the selected purchase. This records a payment already made and does not transfer money.';
+          ? 'After the return credit of ' +
+            rows[index][2] +
+            ' ' +
+            rows[index][5] +
+            ', the remaining balance is ' +
+            rows[index][2] +
+            ' ' +
+            rows[index][6] +
+            '. '
+          : '') +
+        'Review the selected purchase. This records a payment already made and does not transfer money.';
       view.rows = [rows[index]];
       view.orderIds = [ids[index]];
-      data.answer = data.summary = 'Saved purchase review. Open the purchase to check its current balance.';
+      data.answer = data.summary =
+        'Saved purchase review. Open the purchase to check its current balance.';
       view.note = 'Open the purchase number to review its payment history.';
       delete view.stats;
       data.scope.selected = ids[index];
@@ -451,18 +544,27 @@ async function fromChat(req, question, prefs, payment) {
   } else if (payment && !reviewOnly) {
     if (rows.length) {
       if (eligible.slice(0, view.rows.length).some(Boolean))
-        paymentPrompt = 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.';
-      else data.answer = data.summary =
-        'No purchase shown is eligible for payment in AI Assist. Open a purchase number to review its balance. No payment was recorded.';
+        paymentPrompt =
+          'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.';
+      else
+        data.answer = data.summary =
+          'No purchase shown is eligible for payment in AI Assist. Open a purchase number to review its balance. No payment was recorded.';
     }
   }
   data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  await platform.saveMessage(req, data.conversation_id, 'assistant', {...data, balance_refs:extraIds});
+  await platform.saveMessage(req, data.conversation_id, 'assistant', {
+    ...data,
+    balance_refs: extraIds,
+  });
   // Never persist actionable controls. A reopened conversation is a historical snapshot.
-  if (data.presentation && !reviewOnly && mayRecord(req, prefs) &&
-      await require('./ai-assist-access').get(req) !== 'read') {
+  if (
+    data.presentation &&
+    !reviewOnly &&
+    mayRecord(req, prefs) &&
+    (await require('./ai-assist-access').get(req)) !== 'read'
+  ) {
     const presentation = data.scope.selected
       ? {
           ...view,
@@ -475,7 +577,7 @@ async function fromChat(req, question, prefs, payment) {
       : { ...view, paymentRows: eligible.slice(0, 50) };
     return {
       ...data,
-      ...(paymentPrompt && {answer:paymentPrompt,summary:paymentPrompt}),
+      ...(paymentPrompt && { answer: paymentPrompt, summary: paymentPrompt }),
       presentation,
       ...(data.presentations && { presentations: [presentation, data.presentations[1]] }),
     };
@@ -506,8 +608,13 @@ function mayRecord(req, prefs) {
 // A legacy credit may be visible in reports without enough detail to settle.
 // Require the posted return lines, balance split and merchandise total to agree.
 function creditedTotal(doc, policy) {
-  if (doc.receiving_status !== 'PartialReturn' || doc.stock_movement_pending ||
-      !Array.isArray(doc.items_return) || !doc.items_return.length) return null;
+  if (
+    doc.receiving_status !== 'PartialReturn' ||
+    doc.stock_movement_pending ||
+    !Array.isArray(doc.items_return) ||
+    !doc.items_return.length
+  )
+    return null;
   const minor = (value) => {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
     const units = money.toMinor(value, policy);
@@ -515,9 +622,15 @@ function creditedTotal(doc, policy) {
   };
   try {
     const value = reconcile(doc, policy);
-    if (!value || !value.credit || minor(doc.paid_amount) !== value.paid ||
-        minor(doc.balance) !== value.remaining || minor(doc.due_amount) !== value.remaining ||
-        minor(doc.items_return_total) !== value.credit) return null;
+    if (
+      !value ||
+      !value.credit ||
+      minor(doc.paid_amount) !== value.paid ||
+      minor(doc.balance) !== value.remaining ||
+      minor(doc.due_amount) !== value.remaining ||
+      minor(doc.items_return_total) !== value.credit
+    )
+      return null;
     const merchandise = minor(doc.items_total);
     const charges = minor(doc.additional_charges_total ?? 0);
     const net = value.original - value.credit;
@@ -525,8 +638,14 @@ function creditedTotal(doc, policy) {
     const ids = new Set();
     for (const { returnArray: event } of doc.items_return) {
       const id = String(event.returnObjId);
-      if (!ObjectId.isValid(id) || ids.has(id) || event.excess_credit !== 0 ||
-          !Array.isArray(event.returnValue) || !event.returnValue.length) return null;
+      if (
+        !ObjectId.isValid(id) ||
+        ids.has(id) ||
+        event.excess_credit !== 0 ||
+        !Array.isArray(event.returnValue) ||
+        !event.returnValue.length
+      )
+        return null;
       ids.add(id);
       let sum = 0;
       for (const line of event.returnValue) {
@@ -619,7 +738,8 @@ async function review(req, res) {
   )
     fail('Enter a positive payment amount and its reference.');
   const doc = await (await Base.getDb()).collection('receivings').findOne({
-    _id: new ObjectId(id), ...await paymentScope(req.tenantContext),
+    _id: new ObjectId(id),
+    ...(await paymentScope(req.tenantContext)),
   });
   const current = await read(req, prefs);
   const index = current.ids.indexOf(id);
@@ -653,8 +773,10 @@ async function review(req, res) {
     fail('That payment reference is already recorded.', 409);
   const paid = money.fromMinor(value.paid + delta, policy);
   const due = money.fromMinor(value.remaining - delta, policy);
-  if (money.toMinor(paid, policy) !== value.paid + delta ||
-      money.toMinor(due, policy) !== value.remaining - delta)
+  if (
+    money.toMinor(paid, policy) !== value.paid + delta ||
+    money.toMinor(due, policy) !== value.remaining - delta
+  )
     fail('Check the payment and balance precision before recording this amount.');
   // The purchase and the refreshed balance report both require current access.
   await verifyAccess();
@@ -704,7 +826,7 @@ async function checkedReview(req) {
   if (Object.entries(platform.scope(req)).some(([key, value]) => value !== claim[key]))
     fail('Use the original operator and outlet to confirm this payment.', 403);
   if (!claim.jti) fail('Review this supplier payment again.', 409);
-  return {claim, verifyAccess: require('./ai-assist-verified-read').beforeWrite(req, prefs)};
+  return { claim, verifyAccess: require('./ai-assist-verified-read').beforeWrite(req, prefs) };
 }
 
 // A payment reference can be typed on another till. Only the original event,
@@ -759,9 +881,10 @@ function settled(invoice, claim) {
 }
 
 async function status(req, res) {
-  const {claim, verifyAccess} = await checkedReview(req);
+  const { claim, verifyAccess } = await checkedReview(req);
   const invoice = await (await Base.getDb()).collection('receivings').findOne({
-    _id: new ObjectId(claim.id), ...await paymentScope(req.tenantContext),
+    _id: new ObjectId(claim.id),
+    ...(await paymentScope(req.tenantContext)),
   });
   await verifyAccess();
   if (!settled(invoice, claim))
@@ -770,7 +893,7 @@ async function status(req, res) {
 }
 
 async function confirm(req, res) {
-  const {claim, verifyAccess} = await checkedReview(req);
+  const { claim, verifyAccess } = await checkedReview(req);
   req.params.id = claim.id;
   req.assistSupplierPayment = {
     verifyAccess,
@@ -778,7 +901,10 @@ async function confirm(req, res) {
     verify: fingerprint,
     creditedTotal: (doc) => creditedTotal(doc, money.snapshot(doc)),
     expectedDue: claim.due,
-    approvalFilter: invoice => ({ ...approvalFilter(invoice), ...approvalDeadline.filter(claim) }),
+    approvalFilter: (invoice) => ({
+      ...approvalFilter(invoice),
+      ...approvalDeadline.filter(claim),
+    }),
     eventId: claim.jti,
     settled: (invoice) => settled(invoice, claim),
   };

@@ -14,8 +14,7 @@ function operatorScope(req) {
 // A signed-in account can be suspended without changing its JWT version or
 // soft-delete flag. Older active accounts may not have a status field yet.
 function activeOperator(user) {
-  return !!user && user.isActive !== false &&
-    (user.status == null || user.status === 'active');
+  return !!user && user.isActive !== false && (user.status == null || user.status === 'active');
 }
 
 // Mounted after protect, which verifies the JWT or restores the signed-in POS session.
@@ -34,8 +33,14 @@ function requireOperator(req, res, next) {
   // startup). Never dispatch Assist against an unvalidated tenant.
   const context = req.tenantContext;
   const license = req.user.license || req.user.license_id;
-  if (context?.validated !== true || !context.branchId || !context.licenseId ||
-      !req.user._id || !license || String(context.licenseId) !== String(license._id || license)) {
+  if (
+    context?.validated !== true ||
+    !context.branchId ||
+    !context.licenseId ||
+    !req.user._id ||
+    !license ||
+    String(context.licenseId) !== String(license._id || license)
+  ) {
     return res.status(403).json({
       type: 'error',
       code: 'ASSIST_OUTLET_REQUIRED',
@@ -47,7 +52,8 @@ function requireOperator(req, res, next) {
     return res.status(403).json({
       type: 'error',
       code: 'ASSIST_PAIRING_CHANGED',
-      message: 'The signed-in shop, outlet or employee has changed. Reconnect before using AI Assist.',
+      message:
+        'The signed-in shop, outlet or employee has changed. Reconnect before using AI Assist.',
     });
   }
   return next();

@@ -73,13 +73,13 @@ const PRICES = {
 const FALLBACK_PRICE = { in: 5, out: 25 };
 const REALTIME_FALLBACK_MODEL = 'gpt-realtime';
 
-function priceFor(model, provider, inputTokens=0) {
-  if (model==='claude-haiku-5-5' && inputTokens>100000) return {in:0.5,out:2.5};
+function priceFor(model, provider, inputTokens = 0) {
+  if (model === 'claude-haiku-5-5' && inputTokens > 100000) return { in: 0.5, out: 2.5 };
   // Native generateContent, standard text/image input, USD per million.
   // https://ai.google.dev/gemini-api/docs/pricing (checked 2026-12-18).
   if (provider === 'google') {
-    if (model === 'gemini-3.1-flash-lite') return {in:0.25, out:1.5};
-    if (model === 'gemini-2.5-flash-lite') return {in:0.1, out:0.4};
+    if (model === 'gemini-3.1-flash-lite') return { in: 0.25, out: 1.5 };
+    if (model === 'gemini-2.5-flash-lite') return { in: 0.1, out: 0.4 };
     return FALLBACK_PRICE;
   }
   const name = String(model || '');
@@ -93,7 +93,7 @@ function priceFor(model, provider, inputTokens=0) {
     (process.env.AWS_REGION || 'ap-south-1') === EMBEDDING_PRICE.region
   )
     return { in: EMBEDDING_PRICE.in, out: EMBEDDING_PRICE.out };
-  if (Object.hasOwn(PRICES,name)) return PRICES[name];
+  if (Object.hasOwn(PRICES, name)) return PRICES[name];
   if (/realtime/i.test(name)) return PRICES[REALTIME_FALLBACK_MODEL];
   return FALLBACK_PRICE;
 }
@@ -209,14 +209,17 @@ const monthKey = (at = new Date()) =>
 // Calculate input-price equivalents in fortieths before applying currency.
 function pricedInput(model, tokensIn, cacheUsage) {
   if (!cacheUsage) return tokensIn;
-  const {read,short,long}=cacheUsage;
-  const base=tokensIn-read-short-long;
-  const hit=/^claude-(?:fable|mythos)-5-[12](?:-|$)/.test(model)?1:
-    /^claude-(?:opus|sonnet)-5-5(?:-|$)/.test(model)?2:4;
-  const units=base*40+read*hit+short*50+long*80;
-  if (![read,short,long,base,units].every(n=>Number.isSafeInteger(n) && n>=0))
+  const { read, short, long } = cacheUsage;
+  const base = tokensIn - read - short - long;
+  const hit = /^claude-(?:fable|mythos)-5-[12](?:-|$)/.test(model)
+    ? 1
+    : /^claude-(?:opus|sonnet)-5-5(?:-|$)/.test(model)
+      ? 2
+      : 4;
+  const units = base * 40 + read * hit + short * 50 + long * 80;
+  if (![read, short, long, base, units].every((n) => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Inconsistent cache usage.');
-  return units/40;
+  return units / 40;
 }
 
 /**
@@ -241,8 +244,10 @@ function decimalFraction(value) {
   const [mantissa, exponent = '0'] = String(value).split('e');
   const [whole, fraction = ''] = mantissa.split('.');
   const scale = fraction.length - Number(exponent);
-  return [BigInt(whole + fraction) * 10n ** BigInt(Math.max(0, -scale)),
-    10n ** BigInt(Math.max(0, scale))];
+  return [
+    BigInt(whole + fraction) * 10n ** BigInt(Math.max(0, -scale)),
+    10n ** BigInt(Math.max(0, scale)),
+  ];
 }
 
 // Managed allowances retain sub-cent usage between calls. Rounding each small
@@ -258,8 +263,8 @@ function costMicrominor({ model, provider, tokensIn, tokensOut, rate, unitPrice,
   const [buy, buyScale] = decimalFraction(price.in);
   const [sell, sellScale] = decimalFraction(price.out);
   const [fx, fxScale] = decimalFraction(perDollar);
-  const numerator = (input * buy * outputScale * sellScale +
-    output * sell * inputScale * buyScale) * fx * 100n;
+  const numerator =
+    (input * buy * outputScale * sellScale + output * sell * inputScale * buyScale) * fx * 100n;
   const denominator = inputScale * outputScale * buyScale * sellScale * fxScale;
   const units = Number((numerator + denominator - 1n) / denominator);
   if (!Number.isSafeInteger(units)) throw new Error('Usage exceeds accounting precision.');
@@ -311,16 +316,21 @@ async function currencyOf(context, { fresh = false } = {}) {
       const filter = ObjectId.isValid(branchId)
         ? { _id: new ObjectId(branchId) }
         : { _id: branchId };
-      const doc = await db
-        .collection('branches')
-        .findOne(filter, { projection: { currencyCode: 1, currency_code: 1, currency_text: 1, currency: 1 } });
+      const doc = await db.collection('branches').findOne(filter, {
+        projection: { currencyCode: 1, currency_code: 1, currency_text: 1, currency: 1 },
+      });
       // Prefer the recorded ISO code. A stale display label must not
       // change the exchange rate or supply another currency's symbol.
-      const labels = [doc?.currency_text, doc?.currency].map(label => parseCurrencyLabel(label || ''));
-      const code = [doc?.currencyCode, doc?.currency_code, ...labels.map(label => label.code)]
-        .find(candidate => typeof candidate === 'string' && /^[A-Z]{3}$/.test(candidate));
+      const labels = [doc?.currency_text, doc?.currency].map((label) =>
+        parseCurrencyLabel(label || '')
+      );
+      const code = [
+        doc?.currencyCode,
+        doc?.currency_code,
+        ...labels.map((label) => label.code),
+      ].find((candidate) => typeof candidate === 'string' && /^[A-Z]{3}$/.test(candidate));
       if (code && Object.hasOwn(USD_RATES, code)) {
-        const label = labels.find(entry => entry.code === code && entry.symbol !== code);
+        const label = labels.find((entry) => entry.code === code && entry.symbol !== code);
         value = { code, symbol: label?.symbol || code, rate: USD_RATES[code], known: true };
       }
     }
@@ -356,7 +366,9 @@ async function spentThisMonth(context, window = scope(context), currency) {
   const rows = await db.collection(usageCollection).find(filter).toArray();
   const byFeature = {};
   const details = {};
-  let total = 0, managedCalls = 0, legacyCalls = 0;
+  let total = 0,
+    managedCalls = 0,
+    legacyCalls = 0;
   for (const row of rows) {
     // Old rows only identify the most recent payer. Deduct exclusively
     // the managed portion recorded atomically alongside the gross counter.
@@ -367,16 +379,26 @@ async function spentThisMonth(context, window = scope(context), currency) {
     const managed = row.managed_calls ?? 0;
     const seconds = Number(row.seconds ?? 0);
     const managedSeconds = row.managed_seconds ?? 0;
-    if (![gross, sponsored, calls, tracked, managed].every(n => Number.isSafeInteger(n) && n >= 0) ||
-        sponsored > gross || managed > tracked || tracked > calls ||
-        !Number.isFinite(seconds) || !Number.isFinite(managedSeconds) || managedSeconds < 0 || managedSeconds > seconds)
+    if (
+      ![gross, sponsored, calls, tracked, managed].every(
+        (n) => Number.isSafeInteger(n) && n >= 0
+      ) ||
+      sponsored > gross ||
+      managed > tracked ||
+      tracked > calls ||
+      !Number.isFinite(seconds) ||
+      !Number.isFinite(managedSeconds) ||
+      managedSeconds < 0 ||
+      managedSeconds > seconds
+    )
       throw new Error('Invalid AI usage counters');
     managedCalls += managed;
     legacyCalls += calls - tracked;
     if (calls === managed && seconds === managedSeconds && gross === sponsored) continue;
     if (gross !== sponsored && row.currency) {
       currency ||= await currencyOf(context);
-      if (row.currency !== currency.code) throw new Error('Invalid AI usage currency for this month');
+      if (row.currency !== currency.code)
+        throw new Error('Invalid AI usage currency for this month');
     }
     const minor = (gross - sponsored) / 1e6;
     total += minor;
@@ -416,7 +438,18 @@ async function withinCap(context, cap, estimate) {
   // Read the revision first. A concurrent settlement must post usage before
   // releasing its hold, so we can briefly overcount but never miss both.
   for (let attempt = 0; attempt < 16; attempt++) {
-    const guard = await guards.findOne({ _id }, { projection: { revision: 1, currency: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
+    const guard = await guards.findOne(
+      { _id },
+      {
+        projection: {
+          revision: 1,
+          currency: 1,
+          reserved: 1,
+          unconfirmedVoice: 1,
+          unconfirmedRequests: 1,
+        },
+      }
+    );
     const { total } = await spentThisMonth(context, window, currency);
     const room = capMinor * 1e6 - commitment(total, guard, currency);
     const result = { ok: room > 0 && room >= amount, spent: total, cap: capMinor };
@@ -424,7 +457,10 @@ async function withinCap(context, cap, estimate) {
     try {
       const change = await guards.updateOne(
         { _id, revision: guard?.revision || 0 },
-        { $inc: { revision: 1, reserved: amount }, $set: { currency: currency.code, ['holds.' + token]: amount } },
+        {
+          $inc: { revision: 1, reserved: amount },
+          $set: { currency: currency.code, ['holds.' + token]: amount },
+        },
         { upsert: !guard }
       );
       if (change.modifiedCount || change.upsertedCount)
@@ -443,7 +479,10 @@ async function closeUnconfirmedVoice({ _id, token, amount }) {
   const field = 'holds.' + token;
   await db.collection('ai_usage_holds').updateOne(
     { _id, [field]: amount },
-    { $inc: { revision: 1, reserved: -amount, unconfirmedVoice: amount }, $unset: { [field]: '' } }
+    {
+      $inc: { revision: 1, reserved: -amount, unconfirmedVoice: amount },
+      $unset: { [field]: '' },
+    }
   );
 }
 
@@ -453,23 +492,32 @@ async function closeUnconfirmedVoice({ _id, token, amount }) {
 async function closeUnconfirmedRequest({ _id, token, amount }) {
   const db = await BaseModel.getDb();
   const field = 'holds.' + token;
-  await db.collection('ai_usage_holds').updateOne(
-    { _id, [field]: amount },
-    { $inc: { revision: 1, unconfirmedRequests: amount }, $unset: { [field]: '' } }
-  );
+  await db
+    .collection('ai_usage_holds')
+    .updateOne(
+      { _id, [field]: amount },
+      { $inc: { revision: 1, unconfirmedRequests: amount }, $unset: { [field]: '' } }
+    );
 }
 
 // Share the exact limit calculation between admission and the display.
 // Costs are stored in millionths of one minor unit. Never round separate
 // components before comparing them with the cap.
 function commitment(total, guard, currency) {
-  if (guard?.currency && guard.currency !== currency.code && (guard.reserved || guard.unconfirmedVoice))
+  if (
+    guard?.currency &&
+    guard.currency !== currency.code &&
+    (guard.reserved || guard.unconfirmedVoice)
+  )
     throw new Error('Invalid AI budget currency for pending usage');
   const reserved = guard?.reserved ?? 0;
   const voice = guard?.unconfirmedVoice ?? 0;
   const used = Math.round(total * 1e6) + reserved + voice;
   const uncertain = guard?.unconfirmedRequests ?? 0;
-  if (uncertain > reserved || ![reserved, voice, uncertain, used].every(n => Number.isSafeInteger(n) && n >= 0))
+  if (
+    uncertain > reserved ||
+    ![reserved, voice, uncertain, used].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
     throw new Error('Invalid AI budget counters');
   return used;
 }
@@ -485,13 +533,30 @@ async function monthlySnapshot(context) {
   // A reservation may settle while usage is loading. Retry a changed
   // revision instead of presenting numbers from different snapshots.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const guard = await holds.findOne({ _id }, { projection: { revision: 1, currency: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
+    const guard = await holds.findOne(
+      { _id },
+      {
+        projection: {
+          revision: 1,
+          currency: 1,
+          reserved: 1,
+          unconfirmedVoice: 1,
+          unconfirmedRequests: 1,
+        },
+      }
+    );
     const spend = await spentThisMonth(context, window, currency);
     const latest = await holds.findOne({ _id }, { projection: { revision: 1 } });
     if (guard?.revision !== latest?.revision) continue;
-    return { spend, currency, month: window.month, used: commitment(spend.total, guard, currency) / 1e8,
+    return {
+      spend,
+      currency,
+      month: window.month,
+      used: commitment(spend.total, guard, currency) / 1e8,
       requests: (guard?.unconfirmedRequests ?? 0) / 1e8,
-      pending: ((guard?.reserved ?? 0) - (guard?.unconfirmedRequests ?? 0)) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
+      pending: ((guard?.reserved ?? 0) - (guard?.unconfirmedRequests ?? 0)) / 1e8,
+      voice: (guard?.unconfirmedVoice ?? 0) / 1e8,
+    };
   }
   throw new Error('AI budget busy');
 }
@@ -499,10 +564,12 @@ async function monthlySnapshot(context) {
 async function releaseHold({ _id, token, amount }) {
   const db = await BaseModel.getDb();
   const field = 'holds.' + token;
-  await db.collection('ai_usage_holds').updateOne(
-    { _id, [field]: amount },
-    { $inc: { revision: 1, reserved: -amount }, $unset: { [field]: '' } }
-  );
+  await db
+    .collection('ai_usage_holds')
+    .updateOne(
+      { _id, [field]: amount },
+      { $inc: { revision: 1, reserved: -amount }, $unset: { [field]: '' } }
+    );
 }
 
 /**
@@ -517,29 +584,53 @@ async function releaseHold({ _id, token, amount }) {
  * `calls` is one unless said otherwise: a stretch of voice line is metered
  * as seconds on the call that opened it, not as a call of its own.
  */
-async function record({ feature, model, provider, tokensIn, tokensOut, payer, seconds, calls, hold, cacheUsage }, context) {
+async function record(
+  { feature, model, provider, tokensIn, tokensOut, payer, seconds, calls, hold, cacheUsage },
+  context
+) {
   const db = await BaseModel.getDb();
-  const currency = hold?.currency || await currencyOf(context);
-  const minor = costMinor({ model, provider, tokensIn, tokensOut, cacheUsage, rate: currency.rate });
-  const precise = costMicrominor({ model, provider, tokensIn, tokensOut, cacheUsage, rate: currency.rate });
+  const currency = hold?.currency || (await currencyOf(context));
+  const minor = costMinor({
+    model,
+    provider,
+    tokensIn,
+    tokensOut,
+    cacheUsage,
+    rate: currency.rate,
+  });
+  const precise = costMicrominor({
+    model,
+    provider,
+    tokensIn,
+    tokensOut,
+    cacheUsage,
+    rate: currency.rate,
+  });
   const callCount = calls == null ? 1 : Number(calls) || 0;
   await db.collection(usageCollection).updateOne(
-    { ...(hold?.window || scope(context)), feature: String(feature || 'unknown'),
-      currency: { $in: [currency.code, null] } },
+    {
+      ...(hold?.window || scope(context)),
+      feature: String(feature || 'unknown'),
+      currency: { $in: [currency.code, null] },
+    },
     {
       $inc: {
         calls: callCount,
         attributed_calls: callCount,
-        ...(cacheUsage ? {
-          cache_read_input_tokens:cacheUsage.read,
-          cache_creation_5m_input_tokens:cacheUsage.short,
-          cache_creation_1h_input_tokens:cacheUsage.long,
-        } : {}),
-        ...(payer === 'posnic' ? {
-          managed_calls: callCount,
-          managed_seconds: Number(seconds) || 0,
-          managed_cost_microminor: precise,
-        } : {}),
+        ...(cacheUsage
+          ? {
+              cache_read_input_tokens: cacheUsage.read,
+              cache_creation_5m_input_tokens: cacheUsage.short,
+              cache_creation_1h_input_tokens: cacheUsage.long,
+            }
+          : {}),
+        ...(payer === 'posnic'
+          ? {
+              managed_calls: callCount,
+              managed_seconds: Number(seconds) || 0,
+              managed_cost_microminor: precise,
+            }
+          : {}),
         tokens_in: Number(tokensIn) || 0,
         tokens_out: Number(tokensOut) || 0,
         seconds: Number(seconds) || 0,
@@ -580,7 +671,7 @@ module.exports = {
   closeUnconfirmedVoice,
   closeUnconfirmedRequest,
   monthlySnapshot,
-  voiceExposure: async context => (await monthlySnapshot(context)).voice,
+  voiceExposure: async (context) => (await monthlySnapshot(context)).voice,
   record,
   costMinor,
   costMicrominor,

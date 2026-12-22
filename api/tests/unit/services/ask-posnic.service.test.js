@@ -6,7 +6,7 @@ test.each([
   'Would you sum up our receipts for the previous month',
   'Please total up takings today',
   'Add up all our sales yesterday',
-])('simple aggregation goes directly to the recorded total for %s', question => {
+])('simple aggregation goes directly to the recorded total for %s', (question) => {
   expect(service.intentFrom(question)).toBe('recorded_total');
 });
 test.each([
@@ -17,7 +17,7 @@ test.each([
   'Add up all sales for Coke',
   'How do I add up receipts?',
   'Add a logo to the receipt header',
-])('qualified requests and help cannot fall through to unfiltered totals for %s', question => {
+])('qualified requests and help cannot fall through to unfiltered totals for %s', (question) => {
   expect(service.intentFrom(question)).not.toBe('recorded_total');
 });
 
@@ -26,17 +26,17 @@ test.each([
   ['is hafte ki sales', 'week'],
   ['pichhle mahine ka kharcha', 'last_month'],
   ['पिछले सप्ताह की बिक्री', 'last_week'],
-  ['इस साल का लाभ','year'],
+  ['इस साल का लाभ', 'year'],
   ['இந்த மாதம் வரி', 'month'],
-  ['கடந்த ஆண்டில் வருமானம்','last_year'],
-  ['நேற்றைய விற்பனை','yesterday'],
-  ['இன்று வரி','today'],
+  ['கடந்த ஆண்டில் வருமானம்', 'last_year'],
+  ['நேற்றைய விற்பனை', 'yesterday'],
+  ['இன்று வரி', 'today'],
   ['aaj sales', 'today'],
-])('relative report period %s', (question,period)=>{
-  expect(service.periodFrom(question,undefined,'last_year')).toBe(period);
-  expect(service.periodFrom(question,'week')).toBe('week');
+])('relative report period %s', (question, period) => {
+  expect(service.periodFrom(question, undefined, 'last_year')).toBe(period);
+  expect(service.periodFrom(question, 'week')).toBe('week');
 });
-test('ambiguous relative expressions do not invent a date',()=>{
+test('ambiguous relative expressions do not invent a date', () => {
   expect(service.localPeriod('kal')).toBeUndefined();
   expect(service.localPeriod('இந்த மாதம் கடந்த மாதம்')).toBeUndefined();
 });
@@ -169,11 +169,19 @@ describe('AI Assist service', () => {
     });
   });
 
-  test.each([null, undefined, NaN, Infinity, '42'])('rejects unverified tax totals (%s)', total_tax => {
-    expect(() => service.answerOverview('tax', { kpis: { total_tax } }, 'today')).toThrow(/tax summary/i);
-  });
+  test.each([null, undefined, NaN, Infinity, '42'])(
+    'rejects unverified tax totals (%s)',
+    (total_tax) => {
+      expect(() => service.answerOverview('tax', { kpis: { total_tax } }, 'today')).toThrow(
+        /tax summary/i
+      );
+    }
+  );
 
-  test.each([['KWD', 1.234, 'KWD 1.234'], ['JPY', 0, 'JPY 0']])('formats tax in %s', (currency, total_tax, expected) => {
+  test.each([
+    ['KWD', 1.234, 'KWD 1.234'],
+    ['JPY', 0, 'JPY 0'],
+  ])('formats tax in %s', (currency, total_tax, expected) => {
     const reply = service.answerOverview('tax', { kpis: { total_tax } }, 'today', currency);
     expect(reply.metrics[0].value).toBe(expected);
     expect(reply.answer).toContain(expected);
@@ -186,25 +194,35 @@ describe('AI Assist service', () => {
   });
 });
 
-test('profit investigation reports measured component changes and checks cost coverage',()=>{
+test('profit investigation reports measured component changes and checks cost coverage', () => {
   expect(service.intentFrom('Why is my profit decreasing?')).toBe('comparison');
-  const current={profit:{net_profit:50,revenue:200,cogs:100,expenses:50,cost_reliable:true}};
-  const previous={profit:{net_profit:60,revenue:180,cogs:90,expenses:30,cost_reliable:true}};
-  const report=service.answerComparison(current,previous,'profit');
-  expect(report.presentations[1].rows).toContainEqual(['Operating expenses',30,50,20]);
-  current.profit.cost_reliable=false;
-  expect(service.answerComparison(current,previous,'profit').presentations).toBeUndefined();
+  const current = {
+    profit: { net_profit: 50, revenue: 200, cogs: 100, expenses: 50, cost_reliable: true },
+  };
+  const previous = {
+    profit: { net_profit: 60, revenue: 180, cogs: 90, expenses: 30, cost_reliable: true },
+  };
+  const report = service.answerComparison(current, previous, 'profit');
+  expect(report.presentations[1].rows).toContainEqual(['Operating expenses', 30, 50, 20]);
+  current.profit.cost_reliable = false;
+  expect(service.answerComparison(current, previous, 'profit').presentations).toBeUndefined();
 });
 
-test.each(['zero_stock','stock_received','sale_return','unregistered_report',undefined])(
-  'overview cannot substitute sales figures for %s',intent=>{
-    expect(()=>service.answerOverview(intent,{totals:{sales_amount:100,sales_count:2}},'today')).toThrow(/report/i);
+test.each(['zero_stock', 'stock_received', 'sale_return', 'unregistered_report', undefined])(
+  'overview cannot substitute sales figures for %s',
+  (intent) => {
+    expect(() =>
+      service.answerOverview(intent, { totals: { sales_amount: 100, sales_count: 2 } }, 'today')
+    ).toThrow(/report/i);
   }
 );
 
-test.each([{}, {sales_days:['Monday'],sales_amounts:[5]}, {sales_count:-1,sales_amount:10},
-  {sales_count:1,sales_amount:NaN},{sales_count:2,sales_amount:Infinity}])(
-  'sales summaries reject incomplete totals %j',totals=>{
-    expect(()=>service.answerOverview('sales',{totals},'today')).toThrow(/sales/i);
-  }
-);
+test.each([
+  {},
+  { sales_days: ['Monday'], sales_amounts: [5] },
+  { sales_count: -1, sales_amount: 10 },
+  { sales_count: 1, sales_amount: NaN },
+  { sales_count: 2, sales_amount: Infinity },
+])('sales summaries reject incomplete totals %j', (totals) => {
+  expect(() => service.answerOverview('sales', { totals }, 'today')).toThrow(/sales/i);
+});

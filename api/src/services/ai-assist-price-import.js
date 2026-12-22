@@ -1,6 +1,6 @@
 'use strict';
 
-const {randomUUID}=require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const ItemRepository = require('../repositories/item.repository');
 const { activeCatalog } = require('./ask-posnic-catalog');
 const { fail, outlet, priceRuleMessage } = require('./ai-assist-catalog');
@@ -13,10 +13,12 @@ function reportErrors(errors) {
   fail(shown.join('\n'));
 }
 
-async function preview(req, db, rows, rowNumbers, options={}) {
-  const scope=outlet(req);
-  const branch=await db.collection('branches').findOne({_id:scope.branch_id,license:scope.license},options);
-  if (!branch || branch.catalogue_apply_all_branches===true)
+async function preview(req, db, rows, rowNumbers, options = {}) {
+  const scope = outlet(req);
+  const branch = await db
+    .collection('branches')
+    .findOne({ _id: scope.branch_id, license: scope.license }, options);
+  if (!branch || branch.catalogue_apply_all_branches === true)
     fail('Review branch sharing in Items before changing prices at this outlet.');
   const firstRow = new Map(),
     errors = [];
@@ -45,7 +47,14 @@ async function preview(req, db, rows, rowNumbers, options={}) {
       { ...outlet(req), ...activeCatalog(), itemid: { $in: [...firstRow.keys()] } },
       {
         ...options,
-        projection: { name: 1, itemid: 1, selling_price: 1, company_price: 1, mrp_price: 1, branch_access:1 },
+        projection: {
+          name: 1,
+          itemid: 1,
+          selling_price: 1,
+          company_price: 1,
+          mrp_price: 1,
+          branch_access: 1,
+        },
       }
     )
     .toArray();
@@ -68,8 +77,12 @@ async function preview(req, db, rows, rowNumbers, options={}) {
       );
       continue;
     }
-    if ((item.branch_access || []).some(b=>String(b.branch_id)!==String(req.tenantContext.branchId))) {
-      errors.push(label+' is shared across outlets. Review branch pricing in Items.');
+    if (
+      (item.branch_access || []).some(
+        (b) => String(b.branch_id) !== String(req.tenantContext.branchId)
+      )
+    ) {
+      errors.push(label + ' is shared across outlets. Review branch pricing in Items.');
       continue;
     }
     const violation = repository._priceRuleViolation(item, 'selling_price', after);
@@ -79,7 +92,7 @@ async function preview(req, db, rows, rowNumbers, options={}) {
     }
     changes.push({
       id: item._id,
-      conditions:{branch_access:item.branch_access??null,name:item.name},
+      conditions: { branch_access: item.branch_access ?? null, name: item.name },
       sku: item.itemid,
       name: item.name,
       before: item.selling_price ?? null,
@@ -119,39 +132,70 @@ async function recheck(req, db, changes, rowNumbers, options) {
 // A standalone database cannot isolate a batch. On conflict, undo confirmed
 // margin writes in reverse order only while their item versions still match.
 // Keep the original history and append reversals for an auditable timeline.
-async function reverseMargin(req,items,repo,writes,skipped,historyMissing,unverified){
-  const restored=[];
-  for(const {change,guard,writtenAt,revision} of writes.reverse()){
-    const label=change.sku || change.name || String(change.id);
-    if(!(writtenAt instanceof Date)){unverified.push(label);continue;}
-    const original=Number(change.before);
-    if(!Number.isFinite(original)||Math.round(original*100)/100!==original){
+async function reverseMargin(req, items, repo, writes, skipped, historyMissing, unverified) {
+  const restored = [];
+  for (const { change, guard, writtenAt, revision } of writes.reverse()) {
+    const label = change.sku || change.name || String(change.id);
+    if (!(writtenAt instanceof Date)) {
+      unverified.push(label);
+      continue;
+    }
+    const original = Number(change.before);
+    if (!Number.isFinite(original) || Math.round(original * 100) / 100 !== original) {
       unverified.push(label);
       continue;
     }
     let result;
-    try{
-      result=await items.quickPatch(change.id,{selling_price:original,...(change.receipt?{cost_receipt_id:guard.cost_receipt_id}:{})},req.tenantContext,{
-        ...guard,...(change.receipt?{cost_receipt_id:change.receipt}:{}),selling_price:change.after,updated_date:writtenAt,selling_price_revision:revision
-      },undefined,randomUUID());
-    }catch{
+    try {
+      result = await items.quickPatch(
+        change.id,
+        {
+          selling_price: original,
+          ...(change.receipt ? { cost_receipt_id: guard.cost_receipt_id } : {}),
+        },
+        req.tenantContext,
+        {
+          ...guard,
+          ...(change.receipt ? { cost_receipt_id: change.receipt } : {}),
+          selling_price: change.after,
+          updated_date: writtenAt,
+          selling_price_revision: revision,
+        },
+        undefined,
+        randomUUID()
+      );
+    } catch {
       unverified.push(label);
       continue;
     }
-    if(!result?.status){unverified.push(label);continue;}
+    if (!result?.status) {
+      unverified.push(label);
+      continue;
+    }
     restored.push(label);
-    try{
+    try {
       await repo.logItemChanges(
-        {_id:change.id,name:change.name,branch_id:guard.branch_id},
-        {selling_price:change.after},{selling_price:original},
-        {userName:req.user.username,userId:req.user._id},'Bulk reversal'
+        { _id: change.id, name: change.name, branch_id: guard.branch_id },
+        { selling_price: change.after },
+        { selling_price: original },
+        { userName: req.user.username, userId: req.user._id },
+        'Bulk reversal'
       );
-    }catch{if(!historyMissing.includes(label))historyMissing.push(label);}
+    } catch {
+      if (!historyMissing.includes(label)) historyMissing.push(label);
+    }
   }
-  return {saved:unverified.length?null:0,unchanged:0,skipped,historyMissing,restored,unverified};
+  return {
+    saved: unverified.length ? null : 0,
+    unchanged: 0,
+    skipped,
+    historyMissing,
+    restored,
+    unverified,
+  };
 }
 
-async function apply(req, db, changes, detailed=false, session, compensate=false) {
+async function apply(req, db, changes, detailed = false, session, compensate = false) {
   const scope = outlet(req),
     items = new (require('./item.service'))(),
     repo = new ItemRepository(),
@@ -159,12 +203,13 @@ async function apply(req, db, changes, detailed=false, session, compensate=false
     historyMissing = [];
   let saved = 0,
     unchanged = 0;
-  const writes=[],unverified=[];
-  async function stop(index){
-    for(const line of changes.slice(index))skipped.push(line.sku||line.name||String(line.id));
-    return reverseMargin(req,items,repo,writes,skipped,historyMissing,unverified);
+  const writes = [],
+    unverified = [];
+  async function stop(index) {
+    for (const line of changes.slice(index)) skipped.push(line.sku || line.name || String(line.id));
+    return reverseMargin(req, items, repo, writes, skipped, historyMissing, unverified);
   }
-  for (const [index,change] of changes.entries()) {
+  for (const [index, change] of changes.entries()) {
     if (change.before !== null && Number(change.before) === change.after) {
       unchanged++;
       continue;
@@ -179,38 +224,47 @@ async function apply(req, db, changes, detailed=false, session, compensate=false
       company_price: change.cost,
       mrp_price: change.mrp,
     };
-    const revision=!session && compensate ? randomUUID() : undefined;
+    const revision = !session && compensate ? randomUUID() : undefined;
     let result;
     try {
       result = await items.quickPatch(
         change.id,
-        { selling_price: change.after, ...(change.receipt?{cost_receipt_id:change.receipt}:{}) },
+        {
+          selling_price: change.after,
+          ...(change.receipt ? { cost_receipt_id: change.receipt } : {}),
+        },
         req.tenantContext,
         guard,
-        session,revision
+        session,
+        revision
       );
-    } catch(error) {
-      if(session || !compensate)throw error;
-      result={status:false,unconfirmed:true};
+    } catch (error) {
+      if (session || !compensate) throw error;
+      result = { status: false, unconfirmed: true };
     }
     if (!result.status) {
-      if(!session && compensate){
-        if(result.unconfirmed){
+      if (!session && compensate) {
+        if (result.unconfirmed) {
           // A lost reply may conceal a successful write. It is neither a
           // confirmed skip nor a safe candidate for a blind compensating write.
-          const label=change.sku||change.name||String(change.id);
+          const label = change.sku || change.name || String(change.id);
           unverified.push(label);
           historyMissing.push(label);
-          return stop(index+1);
+          return stop(index + 1);
         }
         return stop(index);
       }
-      if (session) fail('The catalog changed during approval. No prices were saved. Review the latest prices again.',409);
+      if (session)
+        fail(
+          'The catalog changed during approval. No prices were saved. Review the latest prices again.',
+          409
+        );
       skipped.push(change.sku || change.name || String(change.id));
       continue;
     }
     saved++;
-    if(!session && compensate)writes.push({change,guard,writtenAt:result.writtenAt,revision});
+    if (!session && compensate)
+      writes.push({ change, guard, writtenAt: result.writtenAt, revision });
     try {
       await repo.logItemChanges(
         { _id: change.id, name: change.name, branch_id: scope.branch_id },
@@ -223,11 +277,11 @@ async function apply(req, db, changes, detailed=false, session, compensate=false
     } catch (error) {
       if (session) throw error;
       historyMissing.push(change.sku || change.name || String(change.id));
-      if(compensate)return stop(index+1);
+      if (compensate) return stop(index + 1);
     }
-    if(result.reconciled && compensate && !session)return stop(index+1);
+    if (result.reconciled && compensate && !session) return stop(index + 1);
   }
-  if(detailed)return {saved,unchanged,skipped,historyMissing};
+  if (detailed) return { saved, unchanged, skipped, historyMissing };
   return (
     'Selling prices updated: ' +
     saved +
@@ -241,10 +295,10 @@ async function apply(req, db, changes, detailed=false, session, compensate=false
   );
 }
 
-function withPriceTransaction(db,write) {
-  return require('../utils/write-stock-movement')(options=>{
+function withPriceTransaction(db, write) {
+  return require('../utils/write-stock-movement')((options) => {
     if (!options.session && db.client.topology?.description?.type !== 'Single')
-      fail('Waiting for the database to reconnect. Try the approval again.',503);
+      fail('Waiting for the database to reconnect. Try the approval again.', 503);
     return write(options);
   });
 }

@@ -7,14 +7,22 @@ describe('canonical sale header used by checkout and decision previews', () => {
     [2, 10.35, 1.03, 9.32],
     [3, 1.035, 0.103, 0.932],
     [4, 0.1035, 0.0103, 0.0932],
-  ])('posted discount reconciles with the checkout total at %i decimals', (currencyDigits, subtotal, discount, total) => {
-    const header = calculateSaleHeader({ extra_discount: 10, extra_discount_type: 'percent' },
-      subtotal, { roundOff: false, branchSettings: { currencyDigits } });
-    expect(header.salesTotalForDoc).toBe(total);
-    expect(header.salesExtraDiscount).toBe(discount);
-    const factor = 10 ** currencyDigits;
-    expect(Math.round(discount * factor) + Math.round(total * factor)).toBe(Math.round(subtotal * factor));
-  });
+  ])(
+    'posted discount reconciles with the checkout total at %i decimals',
+    (currencyDigits, subtotal, discount, total) => {
+      const header = calculateSaleHeader(
+        { extra_discount: 10, extra_discount_type: 'percent' },
+        subtotal,
+        { roundOff: false, branchSettings: { currencyDigits } }
+      );
+      expect(header.salesTotalForDoc).toBe(total);
+      expect(header.salesExtraDiscount).toBe(discount);
+      const factor = 10 ** currencyDigits;
+      expect(Math.round(discount * factor) + Math.round(total * factor)).toBe(
+        Math.round(subtotal * factor)
+      );
+    }
+  );
   test('manual, coupon and loyalty discounts reduce the same running amount in order', () => {
     const result = calculateSaleHeader(
       {
@@ -83,13 +91,17 @@ test('full discount leaves additional charges payable and never discounts them',
 
 test('line aggregation preserves decimal ties, signs, tiny quantities and item order', () => {
   const { sumSaleLines } = require('../../../src/services/sale-header');
-  const sum = values => sumSaleLines(values.map(total=>({total})), 'total');
-  expect(sum([65.835,6.30])).toBe(72.135);
-  expect(sum([6.30,65.835])).toBe(72.135);
-  expect(sum([0.1,0.2,-0.3])).toBe(0);
-  expect(sum([1e-7,1e-7])).toBe(2e-7);
-  expect(sum([1e21,-1e21,0.01])).toBe(0.01);
-  expect(sum([1,NaN])).toBeNaN();
+  const sum = (values) =>
+    sumSaleLines(
+      values.map((total) => ({ total })),
+      'total'
+    );
+  expect(sum([65.835, 6.3])).toBe(72.135);
+  expect(sum([6.3, 65.835])).toBe(72.135);
+  expect(sum([0.1, 0.2, -0.3])).toBe(0);
+  expect(sum([1e-7, 1e-7])).toBe(2e-7);
+  expect(sum([1e21, -1e21, 0.01])).toBe(0.01);
+  expect(sum([1, NaN])).toBeNaN();
 });
 
 test('decimal half units survive binary multiplication without moving nearby amounts', () => {

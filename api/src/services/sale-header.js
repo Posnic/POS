@@ -9,9 +9,14 @@ const round2 = (value, decimals = 2) => {
   // Multiplication can turn 71.085 into 7108.499999999999. Resolve
   // positive half-unit boundaries using the decimal currency helper.
   const scaled = num * factor;
-  if (num > 0 && Number.isInteger(decimals) && decimals >= 0 && decimals <= 4 &&
-      Number.isSafeInteger(Math.round(scaled)) &&
-      Math.abs(scaled - Math.floor(scaled) - 0.5) <= Number.EPSILON * Math.max(1, scaled)) {
+  if (
+    num > 0 &&
+    Number.isInteger(decimals) &&
+    decimals >= 0 &&
+    decimals <= 4 &&
+    Number.isSafeInteger(Math.round(scaled)) &&
+    Math.abs(scaled - Math.floor(scaled) - 0.5) <= Number.EPSILON * Math.max(1, scaled)
+  ) {
     return require('../utils/currency').toMinor(num, { currencyDigits: decimals }) / factor;
   }
   return Math.round(scaled) / factor;
@@ -20,7 +25,8 @@ const round2 = (value, decimals = 2) => {
 // Add unrounded line values in decimal before applying the receipt policy.
 // For example, binary addition of 65.835 and 6.30 loses the half-paisa.
 function sumSaleLines(rows, field) {
-  let units = 0n, scale = 0;
+  let units = 0n,
+    scale = 0;
   for (const row of rows) {
     const value = row[field];
     if (!Number.isFinite(value)) return NaN;
@@ -45,8 +51,8 @@ function roundSaleTotal(value, enabled, decimals = 2) {
 
 /** Canonical sale header calculation. Coupons and loyalty must already be validated by the controller. */
 function calculateSaleHeader(data, sale_tot_amount, context) {
-  const {currencyDigits} = require('../utils/currency').policy(context.branchSettings);
-  const money = value => round2(value,currencyDigits);
+  const { currencyDigits } = require('../utils/currency').policy(context.branchSettings);
+  const money = (value) => round2(value, currencyDigits);
   // Extra Discount & Round Off
   const extraDiscountRaw =
     data.extra_discount == null || data.extra_discount === '' ? 0 : Number(data.extra_discount);
@@ -60,7 +66,10 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     throw new BadRequestError(
       'Additional discount must be between zero and the bill amount (or 100%).'
     );
-  const extraDiscount = round2(extraDiscountRaw, data.extra_discount_type === 'percent' ? 2 : currencyDigits);
+  const extraDiscount = round2(
+    extraDiscountRaw,
+    data.extra_discount_type === 'percent' ? 2 : currencyDigits
+  );
   let itemsTotAmount = sale_tot_amount - extraDiscount;
   let salesExtraDiscount = extraDiscount;
 
@@ -71,8 +80,12 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     const factor = 10 ** currencyDigits;
     const units = Math.round(sale_tot_amount * factor);
     const basisPoints = Math.round(extraDiscount * 100);
-    if (Number.isSafeInteger(units) && units >= 0 &&
-        Math.abs(sale_tot_amount - units / factor) <= Number.EPSILON * Math.max(1, sale_tot_amount) * 4) {
+    if (
+      Number.isSafeInteger(units) &&
+      units >= 0 &&
+      Math.abs(sale_tot_amount - units / factor) <=
+        Number.EPSILON * Math.max(1, sale_tot_amount) * 4
+    ) {
       const payable = Number((BigInt(units) * BigInt(10000 - basisPoints) + 5000n) / 10000n);
       itemsTotAmount = payable / factor;
       salesExtraDiscount = (units - payable) / factor;
@@ -132,7 +145,8 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
 
   const { total: finalSaleTotAmount, roundOff: roundOffValue } = roundSaleTotal(
     itemsTotAmount,
-    roundOffSetting, currencyDigits
+    roundOffSetting,
+    currencyDigits
   );
 
   const salesTotalForDoc = money(finalSaleTotAmount);

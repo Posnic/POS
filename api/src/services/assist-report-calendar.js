@@ -30,7 +30,8 @@ function reportRange(schedule, at = new Date()) {
   const monthly = schedule.frequency === 'monthly';
   if (monthly) day.startOf('month');
   const end = resolve(day);
-  const start = monthly ? day.subtract(1, 'month')
+  const start = monthly
+    ? day.subtract(1, 'month')
     : day.subtract(schedule.frequency === 'weekly' ? 7 : 1, 'days');
   return {
     starting_date: resolve(start),

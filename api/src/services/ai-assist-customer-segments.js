@@ -1,7 +1,11 @@
 'use strict';
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
-const { recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
+const {
+  recordedCode,
+  receiptAmountExpression,
+  invalidReceiptValue,
+} = require('./ai-assist-recorded-sales');
 
 // Repeat purchases include same-day bills. Visit history measures different
 // shopping days. Keep those concepts separate even when both counts agree.
@@ -262,38 +266,54 @@ function answer(data, period) {
 // The denominator counts buyers across the whole range, including repeat
 // purchases. Never average segment means or count guests as a single buyer.
 function average(data, period) {
-  const identified = data.rows.filter(row => row.segment !== 'unidentified');
+  const identified = data.rows.filter((row) => row.segment !== 'unidentified');
   const customers = identified.reduce((count, row) => count + row.customers, 0);
   const bills = identified.reduce((count, row) => count + row.transactions, 0);
-  const guests = data.rows.find(row => row.segment === 'unidentified')?.transactions || 0;
+  const guests = data.rows.find((row) => row.segment === 'unidentified')?.transactions || 0;
   const result = {
-    source: 'Sales per identified customer', metrics: [], link: '#/sales',
+    source: 'Sales per identified customer',
+    metrics: [],
+    link: '#/sales',
     presentation: {
-      version:1, title:'Customer spending',
-      columns:['Identified customers','Bills','Average spend'],
-      rows:[[customers,bills,'Unavailable']],
-      stats:[['Unidentified bills excluded',guests]],
+      version: 1,
+      title: 'Customer spending',
+      columns: ['Identified customers', 'Bills', 'Average spend'],
+      rows: [[customers, bills, 'Unavailable']],
+      stats: [['Unidentified bills excluded', guests]],
     },
   };
-  const excluded = guests ? ' Excluded ' + guests + ' unidentified ' + (guests === 1 ? 'bill.' : 'bills.') : '';
-  if (!customers) return {...result,
-    answer: 'No sales linked to identified customers for ' + period + '.' + excluded,
-  };
-  const amounts = identified.flatMap(row => data.amounts[row.segment]);
-  const {code, digits} = amounts[0];
-  if (amounts.some(a => a.code !== code || a.digits !== digits || a.value === null))
-    return {...result,answer:'I can’t calculate average customer spend for ' + period +
-      ' because the recorded amounts are incomplete or use different currencies or precision.'};
-  const unit = {currency:code,currencyDigits:digits};
-  const total = amounts.reduce((sum, a) => sum + BigInt(toMinor(a.value,unit)), 0n);
+  const excluded = guests
+    ? ' Excluded ' + guests + ' unidentified ' + (guests === 1 ? 'bill.' : 'bills.')
+    : '';
+  if (!customers)
+    return {
+      ...result,
+      answer: 'No sales linked to identified customers for ' + period + '.' + excluded,
+    };
+  const amounts = identified.flatMap((row) => data.amounts[row.segment]);
+  const { code, digits } = amounts[0];
+  if (amounts.some((a) => a.code !== code || a.digits !== digits || a.value === null))
+    return {
+      ...result,
+      answer:
+        'I can’t calculate average customer spend for ' +
+        period +
+        ' because the recorded amounts are incomplete or use different currencies or precision.',
+    };
+  const unit = { currency: code, currencyDigits: digits };
+  const total = amounts.reduce((sum, a) => sum + BigInt(toMinor(a.value, unit)), 0n);
   // The combined total can exceed Number's safe range even when each
   // segment fits. Divide once per denominator and format in minor units.
-  const money = minor => {
+  const money = (minor) => {
     const raw = String(minor < 0n ? -minor : minor).padStart(digits + 1, '0');
-    return code + ' ' + (minor < 0n ? '-' : '') +
-      (digits ? raw.slice(0,-digits) + '.' + raw.slice(-digits) : raw);
+    return (
+      code +
+      ' ' +
+      (minor < 0n ? '-' : '') +
+      (digits ? raw.slice(0, -digits) + '.' + raw.slice(-digits) : raw)
+    );
   };
-  const mean = denominator => {
+  const mean = (denominator) => {
     const count = BigInt(denominator);
     const absolute = total < 0n ? -total : total;
     const rounded = (absolute + count / 2n) / count;
@@ -302,15 +322,20 @@ function average(data, period) {
   const value = mean(customers);
   return {
     ...result,
-    answer: 'Average spend per identified customer for ' + period + ' was ' + value + '.' + excluded,
-    metrics: [{label:'Average per customer',value}],
+    answer:
+      'Average spend per identified customer for ' + period + ' was ' + value + '.' + excluded,
+    metrics: [{ label: 'Average per customer', value }],
     presentation: {
-      version:1, title:'Customer spending',
-      columns:['Identified customers','Bills','Recorded sales'],
-      rows:[[customers,bills,money(total)]],
-      stats:[['Average per customer',value],['Average per identified bill',mean(bills)],
-        ['Unidentified bills excluded',guests]],
-      note:'Each customer counts once, even with multiple purchases.',
+      version: 1,
+      title: 'Customer spending',
+      columns: ['Identified customers', 'Bills', 'Recorded sales'],
+      rows: [[customers, bills, money(total)]],
+      stats: [
+        ['Average per customer', value],
+        ['Average per identified bill', mean(bills)],
+        ['Unidentified bills excluded', guests],
+      ],
+      note: 'Each customer counts once, even with multiple purchases.',
     },
   };
 }

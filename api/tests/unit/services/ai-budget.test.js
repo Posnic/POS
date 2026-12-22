@@ -169,14 +169,19 @@ describe('a live voice line is priced by the second, in the shop currency', () =
   });
 
   test('a failed budget refresh preserves the last known metering currency', async () => {
-    BaseModel.getDb = jest.fn()
-      .mockResolvedValueOnce({ collection: () => ({ findOne: async () => ({ currencyCode: 'EUR' }) }) })
+    BaseModel.getDb = jest
+      .fn()
+      .mockResolvedValueOnce({
+        collection: () => ({ findOne: async () => ({ currencyCode: 'EUR' }) }),
+      })
       .mockRejectedValueOnce(new Error('offline'));
     budget._currencyCache.clear();
     const shop = { branchId: 'refresh' };
     const cached = await budget.currencyOf(shop);
     expect(cached.code).toBe('EUR');
-    await expect(budget.currencyOf(shop, { fresh: true })).rejects.toThrow('Outlet currency unavailable');
+    await expect(budget.currencyOf(shop, { fresh: true })).rejects.toThrow(
+      'Outlet currency unavailable'
+    );
     expect(await budget.currencyOf(shop)).toEqual(cached);
     expect(BaseModel.getDb).toHaveBeenCalledTimes(2);
   });

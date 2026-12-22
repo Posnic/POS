@@ -41,7 +41,8 @@ describe('sale checkout preview access', () => {
     platform.capabilityAllowed.mockReturnValue(true);
     findOne.mockResolvedValue(outlet);
     sale.prepare.mockResolvedValue({
-      lines: [{ item_name: 'Coke', qty: 1, unit_price: 50, tax_value: 0 }], total: 0,
+      lines: [{ item_name: 'Coke', qty: 1, unit_price: 50, tax_value: 0 }],
+      total: 0,
     });
   });
   test.each([
@@ -80,12 +81,14 @@ describe('sale checkout preview access', () => {
     );
     expect(context.db.collection).toHaveBeenCalledWith('branches');
     expect(findOne).toHaveBeenCalledWith({ _id: 'outlet', license: 'shop' }, expect.any(Object));
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'success',
-      data: expect.objectContaining({
-        receipt_summary: expect.objectContaining({ currency: 'INR', total: 50 }),
-      }),
-    }));
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'success',
+        data: expect.objectContaining({
+          receipt_summary: expect.objectContaining({ currency: 'INR', total: 50 }),
+        }),
+      })
+    );
   });
   test('missing outlet stops checkout before pricing', async () => {
     findOne.mockResolvedValueOnce(null);

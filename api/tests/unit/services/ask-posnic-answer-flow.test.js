@@ -28,8 +28,13 @@ jest.mock('../../../src/repositories/inventory-count.repository', () => ({}));
 jest.mock('../../../src/repositories/invoice.repository', () => ({}));
 jest.mock('../../../src/services/knowledge-document.service', () => ({}));
 jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({ managementRequest: () => false, setupFromQuestion: () => null }));
-jest.mock('../../../src/controllers/receivings.controller', () => ({ checkPermission: () => false }));
+jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  managementRequest: () => false,
+  setupFromQuestion: () => null,
+}));
+jest.mock('../../../src/controllers/receivings.controller', () => ({
+  checkPermission: () => false,
+}));
 jest.mock('../../../src/controllers/users.controller', () => ({ checkPermission: () => false }));
 jest.mock('../../../src/controllers/sales.controller', () => ({ checkPermission: () => false }));
 jest.mock('../../../src/controllers/loyalty.controller', () => ({ _customerAccess: () => false }));

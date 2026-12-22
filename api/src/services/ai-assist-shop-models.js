@@ -331,11 +331,7 @@ async function remove(req, res) {
       $set: {
         ['visible.' + id]: '$$REMOVE',
         defaultModel: {
-          $cond: [
-            { $eq: ['$defaultModel', 'shop-' + id] },
-            'standard',
-            '$defaultModel',
-          ],
+          $cond: [{ $eq: ['$defaultModel', 'shop-' + id] }, 'standard', '$defaultModel'],
         },
       },
     },

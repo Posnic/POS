@@ -12,21 +12,24 @@ const {
 const { POS_PERMISSIONS } = require('../../../src/constants/roles.constants');
 
 describe('operator account type', () => {
-  test.each(['cashier', 'staff', 'manager'])('an explicit %s wins over old admin fields', (usertype) => {
-    const user = { usertype, role: 'admin', $isDefault: () => false };
-    expect(effectiveType(user)).toBe(usertype);
-    expect(isShopAdmin(user)).toBe(false);
-    expect(canSeeFinancials(user)).toBe(false);
-    expect(moduleAccessAllowed(user, 'sales', 'write')).toBe(false);
-    user.access = { dashboard: { financials: true }, sales: { read: true } };
-    expect(canSeeFinancials(user)).toBe(true);
-    expect(moduleAccessAllowed(user, 'sales', 'read')).toBe(true);
-    expect(moduleAccessAllowed(user, 'sales', 'write')).toBe(false);
-  });
+  test.each(['cashier', 'staff', 'manager'])(
+    'an explicit %s wins over old admin fields',
+    (usertype) => {
+      const user = { usertype, role: 'admin', $isDefault: () => false };
+      expect(effectiveType(user)).toBe(usertype);
+      expect(isShopAdmin(user)).toBe(false);
+      expect(canSeeFinancials(user)).toBe(false);
+      expect(moduleAccessAllowed(user, 'sales', 'write')).toBe(false);
+      user.access = { dashboard: { financials: true }, sales: { read: true } };
+      expect(canSeeFinancials(user)).toBe(true);
+      expect(moduleAccessAllowed(user, 'sales', 'read')).toBe(true);
+      expect(moduleAccessAllowed(user, 'sales', 'write')).toBe(false);
+    }
+  );
 
   test('only a missing or synthetic account type falls back to legacy role', () => {
     const legacy = { role: 'admin', access: { sales: { write: false } } };
-    const hydrated = { ...legacy, usertype: 'staff', $isDefault: key => key === 'usertype' };
+    const hydrated = { ...legacy, usertype: 'staff', $isDefault: (key) => key === 'usertype' };
     for (const user of [legacy, hydrated]) {
       expect(effectiveType(user)).toBe('admin');
       expect(moduleAccessAllowed(user, 'sales', 'write')).toBe(false);

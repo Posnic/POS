@@ -1257,17 +1257,27 @@ describe('SalesRepository', () => {
       expect(result.status).toBe(true);
       expect(collections.items.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ track_inventory: { $in: [true, 'true'] } }),
-        [{ $set: {
-          available_quantity: { $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 2.5] }, 9] },
-          updated_date: expect.any(Date),
-        } }],
+        [
+          {
+            $set: {
+              available_quantity: {
+                $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 2.5] }, 9],
+              },
+              updated_date: expect.any(Date),
+            },
+          },
+        ],
         { returnDocument: 'before', includeResultMetadata: false }
       );
       const logger = StockLogsRepository.mock.results.at(-1).value;
       expect(logger.createStockLog).toHaveBeenCalledTimes(logging ? 1 : 0);
-      if (logging) expect(logger.createStockLog).toHaveBeenCalledWith(expect.objectContaining({
-        opening_balance: 10, closing_balance: 12.5,
-      }));
+      if (logging)
+        expect(logger.createStockLog).toHaveBeenCalledWith(
+          expect.objectContaining({
+            opening_balance: 10,
+            closing_balance: 12.5,
+          })
+        );
     });
 
     test('held sales never restore stock', async () => {

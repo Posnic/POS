@@ -18,8 +18,11 @@
     // Historical checkout labels can contain a retired ISO code that Intl no longer lists.
     const declared = value.currencyCode || value.currency_code;
     const catalogCode = String(value.currency || '').match(/\/\s*([A-Z]{3})\b/);
-    const code = (/^[A-Z]{3}$/.test(declared || '') && declared) || catalogCode?.[1] ||
-      (text.match(/\b[A-Z]{3}\b/g) || []).find((part) => !supported.size || supported.has(part)) || '';
+    const code =
+      (/^[A-Z]{3}$/.test(declared || '') && declared) ||
+      catalogCode?.[1] ||
+      (text.match(/\b[A-Z]{3}\b/g) || []).find((part) => !supported.size || supported.has(part)) ||
+      '';
     const explicit = value.currencyDigits ?? value.currency_digits;
     const digits =
       Number.isInteger(explicit) && explicit >= 0 && explicit <= 4

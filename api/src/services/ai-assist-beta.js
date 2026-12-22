@@ -11,7 +11,8 @@ async function featureState(branchId, licenseId) {
   const values = resolved.data?.values || {};
   return {
     values,
-    enabled: resolved.status && require('../utils/ai-assist-switch')(values.module_ai_assist_enable),
+    enabled:
+      resolved.status && require('../utils/ai-assist-switch')(values.module_ai_assist_enable),
     restaurant: ['true', 'enable', 'enabled', '1', 'on', 'yes'].includes(
       String(values.table_options || '')
         .trim()
@@ -191,7 +192,11 @@ async function supportContext(req, s, preferences) {
   // Bound outbound diagnostics to one shop retention window. Audit records
   // stay intact, and a receipt's own expiration can shorten this window.
   const now = new Date();
-  const at = { $type: 'date', $gte: require('./ask-posnic-retention.service').cutoffFor(preferences, now), $lte: now };
+  const at = {
+    $type: 'date',
+    $gte: require('./ask-posnic-retention.service').cutoffFor(preferences, now),
+    $lte: now,
+  };
   const audit = await db
     .collection('ask_posnic_audit')
     .find({ ...s, at }, { projection: { event: 1, at: 1 } })
@@ -205,12 +210,17 @@ async function supportContext(req, s, preferences) {
     (await db
       .collection('ai_assist_feedback_receipts')
       .findOne({ ...s, _id: exchangeId, at, expires: { $gt: now } }, { projection: { _id: 1 } }));
-  const chat = typeof conversation_id === 'string' && /^[a-f0-9]{24}$/i.test(conversation_id) &&
-    await db.collection('ask_posnic_conversations').findOne({
-      ...s,
-      _id: new ObjectId(conversation_id),
-      messages: { $elemMatch: { at } },
-    }, { projection: { _id: 1 } });
+  const chat =
+    typeof conversation_id === 'string' &&
+    /^[a-f0-9]{24}$/i.test(conversation_id) &&
+    (await db.collection('ask_posnic_conversations').findOne(
+      {
+        ...s,
+        _id: new ObjectId(conversation_id),
+        messages: { $elemMatch: { at } },
+      },
+      { projection: { _id: 1 } }
+    ));
   const edition = req.assistAccess.cloud
     ? 'Cloud'
     : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
@@ -249,16 +259,26 @@ async function support(req, res) {
     });
   // Existing clients always include a transcript. An explicit opt-out must
   // contain neither attachment text nor references to archived exchanges.
-  if (typeof include_chat !== 'boolean' ||
-      (!include_chat && ['transcript', 'conversation_id', 'exchange_id'].some(key => Object.hasOwn(req.body, key))))
-    return res.status(400).json({ type: 'error', message: 'Check the selected support attachment.' });
-  if (include_chat && (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000))
+  if (
+    typeof include_chat !== 'boolean' ||
+    (!include_chat &&
+      ['transcript', 'conversation_id', 'exchange_id'].some((key) => Object.hasOwn(req.body, key)))
+  )
+    return res
+      .status(400)
+      .json({ type: 'error', message: 'Check the selected support attachment.' });
+  if (
+    include_chat &&
+    (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000)
+  )
     return res
       .status(400)
       .json({ type: 'error', message: 'Include the displayed conversation with your request.' });
   const preferences = await platform.getPreferences(req);
   const verify = require('./ai-assist-verified-read').begin(req, preferences);
-  const context = include_chat ? await supportContext(req, s, preferences) : { logTail: [], attachments: [] };
+  const context = include_chat
+    ? await supportContext(req, s, preferences)
+    : { logTail: [], attachments: [] };
   // Contacting support is also available in read mode and Community.
   await verify();
   const result = await website('support', {

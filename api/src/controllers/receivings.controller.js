@@ -211,9 +211,9 @@ class ReceivingsController extends BaseController {
       if (!this.checkPermission('receiving', 'write', req.user)) {
         return this.error(res, 'Unauthorized', 403);
       }
-      const {branchId,licenseId} = req.tenantContext || {};
-      if (!branchId || !licenseId) return this.error(res,'Choose an available outlet',403);
-      if (!ObjectId.isValid(req.params.id)) return this.error(res,'Invalid purchase ID',400);
+      const { branchId, licenseId } = req.tenantContext || {};
+      if (!branchId || !licenseId) return this.error(res, 'Choose an available outlet', 403);
+      if (!ObjectId.isValid(req.params.id)) return this.error(res, 'Invalid purchase ID', 400);
       await this.ensureContext(req);
       const result = await Receiving.receivePartial(
         req.params.id,
@@ -222,7 +222,13 @@ class ReceivingsController extends BaseController {
           lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
           close_short: req.body?.close_short === true,
         },
-        {branchId,license:licenseId,delivery:req.assistDelivery,userId:req.user._id,userName:req.user.username}
+        {
+          branchId,
+          license: licenseId,
+          delivery: req.assistDelivery,
+          userId: req.user._id,
+          userName: req.user.username,
+        }
       );
       if (result.status === true) return this.success(res, result.data, result.message);
       return this.error(res, result.message || 'Could not receive', result.statusCode || 400);
@@ -233,46 +239,72 @@ class ReceivingsController extends BaseController {
   }
 
   async recordPaidTotal(req, res) {
-    if (!this.checkPermission('receiving', 'write', req.user)) return this.error(res, 'Unauthorized', 403);
+    if (!this.checkPermission('receiving', 'write', req.user))
+      return this.error(res, 'Unauthorized', 403);
     const { branchId, licenseId } = req.tenantContext || {};
     if (!branchId || !licenseId) return this.error(res, 'Choose an available outlet', 403);
     if (!ObjectId.isValid(req.params.id)) return this.error(res, 'Invalid purchase ID', 400);
     const { paid, reference, revision } = req.body || {};
-    if (typeof paid !== 'number' || !/^\d+(?:\.\d{1,4})?$/.test(String(paid)) ||
-        typeof reference !== 'string' || !reference.trim() || reference.trim().length > 120 ||
-        !Number.isSafeInteger(revision) || revision < 0)
+    if (
+      typeof paid !== 'number' ||
+      !/^\d+(?:\.\d{1,4})?$/.test(String(paid)) ||
+      typeof reference !== 'string' ||
+      !reference.trim() ||
+      reference.trim().length > 120 ||
+      !Number.isSafeInteger(revision) ||
+      revision < 0
+    )
       return this.error(res, 'Enter the total paid and a payment reference', 400);
     try {
       const invoices = (await BaseModel.getDb()).collection('receivings');
       const review = req.assistSupplierPayment;
       const id = new ObjectId(req.params.id);
-      const invoice = await invoices.findOne({ _id: id, ...await paymentScope(req.tenantContext) });
+      const invoice = await invoices.findOne({
+        _id: id,
+        ...(await paymentScope(req.tenantContext)),
+      });
       if (review) await review.verifyAccess();
       if (!invoice) return this.error(res, 'Purchase unavailable', review ? 409 : 404);
       const prior = invoice.payment_history || [];
       const referenceText = reference.trim();
-      const existing = prior.find(row => row.reference === referenceText);
+      const existing = prior.find((row) => row.reference === referenceText);
       if (existing) {
-        if (review && !review.settled(invoice)) return this.error(res, 'Check this payment reference in Purchases.', 409);
-        if (existing.paid !== paid) return this.error(res, 'This reference already records another amount', 409);
-        return this.success(res, { paid: existing.paid, due: existing.due }, 'Payment already recorded');
+        if (review && !review.settled(invoice))
+          return this.error(res, 'Check this payment reference in Purchases.', 409);
+        if (existing.paid !== paid)
+          return this.error(res, 'This reference already records another amount', 409);
+        return this.success(
+          res,
+          { paid: existing.paid, due: existing.due },
+          'Payment already recorded'
+        );
       }
       if (invoice.stock_movement_pending)
-        return this.error(res, 'Check the unfinished stock movement before recording a payment.', 409);
+        return this.error(
+          res,
+          'Check the unfinished stock movement before recording a payment.',
+          409
+        );
       if (review && review.verify(invoice) !== review.fingerprint)
         return this.error(res, 'Purchase changed. Review the supplier payment again.', 409);
       // A credited purchase needs an approved snapshot of the return ledger.
       // Keep the original gross invoice intact for returns and audit history.
       const credited = invoice.receiving_status === 'PartialReturn';
       const total = credited ? review?.creditedTotal(invoice) : invoice.total_amount;
-      const noReturns = invoice.items_return == null ||
+      const noReturns =
+        invoice.items_return == null ||
         (Array.isArray(invoice.items_return) && invoice.items_return.length === 0);
       const eligible = credited
         ? paid > invoice.paid_amount
-        : noReturns && ['Open','Partial','Received'].includes(invoice.receiving_status);
-      if (!eligible ||
-          typeof total !== 'number' || !Number.isFinite(total) || invoice.invoice_total_mismatch ||
-          paid > total || prior.length !== revision)
+        : noReturns && ['Open', 'Partial', 'Received'].includes(invoice.receiving_status);
+      if (
+        !eligible ||
+        typeof total !== 'number' ||
+        !Number.isFinite(total) ||
+        invoice.invoice_total_mismatch ||
+        paid > total ||
+        prior.length !== revision
+      )
         return this.error(res, 'Refresh and verify the invoice total and payment history', 409);
       // Use the recorded precision, including the two-digit legacy default.
       const currency = money.snapshot(invoice);
@@ -280,7 +312,10 @@ class ReceivingsController extends BaseController {
       try {
         const gross = money.toMinor(total, currency);
         const settled = money.toMinor(paid, currency);
-        if (money.fromMinor(gross, currency) !== total || money.fromMinor(settled, currency) !== paid)
+        if (
+          money.fromMinor(gross, currency) !== total ||
+          money.fromMinor(settled, currency) !== paid
+        )
           return this.error(res, 'Check the invoice and payment precision', 400);
         const remaining = gross - settled;
         due = money.fromMinor(remaining, currency);
@@ -292,25 +327,46 @@ class ReceivingsController extends BaseController {
       if (review && due !== review.expectedDue)
         return this.error(res, 'The amount due changed. Review the supplier payment again.', 409);
       const at = new Date();
-      const entry = { paid, due, reference: referenceText, at, user_id: req.user._id || req.user.id,
-        ...(review ? {assist_payment:review.eventId} : {}), previous_paid: invoice.paid_amount ?? null };
-      const result = await invoices.updateOne({
-        // Keep visibility predicates separate from the approved field values.
-        _id: id, $and: [await paymentScope(req.tenantContext)],
-        receiving_status: invoice.receiving_status, total_amount: invoice.total_amount,
-        currencyDigits: invoice.currencyDigits ?? null, currency_digits: invoice.currency_digits ?? null,
-        currencyCode: invoice.currencyCode ?? null, currency_code: invoice.currency_code ?? null,
-        items_return: invoice.items_return ?? null,
-        ...(review && review.approvalFilter(invoice)),
-        stock_movement_pending: { $exists: false },
-        updated_date: invoice.updated_date ?? null, paid_amount: invoice.paid_amount ?? null,
-        payment_history: invoice.payment_history ?? null,
-      }, {
-        $set: { paid_amount: paid, due_amount: due, balance: due, updated_date: at,
-          payment_status: due === 0 ? 'paid' : paid === 0 ? 'pending' : 'partial' },
-        $push: { payment_history: entry },
-      });
-      if (!result.modifiedCount) return this.error(res, 'Purchase changed. Refresh before recording payment.', 409);
+      const entry = {
+        paid,
+        due,
+        reference: referenceText,
+        at,
+        user_id: req.user._id || req.user.id,
+        ...(review ? { assist_payment: review.eventId } : {}),
+        previous_paid: invoice.paid_amount ?? null,
+      };
+      const result = await invoices.updateOne(
+        {
+          // Keep visibility predicates separate from the approved field values.
+          _id: id,
+          $and: [await paymentScope(req.tenantContext)],
+          receiving_status: invoice.receiving_status,
+          total_amount: invoice.total_amount,
+          currencyDigits: invoice.currencyDigits ?? null,
+          currency_digits: invoice.currency_digits ?? null,
+          currencyCode: invoice.currencyCode ?? null,
+          currency_code: invoice.currency_code ?? null,
+          items_return: invoice.items_return ?? null,
+          ...(review && review.approvalFilter(invoice)),
+          stock_movement_pending: { $exists: false },
+          updated_date: invoice.updated_date ?? null,
+          paid_amount: invoice.paid_amount ?? null,
+          payment_history: invoice.payment_history ?? null,
+        },
+        {
+          $set: {
+            paid_amount: paid,
+            due_amount: due,
+            balance: due,
+            updated_date: at,
+            payment_status: due === 0 ? 'paid' : paid === 0 ? 'pending' : 'partial',
+          },
+          $push: { payment_history: entry },
+        }
+      );
+      if (!result.modifiedCount)
+        return this.error(res, 'Purchase changed. Refresh before recording payment.', 409);
       return this.success(res, { paid, due }, 'Supplier payment total recorded');
     } catch (error) {
       if (error.statusCode === 403) return this.error(res, error.message, 403);
@@ -323,17 +379,24 @@ class ReceivingsController extends BaseController {
       if (!this.checkPermission('receiving', 'delete', req.user)) {
         return this.error(res, 'Unauthorized - voiding needs delete access', 403);
       }
-      const {branchId,licenseId} = req.tenantContext || {};
-      if (!branchId || !licenseId) return this.error(res,'Choose an available outlet',403);
-      if (!ObjectId.isValid(req.params.id)) return this.error(res,'Invalid purchase ID',400);
+      const { branchId, licenseId } = req.tenantContext || {};
+      if (!branchId || !licenseId) return this.error(res, 'Choose an available outlet', 403);
+      if (!ObjectId.isValid(req.params.id)) return this.error(res, 'Invalid purchase ID', 400);
       await this.ensureContext(req);
       const reason = String(req.body?.reason || '').trim();
       if (!reason) {
         return this.error(res, 'A reason is required to void a purchase', 400);
       }
-      const result = await Receiving.voidReceiving(req.params.id, reason, {branchId,license:licenseId});
+      const result = await Receiving.voidReceiving(req.params.id, reason, {
+        branchId,
+        license: licenseId,
+      });
       if (result.status === true) return this.success(res, null, result.message);
-      return this.error(res, result.message || 'Could not void this purchase', result.statusCode || 400);
+      return this.error(
+        res,
+        result.message || 'Could not void this purchase',
+        result.statusCode || 400
+      );
     } catch (error) {
       console.error('Error in void:', error);
       return this.error(res, error.message, 500);
@@ -914,18 +977,24 @@ class ReceivingsController extends BaseController {
       const options = { limit, page };
 
       const branch = req.tenantContext?.branchId || req.user.branch_id;
-      const branches = permittedReportBranches(req.query.branch || req.query['branch[]']
-        ? req : { user: req.user, tenantContext: req.tenantContext, query: { branch: String(branch) } });
+      const branches = permittedReportBranches(
+        req.query.branch || req.query['branch[]']
+          ? req
+          : { user: req.user, tenantContext: req.tenantContext, query: { branch: String(branch) } }
+      );
       if (!branches || !req.user.license) return this.error(res, 'Branch access required', 403);
       const data = {
         branchid: branches,
         license: req.user.license,
         starting_date: req.query.starting_date || '',
         ending_date: req.query.ending_date || '',
-        search: String(req.query.search || '').trim().slice(0, 120),
+        search: String(req.query.search || '')
+          .trim()
+          .slice(0, 120),
       };
       if (req.query.supplierId) {
-        if (!ObjectId.isValid(req.query.supplierId)) return this.error(res, 'Invalid supplier ID', 400);
+        if (!ObjectId.isValid(req.query.supplierId))
+          return this.error(res, 'Invalid supplier ID', 400);
         data.supplierId = new ObjectId(req.query.supplierId);
       }
       options.sort = req.query.sort;
@@ -1270,7 +1339,7 @@ class ReceivingsController extends BaseController {
 
       const requested = req.query['branch[]'] || req.query.branch;
       const active = req.tenantContext?.branchId || req.user?.branch_id || BaseModel.currentBranch;
-      const branches = requested ? permittedReportBranches(req) : (active ? [String(active)] : []);
+      const branches = requested ? permittedReportBranches(req) : active ? [String(active)] : [];
       if (!branches) return this.error(res, 'Unauthorized', 403);
       const data = {
         branchid: branches,

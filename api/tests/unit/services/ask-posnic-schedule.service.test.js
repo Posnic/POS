@@ -3,12 +3,19 @@
 const dueId = '64f9a1c2e3b4d5e6f7000009';
 let mockRows;
 const mockCollection = {
-  find: jest.fn(filter => ({
+  find: jest.fn((filter) => ({
     sort: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     // A due schedule is not an expired preparation claim.
-    toArray: jest.fn(async () => mockRows.filter(row => !filter.run_phase ||
-      (row.run_phase === filter.run_phase && row.running_claim && row.running_at <= filter.running_at.$lte))),
+    toArray: jest.fn(async () =>
+      mockRows.filter(
+        (row) =>
+          !filter.run_phase ||
+          (row.run_phase === filter.run_phase &&
+            row.running_claim &&
+            row.running_at <= filter.running_at.$lte)
+      )
+    ),
   })),
   findOneAndUpdate: jest.fn(async (filter, update) => ({ ...mockRows[0], ...update.$set })),
   updateOne: jest.fn(async () => ({ acknowledged: true, matchedCount: 1, modifiedCount: 1 })),
@@ -102,7 +109,7 @@ describe('AI Assist summary schedules', () => {
       expect(result).toEqual([{ id: dueId, status: 'sent' }]);
       expect(build).toHaveBeenCalledTimes(1);
       expect(deliver).toHaveBeenCalledTimes(1);
-      const claim=build.mock.calls[0][0].running_claim;
+      const claim = build.mock.calls[0][0].running_claim;
       expect(claim).toEqual(expect.any(String));
       expect(mockCollection.updateOne.mock.calls).toHaveLength(2);
       expect(mockCollection.updateOne.mock.calls[0][0]).toMatchObject({

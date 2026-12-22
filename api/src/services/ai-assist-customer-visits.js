@@ -28,15 +28,34 @@ const groups = {
   same: 'Same day only',
 };
 function repeatGroup(text) {
-  const q=text.trim().replace(/[?.!]+$/,'').trim();
-  if (/^(?:show |list )?(?:all repeat buyers|all of them|all repeat customers)$/i.test(q)) return 'all';
-  if (/^(?:(?:show|list|only|just|me|the|those|ones|who|people|customers|buyers|they|which|of|them|came back|bought|purchased|visited|on|were|shopped) )*(?:separate|different|multiple) (?:shopping )?days(?: only)?$/i.test(q)) return 'separate';
-  if (/^(?:(?:show|list|only|just|me|the|those|ones|who|people|customers|buyers|they|which|of|them|bought|purchased|visited|on|were|shopped) )*same[ -]day(?: buyers)?(?: only)?$/i.test(q)) return 'same';
+  const q = text
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim();
+  if (/^(?:show |list )?(?:all repeat buyers|all of them|all repeat customers)$/i.test(q))
+    return 'all';
+  if (
+    /^(?:(?:show|list|only|just|me|the|those|ones|who|people|customers|buyers|they|which|of|them|came back|bought|purchased|visited|on|were|shopped) )*(?:separate|different|multiple) (?:shopping )?days(?: only)?$/i.test(
+      q
+    )
+  )
+    return 'separate';
+  if (
+    /^(?:(?:show|list|only|just|me|the|those|ones|who|people|customers|buyers|they|which|of|them|bought|purchased|visited|on|were|shopped) )*same[ -]day(?: buyers)?(?: only)?$/i.test(
+      q
+    )
+  )
+    return 'same';
 }
-function groupOptions(active,repeat,separate) {
-  return Object.keys(groups).filter(key=>key!==active &&
-    (repeat===undefined || (key==='all' ? repeat : key==='separate' ? separate : repeat-separate)>0))
-    .map(key=>groups[key]);
+function groupOptions(active, repeat, separate) {
+  return Object.keys(groups)
+    .filter(
+      (key) =>
+        key !== active &&
+        (repeat === undefined ||
+          (key === 'all' ? repeat : key === 'separate' ? separate : repeat - separate) > 0)
+    )
+    .map((key) => groups[key]);
 }
 
 function visitIntent(question) {
@@ -94,7 +113,7 @@ function visitWindow(question, now, inactive) {
   }
   // A numeric lookback may be hyphenated, but never turn a range or a
   // fractional quantity into a shorter window.
-  question=question.replace(/\b(\d+)[-‑](days?|weeks?|months?|years?)\b/gi,'$1 $2');
+  question = question.replace(/\b(\d+)[-‑](days?|weeks?|months?|years?)\b/gi, '$1 $2');
   const spans = [
     ...question.matchAll(
       /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a)\s+(days?|weeks?|months?|years?)\b/gi
@@ -109,7 +128,8 @@ function visitWindow(question, now, inactive) {
   const other = spans.reduce((s, m) => s.replace(m[0], ''), question);
   if (
     spans.length > 1 ||
-    (!spans.length && /\b(?:days|weeks|months|years|yesterday|recently|quarter|quarters)\b/i.test(other)) ||
+    (!spans.length &&
+      /\b(?:days|weeks|months|years|yesterday|recently|quarter|quarters)\b/i.test(other)) ||
     amount < 1 ||
     !start.isValid() ||
     start.isBefore(now.clone().subtract(5, 'years').startOf('day')) ||
@@ -118,15 +138,15 @@ function visitWindow(question, now, inactive) {
     )
   )
     return null;
-  return { from: start, to: now, duration: amount+' '+unit+(amount===1?'':'s') };
+  return { from: start, to: now, duration: amount + ' ' + unit + (amount === 1 ? '' : 's') };
 }
 
 async function read(req, intent, question, zone, selected) {
   const now = moment.tz(zone);
   const inactive = intent === 'lapsed_customers';
   const repeat = intent === 'repeat_buyers';
-  const group=selected?.group || (repeat?'all':'separate');
-  const singleDay=repeat && group==='same';
+  const group = selected?.group || (repeat ? 'all' : 'separate');
+  const singleDay = repeat && group === 'same';
   let range;
   if (repeat || (!inactive && selected?.group)) {
     // A drill-down inherits the exact server-saved bounds of the count.
@@ -241,7 +261,13 @@ async function read(req, intent, question, zone, selected) {
     .toArray();
   const count = data.count[0]?.value || 0;
   const start = from.format('YYYY-MM-DD');
-  const title = inactive ? 'Inactive customers' : singleDay ? 'Same-day repeat buyers' : repeat ? 'Repeat buyers' : 'Returning customers';
+  const title = inactive
+    ? 'Inactive customers'
+    : singleDay
+      ? 'Same-day repeat buyers'
+      : repeat
+        ? 'Repeat buyers'
+        : 'Returning customers';
   const answer =
     count +
     ' ' +
@@ -251,22 +277,27 @@ async function read(req, intent, question, zone, selected) {
       : singleDay
         ? ' with two or more bills on just one shopping day from '
         : repeat
-        ? ' with at least two bills from '
-        : ' with purchases on at least two separate days from ') +
+          ? ' with at least two bills from '
+          : ' with purchases on at least two separate days from ') +
     start +
     (inactive ? '' : ' through ' + to.format('YYYY-MM-DD')) +
     '.';
   return {
     answer,
     summary: answer,
-    ...(inactive ? {
-      inactivity_window:range.duration,
-      suggestions:['30 days','90 days','3 months','6 months']
-        .filter(span=>span!==range.duration).slice(0,3)
-        .map(span=>'Show inactive customers for '+span),
-    } : {}),
+    ...(inactive
+      ? {
+          inactivity_window: range.duration,
+          suggestions: ['30 days', '90 days', '3 months', '6 months']
+            .filter((span) => span !== range.duration)
+            .slice(0, 3)
+            .map((span) => 'Show inactive customers for ' + span),
+        }
+      : {}),
     metrics: [],
-    ...(repeat || selected?.group ? { period: selected.period, suggestions: groupOptions(group) } : {}),
+    ...(repeat || selected?.group
+      ? { period: selected.period, suggestions: groupOptions(group) }
+      : {}),
     customer_ids: data.rows.map((r) => String(r._id)),
     scope: {
       ...(repeat || selected?.group ? { repeatGroup: group } : {}),
@@ -296,7 +327,10 @@ async function read(req, intent, question, zone, selected) {
         (count > 500 ? 'Showing the first 500. ' : '') +
         (inactive ? 'Days and bills cover all earlier purchases. ' : '') +
         (repeat
-          ? (singleDay ? 'Customers who also bought on another day are excluded. ' : 'Two bills on the same day qualify. ') + 'Only visible customer accounts are listed. '
+          ? (singleDay
+              ? 'Customers who also bought on another day are excluded. '
+              : 'Two bills on the same day qualify. ') +
+            'Only visible customer accounts are listed. '
           : '') +
         'Each outlet calendar day counts once. Walk-ins, cancellations and fully returned bills are excluded.',
     },
