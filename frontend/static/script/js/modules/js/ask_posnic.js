@@ -710,9 +710,15 @@ PosnicPro.askposnic = {
             if (!status[0].isConnected || !modal.hasClass('show')) return;
             status.empty();
             $('<h6>').text(saved ? 'Campaign draft saved' : 'Campaign status unknown').appendTo(status);
-            $('<p>').text(saved ? 'Nothing was sent or scheduled. Open Messaging and choose Campaigns to review the draft.' :
-                'Check Campaigns in Messaging before creating another draft.').appendTo(status);
-            $('<a class="btn btn-link px-0">').attr('href', self.actionLink('campaign')).text('Open Messaging')
+            var entry = $('#manage_li_messagingmodule'), pill = $('#v-pills-messagingmodule-tab');
+            var canList = entry.length && pill.length && entry.css('display') !== 'none' && pill.css('display') !== 'none' &&
+                PosnicPro.messaging && PosnicPro.messaging.can('read') && PosnicPro.messaging.can('view_history') &&
+                PosnicPro.messageCentre && PosnicPro.messageCentre.canOpen('campaigns');
+            var next = canList ? 'Open Messaging and choose Customer messages to check the draft.' :
+                'Ask a manager with messaging history access to check the draft.';
+            $('<p>').text(saved ? 'Nothing was sent or scheduled. ' + next :
+                'Check the original draft before creating another one. ' + next).appendTo(status);
+            if (canList) $('<a class="btn btn-link px-0">').attr('href', self.actionLink('campaign')).text('Open Messaging')
                 .on('click', function () { modal.modal('hide'); }).appendTo(status);
             $('<button type="button" class="btn btn-primary float-right" data-dismiss="modal">').text('Close').appendTo(status);
             status.attr('id','ask_campaign_outcome').trigger('focus');

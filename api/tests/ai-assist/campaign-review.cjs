@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,width,kind,channels,grant}){
+module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,width,kind,channels,history,grant}){
   const root=path.resolve(__dirname,'../../../frontend');
   const dir=process.env.ASSIST_CAMPAIGN_PROOF;
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
@@ -16,16 +16,24 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
   await page.goto(url+'/review-widget');
   await page.addStyleTag({path:path.join(root,'static/style/css/bootstrap.min.css')});
   const html=fs.readFileSync(path.join(root,'modules/ask_posnic.html'),'utf8');
-  await page.evaluate(html=>{
+  const settings=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8');
+  const sidebar=fs.readFileSync(path.join(root,'layouts/sidebar.html'),'utf8');
+  const moduleVisible=kind!=='all',canList=history && moduleVisible;
+  await page.evaluate(({html,settings,sidebar,moduleVisible})=>{
     document.body.innerHTML=html;
-  },html);
+    const parse=text=>new window.DOMParser().parseFromString(text,'text/html');
+    const pill=parse(settings).getElementById('v-pills-messagingmodule-tab');
+    const entry=parse(sidebar).getElementById('manage_li_messagingmodule');
+    document.body.append(entry,pill);
+    if(!moduleVisible)entry.style.display=pill.style.display='none';
+  },{html,settings,sidebar,moduleVisible});
   for(const file of ['jquery.min.js','bootstrap.min.js'])await page.addScriptTag({path:path.join(root,'static/script/js',file)});
-  await page.evaluate(({token,branch,kind})=>{
+  await page.evaluate(({token,branch,kind,channels,history})=>{
     window.calls=[];
     let draftId,campaignScope;
     const request=async(o,ok,fail)=>{
       const target=new URL('/api/'+o.url,window.location.origin);
-      if(!(draftId && target.pathname==='/api/ask-posnic/actions/'+draftId) && !['/api/ask-posnic/access','/api/campaigns/audience-options','/api/ask-posnic/actions/draft','/api/ask-posnic/actions/confirm'].includes(target.pathname))
+      if(!(draftId && target.pathname==='/api/ask-posnic/actions/'+draftId) && !['/api/loyalty/config','/api/campaigns','/api/ask-posnic/access','/api/campaigns/audience-options','/api/ask-posnic/actions/draft','/api/ask-posnic/actions/confirm'].includes(target.pathname))
         throw Error('Unexpected campaign request');
       const res=await fetch(target,{headers:{authorization:'Bearer '+token,'x-branch-id':branch,'content-type':'application/json'},method:o.method,body:o.data});
       const json=await res.json();
@@ -44,8 +52,11 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
         (kind==='lapsed' && target.pathname==='/api/ask-posnic/actions/'+draftId))json.data.id='000000000000000000000000';
       ok(json);
     };
-    window.PosnicPro={request,get:(url,ok)=>request({url,method:'GET'},ok),i18n:{t:(k,v)=>v},alert:(type,message)=>{throw Error(message);}};
-  },{token,branch:String(branch),kind});
+    window.PosnicPro={request,local:{get:()=>null},userACL:{messaging:{read:true,send_bulk:true,view_history:history,
+      send_sms:channels.includes('sms'),send_whatsapp:channels.includes('whatsapp')}},get:(url,ok)=>request({url,method:'GET'},ok),i18n:{t:(k,v)=>v},alert:(type,message)=>{throw Error(message);}};
+  },{token,branch:String(branch),kind,channels,history});
+  for(const file of ['messaging.js','campaigns.js','message-centre.js'])
+    await page.addScriptTag({path:path.join(root,'static/script/js/modules/js',file)});
   await page.addScriptTag({path:path.join(root,'static/script/js/modules/js/ask_posnic.js')});
   const stem='campaign-'+width+'-'+kind;
   const capture=async (id,stage)=>{
@@ -127,15 +138,39 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
     assert.match(outcome,/Campaign draft saved/);
     assert.match(outcome,/Nothing was sent or scheduled/);
   }
-  assert.equal(await page.$eval('#ask_campaign_outcome a',el=>el.getAttribute('href')),'#/settings/messagingmodule');
+  assert.equal(await page.$$eval('#ask_campaign_outcome a',els=>els.length),canList?1:0);
+  if(canList){
+    assert.equal(await page.$eval('#ask_campaign_outcome a',el=>el.getAttribute('href')),'#/settings/messagingmodule');
+    assert.match(outcome,/Customer messages/);
+  }else assert.match(outcome,/history access/i);
   assert.equal(await page.$eval('#ask_draft_confirm',el=>el.disabled && !el.offsetWidth),true);
-  await page.click('#ask_campaign_outcome [data-dismiss]');
+  await page.click(canList?'#ask_campaign_outcome a':'#ask_campaign_outcome [data-dismiss]');
   await page.waitForSelector('#ask_draft_modal',{hidden:true});
+  let destination;
+  if(canList){
+    assert.equal(await page.evaluate(()=>window.location.hash),'#/settings/messagingmodule');
+    // Mount the actual destination panels without booting unrelated settings or provider connections.
+    await page.evaluate(html=>{
+      const doc=new window.DOMParser().parseFromString(html,'text/html');
+      for(const id of ['mkt-sub-campaigns','messaging_body'])document.body.append(doc.getElementById(id));
+      PosnicPro.messaging.load();
+    },settings);
+    await page.waitForSelector('#campaigns_table_body tr:has(.campaign-edit)',{visible:true});
+    const row=await page.$('#campaigns_table_body tr:has(.campaign-edit)');
+    await row.evaluate(el=>el.closest('tr').scrollIntoView({block:'center'}));
+    destination=await page.$eval('#campaigns_table_body',el=>el.innerText);
+    assert.match(destination,/Weekend tea/);
+    assert.match(destination,/draft/i);
+    assert.match(destination,/0 sent/);
+    await page.screenshot({path:path.join(dir,stem+'-destination.png')});
+  }
   const calls=await page.evaluate(()=>window.calls);
   assert.deepEqual(calls.filter(c=>c.path.includes('actions')).map(c=>c.status),['tier','lapsed'].includes(kind)?[201,200,200]:[201,200]);
   assert.equal(calls.filter(c=>c.path.endsWith('/confirm')).length,1);
   const docs=await rows();
   assert.equal(docs.length,1);
+  if(canList)assert.equal(await page.$eval('#campaigns_table_body .campaign-edit',el=>el.dataset.id),String(docs[0]._id));
+  else assert.ok(!calls.some(c=>c.path==='/api/campaigns'));
   const {status,sent_count,schedule_at,segment,channel}=docs[0];
   assert.equal(segment.type,kind);
   assert.ok(calls.find(c=>c.path.endsWith('/draft')).scopeMatched);
@@ -144,5 +179,5 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
   assert.equal(sent_count,0);
   assert.equal(schedule_at,null);
   assert.deepEqual(errors,[]);
-  fs.writeFileSync(path.join(dir,stem+'.json'),JSON.stringify({kind,width,options,form,review,outcome,calls,status,sent_count,schedule_at,segment,channel},null,2));
+  fs.writeFileSync(path.join(dir,stem+'.json'),JSON.stringify({kind,width,options,form,review,outcome,history,moduleVisible,canList,destination,calls,status,sent_count,schedule_at,segment,channel},null,2));
 };

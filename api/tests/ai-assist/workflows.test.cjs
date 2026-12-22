@@ -22358,11 +22358,13 @@ if(process.env.ASSIST_CAMPAIGN_PROOF)
 for(const [width,kind] of [[320,'customers'],[390,'category'],[768,'min_points'],[1440,'lapsed'],[320,'tier'],[390,'all']])
 test('campaign browser '+kind+' at '+width,async t=>{
   const {grant}=await campaignFixture(t);
+  const history=['category','tier','lapsed','all'].includes(kind);
   const channels=kind==='customers'?['sms']:kind==='category'?['whatsapp']:['sms','whatsapp'];
   await grant(true,channels.includes('sms'),channels.includes('whatsapp'));
+  if(history)await db.collection('users').updateOne({_id:owner},{$set:{'access.messaging.view_history':true}});
   const campaigns=db.collection('campaigns'),query={...scope,name:'Weekend tea'};
   t.after(()=>campaigns.deleteMany(query));
-  await require('./campaign-review.cjs')(t,{url,token,branch,db,scope,width,kind,channels,grant,rows:()=>campaigns.find(query).toArray()});
+  await require('./campaign-review.cjs')(t,{url,token,branch,db,scope,width,kind,channels,history,grant,rows:()=>campaigns.find(query).toArray()});
 });
 
 async function twoSupplierOrder(t){
