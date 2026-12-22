@@ -162,6 +162,12 @@
 #askposnic .btn-outline-secondary { color: var(--theme-text-secondary,#52617a); border-color: var(--theme-border-color,#ccd4e0); }
 
 #ai-assist-launch{position:fixed;right:18px;bottom:18px;width:48px;height:48px;display:grid;place-items:center;z-index:1041;border:0;border-radius:50%;background:var(--theme-btn-primary-bg,var(--theme-primary-color,#506fe4));color:var(--theme-btn-primary-text,#fff);box-shadow:0 4px 16px #181c1926;cursor:pointer}
+#ai-assist-launch[hidden]{display:none}
+/* Leave room for both shortcuts. The Desktop menu stays aligned with the
+   viewport edge, including when the shortcut moves into the kitchen header. */
+body:has(> #ai-assist-launch:not([hidden])) > #posnic-desktop-fab{right:78px}
+body:has(> #ai-assist-launch:not([hidden])) > #posnic-desktop-fab .fab-menu{right:-60px}
+body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
 /* Keep receipt totals reachable above the floating launcher at the end of the scroll. */
 @media screen {
     body:has(#ai-assist-launch) #sales_split.saleshist-split #sales_doc .doc-scroll {

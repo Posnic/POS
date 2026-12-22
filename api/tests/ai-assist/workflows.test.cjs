@@ -29920,6 +29920,49 @@ async function prepareRefundTask(width){
   const prompt='refund the latest receipt in full';
   return {prompt,snapshot,before,name,sku};
 }
+if(process.env.ASSIST_DESKTOP_MENU)for(const width of [320,390,768,1200])
+test('desktop tools and Assist launch independently at '+width,async t=>{
+  const dir=process.env.ASSIST_DESKTOP_MENU;
+  const {page}=await openReviewWidget(t,width,dir,null,false,width===320?568:800);
+  const source=fs.readFileSync(path.resolve(__dirname,'../../../frontend/dashboard.html'),'utf8');
+  const script=await page.evaluate(html=>{
+    window.electronAPI={desktop:{capabilities:async()=>({backup:true})},cloud:{status:async()=>({connected:false})}};
+    return [...new DOMParser().parseFromString(html,'text/html').scripts].find(s=>s.textContent.includes('Desktop tools quick-access')).textContent;
+  },source);
+  await page.addScriptTag({content:script});
+  const tools='#posnic-desktop-fab .fab-btn',launch='#ai-assist-launch';
+  await page.waitForSelector(tools,{visible:true});
+  const hit=selector=>page.$eval(selector,el=>{
+    const r=el.getBoundingClientRect();
+    return {reachable:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),left:r.left,right:r.right};
+  });
+  const desktop=await hit(tools),assist=await hit(launch);
+  const file=path.join(dir,'Launch-'+width);
+  await page.screenshot({path:file+'.png'});
+  fs.writeFileSync(file+'.json',JSON.stringify({width,desktop,assist},null,2));
+  assert.ok(assist.reachable&&desktop.reachable&&desktop.left>=0&&assist.left-desktop.right>=8,JSON.stringify({desktop,assist}));
+  await page.click(tools);
+  await page.waitForSelector('#posnic-desktop-menu',{visible:true});
+  assert.ok(await page.$eval('#posnic-desktop-menu',el=>{
+    const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;
+  }));
+  await page.keyboard.press('Escape');
+  await page.click(launch);
+  await page.waitForSelector('#ai-assist-chat',{visible:true});
+  assert.equal(await page.$eval(tools,el=>el.getClientRects().length),0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector(tools,{visible:true});
+  assert.ok((await hit(tools)).reachable);
+  await page.evaluate(()=>{
+    const read=PosnicPro.local.get.bind(PosnicPro.local);
+    PosnicPro.local.get=key=>key==='general_settings'?JSON.stringify({module_ai_assist_enable:false}):read(key);
+    window.dispatchEvent(new Event('hashchange'));
+  });
+  await page.waitForSelector(launch,{hidden:true});
+  const only=await hit(tools);
+  assert.ok(only.reachable&&Math.abs(only.right-(width-18))<=1,JSON.stringify(only));
+});
+
 if(process.env.ASSIST_CLOUD_LAYOUT)for(const [width,allowed] of [[320,true],[390,true],[768,false],[1440,true]])
 test('offline Assist separates Cloud options at '+width,async t=>{
   const dir=process.env.ASSIST_CLOUD_LAYOUT;
