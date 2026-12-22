@@ -31,6 +31,42 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--startup')){
+            await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+            await page.setCacheEnabled(false);
+            const modules=[];
+            await page.setRequestInterception(true);
+            page.on('request',request=>{
+                const url=new URL(request.url());
+                if(url.pathname.endsWith('.mjs')){
+                    modules.push(url.pathname);
+                    if(modules.length===1)return request.respond({status:503,body:''});
+                }
+                return request.continue();
+            });
+            await open();
+            await page.waitForSelector('#notice button',{timeout:6000});
+            assert.equal(await page.$('#product-query'),null);
+            await page.waitForFunction(()=>document.documentElement.dir==='rtl' &&
+                document.querySelector('#notice button').textContent!=='Try again',{timeout:6000});
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#notice button')),true);
+            await page.keyboard.press('Enter');
+            for(const locale of ['ar','en','ta','de']){
+                if(locale!=='ar'){
+                    await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
+                    await page.reload();
+                }
+                await page.waitForSelector('.keyboard-sale',{timeout:10000});
+                assert.equal(await page.evaluate(()=>document.documentElement.lang),locale);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+            }
+            const entry='/public/script/modern/sandbox.mjs';
+            assert.deepEqual(modules,[entry,'/public/script/modern/language.mjs',...Array(4).fill(entry)]);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('One sale module per cold load, 503 retry and four locales passed');
+            return;
+        }
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
@@ -82,6 +118,12 @@ async function run(){
         }
         if(process.argv.includes('--count')){
             await require('./denominations.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--customer-keys')){
+            await require('./customer-keys.cjs')(page);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
             assert.deepEqual(errors,[]);
             return;
         }

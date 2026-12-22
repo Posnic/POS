@@ -49,6 +49,13 @@ module.exports=async function checkout(page,db){
     await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
     await wait('#customer-picker input');
     await type('Till Sample');
+    await press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#customer-picker').open,{timeout:6000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),name);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+    await wait('#customer-picker input');
+    await type('Till Sample');
     await wait('#customer-picker div button');
     await press('ArrowDown');await press('Enter');
     await ready();

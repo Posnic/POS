@@ -328,7 +328,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         customer.hidden = true;
         customer.after(trigger);
         const input = get('#customer-picker input'), results = get('#customer-picker div');
-        let timer, generation = 0;
+        let timer, generation = 0, lookupNow, pendingCustomer, acceptCustomer;
         const edit=get('#edit-sale-customer');
         if (createCustomer && Array.isArray(customerFields)){
             edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_newcustomer_title','Customer');
@@ -351,16 +351,25 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         }
         function reset() {
             clearTimeout(timer);
+            lookupNow=undefined;
+            pendingCustomer=acceptCustomer=false;
             generation++;
             results.replaceChildren(button(walkIn, walkIn, () => select({name:walkIn, id:''})));
         }
         reset();
         on(get('#cancel-find'), 'click', () => picker.close());
-        on(picker, 'close', () => { input.value = ''; reset(); });
+        on(picker, 'close', () => { if(!picker.open){ input.value = ''; reset(); } });
+        on(input,'blur',()=>{ acceptCustomer=false; });
+        on(window,'blur',()=>{ acceptCustomer=false; });
         on(picker,'keydown',event=>{
             if(event.repeat || event.isComposing)return;
             const options=[...results.querySelectorAll('button')];
-            if(event.target===input && event.key==='Enter' && options.length===1){
+            if(event.target===input && event.key==='Enter' && pendingCustomer){
+                event.preventDefault();
+                acceptCustomer=true;
+                clearTimeout(timer);
+                lookupNow?.();
+            } else if(event.target===input && event.key==='Enter' && options.length===1){
                 event.preventDefault();
                 options[0].click();
             } else if(['ArrowDown','ArrowUp'].includes(event.key) && options.length){
@@ -374,8 +383,10 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             reset();
             const token = generation, query = input.value.trim();
             if (!query) return;
-            results.textContent = 'Searching…';
-            timer = setTimeout(async () => {
+            results.textContent = t('lang_searching','Searching…');
+            pendingCustomer=true;
+            lookupNow = async () => {
+                lookupNow=undefined;
                 try {
                     const matches = await findCustomers(query);
                     if (token !== generation || life.signal.aborted) return;
@@ -383,11 +394,16 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
                         const label=[c.name,c.phone].filter(Boolean).join(' · ');
                         return button(label,label,()=>select(c));
                     }));
-                    if (!matches.length) results.textContent = 'No matching customers';
+                    if (!matches.length) results.textContent = t('lang_no_matching_customers','No matching customers');
+                    if(acceptCustomer && matches.length===1 && picker.open && document.activeElement===input &&
+                        input.value.trim()===query)select(matches[0]);
                 } catch (error) {
                     if (token === generation) results.textContent = error.message;
+                } finally {
+                    if(token===generation)pendingCustomer=acceptCustomer=false;
                 }
-            }, 180);
+            };
+            timer = setTimeout(lookupNow, 180);
         });
     } else picker.remove();
 
@@ -399,7 +415,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         return b;
     }
     let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
-    let visibleCatalogue;
+    let visibleCatalogue, pageTiles;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
@@ -425,6 +441,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             const result=await loadTiles(offset);
             if (token!==searchVersion || life.signal.aborted) return;
             page=result;
+            pageTiles=undefined;
             if (refresh) {
                 paging=false;
                 pager();
@@ -521,6 +538,14 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             // tiles and their loaded images when the same page is still visible.
             const items=page ? page.products : catalog;
             if(visibleCatalogue===items && grid.childElementCount) return;
+            // Restore only this register's current page after a search. Paging
+            // and price refreshes invalidate it. Never cache search results.
+            if(pageTiles && pageTiles.items===items){
+                grid.replaceChildren(...pageTiles.buttons);
+                visibleCatalogue=items;
+                searchState('idle');
+                return;
+            }
             return renderShelf(items);
         }
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
@@ -554,6 +579,9 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
                 b.append(badge);
             }
             fragment.append(b);
+        }
+        if(page && visibleCatalogue===page.products && fragment.childElementCount){
+            pageTiles={items:page.products,buttons:Array.from(fragment.children)};
         }
         grid.replaceChildren(fragment);
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
@@ -1094,6 +1122,13 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         return !invalid;
     }
     on(given,'focus',()=>given.select());
+    on(given,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !keyboard.active())return;
+        event.preventDefault();
+        // A scanner suffix or held key must never submit the payment.
+        if(!event.repeat && !pending && !uncertain && !confirm.disabled)confirm.focus();
+    });
     on(given,'input',()=>{
         if(!quote || pending || uncertain || changePanel.hidden) return;
         cashEdited=true;
@@ -1311,6 +1346,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
+        if(keyboard.active() && !changePanel.hidden && !quote.fromQuotation)given.focus();
     }
     on(dialog,'close',()=>{
         if(!dialog.open && quote?.fromQuotation){
