@@ -30,19 +30,39 @@ const projection = {
   cash_received: 1,
   change_due: 1,
   multi_payment: 1,
+  is_deleted: 1,
+  // A zero-value return can still move stock. One entry establishes that
+  // the original checkout is no longer the whole transaction.
+  items_return: { $slice: 1 },
   items_return_total: 1,
+  number_of_items_return: 1,
 };
+function postedMinor(value, currency) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  const money = require('../utils/currency');
+  const minor = money.toMinor(value, currency);
+  return money.fromMinor(minor, currency) === value ? minor : null;
+}
+
 function matches(sale, bill, actor, hold = false) {
   if (
+    !sale ||
     sale.assist_posting_pending ||
+    ![undefined, null, false, 0, '0'].includes(sale.is_deleted) ||
     !bill ||
     bill.split_draft ||
-    !sale.sales_id ||
+    typeof sale.sales_id !== 'string' ||
+    !sale.sales_id.trim() ||
+    !actor ||
+    !sale.created_by_id ||
     String(sale.created_by_id) !== String(actor) ||
     sale.sale_process !== (hold ? 'Hold' : 'Add') ||
     sale.payment_correction_pending ||
     sale.refund_reconciliation_pending ||
-    sale.items_return_total > 0 ||
+    (sale.items_return != null &&
+      (!Array.isArray(sale.items_return) || sale.items_return.length !== 0)) ||
+    (sale.items_return_total != null && sale.items_return_total !== 0) ||
+    (sale.number_of_items_return != null && sale.number_of_items_return !== 0) ||
     sale.payment_status !== (hold || bill.credit ? 'Unpaid' : 'Paid') ||
     sale.payment_mode !==
       (hold
@@ -55,7 +75,8 @@ function matches(sale, bill, actor, hold = false) {
     sale.sales_total !== bill.total ||
     !Array.isArray(bill.lines) ||
     !bill.lines.length ||
-    bill.lines.length !== sale.items?.length
+    !Array.isArray(sale.items) ||
+    bill.lines.length !== sale.items.length
   )
     return false;
   // The service stores the sum of line taxes before display rounding.
@@ -78,6 +99,28 @@ function matches(sale, bill, actor, hold = false) {
     return false;
   try {
     if (money.toMinor(sale.tax, currency) !== money.toMinor(bill.tax, currency)) return false;
+    const due = postedMinor(bill.total, currency);
+    if (due === null) return false;
+    // Matching snapshots alone cannot establish that a split paid the bill.
+    if (bill.allocation) {
+      if (
+        hold ||
+        bill.credit ||
+        bill.payment_method ||
+        typeof bill.allocation !== 'object' ||
+        Array.isArray(bill.allocation)
+      )
+        return false;
+      const parts = Object.entries(bill.allocation);
+      if (parts.length < 2) return false;
+      let remaining = due;
+      for (const [name, value] of parts) {
+        const minor = postedMinor(value, currency);
+        if (!name.trim() || !minor || minor > remaining) return false;
+        remaining -= minor;
+      }
+      if (remaining !== 0) return false;
+    }
   } catch {
     return false;
   }
@@ -104,11 +147,11 @@ function matches(sale, bill, actor, hold = false) {
     // Tender and change are posted amounts. Rounding either can hide a
     // discrepancy smaller than one minor unit during receipt recovery.
     try {
-      const received = money.toMinor(sale.cash_received, currency);
-      const change = money.toMinor(sale.change_due, currency);
+      const received = postedMinor(sale.cash_received, currency);
+      const change = postedMinor(sale.change_due, currency);
       if (
-        money.fromMinor(received, currency) !== sale.cash_received ||
-        money.fromMinor(change, currency) !== sale.change_due ||
+        received === null ||
+        change === null ||
         received - change !== money.toMinor(bill.total, currency)
       )
         return false;
@@ -125,6 +168,12 @@ function matches(sale, bill, actor, hold = false) {
     const item = sale.items[index];
     return (
       item &&
+      line?.item_id &&
+      item.item_id &&
+      Number.isFinite(line.qty) &&
+      line.qty > 0 &&
+      Number.isFinite(line.unit_price) &&
+      line.unit_price >= 0 &&
       String(item.item_id) === String(line.item_id) &&
       item.item_quantity === line.qty &&
       item.item_price === line.unit_price &&
