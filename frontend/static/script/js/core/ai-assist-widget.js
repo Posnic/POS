@@ -4012,15 +4012,23 @@ $(function () {
     }
     function withdrawReport(view,error){
         if(error.status!==403 || !view?.actions?.[0].isConnected)return false;
-        const {actions,catalogBranch}=view;
+        return retireReports(view,error.message,error.code==='ASSIST_CATALOG_FINANCIALS');
+    }
+    const itemOnlyCatalog=new Set(['negative_stock','zero_stock','out_of_stock','missing_product_images',
+        'missing_selling_prices','catalog_name_review','duplicate_products']);
+    function retireReports(view,message,costsOnly){
+        const {catalogBranch}=view;
         const active=document.activeElement;
         // A catalog refusal can apply to more than one turn in the open
         // conversation. Keep unrelated answers and the unsent draft intact.
-        const affected=new Set([view]);
+        const affected=new Set();
+        if(!costsOnly || view.financial)affected.add(view);
         if(catalogBranch)feed.children('.assist-record-actions').each((_,node)=>{
             const other=downloadViews.get(node);
-            if(other?.catalogBranch===catalogBranch)affected.add(other);
+            if(other?.catalogBranch===catalogBranch && (!costsOnly || other.financial))affected.add(other);
         });
+        if(!affected.size)return false;
+        const {actions}=affected.values().next().value;
         const exchanges=new Set([...affected].map(row=>row.exchange).filter(Boolean));
         const ratings=feed.children('.assist-rating').filter((_,node)=>exchanges.has($(node).data('exchange')));
         const restore=ratings.has(active).length || [...affected].some(row=>row.actions[0].contains(active) ||
@@ -4030,12 +4038,12 @@ $(function () {
         for(const row of affected){
             row.nodes.remove();
             downloadViews.delete(row.actions[0]);
-            if(row!==view)row.actions.remove();
+            if(row.actions!==actions)row.actions.remove();
         }
-        const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(error.message);
+        const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(message);
         actions.empty().append(notice);
         if(restore)notice.trigger('focus');
-        notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
+        if(restore || affected.has(view))notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
         return true;
     }
     function answerLine(reply) {
@@ -4102,7 +4110,9 @@ $(function () {
             reportWorkspaceButtons(reports,['business_performance','inventory_health'].includes(reply.intent));
         if(reportStart!==null){
             const nodes=feed.children().slice(reportStart);
-            reportViews.set(reply,{catalogBranch:reply.catalog_branch,exchange:reply.exchange_id,
+            const financial=!itemOnlyCatalog.has(reply.intent) &&
+                !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
+            reportViews.set(reply,{catalogBranch:reply.catalog_branch,exchange:reply.exchange_id,financial,
                 nodes:nodes.add(nodes.first().prev('.assist-saved-report'))});
         }
         const titles=new Map();
@@ -4616,6 +4626,15 @@ $(function () {
         do {
             const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
             if(!current())return 0;
+            // A permitted quantity export may be the first response after a role change.
+            if(page.costVisible===false){
+                const view=reportViews.get(report);
+                if(view?.actions?.[0].isConnected){
+                    const message=i18n.t('lang_po_cost','Purchase cost')+' — '+i18n.t('lang_permission_is_required','Permission is required');
+                    retireReports(view,message,true);
+                    if(view.financial)return 0;
+                }
+            }
             if((stock || ['stock_valuation','margin_review'].includes(report.intent)) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
                 Boolean(page.after)!==(pageIndex<report.pageHashes.length)))
                 throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the report again before downloading.');

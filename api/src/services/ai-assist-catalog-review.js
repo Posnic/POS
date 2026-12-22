@@ -619,6 +619,7 @@ async function readReport(
   )
     throw Object.assign(new Error('Financial access is required to review purchase costs.'), {
       statusCode: 403,
+      code: 'ASSIST_CATALOG_FINANCIALS',
     });
 
   const model = await dashboard.ensureContext(req);
