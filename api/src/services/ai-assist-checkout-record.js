@@ -1,5 +1,7 @@
 'use strict';
 
+const { liveSale, saleFlags } = require('../helpers/reportable-sales');
+
 // Receipt recovery must agree with the approved checkout even if the browser
 // lost the original HTTP response. Never infer payment from a matching ID.
 const projection = {
@@ -30,7 +32,7 @@ const projection = {
   cash_received: 1,
   change_due: 1,
   multi_payment: 1,
-  is_deleted: 1,
+  ...Object.fromEntries(saleFlags.map((name) => [name, 1])),
   // A zero-value return can still move stock. One entry establishes that
   // the original checkout is no longer the whole transaction.
   items_return: { $slice: 1 },
@@ -48,7 +50,7 @@ function matches(sale, bill, actor, hold = false) {
   if (
     !sale ||
     sale.assist_posting_pending ||
-    ![undefined, null, false, 0, '0'].includes(sale.is_deleted) ||
+    !liveSale(sale) ||
     !bill ||
     bill.split_draft ||
     typeof sale.sales_id !== 'string' ||

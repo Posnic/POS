@@ -3258,6 +3258,9 @@
   "The receipt changed. Ask for a new return review.": [
     "src/services/ai-assist-receipts.js"
   ],
+  "The receipt changed. Review it again before printing.": [
+    "src/services/ai-assist-receipts.js"
+  ],
   "The receipt has no completed payment.": [
     "src/services/ai-assist-receipts.js"
   ],
