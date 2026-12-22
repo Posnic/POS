@@ -2186,7 +2186,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
   // queries. Leave other filters and multiple periods to the planner.
   if (
     reportAllowed &&
-    !context.lastReport &&
+    (!context.lastReport || salesTopic) &&
     Object.hasOwn(reports, 'salesByTender') &&
     require('./ask-posnic-scheduled-financials').tenderPair(question)
   ) {
