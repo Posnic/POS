@@ -1779,6 +1779,16 @@ test(
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       await page.getByTestId('item-' + String(item._id)).click({ timeout: 10000 });
       await page.getByTestId('view-cart').click();
+      if (process.env.MOBILE_PRICE === '1') {
+        await page.getByLabel('Selling price · Tea', { exact: true }).click({ timeout: 6000 });
+        await page.getByTestId('adjust-price').fill('9');
+        await page.getByTestId('price-reason').fill('Shelf label');
+        await page.getByTestId('save-price').click();
+        await expect(page.getByTestId('take-payment')).toContainText('9.45');
+        await page.screenshot({
+          path: require('node:path').resolve(__dirname, '../../tmp/price-review.png'),
+        });
+      }
       await page.getByTestId('take-payment').click();
       await page.getByText(/UPI \/ Cash/).click({ timeout: 6000 });
       const cash = page.getByTestId('split-cash');
@@ -1810,6 +1820,10 @@ test(
         db.collection('sales').findOne({ sales_description: 'Mobile POS ' + receipt });
       await expect.poll(find).toBeTruthy();
       const saved = await find();
+      if (process.env.MOBILE_PRICE === '1') {
+        assert.equal(saved.discount, 1);
+        assert.equal(saved.items[0].mobile_price_review.reason, 'Shelf label');
+      }
       assert.equal(saved.multi_payment.Cash, 5);
       assert.equal(saved.multi_payment.Upi, Number((saved.sales_total - 5).toFixed(2)));
     } finally {
@@ -1823,3 +1837,39 @@ test(
     }
   }
 );
+
+test('mobile price adjustment checks grant, reason and live cap before recalculating tax', async () => {
+  const actor = {
+    ...req,
+    user: { ...req.user, access: { ...req.user.access, pos: { discount_max_percent: 10 } } },
+  };
+  const grant = await mobile.bootstrap(actor);
+  const paid = sale({
+    snapshotVersion: grant.shop.snapshotVersion,
+    total: 1890,
+    tax: 90,
+    payment: { method: 'cash', received: 2000, change: 110 },
+  });
+  const line = paid.cart.lines[0];
+  line.price = 900;
+  line.adjustment = { original: 1000, reason: 'Shelf label correction' };
+  const send = (user = actor.user) =>
+    mobile.ingest({ ...actor, user, body: { sale: paid, idempotencyKey: paid.id } });
+  await assert.rejects(
+    send({ ...actor.user, access: { pos: { discount_max_percent: 5 } } }),
+    /approval/
+  );
+  await assert.rejects(
+    send({ ...actor.user, access: { pos_manager_approval: ['discount_apply'] } }),
+    /approval/
+  );
+  line.adjustment.reason = '';
+  await assert.rejects(send(), /approval/);
+  line.adjustment.reason = 'Shelf label correction';
+  const ack = await send();
+  const doc = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+  assert.equal(doc.sales_total, 18.9);
+  assert.equal(doc.discount, 2);
+  assert.equal(doc.items[0].mobile_price_review.reason, 'Shelf label correction');
+  assert.equal((await send()).serverId, ack.serverId);
+});

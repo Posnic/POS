@@ -84,6 +84,29 @@ async function context(req, requireEnabled = true) {
 }
 // The handset sells one integer minor-unit price. Preserve the desktop rule and
 // its original inputs on the server grant so offline replay can book the discount.
+function canAdjust(user) {
+  return (
+    allowed(user, 'sales') &&
+    allowed(user, 'pos', 'price_override') &&
+    allowed(user, 'pos', 'discount_apply') &&
+    !['price_override', 'discount_apply'].some((action) =>
+      user.access?.pos_manager_approval?.includes?.(action)
+    )
+  );
+}
+function maxDiscount(user) {
+  const cap = Number(user.access?.pos?.discount_max_percent ?? 0);
+  return Number.isFinite(cap) && cap >= 0 && cap <= 100 ? cap : -1;
+}
+function allowedPrice(line, cap) {
+  return (
+    Number.isFinite(cap) &&
+    cap >= 0 &&
+    (cap === 0 ||
+      line.price >= line.adjustment.original ||
+      100 * (line.adjustment.original - line.price) <= line.adjustment.original * cap)
+  );
+}
 function catalogueDiscount(row, listPrice) {
   const amount = Number(row.discount_amount || 0);
   const percentage = Number(row.discount_percentage || 0);
@@ -246,6 +269,7 @@ async function bootstrap(req) {
     staffId: id(c.userId),
     staffName: req.user.username || req.user.name || '',
     snapshotVersion: key,
+    discountLimit: maxDiscount(req.user),
     offlineUntil: until.toISOString(),
     historyPolicy: { days: c.config.historyDays, maxReceipts: c.config.historyMaxReceipts },
     receiptProfile: await require('./mobile-receipt-design').profile(c.branch),
@@ -267,7 +291,7 @@ async function bootstrap(req) {
       customerWrite: allowed(req.user, 'customer'),
       customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
-      priceOverride: false,
+      priceOverride: canAdjust(req.user),
       splitUpi:
         c.branch.enable_multi_payment === true &&
         c.config.paymentMethods.includes('cash') &&
@@ -401,12 +425,33 @@ function validateSale(sale, grant, c, grants = new Map()) {
     if (!lineGrant || at > +lineGrant.until || at < +lineGrant.issued - 60000)
       fail('This cart line has expired. Review its catalogue price.', 409);
     const item = line.itemId ? lineGrant.items.find((i) => i.id === line.itemId) : null;
+    if (line.adjustment !== undefined) {
+      const a = line.adjustment;
+      if (
+        !item ||
+        !a ||
+        a.original !== item.price ||
+        line.price === item.price ||
+        line.price <= 0 ||
+        !item.price ||
+        item.catalogueDiscount ||
+        item.quantityScale === 1000 ||
+        typeof a.reason !== 'string' ||
+        !a.reason.trim() ||
+        a.reason.length > 120 ||
+        !grant.shop.permissions.priceOverride ||
+        !lineGrant.shop.permissions.priceOverride ||
+        !allowedPrice(line, grant.shop.discountLimit) ||
+        !allowedPrice(line, lineGrant.shop.discountLimit)
+      )
+        fail('Price adjustment requires approval at the till.', 403);
+    }
     if (
       line.itemId &&
       (!item ||
         !item.active ||
         item.requiresConfiguration ||
-        item.price !== line.price ||
+        (!line.adjustment && item.price !== line.price) ||
         item.taxBps !== line.taxBps ||
         item.taxInclusive !== line.taxInclusive)
     )
@@ -450,7 +495,15 @@ function validateSale(sale, grant, c, grants = new Map()) {
       unit: item?.unit || 'qty',
       amount,
       taxAmount: part,
-      catalogueDiscount: item?.catalogueDiscount || null,
+      catalogueDiscount:
+        line.adjustment && line.price < item.price
+          ? {
+              listPrice: item.price,
+              unitDiscount: (item.price - line.price) / 100,
+              amount: (item.price - line.price) / 100,
+              percentage: 0,
+            }
+          : item?.catalogueDiscount || null,
       facts: lineGrant.facts?.[line.itemId] || {},
     };
   });
@@ -542,6 +595,13 @@ async function ingest(req, dependencies = {}) {
       (!c.config.quickSale || !allowed(req.user, 'pos', 'quick_sale'))
     )
       fail('Quick sales are not permitted for this user.', 403);
+    if (
+      Array.isArray(sale.cart?.lines) &&
+      sale.cart.lines.some(
+        (l) => l?.adjustment && (!canAdjust(req.user) || !allowedPrice(l, maxDiscount(req.user)))
+      )
+    )
+      fail('Price adjustment requires approval at the till.', 403);
     if (sale.cart?.customer && !allowed(req.user, 'customer'))
       fail('Customer creation is not permitted for this user.', 403);
     if (typeof sale.snapshotVersion !== 'string' || !/^[a-f0-9]{64}$/.test(sale.snapshotVersion))
@@ -675,6 +735,16 @@ async function finish(db, intent, c, deps = {}) {
       total: line.amount / 100,
       item_id: line.itemId || '',
       item_name: line.name,
+      ...(line.adjustment
+        ? {
+            mobile_price_review: {
+              original: line.adjustment.original / 100,
+              price: line.price / 100,
+              reason: line.adjustment.reason.trim(),
+              staff: c.userId,
+            },
+          }
+        : {}),
       item_status: line.itemId ? '' : 'instant',
       item_quantity: line.quantity,
       item_price: (line.catalogueDiscount?.listPrice ?? line.price) / 100,
@@ -1029,6 +1099,7 @@ async function receipts(req) {
         name: line.name,
         quantity: line.quantity,
         price: line.price,
+        ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
         ...(line.itemId &&
         row.sale.payment.method === 'cash' &&
         require('./mobile-returns').eligible(req.user, c.branch)
