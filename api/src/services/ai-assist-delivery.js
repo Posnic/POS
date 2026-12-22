@@ -3,7 +3,7 @@ const crypto=require('node:crypto');
 const jwt=require('jsonwebtoken');
 const {ObjectId}=require('mongodb');
 const platform=require('./ask-posnic-platform.service');
-const {purchaseScope}=require('./purchase-visibility');
+const {purchaseScope,purchaseProductScope}=require('./purchase-visibility');
 const {currentSecret}=require('../db/tenant-context');
 const {moduleAccessAllowed}=require('../utils/access-resolver');
 const {activeCatalog}=require('./ask-posnic-catalog');
@@ -41,11 +41,6 @@ async function authorize(req,starting=false){
     receiving_status:{$in:['Open','Ordered','Partial']},closed_short:{$ne:true},
     status:{$nin:['cancelled','draft','void']},stock_movement_pending:{$exists:false},'items_return.0':{$exists:false}};
   return {filter,verifyAccess:require('./ai-assist-verified-read').beforeWrite(req,prefs)};
-}
-
-function trackedProducts(filter){
-  return {...activeCatalog(),license:filter.license,track_inventory:{$in:[true,'true']},
-    $or:[{'branch_access.branch_id':filter.branch_id},{'branch_access.0':{$exists:false},branch_id:filter.branch_id}]};
 }
 
 // Use one definition of purchase identity for review, stock reservation and recovery.
@@ -120,7 +115,8 @@ async function inspect(req,claim){
     if(remaining)pending.push({item_id:id,remaining:remaining/1000});
   }
   if(!pending.length||pending.length>100)fail('Review this delivery in Purchases.',409);
-  const products=await req.db.collection('items').find({...trackedProducts(filter),
+  const tracked={...activeCatalog(),...await purchaseProductScope(req.tenantContext),track_inventory:{$in:[true,'true']}};
+  const products=await req.db.collection('items').find({...tracked,
     _id:{$in:pending.map(l=>new ObjectId(l.item_id))}},
     {projection:{name:1,itemid:1}}).toArray();
   for(const line of pending){
@@ -130,7 +126,7 @@ async function inspect(req,claim){
     line.sku=String(item.itemid||'');
   }
   const productFilters=new Map(products.map(item=>[String(item._id),{
-    ...trackedProducts(filter),_id:item._id,name:{$eq:item.name??null},itemid:{$eq:item.itemid??null}
+    ...tracked,_id:item._id,name:{$eq:item.name??null},itemid:{$eq:item.itemid??null}
   }]));
   return {doc,verifyAccess,productFilters,data:{reference:String(doc.receiving_id||doc._id),supplier:String(doc.supplier_name||''),pending}};
 }
@@ -172,6 +168,10 @@ async function status(req,res){
   });
   const unresolved=()=>fail('This delivery could not be verified. Check Purchases before trying again.',409);
   if(!doc || fingerprint(doc,false)!==claim.expected)return unresolved();
+  const visible=await req.db.collection('items').countDocuments({
+    ...await purchaseProductScope(req.tenantContext),_id:{$in:claim.items.map(item=>new ObjectId(item.item_id))}
+  });
+  if(visible!==claim.items.length)return unresolved();
   const logs=await req.db.collection('stocklogs').find({
     license:filter.license,branch_id:filter.branch_id,assist_delivery:claim.jti,
     ...(doc.last_delivery_claim ? {delivery_claim:doc.last_delivery_claim} : {})

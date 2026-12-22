@@ -2,7 +2,7 @@ const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock')
 const { stockBalance } = require('../helpers/selling-units');
 const { quantity: purchaseUnits } = require('../services/business-stock-facts');
 const writeStockMovement = require('../utils/write-stock-movement');
-const { purchaseScope } = require('../services/purchase-visibility');
+const { purchaseScope, purchaseProductScope } = require('../services/purchase-visibility');
 // src/models/receiving_model.js
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
@@ -1945,21 +1945,27 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
     const newStatus = await writeStockMovement(async options => {
       // Validate the entire selection before reserving a purchase, including
       // on standalone servers where a late conflict cannot roll back other lines.
-      if (context.delivery) {
-        const filters = Object.keys(stockDelta).map(key => context.delivery.productFilters.get(key));
-        if (!filters.length || filters.some(filter => !filter) ||
-            await itemsCollection.countDocuments({ $or: filters }, options) !== filters.length)
-          throw Object.assign(new Error('Product access or details changed. Review the delivery again.'),
-            { code: 'PURCHASE_MOVEMENT_CONFLICT' });
-        await context.delivery.verifyAccess();
-      }
+      const productScope = await purchaseProductScope({ licenseId: license, branchId });
+      const selected = Object.keys(stockDelta);
+      const productFilters = new Map(selected.map(key => {
+        if (!ObjectId.isValid(key)) return [key, null];
+        const reviewed = context.delivery?.productFilters.get(key);
+        if (context.delivery && !reviewed) return [key, null];
+        const scoped = { ...productScope, _id: new ObjectId(key) };
+        return [key, reviewed ? { $and: [scoped, reviewed] } : scoped];
+      }));
+      const filters = [...productFilters.values()];
+      if ((context.delivery && !filters.length) || filters.some(filter => !filter) ||
+          (filters.length && await itemsCollection.countDocuments({ $or: filters }, options) !== filters.length))
+        throw Object.assign(new Error('Product access or details changed. Review the delivery again.'),
+          { code: 'PURCHASE_MOVEMENT_CONFLICT' });
+      if (context.delivery) await context.delivery.verifyAccess();
       const movementToken=await claimPurchaseMovement(collection,receiving,'receive',options,context.delivery);
       const posted = [];
-      for (const key of Object.keys(stockDelta)) {
-        if (!ObjectId.isValid(key)) continue;
+      for (const key of selected) {
         const delta = stockDelta[key];
         const itemDoc = await moveTrackedPurchaseStock(itemsCollection, key, license, delta, options,
-          context.delivery?.productFilters.get(key));
+          productFilters.get(key));
         if (!itemDoc && context.delivery) {
           const claim = {
             _id: receiving._id, license: receiving.license, branch_id: receiving.branch_id,
@@ -1972,7 +1978,13 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
           throw Object.assign(new Error('Stock access changed. Check the purchase and stock log before retrying.'),
             { code: 'PURCHASE_MOVEMENT_CONFLICT' });
         }
-        if (!itemDoc) continue;
+        if (!itemDoc) {
+          // Untracked lines are valid. A product that left this outlet after
+          // preflight must not be marked received without moving its stock.
+          if (!await itemsCollection.findOne({ ...productScope, _id: new ObjectId(key) }, { ...options, projection: { _id: 1 } }))
+            throw new Error('Product access changed. Check the purchase and stock log before retrying.');
+          continue;
+        }
         const currentQty = Number(itemDoc.available_quantity || 0);
         const newQty = stockBalance(currentQty, delta);
         if (stockManagement) {

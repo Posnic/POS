@@ -57737,6 +57737,87 @@ for(const sample of ['legacy','tagged'])for(const step of ['choose','confirm','n
   });
 }
 
+for(const step of ['inspect','confirm','native','status','preview','return','manual','choice','quantity']){
+  test('purchase product visibility after sample goods are hidden at '+step,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    const branches=db.collection('branches');
+    const old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+    t.after(async()=>{
+      await branches.replaceOne({_id:branch},old);
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_receive','purchase_return']}});
+    const goods=['Tea Blue','Tea Gold'];
+    const ids=await Promise.all(goods.map((name,i)=>item('HIDE-'+i,{name,available_quantity:7,...(i?{demo_pack:'test'}:{})})));
+    const receiving=['inspect','confirm','native','status'].includes(step);
+    const receipts=db.collection('receivings');
+    const {insertedId:_id}=await receipts.insertOne({...scope,date:new Date(),supplier_id:new ObjectId(),supplier_name:'Town Supply',
+      receiving_id:'MIXED-802',receiving_status:receiving?'Open':'Received',total_amount:50,items_total:50,balance:50,
+      items:ids.map((item_id,i)=>({item_id,item_name:goods[i],item_quantity:5,qty_received:receiving?0:5,item_price:5,total_amount:25,tax:0}))});
+    const question=receiving?'Record goods received from Town Supply':
+      'Return '+(step==='choice'?'one Tea':step==='quantity'?'10 Tea Gold':'all items')+' from purchase MIXED-802';
+    const lines=ids.map(id=>({item_id:String(id),qty:'2'}));
+    let chosen,approval;
+    if(receiving){
+      chosen=(await ask(question)).deliveries.find(row=>row.id===String(_id));
+      approval=(await post('deliveries/review',{...chosen,lines})).token;
+      if(step==='status')await post('deliveries/confirm',{token:approval});
+    }else if(step==='return'){
+      approval=(await ask(question)).purchase_return_token;
+      assert.ok(approval);
+    }
+    const facts=async()=>{
+      const doc=await receipts.findOne({_id});
+      return {units:doc.items.map(line=>line.qty_received),credits:doc.items_return?.length||0,
+        stock:await Promise.all(ids.map(async id=>(await db.collection('items').findOne({_id:id})).available_quantity)),
+        logs:await db.collection('stocklogs').countDocuments({...scope,view_item_id:{$in:ids}}),pending:!!doc.stock_movement_pending};
+    };
+    const proof={step,question,before:await facts()};
+    await show(false);
+    const options={status:['return','manual','native'].includes(step)?400:409,onStatus:value=>proof.http=value};
+    try{
+      if(step==='inspect')await post('deliveries/review',chosen,options);
+      else if(step==='confirm'||step==='status')await post('deliveries/'+step,{token:approval},options);
+      else if(step==='native')await call('/api/receivings/'+_id+'/receive',{method:'POST',body:{lines},...options});
+      else if(step==='return')await post('actions/confirm',{token:approval},options);
+      else if(step==='manual')await call('/api/receivings/returnReceiving',{method:'POST',body:{id:String(_id),
+        items_return:ids.map(id=>({item_id:String(id),item_quantity:4,return_quantity:1}))},...options});
+      else{
+        const response=await ask(question);
+        proof.answer=response.answer;
+        proof.offered=!!(response.purchase_return_token||response.presentation||response.purchase_return_choice||response.suggestions?.length);
+        assert.equal(proof.offered,false);
+        assert.match(response.answer,/unavailable at this outlet/i);
+        assert.doesNotMatch(response.answer,/Tea Gold/i);
+      }
+    }finally{
+      proof.after=await facts();
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/goods-'+step+'.json',JSON.stringify(proof,null,2));
+      assert.deepEqual(proof.after,proof.before);
+    }
+    if(step==='choice'){
+      const visible=await ask('Return one Tea Blue from purchase MIXED-802');
+      assert.ok(visible.purchase_return_token,visible.answer);
+      assert.doesNotMatch(JSON.stringify(visible.presentation),/Tea Gold/);
+      await post('actions/confirm',{token:visible.purchase_return_token});
+      assert.deepEqual(await facts(),{units:[4,5],credits:1,stock:[6,7],logs:1,pending:false});
+    }
+    if(step==='status'){
+      await show(true);
+      assert.equal((await post('deliveries/status',{token:approval})).verified,true);
+      assert.deepEqual(await facts(),proof.before);
+    }
+  });
+}
+
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const permit=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?['purchase_receive']:[]}},{upsert:true});

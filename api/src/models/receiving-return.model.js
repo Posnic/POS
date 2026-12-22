@@ -1,5 +1,5 @@
 const { ObjectId } = require('mongodb');
-const { purchaseScope } = require('../services/purchase-visibility');
+const { purchaseScope, purchaseProductScope } = require('../services/purchase-visibility');
 const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock');
 const { stockBalance } = require('../helpers/selling-units');
 const writeStockMovement = require('../utils/write-stock-movement');
@@ -87,19 +87,6 @@ function returnTotals(items, history, currency) {
   };
 }
 
-// An explicit outlet list takes precedence over the product's home branch.
-// Apply the same selection to the review, the receipt and the stock update.
-function productScope(license, branch) {
-  const outlets = [new ObjectId(String(branch)), String(branch)];
-  return {
-    license: new ObjectId(String(license)),
-    $or: [
-      { 'branch_access.branch_id': { $in: outlets } },
-      { 'branch_access.0': { $exists: false }, branch_id: { $in: outlets } },
-    ],
-  };
-}
-
 async function applyReturn(data, options, reviewedRevision, actionId, progress) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
@@ -134,7 +121,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   const currency = money.snapshot(receipt);
   const amounts = new Map();
   const catalogItems = new Map();
-  const outlet = productScope(license, currentBranch);
+  const outlet = await purchaseProductScope({ licenseId: license, branchId: currentBranch });
   for (const item of returnItems) {
     const key = String(item.item_id);
     const line = originals.get(key);
@@ -454,4 +441,4 @@ function matchesReview(receipt, returnId, payload) {
     money.toMinor(event.excess_credit,currency) === split.excess;
 }
 
-module.exports = { productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = { currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };

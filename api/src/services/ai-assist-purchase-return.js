@@ -1,6 +1,6 @@
 'use strict';
 
-const { purchaseScope } = require('./purchase-visibility');
+const { purchaseScope, purchaseProductScope } = require('./purchase-visibility');
 const BaseModel = require('../models/base.model');
 const { canRead } = require('./ai-assist-stock-received');
 const { allowed } = require('./ai-assist-operator');
@@ -46,12 +46,11 @@ function requestDetails(question) {
 }
 
 async function receiptTranslations(req,items) {
-  const {branchId,licenseId}=req.tenantContext;
   const ids=items.map(item=>String(item.item_id)).filter(id=>ObjectId.isValid(id));
   if(!ids.length)return new Map();
   const db=await BaseModel.getDb();
   const rows=await db.collection('items').find({
-    ...returns.productScope(licenseId,branchId),_id:{$in:ids.map(id=>new ObjectId(id))}
+    ...await purchaseProductScope(req.tenantContext),_id:{$in:ids.map(id=>new ObjectId(id))}
   },{projection:{'translations.name':1}}).toArray();
   return new Map(rows.map(row=>[String(row._id),Array.isArray(row.translations)
     ?row.translations.map(value=>value?.name).filter(name=>typeof name==='string' && name.trim()):[]]));
@@ -99,6 +98,12 @@ async function prepareReturn(req,request,receipt,preferences,data) {
   // Preserve every candidate set across turns. A renamed translation must
   // never redirect another line of an already reviewed basket.
   const matches=(parts||[]).map(part=>candidates(receipt.items,part.query,translations));
+  // The receipt can retain a hidden product name. Avoid exposing it in
+  // choices or quantity errors, and never silently select another match.
+  if (matches.some(group => group.some(item => !translations.has(String(item.item_id))))) {
+    data.answer='A selected purchase item is unavailable at this outlet. Check the purchase before returning stock.';
+    return;
+  }
   const choices=matches.map(group=>group.map(item=>String(item.item_id)));
   if (request.parts && JSON.stringify(choices)!==JSON.stringify(request.choices)) {
     data.answer='Item matches changed on purchase '+name+'. Start the return again to check the products.';
@@ -143,11 +148,10 @@ async function prepareReturn(req,request,receipt,preferences,data) {
     rows.push([item.item_name || String(item.item_id),delivered/1000,credit.toFixed(currency.currencyDigits)]);
   }
   if (lines.length) {
-    const {licenseId,branchId}=req.tenantContext;
     const db=await BaseModel.getDb();
     const selectedIds=lines.map(line=>line.item_id).filter(id=>ObjectId.isValid(id)).map(id=>new ObjectId(id));
     const count=await db.collection('items').countDocuments({
-      ...returns.productScope(licenseId,branchId),_id:{$in:selectedIds}
+      ...await purchaseProductScope(req.tenantContext),_id:{$in:selectedIds}
     });
     if (count!==lines.length) {
       data.answer='A selected purchase item is unavailable at this outlet. Check the purchase before returning stock.';

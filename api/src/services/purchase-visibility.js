@@ -23,4 +23,18 @@ async function paymentScope(context) {
   };
 }
 
-module.exports = { purchaseScope, paymentScope };
+// An explicit outlet list takes precedence over the product's home branch.
+// Apply the same selection to the review, the receipt and the stock update.
+async function purchaseProductScope({ licenseId: license, branchId: branch }) {
+  const outlets = [new ObjectId(String(branch)), String(branch)];
+  return {
+    license: new ObjectId(String(license)),
+    ...await require('./demo-data').filterFor('items', {licenseId: license, branchId: branch}),
+    $or: [
+      { 'branch_access.branch_id': { $in: outlets } },
+      { 'branch_access.0': { $exists: false }, branch_id: { $in: outlets } },
+    ],
+  };
+}
+
+module.exports = { purchaseScope, paymentScope, purchaseProductScope };
