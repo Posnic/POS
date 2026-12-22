@@ -29920,6 +29920,48 @@ async function prepareRefundTask(width){
   const prompt='refund the latest receipt in full';
   return {prompt,snapshot,before,name,sku};
 }
+if(process.env.ASSIST_REFUND_CONFLICT)for(const [width,height] of [[320,568],[768,1024],[1440,900]])
+test('refund conflict retires stale actions and focuses recovery at '+width,async t=>{
+  const dir=process.env.ASSIST_REFUND_CONFLICT;
+  const {prompt,snapshot,before}=await prepareRefundTask('conflict'+width);
+  const {page,panel,audit,root,approve,waitText}=await openReviewWidget(t,width,dir,prompt,'Preview full refund',height);
+  const file=path.join(dir,'Conflict-'+width),status=root+' [role=status]';
+  await waitText(approve,'50.00');
+  assert.ok(await page.$('.assist-business-report'));
+  const full=await page.evaluate(()=>window.events.find(e=>e.route==='ask-posnic/ask').response);
+  assert.ok(full.conversation_id);
+  const question='Return one Assam breakfast tea from the latest receipt';
+  const revised=await post('ask',{question,conversation_id:full.conversation_id});
+  assert.equal(revised.receipt_context,full.receipt_context);
+  assert.equal(revised.refund_request.selection[0].quantity,1);
+  await page.focus(approve);
+  await page.keyboard.press('Enter');
+  await waitText(status,'Refund not verified');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const state=await page.evaluate(s=>{
+    const message=document.querySelector(s),r=message.getBoundingClientRect(),feed=document.querySelector('.assist-feed').getBoundingClientRect();
+    return {focused:document.activeElement===message,visible:r.top>=feed.top-1&&r.bottom<=feed.bottom+1,
+      message:message.textContent,reports:document.querySelectorAll('.assist-business-report').length,
+      controls:[...document.querySelectorAll('.assist-record-actions button,.assist-refund-review button')].map(b=>b.textContent),
+      requests:window.events.filter(e=>/refund-(confirm|status)$/.test(e.route)).map(e=>[e.route.split('/').at(-1),e.status])};
+  },status);
+  await panel.screenshot({path:file+'.png'});
+  await page.keyboard.press('Tab');
+  const next=await page.evaluate(()=>document.activeElement.getAttribute('href'));
+  const after=await snapshot();
+  fs.writeFileSync(file+'.json',JSON.stringify({width,prompt,question,state,next,before,after},null,2));
+  assert.deepEqual(after,before);
+  assert.deepEqual(state.requests,[['refund-confirm',409],['refund-status',409]]);
+  assert.ok(state.focused&&state.visible,JSON.stringify(state));
+  assert.equal(state.reports,0);
+  assert.deepEqual(state.controls,[]);
+  assert.equal(next,'#/sales/'+full.receipt_context);
+  await audit('refund-conflict');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(href=>location.hash===href&&document.querySelector('#ai-assist-chat').hidden,{},next);
+  assert.deepEqual(await snapshot(),before);
+});
+
 if(process.env.ASSIST_REFUND_KEYBOARD)for(const [width,height] of [[320,568],[375,667],[390,844],[414,896],[568,320],[844,390],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]])test('keyboard refund task '+width,async t=>{
   const dir=process.env.ASSIST_REFUND_KEYBOARD;
   assert.ok(process.env.ASSIST_AXE_PATH);
