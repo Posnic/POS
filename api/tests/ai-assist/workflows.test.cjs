@@ -14673,12 +14673,57 @@ test('employee sales and date follow-ups keep cashier identity separate from out
   await post('ask',{question:'how much did admin sell today?'},{bearer:staffToken,status:403});
 });
 
+test('pending refund records suspend totals and limit rankings until reconciliation',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+  const sales=db.collection('sales'), date=new Date();
+  const bill=(amount,category_name)=>({...scope,date,sale_process:'Add',payment_status:'Paid',user_id:owner,
+    payment_mode:'Cash',sales_total:amount,items_total:amount,items:[{category_name,item_quantity:1,total_amount:amount}]});
+  const pending={...bill(100,'Pending group'),refund_reconciliation_pending:{return_id:'R1',started_at:date}};
+  await sales.insertMany([bill(15,'Ready group'),pending,{...pending,_id:new ObjectId(),branch_id:otherBranch}]);
+  const original=await sales.findOne({_id:pending._id});
+  const checks=[];
+  for(const question of ['Show cash sales by cashier admin today','Show employee sales performance.',
+    'Who is my best-performing salesperson?','Compare cashier performance today','Analyse employee discount patterns today',
+    'Show total sales today','Show average bill today']){
+    const response=await nativeFetch(new URL(assistant+'ask',url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question})});
+    const {data,message}=await response.json();
+    checks.push({question,status:response.status,message,answer:data?.answer,metrics:data?.metrics});
+  }
+  const largest=await ask('What was the largest bill today?');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.messaging.manage_reports':true,'access.messaging.send_email':true}});
+  const schedule={source:'messaging',channel:'email',license:String(license),branch_id:String(branch),
+    user_id:String(owner),frequency:'daily',timezone:'Asia/Kolkata',report:'sales'};
+  const tomorrow=require('moment-timezone').tz(date,schedule.timezone).startOf('day').add(1,'day').toDate();
+  const preview=()=>require('../../src/services/ask-posnic-runner.service').buildReport(schedule,tomorrow,db);
+  const scheduled=await preview().catch(({statusCode,message})=>({statusCode,message}));
+  const partial=await ask('Show category performance today');
+  assert.deepEqual(await sales.findOne({_id:pending._id}),original);
+  await sales.updateOne({_id:pending._id},{$unset:{refund_reconciliation_pending:''},$set:{
+    sale_process:'PartialReturn',items_total:60,items_return_total:40,items:bill(60,'Pending group').items}});
+  const restored=await ask('Show cash sales by cashier admin today');
+  const resumed=await preview();
+  const proof={original,checks,largest,scheduled,resumed,partial,after:await sales.findOne({_id:pending._id}),restored};
+  if(process.env.ASSIST_AMOUNT_PROOF)fs.writeFileSync(process.env.ASSIST_AMOUNT_PROOF+'.pending.json',JSON.stringify(proof,null,2),{flag:'wx'});
+  assert.deepEqual(checks.filter(c=>c.status!==409 || !/receipt totals/i.test(c.message) || c.metrics?.length),[]);
+  assert.match(largest.answer,/Only verified bills.*INR 15\.00/);
+  assert.deepEqual(largest.metrics,[{label:'Largest bill',value:'INR 15.00'}]);
+  assert.equal(scheduled.statusCode,409);
+  assert.match(scheduled.message,/receipt totals/i);
+  assert.equal(resumed.metrics[0].value,'INR 75.00');
+  assert.match(partial.presentation.warning,/1 receipt excluded/i);
+  assert.match(partial.answer,/Ready group led with 15\.00/);
+  assert.doesNotMatch(JSON.stringify(partial),/Pending group/);
+  assert.match(restored.answer,/INR 75\.00 across 2 bills/);
+});
+
 test('employee sales reject incomplete posted amounts only within the requested scope', async () => {
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
   const sales=db.collection('sales');
   const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',user_id:owner,payment_mode:'Cash'};
   const valid=[
-    {...base,sales_total:'10.005',items_total:999},
+    {...base,sales_total:'10.005',items_total:999,refund_reconciliation_pending:false},
     {...base,sales_total:0,items_total:777},
     {...base,sale_process:'PartialReturn',sales_total:120,items_total:'4.125'},
     {...base,branch_id:otherBranch,sales_total:'unknown'},

@@ -30,7 +30,7 @@ function employeeAmounts(branch) {
   return [
     ...receiptValueStages(),
     {$set:{
-      invalidReceipt:{$or:[invalidReceiptValue(),{$eq:['$refund_reconciliation_pending',true]}]},
+      invalidReceipt:invalidReceiptValue(),
       currencyCode:{$cond:[{$eq:[{$ifNull:['$currencyCode','']},'']},'$currency_code','$currencyCode']},
     }},
     {$set:{currencyDigits:{$cond:[{$in:[digits,[0,1,2,3,4]]},digits,fallback]}}},

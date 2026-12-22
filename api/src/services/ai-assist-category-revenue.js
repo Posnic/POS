@@ -1,7 +1,7 @@
 'use strict';
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
-const { recordedDecimal:decimal, recordedCode, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
+const { recordedDecimal:decimal, recordedCode, pendingRefund, receiptAmountExpression, invalidReceiptValue } = require('./ai-assist-recorded-sales');
 
 const text = input => ({$convert:{input,to:'string',onError:'',onNull:''}});
 const amount = line => decimal({$ifNull:[line+'.total_amount',line+'.total']});
@@ -32,7 +32,7 @@ async function read(model, sales, match) {
       code:recordedCode(fallback),
       digits:{$ifNull:['$currencyDigits','$currency_digits']},
       bill:receiptAmountExpression(),
-      usable:{$and:[{$gt:[{$size:lines},0]},valid,{$ne:['$refund_reconciliation_pending',true]},
+      usable:{$and:[{$gt:[{$size:lines},0]},valid,{$not:[pendingRefund()]},
         {$or:[{$ne:['$sale_process','PartialReturn']},matchesReturn]}]},
     }},
     {$unwind:{path:'$items',includeArrayIndex:'idx',preserveNullAndEmptyArrays:true}},

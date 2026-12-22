@@ -351,7 +351,7 @@ function receiptsByTender(tender, collections, net) {
         ...(net && {
           // Retain a paid receipt until its payment methods are known. A
           // missing balance cannot tell us which method needs review.
-          needsReview: { $or: ['$invalidReceipt', { $eq: ['$refund_reconciliation_pending', true] }] },
+          needsReview: '$invalidReceipt',
           remainingEntries: { $cond: ['$invalidReceipt', [], reportPaymentEntries('$receiptAmount')] },
         }),
       } },

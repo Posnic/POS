@@ -27,11 +27,19 @@ function recordedCode(outletCode) {
 // Preserve invalid receipts through outlet, date, tender and customer filtering.
 // An incomplete amount must invalidate the relevant report, never silently
 // reduce its bill count or fall back to the original price after a return.
+// A return can span multiple writes. Older sales use a boolean marker and
+// current sales store the return ID and start time until reconciliation ends.
+function pendingRefund() {
+  return { $toBool: { $ifNull: ['$refund_reconciliation_pending', false] } };
+}
+
 function receiptAmountExpression() {
   const value = { $cond: [
     { $eq: ['$sale_process', 'PartialReturn'] }, '$items_total', reportSaleValue(null),
   ] };
-  return recordedDecimal(value);
+  // Preserve the receipt through scope and payment filters. Consumers can
+  // then reject an incomplete total or explicitly report partial coverage.
+  return { $cond: [pendingRefund(), null, recordedDecimal(value)] };
 }
 
 function recordedDecimal(value) {
@@ -136,4 +144,4 @@ async function recoveryWindow(req, db, timestamps) {
   return { allowed, dates };
 }
 
-module.exports = { recordedDecimal, recordedCode, recoveryWindow, recordedSales, invoiceAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+module.exports = { pendingRefund, recordedDecimal, recordedCode, recoveryWindow, recordedSales, invoiceAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
