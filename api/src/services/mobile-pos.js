@@ -923,12 +923,29 @@ async function receipts(req) {
               user_id: c.userId,
             },
           },
-          { $project: { _id: 0, sales_id: 1 } },
+          {
+            $project: {
+              _id: 0,
+              sales_id: 1,
+              returnIds: {
+                $map: {
+                  input: { $ifNull: ['$items_return', []] },
+                  as: 'r',
+                  in: '$$r.returnArray.returnId',
+                },
+              },
+            },
+          },
         ],
         as: 'bill',
       },
     },
-    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+    {
+      $set: {
+        billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
+        returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
+      },
+    },
   ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -946,7 +963,7 @@ async function receipts(req) {
       { $limit: 51 }
     );
   }
-  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1 } });
+  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1, returnIds: 1 } });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   return {
@@ -955,6 +972,10 @@ async function receipts(req) {
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
+      ...(row.sale.payment.method === 'cash' &&
+      require('./mobile-returns').eligible(req.user, c.branch)
+        ? { returnJournal: row._id, returnIds: (row.returnIds || []).map(String) }
+        : {}),
       receipt: row.sale.receipt,
       ...(row.billNumber ? { billNumber: row.billNumber } : {}),
       createdAt: row.sale.createdAt,
@@ -970,6 +991,11 @@ async function receipts(req) {
         name: line.name,
         quantity: line.quantity,
         price: line.price,
+        ...(line.itemId &&
+        row.sale.payment.method === 'cash' &&
+        require('./mobile-returns').eligible(req.user, c.branch)
+          ? { returnKey: String(line.itemId) }
+          : {}),
         ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),
       })),
