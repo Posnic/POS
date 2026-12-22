@@ -840,11 +840,37 @@ function applyHistoryCursor(filter, page) {
     { updated_at: updated, _id: { $lt: new ObjectId(before) } },
   ];
 }
+// Keep the same last-100 boundary as normal history. Timestamps alone are
+// enough to distinguish a retained chat with no reports from an expired chat.
+function reportHistoryProjection(intents, cutoff) {
+  return {
+    messages: {
+      $map: {
+        input: { $slice: ['$messages', -100] },
+        as: 'message',
+        in: {
+          $cond: [
+            {
+              $and: [
+                { $eq: ['$$message.role', 'assistant'] },
+                { $gte: ['$$message.at', cutoff] },
+                { $in: ['$$message.payload.intent', intents] },
+              ],
+            },
+            '$$message',
+            { at: '$$message.at' },
+          ],
+        },
+      },
+    },
+  };
+}
+
 async function history(
   req,
   conversationId,
   page,
-  { directoryOnly = false, reportAccess = false } = {}
+  { directoryOnly = false, reportIntents = null } = {}
 ) {
   const s = scope(req);
   applyHistoryCursor(s, page);
@@ -868,7 +894,9 @@ async function history(
               'messages.payload.intent': 1,
               'messages.payload.scope.branch_id': 1,
             }
-          : { messages: { $slice: -100 } },
+          : reportIntents
+            ? reportHistoryProjection(reportIntents, cutoff)
+            : { messages: { $slice: -100 } },
       }
     )
     .sort({ updated_at: -1, _id: -1 })
@@ -883,7 +911,7 @@ async function history(
         .slice(conversationId ? -100 : -20),
     }))
     .filter((row) => row.messages.length);
-  if (directoryOnly || reportAccess) return visible;
+  if (directoryOnly || reportIntents) return visible;
   if (conversationId) {
     const answers = (visible[0]?.messages || []).filter(
       (message) => message.role === 'assistant' && typeof message.payload?.exchange_id === 'string'
