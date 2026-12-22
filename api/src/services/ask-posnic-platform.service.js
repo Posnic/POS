@@ -485,6 +485,17 @@ async function retrieve(req, question, limit = 3) {
   }
 }
 
+// The live queue and ordinary navigation share an intent and page. Only
+// the refreshable answer contains outlet counts.
+function liveOrderReport(payload) {
+  return (
+    payload?.intent === 'kot_status' ||
+    (payload?.intent === 'guided_help' &&
+      payload.page === 'onlineorders' &&
+      payload.refresh === true)
+  );
+}
+
 async function saveMessage(req, conversationId, role, payload, session) {
   // Apply the same report boundary even when the shop disables history.
   if (
@@ -501,7 +512,8 @@ async function saveMessage(req, conversationId, role, payload, session) {
     role === 'assistant' &&
     req.verifyAssistReport &&
     !session &&
-    (require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
+    (liveOrderReport(payload) ||
+      require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
       [
         'comparison',
         'commerce_review',
@@ -1904,6 +1916,7 @@ module.exports = {
   retrieve,
   currentMatches,
   saveMessage,
+  liveOrderReport,
   history,
   clarificationQuestion,
   previousAnswer,

@@ -6946,6 +6946,89 @@ test('French and Spanish Community checkout help follows the outlet workflow',as
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+for(const [kind,question] of [['floor','Which tables have open KOTs?'],['queue','Check pending orders']])
+for(const change of ['role','insights','private'])test('live order answers recheck '+kind+' access before storage after '+change,async t=>{
+  if(kind==='floor'){
+    const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
+    t.after(()=>db.collection('branch_features').deleteOne({_id:feature.insertedId}));
+  }
+  const prefs=db.collection('ask_posnic_preferences'),users=db.collection('users'),chats=db.collection('ask_posnic_conversations');
+  const filter={license:String(license)};
+  await prefs.insertOne({...filter,store_conversations:change!=='private'});
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,sale_process:'KOT',payment_status:'Unpaid',table_number:'Garden',dine_type:'Dine-in',
+    order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING});
+  const conversation_id=String(new ObjectId()),body={question,conversation_id};
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const save=platform.saveMessage;
+  let intercepted=false;
+  const hook=t.mock.method(platform,'saveMessage',async function(req,id,role,payload,...rest){
+    if(role==='assistant' && (kind==='floor'?payload.intent==='kot_status':payload.page==='onlineorders'&&payload.refresh)){
+      intercepted=true;
+      if(change==='insights')await prefs.updateOne(filter,{$set:{insights_enabled:false}});
+      else await users.updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+    }
+    return save.call(this,req,id,role,payload,...rest);
+  });
+  let response;
+  try{
+    response=await nativeFetch(url+assistant+'ask',{method:'POST',body:JSON.stringify(body),
+      headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'}});
+  }finally{hook.mock.restore();}
+  const result=await response.json();
+  assert.ok(intercepted,JSON.stringify(result));
+  const stored=await chats.findOne({_id:new ObjectId(conversation_id)});
+  assert.deepEqual({http:response.status,saved:stored?.messages.filter(m=>m.role==='assistant').length||0},
+    {http:403,saved:0});
+  assert.doesNotMatch(JSON.stringify(result),/Table Garden|Awaiting acceptance/);
+  if(change==='private')assert.equal(stored,null);
+  await users.updateOne({_id:cashier},{$set:{'access.sales.read':true}});
+  await prefs.updateOne(filter,{$set:{insights_enabled:true}});
+  const restored=await post('ask',body,{bearer:staffToken});
+  assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
+});
+
+test('live order visibility follows current permissions across saved answers and both chat lists',async t=>{
+  const features=db.collection('branch_features'),users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
+  const feature=await features.insertOne({...scope,table_options:'enable'});
+  t.after(()=>features.deleteOne({_id:feature.insertedId}));
+  const auth={bearer:staffToken},filter={license:String(license)};
+  const set=fields=>users.updateOne({_id:cashier},{$set:fields});
+  await set({'access.dashboard.financials':true});
+  await prefs.insertOne({...filter,help_enabled:true,insights_enabled:true});
+  await db.collection('sales').insertOne({...scope,sale_process:'KOT',payment_status:'Unpaid',table_number:'Garden',dine_type:'Dine-in',
+    order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING});
+  const floor=await post('ask',{question:'Which tables have open KOTs?'},auth);
+  const id=floor.conversation_id;
+  const queue=await post('ask',{question:'Check pending orders',conversation_id:id},auth);
+  assert.equal(queue.refresh,true);
+  const visible=async (allowed,label)=>{
+    const detail=await call(assistant+'history/'+id,auth);
+    const lists=[await call(assistant+'history',auth),(await call(assistant+'history?page=1',auth)).chats];
+    for(const chat of [detail,...lists.map(rows=>rows.find(c=>c._id===id))]){
+      const replies=chat.messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+      assert.equal(replies.length,2);
+      if(allowed)assert.deepEqual(replies.map(r=>r.answer),[floor.answer,queue.answer],label);
+      else{
+        assert.deepEqual(replies.map(r=>r.intent),['restricted','restricted'],label);
+        assert.doesNotMatch(JSON.stringify(replies),/Table Garden|Awaiting acceptance/);
+      }
+    }
+  };
+  await visible(true,'initial');
+  for(const key of ['read','session_filter']){
+    await set({['access.sales.'+key]:key==='session_filter'});
+    await visible(false,key);
+    await set({['access.sales.'+key]:key==='read'});
+  }
+  for(const key of ['help_enabled','insights_enabled']){
+    await prefs.updateOne(filter,{$set:{[key]:false}});
+    await visible(false,key);
+    await prefs.updateOne(filter,{$set:{[key]:true}});
+  }
+  await visible(true,'restored');
+});
+
 test('restaurant occupancy separates tables from kitchen tickets, rooms and unassigned orders',async t=>{
   const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
   t.after(()=>db.collection('branch_features').deleteOne({_id:feature.insertedId}));
