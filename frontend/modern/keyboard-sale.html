@@ -23,5 +23,16 @@ const PosnicPro = window.PosnicPro = {
 <script src="script/static/script/js/core/themeManager.js"></script>
 <script src="script/static/script/js/modules/js/cash-denominations.js"></script>
 <script src="script/static/script/js/modules/js/order-journal.js"></script>
-<script type="module" src="script/modern/sandbox.mjs"></script>
+<script type="module">
+import('./script/modern/sandbox.mjs').catch(() => {
+    const notice = document.querySelector('#notice');
+    if (!notice) return;
+    notice.textContent = 'Could not load New sale. ';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.onclick = () => location.reload();
+    notice.append(retry);
+});
+</script>
 </body></html>
