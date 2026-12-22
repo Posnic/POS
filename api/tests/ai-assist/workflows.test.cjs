@@ -67171,6 +67171,61 @@ test('stock CSV on mobile verifies every page at '+width,async t=>{
   }
 });
 
+if(process.env.ASSIST_SAVED_STOCK)for(const mode of ['cost','stock','all','unchanged'])
+test('saved catalog finance access '+mode,async t=>{
+  const width=mode==='stock'||mode==='all'?320:1200;
+  const dir=process.env.ASSIST_SAVED_STOCK,base=path.join(dir,'Finance-'+mode);
+  const users=db.collection('users'),actor={_id:cashier},prior=await users.findOne(actor);
+  t.after(()=>users.updateOne(actor,{$set:{access:prior.access}}));
+  await users.updateOne(actor,{$set:{'access.item.read':true,'access.dashboard.financials':true}});
+  await item('DEBT78',{name:'Jasmine debt rice',available_quantity:-2,track_inventory:true,company_price:10,selling_price:14});
+  await item('COST78',{name:'Cedar value tea',available_quantity:3,track_inventory:true,company_price:10,selling_price:14});
+  const auth={bearer:staffToken},prompts=['Find products with negative inventory.','Show current stock valuation.'];
+  const {conversation_id}=await post('ask',{question:prompts[0]},auth);
+  const valuation=await post('ask',{question:prompts[1],conversation_id},auth);
+  assert.equal(valuation.intent,'stock_valuation',valuation.answer);
+  const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?660:860,null,null,staffToken);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  const open='button[data-chat="'+conversation_id+'"]';
+  await page.waitForSelector(open,{visible:true});
+  await page.click(open);
+  await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===2);
+  const read=()=>page.evaluate(()=>{
+    const text=document.querySelector('.assist-feed').textContent;
+    return {stock:text.includes('Jasmine debt rice'),value:text.includes('Cedar value tea'),
+      cards:document.querySelectorAll('.assist-business-report').length,
+      headers:document.querySelectorAll('.assist-saved-report').length,
+      downloads:[...document.querySelectorAll('.assist-record-actions button')].filter(b=>b.textContent==='Download full CSV').length,
+      draft:document.querySelector('#ai-assist-chat textarea').value,alerts:document.querySelectorAll('.assist-feed [role=alert]').length,
+      focus:document.activeElement.getAttribute('role')||document.activeElement.textContent.slice(0,30),
+      exported:!!window.exported};
+  });
+  const before=await read();
+  assert.ok(before.stock&&before.value&&before.downloads===2,JSON.stringify(before));
+  await panel.screenshot({path:base+'-before.png'});
+  const draft='Review incoming orders tomorrow';
+  await page.type('#ai-assist-chat textarea',draft);
+  if(mode!=='unchanged')await users.updateOne(actor,{$set:{'access.dashboard.financials':false,'access.item.read':mode!=='all'}});
+  const success=mode==='stock'||mode==='unchanged';
+  await page.evaluate(first=>[...document.querySelectorAll('.assist-feed > .assist-record-actions button')].filter(b=>b.textContent==='Download full CSV').at(first?0:-1).focus(),success);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(ok=>ok?!!window.exported:window.events.some(e=>e.route==='ask-posnic/reports/catalog'&&e.status===403),{},success);
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const after=await read();
+  await panel.screenshot({path:base+'-after.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({width,prompts,before,after},null,2));
+  const count=mode==='all'?0:mode==='unchanged'?2:1;
+  assert.deepEqual(after,{stock:count>0,value:count===2,cards:count,headers:count,downloads:count,draft,
+    alerts:mode==='unchanged'?0:1,focus:success?'Download full CSV':'alert',exported:success});
+  if(mode==='stock'){
+    const csv=await page.evaluate(()=>window.exported);
+    assert.match(csv,/Jasmine debt rice/);
+    assert.match(csv,/-2/);
+    assert.doesNotMatch(csv,/Cedar value tea|cost|margin/i);
+  }
+});
+
 if(process.env.ASSIST_SAVED_STOCK)for(const width of [320,1200])
 test('saved stock denial clears related reports without discarding help at '+width,async t=>{
   const dir=process.env.ASSIST_SAVED_STOCK,base=path.join(dir,'Saved-'+width);

@@ -654,6 +654,11 @@ router.use((error, req, res, next) => {
   return res.status(error.statusCode || 500).json({
     type: 'error',
     message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
+    ...(req.path === '/reports/catalog' &&
+    error.statusCode === 403 &&
+    error.code === 'ASSIST_CATALOG_FINANCIALS'
+      ? { code: error.code }
+      : {}),
     ...(['/cash-sales/calculate', '/cash-sales/preview'].includes(req.path) &&
     Number.isInteger(error.unavailableLine) &&
     error.unavailableLine >= 1 &&
