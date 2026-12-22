@@ -33,8 +33,14 @@ function canRead(req) {
     require('../controllers/dashboard.controller').canSeeFinancials(req.user);
 }
 
+// Sales receipts share the financial permission, but only invoice
+// documents require the outlet's Invoices switch.
+function canReadInvoices(req) {
+  return canRead(req) && require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues);
+}
+
 async function read(req,model,selection) {
-  if (!canRead(req)) throw Object.assign(new Error('Your role cannot read invoice reports.'),{statusCode:403});
+  if (!canReadInvoices(req)) throw Object.assign(new Error('Your role cannot read invoice reports.'),{statusCode:403});
   const {branchId,licenseId} = req.tenantContext;
   const branches = await model.getCollection('branches');
   const branch = await branches.findOne({_id:branchId,license:licenseId},{projection:{time_zone:1}});
@@ -70,4 +76,4 @@ function canExport(req, preferences) {
     require('../controllers/dashboard.controller').checkPermission('report', 'read', req.user));
 }
 
-module.exports={parse,followPage,canRead,canExport,read};
+module.exports={parse,followPage,canRead,canReadInvoices,canExport,read};

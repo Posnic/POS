@@ -33485,7 +33485,7 @@ test('parallel invoice cancellations preserve the first accepted reason',async t
 });
 test('cancelled invoice routing grounds dates in the request and rejects unsupported windows',async()=>{
   const routing=require('../../src/services/ask-posnic-routing');
-  const select=(question,period,allowed=true)=>routing.clarify(question,'interpret',{invoiceReportAllowed:allowed,reportAllowed:true},
+  const select=(question,period,allowed=true)=>routing.clarify(question,'interpret',{invoiceReportAllowed:allowed,invoiceModuleAllowed:true,reportAllowed:true},
     async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'cancelledInvoices',period}}})}}));
   for(const [question,proposed,expected] of [
     ['Which invoices did we void?','last year',null],
@@ -33577,6 +33577,19 @@ if(process.env.CANCELLED_WEB)for(const width of [320,390,768,1440])test('web lis
   assert.ok([first,last,restored].every(b=>b.scroll<=b.width+1),JSON.stringify(first));
   const calls=await page.evaluate(()=>window.events.filter(e=>e.question).map(({question,status,response})=>({question,status,response})));
   assert.deepEqual(calls.map(c=>c.question),[question,question+' page 2',question+' page 1']);
+  const flags=db.collection('branch_features');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:false}},{upsert:true});
+  t.after(async()=>{if(previous)await flags.replaceOne(scope,previous);else await flags.deleteOne(scope);});
+  await page.click('[data-do="fresh"]');
+  await page.click('[data-do="history"]');
+  await page.waitForSelector(open,{visible:true});
+  await page.click(open);
+  await page.waitForFunction(()=>document.querySelector('.assist-feed')?.innerText.includes('current permissions'));
+  assert.equal(await page.$(list),null);
+  assert.doesNotMatch(await panel.evaluate(el=>el.innerText),/VOID-|Corner Store|11 cancelled invoices/);
+  const restricted='Invoices-'+width+'-restricted.png';
+  await panel.screenshot({path:path.join(dir,restricted)});shots.push(restricted);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
   for(const kind of ['action','outlet','duplicate','period']){
     await page.click('[data-do="fresh"]');
     await page.evaluate(kind=>{
@@ -46494,6 +46507,102 @@ test('cashier comparisons reconcile discounted bills and active outlet days by c
   assert.doesNotMatch(JSON.stringify(await history()),/Mira|30\.25/);
   await post('ask',{question:runs[0].question},{status:403});
   if(process.env.TEAM_PROOF)fs.writeFileSync(process.env.TEAM_PROOF,JSON.stringify({staff:{[owner]:'Mira',[cashier]:'Ravi'},receipts,runs,follow,selected,extended,times,invalid,timed,withheld,screens,hourly,missingHours,unallocated},null,2));
+});
+
+test('invoice report access follows outlet changes across chat, history and schedule delivery',async t=>{
+  const flags=db.collection('branch_features'),jobs=db.collection('ask_posnic_schedules');
+  const original=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
+  t.after(async()=>{if(original)await flags.replaceOne(scope,original);else await flags.deleteOne(scope);});
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const timezone='Asia/Kolkata',email='review@example.invalid';
+  await db.collection('users').updateOne({_id:owner},{$set:{email,'settings.time_zone':timezone,'access.report.read':true}});
+  const yesterday=require('moment-timezone').tz(timezone).subtract(1,'day').hour(12).toDate();
+  const invoices=Array.from({length:11},(_,i)=>({...scope,invoice_id:'VOID-'+i,status:'cancelled',
+    customer_name:'Test customer',created_date:yesterday,cancelled_date:yesterday}));
+  await db.collection('invoices').insertMany(invoices);
+  const queries=['Show all cancelled invoices','Identify repeated invoice cancellations yesterday',
+    'Identify suspicious refunds and cancelled invoices yesterday'];
+  const initial=[];
+  for(const question of queries)initial.push(await ask(question));
+  assert.equal(initial[0].invoice_list.total,11);
+  assert.deepEqual(initial.slice(1).map(x=>x.intent),['cancellation_patterns','reversal_review']);
+  const prompt='Watch for repeated invoice cancellations';
+  const draft=await ask(prompt);
+  const input={...draft.schedule_setup,frequency:'daily',hour:8,minute:0,request_id:crypto.randomUUID(),timezone};
+  const created=await post('schedules',input,{status:201});
+  const schedule=await jobs.findOne({_id:new ObjectId(created._id)});
+  const at=new Date();
+  const prepared=await runner.buildReport(schedule,at,db);
+  assert.equal(prepared.tables[0].rows.length,11);
+  await flags.updateOne(scope,{$set:{invoices_enable:false}});
+  const checks=[];
+  async function request(route,body){
+    const response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(body)});
+    const {data,message}=await response.json();
+    checks.push({operation:body.question||route,status:response.status,message,report:!!(data?.invoice_list||data?.presentation)});
+  }
+  for(const question of queries)await request('ask',{question});
+  await request('ask',{question:'Next page',conversation_id:initial[0].conversation_id});
+  for(const result of initial){
+    const chat=await call(assistant+'history/'+result.conversation_id);
+    const shown=chat.messages.find(m=>m.role==='assistant').payload;
+    checks.push({operation:'history '+result.intent,restricted:shown.intent==='restricted',report:/VOID-|Test customer/.test(JSON.stringify(shown))});
+  }
+  const lists=[await call(assistant+'history'),(await call(assistant+'history?page=1')).chats];
+  for(const [index,list] of lists.entries()){
+    for(const result of initial){
+      const chat=list.find(c=>c._id===result.conversation_id);
+      const shown=chat.messages.find(m=>m.role==='assistant').payload;
+      checks.push({operation:'list '+index+' '+result.intent,restricted:shown.intent==='restricted',report:/VOID-|Test customer/.test(JSON.stringify(shown))});
+    }
+  }
+  await request('ask',{question:'Show quote conversion funnel today'});
+  const catalog=require('../../src/services/ai-assist-report-capabilities');
+  const tools=invoiceModuleAllowed=>Object.keys(catalog.availableReports({invoiceModuleAllowed,employeeReportAllowed:true,
+    reportAllowed:true,invoiceReportAllowed:true})).filter(k=>['refundPatterns','reversalReview','cancellationPatterns','cancelledInvoices','latest','bill'].includes(k)).sort();
+  assert.deepEqual(tools(true),['bill','cancellationPatterns','cancelledInvoices','latest','refundPatterns','reversalReview']);
+  assert.deepEqual(tools(false),['bill','latest','refundPatterns']);
+  const blocked=await ask(prompt);
+  checks.push({operation:'draft',restricted:!blocked.schedule_setup,answer:blocked.answer});
+  await request('schedules',{...input,request_id:crypto.randomUUID()});
+  for(const report of ['cancellation_patterns','reversal_review']){
+    const row={...schedule,report};
+    for(const [phase,run] of [['prepare',()=>runner.buildReport(row,at,db)],['delivery',()=>runner.authorize(db,row,prepared)]]){
+      let reason;
+      try{await run();}catch(e){reason=e.message;}
+      checks.push({operation:report+' '+phase,restricted:/invoice.*(access|disabled)/i.test(reason||''),reason});
+    }
+  }
+  const refunds=await ask('Identify unusual refund patterns yesterday');
+  assert.equal(refunds.intent,'refund_patterns');
+  assert.equal((await runner.buildReport({...schedule,report:'refund_patterns'},at,db)).quiet,true);
+  await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  const restored=await ask(queries[0]);
+  assert.equal(restored.invoice_list.total,11);
+  await runner.authorize(db,schedule,prepared);
+  // Simulate the outlet owner switching off invoices after the job is built.
+  const runs=[];
+  let sends=0;
+  await jobs.updateOne({_id:schedule._id},{$set:{next_run_at:at}});
+  const outcomes=await runner.sweep({db,context:{licenseId:String(license),branchId:String(branch)},at,
+    build:async(...args)=>{
+      const report=await runner.buildReport(...args);
+      runs.push(report.tables[0].rows.length);
+      await flags.updateOne(scope,{$set:{invoices_enable:false}});
+      return report;
+    },send:async()=>{sends++;return {status:'sent'};}});
+  assert.deepEqual(runs,[11]);
+  assert.deepEqual(outcomes,[{id:created._id,status:'failed'}]);
+  assert.equal(sends,0);
+  const reason=(await jobs.findOne({_id:schedule._id})).last_error;
+  // Job history intentionally omits the underlying authorization error.
+  assert.equal(reason,'Preparation failed. Check owner access and report settings.');
+  const evidence={queries,initial,checks,refunds,restored,tools:[tools(true),tools(false)],runs,outcomes,sends,reason,prepared:prepared.tables,jobs:await jobs.countDocuments({})};
+  if(process.env.INVOICE_SWITCH_PROOF)fs.writeFileSync(process.env.INVOICE_SWITCH_PROOF,JSON.stringify(evidence,null,2),{flag:'wx'});
+  assert.deepEqual(checks.filter(c=>c.report||!(c.restricted||c.status===403)),[]);
+  assert.equal(evidence.jobs,1);
 });
 
 test('scheduled reversal reviews deliver once, suppress quiet days and reject stale records or authority',async()=>{

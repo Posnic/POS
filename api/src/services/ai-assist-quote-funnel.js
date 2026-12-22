@@ -26,7 +26,7 @@ function supported(q){
 }
 function canRead(req,prefs){
   return !!req.assistAccess?.cloud && req.user.access?.sales?.session_filter!==true &&
-    require('./ai-assist-invoice-list').canRead(req) &&
+    require('./ai-assist-invoice-list').canReadInvoices(req) &&
     require('./ask-posnic-platform.service').capabilityAllowed(prefs,'insights',req.user);
 }
 function ids(keys){

@@ -19,10 +19,9 @@ function intentFrom(question) {
 }
 
 function canRead(req) {
-  return require('./ai-assist-invoice-list').canRead(req) &&
+  return require('./ai-assist-invoice-list').canReadInvoices(req) &&
     require('./ai-assist-customer-visits').canRead(req) &&
-    req.user.access?.customer?.read !== false &&
-    require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues);
+    req.user.access?.customer?.read !== false;
 }
 
 const bands=['Not due','Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date'];
@@ -133,9 +132,8 @@ async function outstandingRows(sales,match,wall,branch,limit) {
 }
 
 function canReadSummary(req) {
-  return require('./ai-assist-invoice-list').canRead(req) &&
-    req.user.access?.sales?.session_filter!==true &&
-    require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues);
+  return require('./ai-assist-invoice-list').canReadInvoices(req) &&
+    req.user.access?.sales?.session_filter!==true;
 }
 
 // Invoice documents include the printed total. For issued invoices the booked

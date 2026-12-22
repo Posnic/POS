@@ -84,8 +84,17 @@ async function authorize(db, schedule, preparedReport) {
   if((schedules.monitors.get(schedule.report)?.privateReversals || ['business_alerts','business_review','business_health','staff_signals'].includes(schedule.report)) && (schedule.source==='messaging' || schedule.channel!=='email' ||
       !user.email || schedule.destination!==user.email.trim().toLowerCase()))
     throw new Error('Use the current account email for private reviews.');
+  // authorize runs both when building the report and immediately before delivery.
+  if(require('./ai-assist-reversal-review').needsInvoices(schedule.report)){
+    const settings=await new (require('../repositories/settings.repository'))().resolveGroup('features',{
+      branchId:schedule.branch_id,licenseId:schedule.license,
+    });
+    req.assistFeatureValues=settings.data?.values;
+    if(!settings.status || !require('./ai-assist-invoice-list').canReadInvoices(req))
+      throw new Error('Invoice access is disabled for this outlet.');
+  }
   if(preparedReport && schedules.monitors.get(schedule.report)?.privateReversals){
-    const fresh=await require('./ai-assist-reversal-review').prepare(db,user,branch,schedule,preparedReport.range,preparedReport.period);
+    const fresh=await require('./ai-assist-reversal-review').prepare(db,user,branch,schedule,preparedReport.range,preparedReport.period,req.assistFeatureValues);
     if(fresh.answer!==preparedReport.answer || JSON.stringify(fresh.tables)!==JSON.stringify(preparedReport.tables))
       throw new Error('Return or cancellation records changed before delivery.');
   }
@@ -255,7 +264,7 @@ async function buildReport(schedule, at, db) {
           return {...data,monitorTitle:monitor.label};
         }
         if(monitor.privateReversals){
-          const review=await require('./ai-assist-reversal-review').prepare(db,req.user,branch,schedule,range,period);
+          const review=await require('./ai-assist-reversal-review').prepare(db,req.user,branch,schedule,range,period,req.assistFeatureValues);
           return {...review,monitorTitle:monitor.label};
         }
         if(schedule.report==='staff_signals'){

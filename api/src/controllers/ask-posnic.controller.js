@@ -18,6 +18,7 @@ const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
 const visits = require('../services/ai-assist-customer-visits');
+const reversalReports = require('../services/ai-assist-reversal-review');
 const receivableReport = require('../services/ai-assist-receivables');
 const earnings = require('../services/ai-assist-earnings');
 const cashFlow = require('../services/ai-assist-cash-flow');
@@ -220,8 +221,7 @@ function plannerCommands(req, preferences) {
     actions: preferences.allowed_actions,
     checks: {
       insights: () => platform.capabilityAllowed(preferences, 'insights', req.user),
-      invoices: () => require('../services/ai-assist-invoice-list').canRead(req) &&
-        !['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase()),
+      invoices: () => require('../services/ai-assist-invoice-list').canReadInvoices(req),
       expenses: () => expenses.permitted(req, preferences),
       purchasing: () => purchaseOrdersAllowed(req, preferences),
       loyalty: () => require('./loyalty.controller')._customerAccess(req, 'write'),
@@ -255,6 +255,7 @@ function plannerReports(req, preferences) {
     basketPriceAllowed: req.assistAccess.cloud && allowed(req.user,'sales','read'),
     expiryAllowed: inventoryChat.canReadExpiry(req,preferences),
     expiryPricingAllowed: canReadReorderReport(req,preferences),
+    invoiceModuleAllowed: require('../services/ai-assist-invoice-list').canReadInvoices(req),
     invoiceReportAllowed: require('../services/ai-assist-invoice-list').canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
     payableAgeingAllowed: openAccounts.allowed(req,preferences,false),
     openAccountsAllowed: openAccounts.allowed(req,preferences,true),
@@ -640,6 +641,8 @@ class AskPosnicController {
           }catch(error){scheduleDraft.clarification=error.message;}
         }
         const denied = !isOwner(req) ? 'Ask a shop owner or administrator to schedule this report.'
+          : reversalReports.supports(scheduleDraft.report) && !reversalReports.allowed(req,scheduleDraft.report)
+          ? 'Check outlet sales and invoice access before scheduling this report.'
           : schedules.monitors.get(scheduleDraft.report)?.privateReversals && !req.user.email
           ? 'Add an account email before scheduling a reversal review.'
           : scheduleDraft.report==='staff_signals' && !req.user.email
@@ -2653,8 +2656,8 @@ class AskPosnicController {
           await platform.audit(req,'question',{intent,period,report:data.source});
           return res.json({type:'success',data});
         }
-        const review = require('../services/ai-assist-reversal-review');
-        if (review.supports(intent) && !review.allowed(req))
+        const review = reversalReports;
+        if (review.supports(intent) && !review.allowed(req,intent))
           return res.status(403).json({type:'error',message:'Outlet-wide sales and invoice access is required.'});
         const data = {...await employeeDirectory.salesPerformance(req, model, filtered, period, intent, question, followup.teamSelection), intent, period, conversation_id: conversationId, mode:'direct', source:review.supports(intent)?'Outlet reversal records':'Recorded outlet sales'};
         await platform.saveMessage(req, conversationId, 'assistant', data);
@@ -3272,7 +3275,7 @@ class AskPosnicController {
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (intent !== 'cancelled_invoices' || (!sessionRestricted &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
-            require('../services/ai-assist-invoice-list').canRead(req))) &&
+            require('../services/ai-assist-invoice-list').canReadInvoices(req))) &&
           (intent !== 'settlement_review' || (require('../services/ai-assist-settlements').allowed(req,preferences) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (intent!=='cash_flow' || cashFlow.allowed(req,preferences)) &&
@@ -3286,7 +3289,7 @@ class AskPosnicController {
               req.user?.access?.sales?.session_filter !== true)) &&
           (intent!=='staff_signals' || message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
           (!require('../services/ai-assist-staff-activity').supports(intent) || require('../services/ai-assist-staff-activity').allowed(req)) &&
-          (!require('../services/ai-assist-reversal-review').supports(intent) || require('../services/ai-assist-reversal-review').allowed(req)) &&
+          (!reversalReports.supports(intent) || reversalReports.allowed(req,intent)) &&
           (!employeeReportIntents.includes(intent) || (employeeDirectory.canCompare(req) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
             (!sessionRestricted || coversSavedPeriod(message.payload.scope,'from','to')) &&
@@ -3932,6 +3935,8 @@ class AskPosnicController {
           return res.status(400).json({type:'error',message:'Enable stock management for this outlet before scheduling stock alerts.'});
       }
       const monitor=schedules.monitors.get(input?.report);
+      if (reversalReports.supports(input?.report) && !reversalReports.allowed(req,input.report))
+        return res.status(403).json({type:'error',message:'Check outlet sales and invoice access.'});
       const replenish=input?.report==='replenishment';
       if(replenish){
         const {branch}=await require('../utils/branch-access').context(req);
