@@ -27260,14 +27260,18 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
     assert.ok(Math.abs(y-(svgHeight-8-(svgHeight-16)*(i===1?100:amounts[i])/100))<0.1);
   }
   await plot.evaluate(node=>node.scrollIntoView({block:'center'}));
-  await plot.tap({position:{x:coordinates[1][0],y:65}});
+  await plot.tap({position:{x:coordinates[1][0],y:svgHeight/2}});
   await reading.getByText('100.00',{exact:true}).waitFor();
   const peak=await reading.innerText();
   assert.match(peak,/2026-11-16/);assert.match(peak,/Transactions · 2/);
   const timeline=report.getByTestId('report-timeline');
   await capture('timeline',timeline);
-  const bounds=await timeline.evaluate(el=>{const r=el.getBoundingClientRect();return [r.top,r.bottom,innerHeight];});
-  assert.ok(bounds[0]>=82&&bounds[1]<=bounds[2]-74,JSON.stringify(bounds));
+  const bounds=await timeline.evaluate(el=>{
+    const chart=el.getBoundingClientRect();
+    const feed=el.closest('[data-testid="screen-scroll"]').getBoundingClientRect();
+    return {top:chart.top,bottom:chart.bottom,visibleTop:Math.max(82,feed.top),visibleBottom:Math.min(innerHeight-74,feed.bottom)};
+  });
+  assert.ok(bounds.top>=bounds.visibleTop && bounds.bottom<=bounds.visibleBottom,JSON.stringify(bounds));
   await report.getByTestId('trend-back').click();
   assert.match(await reading.innerText(),/2026-11-15\n0\.00/);
   await report.getByTestId('trend-forward').click();
