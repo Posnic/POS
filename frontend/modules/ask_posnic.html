@@ -4,15 +4,15 @@
 <div class="modal fade" id="ask_source_modal" tabindex="-1" role="dialog" aria-labelledby="ask_source_title"><div class="modal-dialog modal-lg modal-dialog-scrollable" role="document"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="ask_source_title"><lang class="lang_published_source">Published source</lang></h5><button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><span aria-hidden="true"><lang class="lang_text">×</lang></span></button></div><div class="modal-body" id="ask_source_content" style="white-space:pre-wrap"></div></div></div></div>
 <div class="modal fade" id="ask_draft_modal" tabindex="-1" role="dialog" aria-labelledby="ask_draft_title"><div class="modal-dialog modal-lg modal-dialog-scrollable" role="document"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="ask_draft_title"><lang class="lang_review_action_draft">Review action draft</lang></h5><button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><span aria-hidden="true"><lang class="lang_text">×</lang></span></button></div><div class="modal-body"><p class="text-muted"><lang class="lang_review_every_item_below_confirmation_saves">Review every item below. Confirmation saves a draft for the normal Posnic workflow.</lang></p><div id="ask_draft_content"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-dismiss="modal"><lang class="lang_cancel_title">Cancel</lang></button><button type="button" class="btn btn-primary" id="ask_draft_confirm"><lang class="lang_confirm_and_create_draft">Confirm and create draft</lang></button></div></div></div></div>
 <div class="modal fade" id="ask_campaign_modal" tabindex="-1" role="dialog" aria-labelledby="ask_campaign_title"><div class="modal-dialog modal-dialog-scrollable" role="document"><form class="modal-content" id="ask_campaign_form"><div class="modal-header"><h5 class="modal-title" id="ask_campaign_title"><lang class="lang_prepare_campaign">Prepare campaign</lang></h5><button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><span aria-hidden="true"><lang class="lang_text">×</lang></span></button></div><div class="modal-body"><div id="ask_campaign_access" role="status" aria-live="polite"></div><fieldset id="ask_campaign_fields" disabled><div class="form-group"><label for="ask_campaign_name"><lang class="lang_name_title">Name</lang></label><input class="form-control" id="ask_campaign_name" maxlength="120" required=""></div><div class="form-group"><label for="ask_campaign_channel"><lang class="lang_channel">Channel</lang></label><select class="form-control" id="ask_campaign_channel" required disabled></select></div><div class="form-group">
-  <label for="ask_campaign_audience">Audience</label>
+  <label for="ask_campaign_audience"><lang class="lang_audience">Audience</lang></label>
   <select class="form-control" id="ask_campaign_audience" required>
-    <option value="">Choose an audience</option>
-    <option value="all">All customers in this outlet</option>
-    <option value="tier">Loyalty tier</option>
-    <option value="min_points">Minimum loyalty points</option>
-    <option value="lapsed">No recent purchase</option>
-    <option value="category">Customer categories</option>
-    <option value="customers">Selected customers</option>
+    <option value=""><lang class="lang_choose_an_audience">Choose an audience</lang></option>
+    <option value="all"><lang class="lang_all_customers_in_this_outlet">All customers in this outlet</lang></option>
+    <option value="tier"><lang class="lang_loyalty_tier">Loyalty tier</lang></option>
+    <option value="min_points"><lang class="lang_minimum_loyalty_points">Minimum loyalty points</lang></option>
+    <option value="lapsed"><lang class="lang_no_recent_purchase">No recent purchase</lang></option>
+    <option value="category"><lang class="lang_customer_categories">Customer categories</lang></option>
+    <option value="customers"><lang class="lang_selected_customers">Selected customers</lang></option>
   </select>
 </div>
 <div class="form-group" id="ask_campaign_criteria" hidden>
@@ -20,12 +20,12 @@
   <input class="form-control" id="ask_campaign_value" maxlength="120" disabled>
 </div>
 <div class="form-group" id="ask_campaign_picker" hidden>
-  <label for="ask_campaign_search">Search by name</label>
+  <label for="ask_campaign_search"><lang class="lang_search_by_name">Search by name</lang></label>
   <input type="search" class="form-control" autocomplete="off" id="ask_campaign_search" maxlength="100">
   <div id="ask_campaign_selected" class="mt-2" aria-live="polite"></div>
-  <div id="ask_campaign_matches" class="list-group mt-2" style="max-height:12rem;overflow:auto;overflow-wrap:anywhere" role="group" aria-label="Matching audience"></div>
+  <div id="ask_campaign_matches" class="list-group mt-2" style="max-height:12rem;overflow:auto;overflow-wrap:anywhere" role="group" aria-label="Matching audience" data-t-aria-label="lang_matching_audience"></div>
 </div>
-<p class="text-muted small">Saving a draft does not schedule or send messages.</p>
+<p class="text-muted small"><lang class="lang_saving_a_draft_does_not_schedule_or_send_m">Saving a draft does not schedule or send messages.</lang></p>
 <div id="ask_campaign_error" role="alert" class="text-danger"></div>
 <div class="form-group"><label for="ask_campaign_message"><lang class="lang_message">Message</lang></label><textarea class="form-control" id="ask_campaign_message" maxlength="1000" rows="5" required=""></textarea></div></fieldset></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-dismiss="modal"><lang class="lang_cancel_title">Cancel</lang></button><button class="btn btn-primary" type="submit"><lang class="lang_review_draft">Review draft</lang></button></div></form></div></div>
 

@@ -15,7 +15,9 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
   await page.setViewport({width,height:width===320?640:820});
   await page.goto(url+'/review-widget');
   await page.addStyleTag({path:path.join(root,'static/style/css/bootstrap.min.css')});
-  const html=fs.readFileSync(path.join(root,'modules/ask_posnic.html'),'utf8');
+  const build=fs.readFileSync(path.join(root,'gulpfile.js/html.js'),'utf8');
+  const mark=require('node:vm').runInNewContext('('+build.slice(build.indexOf('function markTranslatable('),build.indexOf('function langReplace('))+')');
+  const html=mark(fs.readFileSync(path.join(root,'modules/ask_posnic.html'),'utf8'));
   const settings=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8');
   const sidebar=fs.readFileSync(path.join(root,'layouts/sidebar.html'),'utf8');
   const moduleVisible=kind!=='all',canList=history && moduleVisible;
@@ -102,6 +104,38 @@ module.exports=async function campaignReview(t,{url,token,branch,db,scope,rows,w
   await open();
   await page.waitForSelector('#ask_campaign_channel:enabled');
   if(kind==='customers')await page.evaluate(()=>window.deliverAccess());
+  if(kind==='min_points'){
+    // Switch packs after binding the form, then exercise a dynamically selected criterion.
+    const core=fs.readFileSync(path.join(root,'static/script/js/core/PosnicPro.js'),'utf8');
+    const start=core.indexOf('PosnicPro.i18n = {');
+    const end=core.indexOf('PosnicPro.i18n.load().then(function () { PosnicPro.i18n.apply(); });',start);
+    assert.ok(start>0 && end>start);
+    await page.addScriptTag({content:core.slice(start,end)});
+    const pack=JSON.parse(fs.readFileSync(path.join(root,'../languages/es.json'),'utf8'));
+    await page.evaluate(dict=>{
+      PosnicPro.i18n._dict=dict;
+      PosnicPro.i18n.apply(document.querySelector('#ask_campaign_form'));
+    },pack);
+    await page.select('#ask_campaign_audience','min_points');
+    await page.type('#ask_campaign_value','75');
+    const localized=await page.evaluate(()=>[
+      document.querySelector('#ask_campaign_channel option:checked').textContent,
+      document.querySelector('#ask_campaign_audience option:checked').textContent,
+      document.querySelector('#ask_campaign_label').textContent,
+      PosnicPro.askposnic.campaignAudience({segment:{type:'min_points',min_points:75}}),
+      PosnicPro.askposnic.campaignAudience({segment:{type:'lapsed',lapsed_days:45}})
+    ]);
+    assert.deepEqual(localized,['Elige un canal','Mínimo de puntos de fidelidad','Puntos mínimos','Al menos 75 puntos de fidelidad',
+      'Sin compras en los últimos 45 días, incluidos los clientes que nunca han comprado']);
+    assert.match(await capture('#ask_campaign_modal','spanish'),/Guardar un borrador no programa ni envía mensajes/);
+    await page.evaluate(dict=>{
+      PosnicPro.i18n._dict=dict;
+      PosnicPro.i18n.apply(document.querySelector('#ask_campaign_form'));
+    },JSON.parse(fs.readFileSync(path.join(root,'../languages/_english.json'),'utf8')));
+    assert.equal(await page.$eval('#ask_campaign_label',el=>el.textContent),'Minimum points');
+    assert.equal(await page.$eval('#ask_campaign_value',el=>el.value),'75');
+    await page.select('#ask_campaign_audience','');
+  }
   await page.type('#ask_campaign_name','Weekend tea');
   await capture('#ask_campaign_modal','channels');
   const options=await page.$$eval('#ask_campaign_channel option',els=>els.map(e=>e.value).filter(Boolean).sort());
