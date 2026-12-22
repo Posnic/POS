@@ -2980,6 +2980,8 @@ PosnicPro.sales = {
     },
 
     showMultiPaymentMode: function () {
+        // The denomination panel compares tender with the entire bill.
+        $('#tendered_payment_method').text(PosnicPro.i18n?.t('lang_total', 'Total') || 'Total');
         $("#payment_id").empty();
         let sales_payment_mode = PosnicPro.sales.EditRecentSaleParams.payment_mode;
         /*
@@ -12816,7 +12818,9 @@ $("#sales_new").click(function (e) {
 $(document).on('change', '.payment_mode', function () {
     var value = this.id;
     $('.payment_mode').val(value);
-    $('#tendered_payment_method').html(value);
+    if (!$(this).closest('.payment-method-card').length) {
+        $('#tendered_payment_method').text(value);
+    }
     // Touching a label with a hidden radio leaves focus on the document.
     if (value !== 'Qrpay' && $(this).closest('#payment_id .payment_detail').length &&
         $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) {
