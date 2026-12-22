@@ -6448,8 +6448,8 @@ $(function () {
         try {
             if(action==='fresh'){if(pendingRefund)return pendingRefund.focus();if(pendingCash?.awaitingResolution())return;reset();input.trigger('focus');return;}
             if(action==='close'){dismissChat();return;}
-            if(action==='attach'&&access.cloud)return pick();
-            if(action==='mic'&&access.voice){
+            if(action==='attach'&&access.cloud&&currentChatSession())return pick();
+            if(action==='mic'&&access.voice&&currentChatSession()){
                 if(!capture && input.val().length>1000){input.trigger('focus');return;}
                 if(capture){capture.finish?.();return;}
                 const desktop=!!window.electronAPI?.dictate;
@@ -6460,7 +6460,7 @@ $(function () {
                 mic.attr({'aria-pressed':'true','aria-label':desktop?'Dictation window open':'Finish dictation'});
                 try {
                     const pcm=await current.result;
-                    if(revision!==turn||capture!==current)return;
+                    if(revision!==turn||capture!==current||!currentChatSession())return;
                     if(!pcm){voiceMessage('No speech captured.');return;}
                     voiceMessage('Transcribing…');
                     const result=await request('dictate',{pcm});
@@ -6469,7 +6469,7 @@ $(function () {
                         input.val(combined).trigger('input').trigger('focus');
                         voiceMessage(combined.length>1000?'':result.text?'Review the text and press Send.':'No speech recognized.');
                     }
-                }catch(error){if(revision===turn&&capture===current)voiceMessage(error.message||'Microphone unavailable. You can still type.');}
+                }catch(error){if(revision===turn&&capture===current&&currentChatSession())voiceMessage(error.message||'Microphone unavailable. You can still type.');}
                 finally{if(capture===current){capture=null;mic.attr({'aria-pressed':'false','aria-label':'Dictate'});}}
             }
             if(action==='search')return openHistory();
@@ -7225,21 +7225,21 @@ $(function () {
             try{
                 const ocr=await import(new URL('script/lazy/assist-local-ocr.mjs',document.baseURI).href);
                 const text=await ocr.recognizeFile(file,number,lang,pct=>status.text('Reading '+pct+'%'));
-                if(revision!==turn||!access.cloud||!card[0].isConnected)return;
+                if(revision!==turn||!currentChatSession()||!access.cloud||!card[0].isConnected)return;
                 if(!text.trim())throw Error('No text found. Check the printed language or try a clearer image.');
                 const source=file.name+(isPdf?' · page '+number:'');
                 const result={source,text,page:isPdf?number:null,lang};
                 card.data('scanResult',result);
                 status.text('Ready for questions about '+source+'.');
                 return result;
-            }catch(error){if(revision===turn)status.text(error.message);throw error;}
+            }catch(error){if(revision===turn&&currentChatSession())status.text(error.message);throw error;}
             finally{scan.prop('disabled',false);}
         }
         async function readScan(number){
             const lang=language.val();
             if(!Number.isInteger(number)||number<1)throw Error('Enter a page number starting at 1.');
             if(pending)await pending;
-            if(revision!==turn||!access.cloud||!card[0].isConnected)return;
+            if(revision!==turn||!currentChatSession()||!access.cloud||!card[0].isConnected)return;
             const cached=card.data('scanResult');
             if(cached&&cached.page===(isPdf?number:null)&&cached.lang===lang)return cached;
             pending=recognize(number,lang);
@@ -7250,8 +7250,8 @@ $(function () {
         scan.on('click',async()=>{
             try{
                 const result=await readScan(page?Number(page.val()):1);
-                if(result)line(fileAnswer(result.text,'summarize it',result.source),false,true);
-            }catch(error){if(revision===turn)status.text(error.message);}
+                if(result&&revision===turn&&currentChatSession())line(fileAnswer(result.text,'summarize it',result.source),false,true);
+            }catch(error){if(revision===turn&&currentChatSession())status.text(error.message);}
         });
         return tools;
     }
@@ -9888,7 +9888,7 @@ $(function () {
     }
     fileInput.on('change',async function(){
         const file=this.files[0], revision=turn;this.value='';
-        if(!file||!access.cloud)return;
+        if(!file||!access.cloud||!currentChatSession())return;
         let attachment;
         try{
             const extension=file.name.split('.').pop().toLowerCase();
@@ -9909,7 +9909,7 @@ $(function () {
                 const canvas=document.createElement('canvas');
                 canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
                 canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-                if(revision!==turn||!attachment[0].isConnected)return;
+                if(revision!==turn||!currentChatSession()||!attachment[0].isConnected)return;
                 const png=canvas.toDataURL('image/png');
                 mark.replaceWith($('<img class="assist-file-thumbnail" alt="">').attr('src',png));
                 invoiceImport(attachment,revision);
@@ -9957,10 +9957,11 @@ $(function () {
             if(extension==='docx'||extension==='xlsx'||extension==='csv'||['txt','md','json','log','xml','tsv','yaml','yml'].includes(extension)||file.type.startsWith('text/')){
                 if(file.size>4*1024*1024)throw Error('Local text previews support files up to 4 MB.');
                 const sheet=extension==='xlsx'?await workbookSheet(file):null;
+                if(revision!==turn||!currentChatSession()||!attachment[0].isConnected)return;
                 const reading=extension==='docx'?documentText(file):sheet?Promise.resolve(sheet.rows.map(row=>row.join('\t')).join('\n')):file.text();
                 attachment.data('readContents',()=>reading);
                 const text=await reading;
-                if(revision!==turn)return;
+                if(revision!==turn||!currentChatSession()||!attachment[0].isConnected)return;
                 if(extension==='xlsx')$('<small>').text('Worksheet preview · up to 501 rows').appendTo(attachment);
                 showText(attachment,text);
                 attachment.data('readContents',()=>text);
@@ -9972,7 +9973,7 @@ $(function () {
             }
             feed.scrollTop(feed[0].scrollHeight);
         }catch(error){
-            if(revision!==turn||!attachment?.[0].isConnected)return;
+            if(revision!==turn||!currentChatSession()||!attachment?.[0].isConnected)return;
             attachment.remove();
             line(error.name==='InvalidStateError'?'This image could not be opened. Choose a readable JPG or PNG.':error.message);
             input.trigger('focus');
@@ -10337,7 +10338,7 @@ $(function () {
         });
     }
     async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency,basketSelection,stockSelection,movementItemId}={}){
-        if(pendingCash?.awaitingResolution())return;
+        if(!currentChatSession()||pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
         const importPhoto=/\b(?:import|add|create|extract)\b/i.test(question)&&
@@ -10416,6 +10417,7 @@ $(function () {
                     const scan=card.data('scanResult');
                     let scanned=scan&&(!requested||Number(requested[1])===scan.page)?scan:null;
                     let content=scanned?scanned.text:await read();
+                    if(revision!==turn||!currentChatSession())return;
                     const pages=card.data('textPages'),number=requested?Number(requested[1]):1;
                     const emptyPage=requested&&pages&&number>=1&&number<=pages.length&&!pages[number-1].trim();
                     if(!scanned&&card.data('scanPage')&&(emptyPage||(!content.trim()&&(!requested||pages&&number>=1&&number<=pages.length)))){
@@ -10424,12 +10426,12 @@ $(function () {
                         if(!scanned)return;
                         content=scanned.text;
                     }
-                    if(revision!==turn||!access.cloud)return;
+                    if(revision!==turn||!currentChatSession()||!access.cloud)return;
                     if(!attachment.isConnected){line('The attachment was removed.',false,true);return;}
                     const name=scanned?scanned.source:card.find('.assist-file-name').text();
                     line(fileAnswer(content,named?.question||question,name,scanned?(scanned.page?[content]:undefined):card.data('textPages'),scanned?.page||1),false,true);
                     if(!content.trim())card.data('showScanner')?.();
-                }catch(error){if(revision===turn)line('I couldn’t read this attachment. '+error.message,false,true);}
+                }catch(error){if(revision===turn&&currentChatSession())line('I couldn’t read this attachment. '+error.message,false,true);}
                 return;
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
