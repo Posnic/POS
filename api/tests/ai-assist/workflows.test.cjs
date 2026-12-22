@@ -58011,6 +58011,11 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   await db.collection('users').updateOne({_id:cashier},{$set:{'access.receiving.read':false}});
   await verify(exportRequest,{bearer:staffToken,status:403});
   await post('ask',{question},{bearer:staffToken,status:403});
+  const rolling=await ask('Show purchase order discrepancies for the last 7 days');
+  assert.deepEqual(rolling.presentation?.rows.map(row=>row.slice(0,5)),exceptions.presentation.rows);
+  assert.equal(rolling.purchase_export.window,'last 7 days');
+  const download=await verify({...rolling.purchase_export,intent:rolling.intent,report_branch:String(branch)});
+  assert.deepEqual(download.views,[rolling.presentation]);
   const empty=await ask('Show purchase order discrepancies for last month');
   assert.equal(empty.period,'last_month');
   assert.ok(!empty.presentation);
@@ -58204,11 +58209,20 @@ if(process.env.ASSIST_SUPPLIER_TASK)for(const width of [320,768,1440])test('supp
   await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===3);
   const follow=await reply();
   assert.ok(follow.repeat_late && !follow.presentations);
+  await page.type('#ai-assist-chat textarea','What about the last 14 days?');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===4);
+  const rolling=await reply();
+  assert.equal(rolling.intent,'late_suppliers');
+  assert.equal(rolling.repeat_late,true);
+  assert.equal(rolling.period,today.clone().subtract(13,'days').format('YYYY-MM-DD')+' to '+today.format('YYYY-MM-DD'));
+  assert.deepEqual(rolling.presentations[0].rows,late.presentations[0].rows);
+  await capture((await page.$$('.assist-business-report')).at(-2),'rolling');
   const after=await snapshot();
   assert.deepEqual(after,before);
   const report=r=>({intent:r.intent,period:r.period,answer:r.answer,repeat:r.repeat_late,views:r.presentations});
   fs.writeFileSync(path.join(dir,'ArrivalTask-'+width+'.json'),JSON.stringify({width,prompt,latePrompt,before,after,
-    result:report(result),late:report(late),follow:report(follow),summaryCsv,southCsv,lateCsv,allCsv,repeatedCsv,selected},null,2));
+    result:report(result),late:report(late),follow:report(follow),rolling:report(rolling),summaryCsv,southCsv,lateCsv,allCsv,repeatedCsv,selected},null,2));
 });
 
 for(const mode of ['retry','reversed','pending','foreign','future','deleted','unlabelled']){
@@ -58297,6 +58311,25 @@ test('supplier delivery performance dates complete orders from scoped stock arri
   assert.deepEqual(detail.OVER,['On time',0]);
   assert.deepEqual(detail.WAIT,['Overdue','—']);
   assert.deepEqual(detail.NOLOG,['Unverified','—']);
+  const rolling=await ask('Generate a supplier performance report for the past 30 days');
+  assert.deepEqual(rolling.presentations?.[0].rows,result.presentations[0].rows);
+  const verified=await post('reports/purchase-review',{...rolling.purchase_export,intent:rolling.intent,report_branch:String(branch)});
+  assert.deepEqual(verified.views,rolling.presentations);
+  const unreliable=receipts.find(r=>r.receiving_id==='SURPLUS');
+  const receiving=db.collection('receivings');
+  try{
+    await receiving.updateOne({_id:unreliable._id},{$set:{receiving_status:'Unconfirmed'}});
+    const disputed=await ask('Generate a supplier performance report for the past 30 days');
+    assert.equal(disputed.presentations[1].rows.find(row=>row[0]==='OVER')[4],'Unverified');
+    assert.deepEqual(disputed.presentations[0].rows[0].slice(2),['0.0%',2,'2.5',1,3]);
+    await post('reports/purchase-review',{...rolling.purchase_export,intent:rolling.intent,report_branch:String(branch)},{status:409});
+  }finally{
+    await receiving.updateOne({_id:unreliable._id},{$set:{receiving_status:'Received'}});
+  }
+  const shorter=await post('ask',{question:'What about the last 7 days?',conversation_id:rolling.conversation_id});
+  assert.equal(shorter.intent,'supplier_performance');
+  assert.ok(!shorter.presentations);
+  assert.match(shorter.answer,/Reviewed 0 dated orders/);
   const late=await ask('Identify suppliers that frequently deliver late');
   assert.equal(late.intent,'late_suppliers');
   assert.deepEqual(late.presentations[0].rows,result.presentations[0].rows.slice(0,1));

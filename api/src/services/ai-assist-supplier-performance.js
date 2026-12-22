@@ -53,8 +53,13 @@ function assess(order, logs, zone, today, now) {
     if (receipt.stock_movement_pending) return unknown;
     if (
       String(receipt.supplier_id) !== String(order.supplier_id) ||
-      !receipt.receiving_id ||
-      !Array.isArray(receipt.items)
+      typeof receipt.receiving_id !== 'string' ||
+      !receipt.receiving_id.trim() ||
+      !['Open', 'Ordered', 'Partial', 'Received', 'PartialReturn', 'FullReturn', 'Closed'].includes(
+        receipt.receiving_status
+      ) ||
+      !Array.isArray(receipt.items) ||
+      !receipt.items.length
     )
       return unknown;
     const arrived = new Map();
@@ -104,19 +109,40 @@ function assess(order, logs, zone, today, now) {
   return { due, state: due < today ? 'Overdue' : 'Due today' };
 }
 
-const calendar = /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/i;
+// Rolling windows include today in the outlet's calendar. Use calendar
+// boundaries rather than elapsed hours across daylight saving changes.
+const calendar =
+  /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|(?:last|past|previous) [1-9]\d{0,2} days?)\b/i;
 const continuation =
-  /^(?:(?:what about|how about|and|for)\s+)?(?:today|yesterday|(?:this|last|previous) (?:week|month|year))[?!. ]*$/i;
+  /^(?:(?:what about|how about|and|for)\s+)?(?:the\s+)?(?:today|yesterday|(?:this|last|previous)\s+(?:week|month|year)|(?:last|past|previous)\s+[1-9]\d{0,2}\s+days?)[?!. ]*$/i;
+function periodRange(requested, zone, now = new Date()) {
+  const rolling = /^(?:last|past|previous) ([1-9]\d{0,2}) days?$/i.exec(requested);
+  if (rolling) {
+    const days = Number(rolling[1]);
+    return {
+      period: 'last_' + days + '_days',
+      start_date: moment
+        .tz(now, zone)
+        .startOf('day')
+        .subtract(days - 1, 'days')
+        .toDate(),
+      end_date: now,
+    };
+  }
+  const { dateRange, periodFrom } = require('./ask-posnic.service');
+  const period = periodFrom(requested);
+  return { period, ...dateRange(period, zone, now) };
+}
 async function read(req, question, kind, prior) {
   const requested = question.match(calendar)?.[0];
   if (
-    /\b(?:today|yesterday|last|this|past|weeks?|months?|years?|since|before|after|between|from|except|20\d\d|named|for supplier|for vendor|quarters?|all time)\b/i.test(
+    /\b(?:today|yesterday|last|previous|this|past|days?|weeks?|months?|years?|since|before|after|between|from|except|excluding|weekends?|weekdays?|business days?|20\d\d|named|for supplier|for vendor|quarters?|all time)\b/i.test(
       question.replace(calendar, '')
     )
   )
     return {
       answer:
-        'I can compare all suppliers by due date for today, yesterday, this or last week, month or year. I cannot apply that filter.',
+        'I can compare all suppliers by due date for today, yesterday, this or last week, month or year, or the last 1 to 999 calendar days including today. I cannot apply that filter.',
       suggestions: ['Show supplier performance'],
     };
   const { branchId, licenseId } = req.tenantContext,
@@ -129,8 +155,7 @@ async function read(req, question, kind, prior) {
   let first = moment.utc(today).subtract(12, 'months').add(1, 'day'),
     last = today;
   if (requested) {
-    const { dateRange, periodFrom } = require('./ask-posnic.service');
-    const { start_date, end_date } = dateRange(periodFrom(requested), zone, now);
+    const { start_date, end_date } = periodRange(requested, zone, now);
     first = moment.utc(moment.tz(start_date, zone).format('YYYY-MM-DD'));
     last = moment.tz(end_date, zone).format('YYYY-MM-DD');
   }
@@ -364,4 +389,4 @@ async function read(req, question, kind, prior) {
     ],
   };
 }
-module.exports = { topic, intent, intents, read, calendar, continuation };
+module.exports = { topic, intent, intents, read, calendar, continuation, periodRange };

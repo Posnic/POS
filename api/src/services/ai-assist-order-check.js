@@ -206,14 +206,14 @@ async function read(req, question, preferences, kind, prior) {
   const period = normalized.match(performance.calendar);
   const requested = period?.[0];
   const remainder = period
-    ? normalized.slice(0, period.index).replace(/\b(?:for|during|in) $/i, '') +
+    ? normalized.slice(0, period.index).replace(/\b(?:for|during|in) (?:the )?$/i, '') +
       ' ' +
       normalized.slice(period.index + requested.length)
     : normalized;
   if (performance.intents.includes(kind))
     Object.assign(data, await performance.read(req, normalized, kind, prior));
   else if (
-    /\b(?:today|yesterday|tomorrow|last|previous|next|this|past|days?|weeks?|months?|quarters?|years?|since|before|after|only|between|excluding|from|for|except|20\d\d|named|all time|supplier\s+\w+\s+only)\b|#|\b(?:po|inv)[- ]?\d/i.test(
+    /\b(?:today|yesterday|tomorrow|last|previous|next|this|past|days?|weeks?|months?|quarters?|years?|since|before|after|only|between|excluding|weekends?|weekdays?|from|for|except|20\d\d|named|all time|supplier\s+\w+\s+only)\b|#|\b(?:po|inv)[- ]?\d/i.test(
       remainder
     )
   ) {
@@ -233,9 +233,8 @@ async function read(req, question, preferences, kind, prior) {
         .findOne({ _id: branchId, license: licenseId });
       if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
       const zone = branchTimezone(branch);
-      const { periodFrom, dateRange } = require('./ask-posnic.service');
-      data.period = periodFrom(requested);
-      const { start_date, end_date } = dateRange(data.period, zone);
+      const { period, start_date, end_date } = performance.periodRange(requested, zone);
+      data.period = period;
       dateFilter.order_date = { $gte: start_date, $lte: end_date };
       Object.assign(scope, {
         from: start_date.toISOString(),
