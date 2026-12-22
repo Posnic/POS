@@ -80,7 +80,7 @@ PosnicPro.request = function (params, callback, failure = null) {
     {
         // JWT Token support for Electron cross-origin requests
         var headers = {};
-        if (params.assistScope && /^ask-posnic\/shop-models(?:\/|$)/.test(params.url))
+        if (params.assistScope && /^ask-posnic\//.test(params.url))
             headers['X-Posnic-Assist-Scope'] = params.assistScope;
         if (typeof params.idempotencyKey === 'string' && /^[a-zA-Z0-9:_-]{16,160}$/.test(params.idempotencyKey)) headers['Idempotency-Key'] = params.idempotencyKey;
         var activeBranch = PosnicPro.local && PosnicPro.local.get('branch_id_set');
@@ -206,7 +206,9 @@ PosnicPro.request = function (params, callback, failure = null) {
             // Optional background probes can handle expected refusals locally.
             // Authentication failures must always retain the sign-in flow.
             var quietFailure = typeof failure === 'function' && xhr.status !== 401 &&
-                Array.isArray(params.quietStatuses) && params.quietStatuses.indexOf(xhr.status) !== -1;
+                ((Array.isArray(params.quietStatuses) && params.quietStatuses.indexOf(xhr.status) !== -1) ||
+                    (xhr.status === 403 && response && Array.isArray(params.quietForbiddenCodes) &&
+                        params.quietForbiddenCodes.includes(response.code)));
 
             if (noSessionYet) {
                 console.debug('[auth] no session yet on the sign-in screen, which is expected:', url);
