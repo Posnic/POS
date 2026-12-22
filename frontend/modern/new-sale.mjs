@@ -92,7 +92,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
           <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
-        <label>Customer<select><option value="">Walk-in</option></select></label>
+        <label><span class="customer-label">Customer</span><select><option value="">Walk-in</option></select></label>
         <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
         <dialog id="customer-picker" aria-labelledby="find-title">
           <h2 id="find-title">Find customer</h2>
@@ -159,7 +159,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
-    customer.parentElement.firstChild.nodeValue = t('lang_newcustomer_title', 'Customer');
+    get('.customer-label').textContent = t('lang_newcustomer_title', 'Customer');
     get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
     get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
     get('#change-panel label').firstChild.nodeValue = t('lang_modern_cash_received', 'Cash received');
