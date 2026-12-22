@@ -27040,6 +27040,23 @@ if(process.env.MOBILE_ARCHIVE)for(const width of [320,390,667,768])test('mobile 
  await page.screenshot({path:prefix+'-'+i+'.png'});
  await report.getByTestId('report-view-'+(1-i)).click();
  outputs[i].restored=await csv();assert.equal(outputs[i].restored,outputs[i].text);
+ if(i===1){
+   const downloads=[];
+   page.on('download',file=>downloads.push(file.suggestedFilename()));
+   const users=db.collection('users');
+   try{
+     await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+     await report.getByTestId('report-export').click();
+     await report.waitFor({state:'detached'});
+     await page.getByText('Your role does not allow this action.',{exact:true}).first().waitFor();
+     assert.equal(await page.getByTestId('report-export').count(),0);
+     assert.equal(await page.getByText(q,{exact:true}).count(),1);
+     assert.deepEqual(downloads,[]);
+     await page.screenshot({path:prefix+'-denied.png'});
+   }finally{
+     await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+   }
+ }
  await reset();
  }
  assert.equal(replies.length,2);assert.deepEqual(errors,[]);

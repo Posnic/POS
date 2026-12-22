@@ -4146,22 +4146,28 @@ $(function () {
     }
     const checkedReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
         'business_health','business_review']);
-    async function refreshOpenReports(reply,revision){
-        const id=conversation;
-        await refreshDirectory(reply,revision);
-        if(revision!==turn || conversation!==id || !currentChatSession() || !feed.children('.assist-checked-report').length)return;
-        let allowed=new Set();
+    async function currentReportAccess(id){
         if(id){
             try{
                 const chat=await request('history/'+encodeURIComponent(id)+'?view=report_access');
-                if(chat?._id===id && Array.isArray(chat.exchanges))allowed=new Set(chat.exchanges);
+                if(chat?._id===id && Array.isArray(chat.exchanges))return new Set(chat.exchanges);
             }catch{
                 // Unverified results cannot remain on screen.
             }
         }
-        if(revision!==turn || conversation!==id || !currentChatSession())return;
+        return new Set();
+    }
+    function applyReportAccess(allowed){
         removeReportViews(null,i18n.t('lang_report_access_is_required','Report access is required.'),
             row=>checkedReports.has(row.intent) && (!row.exchange || !allowed.has(row.exchange)));
+    }
+    async function refreshOpenReports(reply,revision){
+        const id=conversation;
+        await refreshDirectory(reply,revision);
+        if(revision!==turn || conversation!==id || !currentChatSession() || !feed.children('.assist-checked-report').length)return;
+        const allowed=await currentReportAccess(id);
+        if(revision!==turn || conversation!==id || !currentChatSession())return;
+        applyReportAccess(allowed);
     }
     function applyReportRestrictions(url,response){
         if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
@@ -5391,6 +5397,12 @@ $(function () {
             if(views.length && report.complete===true)
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
+                    // The CSV uses the original snapshot. Verify its exchange
+                    // is still readable before copying it into a download.
+                    const id=conversation, allowed=await currentReportAccess(id);
+                    if(!current() || conversation!==id)return 0;
+                    applyReportAccess(allowed);
+                    if(!current() || !report.exchange_id || !allowed.has(report.exchange_id))return 0;
                     const numeric=v=>typeof v==='string' && /^[+-]?\d+(?:\.\d+)?$/.test(v)?Number(v):v;
                     const lines=views.flatMap(v=>v.rows.map(([label,...values])=>
                         csvRow([v.currency,label,...values.map(numeric),v.note,v.warning||''])));
