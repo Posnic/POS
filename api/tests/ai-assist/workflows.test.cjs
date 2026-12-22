@@ -1,4 +1,4 @@
-/* global $, CSS, CSSTransition, HTMLAnchorElement, IntersectionObserver, MouseEvent, PosnicPro, applied, askStart, axe, currentHash, dataReady, document, downloads, electronAPI, events, evidenceResult, gate, getComputedStyle, innerHeight, innerWidth, jobs, loadAssistShopModels, location, original, receipts, requestAnimationFrame, successes, window */
+/* global $, CSS, CSSTransition, DOMParser, DataTransfer, HTMLAnchorElement, IntersectionObserver, MouseEvent, PosnicPro, StorageEvent, applied, askStart, axe, currentHash, dataReady, document, downloads, electronAPI, events, evidenceResult, gate, getComputedStyle, history, innerHeight, innerWidth, jobs, loadAssistShopModels, location, original, receipts, requestAnimationFrame, successes, window */
 'use strict';
 const {test,before,after,beforeEach}=require('node:test');
 const assert=require('node:assert/strict');
