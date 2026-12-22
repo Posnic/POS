@@ -30,7 +30,9 @@ test.each([
 ])('preserves the basis of %s',(q,expected)=>expect(expenseBasis(q)).toBe(expected));
 test('keeps the authorized set and differentiates amount and percentage',()=>{
  const q='What share of sales remained after goods costs but before overheads?';
- const available=availableReports({reportAllowed:true});
+ const restricted=availableReports({reportAllowed:true});
+ expect(rankReports(restricted,q)).not.toContain('grossMargin');
+ const available=availableReports({reportAllowed:true,rankingSalesAllowed:true});
  expect(earningsRatio(q)).toBe(true);
  expect(rankReports(available,q)[0]).toBe('grossMargin');
  delete available.grossMargin;

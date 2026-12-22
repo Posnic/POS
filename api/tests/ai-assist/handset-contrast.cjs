@@ -1,3 +1,4 @@
+/* global Element, devicePixelRatio, document, getComputedStyle, requestAnimationFrame */
 'use strict';
 
 const { PNG } = require('pngjs');

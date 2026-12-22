@@ -1,3 +1,4 @@
+/* global document, innerHeight, innerWidth, window */
 'use strict';
 
 const assert = require('node:assert/strict');

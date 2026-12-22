@@ -24,6 +24,10 @@ test.each(keys)('%s requires each current permission even when all other permiss
   if([...catalogRankings,'performance','items','categories','salesByTender'].includes(key)) expected.push('rankingSalesAllowed');
   if(catalogRankings.includes(key)) expected.push('catalogReportAllowed');
   if(key === 'dailyDiscounts' || key === 'dailyRefunds') expected.push('rankingSalesAllowed');
+  if(['grossProfit','grossMargin'].includes(key)) expected.push('rankingSalesAllowed');
+  if(['netProfit','financialSummary','netMargin'].includes(key)) expected.push('netEarningsAllowed');
+  if(['cancelledInvoices','reversalReview','cancellationPatterns'].includes(key)) expected.push('invoiceModuleAllowed');
+  if(key === 'customer') expected.push('customerRevenueAllowed');
   if(key === 'salesForecast') expected.push('salesHistoryAllowed');
   if(key === 'tax') expected.push('taxReportAllowed');
   if(key === 'bill' || key === 'latest') expected.push('invoiceReportAllowed');

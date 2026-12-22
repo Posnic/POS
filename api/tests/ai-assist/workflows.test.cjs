@@ -513,7 +513,8 @@ test('action discovery applies each current module permission to full and select
     'item.read item.write':'discount_items assign_barcodes create_variants category_prices restore_product withdraw_product define_bundle physical_stock stock_transfer branch_share',
     'category.read item.read item.write':'categorise_products',
     'category.read category.write':'create_category',
-    'receiving.write':'supplier_order',
+    'receiving.write':'supplier_order supplier_message',
+    'branch.write messaging.send_bulk messaging.send_sms':'campaign',
     'expense.read expense.write':'expense_create',
     'sales.write sales.read':'invoice_payment receipt_review',
     'sales.write':'cash_sale',
@@ -522,10 +523,11 @@ test('action discovery applies each current module permission to full and select
   assert.deepEqual(require('../../src/services/ai-assist-action-registry').manifest().map(x=>x.name).sort(),expected);
   const users=db.collection('users');
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{
-    allowed_actions:['sale_draft','sale_checkout','stock_count','purchase_order','expense_create']
+    allowed_actions:['sale_draft','sale_checkout','stock_count','purchase_order','expense_create','campaign','supplier_message']
   }},{upsert:true});
   const fields=[...new Set(Object.keys(policy).join(' ').split(' '))];
   const grants=Object.fromEntries(fields.map(field=>['access.'+field,true]));
+  grants['access.messaging.send_whatsapp']=false;
   const profiles=[];
   for(const [actor,bearer] of [[owner,token],[cashier,staffToken]]){
     await users.updateOne({_id:actor},{$set:{...grants,'access.dashboard.financials':true}});
@@ -877,16 +879,24 @@ test('saved outlet comparisons and receipts require the original records to rema
   await sales.insertOne({...scope,_id:sale,sale_process:'Add',date:new Date(),sales_id:'LOCAL-1',items_total:10});
   t.after(()=>sales.deleteOne({_id:sale}));
   const outlets=[branch,other].map(key=>({branch_id:String(key)}));
+  const product=await item('INBOUND-OUTLET',{name:'Outlet tea'});
+  const logs=db.collection('stocklogs');
+  const {insertedId:arrival}=await logs.insertOne({...scope,date:new Date(),action:'Add',
+    process:'Receive Purchase',view_item_id:product,item_name:'Outlet tea',item_quantity:3,reference:'LOCAL-2'});
+  t.after(()=>logs.deleteOne({_id:arrival}));
   const names=['compareBranchStock','suggestTransfers','fewestOutletBills','weakestOutlet','latest','inboundDeliveries'];
   const messages=names.map(name=>({role:'assistant',at:new Date(),payload:{
     intent:reportCapabilities[name].intent,answer:'Sample '+name,scope:{branch_id:String(branch),
       ...(!['latest','inboundDeliveries'].includes(name)?{outlets}:{})},
+    ...(name==='inboundDeliveries'?{arrival_sources:[String(arrival)],presentation:{rows:[['Outlet tea',3]]}}:{}),
     ...(name==='latest'?{receipt_context:String(sale),recent_sales:{entries:[{id:String(sale)}]}}:{})
   }}));
   await chats.insertOne({_id:id,license:String(license),branch_id:String(branch),user_id:String(cashier),messages});
   t.after(()=>chats.deleteOne({_id:id}));
   const results=[];
-  for(const change of ['initial','outlet removed','receipt moved','both','restored']){
+  for(const change of ['initial','outlet removed','receipt moved','both','delivery moved','restored']){
+    const hideArrival=change==='delivery moved';
+    await logs.updateOne({_id:arrival},{$set:{branch_id:hideArrival?other:branch}});
     const hideOutlet=change==='outlet removed'||change==='both',hideReceipt=change==='receipt moved'||change==='both';
     await users.updateOne({_id:cashier},{$set:{'access.receiving.read':true,'access.dashboard.financials':true,
       'access.report.read':true,branch_access:(hideOutlet?[branch]:[branch,other]).map(branch_id=>({branch_id}))}});
@@ -896,9 +906,9 @@ test('saved outlet comparisons and receipts require the original records to rema
     const visible=[];
     for(const [i,name] of names.entries()){
       const {payload}=chat.messages[i];
-      if(name==='latest'?hideReceipt:name!=='inboundDeliveries'&&hideOutlet){
+      if(name==='latest'?hideReceipt:name==='inboundDeliveries'?hideArrival:hideOutlet){
         assert.equal(payload.intent,'restricted',change+' '+name);
-        for(const marker of ['Sample ',String(other),String(sale)])assert.ok(!JSON.stringify(payload).includes(marker));
+        for(const marker of ['Sample ','Outlet tea',String(other),String(sale),String(arrival)])assert.ok(!JSON.stringify(payload).includes(marker));
       }else{
         assert.equal(payload.answer,'Sample '+name,change+' '+name);
         visible.push(name);

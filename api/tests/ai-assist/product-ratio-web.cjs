@@ -1,3 +1,4 @@
+/* global document, innerWidth */
 'use strict';
 const assert=require('node:assert/strict');
 const path=require('node:path');
