@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "รูปแบบหน้าขาย",
+  "lang_touch_layout": "จอสัมผัส",
+  "lang_keyboard_sales": "ขายด้วยแป้นพิมพ์",
+  "lang_modern_layout": "ทันสมัย",
+  "lang_last_change": "การเปลี่ยนแปลงล่าสุด",
   "lang_quick_stock": "สต็อกด่วน",
   "lang_add_stock": "เพิ่มสต็อก",
   "lang_reduce_stock": "ลดสต็อก",

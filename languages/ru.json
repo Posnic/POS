@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Вид экрана продажи",
+  "lang_touch_layout": "Сенсорный",
+  "lang_keyboard_sales": "Продажа с клавиатуры",
+  "lang_modern_layout": "Современный",
+  "lang_last_change": "Последнее изменение",
   "lang_quick_stock": "Быстрый учёт",
   "lang_add_stock": "Добавить остаток",
   "lang_reduce_stock": "Уменьшить остаток",

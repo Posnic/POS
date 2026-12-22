@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Försäljningsvy",
+  "lang_touch_layout": "Pekskärm",
+  "lang_keyboard_sales": "Försäljning med tangentbord",
+  "lang_modern_layout": "Modern",
+  "lang_last_change": "Senaste ändringen",
   "lang_quick_stock": "Snabblager",
   "lang_add_stock": "Öka lagret",
   "lang_reduce_stock": "Minska lagret",

@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Salgslayout",
+  "lang_touch_layout": "Berøring",
+  "lang_keyboard_sales": "Salg med tastatur",
+  "lang_modern_layout": "Moderne",
+  "lang_last_change": "Seneste ændring",
   "lang_quick_stock": "Hurtig lagerføring",
   "lang_add_stock": "Tilføj lager",
   "lang_reduce_stock": "Reducer lager",

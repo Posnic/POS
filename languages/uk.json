@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "Вигляд екрана продажу",
+  "lang_touch_layout": "Сенсорний",
+  "lang_keyboard_sales": "Продаж із клавіатури",
+  "lang_modern_layout": "Сучасний",
+  "lang_last_change": "Остання зміна",
   "lang_quick_stock": "Швидкий облік",
   "lang_add_stock": "Додати запас",
   "lang_reduce_stock": "Зменшити запас",
