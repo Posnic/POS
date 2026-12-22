@@ -33275,6 +33275,73 @@ test('read-only estimates reconcile inclusive and exclusive catalog taxes with c
   if(process.env.PRICE_ESTIMATE_REPORT) fs.writeFileSync(process.env.PRICE_ESTIMATE_REPORT,
     JSON.stringify({question,reply,sale:{receipt:booked.sales_id,total:booked.sales_total,tax:booked.tax},fractionalPrice:{estimate:fraction.answer,total:latest.sales_total,receipt:latest.sales_id}},null,2));
 });
+if(process.env.ASSIST_REVISED_WEB)for(const width of [390,320,768,1440])
+test('web invoice revision retires the earlier payment button at '+width,async t=>{
+  const dir=process.env.ASSIST_REVISED_WEB;
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),number='INV-WEB-'+width;
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:number,sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:number,
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  const prompts=['Collect full balance by card for invoice '+number,'Collect 35.75 by UPI for invoice '+number];
+  const {page,waitText}=await openReviewWidget(t,width,dir,prompts[0],null);
+  const send=async text=>{
+    await page.type('#ai-assist-chat textarea',text);
+    await page.keyboard.press('Enter');
+  };
+  await waitText('.assist-collection','Confirm payment received');
+  await send(prompts[1]);
+  await page.waitForFunction(()=>document.querySelectorAll('.assist-collection').length===2);
+  const cards=await page.$$eval('.assist-collection',rows=>rows.map(row=>({
+    state:row.dataset.state,buttons:row.querySelectorAll('button').length,text:row.innerText,
+    fits:row.scrollWidth<=row.clientWidth+1
+  })));
+  const save=data=>fs.writeFileSync(path.join(dir,'revision-'+width+'.json'),JSON.stringify({prompts,cards,...data},null,2));
+  save({});
+  assert.equal(cards[0].buttons,0);
+  assert.equal(cards[0].state,'replaced');
+  assert.match(cards[0].text,/No payment submitted/);
+  assert.equal(cards[1].state,'review');
+  assert.match(cards[1].text,/35\.75/);
+  assert.ok(cards.every(card=>card.fits));
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  await page.focus('.assist-collection[data-state="review"] button:first-child');
+  await page.screenshot({path:path.join(dir,'review-'+width+'.png')});
+  await page.keyboard.press('Enter');
+  await waitText('.assist-collection[data-state="saved"]','Payment recorded.');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/invoices/payment').map(e=>e.body.collection));
+  const saved=await invoices.findOne({_id:invoiceId});
+  const pending=(await sales.findOne({_id:saleId})).payment_pending;
+  save({calls,pending,payments:saved.payments.map(p=>({method:p.method,amount:p.amount}))});
+  assert.deepEqual(calls.map(c=>[c.amount,c.method]),[[3575,'UPI']]);
+  assert.equal(saved.payments.length,1);
+  assert.equal(saved.payments[0].amount,35.75);
+  assert.equal(pending,84.25);
+  if(width===390){
+    const otherId=new ObjectId(),otherSale=new ObjectId();
+    await invoices.insertOne({...scope,_id:otherId,invoice_id:'INV-OTHER-WEB',sale_id:otherSale,status:'unpaid',balance:40,total:40});
+    await sales.insertOne({...scope,_id:otherSale,source_invoice_id:otherId,sales_id:'INV-OTHER-WEB',
+      currencyCode:'INR',currencyDigits:2,sales_total:40,payment_status:'Unpaid',payment_pending:40});
+    t.after(async()=>{
+      await invoices.deleteOne({_id:otherId});
+      await sales.deleteOne({_id:otherSale});
+    });
+    await send('Collect 10 cash for invoice INV-OTHER-WEB');
+    await page.waitForFunction(()=>document.querySelectorAll('.assist-collection').length===3);
+    await send('Collect 15 cash for invoice '+number);
+    await page.waitForFunction(()=>document.querySelectorAll('.assist-collection').length===4);
+    const states=await page.$$eval('.assist-collection',rows=>rows.map(row=>[row.dataset.state,row.querySelectorAll('button').length]));
+    assert.deepEqual(states,[['replaced',0],['saved',0],['review',2],['review',2]]);
+    assert.equal((await sales.findOne({_id:otherSale})).payment_pending,40);
+    assert.equal((await sales.findOne({_id:saleId})).payment_pending,84.25);
+    fs.writeFileSync(path.join(dir,'separate-invoices.json'),JSON.stringify(states));
+  }
+});
+
 if(process.env.ASSIST_COLLECTION_WEB)for(const language of ['en','hi','ta'])for(const mode of ['cancel','wrong','lost'])
 test('invoice collection web recovery '+mode+' '+language,async t=>{
   const key=mode+(language==='en'?'':'-'+language);

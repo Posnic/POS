@@ -7339,6 +7339,8 @@ $(function () {
     }
     // Keep translated labels separate from the signed method and amount.
     const invoiceLabels={
+        "Replaced":["बदली गई","மாற்றப்பட்டது"],
+        "A newer review replaced this one. No payment submitted.":["इसकी जगह नई समीक्षा आई है। भुगतान नहीं भेजा गया।","இதற்குப் பதிலாகப் புதிய பரிசீலனை வந்துள்ளது. பணம் அனுப்பப்படவில்லை."],
         "Payment method":["भुगतान का तरीका","முறை"],
         "Cash":["नकद","ரொக்கம்"],
         "Card":["कार्ड","கார்டு"],
@@ -7395,7 +7397,19 @@ $(function () {
             line(label('Check the outlet and request a new invoice payment review.'));
             return;
         }
+        // Only retire untouched proposals. A lost receipt must keep its
+        // original request ID and retry control, even after a new question.
+        feed.children('.assist-collection[data-state="review"]').each(function(){
+            const previous=$(this);
+            if(previous.data('invoiceId')!==c.invoice_id)return;
+            const previousLabel=key=>invoiceLabel(previous.attr('lang'),key);
+            previous.attr('data-state','replaced');
+            previous.find('.assist-record-actions').remove();
+            previous.find('.assist-collection-title span').text(previousLabel('Replaced'));
+            previous.find('[role=status]').text(previousLabel('A newer review replaced this one. No payment submitted.'));
+        });
         const card=$('<section class="assist-collection">').attr('lang',translated?language:'en').attr('aria-label',label('Payment for invoice ')+c.number).appendTo(feed);
+        card.data('invoiceId',c.invoice_id);
         const heading=$('<div class="assist-collection-title">').appendTo(card);
         $('<strong>').text(label('Invoice ')+c.number).appendTo(heading);
         const badge=$('<span>').appendTo(heading);
