@@ -220,6 +220,7 @@ async function fromChat(req,text,prefs){
     if([400,409].includes(e.status))return prompt(e.message);
     throw e;
   }
+  await verifyAccess();
   const manager=review.approvalRequired&&!['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase());
   return {intent,stock_review:review.operationId,manager,
     stock_snapshot:snapshot(c,mode,{...review.lines[0],sku:p.itemid,unit:p.unit}),answer:manager?'Manager approval required in Stock Counts.':'Review the inventory change. Stock has not changed.',
@@ -236,6 +237,7 @@ function snapshot(c,mode,line){
 }
 
 async function decide(req,res){
+  res.set('Cache-Control','private, no-store');
   try{
     const prefs=await platform.getPreferences(req);
     const c=await authorize(req,prefs,true);
@@ -251,7 +253,10 @@ async function decide(req,res){
     const result=action==='cancel'
       ?await inventory.cancel({...req,body:{reason:'Cancelled in AI Assist'}},{verifyAccess})
       :await inventory.confirm(req,{verifyAccess});
-    if(result.state==='cancelled')return res.json({type:'success',data:{reference:id,answer:'Inventory review cancelled.',state:result.state}});
+    if(result.state==='cancelled'){
+      await verifyAccess();
+      return res.json({type:'success',data:{reference:id,answer:'Inventory review cancelled.',state:result.state}});
+    }
     const l=result.lines[0];
     if(action!=='confirm'||result.state!=='complete'||result.operationId!==id||result.mode!==doc.mode||
        result.lines.length!==1||l.itemId!==reviewed.itemId||!result.applied.includes(l.itemId)||
@@ -259,6 +264,7 @@ async function decide(req,res){
       fail('Stock changed. Check the current balance and prepare a new review.',409);
     const logs=await req.db.collection('stocklogs').find({license:c.license,branch_id:c.branchId,
       reference:id,stocklog:true},{projection:{view_item_id:1,action:1,opening_balance:1,closing_balance:1,count:1}}).limit(2).toArray();
+    await verifyAccess();
     const log=logs[0];
     if(logs.length!==1 || !new ObjectId(l.itemId).equals(log.view_item_id) || log.action!==doc.mode ||
        log.opening_balance!==l.actualOpening/1000 || log.closing_balance!==l.actualClosing/1000 ||

@@ -51619,6 +51619,112 @@ for(const step of ['prepare','confirm','cancel','confirmed','cancelled']){
   });
 }
 
+for(const [mode,question,balance] of [
+  ['damage','Record damage 2 SKU TEA',8],['loss','Record loss 1 SKU TEA',9],['count','Physical count for SKU TEA is 6',6]
+])for(const stage of ['prepare','claim','result','replay'])
+test('inventory rechecks operator at '+stage+' for '+mode,async t=>{
+  const users=db.collection('users'),branches=db.collection('branches'),auth={bearer:staffToken};
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{'inventory_policy.approvalActions':[]}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  const grant=write=>users.updateOne({_id:cashier},{$set:{'access.item.write':write}});
+  await grant(true);
+  const sku=await item('TEA',{name:'Green tea',unit:'packs'});
+  const start=()=>post('ask',{question},auth);
+  let review=stage==='prepare'?null:await start();
+  const confirm=()=>post('physical-stock/'+review.stock_review+'/confirm',{stock_snapshot:review.stock_snapshot},auth);
+  if(stage==='replay')await confirm();
+  const snapshot=async()=>{
+    const product=await db.collection('items').findOne({_id:sku});
+    const operations=await db.collection('inventory_operations').find({...scope,'lines.itemId':String(sku)}).toArray();
+    const logs=await db.collection('stocklogs').find({...scope,view_item_id:sku}).toArray();
+    return {balance:product.available_quantity,states:operations.map(x=>x.state),
+      logs:logs.map(x=>[x.action,x.opening_balance,x.closing_balance])};
+  };
+  const before=await snapshot(),late=['result','replay'].includes(stage);
+  const proto=Object.getPrototypeOf(branches),find=proto.find,findOne=proto.findOne;
+  let changed=false;
+  const revoke=async()=>{changed=true;await grant(false);};
+  const hook=late?t.mock.method(proto,'find',function(...args){
+    const cursor=find.apply(this,args);
+    if(this.collectionName==='stocklogs' && args[0]?.reference===review.stock_review && args[0]?.stocklog===true){
+      const load=cursor.toArray.bind(cursor);
+      cursor.toArray=async()=>{const rows=await load();await revoke();return rows;};
+    }
+    return cursor;
+  }):t.mock.method(proto,'findOne',async function(...args){
+    const row=await findOne.apply(this,args);
+    if(!changed && this.collectionName==='branches' && args[1]?.projection?.inventory_policy===1 &&
+        args[1]?.projection?.isActive===1)await revoke();
+    return row;
+  });
+  const endpoint=review?'physical-stock/'+review.stock_review+'/confirm':'ask';
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+endpoint,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(review?{stock_snapshot:review.stock_snapshot}:{question})});
+  }finally{
+    hook.mock.restore();
+    await grant(true);
+  }
+  const reply=await response.json(),after=await snapshot();
+  const evidence={question,stage,mode,changed,status:response.status,returned:reply.data!=null,before,after};
+  const save=()=>{if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,mode+'-'+stage+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.ok(changed);
+  assert.equal(response.status,403);
+  assert.equal(evidence.returned,false);
+  const expected={balance,states:['complete'],logs:[[mode,10,balance]]};
+  assert.deepEqual(after,late?expected:before);
+  if(!review)review=await start();
+  const restored=await confirm();
+  assert.equal(restored.state,'complete');
+  assert.deepEqual(await confirm(),restored);
+  evidence.final=await snapshot();
+  assert.deepEqual(evidence.final,expected);
+  save();
+});
+
+for(const state of ['prepared','cancelled'])
+test('inventory withholds a saved '+state+' response after access changes',async t=>{
+  const grant=write=>db.collection('users').updateOne({_id:cashier},{$set:{'access.item.write':write}});
+  const auth={bearer:staffToken};
+  await grant(true);
+  const id=await item('TEA',{name:'Green tea',unit:'packs'});
+  const body={question:'Record damage 2 SKU TEA'};
+  const review=state==='cancelled'?await post('ask',body,auth):null;
+  const cancel=id=>'physical-stock/'+id+'/cancel';
+  const route=review?cancel(review.stock_review):'ask';
+  const operations=db.collection('inventory_operations'),proto=Object.getPrototypeOf(operations),find=proto.findOne;
+  let changed=false;
+  const hook=t.mock.method(proto,'findOne',async function(...args){
+    const row=await find.apply(this,args);
+    if(!changed && this.collectionName==='inventory_operations' && row?.state===state && row.lines[0].itemId===String(id)){
+      changed=true;
+      await grant(false);
+    }
+    return row;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(review?{}:body)});
+  }finally{
+    hook.mock.restore();
+    await grant(true);
+  }
+  const reply=await response.json();
+  assert.ok(changed);
+  assert.equal(response.status,403);
+  assert.ok(reply.data==null);
+  const saved=await operations.findOne({...scope,'lines.itemId':String(id)});
+  assert.equal(saved.state,state);
+  for(let i=0;i<2;i++)assert.equal((await post(cancel(saved._id),{},auth)).state,'cancelled');
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+  assert.equal(await db.collection('stocklogs').countDocuments({...scope,view_item_id:id}),0);
+});
+
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});

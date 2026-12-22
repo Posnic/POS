@@ -306,6 +306,8 @@ async function prepare(req, deps = {}) {
   }
   await deps.verifyAccess?.();
   const approval = await needsApproval(req, c, body.mode, deps.review);
+  // The outlet policy read can outlive the operator's permission to prepare.
+  if (deps.review) await deps.verifyAccess?.();
   const doc = {
     _id,
     ...wall(c),
@@ -486,6 +488,9 @@ async function confirm(req, deps = {}) {
     )
   )
     mobile.fail('A manager must approve this operation.', 403);
+  // Revalidate after the policy lookup, before the first change. Once claimed,
+  // finish the stock movement and journal together even if the login changes.
+  if (doc.assistReview) await deps.verifyAccess?.();
   const claimed = await operations.updateOne(
     { _id: doc._id, state: { $in: doc.assistReview ? ['prepared','applying'] : ['prepared', 'applying', 'conflict'] } },
     { $set: { state: 'applying', confirmedBy: c.userId } }
