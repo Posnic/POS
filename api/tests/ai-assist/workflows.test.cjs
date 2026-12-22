@@ -58082,6 +58082,91 @@ test('individual price list overrides category only for the reviewed customer an
  if(process.env.PERSONAL_PROOF)fs.writeFileSync(process.env.PERSONAL_PROOF,JSON.stringify(proof,null,2));
 });
 
+for(const change of ['legacy','tagged','pending']){
+  test('purchase cost visibility before repricing and supplier export '+change,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    t.after(async()=>{
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    const receipts=db.collection('receivings'),vendor=new ObjectId();
+    const tea=await item('PRICE-802',{name:'Green tea',company_price:22,tax_type:'exclusive'});
+    const read=()=>db.collection('items').findOne({_id:tea});
+    const buy=(name,price,days)=>({...scope,supplier_name:name,supplier_id:name==='Leaf'?vendor:new ObjectId(),
+      receiving_id:name+'-'+days,date:new Date(Date.now()-days*86400000),receiving_status:'Received',currencyCode:'INR',
+      items:[{item_id:tea,item_name:'Green tea',item_sku:'PRICE-802',item_price:price,item_quantity:3,qty_received:3,
+        item_unit:'qty',tax_type:'exclusive',item_tax:0}]});
+    const last=buy('Leaf',22,1);
+    if(change==='legacy')last.receiving_id='R-DEMO-802';
+    if(change==='tagged')last.demo_pack='sample';
+    await receipts.insertMany([buy('Grove',17,4),buy('Leaf',20,3),last]);
+    const prices='Compare supplier prices over the last six months';
+    const question='Increase selling prices when purchase costs increase.';
+    const report=await ask(prices),review=await ask(question);
+    assert.ok(review.proposal,review.answer);
+    const price=data=>data.presentation.rows.find(row=>row[1]==='Leaf')[4];
+    assert.equal(price(report),22);
+    if(change==='pending')await receipts.updateOne({_id:last._id},{$set:{stock_movement_pending:{action:'return',token:new ObjectId()}}});
+    else await show(false);
+    const current=await ask(prices),proposal=await ask(question);
+    const proof={change,prices,question,earlier:price(report),current:price(current),suggested:!!proposal.proposal,answer:proposal.answer};
+    try{
+      await post('reviews/'+review.proposal+'/confirm',{},{status:409,onStatus:value=>proof.http=value});
+      const download=r=>({intent:r.intent,period:r.period,signature:r.scope.signature,report_branch:String(branch)});
+      await post('reports/supplier-prices',download(report),{status:409});
+      const exported=await post('reports/supplier-prices',download(current));
+      proof.exported=exported.rows.find(row=>row[1]==='Leaf')[4];
+      assert.equal(proof.exported,20);
+      assert.equal(proof.current,20);
+      assert.equal(proof.suggested,false);
+    }finally{
+      proof.selling=(await read()).selling_price;
+      proof.entries=await db.collection('price_history').countDocuments({...scope,item_id:tea,field:'selling_price'});
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/price-'+change+'.json',JSON.stringify(proof,null,2));
+      assert.deepEqual([proof.selling,proof.entries],[50,0]);
+    }
+  });
+}
+
+test('purchase cost visibility blocks stale fallback on either side of a price increase',async()=>{
+  const receipts=db.collection('receivings'),supplier_id=new ObjectId();
+  const tea=await item('PENDING-802',{name:'Green tea',company_price:22,tax_type:'exclusive'});
+  const buy=(days,price)=>({...scope,supplier_id,supplier_name:'Leaf',receiving_id:'LEAF-'+days,
+    date:new Date(Date.now()-days*86400000),receiving_status:'Received',currencyCode:'INR',
+    items:[{item_id:tea,item_price:price,item_quantity:3,qty_received:3,item_unit:'qty',tax_type:'exclusive',item_tax:0}]});
+  const earlier=buy(4,18),prior=buy(3,20),latest=buy(2,22),next=buy(1,24);
+  await receipts.insertMany([earlier,prior,latest]);
+  const question='Increase selling prices when purchase costs increase.';
+  const pending={$set:{stock_movement_pending:{action:'return',token:new ObjectId()}}};
+  const ready={$unset:{stock_movement_pending:''}};
+  const steps=[];
+  const check=async(label,expected)=>{
+    const answer=await ask(question);
+    steps.push({label,answer:answer.answer,suggested:!!answer.proposal});
+    assert.equal(!!answer.proposal,expected);
+    if(expected)assert.equal(answer.presentation.rows[0][3],'52.00');
+    else assert.match(answer.answer,/unfinished stock movement/i);
+  };
+  await check('Original pair',true);
+  await receipts.updateOne({_id:prior._id},pending);
+  await check('Earlier cost under review',false);
+  await receipts.updateOne({_id:prior._id},ready);
+  await receipts.insertOne({...next,...pending.$set});
+  await check('Newer purchase under review',false);
+  await receipts.deleteOne({...scope,receiving_id:next.receiving_id});
+  await check('Original pair available again',true);
+  assert.equal((await db.collection('items').findOne({_id:tea})).selling_price,50);
+  assert.equal(await db.collection('price_history').countDocuments({...scope,item_id:tea,field:'selling_price'}),0);
+  if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/price-fallback.json',JSON.stringify({question,steps},null,2));
+});
+
 test('purchase cost repricing preserves unit profit once per receiving',async t=>{
  const items=db.collection('items'),receipts=db.collection('receivings'),vendor=new ObjectId();
  const tea=await item('RISE',{name:'Green tea',company_price:20.15,tax_type:'exclusive'});

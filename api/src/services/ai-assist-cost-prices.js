@@ -27,10 +27,11 @@ async function review(req,db,op,options={}){
   const {currencyCode:currency,currencyDigits:digits}=policy(branch);
   if(!currency||digits>2)fail('Review currency precision in Edit prices.');
   const demo=await require('./demo-data').filter(req.tenantContext);
-  const receipts=db.collection('receivings').find({...scope,...demo,receiving_status:'Received',
-    date:{$lte:new Date()},is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true},
+  const purchases=await require('./purchase-visibility').purchaseScope(req.tenantContext);
+  const receipts=db.collection('receivings').find({...purchases,receiving_status:'Received',
+    date:{$lte:new Date()},training:{$ne:true},is_training:{$ne:true},
     status:{$nin:['draft','void','cancelled','Cancelled','Void','Draft']}},
-    {...options,projection:{items:1,date:1,supplier_id:1,currencyCode:1}}).sort({date:-1,_id:-1}).maxTimeMS(15000);
+    {...options,projection:{items:1,date:1,supplier_id:1,currencyCode:1,stock_movement_pending:1}}).sort({date:-1,_id:-1}).maxTimeMS(15000);
   const pairs=new Map();
   let scanned=0;
   for await(const doc of receipts){
@@ -43,7 +44,7 @@ async function review(req,db,op,options={}){
       const pair=pairs.get(id);
       if(pair.at(-1)?.id===String(doc._id)){pair.at(-1).ambiguous=true;continue;}
       if(pair.length===2)continue;
-      pair.push({id:String(doc._id),date:doc.date,supplier:String(doc.supplier_id||''),currency:doc.currencyCode||currency,
+      pair.push({id:String(doc._id),pending:!!doc.stock_movement_pending,date:doc.date,supplier:String(doc.supplier_id||''),currency:doc.currencyCode||currency,
         qty:line.qty_received??line.item_quantity,unit:String(line.item_unit||'qty').trim().toLowerCase(),
         basis:line.tax_type||'',tax:line.item_tax??line.tax,price:line.item_price});
     }
@@ -63,6 +64,8 @@ async function review(req,db,op,options={}){
   const items=db.collection('items').find({...scope,...demo,...activeCatalog()},{...options,projection}).sort({_id:1}).maxTimeMS(15000);
   for await(const item of items){
     const [latest,previous]=pairs.get(String(item._id))||[];
+    // Never substitute a stale pair while the latest cost is being reconciled.
+    if(latest?.pending||previous?.pending){skip('Unfinished stock movement');continue;}
     if(!previous)continue;
     if(latest.id===item.cost_receipt_id){skip('Already applied');continue;}
     const old=minor(previous.price,digits),now=minor(latest.price,digits),price=minor(item.selling_price,digits);

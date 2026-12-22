@@ -99,9 +99,9 @@ function number(value) {
 // Opening an order does not receive stock. Use the first positive movement
 // per receipt and product so a split delivery introduces its quoted price once.
 // Direct purchases and older installations without logs keep the ledger date.
-async function datedReceipts(db,scope,visibility,date) {
+async function datedReceipts(db,scope,purchases,date) {
   const wall={...scope,is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}};
-  const filter={...wall,...visibility,date:{$lte:date.$lte},
+  const filter={...wall,...purchases,stock_movement_pending:{$exists:false},date:{$lte:date.$lte},
     status:{$nin:['draft','void','cancelled']},
     receiving_status:{$nin:['Open','Ordered','Cancelled','FullReturn','Draft','Void']}};
   if(date.$gte) filter.$or=[{date:{$gte:date.$gte}},{updated_date:{$gte:date.$gte}}];
@@ -161,7 +161,8 @@ async function read(req, prefs, intent, period, watch) {
   const date={$lte:new Date(Math.min(+range.end_date,+now))};
   if(range.start_date)date.$gte=range.start_date;
   const visibility=await require('./demo-data').filter({branchId,licenseId});
-  const cursor=await datedReceipts(db,{branch_id:branchId,license:licenseId},visibility,date);
+  const purchases=await require('./purchase-visibility').purchaseScope(req.tenantContext);
+  const cursor=await datedReceipts(db,{branch_id:branchId,license:licenseId},purchases,date);
   const groups=new Map();
   // A new receipt can invalidate a comparison even if the conflicting group
   // stays excluded. Bind exports to the source set as well as the output.
