@@ -1,4 +1,5 @@
 import { language, direction, checkoutText } from './language.mjs';
+import { savedPreview } from './sandbox-receipt.mjs';
 import { mountSale } from './new-sale.mjs';
 
 async function start(client) {
@@ -24,6 +25,7 @@ async function start(client) {
             },xhr=>{
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
                 error.response=xhr.responseJSON;
+                error.uncertain=!xhr.status || xhr.status===408 || xhr.status>=500;
                 reject(error);
             });
         });
@@ -43,7 +45,30 @@ async function start(client) {
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     mountSale(root,{
-        ...session,shop:session.shop+' · Sandbox · Walk-in cash',locale,t,
+        ...session,shop:session.shop+' · Sandbox',locale,t,
+        savedPreview:session.canPreview?savedPreview:undefined,
+        allowDeferred:false,
+        ...(session.canFind?{
+            async findCustomers(query){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'customers/getCustomersAjaxList',data:{query,limit:12},timeout:15000
+                },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
+                check();
+                return response.suggestions.map(({id,name,phone})=>({id,name,phone}));
+            }
+        }:{}),
+        ...(session.canCreate?{
+            customerFields:['phone','email','address'],
+            async createCustomer(data){
+                check();
+                const result=await post('customers',data);
+                const id=result.data?._id || result.data?.id;
+                if(!id || !result.data?.name || owner().branch!==session.branch || owner().user!==session.user)
+                    throw Object.assign(Error('Check the customer list before trying again.'),{uncertain:true});
+                return {id,name:result.data.name};
+            }
+        }:{}),
         loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
             response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
@@ -52,10 +77,12 @@ async function start(client) {
             check();
             return post('sales/keyboard-preview',{...draft,...shift});
         },
-        async pay(draft,total,key){
+        async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
-            const entry=journal.save({...draft,...shift,sales_total:total,payment_mode:'Cash',
-                multi_payment:{Cash:total},idempotencyKey:key});
+            if(wallet || credit || approval)throw Error('Use Classic for this payment.');
+            const payments=allocation || {Cash:total};
+            const entry=journal.save({...draft,...shift,sales_total:total,payment_mode:Object.keys(payments).join(', '),
+                multi_payment:payments,idempotencyKey:key});
             if(entry.state!=='pending')throw Error('Review your previous sale in Classic.');
             try{
                 const result=await post('sales',entry.payload,key);

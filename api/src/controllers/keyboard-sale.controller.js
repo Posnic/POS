@@ -56,7 +56,9 @@ module.exports = async function keyboardSale(req, res, next) {
       if (!register)
         return res.status(409).json({ message: 'Open your register in Classic first.' });
     }
-    if (!(await paymentMethods.read(db, branch)).includes('Cash'))
+    const methods = await paymentMethods.read(db, branch);
+    const canFind = sales.checkPermission('customer', 'read', req.user);
+    if (!methods.includes('Cash'))
       return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
     res.set('Cache-Control', 'no-store');
     const filter = {
@@ -89,6 +91,9 @@ module.exports = async function keyboardSale(req, res, next) {
         user: String(scope.userId),
         shop: branch.branch_name,
         currency: currencyCode,
+        canFind,
+        canCreate: canFind && sales.checkPermission('customer', 'write', req.user),
+        canPreview: sales.checkPermission('sales', 'read', req.user),
         digits: money.currencyDigits,
         registerName: register?.register_name,
         registerId: register?._id,
@@ -106,7 +111,7 @@ module.exports = async function keyboardSale(req, res, next) {
       !Array.isArray(items) ||
       !items.length ||
       items.length > 100 ||
-      customer_id ||
+      (customer_id && (!canFind || !validId(customer_id))) ||
       !amount(extra_discount) ||
       !['price', 'percent'].includes(extra_discount_type) ||
       items.some(
@@ -119,6 +124,19 @@ module.exports = async function keyboardSale(req, res, next) {
       )
     )
       return res.status(422).json({ message: 'Check quantities and discounts.' });
+    if (
+      customer_id &&
+      !(await db.collection('customers').findOne(
+        {
+          _id: new ObjectId(customer_id),
+          license,
+          branch_id: branchId,
+          is_deleted: { $ne: true },
+        },
+        { projection: { _id: 1 } }
+      ))
+    )
+      return res.status(422).json({ message: 'Check customer availability.' });
     const ids = items.map((line) => new ObjectId(line.item_id));
     if (
       (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
@@ -127,6 +145,7 @@ module.exports = async function keyboardSale(req, res, next) {
     const result = await service.previewSale(
       {
         dine_type: '',
+        customer_id: customer_id || '',
         register_id: register?._id?.toString() || '',
         extra_discount,
         extra_discount_type,
@@ -147,7 +166,12 @@ module.exports = async function keyboardSale(req, res, next) {
       scope
     );
     if (!result.status) return res.status(422).json({ message: result.message });
-    return res.json(result.data);
+    // Record only manual tenders, never initiate a provider charge.
+    const manualMethods =
+      branch.enable_multi_payment === true
+        ? methods.filter((method) => ['Card', 'Upi'].includes(method))
+        : [];
+    return res.json({ ...result.data, manualMethods });
   } catch (err) {
     return next(err);
   }

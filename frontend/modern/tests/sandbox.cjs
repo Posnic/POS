@@ -36,6 +36,25 @@ async function run(){
         assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--no-customers')){
+            assert.equal(await page.$('#choose-customer,#new-customer'),null);
+            const results=await page.evaluate(async()=>{
+                const status=(method,url,data)=>new Promise(resolve=>window.PosnicPro[method]({
+                    url,data,quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status)));
+                return [await status('get','customers/getCustomersAjaxList',{query:'Test'}),
+                    await status('post','customers',JSON.stringify({name:'Denied fixture'}))];
+            });
+            assert.deepEqual(results,[403,403]);
+            assert.equal(await fixture.db.collection('customers').countDocuments(),0);
+            console.log('Restricted customer actions hidden and denied');
+            return;
+        }
+        if(process.argv.includes('--checkout')){
+            await require('./checkout.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         const count=process.argv.includes('--minute')?60:2;
         const start=performance.now();
         const durations=[];
