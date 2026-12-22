@@ -8555,7 +8555,7 @@ test('pending receipt '+route+' rechecks '+change+' before delivery',async t=>{
   assert.doesNotMatch(body.toString(),/PRIVATE-RECEIPT|%PDF/);
 });
 
-for(const change of ['shop checkout','read mode','approval mode','role','session','closed shift'])
+for(const change of ['shop checkout','read mode','approval mode','role','session','closed shift','shift closed during mode check'])
 test('pending receipt print rechecks '+change+' before queueing',async t=>{
   const sale=new ObjectId(),shops=db.collection('branches'),jobs=db.collection('printjobs');
   const previous=await shops.findOne({_id:branch});
@@ -8580,6 +8580,14 @@ test('pending receipt print rechecks '+change+' before queueing',async t=>{
     else if(change==='read mode')await setMode('read');
     else if(change==='approval mode')await setMode('ask');
     else if(change==='closed shift')await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false}});
+    else if(change==='shift closed during mode check'){
+      const access=require('../../src/services/ai-assist-access'),requireMode=access.requireMode;
+      t.mock.method(access,'requireMode',async function(...args){
+        const mode=await requireMode.apply(this,args);
+        await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false}});
+        return mode;
+      },{times:1});
+    }
     else await db.collection('users').updateOne({_id:owner},{$set:change==='role'?{'access.pos.reprint_receipt':false}:{authVersion:1}});
     return value;
   });
@@ -8589,6 +8597,45 @@ test('pending receipt print rechecks '+change+' before queueing',async t=>{
   if(change==='approval mode')assert.equal(result.data.confirmationRequired,true);
   else assert.ok(!result.data);
   assert.equal(await jobs.countDocuments({branch_id:branch}),prior);
+});
+
+for(const change of ['closed','replaced'])
+test('paired receipt status rejects a shift '+change+' while loading the job',async t=>{
+  const shops=db.collection('branches'),sales=db.collection('sales'),jobs=db.collection('printjobs');
+  const sessions=db.collection('user_sessions'),users=db.collection('users');
+  const previous=await shops.findOne({_id:branch});
+  const sale=new ObjectId(),session=new ObjectId(),requestId=String(new ObjectId());
+  t.after(async()=>{
+    await shops.replaceOne({_id:branch},previous);
+    await sessions.deleteOne({_id:session});
+    await jobs.deleteMany({branch_id:branch,'payload.billNo':'SHIFT-501'});
+    await sales.deleteOne({_id:sale});
+  });
+  await shops.updateOne({_id:branch},{$set:{module_mobile_pos_enable:true,'mobile_pos.tillId':'counter'}});
+  await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await sessions.insertOne({...scope,_id:session,user_id:owner,is_active:true,logout_time:null,login_time:new Date(Date.now()-60000)});
+  await sales.insertOne({...scope,_id:sale,date:new Date(),sales_id:'SHIFT-501',sale_process:'Add',sales_total:70,payment_status:'Paid',payment_mode:'Cash'});
+  const bearer=jwt.sign({id:String(owner),device_id:'assist-mobile-test',branch_id:String(branch)},secret,{expiresIn:'1h'});
+  const route='receipts/'+sale+'/print';
+  const queued=await post(route,{destination:'till',confirmed:true,requestId},{bearer});
+  const status=assistant+route+'/'+requestId;
+  assert.equal((await call(status,{bearer})).status,'queued');
+  const before=await jobs.findOne({_id:new ObjectId(queued.jobId)});
+  assert.ok(before);
+  const prototype=Object.getPrototypeOf(jobs),findOne=prototype.findOne;
+  let switched=false;
+  t.mock.method(prototype,'findOne',async function(...args){
+    const row=await findOne.apply(this,args);
+    if(!switched&&this.collectionName==='printjobs'&&row){
+      switched=true;
+      await sessions.updateOne({_id:session},{$set:change==='closed'?{is_active:false}:{login_time:new Date()}});
+    }
+    return row;
+  });
+  const result=await call(status,{bearer,status:403,envelope:true});
+  assert.ok(switched);
+  assert.equal(result.data,undefined);
+  assert.deepEqual(await jobs.findOne({_id:before._id}),before);
 });
 
 test('paired mobile print confirmation queues one receipt at the configured till on concurrent retries',async t=>{
