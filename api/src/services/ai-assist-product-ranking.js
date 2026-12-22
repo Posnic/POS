@@ -39,7 +39,19 @@ function visibleRankings(user, insights) {
   const access = insights ? rankingAccess(user) : 'none';
   if (access === 'none') return [];
   if (access === 'all') return undefined;
-  return [...intents, ...breakdowns].filter((intent) => !requiresItems(intent));
+  // Mixed dashboards can include receipt and inventory sections. Include
+  // the permitted section names so an already open answer can be checked
+  // against the same component rules as a reloaded transcript.
+  const { commerceReports, reportCapabilities } = require('./ai-assist-report-capabilities');
+  const sections = commerceReports.map((name) => reportCapabilities[name].intent);
+  const candidates = new Set([
+    ...intents,
+    ...breakdowns,
+    ...sections,
+    'business_performance',
+    'commerce_review',
+  ]);
+  return [...candidates].filter((intent) => !requiresItems(intent));
 }
 
 function covers(intent) {
