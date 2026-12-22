@@ -840,7 +840,12 @@ function applyHistoryCursor(filter, page) {
     { updated_at: updated, _id: { $lt: new ObjectId(before) } },
   ];
 }
-async function history(req, conversationId, page, { directoryOnly = false } = {}) {
+async function history(
+  req,
+  conversationId,
+  page,
+  { directoryOnly = false, reportAccess = false } = {}
+) {
   const s = scope(req);
   applyHistoryCursor(s, page);
   const cutoff = retention.cutoffFor(await getPreferences(req));
@@ -878,7 +883,7 @@ async function history(req, conversationId, page, { directoryOnly = false } = {}
         .slice(conversationId ? -100 : -20),
     }))
     .filter((row) => row.messages.length);
-  if (directoryOnly) return visible;
+  if (directoryOnly || reportAccess) return visible;
   if (conversationId) {
     const answers = (visible[0]?.messages || []).filter(
       (message) => message.role === 'assistant' && typeof message.payload?.exchange_id === 'string'

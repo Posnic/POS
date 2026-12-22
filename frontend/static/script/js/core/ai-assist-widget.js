@@ -4058,6 +4058,24 @@ $(function () {
             answer.text(directory===reply?currentLabel+'\n\n'+directory.answer:directory.answer);
         }
     }
+    const peopleReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown']);
+    async function refreshOpenReports(reply,revision){
+        const id=conversation;
+        await refreshDirectory(reply,revision);
+        if(revision!==turn || conversation!==id || !currentChatSession() || !feed.children('.assist-people-report').length)return;
+        let allowed=new Set();
+        if(id){
+            try{
+                const chat=await request('history/'+encodeURIComponent(id)+'?view=report_access');
+                if(chat?._id===id && Array.isArray(chat.exchanges))allowed=new Set(chat.exchanges);
+            }catch{
+                // Unverified results cannot remain on screen.
+            }
+        }
+        if(revision!==turn || conversation!==id || !currentChatSession())return;
+        removeReportViews(null,i18n.t('lang_report_access_is_required','Report access is required.'),
+            row=>peopleReports.has(row.intent) && (!row.exchange || !allowed.has(row.exchange)));
+    }
     function applyReportRestrictions(url,response){
         if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
         if(url==='ask' && feed.children('.assist-outlet-report').length){
@@ -4158,7 +4176,8 @@ $(function () {
         const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
         const dashboard=['business_performance','inventory_health','commerce_review'].includes(reply.intent);
         const outletReport=['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(reply.intent);
-        const reportStart=reply.intent==='employee_list' || outletReport || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        const peopleReport=peopleReports.has(reply.intent);
+        const reportStart=reply.intent==='employee_list' || peopleReport || outletReport || dashboard || reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4201,7 +4220,8 @@ $(function () {
             reportViews.set(reply,view);
             // Track the first node so removal covers the summary, links and cards.
             if(outletReport)nodes.first().addClass('assist-outlet-report');
-            if((dashboard || outletReport) && nodes.length)downloadViews.set(nodes[0],view);
+            if(peopleReport)nodes.first().addClass('assist-people-report');
+            if((dashboard || outletReport || peopleReport) && nodes.length)downloadViews.set(nodes[0],view);
         }
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
@@ -10636,7 +10656,7 @@ $(function () {
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
             const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
-            await refreshDirectory(r,revision);
+            await refreshOpenReports(r,revision);
             if(revision!==turn||!currentChatSession())return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
@@ -11809,7 +11829,7 @@ $(function () {
                 }
             }
         }catch(err){
-            if(err?.status===403 && revision===turn && currentChatSession())await refreshDirectory(null,revision);
+            if(err?.status===403 && revision===turn && currentChatSession())await refreshOpenReports(null,revision);
             if(revision===turn && currentChatSession()){
                 queuePaused=queue.length>0;
                 const notice=line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
