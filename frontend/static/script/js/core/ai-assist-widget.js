@@ -4012,14 +4012,28 @@ $(function () {
     }
     function withdrawReport(view,error){
         if(error.status!==403 || !view?.actions?.[0].isConnected)return false;
-        const {nodes,actions}=view;
+        const {actions,catalogBranch}=view;
         const active=document.activeElement;
-        const restore=actions[0].contains(active) || nodes.toArray().some(node=>node.contains(active));
+        // A catalog refusal can apply to more than one turn in the open
+        // conversation. Keep unrelated answers and the unsent draft intact.
+        const affected=new Set([view]);
+        if(catalogBranch)feed.children('.assist-record-actions').each((_,node)=>{
+            const other=downloadViews.get(node);
+            if(other?.catalogBranch===catalogBranch)affected.add(other);
+        });
+        const exchanges=new Set([...affected].map(row=>row.exchange).filter(Boolean));
+        const ratings=feed.children('.assist-rating').filter((_,node)=>exchanges.has($(node).data('exchange')));
+        const restore=ratings.has(active).length || [...affected].some(row=>row.actions[0].contains(active) ||
+            row.nodes.toArray().some(node=>node.contains(active)));
+        ratings.remove();
         reportWorkspace?.(false);
-        nodes.remove();
+        for(const row of affected){
+            row.nodes.remove();
+            downloadViews.delete(row.actions[0]);
+            if(row!==view)row.actions.remove();
+        }
         const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(error.message);
         actions.empty().append(notice);
-        downloadViews.delete(actions[0]);
         if(restore)notice.trigger('focus');
         notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
         return true;
@@ -4086,7 +4100,11 @@ $(function () {
         const reports=cards.filter(Boolean);
         if((nameReports.has(reply.intent) && reply.presentation.rows.length) || reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
             reportWorkspaceButtons(reports,['business_performance','inventory_health'].includes(reply.intent));
-        if(reportStart!==null)reportViews.set(reply,{nodes:feed.children().slice(reportStart)});
+        if(reportStart!==null){
+            const nodes=feed.children().slice(reportStart);
+            reportViews.set(reply,{catalogBranch:reply.catalog_branch,exchange:reply.exchange_id,
+                nodes:nodes.add(nodes.first().prev('.assist-saved-report'))});
+        }
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;
