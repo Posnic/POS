@@ -7,6 +7,24 @@ const puppeteer=require(require.resolve('puppeteer',{paths:[path.join(root,'api'
 async function capture(element, name){
  if(process.env.ASSIST_CAPTURE_DIR) await element.screenshot({path:path.join(process.env.ASSIST_CAPTURE_DIR,name)});
 }
+// These rendering tests use saved replies. Only authorize exchanges actually
+// returned in this page's test conversation, as the history endpoint does.
+async function retainReportExchanges(page){
+  await page.evaluate(()=>{
+    const request=PosnicPro.request;
+    const id='e'.repeat(24),exchanges=[];
+    PosnicPro.request=(options,ok,...rest)=>{
+      if(options.url==='ask-posnic/history/'+id+'?view=report_access')
+        return ok({type:'success',data:{_id:id,exchanges:exchanges.slice()}});
+      if(options.url!=='ask-posnic/ask')return request(options,ok,...rest);
+      return request(options,response=>{
+        const exchange='00000000-0000-4000-8000-'+String(exchanges.length+1).padStart(12,'0');
+        exchanges.push(exchange);
+        ok({...response,data:{...response.data,conversation_id:id,exchange_id:exchange}});
+      },...rest);
+    };
+  });
+}
 async function presentationFixture(browser,viewport={width:860,height:840},mode='ask'){
   const page=await browser.newPage();page.setDefaultTimeout(3500);
   await page.setViewport(viewport);
@@ -306,6 +324,7 @@ test('report units stay distinct in live replies, saved reports and CSV',async t
  const save=(key,data)=>{if(dir)require('node:fs').writeFileSync(path.join(dir,key+'.json'),JSON.stringify(data,null,2));};
  for(const width of [320,390,768,1440]){
   const {page,panel,ask}=await presentationFixture(browser,{width,height:800});
+  await retainReportExchanges(page);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const state=()=>page.$eval(panel,el=>({
    withheld:[...el.querySelectorAll('.assist-answer')].filter(x=>x.textContent.includes('Some report sections')).length,
@@ -1086,6 +1105,7 @@ test('calendar reconciliation across DST, partial months, keyboard and CSV',asyn
  const runs=[];
  for(const width of [320,390,768,1440]){
   const {page,ask,panel}=await presentationFixture(browser,{width,height:960,hasTouch:width<1024});
+  await retainReportExchanges(page);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.click('[data-do=expand]');
@@ -2115,6 +2135,7 @@ test('forecast chart table and export share one verified month and range',async(
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  try {
   const {page,ask,panel}=await presentationFixture(browser);
+  await retainReportExchanges(page);
   page.on('pageerror',e=>errors.push(e.message));
   await page.evaluate(()=>{
    document.body.style.cssText='font:15px system-ui';
@@ -2931,6 +2952,7 @@ test('purchase budget verifies line amounts, currency precision and controls bef
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  try{
   const {page,ask}=await presentationFixture(browser);
+  await retainReportExchanges(page);
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const base={intent:'purchase_budget',answer:'Proposed spending',link:'#/purchaseorders',
