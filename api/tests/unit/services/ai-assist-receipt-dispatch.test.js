@@ -172,6 +172,27 @@ test('dispatch stops if the shift closes while the final approval mode loads', a
   expect(queue.enqueue).not.toHaveBeenCalled();
 });
 
+test.each(['printStatus', 'dispatch'])(
+  '%s withholds a withdrawn sale after loading till data',
+  async (method) => {
+    req.body = { destination: 'till', confirmed: true, requestId: req.params.requestId };
+    sales.mockResolvedValueOnce(sale).mockResolvedValueOnce(null);
+    await receipts[method](req, res);
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(sales.mock.calls[1]).toEqual(sales.mock.calls[0]);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+    expect(res.json.mock.calls[0][0].data).toBeUndefined();
+  }
+);
+
+test('a payment correction during approval requires a fresh print review', async () => {
+  req.body = { destination: 'till', confirmed: true, requestId: req.params.requestId };
+  sales.mockResolvedValueOnce(sale).mockResolvedValueOnce({ ...sale, payment_mode: 'Card' });
+  await receipts.dispatch(req, res);
+  expect(res.status).toHaveBeenCalledWith(409);
+  expect(queue.enqueue).not.toHaveBeenCalled();
+});
+
 test('a confirmed paired cash receipt uses the same job for retries and status', async () => {
   req.body = { destination: 'till', confirmed: true, requestId: req.params.requestId };
   await receipts.dispatch(req, res);

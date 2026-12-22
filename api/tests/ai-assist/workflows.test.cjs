@@ -8555,7 +8555,8 @@ test('pending receipt '+route+' rechecks '+change+' before delivery',async t=>{
   assert.doesNotMatch(body.toString(),/PRIVATE-RECEIPT|%PDF/);
 });
 
-for(const change of ['shop checkout','read mode','approval mode','role','session','closed shift','shift closed during mode check'])
+for(const change of ['shop checkout','read mode','approval mode','role','session','closed shift','shift closed during mode check',
+  'withdrawn','training','corrected'])
 test('pending receipt print rechecks '+change+' before queueing',async t=>{
   const sale=new ObjectId(),shops=db.collection('branches'),jobs=db.collection('printjobs');
   const previous=await shops.findOne({_id:branch});
@@ -8579,6 +8580,10 @@ test('pending receipt print rechecks '+change+' before queueing',async t=>{
     if(change==='shop checkout')await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
     else if(change==='read mode')await setMode('read');
     else if(change==='approval mode')await setMode('ask');
+    else if(change==='withdrawn'||change==='training'||change==='corrected'){
+      await db.collection('sales').updateOne({_id:sale},{$set:change==='withdrawn'?{deleted:'1'}:
+        change==='training'?{is_training:true}:{sales_total:80}});
+    }
     else if(change==='closed shift')await db.collection('user_sessions').updateOne({_id:session._id},{$set:{is_active:false}});
     else if(change==='shift closed during mode check'){
       const access=require('../../src/services/ai-assist-access'),requireMode=access.requireMode;
@@ -8592,14 +8597,15 @@ test('pending receipt print rechecks '+change+' before queueing',async t=>{
     return value;
   });
   const prior=await jobs.countDocuments({branch_id:branch});
-  const result=await post(path,{...body,confirmed:change!=='approval mode'},{bearer,status:change==='approval mode'?200:403,envelope:true});
+  const status=change==='approval mode'?200:change==='corrected'?409:['withdrawn','training'].includes(change)?404:403;
+  const result=await post(path,{...body,confirmed:change!=='approval mode'},{bearer,status,envelope:true});
   assert.ok(pending);
   if(change==='approval mode')assert.equal(result.data.confirmationRequired,true);
   else assert.ok(!result.data);
   assert.equal(await jobs.countDocuments({branch_id:branch}),prior);
 });
 
-for(const change of ['closed','replaced'])
+for(const change of ['closed','replaced','withdrawn'])
 test('paired receipt status rejects a shift '+change+' while loading the job',async t=>{
   const shops=db.collection('branches'),sales=db.collection('sales'),jobs=db.collection('printjobs');
   const sessions=db.collection('user_sessions'),users=db.collection('users');
@@ -8628,11 +8634,12 @@ test('paired receipt status rejects a shift '+change+' while loading the job',as
     const row=await findOne.apply(this,args);
     if(!switched&&this.collectionName==='printjobs'&&row){
       switched=true;
-      await sessions.updateOne({_id:session},{$set:change==='closed'?{is_active:false}:{login_time:new Date()}});
+      if(change==='withdrawn')await sales.updateOne({_id:sale},{$set:{is_training:1}});
+      else await sessions.updateOne({_id:session},{$set:change==='closed'?{is_active:false}:{login_time:new Date()}});
     }
     return row;
   });
-  const result=await call(status,{bearer,status:403,envelope:true});
+  const result=await call(status,{bearer,status:change==='withdrawn'?404:403,envelope:true});
   assert.ok(switched);
   assert.equal(result.data,undefined);
   assert.deepEqual(await jobs.findOne({_id:before._id}),before);
@@ -9776,7 +9783,7 @@ test('report download handover '+stage,async t=>{
 
 test('receipt parity across sales history, summaries, comparisons and scheduled reports',async t=>{
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
-  const records=[{}, {sale_process:'KOT'}, {sale_process:'Edit'}, ...['deleted','is_deleted','training','is_training'].map(k=>({[k]:true})),
+  const records=[{}, {sale_process:'KOT'}, {sale_process:'Edit'}, ...['deleted','is_deleted','training','is_training'].flatMap(k=>[true,1,'1','true'].map(v=>({[k]:v}))),
     {branch_id:otherBranch},{license:new ObjectId()},{sale_process:'KOT',payment_status:'Pending'},
     {sale_process:'FullReturn'},{payment_status:'Cancelled'}].map((extra,i)=>{
       const total=10*(i+1);
@@ -20195,6 +20202,53 @@ test('recovery reconciles tax and bill discount even when the paid total has not
   if(process.env.RECONCILE_PROOF)fs.writeFileSync(process.env.RECONCILE_PROOF,JSON.stringify({
     question,answer:review.answer,expected,persisted:amounts(original),before,checks,after,duplicate:retry.duplicate
   },null,2));
+});
+
+for(const flag of ['deleted','is_deleted','training','is_training'])
+test('receipt follow-ups respect the sale flag '+flag,async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId(),sales=db.collection('sales');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('LIVEBILL',{selling_price:45});
+  const question='Sell 1 LIVEBILL for cash',draft=await ask(question);
+  const base='cash-sales/'+draft.cash_review+'/',saved=await post(base+'confirm',{revision:0});
+  const key={...scope,_id:new ObjectId(saved.sales_id)},receipt='receipts/'+saved.sales_id+'/';
+  const history=async()=>(await call(assistant+'history/'+draft.conversation_id)).messages.at(-1).payload;
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await sales.countDocuments(scope),logs:await db.collection('stocklogs').countDocuments({view_item_id:sku}),
+    jobs:await db.collection('printjobs').countDocuments({branch_id:branch}),
+    audit:await db.collection('audit_log').countDocuments({event:'assist_checkout',actor_user_id:owner})
+  });
+  const before=await snapshot(),checks=[];
+  assert.equal((await history()).checkout_status,'recorded');
+  assert.equal((await post(receipt+'print',{})).confirmationRequired,true);
+  for(const value of [true,1,'1','true']){
+    await sales.updateOne(key,{$set:{[flag]:value}});
+    const prior=await sales.findOne(key);
+    const statuses=[];
+    for(const [route,status] of [[receipt+'print',404],[receipt+'refund-preview',404],[base+'status',409],[base+'confirm',409]]){
+      const result=await post(route,route.startsWith(base)?{revision:0}:{},{status,envelope:true,onStatus:code=>statuses.push(code)});
+      assert.equal(result.data?.receipt,undefined);
+    }
+    const answer=await history();
+    assert.equal(answer.checkout_status,'unverified');
+    assert.equal(answer.receipt_context,undefined);
+    assert.deepEqual(await sales.findOne(key),prior);
+    assert.deepEqual(await snapshot(),before);
+    checks.push({value,statuses,history:answer.checkout_status});
+  }
+  for(const value of [false,0,'0','false',null]){
+    await sales.updateOne(key,{$set:{[flag]:value}});
+    assert.equal((await history()).checkout_status,'recorded');
+    assert.equal((await post(receipt+'print',{})).confirmationRequired,true);
+    assert.equal((await post(base+'status',{revision:0})).receipt.sales_id,saved.sales_id);
+  }
+  assert.deepEqual(await snapshot(),before);
+  if(process.env.ASSIST_FLAG_PROOF)fs.writeFileSync(require('path').join(process.env.ASSIST_FLAG_PROOF,
+    flag+'.json'),JSON.stringify({question,flag,checks,before,after:await snapshot()},null,2));
 });
 
 for(const hold of [false,true])test('checkout recovery withholds removed or returned '+(hold?'parked bills':'paid receipts'),async t=>{

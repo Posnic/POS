@@ -22,15 +22,20 @@ function reportableSales(processes = GRAPH_ALLOWED_SALE_PROCESSES) {
   };
 }
 
-// Live and scheduled AI reports must describe the same posted receipts.
+// Older outlets stored these switches as numbers or strings. Query and
+// replay must agree, including when a legacy receipt omits a switch.
+const saleFlags = Object.freeze(['deleted', 'is_deleted', 'training', 'is_training']);
+const inactiveValues = [null, false, 0, '0', 'false'];
+function liveSale(sale) {
+  return saleFlags.every((key) => sale[key] === undefined || inactiveValues.includes(sale[key]));
+}
+
 function postedSales(processes) {
-  return {
-    ...reportableSales(processes),
-    deleted: { $ne: true },
-    is_deleted: { $ne: true },
-    training: { $ne: true },
-    is_training: { $ne: true },
-  };
+  const filter = reportableSales(processes);
+  for (const key of saleFlags) {
+    filter[key] = { $in: [...inactiveValues], $not: { $type: 'array' } };
+  }
+  return filter;
 }
 
 // The saved payable total is authoritative. Older item-total snapshots can
@@ -190,6 +195,8 @@ function reportStockUnits() {
 }
 
 module.exports = {
+  liveSale,
+  saleFlags,
   postedSales,
   storedPaymentEntries,
   reportPaymentEntries,

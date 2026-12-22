@@ -460,9 +460,11 @@ async function printStatus(req, res) {
     db,
   });
   const filter = await saleFilter(req, db);
-  const sale = await db
-    .collection('sales')
-    .findOne({ ...filter, _id: new ObjectId(id) }, { projection: { _id: 1 } });
+  const visibleSale = () =>
+    db
+      .collection('sales')
+      .findOne({ ...filter, _id: new ObjectId(id) }, { projection: { _id: 1 } });
+  const sale = await visibleSale();
   const job =
     sale &&
     (await db
@@ -471,9 +473,10 @@ async function printStatus(req, res) {
         { _id: handsetJobId(req, sale._id, requestId), branch_id: context.branchId },
         { projection: { status: 1 } }
       ));
-  // A shift may end while the sale or the till job is being read.
+  // A job can outlive the sale or the shift that created it.
+  const visible = job && (await visibleSale());
   await verifyReceiptShift(req, db, filter);
-  if (!job)
+  if (!visible)
     return res.status(404).json({ type: 'error', message: 'This print request is unavailable.' });
   return res.json({ type: 'success', data: { id, status: job.status } });
 }
@@ -1872,12 +1875,14 @@ async function dispatch(req, res) {
       .status(403)
       .json({ type: 'error', message: 'Use a paired handset and a current print request.' });
   const filter = await saleFilter(req, db);
-  const sale = await db
-    .collection('sales')
-    .findOne(
-      { ...filter, _id: new ObjectId(req.params.id) },
-      queue ? {} : { projection: { _id: 1 } }
-    );
+  const readSale = () =>
+    db
+      .collection('sales')
+      .findOne(
+        { ...filter, _id: new ObjectId(req.params.id) },
+        queue ? {} : { projection: { _id: 1 } }
+      );
+  const sale = await readSale();
   if (!sale)
     return res
       .status(404)
@@ -1895,8 +1900,17 @@ async function dispatch(req, res) {
   // Never upgrade a pending approval or dispatch a job after a shift closes.
   await verify();
   const mode = await access.requireMode(req, 'write');
-  await verifyReceiptShift(req, db, filter);
   const confirm = needsApproval || (req.body.confirmed !== true && mode !== 'auto');
+  const current = confirm ? sale : await readSale();
+  await verifyReceiptShift(req, db, filter);
+  if (!current)
+    return res
+      .status(404)
+      .json({ type: 'error', message: 'This receipt is unavailable at this outlet.' });
+  if (queue && !require('node:util').isDeepStrictEqual(sale, current))
+    return res
+      .status(409)
+      .json({ type: 'error', message: 'The receipt changed. Review it again before printing.' });
   if (queue && !confirm) {
     const jobId = handsetJobId(req, sale._id, req.body.requestId);
     const payload = require('../helpers/bill-payload').buildBillPayload(sale, context.branch);
