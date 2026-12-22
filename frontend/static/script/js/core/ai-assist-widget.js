@@ -4145,7 +4145,7 @@ $(function () {
         }
     }
     const checkedReports=new Set(['employee_sales','employee_performance','employee_ranking','customer_ranking','customer_breakdown',
-        'business_health','business_review','comparison']);
+        'business_health','business_review','comparison','quote_funnel']);
     async function currentReportAccess(id){
         if(id){
             try{
@@ -5429,11 +5429,11 @@ $(function () {
             return;
         }
         if(report.intent==='quote_funnel' && report.scope){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=reportControls(report);
             recordLink(actions,'#/quotes',i18n.t('lang_open_quotations','Open Quotations'));
             if(report.presentation?.rows?.length){
                 downloadButton(actions,report.scope.branch_id,async current=>{
-                    if(!current())return 0;
+                    if(!await canExportSnapshot(report,current))return 0;
                     const {columns,rows}=report.presentation;
                     await current.saveCsv(['\uFEFF',csvRow(columns),...rows.map(row=>csvRow(row))],'quote_conversion');
                     return rows.length;

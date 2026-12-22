@@ -27064,6 +27064,38 @@ if(process.env.MOBILE_ARCHIVE)for(const width of [320,390,667,768])test('mobile 
  assert.equal(replies.length,2);assert.deepEqual(errors,[]);
  const fresh=await ask(scenarios[0]);
  assert.equal(fresh.presentations[0].waterfall.end,720);
+ const quotes=db.collection('quotes'),users=db.collection('users');
+ const {insertedId}=await quotes.insertOne({...scope,created_date:new Date(),status:'open'});
+ t.after(()=>quotes.deleteOne({_id:insertedId}));
+ const question='Show quote conversion funnel today';
+ await page.getByTestId('assist-question').fill(question);await btn('Send').click();
+ await report.waitFor();
+ assert.equal(replies.at(-1).data.intent,'quote_funnel');
+ assert.deepEqual(replies.at(-1).data.presentation.rows.map(row=>row[1]),[1,0,0,0]);
+ const original=await csv();
+ assert.match(original,/Quotes created/);
+ await reset();
+ await btn('Chat history').click();
+ await page.getByRole('button',{name:/Show quote conversion/}).first().click();
+ await report.waitFor();
+ const reopened=await csv();
+ assert.equal(reopened,original);
+ const files=[];
+ page.on('download',file=>files.push(file.suggestedFilename()));
+ try{
+   await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+   await report.getByTestId('report-export').click();
+   await report.waitFor({state:'detached'});
+   await page.getByText('Your role does not allow this action.',{exact:true}).first().waitFor();
+   assert.equal(await page.getByTestId('report-export').count(),0);
+   assert.equal(await page.getByText(question,{exact:true}).count(),1);
+   assert.deepEqual(files,[]);
+   await page.screenshot({path:prefix+'-quotes-denied.png'});
+   outputs.push({text:original,restored:reopened,downloadsAfterRestriction:files});
+ }finally{
+   await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+ }
+ assert.deepEqual(errors,[]);
  fs.writeFileSync(prefix+'.json',JSON.stringify({records,costs,extra,replies,history,times,requests,outputs,fresh,errors},null,2));
 });
 if(process.env.ASSIST_HANDSET_ROOT&&process.env.CHART_REPLAY)for(const width of [320,390,667,768])test('mobile chart replay at '+width,async t=>{
@@ -62778,7 +62810,12 @@ test('business health combines completed months and current stock and accounts p
      await changeBalance(25);await permission(true);await page.close();
    }
  }
- if(surface==='web')await require('./health-web.cjs')({url,token,branch,direct,report,db,purchase,owner,width:healthWidth,screens:healthScreens});
+ if(surface==='web'){
+   const quotes=db.collection('quotes');
+   const {insertedId}=await quotes.insertOne({...scope,created_date:new Date(),status:'open'});
+   t.after(()=>quotes.deleteOne({_id:insertedId}));
+   await require('./health-web.cjs')({url,token,branch,direct,report,db,purchase,owner,width:healthWidth,screens:healthScreens});
+ }
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:50}});
  await verify(exportBody,409);
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:25}});
