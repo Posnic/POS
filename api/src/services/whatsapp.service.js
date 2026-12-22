@@ -2,6 +2,12 @@ const EventEmitter = require('events');
 const path = require('path');
 const fs = require('fs');
 
+function lostBrowser(error) {
+  return /detached frame|target closed|execution context was destroyed|session closed/i.test(
+    error?.message || ''
+  );
+}
+
 class WhatsAppService extends EventEmitter {
   constructor() {
     super();
@@ -548,6 +554,10 @@ class WhatsAppService extends EventEmitter {
     if (require('../config/demo-mode').isDemoMode()) {
       return { status: false, message: require('../config/demo-mode').DEMO_BLOCKED_MESSAGE };
     }
+    return this._sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, true);
+  }
+
+  async _sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, canRecover) {
     const clientKey = this._clientKey(deviceId, branchId);
     let client = this.clients.get(clientKey);
     // A process restart loses the client map, not the phone's saved link.
@@ -583,15 +593,17 @@ class WhatsAppService extends EventEmitter {
         message: 'WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.',
       };
     }
-    const state = await client.getState();
-    if (state !== 'CONNECTED') {
-      return {
-        status: false,
-        message: 'WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.',
-      };
-    }
-
+    let submitting = false;
     try {
+      const state = await client.getState();
+      if (state !== 'CONNECTED') {
+        return {
+          status: false,
+          message:
+            'WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.',
+        };
+      }
+
       // WhatsApp IDs require digits only, even when the UI accepts E.164 + notation.
       const digits = String(phoneNumber || '')
         .replace(/@c\.us$/, '')
@@ -626,6 +638,7 @@ class WhatsAppService extends EventEmitter {
         try {
           chat = await client.getChatById(chatId);
         } catch (error) {
+          if (lostBrowser(error)) throw error;
           chat = null;
         }
         if (!chat && chatId !== recipient._serialized) {
@@ -651,6 +664,10 @@ class WhatsAppService extends EventEmitter {
         options.sendMediaAsDocument = true;
         options.caption = message;
       }
+      if (this.clients.get(clientKey) !== client) {
+        return { status: false, message: 'WhatsApp connection changed. No message was sent.' };
+      }
+      submitting = true;
       const sent = await client.sendMessage(chatId, content, options);
       const messageId = sent?.id?._serialized || sent?.id?.$1;
       if (typeof messageId !== 'string' || !messageId) {
@@ -667,11 +684,32 @@ class WhatsAppService extends EventEmitter {
         messageId,
       };
     } catch (error) {
+      if (lostBrowser(error)) {
+        // Only replace our own dead browser. A concurrent logout or new link
+        // must never redirect a pending receipt to a different account.
+        const owned = this.clients.get(clientKey) === client;
+        if (owned) await this._retireClient(clientKey, client);
+        if (submitting) {
+          return {
+            status: false,
+            uncertain: true,
+            message: 'WhatsApp disconnected while sending. Check the chat before retrying.',
+          };
+        }
+        if (owned && canRecover && !this.clients.has(clientKey)) {
+          return this._sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, false);
+        }
+        return {
+          status: false,
+          message:
+            'WhatsApp disconnected. Check the linked phone before retrying. No message was sent.',
+        };
+      }
       console.error('Error sending message:', error);
-      const message = /No LID|toUserLid/i.test(error.message || '')
+      const failure = /No LID|toUserLid/i.test(error.message || '')
         ? 'WhatsApp could not resolve this recipient. Confirm the full phone number and let the linked device finish syncing before retrying.'
         : 'WhatsApp could not confirm sending. Check Message history and the recipient before retrying.';
-      return { status: false, message };
+      return { status: false, message: failure };
     }
   }
 

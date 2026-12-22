@@ -693,6 +693,69 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       expect(mockClient.initialize).not.toHaveBeenCalled();
     });
 
+    test.each(['getState', 'getNumberId'])(
+      'restores a detached %s before submitting a PDF once',
+      async (method) => {
+        service.clients.set(CLIENT_KEY, mockClient);
+        fs.existsSync.mockReturnValue(true);
+        mockClient[method].mockRejectedValueOnce(new Error('Attempted to use detached Frame'));
+        mockClient.initialize.mockImplementationOnce(async () => {
+          mockClient.on.mock.calls.find(([name]) => name === 'ready')[1]();
+        });
+        const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt', {
+          buffer: Buffer.from('sample'),
+          filename: 'bill.pdf',
+        });
+        expect(result.status).toBe(true);
+        expect(mockClient.destroy).toHaveBeenCalledTimes(1);
+        expect(fs.rmSync).not.toHaveBeenCalled();
+        expect(mockClient.sendMessage).toHaveBeenCalledTimes(1);
+        expect(mockClient.sendMessage.mock.calls[0][1].filename).toBe('bill.pdf');
+      }
+    );
+
+    test('a concurrent replacement stays linked and never inherits a pending receipt', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      const replacement = { sendMessage: jest.fn() };
+      mockClient.getState.mockImplementationOnce(async () => {
+        service.clients.set(CLIENT_KEY, replacement);
+        throw new Error('Attempted to use detached Frame');
+      });
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result.status).toBe(false);
+      expect(service.clients.get(CLIENT_KEY)).toBe(replacement);
+      expect(mockClient.destroy).not.toHaveBeenCalled();
+      expect(mockClient.sendMessage).not.toHaveBeenCalled();
+      expect(replacement.sendMessage).not.toHaveBeenCalled();
+    });
+
+    test('a detached frame during submission is uncertain and never replayed', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      mockClient.sendMessage.mockRejectedValueOnce(new Error('Attempted to use detached Frame'));
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result).toMatchObject({ status: false, uncertain: true });
+      expect(mockClient.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mockClient.initialize).not.toHaveBeenCalled();
+      expect(service.clients.has(CLIENT_KEY)).toBe(false);
+    });
+
+    test('a second detached frame ends recovery without sending or unlinking', async () => {
+      service.clients.set(CLIENT_KEY, mockClient);
+      fs.existsSync.mockReturnValue(true);
+      mockClient.getState
+        .mockRejectedValueOnce(new Error('Target closed'))
+        .mockRejectedValueOnce(new Error('Target closed'));
+      mockClient.initialize.mockImplementationOnce(async () => {
+        mockClient.on.mock.calls.find(([name]) => name === 'ready')[1]();
+      });
+      const result = await service.sendMessage(DEVICE_ID, BRANCH_ID, '12025550123', 'Receipt');
+      expect(result.status).toBe(false);
+      expect(result.message).not.toMatch(/Target closed/);
+      expect(mockClient.initialize).toHaveBeenCalledTimes(1);
+      expect(mockClient.sendMessage).not.toHaveBeenCalled();
+      expect(fs.rmSync).not.toHaveBeenCalled();
+    });
+
     test('resumes a saved phone link after restart and sends only once', async () => {
       fs.existsSync.mockReturnValue(true);
       mockClient.initialize.mockImplementationOnce(async () => {
