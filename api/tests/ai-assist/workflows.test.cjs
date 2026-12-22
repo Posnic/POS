@@ -39419,6 +39419,62 @@ test('supplier return retains the third decimal through approval and retry',asyn
   }
 });
 
+for(const change of ['deleted','is_deleted','tagged','legacy']){
+  test('supplier return respects changed purchase visibility for '+change,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const prior=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    t.after(async()=>{
+      if(prior)await features.replaceOne({_id:prior._id},prior);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+    const number=change==='legacy'?'R-DEMO-143':'CHECK-'+change.replace('_','-');
+    const receipts=db.collection('receivings'),sku=await item('CHECK-'+change,{available_quantity:8});
+    const {insertedId:_id}=await receipts.insertOne({...scope,receiving_id:number,receiving_status:'Received',date:new Date(),
+      ...(change==='tagged' && {demo_pack:'sample'}),items_total:10,balance:10,
+      items:[{item_id:String(sku),item_name:'Tea',item_quantity:2,item_price:5,total_amount:10}]});
+    const question='Return all items from purchase #'+number;
+    const review=await ask(question);
+    assert.ok(review.purchase_return_token,review.answer);
+    if(change==='tagged'||change==='legacy')await show(false);
+    else await receipts.updateOne({_id},{$set:{[change]:true}});
+    const before=await receipts.findOne({_id});
+    const hidden=await ask(question);
+    let status;
+    try{
+      await post('actions/confirm',{token:review.purchase_return_token},{status:400,onStatus:s=>status=s});
+    }finally{
+      const doc=await receipts.findOne({_id});
+      const proof={change,question,offeredAgain:!!hidden.purchase_return_token,status,stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+        balance:doc.balance,credits:doc.items_return?.length||0,units:doc.items[0]?.item_quantity||0,pending:!!doc.stock_movement_pending};
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/visibility-'+change+'.json',JSON.stringify(proof,null,2));
+      assert.deepEqual(doc,before);
+      assert.equal(proof.stock,8);
+    }
+    assert.ok(!hidden.purchase_return_token && !hidden.presentation && !hidden.supplier_return_source);
+    await call('/api/receivings/returnReceiving',{method:'POST',status:400,body:{id:String(_id),
+      items_return:[{item_id:String(sku),item_quantity:1,return_quantity:1}]}});
+    assert.deepEqual(await receipts.findOne({_id}),before);
+    assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,8);
+    if(change==='legacy'){
+      await show(true);
+      const fresh=await ask(question);
+      assert.ok(fresh.purchase_return_token);
+      await post('actions/confirm',{token:fresh.purchase_return_token});
+      const posted=await receipts.findOne({_id});
+      assert.equal(posted.items_return.length,1);
+      assert.equal(posted.balance,0);
+      assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,6);
+    }
+  });
+}
+
 test('numbered supplier returns refuse ambiguous, deleted and foreign purchase numbers',async()=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
   const receipts=db.collection('receivings'),sku=await item('REF-UNIQUE');

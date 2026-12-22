@@ -1307,15 +1307,16 @@ async function resumeDraft(req, id, validate, reopen=false, permitted) {
 async function savedSupplierReturn(draft, s) {
   const payload = draft.payload;
   if (!payload?.expected || !ObjectId.isValid(payload.id)) return null;
+  const returns = require('../models/receiving-return.model');
   const receipt = await (await collection('receivings')).findOne({
-    _id:new ObjectId(payload.id), branch_id:new ObjectId(s.branch_id), license:new ObjectId(s.license),
-    is_deleted:{$ne:true}, 'items_return.returnArray.assist_action_id':String(draft._id),
-  },{projection:{...require('../models/receiving-return.model').currencyProjection,items_return:1}});
+    ...await returns.purchaseScope({ branchId: s.branch_id, licenseId: s.license }),
+    _id:new ObjectId(payload.id), 'items_return.returnArray.assist_action_id':String(draft._id),
+  },{projection:{...returns.currencyProjection,items_return:1}});
   const events = receipt?.items_return?.filter(r=>r.returnArray?.assist_action_id===String(draft._id));
   if (events?.length !== 1) return null;
   const returnId = String(events[0].returnArray.returnObjId);
   if (!/^[a-f0-9]{24}$/.test(returnId) ||
-      !require('../models/receiving-return.model').matchesReview(receipt,returnId,payload)) return null;
+      !returns.matchesReview(receipt,returnId,payload)) return null;
   return {purchase_id:payload.id,return_id:returnId};
 }
 

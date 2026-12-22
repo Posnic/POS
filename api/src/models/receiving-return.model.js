@@ -99,6 +99,17 @@ function productScope(license, branch) {
   };
 }
 
+// Use the same purchase scope for preview, native and approved returns,
+// and later verification. Older sample purchases only have a receipt prefix.
+async function purchaseScope({ licenseId, branchId }) {
+  const license = new ObjectId(String(licenseId));
+  const branch = new ObjectId(String(branchId));
+  return {
+    license, branch_id: branch, is_deleted: { $ne: true }, deleted: { $ne: true },
+    ...await require('../services/demo-data').filterFor('receivings', { licenseId: license, branchId: branch }),
+  };
+}
+
 async function applyReturn(data, options, reviewedRevision, actionId, progress) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
@@ -116,7 +127,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   if (!Array.isArray(returnItems) || !returnItems.length)
     throw new Error('Select at least one purchase line to return.');
   const itemsReturn = [];
-  const receiptFilter = { _id: receivingId, license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
+  const receiptFilter = { _id: receivingId, ...await purchaseScope({ licenseId: license, branchId: currentBranch }) };
   const receipt = await collection.findOne(receiptFilter, { projection: { ...reviewProjection, items_return: 1 }, ...options });
   if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
   if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
@@ -453,4 +464,4 @@ function matchesReview(receipt, returnId, payload) {
     money.toMinor(event.excess_credit,currency) === split.excess;
 }
 
-module.exports = { productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = { purchaseScope, productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
