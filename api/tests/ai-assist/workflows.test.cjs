@@ -24457,6 +24457,7 @@ if(process.env.ASSIST_CONVERSION_BROWSER)for(const [client,kind,scenario,width] 
 });
 
 if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language='en'] of [
+  ['revise',320,'UPI'],['revise',390,'UPI','hi'],['revise',768,'UPI','ta'],
   ['lost',320,'Cash','hi'],['cancel',320,'Card','hi'],['paid',390,'Cheque','hi'],
   ['lost',320,'Bank transfer','ta'],['cancel',320,'UPI','ta'],['paid',390,'Card','ta'],
   ['lost',320,'Cash'],['receipt',390,'UPI'],['balance',768,'Bank transfer'],['cancel',390,'Cheque'],['cancel-small',320,'Cash'],
@@ -24514,6 +24515,14 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language=
     frames.push({stage,text:await latest.innerText()});
     await page.screenshot({path:path.join(dir,'Collect-'+key+'-'+stage+'.png')});
   };
+  if(scenario==='revise'){
+    await page.getByTestId('assist-question').fill('Collect full balance by card for invoice '+number);
+    await btn('Send').click();
+    await control('confirm').waitFor();
+    assert.equal(trace[0].response.collection.amount,12000);
+    assert.equal(trace[0].response.collection.method,'Card');
+    await capture('original',control('confirm'));
+  }
   const question={
     en:'Record payment of '+amount+' against invoice '+number,
     hi:'इनवॉइस '+number+' के लिए ३५.७५ रुपये भुगतान दर्ज करें।',
@@ -24521,6 +24530,15 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language=
   }[language];
   await page.getByTestId('assist-question').fill(question);await btn('Send').click();
   await control(method).waitFor();
+  if(scenario==='revise'){
+    assert.equal(await page.getByTestId('invoice-confirm').count(),0);
+    const previous=page.getByTestId('previous-invoice-payment');
+    assert.equal(await previous.count(),1);
+    assert.match(await previous.innerText(),/Review.*Inactive/);
+    assert.ok((await previous.innerText()).includes(number));
+    assert.equal(await page.getByTestId('invoice-review').count(),0);
+    assert.deepEqual(await snap(),before);
+  }
   for(const [index,key] of canonical.entries())assert.equal(await control(key).innerText(),methods[index]);
   await capture('methods',control(method));await control(method).tap();
   if(scenario==='invalid'){
@@ -24551,8 +24569,16 @@ if(process.env.ASSIST_COLLECTION_TEST)for(const [scenario,width,method,language=
         n.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
     }),name+' must be reachable before scrolling');
   }
-  assert.equal(trace[1].question,methods[canonical.indexOf(method)]);
-  assert.equal(trace[1].response.collection.method,method);
+  const choice=trace.at(-1);
+  assert.equal(choice.question,methods[canonical.indexOf(method)]);
+  assert.equal(choice.response.collection.method,method);
+  if(scenario==='revise'){
+    assert.equal(trace.length,3);
+    assert.equal(choice.response.collection.amount,3575);
+    assert.notEqual(choice.response.collection.request_id,trace[0].response.collection.request_id);
+    assert.equal(await page.getByTestId('invoice-confirm').count(),1);
+    assert.equal(await page.getByTestId('invoice-cancel').count(),1);
+  }
   assert.equal(await control('confirm').innerText(),confirmLabel);
   assert.ok((await control('review').innerText()).includes(methods[canonical.indexOf(method)]));
   await capture('review',control('confirm'));
