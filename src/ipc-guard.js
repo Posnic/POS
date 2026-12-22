@@ -27,6 +27,7 @@
  */
 
 const path = require('path');
+const { fileURLToPath } = require('url');
 
 /*
  * The pages this application ships and loads over file://. A window loading
@@ -45,6 +46,19 @@ const PACKAGED_PAGES = new Set([
   'log-viewer.html',
   'diagnostics.html',
 ]);
+
+// Resolve against this module in both the checkout and the installed ASAR.
+// Query and fragment state do not change which file backs a page.
+function isPackagedPage(url) {
+  if (!url || url.protocol !== 'file:' || url.host) return false;
+  try {
+    const file = fileURLToPath(url);
+    const name = path.basename(file);
+    return PACKAGED_PAGES.has(name) && file === path.join(__dirname, name);
+  } catch {
+    return false;
+  }
+}
 
 /* Read the port when asked, never at module load: main.js sets it after
    resolveLocalPorts, and a value captured here would be the fallback. */
@@ -87,10 +101,7 @@ function isTrustedFrame(frame) {
   }
 
   if (url.protocol === 'file:') {
-    /* Compare the file name only. The directory differs between a checkout and
-       an installed app, and inside an asar it is a virtual path. */
-    const name = path.basename(decodeURIComponent(url.pathname));
-    return PACKAGED_PAGES.has(name);
+    return isPackagedPage(url);
   }
 
   if (url.protocol === 'http:') {
@@ -172,4 +183,4 @@ function guard(ipcMain, { onRefused } = {}) {
   };
 }
 
-module.exports = { guard, isTrustedFrame, PACKAGED_PAGES };
+module.exports = { guard, isTrustedFrame, isPackagedPage, PACKAGED_PAGES };

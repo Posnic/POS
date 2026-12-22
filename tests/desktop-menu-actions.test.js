@@ -58,7 +58,7 @@ for (const [name, open] of [['rejected IPC', async () => { throw Error('Unavaila
 }
 test('the application log viewer can read its log through the guarded bridge', () => {
   const { isTrustedFrame } = require('../src/ipc-guard');
-  assert.equal(isTrustedFrame({ url: 'file:///C:/app/resources/app.asar/src/log-viewer.html' }), true);
+  assert.equal(isTrustedFrame({ url: require('url').pathToFileURL(path.join(__dirname, '../src/log-viewer.html')).href }), true);
   assert.equal(isTrustedFrame({ url: 'https://example.com/log-viewer.html' }), false);
 });
 
