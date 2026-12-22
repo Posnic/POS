@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    historyPeer = false, invoiceEmail = false, invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    modernSource = false, historyPeer = false, invoiceEmail = false, invoiceCharges = false, invoice = false, limitedQuotes = false, quotation = false, interruptBalanceSave = false, deleteSales = false, discountCap = 0, loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -271,6 +271,7 @@ exports.start = async function ({
                 return saved;
             };
         }
+        if(modernSource)host.use('/public/script/modern',express.static(require('node:path').resolve(__dirname,'..')));
         host.use(app);
         server = host.listen(0,'127.0.0.1');
         await require('node:events').once(server,'listening');

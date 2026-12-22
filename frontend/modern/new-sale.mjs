@@ -1,3 +1,4 @@
+import { mountKeyboard, cashCount } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
@@ -24,7 +25,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -265,6 +266,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     const openCart = get('#open-cart');
     const backProducts = get('#back-products');
     function ready() {
+        keyboard.sync();
         // Keep F2 available even when the cashier opts out of input focus.
         const target = autoFocus || search.value ? search : get('#products');
         target.focus({preventScroll:true});
@@ -653,6 +655,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
+        keyboard.render(cart,key);
         refreshQuantityKey();
         if (scanning && qty) revealLine(cart.get(key)?.row);
         if (!qty && !compact.matches) ready();
@@ -846,6 +849,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     async function update(typing=false) {
         clearTimeout(discountTimer);
         const version = ++revision;
+        keyboard.clear();
         quote = null;
         review.textContent = t('lang_modern_review_cash', 'Review cash payment');
         controls();
@@ -924,6 +928,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
                 charges=pricing.charges;
                 renderCharges(charges,false);
             }
+            keyboard.price(cart,pricing);
             amountDue(money(total));
             [...cart.values()].forEach((line,i)=>{
                 const priced=pricing.items[i];
@@ -1332,6 +1337,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             const quoteCustomer=quote.pricing.loyalty;
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
             const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
+            const forcePrint=quote.printRequested;
             const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
             drawer?.afterSale(saved);
@@ -1346,7 +1352,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             showPaymentStatus(summary,saved);
             if (saved?.sale_number) {
                 appendNumber(saved.sale_number,status,mobileStatus);
-                if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
+                if (receipt && saved._id) receipt.offer(forcePrint ? {...saved,print:true} : saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !(wallet && allocation) &&
                     (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
                     refund.offer(saved,status,mobileStatus);
@@ -1354,6 +1360,7 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
             showCart(false);
             shelf();
             search.focus();
+            search.setSelectionRange(0,0);
         } catch (error) {
             // A rejected journal entry cannot be reused. Keep this cart and
             // total visible, with a new request only after a definite refusal.
@@ -1464,7 +1471,21 @@ export function mountSale(root, { saleTimeZone, invoiceClient, quotationClient, 
     }
     on(wide,'change',placeDocuments);
     placeDocuments();
-    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t);
+    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+        review,canPrint:!!receipt,contributions:keyboardActions,signal:life.signal,
+        finish(print){
+            if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
+                search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;
+            const current=quote;
+            openReview();
+            if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||
+                !current.cashDue || amounts.change(given.value,current.cashDue)!==0)return;
+            current.printRequested=print;
+            confirm.click();
+        }
+    });
+    if(loadDenominations)on(life.signal,'abort',cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}));
+    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     shelf();
     update();
     ready();

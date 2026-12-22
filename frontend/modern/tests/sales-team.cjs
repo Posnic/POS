@@ -6,7 +6,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { setTimeout: delay } = require("node:timers/promises");
 async function run() {
-  const fixture = await require("./application.cjs").start();
+  const fixture = await require("./application.cjs").start({modernSource:process.argv.includes("--keyboard")});
   const { db, origin } = fixture;
   let browser, page;
   try {
@@ -196,6 +196,13 @@ async function run() {
         document.querySelector("#seller-selection select")?.options.length ===
         2,
     );
+    const keyboard=process.argv.includes("--keyboard");
+    if(keyboard){
+      await page.setViewport({width:1366,height:768});
+      await page.focus(".layout-choice");
+      await page.keyboard.press("Enter");
+      await wait(".keyboard-sale");
+    }
     await page.click("#seller-selection .seller-trigger");
     await wait("#seller-selection dialog[open] input");
     await capture("picker");
@@ -207,12 +214,17 @@ async function run() {
       () => document.querySelector("#seller-selection select").value === "S014",
     );
     assert.match(await page.$eval("#seller-selection .seller-trigger", el => el.innerText), /Meena/);
-    await page.click('[aria-label^="Croissant "]');
+    if(keyboard){
+      await page.keyboard.press("F2");
+      await page.keyboard.type("Croissant");
+      await page.keyboard.press("Enter");
+    }else await page.click('[aria-label^="Croissant "]');
     await page.waitForFunction(
       () => !document.querySelector("#review").disabled,
     );
     await capture("selected");
-    await page.click("#review");
+    if(keyboard)await page.keyboard.press("F9");
+    else await page.click("#review");
     assert.match(await page.$eval("#cash p", (n) => n.innerText), /Meena/);
     await capture("payment");
     await page.click("#confirm");
@@ -224,6 +236,7 @@ async function run() {
     assert.equal(sale.salesperson_credit.name, "Meena");
     assert.equal(sale.user_name, "bakery");
     assert.equal(await db.collection("sales").countDocuments(), 1);
+    if(keyboard)await page.click(".kb-extra summary");
     await page.click("#classic");
     await wait("#classic-salesperson .seller-trigger");
     await page.waitForFunction(

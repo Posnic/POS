@@ -1,3 +1,4 @@
+@import url('./keyboard.css');
 .modern-titlebar {
     display: flex;
     align-items: center;
@@ -837,7 +838,7 @@
         grid-template-columns:auto minmax(0,1fr); align-items:center;
     }
     .modern-sale #sale-cart .lines { padding:2px; scrollbar-gutter:stable; }
-    .modern-sale #sale-cart .lines > div:has(> [role=spinbutton]) {
+    .modern-sale:where(:not(.keyboard-sale)) #sale-cart .lines > div:has(> [role=spinbutton]) {
         display:grid; grid-template-columns:minmax(0,1fr) fit-content(25%) auto auto auto;
         grid-template-rows:auto auto; column-gap:6px; row-gap:0;
         padding:4px 6px; align-items:center; font-variant-numeric:tabular-nums;
@@ -1493,7 +1494,7 @@
     }
 }
 @media (min-width:960px) {
-    .modern-sale {
+    .modern-sale:where(:not(.keyboard-sale)) {
         grid-template-columns:minmax(0,1fr) clamp(475px,45vw,690px);
         & > header {
             background:var(--ink);color:var(--paper);border:none;

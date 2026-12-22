@@ -8,9 +8,10 @@ const standardActions = [
     ['F9', 'Review sale', '#review']
 ];
 
-export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fallback)=>fallback) {
+export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fallback)=>fallback,keyboard) {
     const get = selector => root.querySelector(selector);
     const actions = standardActions.slice();
+    if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
     if (get('#coupon')) actions.splice(-1,0,['Alt+7','Coupon code','#coupon']);
@@ -74,9 +75,18 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     get('#key-back').textContent=t('lang_modern_keys_back','Back to shortcuts');
     const tips = [];
     const clear = () => tips.splice(0).forEach(t => t.remove());
-    const keys = () => bindings.profile() === scope ? bindings.mapping() : new Map();
+    function keys() {
+        if(bindings.profile()!==scope)return new Map();
+        const map=new Map(bindings.mapping());
+        if(keyboard?.active())for(const [id,key] of keyboard.defaults){
+            if(key && !map.has(id) && ![...map.values()].includes(key))map.set(id,key);
+        }
+        else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
+        return map;
+    }
     function refresh() {
         const map = keys();
+        keyboard?.hints(map);
         const list = get('.guide-list');
         list.replaceChildren();
         for (const [id, label, selector] of actions) {
@@ -132,13 +142,13 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         refresh();
         edit(false);
         select.replaceChildren();
-        for (const [id,label] of actions) if (keys().has(id)) select.add(new Option(label,id));
+        for (const [id,label] of actions) if (keys().has(id) || (keyboard?.active() && keyboard.defaults.has(id))) select.add(new Option(label,id));
         guide.showModal();
     }
     function describe(label) {
         const chord=document.createElement('bdi');
         chord.dir='ltr';
-        chord.textContent=keys().get(select.value);
+        chord.textContent=keys().get(select.value)||'—';
         message.replaceChildren(label+' · ',chord);
     }
     function prepare() {
@@ -148,7 +158,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         reset.disabled = keys().get(select.value) === select.value;
     }
     function store(value) {
-        if (!bindings.save(scope, select.value, value)) {
+        if ((value && [...keys()].some(([id,key])=>id!==select.value && key===value)) ||
+            !bindings.save(scope, select.value, value)) {
             message.textContent = t('lang_modern_keys_failed','Unable to save. Check the shortcut and try again.');
             return;
         }
@@ -193,7 +204,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const key = bindings.chord(e);
         if (!key || e.repeat) return;
         choice.value = key;
-        const {owner,reserved} = bindings.check(select.value,key);
+        const {owner:existing,reserved} = bindings.check(select.value,key);
+        const owner=existing || [...keys()].some(([id,value])=>value===key && id!==select.value);
         save.disabled = !!owner || reserved;
         message.textContent = reserved ? t('lang_modern_keys_reserved','Reserved shortcut. Try another combination.') :
             owner ? t('lang_modern_keys_used','Already assigned. Try another combination.') : t('lang_modern_keys_available','Available for this action.');
@@ -247,6 +259,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const target = get(selector);
         e.preventDefault();
         if (!target || target.disabled) return;
+        if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
+        if(id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();
@@ -254,6 +268,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (id === 'F4' || id === 'F9' || id === 'F3' || id === 'Alt+7' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity,#save-invoice,#save-quotation') || target.id === 'choose-customer') target.click();
         else target.focus();
     });
+    if(keyboard){
+        on(get('.layout-choice'),'click',refresh);
+        on(window.matchMedia('(min-width:960px)'),'change',refresh);
+    }
     refresh();
     // The cart replaces quantity controls after each edit. Keep the binding
     // on the first line without rebuilding the entire guide on every scan.

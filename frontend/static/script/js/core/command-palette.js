@@ -56,7 +56,7 @@
     },
     {
       name: 'Modern checkout', nameKey: 'lang_modern_checkout', group: 'Sales',
-      keywords: 'new look layout appearance classic modern sale',
+      keywords: 'new look layout appearance classic modern sale keyboard sales product grid cash denominations',
       visible: () => aclCan('sales', 'write') && !!PosnicPro.modernLayout?.available(),
       run: () => PosnicPro.modernLayout.focus(),
     },

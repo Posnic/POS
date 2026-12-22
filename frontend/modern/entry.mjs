@@ -67,6 +67,8 @@ async function start() {
     const firstPage = await api.loadTiles(0);
     function open() {
         const dispose = mountSale(root, {
+            loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
+                response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
             ...api, saleTimeZone:session.saleTimeZone, shop:session.shop, registerName:session.register?.name, locale, t, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
             bindings, sellerClient:session.salesTeamEnabled ? client : null, tipsEnabled:session.tipsEnabled === true, couponsEnabled:session.couponsEnabled === true, chargesEnabled:session.chargesEnabled === true, quickEdit:session.quickEdit === true, askQuantity:session.askQuantity === true, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
