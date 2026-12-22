@@ -42512,6 +42512,74 @@ for(const fault of ['retained','history','price','overflow']){
   });
 }
 
+for(const phase of ['preview','confirm','native','pending'])for(const assignment of ['branch','access']){
+  test('supplier return requires outlet product access at '+phase+' after '+assignment,async t=>{
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+    const shops=db.collection('branches'),prior=await shops.findOne({_id:branch});
+    t.after(()=>shops.replaceOne({_id:branch},prior));
+    await shops.updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+    const products=db.collection('items'),receipts=db.collection('receivings');
+    const ids=await Promise.all(['Tea','Coffee'].map(name=>item(name,{name,available_quantity:8})));
+    const lines=ids.map((item_id,i)=>({item_id,item_name:['Tea','Coffee'][i],item_quantity:2,item_price:5,total_amount:10,tax:0}));
+    const {insertedId}=await receipts.insertOne({...scope,receiving_id:'LOCAL-36',receiving_status:'Received',
+      date:new Date(),items:lines,items_total:20,balance:20,total_amount:20});
+    const question='Return one Tea and one Coffee from purchase LOCAL-36';
+    const chat=phase==='confirm'||phase==='pending';
+    const draft=chat?await ask(question):null;
+    if(draft)assert.ok(draft.purchase_return_token,draft.answer);
+    const change=assignment==='branch'?{branch_id:otherBranch}:{branch_access:[{branch_id:otherBranch}]};
+    const reassign=()=>products.updateOne({_id:ids[1]},{$set:change});
+    if(phase!=='pending')await reassign();
+    const read=async()=>({receipt:await receipts.findOne({_id:insertedId}),
+      products:await Promise.all(ids.map(_id=>products.findOne({_id}))),
+      logs:await db.collection('stocklogs').find({view_item_id:{$in:ids}}).toArray()});
+    const before=await read();
+    const route=phase==='preview'?assistant+'ask':phase==='native'?'/api/receivings/returnReceiving':assistant+'actions/confirm';
+    const body=phase==='preview'?{question}:chat?{token:draft.purchase_return_token}:
+      {id:String(insertedId),items_return:ids.map(id=>({item_id:String(id),item_quantity:1,return_quantity:1,
+        total_amount:5,return_total_amount:5,item_tax:0}))};
+    let changed=false;
+    if(phase==='pending'){
+      const proto=Object.getPrototypeOf(products),lookup=proto.findOne;
+      t.mock.method(proto,'findOne',async function(...args){
+        const doc=await lookup.apply(this,args);
+        if(!changed&&this.collectionName==='items'&&doc?._id.equals(ids[1])){
+          changed=true;
+          await reassign();
+        }
+        return doc;
+      });
+    }
+    const response=await nativeFetch(url+route,{method:'POST',headers:{authorization:'Bearer '+token,
+      'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify(body)});
+    const reply=await response.json();
+    if(phase==='pending'){
+      assert.ok(changed);
+      await products.updateOne({_id:ids[1]},{$set:{branch_id:branch},$unset:{branch_access:1}});
+    }
+    const after=await read();
+    const summary=r=>({stock:r.products.map(p=>p.available_quantity),units:r.receipt.items.map(i=>i.item_quantity),
+      balance:r.receipt.balance,returns:r.receipt.items_return?.length??0,logs:r.logs.length});
+    const record={phase,assignment,question,status:response.status,offered:!!reply.data?.purchase_return_token,
+      before:summary(before),after:summary(after)};
+    const save=()=>{if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(path.join(process.env.RETURN_TOTAL_DIR,
+      phase+'-'+assignment+'.json'),JSON.stringify(record,null,2));};
+    save();
+    assert.deepEqual(after,before);
+    assert.equal(record.offered,false);
+    assert.equal(response.status,phase==='preview'?200:400);
+    if(phase==='preview')assert.match(reply.data.answer,/outlet/i);
+    // An explicitly shared product is available from the current outlet.
+    await products.updateOne({_id:ids[1]},{$set:{branch_id:otherBranch,branch_access:[{branch_id:branch},{branch_id:otherBranch}]}});
+    const fresh=await ask(question);
+    assert.ok(fresh.purchase_return_token,fresh.answer);
+    await post('actions/confirm',{token:fresh.purchase_return_token});
+    record.restored=summary(await read());
+    assert.deepEqual(record.restored,{stock:[7,7],units:[1,1],balance:10,returns:1,logs:2});
+    save();
+  });
+}
+
 async function supplierPrecisionFixture(code,digits,credit){
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['supplier_payment']}},{upsert:true});
   const factor=10**digits,delta=2*factor+1;

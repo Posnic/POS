@@ -83,6 +83,19 @@ function returnTotals(items, history, currency) {
   };
 }
 
+// An explicit outlet list takes precedence over the product's home branch.
+// Apply the same selection to the review, the receipt and the stock update.
+function productScope(license, branch) {
+  const outlets = [new ObjectId(String(branch)), String(branch)];
+  return {
+    license: new ObjectId(String(license)),
+    $or: [
+      { 'branch_access.branch_id': { $in: outlets } },
+      { 'branch_access.0': { $exists: false }, branch_id: { $in: outlets } },
+    ],
+  };
+}
+
 async function applyReturn(data, options, reviewedRevision, actionId) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
@@ -115,6 +128,7 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   const currency = money.snapshot(receipt);
   const amounts = new Map();
   const catalogItems = new Map();
+  const outlet = productScope(license, currentBranch);
   for (const item of returnItems) {
     const key = String(item.item_id);
     const line = originals.get(key);
@@ -135,8 +149,8 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
       cgst: allocate(line.cgst_tax ?? 0, returned, units, currency),
       sgst: allocate(line.sgst_tax ?? 0, returned, units, currency),
     });
-    const itemDoc = await itemsCollection.findOne({_id:new ObjectId(key),license:new ObjectId(license)},options);
-    if (!itemDoc) throw new Error('A selected purchase item is missing from this shop. Review the catalog before returning stock.');
+    const itemDoc = await itemsCollection.findOne({...outlet, _id:new ObjectId(key)},options);
+    if (!itemDoc) throw new Error('A selected purchase item is unavailable at this outlet. Review the catalog before returning stock.');
     catalogItems.set(key,itemDoc);
   }
 
@@ -176,6 +190,13 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     stockLogStatus: stockLogStatus,
     returnItemCount: returnItems.length,
   });
+
+  // An assignment can change while the remaining lines are being read.
+  // Recheck the complete selection outside the transaction snapshot before
+  // the first receipt write, including on standalone installations.
+  const selected = Array.from(catalogItems.values(), product => product._id);
+  if (await itemsCollection.countDocuments({ ...outlet, _id: { $in: selected } }) !== selected.length)
+    throw new Error('Product access changed. Check the outlet before returning stock.');
 
   // Process each return item
   for (const item of returnItems) {
@@ -243,7 +264,7 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     });
 
     if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
-      const before = await moveTrackedPurchaseStock(itemsCollection,item.item_id,license,-returnQuantity,options);
+      const before = await moveTrackedPurchaseStock(itemsCollection,item.item_id,license,-returnQuantity,options,outlet);
       if (!before) throw new Error('Stock tracking changed during the return. Review the receipt and stock log.');
       const openingBalance = Number(before.available_quantity || 0);
       const newQuantity = stockBalance(openingBalance, -returnQuantity);
@@ -448,4 +469,4 @@ function matchesReview(receipt, returnId, payload) {
     money.toMinor(event.excess_credit,currency) === split.excess;
 }
 
-module.exports = { currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = { productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
