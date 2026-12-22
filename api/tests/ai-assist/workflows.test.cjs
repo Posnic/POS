@@ -43976,6 +43976,38 @@ test('earnings clarification keeps the chosen period and distinguishes revenue, 
   assert.match(incomplete.answer,/missing.*cost|cost.*missing/i);
   if(process.env.EARNINGS_PROOF)fs.writeFileSync(process.env.EARNINGS_PROOF,JSON.stringify({question,choices:pick.suggestions,profit:profit.answer,breakdown:profit.presentation.rows,staffChoices:limited.suggestions,today:todayProfit.answer,revenue:revenue.answer,incomplete:incomplete.answer},null,2));
 });
+test('sales decline without dates reconciles the outlet day even when no bills were posted',async()=>{
+  const question='Why are my sales dropping?';
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const yesterday=today.clone().subtract(1,'day');
+  const sales=db.collection('sales');
+  const bill={...scope,date:yesterday.toDate(),sale_process:'Add',payment_mode:'Cash',payment_status:'Paid'};
+  const prior=await sales.insertMany([100,120].map(n=>({...bill,items_total:n,sales_total:n})));
+  await sales.insertMany([{...bill,branch_id:otherBranch,date:today.toDate(),sales_total:550},
+    {...bill,date:today.clone().add(1,'day').toDate(),sales_total:900}]);
+  const stopped=await ask(question);
+  assert.equal(stopped.intent,'comparison');
+  assert.equal(stopped.period,'today');
+  assert.equal(stopped.scope.from,today.toISOString());
+  assert.equal(stopped.scope.previous_from,yesterday.toISOString());
+  assert.deepEqual(stopped.presentation.rows,[['Previous period',220],['Current period',0]]);
+  assert.match(stopped.answer,/100\.0%/);
+  assert.match(stopped.answer,/from 2 to 0/);
+  assert.match(stopped.answer,/220\.00.*(?:fewer bills|bill count)/i);
+  assert.doesNotMatch(stopped.answer,/average bill (?:changed|fell|stayed)/i);
+  const current=await sales.insertOne({...bill,date:today.toDate(),items_total:90,sales_total:90});
+  const decline=await ask(question);
+  assert.deepEqual(decline.presentations[1].rows,[['Bill count effect',-110],['Average bill effect',-20],['Total sales change',-130]]);
+  await sales.deleteMany({...scope,_id:{$in:[...Object.values(prior.insertedIds),current.insertedId]}});
+  const quiet=await ask(question);
+  assert.match(quiet.answer,/no bills in either period/i);
+  assert.doesNotMatch(quiet.answer,/decreased|increased|stayed|%/i);
+  assert.equal(quiet.presentations,undefined);
+  if(process.env.DAILY_DECLINE_PROOF)fs.writeFileSync(process.env.DAILY_DECLINE_PROOF,JSON.stringify({
+    question,previous:[100,120],current:[90],excluded:{otherOutlet:550,future:900},
+    results:[stopped,decline,quiet].map(({intent,period,answer,metrics,presentation,presentations})=>({intent,period,answer,metrics,presentation,presentations}))
+  },null,2));
+});
 test('sales decline investigation reconciles bill count and spend per bill with previous-period receipts',async()=>{
   const month=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
   const day=n=>month.clone().subtract(n,'months').add(5,'days').toDate();
