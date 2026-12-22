@@ -33612,6 +33612,42 @@ test('invoice collection settles the remaining balance across turns and tenders 
   assert.equal(closed.invoice_payment_review,undefined);
 });
 
+test('correcting a full balance before invoice selection collects only the revised amount',async t=>{
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId();
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:'INV-REVISE',sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:'REVISE',
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  const turns=[];
+  async function say(question,prior){
+    const reply=await post('ask',{question,conversation_id:prior?.conversation_id});
+    turns.push({question,answer:reply.answer,amount:reply.collection?.amount,method:reply.collection?.method});
+    if(process.env.REVISED_INVOICE_PROOF)fs.writeFileSync(process.env.REVISED_INVOICE_PROOF,JSON.stringify(turns,null,2));
+    return reply;
+  }
+  const initial=await say('Collect a customer payment of the full balance by card');
+  assert.equal(initial.intent,'invoice_payment_details',initial.answer);
+  const revised=await say('35.75 by UPI',initial);
+  assert.equal(revised.intent,'invoice_payment_details',revised.answer);
+  const review=await say('invoice INV-REVISE',revised);
+  assert.equal(review.collection?.amount,3575,review.answer);
+  assert.equal(review.collection.method,'UPI');
+  assert.equal(review.collection.due,12000);
+  assert.match(review.answer,/84\.25/);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,120);
+  const confirm=()=>post('invoices/payment',{token:review.invoice_payment_review,collection:review.collection});
+  assert.equal((await confirm()).balance,84.25);
+  assert.equal((await confirm()).already,true);
+  const saved=await invoices.findOne({_id:invoiceId});
+  assert.equal(saved.payments.length,1);
+  assert.equal(saved.payments[0].amount,35.75);
+  assert.equal((await sales.findOne({_id:saleId})).payment_pending,84.25);
+});
+
 test('invoice review preserves Indian grouping and spoken scales without charging on preview',async t=>{
   const invoices=db.collection('invoices'),sales=db.collection('sales');
   const invoiceId=new ObjectId(),saleId=new ObjectId(),total=15000000;
