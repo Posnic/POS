@@ -627,7 +627,7 @@ PosnicPro.askposnic = {
         var payload = { source: type === 'purchase_order' ? 'low_stock' : 'inventory', period: 'today' };
         if (type === 'purchase_order' && campaignPayload && campaignPayload.source === 'demand') payload = { source: 'demand', lookback_days: campaignPayload.lookback_days, coverage_days: campaignPayload.coverage_days };
         if (type === 'campaign') {
-            if (!campaignPayload) { $('#ask_campaign_modal').modal('show'); return; }
+            if (!campaignPayload) { this.bindCampaign(); $('#ask_campaign_modal').modal('show'); return; }
             payload = campaignPayload;
         }
         if (type === 'sale_draft') {
@@ -661,17 +661,26 @@ PosnicPro.askposnic = {
         } else if (draft.type === 'stock_count') html = table(payload.items || [], true);
         else if (draft.type === 'sale_draft') html = '<h6>Sales draft for ' + self.esc(payload.customer_name) + '</h6><p><lang class="lang_saved_as_a_draft_quotation_review_and_conv">Saved as a draft quotation. Review and convert to a sale from Quotations.</lang></p><div class="table-responsive"><table class="table table-sm"><thead><tr><th><lang class="lang_newitem_title">Item</lang></th><th><lang class="lang_quantity">Quantity</lang></th><th><lang class="lang_unit_price">Unit price</lang></th><th><lang class="lang_module_tax">Tax</lang></th></tr></thead><tbody>' + (payload.lines || []).map(function (line) { return '<tr><td>' + self.esc(line.item_name) + '</td><td>' + self.esc(line.qty) + '</td><td>' + self.esc(Number(line.unit_price).toFixed(2)) + '</td><td>' + self.esc(line.tax_value + '% ' + line.tax_type) + '</td></tr>'; }).join('') + '</tbody></table></div><p><strong>Total: ' + self.esc(Number(payload.total).toFixed(2)) + '</strong> · Tax: ' + self.esc(Number(payload.tax_total).toFixed(2)) + '</p><p class="text-muted"><lang class="lang_no_payment_or_stock_change_catalog_changes">No payment or stock change. Catalog changes require another review.</lang></p>';
         else if (draft.type === 'supplier_message') html = '<h6>' + self.esc(payload.subject) + '</h6><p>Supplier: ' + self.esc(payload.supplier_name) + '</p><p style="white-space:pre-wrap">' + self.esc(payload.body) + '</p><p class="text-muted"><lang class="lang_confirmation_saves_this_draft_for_copying">Confirmation saves this draft for copying from AI Assist.</lang></p>';
-        else html = '<h6>' + self.esc(payload.name) + '</h6><p>Channel: ' + self.esc(payload.channel) + ' · Audience: opted-in customers</p><p style="white-space:pre-wrap">' + self.esc(payload.message) + '</p>';
+        else if (draft.type === 'campaign') {
+            var audience = self.campaignAudience(payload);
+            if (!audience) return PosnicPro.alert('error', 'Review the campaign audience again.');
+            html = '<div style="overflow-wrap:anywhere"><h6>' + self.esc(payload.name) + '</h6><p><strong>' +
+                self.esc(payload.channel === 'sms' ? 'SMS' : 'WhatsApp') + '</strong></p><p>Audience · ' + self.esc(audience) +
+                '</p><p style="white-space:pre-wrap">' + self.esc(payload.message) +
+                '</p><p class="text-muted">Draft only. No message will be scheduled or sent.</p></div>';
+        }
         $('#ask_draft_content').html(html);
         $('#ask_draft_confirm').prop('disabled', false).off('click').on('click', function () {
             $(this).prop('disabled', true);
             PosnicPro.request({ url: 'ask-posnic/actions/confirm', method: 'POST', data: JSON.stringify({ token: draft.token }) }, function (response) {
                 $('#ask_draft_modal').modal('hide');
-                if (response && response.type === 'success') {
+                var result = response && response.data;
+                if (response && response.type === 'success' && result && result.id === draft.id &&
+                    result.type === draft.type && result.status === 'completed') {
                     self.add('answer', draft.type === 'supplier_message' ? PosnicPro.i18n.t('lang_supplier_message_saved_open_my_supplier_me', 'Supplier message saved. Open My supplier-message drafts to copy it.') : PosnicPro.i18n.t('lang_draft_created_open_the_source_page_to_cont', 'Draft created. Open the source page to continue.'), { link: self.actionLink(draft.type), source: 'Confirmed action', metrics: response.data && response.data.output && response.data.output.quotation ? [{ label: PosnicPro.i18n.t('lang_draft_quotation', 'Draft quotation'), value: response.data.output.quotation.quote_id }] : [] });
                     if (draft.type === 'supplier_message') self.loadSupplierMessages();
                 }
-                else self.checkActionOutcome(draft, response.message);
+                else self.checkActionOutcome(draft, response && response.message);
             }, function (xhr) { $('#ask_draft_modal').modal('hide'); self.checkActionOutcome(draft, xhr && xhr.responseJSON && xhr.responseJSON.message); });
         });
         var modal = $('#ask_draft_modal');
@@ -688,7 +697,7 @@ PosnicPro.askposnic = {
         var link = self.actionLink(draft.type);
         PosnicPro.request({ url: 'ask-posnic/actions/' + encodeURIComponent(draft.id), method: 'GET' }, function (response) {
             var result = response && response.data;
-            if (!result) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_outcome_could_not_be_checked_open_the', 'The outcome could not be checked. Open the source page before preparing another draft.'));
+            if (!result || result.id !== draft.id || result.type !== draft.type) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_outcome_could_not_be_checked_open_the', 'The outcome could not be checked. Open the source page before preparing another draft.'));
             var message = result.status === 'completed' ? 'The draft was saved. Open the source page to continue.' : result.status === 'partial' ? result.saved.length + ' of ' + result.expected + ' drafts were saved before the interruption. Review those records before preparing the remaining work.' : 'The action has not been confirmed as saved. ' + (failureMessage || 'Check the source page before preparing another draft.');
             self.add('answer', message, { link: link, source: 'Saved action status', metrics: (result.saved || []).map(function (row) { return { label: PosnicPro.i18n.t('lang_saved_draft', 'Saved draft'), value: row.po_id || row.id }; }) });
             if (result.resumable) $('<button type="button" class="btn btn-sm btn-outline-primary mb-3"><lang class="lang_review_remaining_work">Review remaining work</lang></button>').on('click', function () {
@@ -701,7 +710,137 @@ PosnicPro.askposnic = {
             }).appendTo('#ask_posnic_thread');
         }, function () { self.add('answer', 'The outcome could not be checked. Open the source page before preparing another draft.', { link: link, source: 'Action needs review' }); });
     },
+    campaignAudience: function (payload) {
+        var segment = payload.segment || {};
+        switch (segment.type) {
+        case 'all': return 'All customers in this outlet';
+        case 'tier': return 'Loyalty tier · ' + segment.tier;
+        case 'min_points': return 'At least ' + segment.min_points + ' loyalty points';
+        case 'lapsed': return 'No purchase in the last ' + segment.lapsed_days + ' days, including customers who have never purchased';
+        case 'customers':
+        case 'category':
+            return (segment.type === 'category' ? 'Categories' : 'Customers') + ' (' +
+                payload.audience_names.length + ') · ' + payload.audience_names.map(function (name, index) {
+                    var ids = segment.customer_ids || segment.category_ids;
+                    return name + ' · #' + ids[index].slice(-6);
+                }).join(', ');
+        default: return '';
+        }
+    },
+    bindCampaign: function () {
+        var self = this, form = $('#ask_campaign_form'), modal = $('#ask_campaign_modal');
+        if (!form.length || form.data('bound')) return;
+        form.data('bound', true);
+        var audience = $('#ask_campaign_audience'), value = $('#ask_campaign_value');
+        var matches = $('#ask_campaign_matches'), search = $('#ask_campaign_search');
+        var error = $('#ask_campaign_error'), selected = new Map(), version = 0, requestId = 0, timer;
+        var labels = { tier: 'Loyalty tier name', min_points: 'Minimum points', lapsed: 'Days without a purchase' };
+        function showSelected() {
+            var list = $('#ask_campaign_selected').empty();
+            selected.forEach(function (name, id) {
+                $('<button type="button" class="btn btn-sm btn-outline-secondary mr-1 mb-1">')
+                    .text(name + ' ×').attr('aria-label', 'Remove ' + name).appendTo(list).on('click', function () {
+                        selected.delete(id);
+                        showSelected();
+                        search.trigger('focus');
+                    });
+            });
+            matches.find('input').each(function () { this.checked = selected.has(this.value); });
+        }
+        function lookup() {
+            var current = ++version, kind = audience.val();
+            clearTimeout(timer);
+            matches.empty();
+            if (kind !== 'customers' && kind !== 'category') return;
+            matches.text('Loading…');
+            timer = setTimeout(function () {
+                PosnicPro.get('campaigns/audience-options?kind=' + kind + '&search=' + encodeURIComponent(search.val()), function (response) {
+                    if (current !== version) return;
+                    matches.empty();
+                    if (!response || response.type !== 'success' || !Array.isArray(response.data)) {
+                        matches.text('Could not load this audience. Check access and try again.');
+                        return;
+                    }
+                    response.data.forEach(function (row) {
+                        if (!row.name || !row._id) return;
+                        var displayName = row.name + ' · #' + String(row._id).slice(-6);
+                        var label = $('<label class="list-group-item mb-0">').appendTo(matches);
+                        $('<input type="checkbox" class="mr-2">').val(row._id).prop('checked', selected.has(row._id))
+                            .appendTo(label).on('change', function () {
+                                if (this.checked) selected.set(row._id, displayName);
+                                else selected.delete(row._id);
+                                error.empty();
+                                showSelected();
+                            });
+                        $('<span>').text(displayName).appendTo(label);
+                    });
+                    if (!matches.children().length) matches.text('No matches in this outlet.');
+                });
+            }, 220);
+        }
+        audience.on('change', function () {
+            var kind = audience.val(), criterion = !!labels[kind], picker = kind === 'customers' || kind === 'category';
+            error.empty();
+            selected.clear();
+            showSelected();
+            $('#ask_campaign_label').text(labels[kind] || '');
+            $('#ask_campaign_criteria').prop('hidden', !criterion);
+            value.val('').attr('type', kind === 'tier' ? 'text' : 'number').attr({min:1,step:1})
+                .prop('disabled', !criterion).prop('required', criterion);
+            $('#ask_campaign_picker').prop('hidden', !picker);
+            search.val('').prop('disabled', !picker);
+            lookup();
+        });
+        search.on('input', lookup).on('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+        modal.on('hide.bs.modal', function () { ++requestId; });
+        modal.on('hidden.bs.modal', function () {
+            ++version;
+            clearTimeout(timer);
+            selected.clear();
+            matches.empty();
+            form.find('.modal-body').prop('inert', false);
+            form[0].reset();
+            audience.trigger('change');
+            form.find(':submit').prop('disabled', false);
+        });
+        form.on('submit', function (event) {
+            event.preventDefault();
+            var kind = audience.val(), segment = {type:kind}, submit = form.find(':submit');
+            if (submit.prop('disabled')) return;
+            if (kind === 'tier') segment.tier = value.val().trim();
+            if (kind === 'min_points') segment.min_points = Number(value.val());
+            if (kind === 'lapsed') segment.lapsed_days = Number(value.val());
+            if (kind === 'customers' || kind === 'category') {
+                if (!selected.size) {
+                    error.text('Select at least one match.');
+                    search.trigger('focus');
+                    return;
+                }
+                segment[kind === 'customers' ? 'customer_ids' : 'category_ids'] = Array.from(selected.keys());
+            }
+            var payload = {name:$('#ask_campaign_name').val(), message:$('#ask_campaign_message').val(),
+                channel:$('#ask_campaign_channel').val(), segment:segment};
+            var requestVersion = ++requestId;
+            form.find('.modal-body').prop('inert', true);
+            error.empty();
+            submit.prop('disabled', true);
+            function failed(message) {
+                if (requestId !== requestVersion) return;
+                form.find('.modal-body').prop('inert', false);
+                submit.prop('disabled', false);
+                error.text(message || 'Could not prepare the draft. Review your selection and try again.');
+            }
+            PosnicPro.request({url:'ask-posnic/actions/draft',method:'POST',data:JSON.stringify({type:'campaign',payload:payload})},
+                function (response) {
+                    if (requestId !== requestVersion) return;
+                    if (!response || response.type !== 'success' || !response.data) return failed(response && response.message);
+                    modal.one('hidden.bs.modal', function () { self.reviewDraft(response.data); }).modal('hide');
+                }, function (xhr) { failed(xhr && xhr.responseJSON && xhr.responseJSON.message); });
+        });
+    },
+
     bind: function () {
+        this.bindCampaign();
         var self = this;
         if ($('#v-pills-ai').data('assist-settings-bound')) return;
         $('#v-pills-ai').data('assist-settings-bound',true);
@@ -722,11 +861,6 @@ PosnicPro.askposnic = {
             event.preventDefault();
             var payload = { purchase_order: $('#ask_supplier_po').val(), note: $('#ask_supplier_note').val() };
             $('#ask_supplier_modal').one('hidden.bs.modal', function () { self.prepareAction('supplier_message', payload); }).modal('hide');
-        });
-        $('#ask_campaign_form').on('submit', function (event) {
-            event.preventDefault();
-            $('#ask_campaign_modal').modal('hide');
-            self.prepareAction('campaign', { name: $('#ask_campaign_name').val(), message: $('#ask_campaign_message').val(), channel: $('#ask_campaign_channel').val() });
         });
         $('#ask_sale_form').on('submit', function (event) {
             event.preventDefault();

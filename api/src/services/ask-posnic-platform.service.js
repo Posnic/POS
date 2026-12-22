@@ -1246,7 +1246,7 @@ async function resumeDraft(req, id, validate, reopen=false, permitted) {
   const s = scope(req),
     drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
-  if (draft && permitted && !permitted(draft.type))
+  if (draft && permitted && !permitted(draft.type,draft.payload))
     throw Object.assign(new Error('Your role cannot recover this action type.'), {statusCode:403});
   if (reopen) {
     if (!draft || !canReopen(draft)) throw new Error('This pending review is no longer available.');
@@ -1386,7 +1386,7 @@ async function actionOutcome(req, id, permitted, { readOnly = false, verify } = 
   const drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
   if (!draft) return null;
-  if (permitted && !permitted(draft.type)) return {type:draft.type};
+  if (permitted && !permitted(draft.type,draft.payload)) return {type:draft.type,denied:true};
   if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts,readOnly,verify);
   const refs = require('./ask-posnic-action-identity').records(draft);
   const conflicts = [];

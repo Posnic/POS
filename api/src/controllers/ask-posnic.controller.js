@@ -14,6 +14,7 @@ const knowledgeDocument = require('../services/knowledge-document.service');
 const managedCredits = require('../services/managed-ai-credits.service');
 const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
+const campaignDraft = require('../services/ai-assist-campaign');
 const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
@@ -88,14 +89,14 @@ function isOwner(req) {
   return isShopAdmin(req.user);
 }
 
-function canPrepare(req, type) {
+function canPrepare(req, type, payload) {
   if (type === 'purchase_return') return stockReceived.canRead(req) && require('../services/ai-assist-operator').allowed(req.user,'receiving','write');
   if (type === 'insights') return dashboardController.canSeeFinancials(req.user);
   const { allowed } = require('../services/ai-assist-operator');
   if (['purchase_order', 'supplier_message'].includes(type))
     return allowed(req.user, 'receiving', 'write');
   if (type === 'stock_count') return allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write');
-  if (type === 'campaign') return allowed(req.user, 'branch', 'write');
+  if (type === 'campaign') return allowed(req.user, 'branch', 'write') && campaignDraft.allowed(req.user, payload?.channel);
   if (['sale_draft', 'sale_checkout'].includes(type)) return allowed(req.user, 'sales', 'write');
   return false;
 }
@@ -3658,18 +3659,9 @@ class AskPosnicController {
           payload
         );
       } else if (type === 'campaign') {
-        payload = {
-          name: String(payload.name || '')
-            .trim()
-            .slice(0, 120),
-          channel: payload.channel === 'sms' ? 'sms' : 'whatsapp',
-          message: String(payload.message || '')
-            .trim()
-            .slice(0, 1000),
-          segment: { type: 'all' },
-        };
-        if (!payload.name || !payload.message)
-          throw new Error('Campaign name and message are required.');
+        const verifyWrite = require('../services/ai-assist-verified-read').beforeWrite(req,preferences);
+        payload = await campaignDraft.prepare(req,payload);
+        await verifyWrite();
       }
       return res.status(201).json({
         type: 'success',
@@ -3677,7 +3669,7 @@ class AskPosnicController {
         message: 'Review this draft before confirming.',
       });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode===403?403:400).json({ type: 'error', message: error.message, data: null });
     }
   }
 
@@ -3761,6 +3753,7 @@ class AskPosnicController {
             return { stock_count: result.data };
           }
           if (type === 'campaign') {
+            await campaignDraft.validate(req,payload);
             await verifyWrite();
             const result = await new CampaignService().save('', payload, actionContext);
             if (!result.status)
@@ -3809,7 +3802,7 @@ class AskPosnicController {
         message: 'AI Assist actions are not enabled for your role.',
         data: null,
       });
-    const permitted = type => preferences.allowed_actions.includes(type) && canPrepare(req, type);
+    const permitted = (type,payload) => preferences.allowed_actions.includes(type) && canPrepare(req, type, payload);
     const access = require('../services/ai-assist-access');
     const check = require('../services/ai-assist-verified-read').begin(req, preferences);
     const mode = await access.get(req);
@@ -3825,7 +3818,7 @@ class AskPosnicController {
     await verify();
     if (!data)
       return res.status(404).json({ type: 'error', message: 'Action not found.', data: null });
-    if (!permitted(data.type))
+    if (data.denied || !permitted(data.type))
       return res
         .status(403)
         .json({ type: 'error', message: 'Your role cannot view that action.', data: null });
@@ -3867,13 +3860,14 @@ class AskPosnicController {
           );
         if (type === 'sale_draft')
           await validateQuotation(req,model,payload);
+        if (type === 'campaign') await campaignDraft.validate(req,payload);
         if (type === 'supplier_message')
           await require('../services/ask-posnic-supplier-message.service').validate(
             model,
             payload
           );
         await verifyWrite();
-      },req.body?.reopen===true, type => preferences.allowed_actions.includes(type) && canPrepare(req,type));
+      },req.body?.reopen===true, (type,payload) => preferences.allowed_actions.includes(type) && canPrepare(req,type,payload));
       return res
         .status(201)
         .json({ type: 'success', message: 'Review the remaining work before confirming.', data });

@@ -127,6 +127,7 @@ before(async()=>{
     });
   }
   app.use(assistant,require('../../src/routes/ask-posnic.routes'));
+  if(process.env.ASSIST_CAMPAIGN_PROOF)app.use('/api/campaigns',require('../../src/routes/campaign.routes'));
   app.use('/api/messaging',require('../../src/routes/messaging.routes'));
   app.use('/api/registers',require('../../src/routes/registers.routes'));
   app.use('/api/dashboard',require('../../src/routes/dashboard.routes'));
@@ -22119,6 +22120,127 @@ test('delivery report reconciles posted units with legacy entries and excludes d
   if(process.env.INBOUND_TABLE_PROOF)fs.writeFileSync(process.env.INBOUND_TABLE_PROOF,JSON.stringify({postedUnits:posted.item_quantity,stockAfter:13,legacyUnits:1.25,deletedUnits:900,report:response.presentation,summary:response.summary},null,2));
 });
 
+async function campaignFixture(t){
+  await setMode('ask');
+  const users=db.collection('users');
+  const grant=async (bulk=true,sms=true,whatsapp=true)=>users.updateOne({_id:owner},{$set:{
+    'access.messaging':{send_bulk:bulk,send_sms:sms,send_whatsapp:whatsapp}}});
+  await grant();
+  const campaigns=db.collection('campaigns');
+  const name='Review '+String(owner);
+  const query={...scope,name};
+  t.after(()=>campaigns.deleteMany(query));
+  const review=(segment,channel='sms',status=201)=>post('actions/draft',{type:'campaign',
+    payload:{name,channel,message:'Tea sale on Friday',segment}},{status});
+  const rows=()=>campaigns.find(query).toArray();
+  return {grant,review,rows};
+}
+
+for(const segment of [{type:'all'},{type:'tier',tier:'Gold'},{type:'min_points',min_points:125},{type:'lapsed',lapsed_days:30}])
+test('campaign draft preserves '+segment.type+' without scheduling or sending',async t=>{
+  const {review,rows}=await campaignFixture(t);
+  const draft=await review(segment);
+  assert.deepEqual(draft.payload.segment,segment);
+  assert.equal((await rows()).length,0);
+  const result=await post('actions/confirm',{token:draft.token});
+  assert.equal(result.status,'completed');
+  await post('actions/confirm',{token:draft.token},{status:400});
+  const saved=await rows();
+  assert.equal(saved.length,1);
+  assert.deepEqual(saved[0].segment,segment);
+  assert.equal(saved[0].channel,'sms');
+  assert.equal(saved[0].message,'Tea sale on Friday');
+  assert.equal(saved[0].status,'draft');
+  assert.deepEqual([saved[0].sent_count,saved[0].failed_count,saved[0].skipped_count],[0,0,0]);
+  assert.deepEqual([saved[0].schedule_at,saved[0].last_run_date],[null,null]);
+  assert.equal((await call(assistant+'actions/'+draft.id)).status,'completed');
+});
+
+for(const kind of ['bulk','channel','revoked'])
+test('campaign draft enforces messaging permission for '+kind,async t=>{
+  const {grant,review,rows}=await campaignFixture(t);
+  const segment={type:'tier',tier:'Gold'};
+  const draft=kind==='revoked'?await review(segment):null;
+  await grant(kind!=='bulk',kind==='bulk',true);
+  if(draft){
+    await post('actions/confirm',{token:draft.token},{status:403});
+    await post('actions/'+draft.id+'/resume',{},{status:403});
+    await call(assistant+'actions/'+draft.id,{status:403});
+  }else await review(segment,'sms',403);
+  assert.equal((await rows()).length,0);
+});
+
+test('campaign draft rejects ambiguous audiences and unsupported channels',async t=>{
+  const {review,rows}=await campaignFixture(t);
+  for(const segment of [null,{},[],{type:'unknown'},{type:'all',tier:'Gold'},{type:'tier',tier:''},
+    {type:'min_points',min_points:-5},{type:'lapsed',lapsed_days:0},{type:'customers',customer_ids:[]}])
+    await review(segment,'sms',400);
+  await review({type:'all'},'email',400);
+  assert.equal((await rows()).length,0);
+});
+
+for(const kind of ['customers','category'])
+test('campaign draft verifies selected '+kind+' at review and confirmation',async t=>{
+  const {review,rows}=await campaignFixture(t);
+  const records=db.collection(kind==='category'?'customer_category':'customers');
+  const ids=[new ObjectId(),new ObjectId(),new ObjectId()];
+  const field=kind==='category'?'category_ids':'customer_ids';
+  const segment=values=>({type:kind,[field]:values.map(String)});
+  await records.insertMany(ids.map((_id,i)=>({...scope,_id,name:'Group '+i,...(i===1?{branch_id:otherBranch}:i===2?{license:new ObjectId()}:{})})));
+  t.after(()=>records.deleteMany({_id:{$in:ids}}));
+  for(const bad of ids.slice(1))await review(segment([ids[0],bad]),'sms',400);
+  const choice=segment([ids[0]]);
+  const draft=await review(choice);
+  assert.deepEqual(draft.payload.segment[field],[String(ids[0])]);
+  await records.updateOne({_id:ids[0]},{$set:{is_deleted:true}});
+  await post('actions/confirm',{token:draft.token},{status:400});
+  assert.equal((await rows()).length,0);
+  await records.updateOne({_id:ids[0]},{$unset:{is_deleted:''}});
+  const fresh=await review(choice,'whatsapp');
+  await post('actions/confirm',{token:fresh.token});
+  const saved=await rows();
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].segment.type,kind);
+  assert.deepEqual(saved[0].segment[field].map(String),[String(ids[0])]);
+  assert.equal(saved[0].status,'draft');
+  assert.equal(saved[0].channel,'whatsapp');
+});
+
+test('supplier message draft remains unsent and scoped to its purchase and operator',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const setup=await ask(question);
+  await post('actions/confirm',{token:setup.purchase_review});
+  const before=await snapshot();
+  const order=await db.collection('purchase_orders').findOne({...scope,ask_posnic_step:0});
+  const messages=db.collection('supplier_message_drafts');
+  const filter={...scope,user_id:owner};
+  t.after(()=>messages.deleteMany(filter));
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'supplier_message'}});
+  const prepare=()=>post('actions/draft',{type:'supplier_message',payload:{purchase_order:order.po_id,note:'Please confirm this week.'}},{status:201});
+  const review=await prepare();
+  assert.equal(await messages.countDocuments(filter),0);
+  await post('actions/confirm',{token:review.token});
+  await post('actions/confirm',{token:review.token},{status:400});
+  const docs=await messages.find(filter).toArray();
+  assert.equal(docs.length,1);
+  assert.equal(docs[0].status,'draft');
+  assert.equal(docs[0].body,review.payload.body);
+  assert.equal(docs[0].purchase_order_id,String(order._id));
+  assert.equal((await call(assistant+'supplier-messages')).length,1);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.receiving.write':true}});
+  assert.deepEqual(await call(assistant+'supplier-messages',{bearer:staffToken}),[]);
+  assert.deepEqual(await snapshot(),before);
+});
+
+if(process.env.ASSIST_CAMPAIGN_PROOF)
+for(const [width,kind] of [[320,'customers'],[390,'category'],[768,'min_points'],[1440,'lapsed'],[320,'tier'],[390,'all']])
+test('campaign browser '+kind+' at '+width,async t=>{
+  await campaignFixture(t);
+  const campaigns=db.collection('campaigns'),query={...scope,name:'Weekend tea'};
+  t.after(()=>campaigns.deleteMany(query));
+  await require('./campaign-review.cjs')(t,{url,token,branch,db,scope,width,kind,rows:()=>campaigns.find(query).toArray()});
+});
+
 async function twoSupplierOrder(t){
   if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
@@ -40644,6 +40766,7 @@ test('quotation recovery checks line taxes independently when totals still balan
 for(const type of ['campaign','supplier_message'])test('message recovery verifies approved '+type+' content and audience',async()=>{
   await setMode('ask');
   const campaign=type==='campaign';
+  if(campaign)await db.collection('users').updateOne({_id:owner},{$set:{'access.messaging':{send_bulk:true,send_sms:true,send_whatsapp:true}}});
   const records=db.collection(campaign?'campaigns':'supplier_message_drafts');
   const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
   const product=await item('MESSAGE-TEA');
