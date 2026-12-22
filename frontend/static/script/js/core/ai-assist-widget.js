@@ -2083,6 +2083,86 @@ $(function () {
             new Set(products.map(p=>p.id)).size===products.length &&
             products.some((p,i)=>p.supplier.trim() && view.rows[i][3]!=='—');
     }
+    function healthInventory(rows,complete){
+        if(rows.length!==4 || !rows.every(row=>Array.isArray(row) && row.length===2))return false;
+        let unit;
+        for(const [index,full,partial,excluded] of [
+            [0,'Purchase cost','Known cost','Excluded from cost'],
+            [1,'Retail value','Known retail','Excluded from retail']
+        ]){
+            const [label,value]=rows[index], [reason,count]=rows[index+2];
+            if(reason!==excluded || typeof count!=='string' || !/^(0|[1-9]\d*)$/.test(count) ||
+                !Number.isSafeInteger(Number(count)))return false;
+            const missing=count!=='0';
+            if((complete && missing) || label!==(missing?partial:full))return false;
+            if(missing && value==='Unavailable')continue;
+            const money=typeof value==='string' && /^([A-Z]{3}) (?:0|[1-9]\d*)(?:\.(\d{1,4}))?$/.exec(value);
+            if(!money)return false;
+            const format=money[1]+':'+(money[2]?.length || 0);
+            if(unit && unit!==format)return false;
+            unit=format;
+        }
+        return true;
+    }
+    function healthAccounts({rows,stats}){
+        const bands=new Set(), totals=new Map(), precision=new Map();
+        for(const row of rows){
+            if(!Array.isArray(row) || row.length!==6)return false;
+            const [age,code,bills,due,purchases,owed]=row;
+            if(typeof age!=='string' || !age.trim() || typeof code!=='string' || !code.trim() ||
+                bands.has(age+'|'+code))return false;
+            bands.add(age+'|'+code);
+            for(const [name,count,amount] of [['Receivable',bills,due],['Payable',purchases,owed]]){
+                if(!Number.isSafeInteger(count) || count<0 || typeof amount!=='string' ||
+                    !/^\d{1,16}(?:\.\d{1,4})?$/.test(amount))return false;
+                const digits=amount.split('.')[1]?.length || 0;
+                if(precision.has(code) && precision.get(code)!==digits)return false;
+                precision.set(code,digits);
+                const units=BigInt(amount.replace('.','')), key=name+' · '+code;
+                if(!count && units!==0n)return false;
+                totals.set(key,{digits,units:units+(totals.get(key)?.units || 0n)});
+            }
+        }
+        // The API omits summary cards when more than four currencies are present.
+        if(stats===undefined)return totals.size>8;
+        if(!Array.isArray(stats) || stats.length!==totals.size)return false;
+        return stats.every(pair=>{
+            if(!Array.isArray(pair) || pair.length!==2 || !totals.has(pair[0]))return false;
+            const {digits,units}=totals.get(pair[0]), text=String(units).padStart(digits+1,'0');
+            totals.delete(pair[0]);
+            return pair[1]===(digits?text.slice(0,-digits)+'.'+text.slice(-digits):text);
+        });
+    }
+    function consistentHealth(reply){
+        const views=reply.presentations;
+        if(!Array.isArray(views) || !views.length || !Number.isFinite(Date.parse(reply.snapshot_at)))return false;
+        let inventory=false, accounts=false, history=false;
+        for(const view of views){
+            if(view.snapshot_at===undefined){
+                if(inventory || accounts)return false;
+                history=true;
+                continue;
+            }
+            if(view.snapshot_at!==reply.snapshot_at || view.layout!=='visitHistory' || view.waterfall ||
+                view.chartColumn!=null || view.groupColumns || view.projection || view.composition || view.timeAxis)return false;
+            const columns=view.columns.join('|');
+            if(columns==='Measure|Value'){
+                if(inventory || view.title!=='Current inventory' || !healthInventory(view.rows,reply.complete===true))return false;
+                inventory=true;
+            }else if(columns==='Age|Currency|Sales bills|Receivable|Purchases|Payable'){
+                if(accounts || !healthAccounts(view))return false;
+                accounts=true;
+            }else return false;
+        }
+        // A shop without tracked products has no inventory table.
+        return (reply.complete!==true || (history && accounts)) && consistentReview(reply);
+    }
+    function sameHealthTables(views,tables){
+        const shown=views.filter(view=>!view.waterfall);
+        const fields=['version','layout','title','currency','columns','rows','stats','note','warning'];
+        return Array.isArray(tables) && tables.length===shown.length && tables.every((table,index)=>
+            table && fields.every(field=>JSON.stringify(table[field])===JSON.stringify(shown[index][field])));
+    }
     function completeReportGroup(reply){
         const views=reply.presentations;
         const hasReport=views!==undefined || reply.presentation!==undefined ||
@@ -2090,6 +2170,8 @@ $(function () {
         if(hasReport && (reply.split_amounts!=null || reply.cash_review!=null))return false;
         const valid=view=>reportShape(view,reply,view?.paginate===true || Array.isArray(view?.orderIds));
         if(reply.intent==='stock_valuation' && reply.breakdown!==undefined && !valid(reply.breakdown))return false;
+        if(reply.intent==='business_health' && (hasReport || reply.health_export))
+            return !reply.presentation && Array.isArray(views) && views.every(valid) && consistentHealth(reply);
         if(views===undefined && reply.presentation!==undefined)return valid(reply.presentation) &&
             (reply.intent!=='business_performance' || consistentPerformance(reply));
         if(views===undefined)return true;
@@ -5277,7 +5359,7 @@ $(function () {
                     const verified=await request('reports/business-health',{report_branch:report.scope.branch_id,
                         period:report.period,at:report.health_export.at,check:report.health_export.check});
                     if(!current())return 0;
-                    if(verified?.check!==report.health_export.check || !Array.isArray(verified.tables) ||
+                    if(verified?.check!==report.health_export.check || !sameHealthTables(report.presentations,verified.tables) ||
                         !Number.isFinite(Date.parse(verified.checkedAt)))throw Error('Run the health report again.');
                     const lines=[];
                     for(const view of verified.tables){
