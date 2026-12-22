@@ -86,24 +86,32 @@ $(function () {
     });
     grip.addEventListener('lostpointercapture',()=>{drag=null;});
     captureButton.on('click',async()=>{
+        const revision=turn,opening=accessRevision;
+        const current=()=>revision===turn && opening===accessRevision && !panel.prop('hidden') && currentChatSession();
+        if(!current())return;
         captureButton.prop('disabled',true);
         try{
             await PosnicPro.lazy.load('html2canvas');
+            if(!current())return;
             const canvas=await window.html2canvas(panel[0],{scale:1,logging:false,onclone:(doc,copy)=>{
                 copy.querySelectorAll('header button,aside,form,.assist-queue,.assist-resize-grip').forEach(el=>el.remove());
-                Object.assign(copy.style,{position:'absolute',inset:'0 auto auto 0',width:panel[0].clientWidth+'px',height:'auto',maxHeight:'none',overflow:'visible'});
+                // Size containment collapses the auto-height clone to zero.
+                // Keep width queries active while letting the transcript set its height.
+                Object.assign(copy.style,{containerType:'inline-size',position:'absolute',inset:'0 auto auto 0',width:panel[0].clientWidth+'px',height:'auto',maxHeight:'none',overflow:'visible'});
                 const log=copy.querySelector('.assist-feed');
                 Object.assign(log.style,{flex:'none',height:'auto',overflow:'visible'});
                 log.scrollTop=0;
                 // Canvas rendering needs an RGB fallback for theme colors mixed by CSS.
                 copy.querySelectorAll('button').forEach(el=>{el.style.backgroundColor='transparent';el.style.borderColor='currentColor';});
             }});
+            if(!current())return;
             const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+            if(!current())return;
             if(!blob)throw Error('Screenshot unavailable');
             const url=URL.createObjectURL(blob),link=document.createElement('a');
             link.href=url;link.download='ai-assist-chat.png';document.body.appendChild(link);link.click();link.remove();
             setTimeout(()=>URL.revokeObjectURL(url),60000);
-        }catch(error){PosnicPro.alert('error',i18n.t('lang_chat_screenshot_failed','Could not save the chat screenshot.'));}
+        }catch(error){if(current())PosnicPro.alert('error',i18n.t('lang_chat_screenshot_failed','Could not save the chat screenshot.'));}
         finally{captureButton.prop('disabled',false);}
     });
     const voiceStatus=panel.find('.assist-voice-status'), mic=panel.find('[data-do=mic]');
@@ -4381,7 +4389,7 @@ $(function () {
         const download=$('<button type="button" class="assist-inline-action">')
             .text(i18n.t('lang_download_pdf','Download PDF')).appendTo(actions);
         const generation=scopeRevision, outlet=String(branch);
-        const current=()=>generation===scopeRevision && actions[0].isConnected &&
+        const current=()=>generation===scopeRevision && currentChatSession() && actions[0].isConnected &&
             outlet===String(PosnicPro.local.get('branch_id_set'));
         download.on('click',async()=>{
             if(download.prop('disabled') || !current())return;
@@ -5302,7 +5310,7 @@ $(function () {
             pdf.addClass('assist-day-pdf').prepend('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>');
             pdf.on('click',async()=>{
                 const generation=scopeRevision;
-                const current=()=>generation===scopeRevision && pdf[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
+                const current=()=>generation===scopeRevision && currentChatSession() && pdf[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
                 if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it','Switch to the report outlet to download it.'));return;}
                 if(actions.attr('aria-busy')==='true')return;
                 setDownloadBusy(actions,true);
@@ -5342,7 +5350,7 @@ $(function () {
             // Native disabled drops keyboard focus to the document during the request.
             if(actions.attr('aria-busy')==='true' || button.attr('aria-disabled')==='true')return;
             const generation=scopeRevision;
-            const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===branch;
+            const current=()=>generation===scopeRevision&&currentChatSession()&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===branch;
             if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
             if(sharedStatus)setDownloadBusy(actions,true);
             else button.attr({'aria-disabled':'true','aria-busy':'true'});
