@@ -7,6 +7,7 @@ const { currencyCode, currencySymbol, currencyFractionDigits } = require('../uti
 const moment = require('moment-timezone');
 const {
   receiptAmountExpression,
+  salesCurrencyGroup,
   invalidReceiptValue,
   checkedAmount,
 } = require('./ai-assist-recorded-sales');
@@ -103,8 +104,6 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
   const code = {
     $cond: [{ $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currency_code', '$currencyCode'],
   };
-  // Legacy receipts may use the Indian rupee sign instead of INR. Group
-  // before summing so one period has one total. Leave ambiguous symbols alone.
   const receiptCurrency = {
     $cond: [{ $eq: [{ $ifNull: ['$code', ''] }, ''] }, { $literal: outletCurrency }, '$code'],
   };
@@ -125,12 +124,7 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
         {
           $group: {
             _id: {
-              currency: {
-                $let: {
-                  vars: { label: receiptCurrency },
-                  in: { $cond: [{ $eq: ['$$label', '₹'] }, 'INR', '$$label'] },
-                },
-              },
+              currency: salesCurrencyGroup(receiptCurrency),
               tick: '$tick',
             },
             digits: { $max: '$digits' },
