@@ -42541,7 +42541,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       items:[{item_id:sku,item_name:'Tea',item_quantity:qty,item_price:cost,total_amount:total,tax:0}]});
     const id=String(insertedId);
     const auth={outlet,bearer:jwt.sign({id:String(user)},secret,{expiresIn:'1h'})};
-    const send=(route,body,status=200)=>post(route,body,{...auth,status});
+    const send=(route,body,status=200,envelope=false)=>post(route,body,{...auth,status,envelope});
     const permit=value=>db.collection('users').updateOne({_id:user},{$set:{'access.receiving.write':value}});
     const balances=async()=>{
       const result=await send('ask',{question:'Show pending supplier payments'});
@@ -42581,7 +42581,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
         debt,total,cost,deposit,increment,detail:report?.presentation.rows[0].slice(3,7)});
     };
     let previous;
-    stores.push({i,id,send,checkStatements,permit,balances,cost,total,qty,deposit,increment,opening,local,sku});
+    stores.push({i,id,auth,send,checkStatements,permit,balances,cost,total,qty,deposit,increment,opening,local,sku});
   }
   const all=fn=>Promise.all(stores.map(fn));
   const capture=()=>all(async s=>{
@@ -42590,6 +42590,22 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       result[name]=await db.collection(name).find(s.local).sort({_id:1}).toArray();
     return result;
   });
+  const isolation=[];
+  async function verifyOtherBuyers(stage,expected,returns=false){
+    for(const buyer of stores)for(const origin of stores){
+      if(buyer===origin)continue;
+      const routes=returns?['actions/confirm']:['supplier-payments/status','supplier-payments/confirm'];
+      for(const route of routes){
+        const status=returns?400:403;
+        const reply=await buyer.send(route,{token:returns?origin.returnApproval:origin.paymentApproval},status,true);
+        assert.ok(!reply.data);
+        assert.doesNotMatch(JSON.stringify(reply),/BILL-TEA|TX-TEA|TX-NET|paid_amount|payment_history/i);
+        assert.deepEqual(await capture(),expected);
+        isolation.push({stage,route,origin:origin.i,buyer:buyer.i,
+          boundary:buyer.local.license.equals(origin.local.license)?'outlet':'company',status,unchanged:true});
+      }
+    }
+  }
   async function verify(stage){
     const snapshot=await capture();
     assert.equal(await db.collection('receivings').countDocuments(),3);
@@ -42625,20 +42641,24 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
     const review=await s.send('supplier-payments/review',{id:s.id,signature:report.scope.signature,
       reference:'TX-TEA',amount:s.increment.toFixed(2)});
     assert.equal(review.due,(s.total-s.deposit-s.increment).toFixed(2));
+    s.paymentApproval=review.token;
     s.pay=status=>s.send('supplier-payments/confirm',{token:review.token},status);
   });
   await all(s=>s.permit(false));
   await all(s=>s.pay(403));
   assert.deepEqual(await capture(),before);
   await all(s=>s.permit(true));
+  await verifyOtherBuyers('before payment',before);
   await all(s=>s.pay());
   const paid=await verify('paid');
+  await verifyOtherBuyers('paid',paid);
   await all(s=>s.pay());
   assert.deepEqual(await capture(),paid);
   const reviewReturn=async s=>{
     const result=await s.send('ask',{question:'Return two Tea from my last purchase'});
     assert.ok(result.purchase_return_token,result.answer);
     assert.deepEqual(result.presentation.rows,[['Tea',2,(2*s.cost).toFixed(2)]]);
+    s.returnApproval=result.purchase_return_token;
     s.confirm=status=>s.send('actions/confirm',{token:result.purchase_return_token},status);
   };
   await all(reviewReturn);
@@ -42648,8 +42668,20 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   await all(s=>s.permit(true));
   await all(reviewReturn);
   assert.deepEqual(await capture(),paid);
+  await verifyOtherBuyers('before return',paid,true);
   await all(async s=>assert.equal((await s.confirm()).status,'completed'));
   const returned=await verify('returned');
+  await verifyOtherBuyers('returned',returned,true);
+  // Keep the settlement phase within the real per-operator request budget.
+  const delays=await all(async ({auth})=>{
+    const response=await nativeFetch(url+assistant+'access',{headers:{
+      authorization:'Bearer '+auth.bearer,'x-branch-id':String(auth.outlet)}});
+    assert.equal(response.status,200);
+    await response.json();
+    return Number(response.headers.get('ratelimit-remaining'))<35
+      ?1000*(1+Number(response.headers.get('ratelimit-reset')||60)):0;
+  });
+  await new Promise(resolve=>setTimeout(resolve,Math.max(...delays)));
   await all(async s=>{
     const invoice=returned[s.i].receivings[0];
     const filter={_id:invoice._id};
@@ -42697,6 +42729,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
       reference:'TX-NET',amount:due.toFixed(2)});
     assert.equal(review.due,'0.00');
     assert.equal(review.paid,(s.total-2*s.cost).toFixed(2));
+    s.paymentApproval=review.token;
     s.settle=status=>s.send('supplier-payments/confirm',{token:review.token},status);
     s.status=()=>s.send('supplier-payments/status',{token:review.token});
   });
@@ -42704,8 +42737,10 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   await all(s=>s.settle(403));
   assert.deepEqual(await capture(),returned);
   await all(s=>s.permit(true));
+  await verifyOtherBuyers('before settlement',returned);
   await all(s=>s.settle());
   const settled=await capture();
+  await verifyOtherBuyers('settled',settled);
   await all(s=>s.settle());
   await all(s=>s.status());
   assert.deepEqual(await capture(),settled);
@@ -42729,6 +42764,9 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   }
   if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof.sort((a,b)=>a.outlet-b.outlet),null,2));
   assert.equal(statements.length,12);
+  assert.equal(isolation.length,60);
+  if(process.env.SUPPLIER_SCOPE_DIR)fs.writeFileSync(path.join(process.env.SUPPLIER_SCOPE_DIR,'scope.json'),
+    JSON.stringify({isolation,proof},null,2));
   if(process.env.AGEING_PROOF)fs.writeFileSync(process.env.AGEING_PROOF,JSON.stringify(statements,null,2));
 });
 
