@@ -68,6 +68,9 @@ router.get('/discovery', (_req, res) =>
     authorization: 'business-pkce-v1',
     audience: 'posnic-business',
     reporting: 'bounded-summary-v2',
+    ...(_req.query.owner === '1' && process.env.POSNIC_OWNER_V1 === '1'
+      ? { owner: 'owner-v1' }
+      : {}),
     ...(_req.query.wording === '1' ? { wordingProfiles: 'published-wording-v1' } : {}),
     ...(_req.query.insights === '1' ? { insightReporting: 'bounded-insights-v1' } : {}),
     ...(_req.query.items === '1' ? { itemReporting: 'bounded-items-v1' } : {}),
@@ -213,6 +216,35 @@ router.post(
 );
 router.use(protectBusiness);
 router.use(limiter('business-private', 120));
+if (process.env.POSNIC_OWNER_V1 === '1') {
+  const endpoint = (action) =>
+    wrap(async (req, res) => {
+      const authenticate = () => req.businessAccess.authenticate(token(req));
+      const context = await req.businessAccess.contextFor(req.businessIdentity.user);
+      const data = req.method === 'GET' ? req.query : req.body;
+      const result = await require('../services/owner').owner(
+        req.db,
+        req.businessIdentity,
+        context,
+        action || req.params.action,
+        { ...data, ...req.params },
+        authenticate
+      );
+      const current = await authenticate();
+      if (!require('node:util').isDeepStrictEqual(current.user, req.businessIdentity.user))
+        return res.status(403).json({ error: { code: 'forbidden' } });
+      res.json(result);
+    });
+  for (const read of ['summary', 'stock', 'movements', 'report', 'statement'])
+    router.get('/owner/v1/' + read, endpoint(read));
+  router.get('/owner/v1/transfers', endpoint('list'));
+  router.get('/owner/v1/transfers/:id/history', endpoint('history'));
+  router.get('/owner/v1/transfers/:id', endpoint('detail'));
+  router.get('/owner/v1/operations/:operationId', endpoint('operation'));
+  router.post('/owner/v1/transfers', endpoint('request'));
+  for (const step of ['approve', 'dispatch', 'receive', 'cancel', 'hold', 'writeoff'])
+    router.post('/owner/v1/transfers/:id/' + step, endpoint(step));
+}
 router.get(
   '/decisions',
   wrap(async (req, res) =>

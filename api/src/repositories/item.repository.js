@@ -3990,9 +3990,15 @@ class ItemRepository extends BaseModel {
   async transferStock(db, plan, id, context, options) {
     if (!options.session?.inTransaction())
       throw new Error('A stock transfer requires a transaction.');
-    const items = db.collection('items');
     for (const leg of [plan.source, plan.destination]) {
-      const outgoing = leg === plan.source;
+      await this.postTransferLeg(db, leg, leg === plan.source, plan.quantity, id, context, options);
+    }
+  }
+
+  async postTransferLeg(db, leg, outgoing, quantity, id, context, options) {
+    if (!options.session?.inTransaction()) throw new Error('Transaction required');
+    const items = db.collection('items');
+    {
       const filter = {
         _id: new ObjectId(leg.item),
         license: context.license,
@@ -4003,7 +4009,7 @@ class ItemRepository extends BaseModel {
         items,
         filter,
         direction,
-        plan.quantity,
+        quantity,
         context,
         options,
         {
@@ -4022,7 +4028,10 @@ class ItemRepository extends BaseModel {
           statusCode: 409,
         });
       movement.journal.reference = String(id);
-      await saveAdjustmentJournal(db, items, filter, movement.journal, options);
+      await saveAdjustmentJournal(db, items, filter, movement.journal, {
+        ...options,
+        journalLicense: context.license,
+      });
       const updated = await items.findOne({ ...filter, available_quantity: leg.after }, options);
       // Verify the actual entry in the transaction against the approved leg.
       // Closing stock alone cannot prove the signed movement or its attribution.
