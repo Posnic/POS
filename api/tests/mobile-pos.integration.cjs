@@ -58,6 +58,7 @@ before(
       email: 'mobile@example.test',
       activate: true,
       usertype: 'owner',
+      access: { sales: { read: true, write: true }, pos: { refund: true } },
       password: await require('bcryptjs').hash('test-password', 4),
       branch_access: [{ branch_id: branchId, branch_name: branch.branch_name }],
     };
@@ -627,14 +628,12 @@ test(
       const before = await db.collection('sales').countDocuments();
       await page.getByTestId('view-cart').click();
       if (process.env.MOBILE_CUSTOMER_LOOKUP === '1') {
-        await db
-          .collection('customers')
-          .insertOne({
-            name: 'Tea shopper',
-            phone: '9345678999',
-            license: branch.license,
-            branch_id: branch._id,
-          });
+        await db.collection('customers').insertOne({
+          name: 'Tea shopper',
+          phone: '9345678999',
+          license: branch.license,
+          branch_id: branch._id,
+        });
         await page.getByRole('button', { name: /Add customer/ }).click();
         await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Tea shopper');
         await page.getByRole('button', { name: /Search branch/ }).click();
@@ -694,6 +693,20 @@ test(
       await page.getByRole('button', { name: 'Find an older receipt', exact: true }).click();
       await page.getByRole('button', { name: receiptNumber, exact: true }).click();
       await expect(page.getByRole('heading', { name: receiptNumber, exact: true })).toBeVisible();
+      if (process.env.MOBILE_CASH_RETURNS === '1') {
+        await page.getByTestId('return-open').click({ timeout: 5000 });
+        await page.getByTestId('return-qty-0').fill('1');
+        await page.getByTestId('return-reason').fill('Wrong size');
+        await page.getByTestId('return-preview').click();
+        await expect(page.getByTestId('return-confirm')).toContainText(
+          saved.sales_total.toFixed(2)
+        );
+        await page.getByTestId('return-confirm').click();
+        await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
+        await page.screenshot({
+          path: require('node:path').resolve(__dirname, '../../tmp/mobile-return-saved.png'),
+        });
+      }
       await page.screenshot({
         path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
       });
@@ -1621,4 +1634,253 @@ test('branch customer search masks phones, requires access and reuses one record
   assert.equal(String(saved.customer_id), String(person._id));
   assert.equal(saved.customer_name, person.name);
   assert.equal(saved.customer_phone, person.phone);
+});
+
+test('mobile partial cash return uses the sale ledger and rejects replay, foreign staff and duplicate units', async () => {
+  const returns = require('../src/services/mobile-returns');
+  const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };
+  const grant = await mobile.bootstrap(req);
+  const paid = sale({ snapshotVersion: grant.shop.snapshotVersion, receipt: 'cash-return-test' });
+  const ack = await mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
+  const [receipt] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+  assert.ok(receipt.returnJournal);
+  const body = {
+    journal: receipt.returnJournal,
+    count: receipt.returnIds.length,
+    reason: 'Wrong size',
+    selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: false }],
+  };
+  await assert.rejects(
+    returns.preview({ ...actor, user: { ...actor.user, _id: new ObjectId() }, body }),
+    /unavailable/
+  );
+  await assert.rejects(
+    returns.preview({ ...actor, user: { ...actor.user, usertype: 'staff', access: {} }, body }),
+    /till/
+  );
+  const stock = async () =>
+    (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const before = await stock();
+  assert.equal(returns.eligible(actor.user, { cash_register_enable: true, register: [{}] }), false);
+  const review = await returns.preview({ ...actor, body });
+  await assert.rejects(
+    returns.confirm({ ...actor, handsetDevice: 'other-device', body: { review: review.review } }),
+    /unavailable/
+  );
+  await assert.rejects(
+    returns.confirm({
+      ...actor,
+      user: { ...actor.user, usertype: 'staff', access: {} },
+      body: { review: review.review },
+    }),
+    /till/
+  );
+  assert.equal(review.amount, 1050);
+  assert.equal(await stock(), before);
+  const confirm = () => returns.confirm({ ...actor, body: { review: review.review, amount: 1 } });
+  const outcome = await confirm();
+  assert.equal(outcome.amount, 1050);
+  assert.deepEqual(await confirm(), outcome);
+  assert.equal(await stock(), before + 1);
+  assert.equal(
+    (await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) })).items_return.length,
+    1
+  );
+  const [updated] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+  assert.deepEqual(updated.returnIds, [outcome.returnId]);
+  await assert.rejects(returns.preview({ ...actor, body }), /Refresh/);
+  await assert.rejects(
+    returns.preview({
+      ...actor,
+      body: { ...body, count: 1, selection: [{ ...body.selection[0], quantity: 2 }] },
+    })
+  );
+  const damaged = await returns.preview({
+    ...actor,
+    body: { ...body, count: 1, selection: [{ ...body.selection[0], damaged: true }] },
+  });
+  const next = await returns.confirm({ ...actor, body: { review: damaged.review } });
+  assert.equal(next.amount, 1050);
+  assert.equal(await stock(), before + 1);
+});
+
+test('branch-enabled cash and staff-confirmed UPI split balances, replays once and remains itemized', async () => {
+  const branches = db.collection('branches');
+  const scope = { _id: branch._id };
+  const old = await branches.findOne(scope);
+  try {
+    await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+    const grant = await mobile.bootstrap(req);
+    assert.equal(grant.shop.permissions.splitUpi, true);
+    const paid = sale({
+      receipt: 'split-demo',
+      snapshotVersion: grant.shop.snapshotVersion,
+      payment: {
+        method: 'split',
+        cashAmount: 1000,
+        upiAmount: 1100,
+        status: 'staff-confirmed',
+        account: grant.shop.upiAccounts[0],
+        reference: 'test-only-1234',
+      },
+    });
+    const send = (sale) => mobile.ingest({ ...req, body: { sale, idempotencyKey: sale.id } });
+    await assert.rejects(
+      send({ ...paid, payment: { ...paid.payment, upiAmount: 1101 } }),
+      /split amounts/
+    );
+    await assert.rejects(
+      send({ ...paid, payment: { ...paid.payment, reference: '' } }),
+      /reference/
+    );
+    const ack = await send(paid);
+    assert.equal((await send(paid)).serverId, ack.serverId);
+    const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(stored.payment_mode, 'Multiple');
+    assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
+    const history = await mobile.receipts({ ...req, query: { split: '1', q: 'split-demo' } });
+    assert.equal(history.receipts[0].upiAmount, 1100);
+    assert.equal(history.receipts[0].cashAmount, 1000);
+    // A retry of a saved payment stays idempotent. A new sale needs a current account.
+    const settings = old.payment_settings ? 'payment_settings' : 'mobile_pos';
+    try {
+      await branches.updateOne(scope, { $set: { [settings + '.upiAccounts']: [] } });
+      assert.equal((await send(paid)).serverId, ack.serverId);
+      await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
+    } finally {
+      await branches.updateOne(scope, {
+        $set: { [settings]: old[settings] },
+      });
+    }
+    await branches.updateOne(scope, { $set: { enable_multi_payment: false } });
+    await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
+  } finally {
+    await branches.updateOne(
+      scope,
+      old.enable_multi_payment === undefined
+        ? { $unset: { enable_multi_payment: 1 } }
+        : { $set: { enable_multi_payment: old.enable_multi_payment } }
+    );
+  }
+});
+
+test(
+  'cash plus UPI screen charges only the balance and clears confirmation on edits',
+  { skip: process.env.MOBILE_SPLIT !== '1' },
+  async () => {
+    const { chromium, expect } = require(
+      process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+    );
+    const browser = await chromium.launch({ headless: true });
+    const scope = { _id: branch._id };
+    const branches = db.collection('branches');
+    const old = await branches.findOne(scope);
+    try {
+      await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(base.slice(0, -4));
+      await page
+        .getByRole('button', { name: 'Connect a local or Community shop', exact: true })
+        .click();
+      await page.getByTestId('manual-server').click();
+      await page.getByTestId('server-input').fill(base);
+      await page.getByTestId('choose-server-next').click();
+      await page.getByRole('textbox', { name: 'Username', exact: true }).fill(user.username);
+      await page.getByRole('textbox', { name: 'Password', exact: true }).fill('test-password');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByTestId('item-' + String(item._id)).click({ timeout: 10000 });
+      await page.getByTestId('view-cart').click();
+      if (process.env.MOBILE_PRICE === '1') {
+        await page.getByLabel('Selling price · Tea', { exact: true }).click({ timeout: 6000 });
+        await page.getByTestId('adjust-price').fill('9');
+        await page.getByTestId('price-reason').fill('Shelf label');
+        await page.getByTestId('save-price').click();
+        await expect(page.getByTestId('take-payment')).toContainText('9.45');
+        await page.screenshot({
+          path: require('node:path').resolve(__dirname, '../../tmp/price-review.png'),
+        });
+      }
+      await page.getByTestId('take-payment').click();
+      await page.getByText(/UPI \/ Cash/).click({ timeout: 6000 });
+      const cash = page.getByTestId('split-cash');
+      await cash.fill('3');
+      const confirm = page.getByLabel('I checked the merchant account');
+      const record = page.getByRole('button', { name: 'Record staff-confirmed payment' });
+      await expect(record).toBeDisabled();
+      await page
+        .getByRole('textbox', { name: 'Payment reference', exact: true })
+        .fill('qa-only-reference');
+      await confirm.click();
+      await expect(record).toBeEnabled();
+      await cash.fill('5');
+      await expect(record).toBeDisabled();
+      await page
+        .getByRole('textbox', { name: 'Payment reference', exact: true })
+        .fill('qa-only-reference');
+      await confirm.click();
+      await page.screenshot({
+        path: require('node:path').resolve(__dirname, '../../tmp/split-review.png'),
+      });
+      await record.click();
+      await expect(page.getByTestId('receipt-number')).toBeVisible();
+      await page.screenshot({
+        path: require('node:path').resolve(__dirname, '../../tmp/split-saved.png'),
+      });
+      const receipt = await page.getByTestId('receipt-number').innerText();
+      const find = () =>
+        db.collection('sales').findOne({ sales_description: 'Mobile POS ' + receipt });
+      await expect.poll(find).toBeTruthy();
+      const saved = await find();
+      if (process.env.MOBILE_PRICE === '1') {
+        assert.equal(saved.discount, 1);
+        assert.equal(saved.items[0].mobile_price_review.reason, 'Shelf label');
+      }
+      assert.equal(saved.multi_payment.Cash, 5);
+      assert.equal(saved.multi_payment.Upi, Number((saved.sales_total - 5).toFixed(2)));
+    } finally {
+      await browser.close();
+      await branches.updateOne(
+        scope,
+        old.enable_multi_payment === undefined
+          ? { $unset: { enable_multi_payment: 1 } }
+          : { $set: { enable_multi_payment: old.enable_multi_payment } }
+      );
+    }
+  }
+);
+
+test('mobile price adjustment checks grant, reason and live cap before recalculating tax', async () => {
+  const actor = {
+    ...req,
+    user: { ...req.user, access: { ...req.user.access, pos: { discount_max_percent: 10 } } },
+  };
+  const grant = await mobile.bootstrap(actor);
+  const paid = sale({
+    snapshotVersion: grant.shop.snapshotVersion,
+    total: 1890,
+    tax: 90,
+    payment: { method: 'cash', received: 2000, change: 110 },
+  });
+  const line = paid.cart.lines[0];
+  line.price = 900;
+  line.adjustment = { original: 1000, reason: 'Shelf label correction' };
+  const send = (user = actor.user) =>
+    mobile.ingest({ ...actor, user, body: { sale: paid, idempotencyKey: paid.id } });
+  await assert.rejects(
+    send({ ...actor.user, access: { pos: { discount_max_percent: 5 } } }),
+    /approval/
+  );
+  await assert.rejects(
+    send({ ...actor.user, access: { pos_manager_approval: ['discount_apply'] } }),
+    /approval/
+  );
+  line.adjustment.reason = '';
+  await assert.rejects(send(), /approval/);
+  line.adjustment.reason = 'Shelf label correction';
+  const ack = await send();
+  const doc = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+  assert.equal(doc.sales_total, 18.9);
+  assert.equal(doc.discount, 2);
+  assert.equal(doc.items[0].mobile_price_review.reason, 'Shelf label correction');
+  assert.equal((await send()).serverId, ack.serverId);
 });
