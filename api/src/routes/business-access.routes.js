@@ -226,7 +226,7 @@ if (process.env.POSNIC_OWNER_V1 === '1') {
         req.db,
         req.businessIdentity,
         context,
-        action || req.params.action,
+        action,
         { ...data, ...req.params },
         authenticate
       );
@@ -235,15 +235,22 @@ if (process.env.POSNIC_OWNER_V1 === '1') {
         return res.status(403).json({ error: { code: 'forbidden' } });
       res.json(result);
     });
-  for (const read of ['summary', 'stock', 'movements', 'report', 'statement'])
-    router.get('/owner/v1/' + read, endpoint(read));
+  router.get('/owner/v1/summary', endpoint('summary'));
+  router.get('/owner/v1/stock', endpoint('stock'));
+  router.get('/owner/v1/movements', endpoint('movements'));
+  router.get('/owner/v1/report', endpoint('report'));
+  router.get('/owner/v1/statement', endpoint('statement'));
   router.get('/owner/v1/transfers', endpoint('list'));
   router.get('/owner/v1/transfers/:id/history', endpoint('history'));
   router.get('/owner/v1/transfers/:id', endpoint('detail'));
   router.get('/owner/v1/operations/:operationId', endpoint('operation'));
   router.post('/owner/v1/transfers', endpoint('request'));
-  for (const step of ['approve', 'dispatch', 'receive', 'cancel', 'hold', 'writeoff'])
-    router.post('/owner/v1/transfers/:id/' + step, endpoint(step));
+  router.post('/owner/v1/transfers/:id/approve', endpoint('approve'));
+  router.post('/owner/v1/transfers/:id/dispatch', endpoint('dispatch'));
+  router.post('/owner/v1/transfers/:id/receive', endpoint('receive'));
+  router.post('/owner/v1/transfers/:id/cancel', endpoint('cancel'));
+  router.post('/owner/v1/transfers/:id/hold', endpoint('hold'));
+  router.post('/owner/v1/transfers/:id/writeoff', endpoint('writeoff'));
 }
 router.get(
   '/decisions',
