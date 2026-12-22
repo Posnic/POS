@@ -23,6 +23,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     } catch {}
     const active=()=>toggle.value!=='grid' && wide.matches;
     const help=make('span','kb-line-help',t('lang_keyboard_line_help','↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity'));
+    const instructions=help.textContent;
+    help.setAttribute('aria-live','polite');
     get('.line-count').after(help);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
@@ -30,12 +32,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     get('.search').append(last);
     const columns=make('div','kb-cols');
     for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
-        columns.append(make('span','',t('lang_'+id,label)));
+        columns.append(make('span','',t('lang_'+id,id==='line'?t('lang_lines',label):label)));
     lines.before(columns);
     const tools=make('div','kb-tools'), foot=make('div','kb-foot');
     const info=make('div','kb-info');
     const more=make('details','kb-extra');
-    more.append(make('summary','',t('lang_more_actions','More actions')));
+    more.append(make('summary','',t('lang_more_actions',t('lang_tab_more','More actions'))));
     const menu=make('div','kb-menu');
     more.append(menu);
     const notice=make('span','');
@@ -66,13 +68,13 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
     const discount=get('.discount input');
-    action(tools,'discount',t('lang_discount','Discount'),'Alt+5',()=>discount.focus());
-    const payment=action(tools,'review',t('lang_payment','Payment'),'F9',()=>review.click());
+    action(tools,'discount',t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
+    const payment=action(tools,'review',t('lang_payment_2','Payment'),'F9',()=>review.click());
     tools.append(more);
     const facts=make('div','kb-facts');
     foot.append(facts);
-    const save=action(foot,'save',t('lang_save','Save')+' · '+t('lang_cash','Cash'),'page:keyboard-sale.save',()=>finish(false));
-    const print=canPrint && action(foot,'print',previewOnly?t('lang_save','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
+    const save=action(foot,'save',t('lang_save_title','Save')+' · '+t('lang_cash','Cash'),'page:keyboard-sale.save',()=>finish(false));
+    const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
     if(get('#seller-selection .seller-trigger')){
@@ -109,7 +111,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         toggle.hidden=!wide.matches;
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
-        search.placeholder=active()?t('lang_scan_search','Scan or type an item name'):placeholder;
+        search.placeholder=active()?t('lang_scan_search',t('lang_search_or_scan_barcode','Scan or type an item name')):placeholder;
         if(active() && !original.size){
             const heading=get('.cart-heading');
             move(customer.parentElement,heading);
@@ -153,6 +155,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(root.hasAttribute('data-scanning') || (e.shiftKey && key!=='+'))return;
         if((vertical || horizontal || key==='+' || key==='-') &&
             [...bindings.mapping().values()].includes(bindings.chord(e)))return;
+        if(e.target===search && key==='Escape' && search.value){
+            e.preventDefault();
+            search.value='';
+            search.dispatchEvent(new Event('input',{bubbles:true}));
+            return;
+        }
         if(inResults || (e.target===search && search.value)){
             if(inResults && key==='Escape'){
                 e.preventDefault();
@@ -235,12 +243,31 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         else qty()?.focus({preventScroll:true});
     });
     function sync(){
-        payment.disabled=review.disabled;
-        save.disabled=review.disabled || !!search.value.trim();
+        payment.disabled=save.disabled=review.disabled || !!search.value.trim();
         if(print)print.disabled=save.disabled;
         root.classList.toggle('kb-searching',!!search.value.trim());
     }
-    on(search,'input',sync);
+    // A premature shortcut gives feedback only. Never queue a payment.
+    let pricing=false;
+    function resetHelp(){
+        if(help.textContent!==instructions)help.textContent=instructions;
+    }
+    function paymentKey(id,key){
+        if(!active() || !['F9','page:keyboard-sale.save','page:keyboard-sale.print'].includes(id))return false;
+        if(search.value.trim()){
+            search.focus();
+            search.select();
+            help.textContent=t('lang_assist_clear_search','Clear search')+' · Esc';
+            return true;
+        }
+        if(pricing && review.disabled){
+            help.textContent=t('lang_loading_2','Loading...')+' · '+t('lang_desktop_retry','Try again')+' '+key;
+            return true;
+        }
+        resetHelp();
+        return false;
+    }
+    on(search,'input',()=>{resetHelp();sync();});
     const observer=new MutationObserver(sync);
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});
     on(signal,'abort',()=>{
@@ -250,7 +277,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     layout();
     return {
-        active,actions,defaults,quantity,sync,
+        active,actions,defaults,quantity,sync,paymentKey,
         resultsReady(){
             const step=pendingResult;
             pendingResult=0;
@@ -268,13 +295,18 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             if(current)current.dataset.current='';
             last.lastChild.textContent=current?.querySelector('b')?.textContent || '—';
         },
+        pricing(){ pricing=true; },
         clear(){
+            pricing=false;
+            resetHelp();
             facts.replaceChildren();
             for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
             if(!lines.childElementCount)last.lastChild.textContent='—';
             sync();
         },
         price(cart,{items,header}){
+            pricing=false;
+            resetHelp();
             let i=0;
             for(const {row} of cart.values())row.querySelector('.kb-amount').textContent=money(items[i++].total);
             facts.replaceChildren();
