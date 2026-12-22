@@ -94,7 +94,14 @@ async function test(shop, origin) {
             return;
         }
         await shot('empty');
-        await scan('P0');
+        await page.keyboard.type('P');
+        await press('ArrowDown');
+        await press('ArrowDown');
+        assert.match(await page.evaluate(()=>document.activeElement.innerText),/Cinnamon Roll/);
+        await shot('results');
+        await press('ArrowUp');
+        await press('Enter');
+        await ready();
         await shot('first');
         await scan('P1');
         await scan('P3');
@@ -134,11 +141,32 @@ async function test(shop, origin) {
         await shot('small');
         await page.setViewport({width:1366,height:768});
         await press('ArrowUp');
-        await chord('Alt','y');
-        assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Quantity for Cinnamon Roll');
+        const selected=()=>page.$eval('.lines [data-current] [role=spinbutton]',el=>el.getAttribute('aria-label'));
+        assert.equal(await selected(),'Quantity for Cinnamon Roll');
+        await press('ArrowDown');
+        assert.equal(await selected(),'Quantity for Danish Pastry');
         await press('ArrowUp');
-        await press('Enter');
+        for(const key of ['ArrowRight','+','ArrowLeft','-','NumpadAdd','NumpadSubtract'])await press(key);
         await ready();
+        assert.equal(await page.$eval('.lines [data-current] [role=spinbutton]',el=>el.textContent),'1');
+        await page.keyboard.type('18');
+        assert.equal(await page.$eval('#quantity-value',el=>el.value),'18');
+        await shot('replace');
+        await press('Enter');
+        await page.waitForFunction(expected=>document.querySelector('.lines [data-current] [role=spinbutton]')?.textContent===expected &&
+            document.activeElement.id==='product-query' && document.querySelector('#kb-save:enabled'),{},'18');
+        await chord('Alt','y');
+        await page.keyboard.type('0');
+        await press('Enter');
+        await page.waitForSelector('#quantity-value[aria-invalid=true]');
+        await press('Escape');
+        await page.waitForSelector('#ask-quantity:not([open])');
+        await press('F2');
+        await press('Enter');
+        await page.keyboard.type('2');
+        await press('Enter');
+        await page.waitForFunction(expected=>document.querySelector('.lines [data-current] [role=spinbutton]')?.textContent===expected &&
+            document.activeElement.id==='product-query' && document.querySelector('#kb-save:enabled'),{},'2');
         await shot('edited');
         await press('F9');
         await page.waitForSelector('#cash[open]');

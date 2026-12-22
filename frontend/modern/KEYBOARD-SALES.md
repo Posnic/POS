@@ -8,8 +8,13 @@ park an open sale. A local choice lives alongside the signed-in branch and
 user shortcut profile. It neither changes theme settings nor syncs device
 layout to another till.
 
-F2 focuses scan. With the field empty, ↑ and ↓ select a line. Alt+Y edits
-the selection. Use Alt+5 for order discount and Alt+8 for sale note when
+F2 focuses scan. With a query, ↑ and ↓ move through results and Enter adds
+the focused result. With the search field empty, ↑ and ↓ select a basket
+line. Type the new quantity on a selected line and press Enter, or use
+Alt+Y to open the quantity editor. Esc cancels. Numbers typed in search
+still scan product codes. + and → increase by one. − and ← decrease by
+one, including removing the last unit. Weighted items use their weight
+editor. Numeric keypad + and − work too. Use Alt+5 for order discount and Alt+8 for sale note when
 available. F9 opens the full payment review including the enabled methods.
 Under Cash received expand Count denominations, Tab through counts and
 press Enter to focus confirmation. Check change and press Enter to confirm.

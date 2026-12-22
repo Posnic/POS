@@ -59,6 +59,7 @@ async function start() {
         journal,pendingExchange,
         ...session, previewRoute:'sales/modern/total',
         image: name => {
+            if (!name || name === 'item.svg') return '/public/static/images/default/item.svg';
             const url = new URL(name, location.href);
             return url.origin === location.origin ? url.href : '';
         }

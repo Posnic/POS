@@ -1,6 +1,6 @@
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,finish,canPrint,contributions=[],signal}) {
+    review,editCount,finish,canPrint,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -16,6 +16,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     let selected=false;
     try { selected=!!storage && localStorage.getItem(storage)==='keyboard'; } catch {}
     const active=()=>selected && wide.matches;
+    const help=make('span','kb-line-help',t('lang_keyboard_line_help','↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity'));
+    get('.line-count').after(help);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
     last.append(make('small','',t('lang_last_change','Last change')),make('bdi','','—'));
@@ -54,8 +56,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const qty=()=>get('.lines [data-current] :is([role=spinbutton],.edit-weight,.edit-quantity)');
     function quantity(){
         const target=qty();
-        if(target?.matches('button'))target.click();
-        else target?.focus();
+        if(target)editCount(target.closest('.lines>div'));
     }
     action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
     const discount=get('.discount input');
@@ -133,20 +134,96 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     on(wide,'change',layout);
     on(root,'focusin',e=>{ if(!more.contains(e.target))more.open=false; });
+    let pendingResult=0;
+    on(search,'input',()=>{pendingResult=0;});
+    on(search,'blur',()=>{pendingResult=0;});
+    on(window,'blur',()=>{pendingResult=0;});
     on(root,'keydown',e=>{
         if(!active() || e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || get('dialog[open]'))return;
         if(e.key==='Escape' && more.open){ more.open=false; more.firstChild.focus(); return; }
-        if(e.target!==search || !['ArrowUp','ArrowDown'].includes(e.key))return;
-        e.preventDefault();
-        if(search.value){ get('.shelf button:enabled')?.focus(); return; }
-        const current=get('.lines [data-current]');
-        const next=e.key==='ArrowUp'?current?.previousElementSibling:current?.nextElementSibling;
-        if(next){
-            delete current.dataset.current;
-            next.dataset.current='';
-            next.scrollIntoView({block:'nearest'});
-            last.lastChild.textContent=next.querySelector('b').textContent;
+        const key=e.key;
+        const results=get('.shelf');
+        const inResults=results.contains(e.target);
+        const vertical=key==='ArrowUp' || key==='ArrowDown';
+        const horizontal=key==='ArrowLeft' || key==='ArrowRight';
+        if(root.hasAttribute('data-scanning') || (e.shiftKey && key!=='+'))return;
+        if((vertical || horizontal || key==='+' || key==='-') &&
+            [...bindings.mapping().values()].includes(bindings.chord(e)))return;
+        if(inResults || (e.target===search && search.value)){
+            if(inResults && key==='Escape'){
+                e.preventDefault();
+                search.focus();
+                search.select();
+                return;
+            }
+            if(!vertical && !(inResults && horizontal))return;
+            const choices=[...results.querySelectorAll('button:enabled')].filter(el=>el.getClientRects().length);
+            if(!choices.length){
+                if(vertical && e.target===search){
+                    e.preventDefault();
+                    pendingResult+=key==='ArrowUp'?-1:1;
+                }
+                return;
+            }
+            e.preventDefault();
+            const index=choices.indexOf(e.target);
+            const back=vertical ? key==='ArrowUp' : (key==='ArrowLeft')!==results.matches(':dir(rtl)');
+            if(index<0)choices[back?choices.length-1:0].focus();
+            else if(index===0 && back)search.focus();
+            else choices[index+(back?-1:1)]?.focus();
+            return;
         }
+        const focused=e.target.closest('.lines > div');
+        if(!focused && e.target!==search)return;
+        if(focused && search.value)return;
+        const current=focused || get('.lines [data-current]');
+        if(!current)return;
+        if(focused && key==='Escape'){
+            e.preventDefault();
+            search.focus();
+            return;
+        }
+        if(vertical){
+            e.preventDefault();
+            const next=(key==='ArrowUp'?current.previousElementSibling:current.nextElementSibling)||current;
+            selectRow(next);
+            qty()?.focus({preventScroll:true});
+            return;
+        }
+        if((focused && /^\p{Nd}$/u.test(key)) ||
+            (key==='Enter' && (e.target===search || e.target.matches('[role=spinbutton]')))){
+            e.preventDefault();
+            if(!e.repeat)editCount(current,key==='Enter'?undefined:key);
+            return;
+        }
+        if(!horizontal && key!=='+' && key!=='-')return;
+        if(!focused && get('#barcode-mode')?.getAttribute('aria-pressed')==='true' && !horizontal)return;
+        e.preventDefault();
+        if(e.repeat)return;
+        if(current.querySelector('.edit-weight')){
+            editCount(current);
+            return;
+        }
+        const add=key==='+' || key==='ArrowRight';
+        const control=current.querySelector(add?':scope > button:last-child':':scope > button:first-of-type');
+        control?.click();
+        if(focused && lines.childElementCount)qty()?.focus({preventScroll:true});
+        else if(!focused)search.focus();
+    });
+    function selectRow(row){
+        const old=get('.lines [data-current]');
+        if(old!==row){
+            if(old)delete old.dataset.current;
+            row.dataset.current='';
+        }
+        row.scrollIntoView({block:'nearest'});
+    }
+    on(lines,'focusin',event=>{
+        const row=event.target.closest('.lines>div');
+        if(active() && row)selectRow(row);
+    });
+    on(lines,'click',event=>{
+        if(active() && event.target.matches('[role=spinbutton]'))editCount(event.target.parentElement);
     });
     function sync(){
         payment.disabled=review.disabled;
@@ -164,6 +241,13 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     layout();
     return {
         active,actions,defaults,quantity,sync,
+        resultsReady(){
+            const step=pendingResult;
+            pendingResult=0;
+            if(!step || !active() || document.activeElement!==search || !search.value)return;
+            const choices=[...root.querySelectorAll('.shelf button:enabled')].filter(el=>el.getClientRects().length);
+            choices[step>0?Math.min(step,choices.length)-1:Math.max(0,choices.length+step)]?.focus();
+        },
         hints(map){ for(const [id,el] of hints)el.textContent=map.get(id)||''; },
         render(cart,key){
             let i=0;

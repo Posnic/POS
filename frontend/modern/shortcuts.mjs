@@ -138,7 +138,11 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         get('#guide-title').textContent = active ? editTitle : title;
         guide.scrollTop = 0;
     }
+    const normalHelp=get('#quantity-help').textContent;
     function open() {
+        get('#quantity-help').textContent=keyboard?.active()
+            ? t('lang_keyboard_line_guide','Use ↑ ↓ for results or basket lines. Use + − or ← → to adjust. Type a quantity on a selected line and press Enter. Esc cancels.')
+            : normalHelp;
         refresh();
         edit(false);
         select.replaceChildren();

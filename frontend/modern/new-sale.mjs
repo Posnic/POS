@@ -482,6 +482,7 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
                     if (life.signal.aborted || version !== searchVersion) return;
                     waiting = false;
                     renderShelf(matches);
+                    keyboard.resultsReady();
                     if (acceptUnique && document.activeElement === search && matches.length === 1)
                         get('.shelf button').click();
                 } catch {
@@ -509,11 +510,11 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
             const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
             if (family) variants.bind(b,group,label);
             const image = document.createElement('img');
-            image.src = product.image;
+            if (product.image) image.src = product.image;
             image.alt = '';
             const price = document.createElement('b');
             price.textContent = display;
-            b.prepend(image);
+            if (product.image) b.prepend(image);
             b.append(price);
             if (family) {
                 const badge=document.createElement('span');
@@ -542,6 +543,24 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
         }
     });
     const promptQuantity = askQuantity && mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+    let keyboardPrompt=promptQuantity;
+    async function editCount(row,initial){
+        const line=[...cart.values()].find(entry=>entry.row===row);
+        if(!line || pending || scanning || cameraOpen || get('dialog[open]'))return;
+        if(line.item.weighed){
+            row.querySelector('.edit-weight')?.click();
+            return;
+        }
+        // Manual replacement uses the same unit and stock checks as Ask quantity.
+        // Without that setting, the sale API accepts whole units only.
+        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+        const {item,count}=line;
+        const value=await keyboardPrompt(askQuantity ? item : {...item,whole:true},count,true,initial);
+        if(!value || !row.isConnected || cart.get(lineKey(item))!==line)return;
+        if(value!==count && !change(item,value-count))return;
+        search.focus();
+        if(!search.value)search.setSelectionRange(0,0);
+    }
     async function addProduct(product,manual=false) {
         let item=product;
         if (product.units?.length) item=await chooseUnit(product,manual && askQuantity);
@@ -1473,7 +1492,7 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
     on(wide,'change',placeDocuments);
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-        review,canPrint:!!receipt,contributions:keyboardActions,signal:life.signal,
+        review,editCount,canPrint:!!receipt,contributions:keyboardActions,signal:life.signal,
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;

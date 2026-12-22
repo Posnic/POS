@@ -60,7 +60,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
             input.select();
         }
     });
-    return (item,current = 0,edit = false) => new Promise(resolve=>{
+    return (item,current = 0,edit = false,initial) => new Promise(resolve=>{
         if (active || signal.aborted) return resolve();
         active = {item,current,edit};
         const unit = item.selectedUnit || item.baseUnit || '';
@@ -79,7 +79,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
         error.textContent = '';
         input.removeAttribute('aria-invalid');
         input.inputMode = item.whole ? 'numeric' : 'decimal';
-        input.value = number(edit ? current : 1);
+        input.value = initial ?? number(edit ? current : 1);
         dialog.addEventListener('close',()=>{
             const {value} = active;
             active = null;
@@ -87,6 +87,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
         },{once:true,signal});
         dialog.showModal();
         input.focus();
-        input.select();
+        if(initial===undefined)input.select();
+        else input.setSelectionRange(input.value.length,input.value.length);
     });
 }

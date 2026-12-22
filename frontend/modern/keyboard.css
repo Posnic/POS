@@ -186,3 +186,19 @@
 /* Terminal and DOS set important borders for all search fields. */
 .keyboard-sale #products #product-query:focus{border-color:var(--kb-mark) !important}
 .keyboard-sale #products #product-query::placeholder{color:var(--kb-muted) !important}
+
+.modern-sale:not(.keyboard-sale) .kb-line-help,
+.keyboard-sale .line-count:empty + .kb-line-help{display:none}
+.keyboard-sale #sale-cart .kb-line-help{color:var(--kb-muted);font-size:.87em;margin-inline-end:auto}
+.keyboard-sale #sale-cart .line-count:not(:empty){margin-inline-end:0}
+.keyboard-sale #sale-cart [role=spinbutton]{cursor:text}
+.keyboard-sale #sale-cart [role=spinbutton]:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.keyboard-sale #products #product-results:not(:empty){padding:5px;gap:2px;grid-template-columns:minmax(0,1fr)}
+.keyboard-sale #products #product-results>button{
+    display:flex;gap:12px;align-items:center;text-align:start;min-height:42px;
+    border-radius:6px;padding:7px 12px
+}
+.keyboard-sale #products #product-results>button b{margin-inline-start:auto}
+.keyboard-sale #products #product-results img{display:none}
+.keyboard-sale #products #product-results>button:focus{background:var(--kb-active);outline:2px solid var(--kb-mark);outline-offset:-2px}
+.keyboard-sale #products #product-results>button:focus::before{content:"▸"}
