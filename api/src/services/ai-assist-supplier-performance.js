@@ -2,7 +2,7 @@
 
 const moment = require('moment-timezone');
 const {branchTimezone} = require('../utils/date-preference');
-const demo = require('./demo-data');
+const {reviewScopes,reviewSources}=require('./purchase-visibility');
 const intents = ['supplier_performance','late_suppliers'];
 
 function topic(text) {
@@ -32,7 +32,7 @@ function assess(order,logs,zone,today,now) {
   const due=order.expected_date.toISOString().slice(0,10);
   const unknown={due,state:'Unverified'};
   const plan=new Map(),events=[];
-  if(!Array.isArray(order.items)||!order.items.length)return unknown;
+  if(order.unavailable?.length||!Array.isArray(order.items)||!order.items.length)return unknown;
   for(const item of order.items) {
     if(!add(plan,String(item.item_id),item.qty_ordered)||!quantity(item.qty_ordered))return unknown;
   }
@@ -93,14 +93,14 @@ async function read(req,question,kind,prior) {
     last=moment.tz(end_date,zone).format('YYYY-MM-DD');
   }
   const dates={$gte:first.toDate(),$lt:moment.utc(last).add(1,'day').toDate()};
-  const wall={license:licenseId,branch_id:branchId,is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}};
-  const receiving={...wall,...await demo.filter({licenseId,branchId}),receiving_status:{$ne:'Cancelled'}};
+  const {wall,orders,receipts:receiving,incomplete}=await reviewScopes(req.tenantContext);
   const projection={stock_movement_pending:1,supplier_id:1,supplier_name:1,receiving_id:1,expected_date:1,receiving_status:1,closed_short:1,
     'items.item_id':1,'items.item':1,'items.item_quantity':1,'items.quantity':1,'items.qty_received':1,'items_return.returnArray.returnValue':1};
   const records=await db.collection('purchase_orders').aggregate([
-    {$match:{...wall,expected_date:dates,status:{$in:['ordered','partial','closed']}}},
+    {$match:{...orders,expected_date:dates}},
     {$limit:1001},
     {$project:{supplier_id:1,supplier_name:1,expected_date:1,po_id:1,status:1,items:1}},
+    ...incomplete,
     {$lookup:{from:'receivings',localField:'_id',foreignField:'source_po_id',pipeline:[{$match:receiving},{$project:projection}],as:'links'}},
     {$unionWith:{coll:'receivings',pipeline:[
       {$match:{...receiving,source_po_id:null,expected_date:dates}},{$limit:1001},{$project:projection},
@@ -140,7 +140,8 @@ async function read(req,question,kind,prior) {
   const count=records.length-missing;
   const answer=late?selected.length+(selected.length===1?' supplier':' suppliers')+' with '+(repeat?'two or more late deliveries':'late deliveries')+' for orders due '+window+'.':
     'Reviewed '+count+(count===1?' dated order':' dated orders')+' across '+groups.size+(groups.size===1?' supplier.':' suppliers.');
-  if(!selected.length)return {answer:answer+' '+note,period:window,repeat_late:repeat};
+  const purchase_sources=reviewSources(records);
+  if(!selected.length)return {purchase_sources,answer:answer+' '+note,period:window,repeat_late:repeat};
   const labels=require('./ai-assist-supplier-labels')(new Map(Array.from(groups,([id,g])=>[id,g.name])));
   for(const [id,g] of groups){
     g.name=labels.get(id);
@@ -149,7 +150,7 @@ async function read(req,question,kind,prior) {
   const showToday=selected.some(g=>g.today);
   const rows=selected.map(g=>[g.name,g.lines.length,g.on+g.late? (100*g.on/(g.on+g.late)).toFixed(1)+'%':'—',g.late,g.late?(g.delay/g.late).toFixed(1):'—',g.waiting,g.unknown,...(showToday?[g.today]:[])]);
   const details=selected.flatMap(g=>g.lines.sort((a,b)=>b[2].localeCompare(a[2])||a[0].localeCompare(b[0])));
-  return {answer,period:window,repeat_late:repeat,presentations:[
+  return {purchase_sources,answer,period:window,repeat_late:repeat,presentations:[
     {version:1,title:late?'Late deliveries by supplier':'Supplier delivery performance',layout:'visitHistory',paginate:true,
       columns:['Supplier','Orders','On time','Late','Avg days late','Overdue','Unverified',...(showToday?['Due today']:[])],rows,note},
     {version:1,title:'Delivery records',paginate:true,layout:'visitHistory',columns:['Order','Supplier','Due','Completed','Status','Days late'],rows:details,

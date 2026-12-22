@@ -4,7 +4,8 @@ const {createHash}=require('node:crypto');
 const performance=require('./ai-assist-supplier-performance');
 const platform=require('./ask-posnic-platform.service');
 const pricing=require('./ai-assist-supplier-prices');
-const demo=require('./demo-data');
+const {reviewScopes,reviewSources}=require('./purchase-visibility');
+const {ObjectId}=require('mongodb');
 const {branchTimezone}=require('../utils/date-preference');
 const moment=require('moment-timezone');
 
@@ -83,6 +84,12 @@ function reconcile(po) {
     }
   }
   if(!po.links.length)issues.add('No linked receipt');
+  if(po.unavailable?.length)
+    return {row:[po.po_id||String(po._id),po.supplier_name||'Unknown',references.join(', ')||'—',
+      'Unverified quantities. Check the linked receipts.','—'],review:true};
+  if(po.links.some(r=>r.stock_movement_pending))
+    return {row:[po.po_id||String(po._id),po.supplier_name||'Unknown',references.join(', ')||'—',
+      'Unfinished stock movement. Check the receipt and stock log.','—'],review:true};
   const differences=[];
   for(const row of lines.values()) {
     if(row.invalid)continue;
@@ -116,7 +123,7 @@ async function read(req,question,preferences,kind,prior) {
     data.answer='I can compare the latest 100 purchase orders at this outlet with their linked receipts. I cannot apply that filter here.';
     data.suggestions=['Match supplier invoices with purchase orders'];
   } else {
-    const wall={license:licenseId,branch_id:branchId,is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}};
+    const {orders:orderScope,receipts:receiptScope,incomplete}=await reviewScopes(req.tenantContext);
     const dateFilter={};
     if(requested){
       const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId});
@@ -129,18 +136,19 @@ async function read(req,question,preferences,kind,prior) {
       Object.assign(scope,{from:start_date.toISOString(),to:end_date.toISOString(),timezone:zone});
     }
     // Select by issue date. Later receipts still contribute to each selected order.
-    const receiptScope={...wall,...await demo.filter({licenseId,branchId}),receiving_status:{$ne:'Cancelled'}};
     const orders=await req.db.collection('purchase_orders').aggregate([
-      {$match:{...wall,...dateFilter,status:{$in:['ordered','partial','closed']}}},
+      {$match:{...orderScope,...dateFilter}},
       {$sort:{order_date:-1,_id:-1}},{$limit:101},
       {$project:{po_id:1,supplier_id:1,supplier_name:1,status:1,items:1,order_date:1}},
+      ...incomplete,
       {$lookup:{from:'receivings',localField:'_id',foreignField:'source_po_id',pipeline:[
         {$match:receiptScope},{$sort:{date:1,_id:1}},
-        {$project:{receiving_id:1,supplier_id:1,items:1,items_return:1,receiving_status:1,invoice_total_declared:1,total_amount:1}}
+        {$project:{stock_movement_pending:1,receiving_id:1,supplier_id:1,items:1,items_return:1,receiving_status:1,invoice_total_declared:1,total_amount:1}}
       ],as:'links'}}
     ],{maxTimeMS:15000}).toArray();
     const truncated=orders.length>100;
     if(truncated)orders.pop();
+    data.purchase_sources=reviewSources(orders);
     const checked=orders.map(po=>{
       const result=reconcile(po);
       if(requested)result.row.push(moment.tz(po.order_date,scope.timezone).format('YYYY-MM-DD'));
@@ -193,12 +201,62 @@ async function checkExport(req,res){
   return res.json({type:'success',data:{check,period:result.period,views:result.presentations || [result.presentation]}});
 }
 
+// Keep source IDs in the saved message only. A later change to one
+// purchase must not disclose that purchase through a previous summary.
+async function savedAccess(req,preferences,chats) {
+  const reports=new Map(),orderIds=new Set(),receiptIds=new Set(),legacy=new Map();
+  if(!req.assistAccess?.cloud || !canRead(req,preferences))return ()=>false;
+  for(const chat of chats)for(const {role,payload} of chat.messages||[]){
+    if(role!=='assistant'||!intents.includes(payload?.intent)||
+        payload.scope?.branch_id!==String(req.tenantContext.branchId))continue;
+    const refs=payload.purchase_sources;
+    if(!refs){
+      if(!payload.presentation&&!payload.presentations)reports.set(payload,{orders:[],receipts:[]});
+      else if(payload.purchase_export?.check){
+        const {window,repeat}=payload.purchase_export;
+        const key=JSON.stringify([payload.intent,window,repeat]);
+        if(!legacy.has(key))legacy.set(key,[]);
+        legacy.get(key).push(payload);
+      }
+      continue;
+    }
+    if(![refs.orders,refs.receipts].every(list=>Array.isArray(list)&&list.every(id=>typeof id==='string'&&/^[a-f0-9]{24}$/.test(id))))continue;
+    reports.set(payload,refs);
+    for(const id of refs.orders)orderIds.add(id);
+    for(const id of refs.receipts)receiptIds.add(id);
+  }
+  // Old and very large snapshots can only be checked by reproducing the report.
+  for(const snapshots of legacy.values()){
+    const {intent,purchase_export:{window,repeat}}=snapshots[0];
+    const current=await read(req,window,preferences,intent,{repeat_late:repeat});
+    for(const payload of snapshots)if(current.purchase_export?.check===payload.purchase_export.check)
+      reports.set(payload,{orders:[],receipts:[]});
+  }
+  const orders=new Set(),receipts=new Set();
+  if(orderIds.size||receiptIds.size){
+    const filters=await reviewScopes(req.tenantContext);
+    for(const [collection,filter,ids,visible] of [
+      ['purchase_orders',filters.orders,orderIds,orders],['receivings',filters.receipts,receiptIds,receipts]
+    ]){
+      if(!ids.size)continue;
+      const cursor=req.db.collection(collection).find({...filter,_id:{$in:Array.from(ids,id=>new ObjectId(id))}},
+        {projection:{_id:1}}).maxTimeMS(15000);
+      for await(const doc of cursor)visible.add(String(doc._id));
+    }
+  }
+  return payload=>{
+    const refs=reports.get(payload);
+    return !!refs&&refs.orders.every(id=>orders.has(id))&&refs.receipts.every(id=>receipts.has(id));
+  };
+}
+
 async function fromChat(req,question,preferences,kind,prior) {
   const data=await read(req,question,preferences,kind,prior);
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',data);
+  delete data.purchase_sources;
   await platform.audit(req,'question',{intent:kind});
   return data;
 }
 const intents=[...performance.intents,'order_match','order_exceptions'];
-module.exports={discovery,intent,canRead,fromChat,checkExport,intents};
+module.exports={savedAccess,discovery,intent,canRead,fromChat,checkExport,intents};

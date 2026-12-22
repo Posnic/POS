@@ -3200,10 +3200,11 @@ class AskPosnicController {
     const catalogReports = require('../services/ai-assist-catalog-review');
     const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' &&
       (m.payload?.action || m.payload?.presentation?.itemEditor)));
-    const [canOpenSavedReceipt, canOpenSupplierBalance, canOpenArrival, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
+    const [canOpenSavedReceipt, canOpenSupplierBalance, canOpenArrival, canOpenOrderReview, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
       supplierBalances.savedAccess(req,preferences,rows),
       stockReceived.savedAccess(req,preferences,rows),
+      orderCheck.savedAccess(req,preferences,rows),
       require('../services/ai-assist-invoice-payment').savedPaymentAccess(req,preferences,rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
@@ -3289,7 +3290,7 @@ class AskPosnicController {
             message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (intent!=='supplier_balances' || canOpenSupplierBalance(message.payload)) &&
           (intent!=='stock_received' || canOpenArrival(message.payload)) &&
-          (!orderCheck.intents.includes(intent) || (orderCheck.canRead(req,preferences) &&
+          (!orderCheck.intents.includes(intent) || (canOpenOrderReview(message.payload) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (!supplierPrices.intents.includes(intent) || (supplierPrices.canRead(req,preferences,intent) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
@@ -3407,8 +3408,8 @@ class AskPosnicController {
             },
           };
         if (savedOrders) return {...message,payload:savedOrders};
-        if (intent==='supplier_balances' || intent==='stock_received') {
-          const {balance_refs, arrival_sources, ...payload}=message.payload;
+        if (intent==='supplier_balances' || intent==='stock_received' || orderCheck.intents.includes(intent)) {
+          const {balance_refs, arrival_sources, purchase_sources, ...payload}=message.payload;
           return {...message,payload};
         }
         if (nameReport) return {...message,payload:catalogReports.savedNameReview(message.payload,req,preferences,accessMode)};

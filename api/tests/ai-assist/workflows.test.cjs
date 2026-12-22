@@ -54085,6 +54085,76 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
   fs.writeFileSync(path.join(dir,'OrderMatch-'+width+'.json'),JSON.stringify({width,before,after,runs},null,2));
 });
 
+for(const kind of ['order_match','supplier_performance'])for(const change of ['order','legacy','pending','split']){
+  test('supplier review visibility for '+kind+' after '+change,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    t.after(async()=>{
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    const orders=db.collection('purchase_orders'),receipts=db.collection('receivings'),logs=db.collection('stocklogs');
+    const supplier_id=new ObjectId(),item_id=new ObjectId(),moment=require('moment-timezone');
+    const expected_date=moment.utc().startOf('day').subtract(5,'days').toDate();
+    const purchase={...scope,supplier_id,supplier_name:'River',status:'closed',order_date:new Date(),expected_date,
+      items:[{item_id,item_name:'Rice',unit_cost:10,qty_ordered:2,qty_received:2}]};
+    const base={...scope,supplier_id,receiving_status:'Received',date:new Date(),items:[{item_id,item_quantity:2,item_price:10}]};
+    const targets=[];
+    for(const name of ['REAL','CHECK']){
+      const {insertedId:source_po_id}=await orders.insertOne({...purchase,po_id:name,...(name==='CHECK'&&change==='order'&&{demo_pack:'test'})});
+      const reference=name==='CHECK'&&change==='legacy'?'R-DEMO-550':'BILL-'+name;
+      const {insertedId}=await receipts.insertOne({...base,source_po_id,receiving_id:reference});
+      if(name==='CHECK'&&change==='split'){
+        await receipts.insertOne({...base,source_po_id,receiving_id:'HIDDEN-PART',demo_pack:'test'});
+        await logs.insertOne({...scope,reference:'HIDDEN-PART',view_item_id:item_id,item_quantity:2,date:expected_date,process:'Receive Purchase',action:'Add'});
+        await orders.updateOne({_id:source_po_id},{$set:{'items.0.qty_ordered':4,'items.0.qty_received':4}});
+      }
+      targets.push(insertedId);
+      await logs.insertOne({...scope,reference,view_item_id:item_id,item_quantity:2,date:expected_date,process:'Receive Purchase',action:'Add'});
+    }
+    const question=kind==='order_match'?'Match supplier invoices with purchase orders':'Generate a supplier performance report';
+    const view=r=>kind==='order_match'?r.presentation.rows:r.presentations[1].rows;
+    const exportReport=(r,options)=>post('reports/purchase-review',{...r.purchase_export,intent:r.intent,report_branch:String(branch)},options);
+    const initial=await ask(question);
+    assert.equal(view(initial).length,2);
+    assert.ok(!JSON.stringify(initial).includes('purchase_sources'));
+    if(change==='pending')await receipts.updateOne({_id:targets[1]},{$set:{stock_movement_pending:{action:'receive',token:new ObjectId()}}});
+    else await show(false);
+    const fresh=await ask(question);
+    const history=async id=>(await call(assistant+'history/'+id)).messages.at(-1).payload;
+    const saved=await history(initial.conversation_id);
+    const proof={kind,change,question,before:view(initial),after:view(fresh),answer:fresh.answer,saved:saved.intent};
+    try{
+      const current=view(fresh).find(row=>row[0]==='CHECK');
+      assert.equal(view(fresh).find(row=>row[0]==='REAL')[kind==='order_match'?3:4],kind==='order_match'?'Matched':'On time');
+      if(change==='order')assert.equal(current,undefined);
+      else if(kind==='supplier_performance')assert.equal(current[4],'Unverified');
+      else if(change==='pending')assert.match(current[3],/unfinished/i);
+      else{
+        assert.doesNotMatch(JSON.stringify(current),/R-DEMO|HIDDEN-PART|Matched|Closed short|Outstanding/);
+        assert.match(current[3],/unverified/i);
+        assert.equal(current[4],'—');
+      }
+      if(change!=='pending')assert.equal(saved.intent,'restricted');
+      const reopened=await history(fresh.conversation_id);
+      assert.deepEqual(view(reopened),view(fresh));
+      assert.ok(!JSON.stringify(reopened).includes('purchase_sources'));
+      await exportReport(initial,{status:409,onStatus:n=>proof.stale=n});
+      const currentFile=await exportReport(fresh);
+      assert.deepEqual(currentFile.views.at(-1).rows,proof.after);
+      proof.exported=true;
+    }finally{
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/order-'+kind+'-'+change+'.json',JSON.stringify(proof,null,2));
+    }
+  });
+}
+
 test('purchase order checks reconcile split arrivals, returns, invoice values and uncapped quantities',async()=>{
   const orders=db.collection('purchase_orders'),receipts=db.collection('receivings');
   await orders.deleteMany(scope);
