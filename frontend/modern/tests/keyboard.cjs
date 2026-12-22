@@ -28,11 +28,15 @@ async function test(shop, origin) {
         });
         await page.setViewport({width:1366,height:768});
         await page.goto(origin);
-        await page.evaluate(async (catalog,customers)=>{
+        await page.evaluate(async (catalog,customers,remote)=>{
             const {mountSale}=await import('/modern/new-sale.mjs');
             window.prints=[];
             window.dispose=mountSale(document.querySelector('main'),{
                 shop:'Willow Café',registerName:'Till 01',locale:'en-IN',currency:'INR',catalog,customers,
+                products:remote ? term=>new Promise(resolve=>{
+                    (window.queries??=[]).push(term);
+                    window[term]=()=>resolve(catalog.filter(item=>item.sku===term));
+                }) : undefined,
                 preview,pay,readReceipt:async id=>{window.prints.push(id);throw Error('Simulated offline printer');},
                 findCustomers:async()=>customers,createCustomer:async()=>{},customerFields:['phone'],
                 classic:()=>window.dispose(),lookup:async code=>catalog.filter(i=>i.sku===code),
@@ -40,7 +44,7 @@ async function test(shop, origin) {
                 keyboardActions:[{target:'sale.actions.v1',id:'wrap',label:'Gift wrapping',invoke:()=>{window.wrapped=true;}}],
                 bindings:window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5','Alt+8','F6','F9'],{get:key=>key})
             });
-        },shop.catalog,shop.customers);
+        },shop.catalog,shop.customers,process.argv.includes('--remote-search'));
         const press=key=>page.keyboard.press(key);
         const shot=async name=>{
             if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,client+'-'+name+'.png')});
@@ -68,18 +72,47 @@ async function test(shop, origin) {
         };
         const empty=()=>page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
             document.activeElement.id==='product-query');
-        if(process.argv.includes('--minute')){
+        if(process.argv.includes('--remote-search')){
+            const queries=await page.evaluate(()=>{
+                const input=document.querySelector('#product-query');
+                for(const code of ['P0','P1']){
+                    input.value=code;
+                    input.dispatchEvent(new Event('input',{bubbles:true}));
+                    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+                }
+                return window.queries;
+            });
+            assert.deepEqual(queries,['P0','P1']);
+            await page.evaluate(()=>window.P1());
+            await ready();
+            await page.evaluate(()=>window.P0());
+            await new Promise(resolve=>setTimeout(resolve,180));
+            assert.deepEqual(await page.evaluate(()=>window.queries),queries);
+            assert.equal(await page.$$eval('.lines > *',rows=>rows.length),1);
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Cinnamon Roll/);
+            assert.deepEqual(errors,[]);
+            console.log('Immediate submission, stale response and duplicate lookup guards passed');
+            return;
+        }
+        const cadence=process.argv.includes('--one-per-second');
+        if(cadence || process.argv.includes('--minute')){
+            const timings=[];
             const started=performance.now();
             let count=0;
-            while(performance.now()-started<59000){
+            while(cadence ? count<60 : performance.now()-started<59000){
+                if(cadence)await new Promise(resolve=>setTimeout(resolve,Math.max(0,started+count*1000-performance.now())));
+                const begin=performance.now();
                 await scan(count%2?'P1':'P0');
                 if(count%3===2)await scan('P3');
+                const priced=performance.now();
                 if(count%2)await press('F7');
                 else await chord('Shift','F9');
                 await empty();
-                assert.ok(performance.now()-started<60000);
+                const done=performance.now();
+                timings.push({input:priced-begin,commit:done-priced,total:done-begin});
+                assert.ok(done-started<60000);
                 count++;
-                await new Promise(resolve=>setTimeout(resolve,850));
+                if(!cadence)await new Promise(resolve=>setTimeout(resolve,850));
             }
             await new Promise(resolve=>setTimeout(resolve,Math.max(0,60000-performance.now()+started)));
             const elapsed=performance.now()-started;
@@ -91,7 +124,12 @@ async function test(shop, origin) {
             const logs=await shop.db.collection('stocklogs').countDocuments();
             assert.equal(logs,count+Math.floor(count/3));
             assert.deepEqual(errors,[]);
-            console.log(JSON.stringify({elapsed,count,requests:requests.length,logs,errors}));
+            const stats={};
+            for(const key of ['input','commit','total']){
+                const samples=timings.map(entry=>entry[key]).sort((a,b)=>a-b);
+                stats[key]={p50:samples[Math.ceil(count*.5)-1],p95:samples[Math.ceil(count*.95)-1],max:samples[count-1]};
+            }
+            console.log(JSON.stringify({cadence,elapsed,count,requests:requests.length,logs,errors,stats}));
             return;
         }
         await shot('empty');

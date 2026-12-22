@@ -381,7 +381,8 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
         b.onclick = action;
         return b;
     }
-    let searchVersion = 0, searchTimer, waiting = false, acceptUnique = false;
+    let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
+    let visibleCatalogue;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
@@ -463,9 +464,11 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
         paging=false;
         pager();
         clearTimeout(searchTimer);
+        runSearch=undefined;
         const version = ++searchVersion;
         waiting = acceptUnique = false;
         const term = search.value.trim();
+        if(term)visibleCatalogue=undefined;
         get('#lookup-code').hidden = !barcode?.exact();
         if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
             searchState('idle');
@@ -476,7 +479,8 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
             waiting = true;
             grid.replaceChildren();
             searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
-            searchTimer = setTimeout(async () => {
+            runSearch = async () => {
+                runSearch=undefined;
                 try {
                     const matches = await products(term);
                     if (life.signal.aborted || version !== searchVersion) return;
@@ -490,15 +494,23 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
                     waiting = false;
                     searchState('error',t('lang_could_not_load_try_again','Could not load - try again.'));
                 }
-            }, 120);
+            };
+            searchTimer = setTimeout(runSearch,120);
             return;
         }
-        if (page && !term) return renderShelf(page.products);
+        if (!term) {
+            // A completed sale clears the query a second time. Keep the existing
+            // tiles and their loaded images when the same page is still visible.
+            const items=page ? page.products : catalog;
+            if(visibleCatalogue===items && grid.childElementCount) return;
+            return renderShelf(items);
+        }
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
     }
     function renderShelf(matches) {
-        grid.replaceChildren();
+        visibleCatalogue=search.value.trim()?undefined:matches;
+        const fragment=document.createDocumentFragment();
         for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
             const product=group[0];
             const family=group.length>1;
@@ -509,20 +521,23 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
             const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
             const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
             if (family) variants.bind(b,group,label);
-            const image = document.createElement('img');
-            if (product.image) image.src = product.image;
-            image.alt = '';
             const price = document.createElement('b');
             price.textContent = display;
-            if (product.image) b.prepend(image);
+            if (product.image) {
+                const image=document.createElement('img');
+                image.alt='';
+                image.src=product.image;
+                b.prepend(image);
+            }
             b.append(price);
             if (family) {
                 const badge=document.createElement('span');
                 badge.textContent=count;
                 b.append(badge);
             }
-            grid.append(b);
+            fragment.append(b);
         }
+        grid.replaceChildren(fragment);
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
         else if (search.value.trim()) searchState('results',
             t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length));
@@ -1020,7 +1035,14 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
         if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
         e.preventDefault();
         if (barcode?.enter() || scanning) return;
-        if (waiting) acceptUnique = true;
+        if (waiting) {
+            acceptUnique = true;
+            // Explicit submission need not wait for the typing debounce.
+            if(runSearch){
+                clearTimeout(searchTimer);
+                void runSearch();
+            }
+        }
         else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
     });
     on(get('#classic'), 'click', classic);
