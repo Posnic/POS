@@ -199,6 +199,7 @@ test('real password login registers phone and downloads live branch catalogue', 
   const result = await call('/mobile/v1/bootstrap');
   assert.equal(result.status, 200, JSON.stringify(result.data));
   snapshot = result.data;
+  assert.equal(snapshot.shop.permissions.quickStock, true);
   assert.equal(snapshot.items[0].code, '12');
   assert.equal(snapshot.items[0].price, 1000);
   assert.equal(snapshot.shop.capabilities.saleSync, true);
@@ -431,6 +432,7 @@ test('cashier permissions and device revocation are enforced by the server', asy
   assert.equal(login.status, 200);
   const result = await call('/mobile/v1/bootstrap', undefined, login.data.token);
   assert.equal(result.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.shop.permissions.quickStock, false);
   assert.equal(result.data.shop.permissions.quickSale, false);
   assert.equal(result.data.shop.permissions.customerWrite, false);
   assert.equal(result.data.shop.permissions.receiptPrint, false);

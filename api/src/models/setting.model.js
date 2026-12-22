@@ -840,7 +840,6 @@ class SettingModel extends BaseModel {
       const module_themes_enable = offOnly(data.module_themes_enable);
       const module_cashbook_enable = offOnly(data.module_cashbook_enable);
       const module_demo_data_enable = offOnly(data.module_demo_data_enable);
-      const quick_stock_enable = [true, 'true'].includes(data.quick_stock_enable);
       const quick_sale_enable = offOnly(data.quick_sale_enable);
       const quotes_enable = offOnly(data.quotes_enable);
       const invoices_enable = offOnly(data.invoices_enable);
@@ -1028,7 +1027,6 @@ class SettingModel extends BaseModel {
         module_themes_enable: module_themes_enable,
         module_cashbook_enable: module_cashbook_enable,
         module_demo_data_enable: module_demo_data_enable,
-        ...(data.quick_stock_enable !== undefined ? { quick_stock_enable } : {}),
         quick_sale_enable: quick_sale_enable,
         quotes_enable: quotes_enable,
         invoices_enable: invoices_enable,
@@ -1671,7 +1669,6 @@ class SettingModel extends BaseModel {
         module_themes_enable: offOnly,
         module_cashbook_enable: offOnly,
         module_demo_data_enable: offOnly,
-        quick_stock_enable: onOnly,
         quick_sale_enable: offOnly,
         /* Not a module: a record that the welcome has been shown. onOnly,
            because absent must mean "not yet welcomed" - the opposite
@@ -1892,7 +1889,6 @@ class SettingModel extends BaseModel {
       module_themes_enable: { parse: offOnly, dflt: true },
       module_cashbook_enable: { parse: offOnly, dflt: true },
       module_demo_data_enable: { parse: offOnly, dflt: true },
-      quick_stock_enable: { parse: onOnly, dflt: false },
       quick_sale_enable: { parse: offOnly, dflt: true },
       quotes_enable: { parse: offOnly, dflt: true },
       invoices_enable: { parse: offOnly, dflt: true },

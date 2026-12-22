@@ -214,12 +214,18 @@ test('receipt snapshot contains only printable branch data and reports unavailab
 
 const quick = require('../src/services/quick-stock');
 test('Quick Stock gates, exact lookup, opening, retry, concurrent receipts, reduction and audit', async () => {
-  await assert.rejects(quick.lookup(req), /Enable Quick Stock/);
+  await quick.lookup(req);
+  for (const stock_management of [false, 'false']) {
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { stock_management } });
+    await assert.rejects(quick.lookup(req), /Enable stock management/);
+    await assert.rejects(quick.save(req), /Enable stock management/);
+  }
+  assert.equal(await db.collection('items').countDocuments(), 0);
   await db
     .collection('branches')
     .updateOne(
       { _id: branch },
-      { $set: { quick_stock_enable: true, module_mobile_pos_enable: false } }
+      { $set: { stock_management: true, module_mobile_pos_enable: false } }
     );
   const lookup = (q) => quick.lookup({ ...req, query: { q } });
   assert.equal((await lookup('00001')).rows.length, 0);
@@ -285,14 +291,12 @@ test('Quick Stock gates, exact lookup, opening, retry, concurrent receipts, redu
   await assert.rejects(quick.lookup({ ...req, user: { _id: user, usertype: 'staff' } }), /access/);
 });
 
-test('Quick Stock defaults off, preserves branch scope and identifies ambiguous variants', async () => {
+test('Quick Stock ignores a legacy opt-out, preserves branch scope and identifies ambiguous variants', async () => {
   const setting = require('../src/models/setting.model').moduleToggleMap().quick_stock_enable;
-  assert.equal(setting.dflt, false);
-  assert.equal(setting.parse('true'), true);
-  assert.equal(setting.parse(undefined), false);
+  assert.equal(setting, undefined);
   await db
     .collection('branches')
-    .updateOne({}, { $set: { quick_stock_enable: true, currency_digits: 3 } });
+    .updateOne({}, { $set: { quick_stock_enable: false, currency_digits: 3 } });
   req.body.digits = 3;
   req.body.product.price = 12555;
   await quick.save(req);

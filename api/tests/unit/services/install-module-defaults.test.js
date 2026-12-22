@@ -57,7 +57,6 @@ describe('a new shop’s feature switches', () => {
      * human reading this object and opposite things to the client.
      */
     for (const key of [
-      'quick_stock_enable',
       'module_credit_enable',
       'module_marketing_enable',
       'module_messaging_enable',
