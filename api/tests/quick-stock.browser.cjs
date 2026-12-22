@@ -36,9 +36,11 @@ test('scan, create and continuously receive through the browser and inventory se
     if (evidence)
       await page.screenshot({ path: path.join(evidence, name + '.png'), fullPage: true });
   };
+  const lookups = [];
   await page.exposeFunction('dispatch', async (options) => {
     try {
       const query = Object.fromEntries(new URL(options.url, 'http://localhost').searchParams);
+      if (query.q) lookups.push(query.q);
       const data = await (options.method === 'POST'
         ? quick.save({ ...req, body: JSON.parse(options.data) })
         : quick.lookup({ ...req, query }));
@@ -88,12 +90,34 @@ test('scan, create and continuously receive through the browser and inventory se
   await page.waitForSelector('[data-id=scan]:focus');
   await screenshot('empty');
   await scan.fill('0001');
+  await page.waitForSelector('[data-id=panel] button');
+  assert.equal(await page.locator('[name=title]').count(), 0);
   await scan.press('Enter');
-  await page.fill('[name=title]', 'Lemon tea');
+  await page.fill('[name=title]', 'Bottled Water 1 L bottle');
   await page.fill('[name=cost]', '2');
   await page.fill('[name=selling]', '4');
   await screenshot('create');
   await enter('24');
+  lookups.length = 0;
+  await scan.pressSequentially('bottle');
+  const match = page.getByRole('button', { name: /Bottled Water/ });
+  await match.waitFor();
+  assert.deepEqual(lookups, ['bottle']);
+  assert.equal(await scan.evaluate((el) => el === document.activeElement), true);
+  await match.click();
+  await page.waitForSelector('[name=qty]:focus');
+  assert.equal(await page.textContent('[data-id=current]'), '24');
+  await page.click('[data-id=cancel]');
+  await scan.fill('BOTTLE');
+  await page.click('[data-id=search]');
+  await match.waitFor();
+  await scan.fill('0001');
+  await match.waitFor();
+  assert.equal(await qty.count(), 0);
+  await scan.press('Enter');
+  await page.waitForSelector('[name=qty]:focus');
+  await page.click('[data-id=cancel]');
+  assert.equal(await db.collection('stocklogs').countDocuments(), 1);
   for (let i = 0; i < 100; i++) {
     await scan.fill('0001');
     await scan.press(i % 2 ? 'Tab' : 'Enter');
