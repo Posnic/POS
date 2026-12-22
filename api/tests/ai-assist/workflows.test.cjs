@@ -4784,6 +4784,64 @@ test('sales instructions explain checkout directly in both editions without prep
 const setMode=mode=>call(assistant+'access',{method:'PUT',body:{mode}});
 const upload=(csv,opts={})=>post('files/preview',{extension:'csv',data:Buffer.from(csv).toString('base64')},opts);
 const confirm=(id,opts={})=>post('files/'+id+'/confirm',{},opts);
+for(const [target,collection,marker] of [['product','items','ACCESS90'],['tax','grouptax','VAT90'],
+  ['orders','sales','1 online order'],['import','assist_file_reviews','TEA01']])
+test('Assist detail rechecks operator after loading '+target,async t=>{
+  await setMode('ask');
+  let route;
+  const records=db.collection(collection);
+  if(target==='product')route='catalog/'+await item(marker);
+  if(target==='tax')route='tax-rates/'+(await records.insertOne({...scope,name:marker,tax_group:'no',rate:5})).insertedId;
+  if(target==='orders'){
+    await records.insertOne({...scope,order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING});
+    route='orders/status';
+  }
+  if(target==='import'){
+    const {review}=await upload('name,itemid,barcode_id,category_name,supplier_name,discount_amount,discount_percentage,hsncode,hsndescription,tax_name,tax,tax_type,mrp_price,company_price,selling_price,available_quantity,unit,sort_order\nGreen Tea,TEA01,99001,Leaf,Leaf Supplier,0,0,,,GST 5,5,inclusive,80,30,65,7,pack,1');
+    await records.updateOne({_id:new ObjectId(review)},{$set:{state:'interrupted'}});
+    route='files/'+review+'/recovery';
+  }
+  const control=await call(assistant+route);
+  assert.ok(JSON.stringify(control).includes(marker));
+  const users=db.collection('users'),user={_id:owner};
+  let changed=false;
+  const revoke=async()=>{
+    await users.updateOne(user,{$set:{isActive:false,status:'inactive'}});
+    changed=true;
+  };
+  const proto=Object.getPrototypeOf(records),find=proto.findOne,aggregate=proto.aggregate;
+  const hook=target==='orders'?t.mock.method(proto,'aggregate',function(...args){
+    const cursor=aggregate.apply(this,args);
+    if(this.collectionName===collection){
+      const load=cursor.toArray.bind(cursor);
+      cursor.toArray=async()=>{const rows=await load();await revoke();return rows;};
+    }
+    return cursor;
+  }):t.mock.method(proto,'findOne',async function(...args){
+    const row=await find.apply(this,args);
+    if(this.collectionName===collection && row && !changed)await revoke();
+    return row;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route,url),{redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  }finally{
+    hook.mock.restore();
+    await users.updateOne(user,{$set:{isActive:true,status:'active'}});
+  }
+  const body=await response.json(),restored=await call(assistant+route);
+  assert.deepEqual(restored,control);
+  const result={target,changed,control:true,restored:true,status:response.status,returnedData:body.data!=null,
+    returnedMarker:JSON.stringify(body).includes(marker),cache:response.headers.get('cache-control')};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,target+'.json'),JSON.stringify(result,null,2));
+  assert.ok(changed);
+  assert.equal(response.status,403);
+  assert.equal(result.returnedData,false);
+  assert.equal(result.returnedMarker,false);
+  assert.match(result.cache,/no-store/);
+});
+
 test('cart exact lookup preserves scoped codes, translations, choices and variant families',async()=>{
   const drafts=require('../../src/services/ask-posnic-sale-draft.service');
   const model={branchId:branch,licenseId:license,getContextMatch:filter=>({...scope,...filter}),getCollection:async name=>db.collection(name)};

@@ -281,22 +281,22 @@ router.post(
 router.put('/access', endpoint(access.set));
 router.get(
   '/orders/status',
-  endpoint(async (req, res) => {
+  readEndpoint(async (req, res) => {
     const service = require('../services/ai-assist-workflows'),
       prefs = await require('../services/ask-posnic-platform.service').getPreferences(req);
-    res.json({ type: 'success', data: { answer: await service.orderStatus(req, prefs) } });
+    return res.json({ type: 'success', data: { answer: await service.orderStatus(req, prefs) } });
   })
 );
 router.post('/files/preview', endpoint(files.preview));
-router.get('/files/:id/recovery', endpoint(files.recover));
+router.get('/files/:id/recovery', readEndpoint(files.recover));
 router.post('/files/:id/confirm', endpoint(files.confirm));
 router.post('/physical-stock/search', itemSearch(require('../services/ai-assist-physical-stock').search));
 router.post('/physical-stock/:id/:action', endpoint(require('../services/ai-assist-physical-stock').decide));
 router.post('/transfers/:id/:action', endpoint(require('../services/ai-assist-transfer').decide));
 router.post('/reviews/:id/confirm', endpoint(catalog.confirm));
 router.post('/reviews/:id/cancel', endpoint(catalog.cancel));
-router.get('/tax-rates/:id', endpoint(catalog.taxDetails));
-router.get('/catalog/:id', endpoint(catalog.details));
+router.get('/tax-rates/:id', readEndpoint(catalog.taxDetails));
+router.get('/catalog/:id', readEndpoint(catalog.details));
 const assistSettings = require('../services/ai-assist-settings');
 function changeSetting(route) {
   return endpoint(async (req, res) => {
