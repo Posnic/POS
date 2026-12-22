@@ -30,7 +30,6 @@
     try {
       const s = JSON.parse(app.local.get('general_settings') || '{}');
       return (
-        s.quick_stock_enable === true &&
         ![false, 'false'].includes(s.stock_management) &&
         app.checkAccess('item', 'read') &&
         app.checkAccess('item', 'write')

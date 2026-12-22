@@ -24,7 +24,7 @@ test('scan, create and continuously receive through the browser and inventory se
   };
   await db
     .collection('branches')
-    .insertOne({ _id: branch, license, branch_name: 'North Branch', quick_stock_enable: true });
+    .insertOne({ _id: branch, license, branch_name: 'North Branch', quick_stock_enable: false });
   const browser = await require('playwright').chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
@@ -49,7 +49,7 @@ test('scan, create and continuously receive through the browser and inventory se
   });
   await page.setContent(
     readFileSync(path.join(ui, 'modules/quickstock.html'), 'utf8') +
-      '<a style="display:none" id="qs-sale" href="#">Stock</a>'
+      '<a class="qs-entry" hidden id="qs-sale" href="#">Stock</a>'
   );
   await page.addStyleTag({ path: path.join(ui, 'static/style/css/bootstrap.min.css') });
   await page.addScriptTag({ path: path.join(ui, 'static/script/js/jquery.min.js') });
@@ -59,13 +59,25 @@ test('scan, create and continuously receive through the browser and inventory se
       i18n: { t: (_key, fallback) => fallback },
       checkAccess: () => true,
       local: {
-        get: (key) => (key === 'general_settings' ? '{"quick_stock_enable":true}' : 'north'),
+        get: (key) => (key === 'general_settings' ? '{"stock_management":true}' : 'north'),
       },
       request: (opts, cb) => window.dispatch(opts).then(cb),
     };
   });
   await page.addScriptTag({ path: path.join(ui, 'static/script/js/core/quick-stock.js') });
-  await page.evaluate(() => window.PosnicPro.quickstock.showDataTablePage());
+  const entry = page.locator('#qs-sale');
+  await page.evaluate(() => window.PosnicPro.quickstock.refresh());
+  assert.equal(await entry.isVisible(), true);
+  await page.evaluate(() => {
+    window.PosnicPro.checkAccess = (_, action) => action === 'read';
+    window.PosnicPro.quickstock.refresh();
+  });
+  assert.equal(await entry.isVisible(), false);
+  await page.evaluate(() => {
+    window.PosnicPro.checkAccess = () => true;
+    window.PosnicPro.quickstock.refresh();
+    window.PosnicPro.quickstock.showDataTablePage();
+  });
   const scan = page.locator('[data-id=scan]'),
     qty = page.locator('[name=qty]');
   const enter = async (n) => {

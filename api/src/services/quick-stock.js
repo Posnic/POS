@@ -10,8 +10,8 @@ const { withBranchScope } = require('./branch-scope');
 async function access(req) {
   if (req.query?.targetBranchId || req.body?.targetBranchId) fail('Use the current branch.', 403);
   const c = await inventory.access(req);
-  if (c.branch.quick_stock_enable !== true || [false, 'false'].includes(c.branch.stock_management))
-    fail('Enable Quick Stock and stock management for this branch.', 403);
+  if ([false, 'false'].includes(c.branch.stock_management))
+    fail('Enable stock management for this branch.', 403);
   if (!allowed(req.user, 'item', 'write')) fail('Item write permission required.', 403);
   return {
     c,

@@ -449,11 +449,8 @@ async function cancel(req) {
 async function confirm(req, deps = {}) {
   const { c, doc } = await operation(req, true);
   const quick = doc.quickStock;
-  if (
-    quick &&
-    (c.branch.quick_stock_enable !== true || [false, 'false'].includes(c.branch.stock_management))
-  )
-    mobile.fail('Quick Stock is disabled.', 403);
+  if (quick && [false, 'false'].includes(c.branch.stock_management))
+    mobile.fail('Enable stock management for this branch.', 403);
   if (
     quick?.selling !== undefined &&
     !['owner', 'admin', 'super_admin'].includes(
