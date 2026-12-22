@@ -425,6 +425,7 @@ function supportsConditions(req) {
   return req.body?.client?.surface !== 'mobile' || req.body.client.refund_conditions === true;
 }
 async function previewRefund(req, res) {
+  res.set('Cache-Control','private, no-store');
   if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ message: 'Choose a valid receipt.' });
   const db = await Base.getDb(), saleId=new ObjectId(req.params.id);
   const fence=await refundFence(db,req,saleId);
@@ -437,6 +438,9 @@ async function previewRefund(req, res) {
   if (!req.assistAccess.cloud || req.assistAccess.restaurant || !allowed(req.user, 'sales', 'read') ||
       !allowed(req.user, 'sales', 'write') || !platform.capabilityAllowed(prefs, 'insights', req.user))
     return res.status(403).json({ message: 'Sales return review is unavailable for this account.' });
+  const verified = require('./ai-assist-verified-read');
+  const verifyRead = verified.begin(req, prefs);
+  const verifyReview = verified.beforeWrite(req, prefs);
   const filter = await saleFilter(req, db);
   const sale = await db.collection('sales').findOne({ ...filter, _id: saleId });
   if (!sale) return res.status(404).json({ message: 'The receipt is unavailable in this outlet.' });
@@ -512,6 +516,7 @@ async function previewRefund(req, res) {
   if (permitted && (!mobile || typeof registerId === 'string')) {
     const reviews = db.collection('assist_refund_reviews');
     await reviews.createIndex({expires:1},{expireAfterSeconds:0});
+    await verifyReview();
     const review = await reviews.insertOne({ sale:sale._id, session:access.session(req),
       ...(turn ? {turn:{conversation_id:turn.conversation_id,nonce:turn.nonce}} : {}),
       ...(legacy && fence ? {inferredTurn:true} : {}),
@@ -546,6 +551,10 @@ async function previewRefund(req, res) {
       ? {purchased:row.purchased, returned:row.returned} : {};
     return {key, name:labels.get(key), quantity, ...history};
   });
+  // A chooser can run in read mode. An actionable review requires write
+  // access through issuance, including the wait for the insert to finish.
+  if (reviewId) await verifyReview();
+  else await verifyRead();
   return res.json({type:'success',data:{...quote,expected_version:receipt_version,items:reviewItems,...(reviewId ? {review_id:reviewId} : {}),...(registerId === null ? {register_required:true} : {}),available,currency,receipt:sale.sales_id}});
 }
 function canRecordRefund(req,prefs) {
