@@ -8,7 +8,10 @@ jest.mock('../../../src/utils/email', () => ({ resolveConfiguredShopTransport: j
 jest.mock('../../../src/services/receipt-document.service', () => ({ prepare: jest.fn() }));
 jest.mock('../../../src/controllers/whatsapp.controller', () => ({ sendMessage: jest.fn() }));
 jest.mock('../../../src/controllers/settings.controller', () => ({ salesSmsReceipt: jest.fn() }));
-jest.mock('../../../src/services/whatsapp.service', () => ({ getConnectionStatus: jest.fn() }));
+jest.mock('../../../src/services/whatsapp.service', () => ({
+  getConnectionStatus: jest.fn(),
+  canResume: jest.fn(),
+}));
 const controller = require('../../../src/controllers/messaging.controller');
 const base = require('../../../src/models/base.model');
 const transport = require('../../../src/utils/email').resolveConfiguredShopTransport;
@@ -16,7 +19,8 @@ const prepare = require('../../../src/services/receipt-document.service').prepar
 const wa = require('../../../src/controllers/whatsapp.controller').sendMessage;
 const sms = require('../../../src/controllers/settings.controller').salesSmsReceipt;
 const status = require('../../../src/services/whatsapp.service').getConnectionStatus;
-const outlet = new ObjectId(),
+const license = new ObjectId(),
+  outlet = new ObjectId(),
   id = new ObjectId().toString(),
   customer = new ObjectId();
 let records, res, sendMail;
@@ -24,7 +28,7 @@ function run(channel, body, usertype = 'super_admin') {
   return controller.manualReceipt(
     {
       params: { id, channel },
-      tenantContext: { branchId: outlet },
+      tenantContext: { branchId: outlet, licenseId: license, validated: true },
       user: { usertype },
       method: body ? 'POST' : 'GET',
       body,
@@ -42,10 +46,11 @@ beforeEach(() => {
   base.getDb.mockResolvedValue({
     collection: (name) => ({
       findOne: async (query) => {
-        if (query.license !== 'owner') return null;
+        if ((name === 'customers' ? query.license : query.license.$eq) !== license) return null;
+        if (name === 'branches' && query._id.$eq !== outlet) return null;
         if (
           name === 'sales' &&
-          (String(query._id) !== id || String(query.branch_id) !== String(outlet))
+          (String(query._id.$eq) !== id || String(query.branch_id.$eq) !== String(outlet))
         )
           return null;
         if (name === 'customers' && (!query.$and || String(query._id) !== String(customer)))
@@ -88,6 +93,13 @@ test.each(['sms', 'whatsapp', 'email'])('denies %s without permission', async (c
   await run(channel, {}, 'cashier');
   expect(res.status).toHaveBeenCalledWith(403);
   expect(base.getDb).not.toHaveBeenCalled();
+});
+test('a saved phone link may resume on submission after restart', async () => {
+  status.mockReturnValue('not_initialized');
+  require('../../../src/services/whatsapp.service').canResume.mockReturnValueOnce(true);
+  await run('whatsapp');
+  expect(res.status).toHaveBeenCalledWith(200);
+  expect(wa).not.toHaveBeenCalled();
 });
 test('walk-in does not inherit the default customer details', async () => {
   records.branches.default_customer = customer;
@@ -135,3 +147,49 @@ test('phone sends bind to the selected sale and preserve the edited destination'
   });
   expect(wa.mock.calls[0][0].body).toMatchObject({ sale_id: id, phone_number: '12025550112' });
 });
+
+test('requires validated branch and license identifiers before looking up a receipt', async () => {
+  for (const tenantContext of [
+    { branchId: outlet, licenseId: license, validated: false },
+    { branchId: {}, licenseId: license, validated: true },
+    { branchId: outlet, licenseId: {}, validated: true },
+  ]) {
+    await controller.manualReceipt(
+      {
+        method: 'GET',
+        params: { channel: 'email', id },
+        tenantContext,
+        user: { usertype: 'super_admin' },
+      },
+      res
+    );
+    expect(res.status).toHaveBeenLastCalledWith(404);
+  }
+  expect(base.getDb).not.toHaveBeenCalled();
+});
+test('a cleared customer contact never falls back to a stale sale address', async () => {
+  records.customers.email = '';
+  records.sales.customer_email = 'old@example.org';
+  await run('email');
+  expect(res.json.mock.calls[0][0].data.to).toBe('');
+});
+test.each(['whatsapp', 'sms', 'email'])(
+  'demo previews %s without a provider and refuses delivery',
+  async (channel) => {
+    const demo = jest
+      .spyOn(require('../../../src/config/demo-mode'), 'isDemoMode')
+      .mockReturnValue(true);
+    try {
+      await run(channel);
+      expect(res.json.mock.calls[0][0].data.preview).toBe(true);
+      await run(channel, {});
+      expect(res.status).toHaveBeenLastCalledWith(403);
+      expect(transport).not.toHaveBeenCalled();
+      expect(controller.service.getSettings).not.toHaveBeenCalled();
+      expect(wa).not.toHaveBeenCalled();
+      expect(sms).not.toHaveBeenCalled();
+    } finally {
+      demo.mockRestore();
+    }
+  }
+);

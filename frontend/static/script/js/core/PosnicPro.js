@@ -3153,7 +3153,7 @@ PosnicPro = {
         $('#dashboard_best_col').toggleClass('col-md-8', creditOn).toggleClass('col-md-12', !creditOn);
         $('#manage_li_marketingmodule').toggle(on('module_marketing_enable'));
         $('#manage_li_messagingmodule').toggle(on('module_messaging_enable'));
-        $('.sale-done-send').prop('hidden', !on('module_messaging_enable'));
+        $('.sale-done-send').prop('hidden', !on('module_messaging_enable') && !document.getElementById('posnic_demo_bar'));
         /* Each channel's entry follows its own feature switch. module_channels_enable
            is the derived roof - true when any of them is on - so gating on it here
            would show all four the moment a shop enabled one. */

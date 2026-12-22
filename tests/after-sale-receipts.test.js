@@ -85,3 +85,20 @@ test('email uses editable input and waits for confirmation', async t => {
     assert.equal(posts[0][0].url,'messaging/receipts/one/email');
     assert.equal(JSON.parse(posts[0][0].data).email,'typed@example.org');
 });
+test('demo previews never submit, including on Enter', async t => {
+    const {w, click, $, requests, posts} = setup(t);
+    w.swal = options => {
+        assert.equal(options.showConfirmButton, false);
+        return Promise.resolve('sample@example.org');
+    };
+    for (const channel of ['whatsapp', 'sms', 'email']) {
+        click(channel);
+        requests.at(-1)[1]({type:'success',data:{number:'S1',country:'us',to:'+14155552671',preview:true}});
+        if (channel !== 'email') {
+            assert.equal($('#sms_form :submit').prop('disabled'), true);
+            $('#sms_form').trigger('submit');
+        }
+    }
+    await Promise.resolve();
+    assert.equal(posts.length,0);
+});

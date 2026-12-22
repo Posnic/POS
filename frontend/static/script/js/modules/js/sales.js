@@ -343,14 +343,15 @@ PosnicPro.sales = {
         PosnicPro.get({ url: url }, function (response) {
             if (!ready()) return;
             if (response.type !== 'success' || !response.data) return failed(response);
-            const { to, number, country } = response.data;
+            const { to, number, country, preview } = response.data;
+            const demoText = PosnicPro.i18n.t('lang_demo_receipt_preview', 'Demo preview. Sending is disabled.');
             if (channel === 'email') {
                 swal({
                     title: PosnicPro.i18n.t('lang_email_this_bill', 'Email this bill'),
-                    text: number, input: 'email', inputValue: to || '', inputPlaceholder: 'customer@example.com',
+                    text: preview ? number + ' · ' + demoText : number, showConfirmButton: !preview, input: 'email', inputValue: to || '', inputPlaceholder: 'customer@example.com',
                     showCancelButton: true, confirmButtonText: PosnicPro.i18n.t('lang_send', 'Send')
                 }).then(function (result) {
-                    if (!result || result.dismiss || print.data('sale-id') !== id) return;
+                    if (preview || !result || result.dismiss || print.data('sale-id') !== id) return;
                     const email = String(typeof result === 'string' ? result : result.value || '').trim();
                     if (!email) return PosnicPro.alert('warning', PosnicPro.i18n.t('lang_no_email_address_to_send_to', 'No email address to send to.'));
                     PosnicPro.sales.receiptSending = true;
@@ -367,11 +368,15 @@ PosnicPro.sales = {
             }
             if (channel === 'whatsapp') {
                 PosnicPro.sales.showWhatsAppReceipt(id, to, '');
-                $('#customer_sms_message').val(PosnicPro.i18n.t('lang_receipt', 'Receipt') + ' ' + number);
+                $('#customer_sms_message').val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + number);
             } else {
                 PosnicPro.sales.showSMS(id, to, '');
             }
             $('#sms_form').data('receipt-url', url);
+            if (preview) {
+                $('#sms_form :submit').prop('disabled', true);
+                $('<p class="receipt-preview-note text-muted mx-3"></p>').text(demoText).prependTo('#sms_form');
+            }
             const phone = sendSms.cust_phone;
             if (phone) {
                 phone.setNumber('');
@@ -439,6 +444,8 @@ PosnicPro.sales = {
     },
     showSMS: function (id, phone, name) {
         $('#sms_form').removeData('receipt-url');
+        $('#sms_form .receipt-preview-note').remove();
+        $('#sms_form :submit').prop('disabled', !!PosnicPro.sales.receiptSending);
         $('#smsModal .modal-dialog').addClass('modal-sm');
         $('#sms_form').data('message-channel', 'sms');
         $('#whatsapp_template_group').remove();
@@ -454,6 +461,8 @@ PosnicPro.sales = {
     
     showWhatsAppReceipt: function (id, phone, name) {
         $('#sms_form').removeData('receipt-url');
+        $('#sms_form .receipt-preview-note').remove();
+        $('#sms_form :submit').prop('disabled', !!PosnicPro.sales.receiptSending);
         $('#smsModal .modal-dialog').removeClass('modal-sm');
         
         // Store sale ID for template variable replacement
@@ -13418,6 +13427,7 @@ $(document).ready(function () {
 
 $("#sms_form").submit(function (event) {
     event.preventDefault();
+    if ($('#sms_form .receipt-preview-note').length) return;
     // Always re-read the visible number. Never reuse a hidden previous recipient.
     $('#customer_sms_fullphone').val('');
     if (!$('#sms_form').valid() || !$('#customer_sms_fullphone').val()) return;

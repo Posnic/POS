@@ -51,23 +51,34 @@ class MessagingController extends BaseController {
     )
       return this._denied(res);
     const { ObjectId } = require('mongodb');
-    const { branchId } = this._ctx(req);
-    const license = BaseModel.license;
-    if (!license || !ObjectId.isValid(branchId) || !/^[a-f0-9]{24}$/i.test(id))
+    const scope = req.tenantContext;
+    if (
+      scope?.validated !== true ||
+      !(scope.branchId instanceof ObjectId) ||
+      !(scope.licenseId instanceof ObjectId) ||
+      typeof id !== 'string' ||
+      !/^[a-f0-9]{24}$/i.test(id)
+    )
       return this.error(res, 'Receipt unavailable.', 404);
-    const outlet = new ObjectId(String(branchId));
+    const outlet = scope.branchId;
+    const license = scope.licenseId;
+    const preview = require('../config/demo-mode').isDemoMode();
+    if (preview && req.method !== 'GET')
+      return this.error(res, 'Demo receipts cannot be sent.', 403);
     try {
       const db = await BaseModel.getDb();
-      const branch = await db.collection('branches').findOne({ _id: outlet, license });
-      if (!branch || branch.module_messaging_enable === false)
+      const branch = await db
+        .collection('branches')
+        .findOne({ _id: { $eq: outlet }, license: { $eq: license } });
+      if (!branch || (!preview && branch.module_messaging_enable === false))
         return this.error(res, 'Enable Messaging for this branch first.', 400);
       let mail;
-      if (channel === 'email') {
+      if (!preview && channel === 'email') {
         // sales_mail is for automatic mail only. A manual send needs a real sender.
         mail = await require('../utils/email').resolveConfiguredShopTransport(branch);
         if (!mail.from || !mail.transporter || mail.transporter.options?.jsonTransport)
           return this.error(res, 'Set up email in Messaging first.', 400);
-      } else {
+      } else if (!preview) {
         const config = await this.service.getSettings(outlet);
         if (
           channel === 'sms' &&
@@ -83,17 +94,23 @@ class MessagingController extends BaseController {
             );
           if (config.whatsapp_mode !== 'cloud' && config.whatsapp_transport !== 'connector') {
             const device = config.whatsapp_device_id || branch.whatsapp_device_id;
+            const linked = require('../services/whatsapp.service');
             if (
               !device ||
-              require('../services/whatsapp.service').getConnectionStatus(device, outlet) !==
-                'connected'
+              (linked.getConnectionStatus(device, outlet) !== 'connected' &&
+                !linked.canResume(device, outlet))
             )
               return this.error(res, 'Connect WhatsApp in Messaging first.', 400);
           }
         }
       }
       const sale = await db.collection('sales').findOne(
-        { _id: new ObjectId(id), branch_id: outlet, license, is_deleted: { $ne: true } },
+        {
+          _id: { $eq: ObjectId.createFromHexString(id) },
+          branch_id: { $eq: outlet },
+          license: { $eq: license },
+          is_deleted: { $ne: true },
+        },
         {
           projection: {
             customer_id: 1,
@@ -122,11 +139,12 @@ class MessagingController extends BaseController {
               ),
               { projection: { [field]: 1 } }
             );
-          if (customer) to = customer[field] || sale['customer_' + field] || '';
+          if (customer) to = customer[field] || '';
         }
         res.set('Cache-Control', 'no-store');
         return this.success(res, {
           to,
+          ...(preview ? { preview: true } : {}),
           number,
           country: sale.country_sort || branch.sortname || '',
         });
@@ -143,7 +161,7 @@ class MessagingController extends BaseController {
         req.body.sale_id = id;
         return require('./whatsapp.controller').sendMessage(req, res);
       }
-      const to = String(req.body?.email || '').trim();
+      const to = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
       if (!require('validator').isEmail(to))
         return this.error(res, 'Enter a valid email address.', 400);
       const file = await require('../services/receipt-document.service').prepare(id, outlet, {
