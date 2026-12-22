@@ -1,5 +1,4 @@
 const nodemailer = require('nodemailer');
-const { convert } = require('html-to-text');
 
 class Email {
   constructor(user, url) {
@@ -102,6 +101,7 @@ class Email {
     });
 
     // 2) Define email options
+    const { convert } = await import('html-to-text');
     const mailOptions = {
       from: this.from,
       to: this.to,
