@@ -57980,7 +57980,11 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   const verified=await verify(exportRequest);
   assert.deepEqual(verified.views,[result.presentation]);
   const current=await ask('Match supplier invoices with purchase orders this month');
-  const fresh=await verify({...exportRequest,...current.purchase_export});
+  const spaced=await ask(question+' for this   month');
+  assert.equal(spaced.period,'month');
+  assert.deepEqual(spaced.presentation,current.presentation);
+  assert.deepEqual(spaced.purchase_export,current.purchase_export);
+  const fresh=await verify({...exportRequest,...spaced.purchase_export});
   assert.deepEqual(fresh.views,[current.presentation]);
   assert.equal(verified.check,exportRequest.check);
   await verify({...exportRequest,report_branch:String(otherBranch)},{status:403});

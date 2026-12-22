@@ -200,15 +200,18 @@ async function read(req, question, preferences, kind, prior) {
   const { branchId, licenseId } = req.tenantContext;
   const scope = { branch_id: String(branchId) };
   const data = { intent: kind, mode: 'direct', scope, metrics: [] };
-  const requested = question.match(performance.calendar)?.[0];
-  const remainder = requested
-    ? question.replace(
-        new RegExp('\\b(?:for\\s+|during\\s+|in\\s+)?' + requested + '\\b', 'i'),
-        ' '
-      )
-    : question;
+  // Remove exactly one recognized period. Keep any other dates or supplier
+  // qualifiers visible to the unsupported-filter check below.
+  const normalized = question.replace(/\s+/g, ' ');
+  const period = normalized.match(performance.calendar);
+  const requested = period?.[0];
+  const remainder = period
+    ? normalized.slice(0, period.index).replace(/\b(?:for|during|in) $/i, '') +
+      ' ' +
+      normalized.slice(period.index + requested.length)
+    : normalized;
   if (performance.intents.includes(kind))
-    Object.assign(data, await performance.read(req, question, kind, prior));
+    Object.assign(data, await performance.read(req, normalized, kind, prior));
   else if (
     /\b(?:today|yesterday|tomorrow|last|previous|next|this|past|days?|weeks?|months?|quarters?|years?|since|before|after|only|between|excluding|from|for|except|20\d\d|named|all time|supplier\s+\w+\s+only)\b|#|\b(?:po|inv)[- ]?\d/i.test(
       remainder
