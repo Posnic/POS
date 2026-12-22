@@ -65,8 +65,7 @@ function readMounts() {
 // Middleware names between the path and the handler tell a reader whether an
 // endpoint needs a token and what it validates, which is the question people
 // actually have when they open an API reference.
-function parseRoutes(file) {
-  const text = fs.readFileSync(path.join(ROUTES_DIR, file), 'utf8');
+function parseRoutes(file, text = fs.readFileSync(path.join(ROUTES_DIR, file), 'utf8')) {
   const out = [];
 
   // Matched against the whole file rather than line by line: roughly a fifth of
@@ -74,7 +73,7 @@ function parseRoutes(file) {
   // parser silently drops every one of them.
   // For a pair of Express paths, publish the first and preserve the second
   // as the compatibility path. Do not include line-commented examples.
-  const re = /^\s*router\.(get|post|put|patch|delete)\(\s*(?:["']([^"']*)["']|\[\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*\])/gm;
+  const re = /^\s*router\.(get|post|put|patch|delete)\(\s*(?:["']([^"']*)["']|\[\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*,?\s*\])/gm;
 
   for (const m of text.matchAll(re)) {
     const [, method, single, canonical, legacy] = m;
@@ -690,4 +689,5 @@ the same commit, which makes it one of the more useful contributions available.
   );
 }
 
-main();
+if (require.main === module) main();
+module.exports = { parseRoutes };
