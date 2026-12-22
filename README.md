@@ -31,6 +31,8 @@ before making a package-level licence statement.
 
 ### [⬇ Download for Windows](https://github.com/Posnic/POS/releases/latest) · [macOS](https://github.com/Posnic/POS/releases/latest) · [Linux](https://github.com/Posnic/POS/releases/latest)
 
+[Download Posnic Business for iPhone on the App Store](https://apps.apple.com/in/app/posnic-business/id6818860502)
+
 ### [▶ Try the live demo](https://demo.posnic.io) — nothing to install, resets on the hour
 
 Log in as `admin` / `admin`, `manager` / `manager` or `cashier` / `cashier` —
