@@ -1,3 +1,10 @@
+// Exercise the delivery and history path without loading the browser SDK in Jest.
+// The installed SDK's PDF compatibility is covered in whatsapp-media.test.js.
+jest.mock('whatsapp-web.js', () => ({
+  MessageMedia: jest.fn(function (mimetype, data, filename) {
+    Object.assign(this, { mimetype, data, filename });
+  }),
+}));
 const BaseModel = require('../../../src/models/base.model');
 const MessagingService = require('../../../src/services/messaging.service');
 describe('WhatsApp attempt history', () => {
@@ -49,6 +56,7 @@ describe('WhatsApp attempt history', () => {
       });
       expect(result).toMatchObject({ ok: false, uncertain: true });
       expect(client.sendMessage).toHaveBeenCalledTimes(1);
+      expect(client.sendMessage.mock.calls[0][1].filename).toBe('sample.pdf');
       expect(insertOne).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'needs_review', provider: 'whatsapp_web' })
       );
