@@ -5,12 +5,11 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 const {openTill}=require('./responsive-checkout.cjs');
 
-module.exports=async function checkHealth(t,{url,token,branch,direct,report,db,purchase}){
+module.exports=async function checkHealth({url,token,branch,direct,report,db,purchase,owner,width,screens}){
   const output=process.env.HEALTH_WEB;
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
-  t.after(()=>browser.close());
-  const screens=[];
-  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+  const height={320:568,390:844,768:1024,1440:900}[width];
+  try{
     const page=await browser.newPage();
     const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
@@ -74,6 +73,7 @@ module.exports=async function checkHealth(t,{url,token,branch,direct,report,db,p
       window.jQuery.ajaxPrefilter(params=>{
         const route=new URL(params.url,window.location.href).pathname;
         if(!['/api/ask-posnic/ask','/api/ask-posnic/reports/business-health'].includes(route))return;
+        if(route.endsWith('/ask') && !window.badSection)return;
         params.dataFilter=raw=>{
           const body=JSON.parse(raw);
           const views=body.data.tables||body.data.presentations;
@@ -102,7 +102,32 @@ module.exports=async function checkHealth(t,{url,token,branch,direct,report,db,p
       assert.equal(await page.$$eval('#ai-assist-chat button',buttons=>buttons.filter(b=>b.innerText==='Download full CSV').length),1);
       await capture('inconsistent-'+section,(await page.$$('.assist-answer')).at(-1));
     }
+    await page.evaluate(()=>{window.badSection=null;});
+    const users=db.collection('users');
+    try{
+      await users.updateOne({_id:owner},{$set:{'access.item.read':false}});
+      await page.type('textarea[aria-label="Message AI Assist"]','How do I record a cash sale?');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===0);
+      const state=await page.evaluate(question=>{
+        const feed=document.querySelector('.assist-feed');
+        return {question:feed.innerText.includes(question),amount:feed.innerText.includes('250.00'),
+          controls:[...feed.querySelectorAll('button')].some(button=>button.innerText==='Download full CSV'),
+          downloads:window.exports.length};
+      },direct);
+      assert.deepEqual(state,{question:true,amount:false,controls:false,downloads:1});
+      const notice=await page.waitForSelector('.assist-feed [role="alert"][data-error]',{visible:true});
+      assert.match(await notice.evaluate(node=>node.innerText),/Report access is required/);
+      await notice.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await capture('permission-changed',await page.$('.assist-feed'));
+      Object.assign(screens.at(-1),{state});
+      fs.writeFileSync(output,JSON.stringify(screens,null,2));
+    }finally{
+      await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
+    }
     assert.deepEqual(errors,[]);
     await page.close();
+  }finally{
+    await browser.close();
   }
 };

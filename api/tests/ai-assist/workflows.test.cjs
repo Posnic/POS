@@ -58606,6 +58606,17 @@ test('business reviews reconcile monthly performance, year to date and private w
   const question='Generate a monthly business performance report.';
   const report=await ask(question);
   assert.equal(report.intent,'business_review',JSON.stringify(report).slice(0,500));
+  const accessPath=assistant+'history/'+report.conversation_id+'?view=report_access';
+  const permitted={_id:report.conversation_id,exchanges:[report.exchange_id]};
+  assert.ok(report.exchange_id);
+  assert.deepEqual(await call(accessPath),permitted);
+  try{
+    await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+    assert.deepEqual(await call(accessPath),{_id:report.conversation_id,exchanges:[]});
+  }finally{
+    await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+  }
+  assert.deepEqual(await call(accessPath),permitted);
   assert.equal(report.period,'last_month');
   const [table,chart]=report.presentations;
   assert.deepEqual(table.rows[0],['Sales before tax','1000.00','1300.00','+300.00']);
@@ -62579,7 +62590,15 @@ test('daily employee review scopes signals, checks current recipient and permiss
  if(process.env.SIGNALS_PROOF)fs.writeFileSync(process.env.SIGNALS_PROOF,JSON.stringify({question,draft,clarify,report,events,scope,person,other,saved,results,deliveries,changed,blocked},null,2));
 });
 
-test('business health combines completed months and current stock and accounts privately',async t=>{
+// Each viewport gets a fresh operator and ledgers from beforeEach so the
+// permission matrix and follow-ups stay inside the normal request budget.
+const healthScreens=[];
+const healthWidths=[...new Set([
+  ...(process.env.HEALTH_HANDSET?[320,390,768,1024]:[]),
+  ...(process.env.HEALTH_WEB?[320,390,768,1440]:[])
+])];
+for(const healthWidth of healthWidths.length?healthWidths:[null])
+test('business health combines completed months and current stock and accounts privately'+(healthWidth?' at '+healthWidth:''),async t=>{
  const zone='Asia/Kolkata',email='health-review@example.invalid',users=db.collection('users');
  const col=db.collection('ask_posnic_schedules');
  const day=require('moment-timezone').tz(zone).startOf('month');
@@ -62622,17 +62641,36 @@ test('business health combines completed months and current stock and accounts p
  await verify({...exportBody,period:'week'},409);
  const history=()=>call(assistant+'history/'+report.conversation_id);
  assert.match(JSON.stringify(await history()),/Current inventory/);
- if(process.env.HEALTH_HANDSET)for(const width of [320,390,768,1024]){
+ const accessPath=assistant+'history/'+report.conversation_id+'?view=report_access';
+ const allowedHealth={_id:report.conversation_id,exchanges:[report.exchange_id]};
+ assert.ok(report.exchange_id);
+ assert.deepEqual(await call(accessPath),allowedHealth);
+ await call(accessPath,{bearer:staffToken,status:404});
+ for(const module of ['item','receiving','customer','report','sales']){
+   const key='access.'+module+'.read';
+   try{
+     await users.updateOne({_id:owner},{$set:{[key]:false}});
+     assert.deepEqual(await call(accessPath),{_id:report.conversation_id,exchanges:[]},module);
+     await verify(exportBody,403);
+   }finally{
+     await users.updateOne({_id:owner},{$set:{[key]:true}});
+   }
+   assert.deepEqual(await call(accessPath),allowedHealth);
+ }
+
+ if(process.env.HEALTH_HANDSET && healthWidth!==1440){
+   const width=healthWidth;
    const base=path.join(process.env.HEALTH_HANDSET,'mobile-'+width);
    const shop=require('../../src/utils/mobile-shop-id')(license),trace=[],downloads=[],errors=[];
    const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
      const pairing=request.headers()['x-posnic-assist-scope'];
      assert.equal(pairing,[shop,branch,owner].join('.'));
      assert.equal(request.headers().authorization,'Bearer local-fixture');
-     const res=await nativeFetch(url+pathname,{method:request.method(),redirect:'error',body:request.postData()||undefined,
+     const query=new URL(request.url()).search;
+     const res=await nativeFetch(url+pathname+query,{method:request.method(),redirect:'error',body:request.postData()||undefined,
        headers:{authorization:'Bearer '+token,'content-type':'application/json','x-posnic-assist-scope':pairing}});
      const json=await res.json();
-     trace.push({pathname,body,status:res.status,json});
+     trace.push({pathname,query,body,status:res.status,json});
      fs.writeFileSync(base+'.json',JSON.stringify({width,trace,downloads,errors},null,2));
      return route.fulfill({status:res.status,json});
    },String(branch),{id:shop,staffId:String(owner)});
@@ -62665,7 +62703,15 @@ test('business health combines completed months and current stock and accounts p
    try{
      await changeBalance(50);
      for(const [status,message] of [[409,'The figures changed.'],[403,'Your role does not allow this action.']]){
-       if(status===403){await changeBalance(25);await permission(false);}
+       if(status===403){
+         assert.equal(await save.count(),0);
+         await changeBalance(25);
+         await page.getByTestId('assist-question').fill(direct);
+         await btn('Send').click();
+         await page.getByTestId('assist-report').nth(1).waitFor();
+         await save.waitFor();
+         await permission(false);
+       }
        await save.click();
        const notice=panel.getByText(message,{exact:false});
        await notice.scrollIntoViewIfNeeded();
@@ -62677,10 +62723,22 @@ test('business health combines completed months and current stock and accounts p
      await db.collection('sales').updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
      await page.getByTestId('assist-question').fill(direct);
      await btn('Send').click();
-     await page.getByTestId('assist-report').nth(1).waitFor();
+     await page.getByTestId('assist-report').nth(2).waitFor();
      await panel.getByText(/Check purchase costs on 1 receipt/).first().scrollIntoViewIfNeeded();
      assert.equal(await save.count(),0);
      await capture('partial');
+     await permission(false);
+     await page.getByTestId('assist-question').fill('How do I record a cash sale?');
+     await btn('Send').click();
+     await page.getByTestId('assist-report').first().waitFor({state:'detached'});
+     assert.equal(await page.getByTestId('report-export').count(),0);
+     assert.equal(await page.getByText(direct,{exact:true}).count(),3);
+     const exchanges=trace.filter(r=>r.json.data?.intent==='business_health').map(r=>r.json.data.exchange_id);
+     assert.equal(new Set(exchanges).size,3);
+     assert.deepEqual(trace.filter(r=>r.query==='?view=report_access').map(r=>r.json.data.exchanges),
+       [exchanges.slice(0,2),exchanges,[]]);
+     await page.getByText(direct,{exact:true}).first().scrollIntoViewIfNeeded();
+     await page.screenshot({path:base+'-permission-changed.png'});
      assert.deepEqual(downloads,['posnic-report.csv']);
      assert.deepEqual(errors,[]);
    }finally{
@@ -62688,7 +62746,7 @@ test('business health combines completed months and current stock and accounts p
      await changeBalance(25);await permission(true);await page.close();
    }
  }
- if(process.env.HEALTH_WEB)await require('./health-web.cjs')(t,{url,token,branch,direct,report,db,purchase});
+ if(process.env.HEALTH_WEB && healthWidth!==1024)await require('./health-web.cjs')({url,token,branch,direct,report,db,purchase,owner,width:healthWidth,screens:healthScreens});
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:50}});
  await verify(exportBody,409);
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:25}});

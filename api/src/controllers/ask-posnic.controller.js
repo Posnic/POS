@@ -5245,8 +5245,10 @@ class AskPosnicController {
       'employee_ranking',
       'customer_ranking',
       'customer_breakdown',
+      'business_health',
+      'business_review',
     ];
-    const peopleReport = (message) =>
+    const checkedReport = (message) =>
       message.role === 'assistant' && reportIntents.includes(message.payload?.intent);
     const [rows, preferences] = await Promise.all([
       platform.history(req, id, page, {
@@ -5262,7 +5264,7 @@ class AskPosnicController {
       return res.json({ type: 'success', data: { _id: id, directory } });
     }
     // Evaluate open reports through the same permission checks as a reopened chat.
-    if (reportAccess) rows[0].messages = rows[0].messages.filter(peopleReport);
+    if (reportAccess) rows[0].messages = rows[0].messages.filter(checkedReport);
     const next = page ? platform.nextHistoryCursor(rows) : null;
     if (page) rows.splice(20);
     const financials = dashboardController.canSeeFinancials(req.user);
@@ -5768,7 +5770,7 @@ class AskPosnicController {
     }));
     if (reportAccess) {
       const exchanges = data[0].messages
-        .filter(peopleReport)
+        .filter(checkedReport)
         .map((message) => message.payload.exchange_id)
         .filter((value) => typeof value === 'string' && value.length);
       return res.json({ type: 'success', data: { _id: id, exchanges } });
