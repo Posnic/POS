@@ -5059,15 +5059,18 @@ class SalesRepository {
             require('../utils/refund-version').writeFilter(saleDocument),
           ]
         : [];
-      if (!preview) {
-        if (beforeRefund) {
-          try {
-            await beforeRefund();
-          } catch (error) {
-            if (error.statusCode !== 403) throw error;
-            return { status: false, statusCode: 403, data: null, message: error.message };
-          }
+      const checkRefundAccess = async () => {
+        try {
+          await beforeRefund();
+        } catch (error) {
+          if (error.statusCode !== 403) throw error;
+          await releaseReturnLock();
+          return { status: false, statusCode: 403, data: null, message: error.message };
         }
+      };
+      if (!preview) {
+        const denied = beforeRefund && (await checkRefundAccess());
+        if (denied) return denied;
         const lockResult = await salesCollection.updateOne(
           {
             _id: saleObjectId,
@@ -5627,6 +5630,10 @@ class SalesRepository {
         },
       };
 
+      // The reservation is reversible. Recheck after item and register lookups,
+      // then settle uninterrupted once the first financial write begins.
+      const denied = beforeRefund && (await checkRefundAccess());
+      if (denied) return denied;
       const topology = db.client?.topology?.description;
       if (
         topology?.type === 'Sharded' ||
