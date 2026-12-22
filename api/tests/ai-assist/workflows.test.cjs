@@ -33921,7 +33921,7 @@ test('money authorization during '+flow+' after '+change+' changes',async t=>{
       restored:restored.map(x=>x.length),deniedUnchanged:true,replayUnchanged:true}));
 });
 
-test('invoice collection history and approval recheck the signed-in cashier and invoice window',async t=>{
+async function collectionHistoryFixture(t){
   const invoices=db.collection('invoices'),sales=db.collection('sales'),ledger=db.collection('transaction');
   const sessions=db.collection('user_sessions'),users=db.collection('users'),auth={bearer:staffToken};
   const customer=new ObjectId(),invoiceId=new ObjectId(),saleId=new ObjectId(),sessionId=new ObjectId();
@@ -33932,6 +33932,7 @@ test('invoice collection history and approval recheck the signed-in cashier and 
   const sale={...scope,_id:saleId,source_invoice_id:invoiceId,customer_id:customer,sales_id:'CASH-SCOPE-8',
     currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120};
   await invoices.insertOne(invoice);
+  t.after(()=>invoices.deleteOne({_id:invoiceId}));
   await sales.insertOne(sale);
   const grant=async(read,write,session=false)=>users.updateOne({_id:cashier},{$set:{
     'access.dashboard.financials':true,'access.sales.read':read,'access.sales.write':write,
@@ -33947,6 +33948,7 @@ test('invoice collection history and approval recheck the signed-in cashier and 
   assert.match(method.answer,/35.75/);
   assert.match(review.answer,/84.25/);
   assert.ok(review.invoice_payment_review);
+  for(const result of [first,method,review])assert.equal(result.invoice_payment_source,undefined);
   const body={token:review.invoice_payment_review,collection:review.collection};
   const states=[];
   const history=async(state,visible)=>{
@@ -33962,6 +33964,7 @@ test('invoice collection history and approval recheck the signed-in cashier and 
           assert.equal(reply.answer,result.answer);
           assert.equal(reply.invoice_payment_review,undefined);
           assert.equal(reply.collection,undefined);
+          assert.equal(reply.invoice_payment_source,undefined);
         }else{
           assert.equal(reply.intent,'restricted',state);
           assert.deepEqual(Object.keys(reply).sort(),['answer','intent','metrics','mode']);
@@ -33977,6 +33980,51 @@ test('invoice collection history and approval recheck the signed-in cashier and 
     assert.deepEqual(await invoices.findOne({_id:invoiceId}),invoice);
     assert.equal(await ledger.countDocuments({invoice_id:invoiceId}),0);
   };
+  return {id,invoices,sales,ledger,sessions,auth,invoiceId,saleId,sessionId,created,invoice,sale,grant,questions,first,method,review,body,states,history,unchanged};
+}
+
+test('invoice collection history follows the original linked sale and customer',async t=>{
+  const {id,invoices,sales,invoice,sale,history,unchanged,states}=await collectionHistoryFixture(t);
+  await history('original invoice',true);
+  const replacement=new ObjectId();
+  await sales.insertOne({...sale,_id:replacement,sales_id:'REPLACEMENT-8'});
+  for(const [state,collection,original,patch] of [
+    ['sale at another outlet',sales,sale,{branch_id:otherBranch}],
+    ['sale at another company',sales,sale,{license:new ObjectId()}],
+    ['sale linked to a different invoice',sales,sale,{source_invoice_id:new ObjectId()}],
+    ['sale no longer linked',sales,sale,{source_invoice_id:null}],
+    ['changed debtor',sales,sale,{customer_id:new ObjectId()}],
+    ['invoice reassigned to another customer',invoices,invoice,{customer_id:new ObjectId()}],
+    ['invoice linked to another local sale',invoices,invoice,{sale_id:replacement}],
+    ['changed invoice number',invoices,invoice,{invoice_id:'INV-CHANGED-8'}],
+  ]){
+    const key={_id:original._id};
+    await collection.updateOne(key,{$set:patch});
+    try{
+      await history(state,false);
+      assert.deepEqual(await collection.findOne(key),{...original,...patch});
+    }finally{
+      await collection.replaceOne(key,original);
+    }
+    await unchanged();
+  }
+  await sales.deleteOne({_id:replacement});
+  await history('original sale restored',true);
+  const chats=db.collection('ask_posnic_conversations'),key={_id:new ObjectId(id)};
+  const original=await chats.findOne(key);
+  assert.equal(original.messages.filter(m=>m.payload.invoice_payment_source).length,3);
+  await chats.updateOne(key,{$unset:{'messages.$[].payload.invoice_payment_source':''}});
+  try{
+    await history('legacy message without a proven sale',false);
+  }finally{
+    await chats.replaceOne(key,original);
+  }
+  await unchanged();
+  if(process.env.ASSIST_COLLECTION_SOURCE)fs.writeFileSync(process.env.ASSIST_COLLECTION_SOURCE,JSON.stringify(states,null,2));
+});
+
+test('invoice collection history and approval recheck the signed-in cashier and invoice window',async t=>{
+  const {invoices,sales,ledger,sessions,auth,invoiceId,saleId,sessionId,created,invoice,grant,questions,first,method,review,body,states,history,unchanged}=await collectionHistoryFixture(t);
   await history('initial',true);
   await unchanged();
   for(const [state,read,write] of [['sales read removed',false,true],['sales write removed',true,false]]){
@@ -34021,6 +34069,7 @@ test('invoice collection history and approval recheck the signed-in cashier and 
   await history('restored',true);
   const paid=await post('invoices/payment',body,auth);
   assert.equal(paid.balance,84.25);
+  await history('original review after a payment',true);
   assert.equal((await post('invoices/payment',body,auth)).already,true);
   const updated=await invoices.findOne({_id:invoiceId});
   assert.equal(updated.payments.length,1);

@@ -85,7 +85,8 @@ async function authorize(req) {
 }
 
 // History stores the question prompts and reviewed balance, never the approval token.
-// Resolve all referenced invoices in one outlet-scoped query for both lists and detail.
+// Resolve invoices and their original payments in batches for lists and detail.
+// A local invoice alone cannot authorize a balance read from a reassigned sale.
 async function savedPaymentAccess(req, prefs, rows) {
   const payments = new Set(),
     ids = new Map(),
@@ -102,9 +103,28 @@ async function savedPaymentAccess(req, prefs, rows) {
       payments.add(payload);
       const draft = payload.invoice_payment_draft;
       const id = payload.intent === 'invoice_payment_details' ? draft?.id : payload.invoice_id;
-      if (typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) ids.set(payload, id.toLowerCase());
-      else if (payload.intent === 'invoice_payment_details' && draft && !draft.id && !draft.number)
+      const source = payload.invoice_payment_source;
+      if (
+        payload.intent === 'invoice_payment_details' &&
+        draft &&
+        !draft.id &&
+        !draft.number &&
+        !draft.binding &&
+        !source
+      ) {
         permitted.add(payload); // No invoice selected yet.
+        continue;
+      }
+      // Older payment messages cannot prove which sale supplied the balance.
+      if (
+        payload.intent !== 'invoice_lookup' &&
+        (!source ||
+          typeof source.sale !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(source.sale) ||
+          typeof source.linked !== 'boolean')
+      )
+        continue;
+      if (typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) ids.set(payload, id.toLowerCase());
     }
   if (
     !payments.size ||
@@ -119,10 +139,53 @@ async function savedPaymentAccess(req, prefs, rows) {
     filter._id = { $in: [...new Set(ids.values())].map((id) => new ObjectId(id)) };
     const found = await req.db
       .collection('invoices')
-      .find(filter, { projection: { _id: 1 } })
+      .find(filter, { projection: { invoice_id: 1, sale_id: 1, customer_id: 1 } })
       .toArray();
-    const visible = new Set(found.map((row) => String(row._id)));
-    for (const [payload, id] of ids) if (visible.has(id)) permitted.add(payload);
+    const visible = new Map(found.map((row) => [String(row._id), row]));
+    const pending = new Map();
+    for (const [payload, id] of ids) {
+      const invoice = visible.get(id);
+      if (!invoice) continue;
+      if (payload.intent === 'invoice_lookup') {
+        permitted.add(payload);
+        continue;
+      }
+      const source = payload.invoice_payment_source;
+      if (
+        source.sale !== String(invoice.sale_id) ||
+        source.number !== String(invoice.invoice_id) ||
+        (invoice.customer_id && source.customer !== String(invoice.customer_id))
+      )
+        continue;
+      pending.set(payload, source);
+    }
+    if (pending.size) {
+      const saleIds = [...new Set([...pending.values()].map((source) => source.sale))];
+      const sales = await req.db
+        .collection('sales')
+        .find(
+          {
+            _id: { $in: saleIds.map((id) => new ObjectId(id)) },
+            license: filter.license,
+            branch_id: filter.branch_id,
+          },
+          { projection: { customer_id: 1, source_invoice_id: 1 } }
+        )
+        .toArray();
+      const local = new Map(sales.map((row) => [String(row._id), row]));
+      for (const [payload, source] of pending) {
+        const sale = local.get(source.sale);
+        if (
+          sale &&
+          String(sale.customer_id ?? '') === source.customer &&
+          (source.linked
+            ? String(sale.source_invoice_id) === ids.get(payload)
+            : sale.source_invoice_id == null)
+        ) {
+          permitted.add(payload);
+        }
+      }
+    }
   }
   return (payload) => !payments.has(payload) || permitted.has(payload);
 }
@@ -274,7 +337,8 @@ async function prepare(req, question) {
   if (detected) draft.language = detected;
   const language = ['hi', 'ta'].includes(draft.language) ? draft.language : 'en';
   const locale = language === 'en' ? {} : { invoice_payment_language: language };
-  const ask = (answer) => ({
+  const ask = (answer, paymentSource) => ({
+    ...(paymentSource && { invoice_payment_source: paymentSource }),
     intent: 'invoice_payment_details',
     answer,
     invoice_payment_draft: draft,
@@ -357,6 +421,12 @@ async function prepare(req, question) {
         'The invoice or its balance changed while you were entering the payment. Check recent payments and start again. Nothing was recorded here.',
     };
   draft.binding = binding;
+  const paymentSource = {
+    sale: String(sale._id),
+    linked: sale.source_invoice_id != null,
+    number: String(number),
+    customer: String(sale.customer_id ?? ''),
+  };
   if (draft.amount == null)
     return ask(
       'How much was received for invoice ' +
@@ -365,12 +435,13 @@ async function prepare(req, question) {
         currency +
         ' ' +
         snapshot.balance.toFixed(2) +
-        '.'
+        '.',
+      paymentSource
     );
   const { error } = invoiceSync.paymentAmount(draft.amount, snapshot.balance);
   if (error) {
     delete draft.amount;
-    return ask(error + '. What amount was received?');
+    return ask(error + '. What amount was received?', paymentSource);
   }
   const received = currency + ' ' + draft.amount.toFixed(2);
   if (!draft.method)
@@ -384,7 +455,8 @@ async function prepare(req, question) {
             number +
             '? Amount received · ' +
             received,
-        }[language]
+        }[language],
+        paymentSource
       ),
       suggestions: tenders.en.slice(),
     };
@@ -418,6 +490,7 @@ async function prepare(req, question) {
   const label = tenders[language][tenders.en.indexOf(draft.method)];
   return {
     intent: 'invoice_payment_review',
+    invoice_payment_source: paymentSource,
     ...locale,
     invoice_id: draft.id,
     invoice_payment_review: token,
@@ -534,7 +607,9 @@ async function proposal(req, command, question = command) {
   });
   const { invoice_payment_review, collection, ...message } = data;
   await platform.saveMessage(req, conversation_id, 'assistant', message);
-  return { ...message, invoice_payment_review, collection, conversation_id };
+  const response = { ...message, invoice_payment_review, collection, conversation_id };
+  delete response.invoice_payment_source;
+  return response;
 }
 
 module.exports = { proposal, confirm, savedPaymentAccess };
