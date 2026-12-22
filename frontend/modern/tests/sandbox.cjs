@@ -121,6 +121,12 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-keys')){
+            await require('./customer-keys.cjs')(page);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--checkout')){
             await require('./checkout.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
