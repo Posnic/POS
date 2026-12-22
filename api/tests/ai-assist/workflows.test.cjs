@@ -16,9 +16,11 @@ const assistant='/api/ask-posnic/';
 before(async()=>{
   const binary=path.resolve(__dirname,'../../../mongodb/bin/mongod.exe');
   const mongoOptions=fs.existsSync(binary)?{binary:{systemBinary:binary}}:{};
+  // Give either MongoDB topology the same cold-start window on busy test hosts.
+  const instance={launchTimeout:60000};
   mongo=process.env.ASSIST_REFUND_REPLICA==='1'
-    ? await MongoMemoryReplSet.create({...mongoOptions,replSet:{count:1}})
-    : await MongoMemoryServer.create({...mongoOptions,instance:{launchTimeout:60000}});
+    ? await MongoMemoryReplSet.create({...mongoOptions,replSet:{count:1},instanceOpts:[instance]})
+    : await MongoMemoryServer.create({...mongoOptions,instance});
   Object.assign(process.env,{NODE_ENV:'test',MONGODB_URI:mongo.getUri('assist_workflows'),JWT_SECRET:secret,SESSION_SECRET:secret,
     ASK_POSNIC_BILLING_TOKEN:'fixture',AI_ASSIST_WEBSITE_ORIGIN:'https://assist.invalid',POSNIC_MANAGED_AI_PROVIDER:'off',ASK_POSNIC_BILLING_URL:''});
   await mongoose.connect(process.env.MONGODB_URI,{monitorCommands:!!(process.env.ASSIST_CART_SCALE || process.env.ASSIST_RECEIPT_SCALE || process.env.ASSIST_CATALOG_SCALE)});db=mongoose.connection.db;
