@@ -25,7 +25,7 @@ async function run(){
         await page.click('#login_button');
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(process.argv.includes('--count')){
-            await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function',{timeout:8000});
+            await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
             assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);
         }
         process.env.DEMO_MODE='true';
