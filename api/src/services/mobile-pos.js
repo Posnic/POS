@@ -265,6 +265,7 @@ async function bootstrap(req) {
       voidLine: allowed(req.user, 'pos', 'void_line'),
       receiptPrint: allowed(req.user, 'pos', 'reprint_receipt'),
       customerWrite: allowed(req.user, 'customer'),
+      customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: false,
       manualUpi: c.config.paymentMethods.includes('upi') && c.config.upiAccounts.length > 0,
@@ -558,6 +559,18 @@ async function ingest(req, dependencies = {}) {
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
     const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])));
+    let selectedCustomer;
+    if (sale.cart.customer?.id.startsWith('branch_')) {
+      if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
+        fail('Customer lookup is not permitted.', 403);
+      const key = sale.cart.customer.id.slice(7);
+      if (!/^[a-f0-9]{24}$/.test(key)) fail('Invalid customer.');
+      selectedCustomer = await req.db
+        .collection('customers')
+        .findOne({ ...customerScope(c), _id: oid(key) }, { projection: { name: 1, phone: 1 } });
+      if (!selectedCustomer) fail('Customer is no longer available at this branch.', 409);
+      immutable.cart = { ...sale.cart, customer: customerSummary(selectedCustomer) };
+    }
     const serverId = new ObjectId();
     const ack = {
       saleId: localId,
@@ -569,6 +582,7 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      ...(selectedCustomer ? { selectedCustomer } : {}),
       lines,
       serverId,
       ack,
@@ -597,8 +611,9 @@ async function finish(db, intent, c, deps = {}) {
   // Stable customer ids prevent a replay creating another customer. A phone
   // number is not silently treated as identity (family members can share one).
   let customerId;
-  const customer = sale.cart.customer;
-  if (customer) {
+  const customer = intent.selectedCustomer || sale.cart.customer;
+  if (intent.selectedCustomer) customerId = intent.selectedCustomer._id;
+  else if (customer) {
     if (
       typeof customer.id !== 'string' ||
       typeof customer.name !== 'string' ||
@@ -818,6 +833,51 @@ async function finish(db, intent, c, deps = {}) {
     /* periodic scanner remains available */
   }
 }
+function canLookupCustomer(user) {
+  return allowed(user, 'sales') && allowed(user, 'customer') && allowed(user, 'customer', 'read');
+}
+function customerScope(c) {
+  return {
+    license: c.license,
+    branch_id: c.branchId,
+    is_deleted: { $ne: true },
+    status: { $in: ['active', null] },
+  };
+}
+function customerSummary(row) {
+  return {
+    id: 'branch_' + id(row._id),
+    name: String(row.name || '').slice(0, 200),
+    phone: String(row.phone || '')
+      .replace(/[^0-9]/g, '')
+      .slice(-4),
+  };
+}
+async function searchCustomers(req) {
+  const c = await context(req);
+  if (!req.handsetDevice || !canLookupCustomer(req.user))
+    fail('Customer lookup is not permitted.', 403);
+  const query = req.body?.query;
+  if (typeof query !== 'string' || query.trim().length < 3 || query.length > 80)
+    fail('Enter 3 to 80 characters.');
+  const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(literal, 'i');
+  const customers = await req.db
+    .collection('customers')
+    .find(
+      { ...customerScope(c), $or: [{ name: match }, { phone: match }] },
+      { projection: { name: 1, phone: 1 } }
+    )
+    .sort({ name: 1, _id: 1 })
+    .limit(10)
+    .toArray();
+  return {
+    shopId: c.shopId,
+    branchId: id(c.branchId),
+    staffId: id(c.userId),
+    customers: customers.map(customerSummary),
+  };
+}
 // Receipt lookup is scoped to the signed-in cashier and branch, including owners.
 // It cannot expose another cashier's receipts through a client-supplied identity.
 async function receipts(req) {
@@ -844,19 +904,50 @@ async function receipts(req) {
       },
     ];
   }
+  // Scope the mobile journal before joining its immutable sale identity.
+  // Older handsets only stored the mobile reference, not the till bill number.
+  const pipeline = [
+    { $match: filter },
+    { $sort: { created: -1, _id: -1 } },
+    ...(!query.trim() ? [{ $limit: 51 }] : []),
+    {
+      $lookup: {
+        from: 'sales',
+        let: { serverId: '$serverId' },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$_id', '$$serverId'] },
+              license: c.license,
+              branch_id: c.branchId,
+              user_id: c.userId,
+            },
+          },
+          { $project: { _id: 0, sales_id: 1 } },
+        ],
+        as: 'bill',
+      },
+    },
+    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+  ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { 'sale.receipt': { $regex: literal, $options: 'i' } },
-      { 'sale.cart.customer.name': { $regex: literal, $options: 'i' } },
-    ];
+    const match = { $regex: literal, $options: 'i' };
+    pipeline.push(
+      {
+        $match: {
+          $or: [
+            { 'sale.receipt': match },
+            { 'sale.cart.customer.name': match },
+            { billNumber: match },
+          ],
+        },
+      },
+      { $limit: 51 }
+    );
   }
-  const rows = await req.db
-    .collection('mobile_sales')
-    .find(filter, { projection: { _id: 1, sale: 1, lines: 1, created: 1 } })
-    .sort({ created: -1, _id: -1 })
-    .limit(51)
-    .toArray();
+  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1 } });
+  const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   return {
     shopId: c.shopId,
@@ -865,16 +956,21 @@ async function receipts(req) {
     receipts: page.map((row) => ({
       id: row.sale.id,
       receipt: row.sale.receipt,
+      ...(row.billNumber ? { billNumber: row.billNumber } : {}),
       createdAt: row.sale.createdAt,
       total: row.sale.total,
       tax: row.sale.tax,
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.method === 'cash'
+        ? { received: row.sale.payment.received, change: row.sale.payment.change }
+        : {}),
       lines: (row.lines || row.sale.cart.lines).map((line) => ({
         name: line.name,
         quantity: line.quantity,
         price: line.price,
+        ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),
       })),
     })),
@@ -942,6 +1038,7 @@ module.exports = {
   deliveryStatus,
   cataloguePage,
   receipts,
+  searchCustomers,
   bootstrap,
   ingest,
   finish,
