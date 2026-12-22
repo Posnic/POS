@@ -285,6 +285,85 @@ PosnicPro.sales = {
         // initialized consistently.
         PosnicPro.sales.showEdit(id);
     },
+    openReceiptChannel: function (button) {
+        const group = $(button).closest('.sale-done-actions');
+        const print = group.find('.printSalesReceipt');
+        const id = print.data('sale-id');
+        const channel = button.dataset.receiptChannel;
+        if (!id || group.data('loadingReceipt') || PosnicPro.sales.receiptSending) return;
+        PosnicPro.sales.saleDoneTimer.hold();
+        const url = 'messaging/receipts/' + encodeURIComponent(id) + '/' + channel;
+        const controls = group.find('[data-receipt-channel]');
+        group.data('loadingReceipt', true);
+        controls.prop('disabled', true);
+        function ready() {
+            group.removeData('loadingReceipt');
+            controls.prop('disabled', false);
+            return button.isConnected && print.data('sale-id') === id && group.is(':visible');
+        }
+        function failed(xhr) {
+            PosnicPro.alert('error', xhr?.responseJSON?.message || xhr?.message ||
+                PosnicPro.i18n.t('lang_could_not_load_this_receipt_no_message_was', 'Could not load this receipt. No message was sent.'));
+        }
+        PosnicPro.get({ url: url }, function (response) {
+            if (!ready()) return;
+            if (response.type !== 'success' || !response.data) return failed(response);
+            const { to, number, country, preview } = response.data;
+            const demoText = PosnicPro.i18n.t('lang_demo_receipt_preview', 'Demo preview. Sending is disabled.');
+            if (channel === 'email') {
+                swal({
+                    title: PosnicPro.i18n.t('lang_email_this_bill', 'Email this bill'),
+                    text: preview ? number + ' · ' + demoText : number, showConfirmButton: !preview, input: 'email', inputValue: to || '', inputPlaceholder: 'customer@example.com',
+                    showCancelButton: true, confirmButtonText: PosnicPro.i18n.t('lang_send', 'Send')
+                }).then(function (result) {
+                    if (preview || !result || result.dismiss || print.data('sale-id') !== id) return;
+                    const email = String(typeof result === 'string' ? result : result.value || '').trim();
+                    if (!email) return PosnicPro.alert('warning', PosnicPro.i18n.t('lang_no_email_address_to_send_to', 'No email address to send to.'));
+                    PosnicPro.sales.receiptSending = true;
+                    function done() { PosnicPro.sales.receiptSending = false; }
+                    PosnicPro.post({ url: url, data: JSON.stringify({ email: email }) }, function (r) {
+                        done();
+                        PosnicPro.alert(r.type, r.message);
+                    }, function (xhr) {
+                        done();
+                        PosnicPro.alert('error', xhr.responseJSON?.message || 'Could not confirm email submission. Check before retrying.');
+                    });
+                }).catch(function () { /* cancelled */ });
+                return;
+            }
+            if (channel === 'whatsapp') {
+                PosnicPro.sales.showWhatsAppReceipt(id, to, '');
+                $('#customer_sms_message').val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + number);
+            } else {
+                PosnicPro.sales.showSMS(id, to, '');
+            }
+            $('#sms_form').data('receipt-url', url);
+            if (preview) {
+                $('#sms_form :submit').prop('disabled', true);
+                $('<p class="receipt-preview-note text-muted mx-3"></p>').text(demoText).prependTo('#sms_form');
+            }
+            const phone = sendSms.cust_phone;
+            if (phone) {
+                phone.setNumber('');
+                if (window.intlTelInputGlobals?.getCountryData().some(row => row.iso2 === country.toLowerCase())) phone.setCountry(country.toLowerCase());
+                phone.setNumber(to || '');
+            }
+        }, function (xhr) { if (ready()) failed(xhr); });
+    },
+    // Direct Save skips the tender card. Use the empty cart row so starting
+    // another bill removes the old actions and invalidates late previews.
+    showSavedReceipt: function (sale) {
+        if (!sale.sales_id || PosnicPro.local.get('balance_view') === 'true') return;
+        const cell = $('#sales_new_items_tbody .sales_new_tablerow_content_area td').first();
+        const source = $('#newsalespage .sale-done-actions');
+        const channels = source.find('.sale-done-send');
+        if (!cell.length || !channels.length || channels.prop('hidden')) return;
+        const title = PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + (sale.sale_number || '');
+        const print = source.find('.printSalesReceipt').clone().data('sale-id', sale.sales_id);
+        const controls = $('<div class="sale-done-actions p-3 text-center"></div>');
+        controls.append($('<strong></strong>').text(title), print, channels.clone().find('button').prop('disabled', false).end());
+        cell.empty().append(controls);
+    },
     showWhatsapp: function (id) {
         PosnicPro.get('sales/' + id, function (response) {
             if (!response || response.type !== 'success' || !response.data) {
@@ -343,6 +422,9 @@ PosnicPro.sales = {
         });
     },
     showSMS: function (id, phone, name) {
+        $('#sms_form').removeData('receipt-url');
+        $('#sms_form .receipt-preview-note').remove();
+        $('#sms_form :submit').prop('disabled', !!PosnicPro.sales.receiptSending);
         $('#smsModal .modal-dialog').addClass('modal-sm');
         $('#sms_form').data('message-channel', 'sms');
         $('#whatsapp_template_group').remove();
@@ -357,6 +439,9 @@ PosnicPro.sales = {
     },
     
     showWhatsAppReceipt: function (id, phone, name) {
+        $('#sms_form').removeData('receipt-url');
+        $('#sms_form .receipt-preview-note').remove();
+        $('#sms_form :submit').prop('disabled', !!PosnicPro.sales.receiptSending);
         $('#smsModal .modal-dialog').removeClass('modal-sm');
         
         // Store sale ID for template variable replacement
@@ -4565,14 +4650,6 @@ PosnicPro.sales.addSale = {
                     $('#sale_tip_input').val('');
                     $('#sale_tip_in_total').prop('checked', false);
                     $("#save_submit").addClass("disabled");
-                    $('.smsSalesReceipt').hide();
-                    if (response.data.sms === true) {
-                        $('.smsSalesReceipt').show();
-                    }
-                    $('.printSalesWhatsAppReceipt').hide();
-                    if (response.data.whatsapp === true) {
-                        $('.printSalesWhatsAppReceipt').show();
-                    }
                     if ($('.payment_mode').val() === 'Qrpay') {
                         var params = {
                             url: 'sales/qrSalePayementUpdate',
@@ -4612,14 +4689,12 @@ PosnicPro.sales.addSale = {
                     $('.printSalesReceipt')
                         .attr('href', path + '/print')
                         .data('sale-id', response.data.sales_id);
-                    let phone = (response.data.phone !== '') ? path + '/' + response.data.phone + '/' + response.data.name + '/sms' : path + '/ /' + response.data.name + '/sms';
-                    $('.smsSalesReceipt').attr('href', phone);
-                    $('.printSalesWhatsAppReceipt').attr('href', 'javascript:void(0)').attr('onclick', `PosnicPro.sales.showWhatsAppReceipt('${response.data.sales_id}', '${response.data.phone}', '${response.data.name}')`);
                     $('#qr_view').modal('hide');
                     $('#Partial_amount').val('');
                     loader.find(".loadingSpinner:first").remove();
 
-                        PosnicPro.sales.setDefaults();
+                    PosnicPro.sales.setDefaults();
+                    if (!isKotNewSale) PosnicPro.sales.showSavedReceipt(response.data);
                     PosnicPro.sales.customerViewDisplay();
                     PosnicPro.stocklogs.viewLowStockDashboard();
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
@@ -4679,36 +4754,34 @@ PosnicPro.sales.addSale = {
         }
     },
     sendSms: function () {
-
-        var params = {
-            url: 'setting/salesSmsReceipt',
-            data: JSON.stringify(PosnicPro.getFormData($('#sms_form')))
-        };
-        PosnicPro.post(params, function (response) {
+        if (PosnicPro.sales.receiptSending) return;
+        const form = $('#sms_form');
+        const url = form.data('receipt-url');
+        PosnicPro.sales.receiptSending = true;
+        form.find(':submit').prop('disabled', true);
+        function done() {
+            PosnicPro.sales.receiptSending = false;
+            form.find(':submit').prop('disabled', false);
+        }
+        PosnicPro.post({
+            url: url || 'setting/salesSmsReceipt',
+            data: JSON.stringify(PosnicPro.getFormData(form))
+        }, function (response) {
+            done();
             if (response.type === 'success') {
                 $('#smsModal').modal('hide');
-                hasher.changed.active = false;
-                hasher.replaceHash('sales/new');
-                hasher.changed.active = true;
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, function (xhr) {
-            var errorMessage = 'An unknown error occurred.';
-            var response = jQuery.parseJSON(xhr.responseText);
-            if (response.message) {
-                var match = response.message.match(/"message":"([^"]+)/);
-                if (match && match[1]) {
-                    errorMessage = match[1];
-                } else {
-                    errorMessage = response.message;
+                if (!url) {
+                    hasher.changed.active = false;
+                    hasher.replaceHash('sales/new');
+                    hasher.changed.active = true;
                 }
             }
-            PosnicPro.alert('Error', errorMessage);
+            PosnicPro.alert(response.type, response.message);
+        }, function (xhr) {
+            done();
+            PosnicPro.alert('error', xhr.responseJSON?.message || 'Could not confirm SMS submission. Check before retrying.');
         });
     },
-    
     sendWhatsAppReceipt: function () {
         if (PosnicPro.sales.receiptSending) return;
         
@@ -4726,7 +4799,7 @@ PosnicPro.sales.addSale = {
         
         // Send WhatsApp message using WhatsApp service
         const params = {
-            url: 'whatsapp/sendMessage',
+            url: $('#sms_form').data('receipt-url') || 'whatsapp/sendMessage',
             data: {
                 sale_id: PosnicPro.sales.currentSaleId || '',
                 phone_number: phoneNumber.replace(/\D/g, '') // Remove non-digits
@@ -4752,6 +4825,7 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.receiptSending = false;
             $('#sms_form :submit').prop('disabled', false);
         }
+        params.data = JSON.stringify(params.data);
         PosnicPro.post(params, function (response) {
             finished();
             if (response.type === 'success') {
@@ -5282,14 +5356,9 @@ PosnicPro.sales.editSale = {
                     //                    $('.salesBalanceAmount').hide();
                     //                    $('#sales_save_button').show();
                     //                }
-                    var phone = (response.data && response.data.phone) ? response.data.phone : '';
-                    var name = (response.data && response.data.name) ? response.data.name : 'Anonymous';
                     $('.printSalesReceipt')
                         .attr('href', saleId + '/print')
                         .data('sale-id', saleId);
-                    $('.smsSalesReceipt').attr('href', saleId + '/sms');
-                    $('.printSalesWhatsAppReceipt').attr('href', 'javascript:void(0)').attr('onclick', `PosnicPro.sales.showWhatsAppReceipt('${saleId}', '${phone}', '${name}')`);
-
                     // Auto-print on KOT settlement when printall setting is enabled
                     if (isKotOrderEditFlow && PosnicPro.kotPrint) PosnicPro.kotPrint.afterSave(saleId);
                     if ((isKotPaymentOnlyFlow || completingParkedSale) &&
@@ -13170,7 +13239,12 @@ $('#Partial_amount').keyup(
     }, 300)
 );
 
+$(document).on('click', '.sale-done-send [data-receipt-channel]', function () {
+    PosnicPro.sales.openReceiptChannel(this);
+});
+
 $(".sms-modal-close").click(function () {
+    if ($('#sms_form').data('receipt-url')) return;
     hasher.changed.active = false;
     hasher.replaceHash('sales/new');
     hasher.changed.active = true;
@@ -13191,6 +13265,7 @@ $("#sms_form").validate({
     }
 });
 jQuery.validator.addMethod("international_phone_number", function (phone_number, element) {
+    if (!sendSms.cust_phone) return false;
     let valid = sendSms.cust_phone.isValidNumber();
     let num = sendSms.cust_phone.getNumber();
     if (valid === true) {
@@ -13235,11 +13310,13 @@ $(document).ready(function () {
 
 $("#sms_form").submit(function (event) {
     event.preventDefault();
+    if ($('#sms_form .receipt-preview-note').length) return;
+    // Always re-read the visible number. Never reuse a hidden previous recipient.
+    $('#customer_sms_fullphone').val('');
+    if (!$('#sms_form').valid() || !$('#customer_sms_fullphone').val()) return;
     if ($('#sms_form').data('message-channel') === 'whatsapp') {
         PosnicPro.sales.addSale.sendWhatsAppReceipt();
-        return;
-    }
-    if ($('#sms_form').valid()) {            // checks form for validity
+    } else {
         PosnicPro.sales.addSale.sendSms();
     }
 });

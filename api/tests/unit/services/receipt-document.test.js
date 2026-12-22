@@ -42,3 +42,31 @@ test('publishes a fresh PDF snapshot instead of reusing a stale invoice link', a
   expect(send.mock.calls[0][0].input.Key).not.toBe('old');
   expect(doc.url).toMatch(/^https:\/\/bill.example\//);
 });
+
+test('automatic desktop receipt generates an actual PDF without publishing it', async () => {
+  s3.s3Config.mockReturnValue({ bucket: 'configured' });
+  sales.getSaleForPdf.mockResolvedValue({
+    branch_id: 'outlet',
+    sales_id: 'S-123',
+    customer_phone: '+447700900123',
+    payment_status: 'Paid',
+    date: new Date(),
+    sales_total: 120,
+    items: [{ item_name: 'Lamp', quantity: 1, item_price: 120, item_price_total: 120 }],
+  });
+  const pdf = require('../../../src/utils/pdfGenerator');
+  pdf.generateInvoicePDF.mockImplementationOnce(
+    jest.requireActual('../../../src/utils/pdfGenerator').generateInvoicePDF
+  );
+  const doc = await receipt.prepare('sale', 'outlet', {
+    publish: false,
+    recipient: '447700900123',
+  });
+  expect(doc.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(doc.buffer.length).toBeGreaterThan(1000);
+  expect(doc.url).toBeNull();
+  expect(s3.getS3Client).not.toHaveBeenCalled();
+  await expect(receipt.prepare('sale', 'outlet', { recipient: '447700900124' })).rejects.toThrow(
+    'recipient'
+  );
+});

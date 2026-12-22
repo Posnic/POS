@@ -763,6 +763,8 @@
 ["get","/loyalty/report/liability","get_loyalty_report_liability"],
 ["get","/loyalty/customer/{id}","get_loyalty_customer_id"],
 ["get","/messaging/permissions","get_messaging_permissions"],
+["get","/messaging/receipts/{id}/{channel}","get_messaging_receipts_id_channel"],
+["post","/messaging/receipts/{id}/{channel}","post_messaging_receipts_id_channel"],
 ["post","/messaging/email/test","post_messaging_email_test"],
 ["get","/messaging/email","get_messaging_email"],
 ["put","/messaging/email","put_messaging_email"],

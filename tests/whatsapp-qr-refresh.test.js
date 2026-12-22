@@ -39,6 +39,14 @@ test('QR polling starts before initialization returns, rotates codes and recover
  ticks.values().next().value(); gets.shift().cb({type:'success',data:{status:'qr_ready'}});
  gets.shift().cb({type:'success',data:{qr_code:'data:image/png;base64,second'}});
  assert.match(w.$('#whatsapp_qr_code').html(),/second/);
+ ticks.values().next().value(); gets.shift().cb({type:'success',data:{status:'qr_ready'}});
+ gets.shift().cb({type:'success',data:{qr_code:null,status:'initializing'}});
+ assert.equal(w.$('#whatsapp_qr_code img').length,0);
+ ticks.values().next().value(); gets.shift().cb({type:'success',data:{status:'qr_ready'}});
+ const stale=gets.shift();
+ ticks.values().next().value(); gets.shift().cb({type:'success',data:{status:'auth_failed'}});
+ stale.cb({type:'success',data:{qr_code:'data:image/png;base64,expired'}});
+ assert.equal(w.$('#whatsapp_qr_code img').length,0);
  wa.onConnected(); assert.equal(ticks.size,1);
  ticks.values().next().value(); gets.shift().cb({type:'success',data:{status:'disconnected',connected:false}});
  assert.equal(wa.connected,false);
