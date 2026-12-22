@@ -5237,6 +5237,7 @@ class AskPosnicController {
         (m) => m.role === 'assistant' && (m.payload?.action || m.payload?.presentation?.itemEditor)
       )
     );
+    const staleOrderReviews = new Set();
     const [
       canOpenSavedReceipt,
       canOpenSupplierBalance,
@@ -5251,7 +5252,7 @@ class AskPosnicController {
       receipts.savedReceiptAccess(req, rows),
       supplierBalances.savedAccess(req, preferences, rows),
       stockReceived.savedAccess(req, preferences, rows),
-      orderCheck.savedAccess(req, preferences, rows),
+      orderCheck.savedAccess(req, preferences, rows, staleOrderReviews),
       require('../services/ai-assist-invoice-payment').savedPaymentAccess(req, preferences, rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req, rows),
       employeeDirectory.currentDirectoryForHistory(req, preferences, rows),
@@ -5606,7 +5607,9 @@ class AskPosnicController {
             at: message.at,
             payload: {
               intent: 'restricted',
-              answer: 'This earlier response is unavailable with your current permissions.',
+              answer: staleOrderReviews.has(message.payload)
+                ? 'Purchase records or report dates changed. Run the report again for current figures.'
+                : 'This earlier response is unavailable with your current permissions.',
               metrics: [],
               mode: 'direct',
             },

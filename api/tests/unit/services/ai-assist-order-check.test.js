@@ -265,3 +265,47 @@ test('a report is not a command to create or pay an order', () => {
     expect(review.discovery(text)).toBe(false);
   }
 });
+
+test('rechecks identical windows once and does not show altered saved values', async () => {
+  const snapshot = await ask('for the last 7 days');
+  snapshot.purchase_sources = { orders: [String(order._id)], receipts: [String(receipt._id)] };
+  req.db.collection('purchase_orders').find = () => ({ maxTimeMS: () => [order] });
+  req.db.collection('receivings').find = () => ({ maxTimeMS: () => [receipt] });
+  const altered = structuredClone(snapshot);
+  altered.presentation.rows[0][3] = 'Outstanding';
+  const stale = new Set();
+  aggregate.mockClear();
+  const chats = [snapshot, altered].map((payload) => ({
+    messages: [{ role: 'assistant', payload }],
+  }));
+  const show = await review.savedAccess(req, prefs, chats, stale);
+  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(show(snapshot)).toBe(true);
+  expect(show(altered)).toBe(false);
+  expect(stale).toEqual(new Set([altered]));
+});
+
+test('a saved date window expires after outlet midnight even with identical rows', async () => {
+  const payload = await ask('for the last 7 days');
+  const stale = new Set();
+  jest.advanceTimersByTime(86400000);
+  const show = await review.savedAccess(
+    req,
+    prefs,
+    [{ messages: [{ role: 'assistant', payload }] }],
+    stale
+  );
+  expect(show(payload)).toBe(false);
+  expect(stale.has(payload)).toBe(true);
+});
+
+test('does not read reports for invalid historical filters', async () => {
+  const payload = await ask();
+  payload.purchase_export.window = 'last 7 days and today';
+  aggregate.mockClear();
+  const show = await review.savedAccess(req, prefs, [
+    { messages: [{ role: 'assistant', payload }] },
+  ]);
+  expect(show(payload)).toBe(false);
+  expect(aggregate).not.toHaveBeenCalled();
+});
