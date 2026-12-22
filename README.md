@@ -22,13 +22,13 @@ with the desktop app. Online payments, cloud services and some integrations need
 
 Choose the app for your role. All three are available on Google Play.
 
-| App | What you can do | Android |
+| App | What you can do | Download |
 | --- | --- | --- |
 | **Posnic POS** | Ring up sales and manage checkout from your phone. | [Get Posnic POS on Google Play](https://play.google.com/store/apps/details?id=com.posnic.mobile) |
 | **Posnic Captain** | Take orders at the table and send them to the kitchen. | [Get Captain on Google Play](https://play.google.com/store/apps/details?id=com.posnic.captain) |
-| **Posnic Business** | Check sales and follow your shop’s performance on the go. | [Get Business on Google Play](https://play.google.com/store/apps/details?id=com.posnic.business) |
+| **Posnic Business** | Check sales and follow your shop’s performance on the go. | [Get Business on Google Play](https://play.google.com/store/apps/details?id=com.posnic.business) · [Get Business on the App Store](https://apps.apple.com/in/app/posnic-business/id6818860502) |
 
-**Using an iPhone?** Join the beta through Apple TestFlight.
+**Testing Posnic POS or Captain on iPhone?** Join the beta through Apple TestFlight.
 [Request an invitation from info@posnic.com](mailto:info@posnic.com?subject=Posnic%20TestFlight%20invitation).
 Tell us which app you want to try and where to send your invitation.
 
