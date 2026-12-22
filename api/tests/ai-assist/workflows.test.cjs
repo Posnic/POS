@@ -34666,7 +34666,7 @@ test('simultaneous quote conversions keep a single draft invoice with its quoted
       total:invoice.total,balance:invoice.balance,paid:invoice.paid_amount,stockBefore:before,stockAfter:after,salesCount,items:invoice.items.map(line=>({name:line.item_name,quantity:line.qty,unitPrice:line.unit_price}))},null,2));
 });
 
-for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])test('credit checkout revalidates the approved sale during '+stage,async t=>{
+for(const stage of ['pricing','limit','ledger','reservation','role','rollback','late limit','late ledger'])test('credit checkout revalidates the approved sale during '+stage,async t=>{
   const flags=db.collection('branch_features'),users=db.collection('users'),customers=db.collection('customers');
   const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
   t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
@@ -34696,6 +34696,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])
   const disable=()=>flags.updateOne(scope,{$set:{module_credit_enable:false}});
   const check=t.mock.method(credit,'checkCreditLimit',async function(...args){
     calls++;
+    if(calls===3 && stage==='late ledger')throw Error('Ledger unavailable after reservation');
     if(calls===2 && ['limit','ledger'].includes(stage)){
       during=await inspect();
       if(stage==='ledger')throw Error('Isolated ledger interruption');
@@ -34708,10 +34709,11 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])
   if(stage==='rollback')t.mock.method(repo,'restoreReservation',async()=>false);
   const reserve=t.mock.method(repo,'deductStockIfAvailable',async function(...args){
     const result=await deduct.apply(this,args);
-    if(['reservation','role','rollback'].includes(stage)){
+    if(['reservation','role','rollback','late limit','late ledger'].includes(stage)){
       during=await inspect();
       if(stage==='role')await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
-      else await disable();
+      else if(stage==='late limit')await customers.updateOne({_id:customer},{$set:{creditLimit:40}});
+      else if(stage!=='late ledger')await disable();
     }
     return result;
   });
@@ -34724,7 +34726,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])
   const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,stage+'.json'),JSON.stringify(evidence,null,2));};
   save();
   assert.ok(during);
-  if(['reservation','role','rollback'].includes(stage))assert.equal(during.stock,8);
+  if(['reservation','role','rollback','late limit','late ledger'].includes(stage))assert.equal(during.stock,8);
   if(stage==='rollback'){
     assert.equal(response.status,503);
     assert.equal(reply.code,'CHECKOUT_VERIFY_STOCK');
@@ -34739,7 +34741,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback'])
     save();
     return;
   }
-  assert.equal(response.status,stage==='limit'?400:stage==='ledger'?503:403);
+  assert.equal(response.status,stage.endsWith('limit')?400:stage.endsWith('ledger')?503:403);
   assert.deepEqual(after,before);
   await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
   await flags.updateOne(scope,{$set:{module_credit_enable:true}});

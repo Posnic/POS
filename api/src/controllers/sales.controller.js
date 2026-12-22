@@ -927,8 +927,19 @@ class SalesController extends BaseController {
           );
         decisionOptions = { beforeCommit: await decisions.gate(context, user, payload) };
       }
-      if (req.assistCheckoutKey && req.verifyAssistCheckout)
-        decisionOptions = { ...decisionOptions, verifyAssistCheckout: req.verifyAssistCheckout };
+      if (req.assistCheckoutKey && req.verifyAssistCheckout) {
+        // Keep the approved tender even if sale processing normalizes the payload.
+        const { customer_id, sales_total, unpaid, partial_check, partial_balance } = payload;
+        const tender = { customer_id, sales_total, unpaid, partial_check, partial_balance };
+        decisionOptions = {
+          ...decisionOptions,
+          verifyAssistCheckout: async () => {
+            const credit = await this.checkCustomerCreditLimit(req, tender);
+            await req.verifyAssistCheckout();
+            return credit;
+          },
+        };
+      }
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)
         : await salesService.processSale(payload, '', processValue, context);
@@ -946,9 +957,13 @@ class SalesController extends BaseController {
           }
           return this.error(res, result.message, 503);
         }
-        if ((result.stockRejected || result.billRejected || result.accessRejected) && req.assistCheckoutKey && req.releaseRejectedStock) {
+        if ((result.stockRejected || result.billRejected || result.accessRejected || result.creditRejected) && req.assistCheckoutKey && req.releaseRejectedStock) {
           if (!(await req.releaseRejectedStock()))
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
+          if (result.creditRejected) {
+            const credit = result.creditRejected;
+            return this.error(res, credit.error, credit.statusCode || 400, credit.data);
+          }
           if (result.accessRejected) return this.error(res, result.message, 403);
           if (result.billRejected)
             return res.status(400).json({type:'error',code:'CHECKOUT_NOT_SAVED',message:result.message});

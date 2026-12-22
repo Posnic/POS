@@ -1739,13 +1739,18 @@ const processSale = async (
     let result;
     if (id === '') {
       if (assistPosting && verifyAssistCheckout) {
+        let credit;
         try {
-          await verifyAssistCheckout();
+          credit = await verifyAssistCheckout();
         } catch {
+          // A failed authorization check must also release verified reservations.
+        }
+        if (credit?.blocked !== false) {
           if (!await releaseReservations()) return {
             status: false, stockUncertain: true,
             message: 'Stock release could not be verified. Check inventory and Sales History before retrying.',
           };
+          if (credit?.blocked) return { status: false, creditRejected: credit };
           return {
             status: false, accessRejected: true,
             message: 'Checkout access could not be verified. Review customer credit access before retrying.',
