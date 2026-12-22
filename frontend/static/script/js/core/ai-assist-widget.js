@@ -424,16 +424,24 @@ $(function () {
         }
         if(!currentChatSession())throw Error('The active sign-in or outlet changed.');
         const issuedScope=scopeRevision;
+        // A history, preview or approval response can arrive before the
+        // dashboard reports a sign-in change. Discard it before rendering.
+        const stillCurrent=()=>issuedScope===scopeRevision && currentChatSession();
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
         return new Promise((resolve,reject) => PosnicPro.request({
             url:'ask-posnic/'+url,
             ...(chatScope?{assistScope:chatScope}:{}),
             quietForbiddenCodes:['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'],
             method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
-            r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
+            r => {
+                if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
+                if(r?.type==='success')resolve(r.data);
+                else reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code}));
+            },
             xhr => {
+                if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
-                if(issuedScope===scopeRevision && error.status===403 &&
+                if(error.status===403 &&
                     ['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'].includes(error.code)){
                     // Invalidate the current turn before a failed approval can offer
                     // a retry or drain queued prompts into a different session.

@@ -6988,7 +6988,7 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
-if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply'])
+if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply','late history list','late history detail'])
 test('same-outlet operator handover isolates '+scenario,async t=>{
   const dir=process.env.ASSIST_QUEUE_WEB;
   const {page,waitText}=await openReviewWidget(t,390,dir,'Check pending orders',false);
@@ -7008,6 +7008,42 @@ test('same-outlet operator handover isolates '+scenario,async t=>{
     if(path===assistant+'ask'||path===assistant+'orders/status')
       trace.push({path,status:response.status(),paired:response.request().headers()['x-posnic-assist-scope']===expected});
   });
+  if(scenario.startsWith('late history')){
+    const detail=scenario.endsWith('detail');
+    await page.evaluate(detail=>{
+      const send=PosnicPro.request;
+      PosnicPro.request=(options,ok,fail)=>send(options,json=>{
+        if(detail?/^ask-posnic\/history\/[a-f0-9]{24}$/.test(options.url):options.url==='ask-posnic/history?page=1'){
+          window.releaseHistory=()=>ok(json);
+        }else ok(json);
+      },fail);
+    },detail);
+    const historyResponse=page.waitForResponse(r=>new URL(r.url()).pathname===assistant+'history');
+    await page.click('#ai-assist-chat [data-do=history]');
+    const list=await historyResponse;
+    assert.equal(list.status(),200);
+    assert.equal(list.request().headers()['x-posnic-assist-scope'],expected);
+    if(detail){
+      await page.waitForSelector('.assist-history [data-chat]',{visible:true});
+      await page.click('.assist-history [data-chat]');
+    }
+    await page.waitForFunction(()=>!!window.releaseHistory);
+    const result=await page.evaluate(async()=>{
+      const get=PosnicPro.local.get;
+      PosnicPro.local.get=key=>key==='username'?'next cashier':get(key);
+      window.staff=true;
+      window.releaseHistory();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return {
+        closed:document.querySelector('#ai-assist-chat').hidden,
+        history:document.querySelectorAll('.assist-history [data-chat]').length,
+        counts:document.querySelectorAll('[data-order-status]').length
+      };
+    });
+    fs.writeFileSync(path.join(dir,'handover-'+scenario.replaceAll(' ','-')+'.json'),JSON.stringify(result));
+    assert.deepEqual(result,{closed:true,history:0,counts:0});
+    return;
+  }
   if(scenario==='late reply'){
     await page.evaluate(()=>{
       const send=PosnicPro.request;
@@ -33666,6 +33702,62 @@ test('history-free invoice review requests one complete message without unusable
   assert.equal((await sales.findOne({_id:saleId})).payment_pending,84.25);
   assert.equal((await invoices.findOne({_id:invoiceId})).payments.length,1);
   assert.equal(await chats.countDocuments({}),before);
+});
+
+if(process.env.ASSIST_REVISED_WEB)for(const stage of ['before approval','after payment'])
+test('same-outlet payment handover '+stage,async t=>{
+  const dir=process.env.ASSIST_REVISED_WEB;
+  const invoices=db.collection('invoices'),sales=db.collection('sales');
+  const invoiceId=new ObjectId(),saleId=new ObjectId(),number='INV-HANDOVER';
+  await invoices.insertOne({...scope,_id:invoiceId,invoice_id:number,sale_id:saleId,status:'unpaid',balance:120,total:120});
+  await sales.insertOne({...scope,_id:saleId,source_invoice_id:invoiceId,sales_id:number,
+    currencyCode:'INR',currencyDigits:2,sales_total:120,payment_status:'Unpaid',payment_pending:120});
+  t.after(async()=>{
+    await invoices.deleteOne({_id:invoiceId});
+    await sales.deleteOne({_id:saleId});
+  });
+  const {page,waitText}=await openReviewWidget(t,390,dir,'Collect 35.75 by UPI for invoice '+number,null);
+  await waitText('.assist-collection','Confirm payment received');
+  const late=stage==='after payment';
+  await page.evaluate(bearer=>{
+    window.API_URL='/api/';
+    window.paymentAlerts=[];
+    PosnicPro.alert=(type,message)=>window.paymentAlerts.push(message);
+    $.ajaxPrefilter((params,original,xhr)=>xhr.setRequestHeader('authorization','Bearer '+bearer));
+  },late?token:staffToken);
+  await page.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js/core/ajax.js')});
+  if(late)await page.evaluate(()=>{
+    const send=PosnicPro.request;
+    PosnicPro.request=(options,ok,fail)=>send(options,json=>{
+      if(options.url==='ask-posnic/invoices/payment')window.releaseReceipt=()=>ok(json);
+      else ok(json);
+    },fail);
+  });
+  const responses=[];
+  page.on('response',r=>{
+    if(new URL(r.url()).pathname===assistant+'invoices/payment')responses.push(r.status());
+  });
+  await page.click('.assist-collection[data-state="review"] button:first-child');
+  if(late){
+    await page.waitForFunction(()=>!!window.releaseReceipt);
+    await page.evaluate(()=>{
+      const get=PosnicPro.local.get;
+      PosnicPro.local.get=key=>key==='username'?'next cashier':get(key);
+      window.releaseReceipt();
+    });
+  }
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').hidden);
+  const state=await page.evaluate(()=>({
+    cards:document.querySelectorAll('.assist-collection').length,alerts:window.paymentAlerts.length
+  }));
+  const pending=(await sales.findOne({_id:saleId})).payment_pending;
+  const payments=((await invoices.findOne({_id:invoiceId})).payments||[]).map(p=>[p.amount,p.method]);
+  const evidence={state,responses,pending,payments};
+  fs.writeFileSync(path.join(dir,'handover-'+stage.replace(' ','-')+'.json'),JSON.stringify(evidence));
+  assert.deepEqual(evidence,{
+    state:{cards:0,alerts:late?0:1},responses:[late?200:403],
+    pending:late?84.25:120,payments:late?[[35.75,'UPI']]:[]
+  });
 });
 
 if(process.env.ASSIST_REVISED_WEB)for(const width of [390,320,768,1440])
