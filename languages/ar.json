@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "تخطيط شاشة البيع",
+  "lang_touch_layout": "باللمس",
+  "lang_keyboard_sales": "البيع بلوحة المفاتيح",
+  "lang_modern_layout": "حديث",
+  "lang_last_change": "آخر تعديل",
   "lang_quick_stock": "المخزون السريع",
   "lang_add_stock": "إضافة مخزون",
   "lang_reduce_stock": "تقليل المخزون",

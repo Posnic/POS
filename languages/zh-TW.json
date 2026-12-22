@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "銷售畫面配置",
+  "lang_touch_layout": "觸控",
+  "lang_keyboard_sales": "鍵盤銷售",
+  "lang_modern_layout": "現代",
+  "lang_last_change": "上次變更",
   "lang_quick_stock": "快速庫存",
   "lang_add_stock": "增加庫存",
   "lang_reduce_stock": "減少庫存",

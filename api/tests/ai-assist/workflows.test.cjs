@@ -21916,6 +21916,11 @@ async function checkoutOutlets(t){
 
 for(const group of ['outlets','identities'])
 test('checkout and refund handlers isolate live reviews across three tills and two companies · '+group,async t=>{
+  // Start with only this test's reviews in the disposable MongoMemoryServer.
+  // Otherwise TTL cleanup of an earlier test can change a whole-collection
+  // snapshot between two denied requests. Keep comparing every document.
+  for(const name of ['assist_cash_reviews','assist_refund_reviews'])
+    await db.collection(name).deleteMany({});
   const {stores,all,capture,proof,verify}=await checkoutOutlets(t);
   // Keep the original JWT when the first cashier changes assigned outlets.
   // Also exercise a different cashier in the same outlet with identical grants.

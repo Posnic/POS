@@ -1,3 +1,5 @@
+import { layoutLabels } from './layout.labels.mjs';
+
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
     review,editCount,finish,canPrint,previewOnly,contributions=[],signal}) {
@@ -10,10 +12,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     };
     const header=get('header'), cart=get('#sale-cart'), lines=get('.lines');
     const toggle=make('select','layout-choice');
-    toggle.setAttribute('aria-label',t('lang_sale_layout','Sale layout'));
-    toggle.add(new Option(t('lang_touch_layout','Touch'),'grid'));
-    toggle.add(new Option(t('lang_keyboard_sales','Keyboard sales'),'keyboard'));
-    toggle.add(new Option(t('lang_modern_layout','Modern'),'modern'));
+    const labels=layoutLabels(t);
+    toggle.setAttribute('aria-label',labels.name);
+    for(const [value,label] of labels.choices)toggle.add(new Option(label,value));
     header.prepend(toggle);
     const scope=bindings.profile();
     const storage=scope && 'posnic.sale.layout.v1.'+scope;
@@ -23,15 +24,20 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     } catch {}
     const active=()=>toggle.value!=='grid' && wide.matches;
     const english=/^en(?:-|$)/i.test(locale||'en');
-    const compactHelp='↑ ↓ '+t('lang_select','Select')+' · + − / ← → · '+t('lang_qty','Qty')+' ↵';
+    // Key sequences keep their physical order in a right-to-left sentence.
+    const keys=value=>'\u2066'+value+'\u2069';
+    const digits=keys('0–9'),adjust=keys('+ − / ← →');
+    const compactHelp=keys('↑ ↓')+' '+t('lang_select','Select')+' · '+digits+' '+t('lang_qty','Qty')+' · '+adjust;
     const help=make('span','kb-line-help',t('lang_keyboard_line_help',
-        english?'↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity':compactHelp));
+        english?'↑ ↓ Select line, then type quantity · + − or ← → Adjust':compactHelp));
     const instructions=help.textContent;
+    const editing=english?'0–9 Type quantity · + − or ← → Adjust · Esc Scan next':
+        digits+' '+t('lang_qty','Qty')+' · '+adjust+' · Esc '+t('lang_scan_next','Scan next');
     help.setAttribute('aria-live','polite');
     get('.line-count').after(help);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
-    last.append(make('small','',t('lang_last_change','Last change')),make('bdi','','—'));
+    last.append(make('small','',labels.lastChange),make('bdi','','—'));
     get('.search').append(last);
     const columns=make('div','kb-cols');
     for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
@@ -287,7 +293,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     // A premature shortcut gives feedback only. Never queue a payment.
     let pricing=false;
     function resetHelp(){
-        if(help.textContent!==instructions)help.textContent=instructions;
+        const target=document.activeElement;
+        const text=lines.contains(target) && target.matches('[role=spinbutton],.edit-quantity') ? editing : instructions;
+        if(help.textContent!==text)help.textContent=text;
     }
     function paymentKey(id,key){
         if(!active() || !['F9','page:keyboard-sale.save','page:keyboard-sale.print'].includes(id))return false;
@@ -304,6 +312,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         resetHelp();
         return false;
     }
+    on(lines,'focusin',resetHelp);
+    on(search,'focus',resetHelp);
     on(search,'input',()=>{resetHelp();sync();});
     const observer=new MutationObserver(sync);
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});

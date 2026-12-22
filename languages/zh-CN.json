@@ -1,4 +1,9 @@
 {
+  "lang_sale_layout": "销售界面布局",
+  "lang_touch_layout": "触屏",
+  "lang_keyboard_sales": "键盘销售",
+  "lang_modern_layout": "现代",
+  "lang_last_change": "上次更改",
   "lang_quick_stock": "快速库存",
   "lang_add_stock": "增加库存",
   "lang_reduce_stock": "减少库存",
