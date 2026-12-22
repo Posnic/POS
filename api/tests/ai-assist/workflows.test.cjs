@@ -22120,7 +22120,16 @@ test('delivery report reconciles posted units with legacy entries and excludes d
   if(process.env.INBOUND_TABLE_PROOF)fs.writeFileSync(process.env.INBOUND_TABLE_PROOF,JSON.stringify({postedUnits:posted.item_quantity,stockAfter:13,legacyUnits:1.25,deletedUnits:900,report:response.presentation,summary:response.summary},null,2));
 });
 
+async function preserveMessagingGrants(t){
+  const users=db.collection('users');
+  const {access}=await users.findOne({_id:owner},{projection:{access:1}});
+  t.after(()=>users.updateOne({_id:owner},Object.hasOwn(access,'messaging')
+    ?{$set:{'access.messaging':access.messaging}}
+    :{$unset:{'access.messaging':''}}));
+}
+
 async function campaignFixture(t){
+  await preserveMessagingGrants(t);
   await setMode('ask');
   const users=db.collection('users');
   const grant=async (bulk=true,sms=true,whatsapp=true)=>users.updateOne({_id:owner},{$set:{
@@ -40763,9 +40772,10 @@ test('quotation recovery checks line taxes independently when totals still balan
     JSON.stringify({question,answer:review.answer,expected,original,altered,conflict,restored,inventory,effects,
       audit:await audit.findOne(confirmation,{projection:{_id:1,action:1,created_at:1}})},null,2));
 });
-for(const type of ['campaign','supplier_message'])test('message recovery verifies approved '+type+' content and audience',async()=>{
+for(const type of ['campaign','supplier_message'])test('message recovery verifies approved '+type+' content and audience',async t=>{
   await setMode('ask');
   const campaign=type==='campaign';
+  if(campaign)await preserveMessagingGrants(t);
   if(campaign)await db.collection('users').updateOne({_id:owner},{$set:{'access.messaging':{send_bulk:true,send_sms:true,send_whatsapp:true}}});
   const records=db.collection(campaign?'campaigns':'supplier_message_drafts');
   const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
@@ -49949,11 +49959,13 @@ for(const batch of [0,1])test('action history follows each current shop switch a
     ['expense_create','expense_action','Record 95 for courier expense',['expense.read','expense.write']],
     ['stock_count','stock_count_action','Start an inventory count',['item.read','item.write']],
     ['supplier_message','supplier_message_action','Draft a supplier message',['receiving.write']],
-    ['campaign','campaign_action','Prepare a marketing message',['branch.write']],
+    ['campaign','campaign_action','Prepare a marketing message',['branch.write','messaging.send_bulk','messaging.send_sms']],
     ['purchase_order','purchase_order_action','Prepare a purchase order',['receiving.write']],
     ['sale_checkout','sale_checkout_action','Start a sale',['sales.write']],
   ];
   const grants=Object.fromEntries(cases.flatMap(row=>row[3]).map(field=>['access.'+field,true]));
+  // SMS must be the only channel for the revocation check.
+  grants['access.messaging.send_whatsapp']=false;
   const types=cases.map(row=>row[0]);
   const permit=allowed_actions=>prefs.updateOne(key,{$set:{allowed_actions}},{upsert:true});
   await permit(types);
