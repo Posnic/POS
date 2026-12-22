@@ -25,6 +25,18 @@ test('unpaid and historical mixed bills never invent collected money', () => {
   assert.deepEqual(rows({ payment_mode: 'Card', payment_status: 'Paid', sales_total: 500 }), [{ method: 'Card', amount: 500 }]);
 });
 
+test('background and designed bills agree on collected vs separate tips', () => {
+  const { buildBillPayload } = require('../api/src/helpers/bill-payload');
+  for (const included of [true, false]) {
+    const sale = { sales_id: 'S-2', sales_total: 40.2, tip_amount: 5.1, tip_in_total: included, items: [] };
+    const bill = buildBillPayload(sale, {});
+    assert.equal(bill.total, included ? 45.3 : 40.2);
+    assert.equal(bill.receiptDocument.items_total, bill.total);
+    for (const doc of [bill, bill.receiptDocument]) assert.equal(doc.charges.length, included ? 1 : 0);
+    assert.equal(sale.sales_total, 40.2);
+  }
+});
+
 test('background bill payload retains recorded payment allocations', () => {
   const { buildBillPayload } = require('../api/src/helpers/bill-payload');
   const sale = { sales_id: 'S-1', payment_status: 'Paid', payment_mode: 'Mixed', paid_amount: 500,
@@ -55,6 +67,11 @@ test('sale sheet and designed receipts display the same split and escape method 
     assert.match(content, /Cash\s*₹\s*200\.00/);
     assert.doesNotMatch(content, /UPI\s*₹\s*500\.00/);
   });
+  const tipped = Object.freeze({ ...data, tip_amount: 5, tip_in_total: true, multi_payment: { Cash: 505 } });
+  const sheet = w.$('<div>').html(w.PosnicPro.sales.buildSaleSheet(tipped));
+  assert.match(sheet.find('.q-grand').text(), /505\.00/);
+  assert.match(sheet.find('.q-sub').text(), /Tip\s*₹\s*5\.00/);
+  assert.equal(tipped.sales_total, 500);
   data.multi_payment = {'ROOM PENDING':500};
   data.captain_payments = [{method:'ROOM PENDING',amount:500,reference:'234 <script>bad</script>',printReference:true}];
   for (const format of ['a4','80','58']) {

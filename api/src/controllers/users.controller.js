@@ -1,7 +1,6 @@
 const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
-const { redact } = require('../utils/redact');
 const { clientIp } = require('../utils/client-ip');
 const { currentConnection } = require('../db/tenant-context');
 const { remember: rememberHandset } = require('../utils/handsets');
@@ -273,11 +272,6 @@ class UsersController extends BaseController {
 
   async legacyVerifyLogin(req, res) {
     try {
-      // 🔍 DEBUG - Check if this method is called
-      console.log('🔥 LEGACY VERIFY LOGIN CALLED!');
-      console.log('🔥 Username:', req.body?.username);
-      console.log('🔥 Request body:', redact(req.body));
-
       const { username, password } = req.body || {};
 
       // PHP GUMP validation: username required|max_len,250|min_len,3

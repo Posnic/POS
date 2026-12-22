@@ -11,6 +11,7 @@
     "authority on what syncs; 'synced' here mirrors it and the build checks the mirror."
   ],
   "synced": {
+    "document_summaries": "branch",
     "spoilage_entries": "branch",
     "recycle_bin": "branch",
     "waitercalls": "branch",
@@ -42,6 +43,9 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "quotes": "The issuer owns the editable quotation, conversion reservation and private share links. Authorized tills receive read-only document_summaries.",
+    "invoices": "The issuer owns the invoice, pending receipts and sale reservation. Only read-only document_summaries travel alongside the existing sales lane.",
+    "transaction": "The issuing API owns wallet movements and customer debit rows, including manual adjustments and deletions. Do not replay them on other tills. The branch sales lane supplies a read-only view of pending retail credit for limits and outstanding reports. Only the issuing API with its original debit can collect or remind. Independent wallet ledgers are not reconciled by this view.",
     "supplier_bills": "The cloud records supplier invoices and atomically applies payments. Staff consult the cloud purchase order for the authoritative balance. Payment commands must never replay from a till.",
     "spoilage_commands": "Authoritative approval/rejection and stock execution journal belongs to the originating installation. Read-only spoilage_entries snapshots sync for reports; another till must never execute their commands. Review actions direct users to the originating cloud or till.",
     "app_brand": "White-label branding is provisioned by the tenant/build configuration, not by catalogue replication between installations.",
@@ -122,6 +126,8 @@
     "takeaway_numbers": "Atomic number reservations and request bindings belong to the allocating server. Last-writer-wins replication could reuse numbers or bind one reservation to different orders; completed sales carry their assigned display number through sales sync.",
     "dojo_payment_operations": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
     "extension_payments": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
+    "sale_hold_commands": "Local hold execution claims bind a request to its originating inventory deductions. Sales and item balances sync separately. Never repeat these operations on another installation.",
+    "sale_exchange_commands": "Execution and retry state belongs only to the originating API. Linked return and replacement facts travel in branch sales. Never replay refund, stock or drawer writes on a replica.",
     "extension_command_receipts": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_stock_commands": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_namespaces": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
@@ -143,6 +149,12 @@
     "campaigns": "Campaign drafts, schedules and dispatch status belong to the API executing them. Replicating executable schedules would send duplicates. Clients must manage the campaign on its originating API; independent till drafts are not merged.",
     "campaign_sends": "Recipient execution journal belongs to the campaign sending authority; copying it separately from its owner would undermine duplicate prevention.",
     "credit_settings": "Credit reminder execution settings belong to this API authority. The UI edits that server settings only; independent offline tills do not inherit reminder schedules. Cross-installation credit policy remains pending explicit coordination.",
+    "coupons": "The issuing database owns offers and checkout reservations. API workers share the same conditional claim on the coupon. Independent offline installations must not inherit an in-flight claim, sale binding, eligibility or usage counter.",
+    "wallet_checkouts": "Local issuing database owns pending wallet reservations, sale bindings and refund claims. Never replay debits or credits on another installation.",
+    "loyalty_ledger": "Only the issuing API posts earned, redeemed and reversing entries. Other authorized tills read sales award and return snapshots and the customer balance. Never replay ledger movements from sync.",
+    "payment_correction_origins": "Issuer identity for interrupted receipt and drawer corrections. Only the original database may resume payment and stock projections. Never replicate this marker.",
+    "loyalty_checkouts": "The issuing API owns each temporary points claim and unresolved sale binding. Never replay a balance debit when synchronizing the completed sale to another till.",
+    "coupon_redemptions": "The issuing API records and reverses uses against its sales. Replicate the sale discount through sales, never replay redemption on receipt. Shared limits across independent APIs require an authenticated reservation at the issuer.",
     "cashback_settings": "Coupon issuance and messaging settings belong to the issuing API. Independent offline tills must not execute cloned issuance rules; the UI shows only the connected authority configuration.",
     "cashback_issues": "Coupon issuance and delivery journal belongs to the issuing API; generic last-writer-wins copying cannot arbitrate issuance or redemption.",
     "reminder_sends": "Reminder duplicate-prevention journal belongs to the API that sent it; independent APIs are not coordinated by copying journal rows.",
@@ -150,15 +162,10 @@
   },
   "undecided": {
     "_note": "Shop data that today stays where it was written. Each needs a decision and, if synced, a check that rows carry branch_id and license and that deletes leave a tombstone. Until decided, a till and the cloud can disagree on these exactly as they did on tables.",
-    "quotes": "a quote made on the till does not exist in the cloud, and the reverse",
-    "coupons": "a coupon created in the cloud cannot be redeemed on a till",
-    "coupon_redemptions": "a redemption on the till is never known to the cloud",
-    "loyalty_ledger": "points earned on the till are not visible online, and the reverse",
     "loyalty_config": "loyalty rules set in one place do not reach the other",
     "customer_category": "customer groups created in one place do not reach the other",
     "denomination": "cash denominations set in one place do not reach the other",
     "branch_preferences": "per-branch preferences set in one place do not reach the other",
-    "transaction": "customer credit transactions on the till are unknown to the cloud",
     "payment": "payment records on the till are unknown to the cloud",
     "purchase_orders": "a purchase order raised on the till is unknown to the cloud, and the reverse; receivings already sync"
   }

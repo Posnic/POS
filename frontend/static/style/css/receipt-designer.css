@@ -9,6 +9,12 @@
 .card:has(#core-tab-payments.active #pay-sub-gateway.active) > .card-footer { display: none; }
 #receipt-designer button, #receipt-designer input, #receipt-designer select, #receipt-designer textarea { font: inherit; }
 #receipt-designer button:focus-visible, #receipt-designer input:focus-visible, #receipt-designer select:focus-visible, #receipt-designer textarea:focus-visible { outline: 3px solid #8bb6ff; outline-offset: 2px; }
+/* Centering a search result must also leave room for the fixed app header
+   and the save row above the block tools, including Electron's title bar. */
+#receipt-designer :is(.rd-topbar button, .rd-library-buttons button, #rd-first-block) {
+    scroll-margin-block-start: min(200px, 30vh);
+}
+#receipt-designer .rd-topbar { scroll-margin-block-start:min(175px, 30vh); }
 .rd-topbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 0 0 12px; }
 .rd-topbar h3 { margin: 0; font-size: 18px; font-weight: 650; }
 .rd-library p { margin: 0; color: #66758b; font-size: 13px; }
@@ -16,15 +22,15 @@
 .rd-save-area .btn { min-height: 34px; white-space: nowrap; }
 .rd-status { font-size: 11px; color: #66758b; max-width: 210px; margin-right: 4px; }
 .rd-status.rd-error { color: #b42318; }
-.rd-formats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.rd-formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr)); gap: 8px; margin-bottom: 12px; }
 .rd-format-card { display: flex; min-width: 0; border: 1px solid var(--rd-border); border-radius: 6px; background: #fff; overflow: hidden; }
 .rd-format-card.is-default { border-color: #76b58b; background: #edf8f0; }
 .rd-format-card.is-active { border-color: #1766df; box-shadow: 0 0 0 1px #1766df; }
-.rd-format-edit { flex: 1; min-width: 0; text-align: left; padding: 9px 10px; background: transparent; border: 0; color: var(--rd-ink); cursor: pointer; font-size: 13px!important; font-weight: 600!important; }
+.rd-format-edit { flex: 1; min-width: 0; text-align: start; padding: 9px 10px; background: transparent; border: 0; color: var(--rd-ink); cursor: pointer; font-size: 13px!important; font-weight: 600!important; }
 .rd-format-edit i { margin-right: 6px; }
 .rd-format-card.is-active .rd-format-edit, .rd-format-edit:hover { color: #0954bd; background: #f3f8ff; }
-.rd-format-default { position: relative; display: flex; justify-content: center; align-items: center; gap: 4px; flex: 0 0 auto; min-width: 34px; min-height: 40px; padding: 0 6px; border: 0; border-left: 1px solid var(--rd-border); background: transparent; color: #6c7a90; cursor: pointer; }
-.rd-default-text { font-size: 10px; }
+.rd-format-default { position: relative; display: flex; justify-content: center; align-items: center; gap: 4px; flex: 0 0 auto; min-width: 44px; min-height: 44px; max-width: 50%; padding: 0 6px; border: 0; border-inline-start: 1px solid var(--rd-border); background: transparent; color: #6c7a90; cursor: pointer; }
+.rd-default-text { overflow-wrap: anywhere; font-size: 12px; }
 .rd-format-default:hover { background: #eef4fe; color: #1458b5; }
 .rd-format-default[aria-disabled=true] { background: #edf8f0; color: #176b39; cursor: default; }
 .rd-format-default i { font-size: 16px; }
@@ -95,7 +101,7 @@ body.rd-workspace-open { overflow: hidden; }
     .rd-save-area { gap: 6px; }
     .rd-status { flex-basis: 100%; max-width: none; }
     .rd-formats { display: flex; overflow-x: auto; padding: 2px; gap: 6px; }
-    .rd-format-card { flex: 0 0 auto; }
+    .rd-format-card { flex: 0 0 auto; min-width: min(196px, 100%); max-width: 100%; }
     .rd-workspace { grid-template-columns: 120px minmax(0, 1fr); height: auto; }
     .rd-library, .rd-layout { max-height: 480px; }
     .rd-preview { grid-column: 1/-1; height: 65vh; min-height: 320px; border-left: 0; border-top: 1px solid var(--rd-border); }
@@ -161,6 +167,7 @@ body.rd-workspace-open { overflow: hidden; }
 #receipt-designer .rd-document-settings { border-left:1px solid var(--rd-border); padding-left:32px; }
 #receipt-designer .rd-document-settings > label:first-child { margin-top:0; }
 #receipt-designer .rd-print-options input[type=checkbox] { vertical-align:middle; margin-right:6px; }
+#receipt-designer .rd-quote-settings [hidden] { display:none; }
 #receipt-designer .rd-quote-qr-options { display:grid; grid-template-columns:1fr 100px; align-items:center; column-gap:12px; }
 #receipt-designer .rd-quote-qr-options .rd-checkbox { grid-column:1/-1; }
 #receipt-designer .rd-quote-qr-options select { margin-top:8px; }

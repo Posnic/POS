@@ -14,6 +14,39 @@
             hasher.setHash('settings/general');
         },
         load: function () {
+            const canRead = PosnicPro.canReadItemSettings(false);
+            const canMobile = PosnicPro.canReadItemSettings(true);
+            $('a[href="#inv-sub-stock"],a[href="#inv-sub-expiry"],#inv-sub-stock,#inv-sub-expiry').prop('hidden', !canRead);
+            $('a[href="#inv-sub-mobile"],#inv-sub-mobile').prop('hidden', !canMobile);
+            if ($('#inv-sub-stock.active[hidden],#inv-sub-expiry.active[hidden],#inv-sub-mobile.active[hidden]').length) {
+                $('a[href="#inv-sub-general"]').tab('show');
+            }
+            if (canMobile) PosnicPro.itemsettings.loadMobile();
+            if (!canRead) return;
+            const branch = PosnicPro.local.get('branch_id_set');
+            $('#item_settings_status').text(PosnicPro.i18n.t('lang_loading', 'Loading…'));
+            $('#item_stock_preference,#item_settings_save_stock,#expiry_reminders_enabled,#expiry_reminders_days,#expiry_reminders_save').prop('disabled', true);
+            let stockLoaded = false, canManage = false;
+            function enableStock() {
+                $('#item_stock_preference,#item_settings_save_stock').prop('disabled', !(stockLoaded && canManage));
+            }
+            PosnicPro.itemStockPreference.load('#item_stock_preference', function () {
+                stockLoaded = true;
+                enableStock();
+            });
+            PosnicPro.get({url:'items/expiryReminders'}, function (r) {
+                if (branch !== PosnicPro.local.get('branch_id_set') || !PosnicPro.canReadItemSettings(false)) return;
+                if (r.type !== 'success') { failed(); return; }
+                canManage = r.data.canManage === true;
+                enableStock();
+                $('#expiry_reminders_enabled,#expiry_reminders_days,#expiry_reminders_save').prop('disabled', !canManage);
+                $('#expiry_reminders_enabled').prop('checked', r.data.enabled);
+                $('#expiry_reminders_days').val(r.data.days);
+                $('#item_settings_status').text(r.data.canManage ? '' : PosnicPro.i18n.t('lang_item_settings_admin', 'An administrator can change item settings.'));
+            }, failed);
+        },
+        loadMobile: function () {
+            const branch = PosnicPro.local.get('branch_id_set');
             if (!$('#inventory_approval_settings').length) {
                 var panel = $('<div id="inventory_approval_settings" class="card mt-3"><div class="card-body"><h5><lang class="lang_mobile_inventory">Mobile inventory</lang></h5><p>Staff with item write permission confirm directly by default. Require manager approval for selected mobile inventory actions:</p></div></div>');
                 $('<label class="d-block"><input type="checkbox" id="mobile_inventory_enabled"> Enable mobile inventory</label>').appendTo(panel.find('.card-body'));
@@ -21,22 +54,14 @@
                 $('<button type="button" class="btn btn-primary d-block mt-3" id="inventory_approval_save"><lang class="lang_save_inventory_policy">Save inventory policy</lang></button>').appendTo(panel.find('.card-body'));
                 panel.appendTo('#mobile_inventory_settings');
             }
+            $('#inventory_approval_settings :input').prop('disabled', true);
             PosnicPro.get('mobile/v1/inventory/policy', function (r) {
+                if (branch !== PosnicPro.local.get('branch_id_set') || !PosnicPro.canReadItemSettings(true)) return;
                 if (!Array.isArray(r.approvalActions)) return;
                 $('#mobile_inventory_enabled').prop('checked', r.enabled === true).prop('disabled', !r.canManage);
                 $('.inventory-approval-mode').each(function () { $(this).prop('checked', r.approvalActions.indexOf($(this).val()) >= 0).prop('disabled', !r.canManage); });
                 $('#inventory_approval_save').prop('disabled', !r.canManage);
             });
-            $('#item_settings_status').text(PosnicPro.i18n.t('lang_loading', 'Loading…'));
-            $('#item_settings_save_stock,#expiry_reminders_save').prop('disabled', true);
-            PosnicPro.itemStockPreference.load('#item_stock_preference');
-            PosnicPro.get({url:'items/expiryReminders'}, function (r) {
-                if (r.type !== 'success') { failed(); return; }
-                $('#item_stock_preference,#item_settings_save_stock,#expiry_reminders_enabled,#expiry_reminders_days,#expiry_reminders_save').prop('disabled', !r.data.canManage);
-                $('#expiry_reminders_enabled').prop('checked', r.data.enabled);
-                $('#expiry_reminders_days').val(r.data.days);
-                $('#item_settings_status').text(r.data.canManage ? '' : PosnicPro.i18n.t('lang_item_settings_admin', 'An administrator can change item settings.'));
-            }, failed);
         }
     };
     var page = 1, request = 0;

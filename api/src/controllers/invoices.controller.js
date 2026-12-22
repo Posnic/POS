@@ -3,7 +3,7 @@
 /*
  * Invoices (INVOICING_MODULE_DESIGN). ACL: the sale permission, like quotes -
  * an invoice is a sales document. Reads need sale.read, anything that changes
- * an invoice needs sale.write.
+ * an invoice needs sale.write. Deletion also requires sales.delete.
  *
  * Money is never touched here. Issuing books the SALE (services/invoice-
  * booking); recording a payment pays that sale down (services/invoice-sync);
@@ -12,6 +12,8 @@
 
 const InvoiceRepository = require('../repositories/invoice.repository');
 const QuoteRepository = require('../repositories/quote.repository');
+const invoicePricing = require('./invoice-pricing');
+const deletion = require('./invoice-deletion');
 const invoiceSync = require('../services/invoice-sync');
 const invoiceBooking = require('../services/invoice-booking');
 
@@ -34,7 +36,14 @@ function contextOf(req) {
 }
 
 function can(req, perm) {
-  return req.user?.access?.sale?.[perm] !== false;
+  return req.user?.access?.sale?.[perm] !== false && req.user?.access?.sales?.[perm] !== false;
+}
+
+function present(invoice) {
+  const { pending_receipt: command, ...doc } = invoice;
+  if (command) doc.payment_check = { request_id: command.request_id, amount: command.amount };
+  if (doc.payments) doc.payments = doc.payments.map(({ request_id, ...entry }) => entry);
+  return doc;
 }
 
 const fail = (res, message, code = 400) =>
@@ -72,33 +81,56 @@ module.exports = {
    * meanwhile - the invoice just created is removed again rather than left
    * as a second bill for one promise.
    */
-  async fromQuote(req, res) {
+  fromQuote(req, res) {
+    return module.exports.convertQuotation(req, res, contextOf(req), req.params.quoteId);
+  },
+
+  async convertQuotation(req, res, ctx, id, revision) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const ctx = contextOf(req);
-      const q = await quotes.getQuote(req.params.quoteId, ctx);
+      const q = await quotes.getQuote(id, ctx);
+      if (q.unavailable) return fail(res, 'Quotations unavailable.', 503);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
       if (quote.status === 'invoiced' && quote.invoice_id) {
+        const linked = await repository.getInvoice(quote.invoice_id, ctx);
+        if (!linked.status || String(linked.data.source_quote_id) !== String(quote._id))
+          return fail(res, 'Check the linked invoice before continuing.', 409);
         return ok(
           res,
           { id: String(quote.invoice_id), invoice_id: quote.invoice_number || '', existing: true },
           'This quote already has an invoice'
         );
       }
+      if (quote.sale_pending) return fail(res, 'Review the updated quotation.', 409);
       if (!['open', 'draft', 'sent', 'accepted'].includes(quote.status)) {
         return fail(res, 'Only an open or accepted quote can become an invoice');
       }
+      if (revision !== undefined && InvoiceRepository.quoteRevision(quote) !== revision)
+        return fail(res, 'Review the updated quotation.', 409);
       const created = await repository.createFromQuote(quote, ctx);
       if (!created.status) return fail(res, created.message);
       const stamped = await quotes.transition(
         String(quote._id),
         'invoice',
         { invoice_id: created.data.id, invoice_number: created.data.invoice_id },
-        ctx
+        ctx,
+        quote
       );
       if (!stamped.status) {
-        await repository.deleteInvoice(created.data.id, ctx);
+        // A lost acknowledgement can mean the quote already points to this
+        // draft. Never delete the linked invoice on an uncertain outcome.
+        if (stamped.uncertain) {
+          return fail(
+            res,
+            'Could not confirm conversion. Check the quote and invoices before retrying.',
+            503
+          );
+        }
+        const removed = await repository.deleteInvoice(created.data.id, { ...ctx, cleanupQuote: quote._id });
+        if (!removed.status) {
+          return fail(res, 'Check the extra invoice draft before continuing.', 409);
+        }
         return fail(res, stamped.message);
       }
       return ok(
@@ -115,38 +147,17 @@ module.exports = {
   async share(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const { s3Config, uploadObject } = require('../utils/s3');
-      if (!s3Config().bucket) {
-        return fail(
-          res,
-          'Invoice links are not configured on this server - PDF, Email and WhatsApp text still work',
-          503
-        );
-      }
-      const b64 = String((req.body && req.body.pdf_base64) || '');
-      if (!b64) return fail(res, 'A rendered PDF is required', 400);
-      if (b64.length > 14 * 1024 * 1024) return fail(res, 'PDF too large', 400);
       const ctx = contextOf(req);
+      ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
       const found = await repository.getInvoice(req.params.id, ctx);
-      if (!found.status) return fail(res, found.message, 404);
-      const doc = found.data;
-      const rev = ((doc.share && doc.share.rev) || 0) + 1;
-      const crypto = require('crypto');
-      /* b/<code>: bills, beside the sales' i/<code> and the quotes' q/<code>.
-         12 url-safe chars = 72 random bits; the key is the secret. */
-      const key = `${process.env.SHARE_LINK_PREFIX || ''}b/${crypto.randomBytes(9).toString('base64url')}`;
-      const up = await uploadObject({
-        key,
-        body: Buffer.from(b64, 'base64'),
-        contentType: 'application/pdf',
-        contentDisposition: `inline; filename="invoice-${String(doc.invoice_id || 'invoice').replace(/[^\w.-]/g, '_')}.pdf"`,
-      });
-      const rec = await repository.recordShare(req.params.id, { key, url: up.Location, rev }, ctx);
-      if (!rec.status) return fail(res, rec.message);
-      return ok(res, { url: up.Location, rev }, 'Invoice link ready');
-    } catch (error) {
-      console.error('Error in invoices share:', error);
-      return fail(res, error.message, 500);
+      if (!found.status) return fail(res, found.message, found.unavailable ? 503 : 404);
+      if (req.body?.reviewedAt !== undefined &&
+          new Date(req.body.reviewedAt).getTime() !== new Date(found.data.updated_date).getTime()) {
+        return fail(res, 'Invoice changed. Reopen it before sharing.', 409);
+      }
+      return await require('../services/invoice-link').publish(repository, ctx, found.data, req.body?.pdf_base64, res);
+    } catch {
+      return fail(res, 'Could not create the link', 503);
     }
   },
 
@@ -168,7 +179,7 @@ module.exports = {
         },
         contextOf(req)
       );
-      return r.status ? ok(res, r.data, r.message, r.meta) : fail(res, r.message);
+      return r.status ? ok(res, r.data.map(present), r.message, r.meta) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices list:', error);
       return fail(res, error.message, 500);
@@ -189,8 +200,11 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      const ctx = contextOf(req);
+      const r = await repository.getInvoice(req.params.id, ctx);
+      if (!r.status) return fail(res, r.message, r.linkPending ? 409 : 404);
+      const can_delete = await deletion.available(repository, r.data, ctx, req.user);
+      return ok(res, { ...present(r.data), can_delete }, r.message);
     } catch (error) {
       console.error('Error in invoices getById:', error);
       return fail(res, error.message, 500);
@@ -202,7 +216,9 @@ module.exports = {
   async issue(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await invoiceBooking.issueInvoice(req.params.id, contextOf(req));
+      const r = await invoiceBooking.issueInvoice(req.params.id, {
+        ...contextOf(req), ...invoicePricing(req), checkIssueOnly: req.body?.checkOnly === true, reviewedAt: req.body?.reviewedAt,
+      });
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in invoices issue:', error);
@@ -220,10 +236,11 @@ module.exports = {
       const ctx = contextOf(req);
       const action = String(req.body?.action || '');
       if (action === 'sync') {
+        ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
-        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id });
+        const r = await invoiceSync.refreshInvoice(found.data, ctx);
         return r.synced ? ok(res, r.data, r.message) : fail(res, r.message);
       }
       const r = await repository.transition(req.params.id, action, req.body || {}, ctx);
@@ -247,27 +264,44 @@ module.exports = {
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      const payment = req.body || {};
+      if (payment.request_id !== undefined && (typeof payment.request_id !== 'string' ||
+          !/^[a-zA-Z0-9:_-]{16,160}$/.test(payment.request_id)))
+        return fail(res, 'Check the payment request.', 422);
+      if (payment.checkOnly && !inv.sale_id) return fail(res, 'Check the invoice before continuing.', 409);
+      if (inv.status === 'paid' && !payment.request_id && !inv.pending_receipt)
+        return fail(res, 'This invoice is already paid');
+      if (!invoiceSync.validAmount(req.body?.amount))
+        return fail(res, 'Enter a positive amount with up to two decimal places.');
       if (!inv.sale_id) {
-        const issued = await invoiceBooking.issueInvoice(req.params.id, ctx);
+        if (payment.expectedBalance !== undefined && payment.expectedBalance !== inv.total)
+          return fail(res, 'Check the amount against the invoice total.', 409);
+        if (Number(req.body?.amount) > inv.total)
+          return fail(res, 'Check the amount against the invoice total.');
+        const issued = await invoiceBooking.issueInvoice(req.params.id, { ...ctx, ...invoicePricing(req), reviewedAt: inv.updated_date });
         if (!issued.status) return fail(res, issued.message);
         found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         inv = found.data;
+        if (!inv.sale_id) return fail(res, 'Reload the invoice to check its sale.', 409);
       }
-      const r = await invoiceSync.recordPayment(inv, req.body || {}, ctx);
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      const r = await invoiceSync.recordPayment(inv, payment, ctx);
+      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, r.pending ? 503 : 409);
     } catch (error) {
-      console.error('Error in invoices payment:', error);
-      return fail(res, error.message, 500);
+      console.error('Error in invoices payment:', error.name);
+      return fail(res, 'Check the recorded payment before continuing.', 503);
     }
   },
 
   async remove(req, res) {
     try {
-      if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.deleteInvoice(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      if (!deletion.canDeleteDraft(req.user)) return fail(res, 'Unauthorized access', 403);
+      const reviewedAt = deletion.revision(req.query?.reviewedAt);
+      if (!reviewedAt) return fail(res, 'Check the invoice before continuing.', 409);
+      const ctx = { ...contextOf(req), reviewedAt };
+      ctx.invoiceVisibility = await require('../services/demo-data').filterFor('invoices', ctx);
+      const r = await repository.deleteInvoice(req.params.id, ctx);
+      return r.status ? ok(res, r.data, r.message) : fail(res, 'Check the invoice before continuing.', 409);
     } catch (error) {
       console.error('Error in invoices remove:', error);
       return fail(res, error.message, 500);

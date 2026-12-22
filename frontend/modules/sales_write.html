@@ -9,8 +9,8 @@
         <div class="breadcrumbbar" style="margin-left: 0;margin-top: 0 !important;">
             <div class="sale-header">
                 <div class="sale-header-main">
-                    <h4 class="page-title break_title"><span id="sales-text-change"><lang class="lang_addvariant_title">New</lang></span>
-                        <lang class="lang_printsale">&nbsp;Sale</lang>
+                    <h4 class="page-title break_title"><span id="sales-text-change" data-t="lang_new_sale">New Sale</span>
+                        <span class="sale-title-suffix" hidden><lang class="lang_printsale">&nbsp;Sale</lang></span>
                     </h4>
                     <div id="sale-header-actions" class="sale-header-actions">
                         <button type="button" id="sale_new_customer" hidden class="btn btn-sm pos-compact-action" aria-haspopup="dialog"><i class="feather icon-user-plus mr-1" aria-hidden="true"></i><lang class="lang_new_customer">New customer</lang></button>
@@ -141,9 +141,10 @@
                             </div>
                         </div>
 
-                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6 mobile-hide" id="items_view_hide">
+                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6" id="items_view_hide">
                             <div class="row">
                                 <div class="col-12 input-group bootstrap-touchspin sales-search-toolbar" style="padding-right: 18px;">
+                                    <label class="sale-phone-label" for="sales_new_item_name" data-t="lang_find_item_name_sku_or_barcode_2">Find item name, sku or barcode</label>
                                     <input type="text" placeholder="Find item name, sku or barcode" data-t-placeholder="lang_find_item_name_sku_or_barcode_2"
                                         name="sales_new_item_name" id="sales_new_item_name"
                                         class="form-control border-control osk-trigger">
@@ -349,19 +350,22 @@
                             <div class="row kot-hide" id="sales_coupon_row">
                                 <div class="col-12 mb-2 d-flex flex-column align-items-end">
                                     <div id="sales_coupon_panel">
+                                        <label class="sale-phone-label" for="sales_coupon_code" data-t="lang_coupon_code">Coupon code</label>
                                         <div class="sales-coupon-box">
-                                            <i class="feather icon-tag sales-coupon-icon"></i>
+                                            <i class="feather icon-tag sales-coupon-icon" aria-hidden="true"></i>
                                             <input type="text" id="sales_coupon_code"
-                                                class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
-                                            <span class="sales-coupon-applied" id="sales_coupon_applied"
+                                                aria-label="Coupon code" data-t-aria-label="lang_coupon_code" aria-describedby="sales_coupon_status"
+                                                autocomplete="off" spellcheck="false" dir="auto" class="text-uppercase sales-coupon-input" placeholder="Coupon code" data-t-placeholder="lang_coupon_code">
+                                            <span class="sales-coupon-applied" id="sales_coupon_applied" role="status"
                                                 style="display:none;"></span>
                                             <button type="button" class="sales-coupon-apply"
                                                 id="sales_coupon_apply"><lang class="lang_filter_title">Apply</lang></button>
                                             <button type="button" class="sales-coupon-clear"
-                                                id="sales_coupon_clear" title="Remove coupon" data-t-title="lang_remove_coupon"
+                                                id="sales_coupon_clear" aria-label="Remove coupon" data-t-aria-label="lang_remove_coupon"
+                                                aria-describedby="sales_coupon_applied" title="Remove coupon" data-t-title="lang_remove_coupon"
                                                 style="display:none;"><lang class="lang_text">&times;</lang></button>
                                         </div>
-                                        <div id="sales_coupon_status" class="small mt-1 text-right"></div>
+                                        <div id="sales_coupon_status" role="status" class="small mt-1"></div>
                                     </div>
                                     <!-- Tip beside the coupon (owner ask); the Workforce tips
                                          switch decides whether it shows at all. -->
@@ -550,7 +554,7 @@
                                                         data-original-title="Park Sale">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-warning-rgba"
-                                                            id="holdSaleButton"
+                                                            id="holdSaleButton" aria-label="Hold Sale" data-t-aria-label="lang_hold_sale"
                                                             onclick="return PosnicPro.sales.holdSale.holdOrderSubmit();">
                                                             <span class="feather icon-pause"
                                                                 style="margin-left:-5px;"></span>
@@ -560,7 +564,7 @@
                                                         data-original-title="Save as quote">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-info-rgba"
-                                                            id="saveQuoteButton"
+                                                            id="saveQuoteButton" aria-label="Save quotation" data-t-aria-label="lang_save_quotation"
                                                             onclick="return PosnicPro.quotes.saveFromSale();">
                                                             <span class="feather icon-file-text"
                                                                 style="margin-left:-5px;"></span>
@@ -570,7 +574,7 @@
                                                         data-original-title="Save as invoice">
                                                         <button type="button"
                                                             class="col-xs-12 col-md-12 col-lg-2 btn btn-info-rgba"
-                                                            id="saveInvoiceButton"
+                                                            id="saveInvoiceButton" aria-label="Save invoice" data-t-aria-label="lang_save_invoice"
                                                             onclick="return PosnicPro.invoices.saveFromSale();">
                                                             <span class="feather icon-file"
                                                                 style="margin-left:-5px;"></span>
@@ -746,16 +750,14 @@
                                         <ul class="list-group">
                                             <li
                                                 class="list-group-item d-flex justify-content-between align-items-center">
-                                                <div class="input-group col-md-12">
+                                                <div class="w-100">
+                                                    <label for="tendered_amount" class="mb-1">
+                                                        <lang class="lang_tender">Tender</lang>
+                                                    </label>
                                                     <input type="text"
                                                         class="form-control border-control allow_decimal text-right"
-                                                        name="tendered_amount" id="tendered_amount" minlength="1"
+                                                        name="tendered_amount" id="tendered_amount" aria-describedby="tender_status" minlength="1"
                                                         maxlength="100" placeholder="" required>
-                                                    <div class="input-group-append">
-                                                        <span class="input-group-text" style="height:38px;">
-                                                            <lang class="lang_tender">Tender</lang>
-                                                        </span>
-                                                    </div>
                                                 </div>
                                             </li>
 
@@ -774,7 +776,7 @@
                                               must never look the same at a counter.
                                             -->
                                             <li class="list-group-item tender-status-row">
-                                                <div id="tender_status" class="tender-status"></div>
+                                                <div id="tender_status" class="tender-status" role="status" aria-atomic="true"></div>
                                             </li>
                                             <li
                                                 class="list-group-item d-flex justify-content-between align-items-center">
@@ -884,6 +886,7 @@
                                         </div>
                                     </div>
                                     <div class="card-body payment-lockable">
+                                        <div id="retail-paid-review" class="mb-3 text-start" role="status" aria-atomic="true" hidden></div>
                                         <div class="profilebox text-center">
                                             <div class="row mb-3">
                                                 <div class="col-lg-12">
@@ -904,9 +907,10 @@
                                                 </div>
                                             </div>
 
+                                            <div class="text-center" id="collection-paid" hidden><lang class="lang_already_paid">Already paid</lang> · <bdi></bdi></div>
                                             <div class="row mt-3 mb-4 showhidDue">
                                                 <div class="col-lg-8 offset-md-2">
-                                                    <p class="font-weight-bold"><lang class="lang_due_2">Due :</lang> <span
+                                                    <p class="font-weight-bold"><lang class="lang_due_2">Due :</lang><lang class="lang_after_payment" hidden>After payment</lang> <span
                                                             class="display-currency"></span>&nbsp;<span
                                                             class="balanceDue font-18">0.00</span></p>
                                                 </div>
@@ -920,6 +924,7 @@
                                                     <label class="custom-control-label" for="wallet_balance"><lang class="lang_use_wallet">Use wallet
                                                         (</lang> <span class="display-currency"></span>&nbsp;<span
                                                             class="walletbalance"></span> )</label>
+                                                    <div id="wallet-review" role="status" hidden></div>
                                                 </div>
                                             </div>
                                             <div class="row mt-3 mb-4 showhidewalletamount" style="display:none;">
@@ -981,6 +986,7 @@
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div id="sale-loyalty-result" role="status" aria-live="polite" hidden></div>
                                             <div class="row mt-3 mb-5">
                                                 <div class="col-md-12">
                                                     <!-- After a sale the cashier does one of two things: start the
@@ -1186,12 +1192,13 @@
                         <lang class="lang_select_register_to_open">Please select a register to open before creating sales</lang>
                     </p>
                 </div>
+                <button id="register-pending-orders" type="button" hidden class="btn btn-outline-primary btn-block mb-3"></button>
                 <div class="form-group mb-4">
                     <label for="sales_choose_register_model" style="font-weight: 600; color: #495057; margin-bottom: 0.75rem; font-size: 0.95rem;">
                         <i class="feather icon-monitor mr-1" style="color: #667eea;"></i> 
                         <lang class="lang_choose_register">Choose Register</lang>
                     </label>
-                    <select id="sales_choose_register_model" class="custom-select border-control choose_register_model" style="width: 100%; padding: 0.875rem 1rem; border: 2px solid #e0e6ed; border-radius: 8px; font-size: 1rem; transition: all 0.3s ease; background-color: #f8f9fa;">
+                    <select id="sales_choose_register_model" class="custom-select border-control choose_register_model" style="width: 100%; height:auto; min-height:44px; padding: 0.625rem 1rem; padding-inline-end:2rem; border: 2px solid #e0e6ed; border-radius: 8px; font-size: 1rem; transition: all 0.3s ease; background-color: #f8f9fa;">
                         <option value=""><lang class="lang_select_register_2">-- Select Register --</lang></option>
                     </select>
                 </div>

@@ -1,5 +1,6 @@
 'use strict';
 const Money = require('../utils/currency');
+const receiptCurrency = require('../helpers/receipt-currency');
 const payments = require('../helpers/sale-payment-summary');
 const { remainingSaleTotal } = require('../helpers/reportable-sales');
 
@@ -8,7 +9,7 @@ const { remainingSaleTotal } = require('../helpers/reportable-sales');
 async function historySummary(Model, filter) {
   const cursor = Model.find(filter)
     .select(
-      'sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol'
+      'sale_process status payment_status sales_total total items_total paid_amount partial_check partial_balance multi_payment captain_payments payment_mode currency currency_type currency_text currencyCode currency_code currencyDigits currency_digits currencySymbol currency_symbol items.pricing.version items.pricing.currency'
     )
     .lean()
     .maxTimeMS(15000)
@@ -34,7 +35,7 @@ async function historySummary(Model, filter) {
       )
         continue;
       count++;
-      const policy = Money.snapshot(sale);
+      const policy = receiptCurrency(sale);
       const key = JSON.stringify([
         policy.currencyCode || policy.currencySymbol,
         policy.currencyDigits,

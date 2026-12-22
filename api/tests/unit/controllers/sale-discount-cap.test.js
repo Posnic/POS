@@ -100,3 +100,59 @@ describe('manual discount percentage estimate', () => {
     expect(pct).toBeCloseTo(5, 1);
   });
 });
+
+describe('cashier guidance and final sale approval', () => {
+  const sales = require('../../../src/controllers/sales.controller');
+  const payload = { extra_discount: 10, extra_discount_type: 'price', sales_sub_total: 80 };
+  test.each([
+    [true, 0, false],
+    [true, 12.5, false],
+    [true, 12, true],
+    [false, 0, true],
+  ])('apply %s with cap %s requires approval %s', (allowed, cap, expected) => {
+    const user = {
+      usertype: 'cashier',
+      access: { pos: { discount_apply: allowed, discount_max_percent: cap } },
+    };
+    expect(sales.manualDiscountPolicy(user, payload).needsApproval).toBe(expected);
+    expect(sales.discountNeedsApproval({ user }, payload, { discounts: [payload] })).toBe(expected);
+    expect(sales.discountNeedsApproval({ user }, payload, { discounts: [] })).toBe(false);
+  });
+});
+
+test('the original fixed discount can cross the cap when quantity is reduced', () => {
+  const sales = require('../../../src/controllers/sales.controller');
+  const user = { usertype: 'cashier', access: { pos: { discount_apply: true, discount_max_percent: 10 } } };
+  const review = sales.retailDiscountReview({ user });
+  const priced = {
+    header: { extraDiscount: 6, salesExtraDiscount: 6, salesTotalForDoc: 34 },
+    items: [{ quantity: 1 }], lineDiscount: 0, orderDiscountType: 'price', subtotal: 40,
+  };
+  expect(review.check(priced)).toBe(false);
+  expect(review.policy).toEqual({ needsApproval: true, cap: 10, percent: 15 });
+  expect(review.check({ ...priced, subtotal: 80, items: [{ quantity: 2 }] })).toBe(true);
+  expect(review.check({ ...priced, orderDiscountType: 'percent' })).toBe(true);
+});
+
+test('count all fixed selling-unit discounts together with a fixed order discount', () => {
+  expect(estimate({
+    sales_sub_total: 80,
+    items: [{ item_quantity: '2', sale_inline_discount_value: 4 }],
+    extra_discount: 2,
+    extra_discount_type: 'price',
+  })).toBe(12.5);
+});
+
+test('invoice cap compares all reductions to gross and preserves the line percent ceiling', () => {
+  const user = { usertype: 'cashier', access: { pos: { discount_apply: true, discount_max_percent: 5 } } };
+  const { allowLines } = require('../../../src/controllers/invoice-pricing')({ user });
+  const line = { qty: 2, unit_price: 50, discount: { type: 'amount', value: 5, computed: 5 } };
+  expect(allowLines({ items: [line], subtotal: 95 })).toBe(true);
+  expect(allowLines({ items: [line], discount: { computed: 0.01 } })).toBe(false);
+  const percent = { ...line, discount: { type: 'percent', value: 4, computed: 4 } };
+  expect(allowLines({ items: [percent], discount: { computed: 2 } })).toBe(false);
+  expect(allowLines({ items: [percent], charges: [{ sign: -1, computed: 2 }] })).toBe(false);
+  expect(allowLines({ items: [percent], discount: { computed: 1 } })).toBe(true);
+  expect(allowLines({ items: [{...line, unit_price: 500, discount: null},
+    { ...percent, discount: { type: 'percent', value: 10, computed: 10 } }] })).toBe(false);
+});

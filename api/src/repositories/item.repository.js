@@ -1,3 +1,4 @@
+const { STOCK_DECIMALS, stockThreshold, roundStock } = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const itemCreationOrigin = require('../utils/item-creation-origin');
 const sellingPriceHold = require('../utils/selling-price-hold');
@@ -3099,6 +3100,7 @@ class ItemRepository extends BaseModel {
               itemid: 1,
               unit: 1,
               selling_units: 1,
+              item_weight_machine_based: 1,
               stock_locations: 1,
               short_code: 1,
               item_code: 1,
@@ -3140,6 +3142,7 @@ class ItemRepository extends BaseModel {
         itemid: item.itemid || '',
         unit: item.unit || '',
         selling_units: item.selling_units || [],
+        item_weight_machine_based: [true, 'true', 1, '1'].includes(item.item_weight_machine_based),
         stock_locations: require('../helpers/stock-locations').read(item),
         short_code: item.short_code || '',
         item_code: item.item_code || '',
@@ -3337,6 +3340,7 @@ class ItemRepository extends BaseModel {
         item_kind: item.item_kind || 'product',
         unit: item.unit || '',
         selling_units: item.selling_units || [],
+        item_weight_machine_based: [true, 'true', 1, '1'].includes(item.item_weight_machine_based),
         stock_locations: require('../helpers/stock-locations').read(item),
         ...itemText.snapshot(item),
         parcel_charge: Number(item.parcel_charge) || 0,
@@ -3357,6 +3361,7 @@ class ItemRepository extends BaseModel {
         // Variant family link (V1): lets the sale grid collapse a family
         // into one tile with a picker. Empty strings for plain items.
         variant_group_id: item.variant_group_id ? String(item.variant_group_id) : '',
+        variant_axis: item.variant_axis || '',
         variant_value: item.variant_value || '',
         variant_parent_name: item.variant_parent_name || '',
         // Tile colour (Loyverse study L2): the no-image tile's look.
@@ -3497,6 +3502,32 @@ class ItemRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       document.createdAt = now;
       document.updatedAt = now;
+      // Invoice booking prices this non-stock line before creating anything.
+      // A delayed insert acknowledgement can be retried by the same scoped
+      // draft. Never reuse a deleted, modified or unrelated catalogue item.
+      if (context.invoiceInstants instanceof Map && context.invoiceItemId instanceof ObjectId) {
+        document._id = context.invoiceItemId;
+        document.itemid = document.barcode_id = 'INST-' + String(document._id);
+        const persist = async () => {
+          try {
+            await collection.insertOne(document);
+          } catch (error) {
+            if (error.code !== 11000) throw error;
+            const prior = await collection.findOne({
+              _id: document._id, license: licenseObjectId, 'branch_access.branch_id': branchObjectId,
+              item_status: ITEM_STATUS.INSTANT, track_inventory: false, itemid: document.itemid,
+              name: document.name, selling_price: document.selling_price,
+              tax: document.tax, tax_type: document.tax_type, tax_name: document.tax_name,
+              available_for_sale: { $ne: false },
+            });
+            if (!prior) throw error;
+            return;
+          }
+          await require('../services/catalogue-sharing').automatic([document._id]);
+        };
+        context.invoiceInstants.set(String(document._id), { document, persist });
+        return { status: true, data: { _id: document._id } };
+      }
       const insertResult = await collection.insertOne(document);
       const inserted = { ...document, _id: insertResult.insertedId };
       const simplified = BaseModel.simplifyFields(inserted);
@@ -8274,20 +8305,30 @@ class ItemRepository extends BaseModel {
    * Atomically deduct stock only when the requested quantity is available.
    * This prevents two billing counters from both passing a stale read check.
    */
-  async deductStockIfAvailable(itemId, quantity) {
+  async deductStockIfAvailable(itemId, quantity, hold) {
     const collection = await this.getCollection(this.collectionName);
     const objectId = this.toObjectId(itemId);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) return null;
 
+    const fractional = !Number.isInteger(qty) && roundStock(qty) === qty;
+    const difference = { $subtract: ['$available_quantity', qty] };
+    const closing = fractional
+      ? { $cond: [{ $lte: ['$available_quantity', qty] }, 0, { $round: [difference, STOCK_DECIMALS] }] }
+      : difference;
     const result = await collection.findOneAndUpdate(
       {
+        ...(hold ? { ...hold.filter, [hold.field]: { $exists: false } } : {}),
         _id: objectId,
-        available_quantity: { $gte: qty },
+        available_quantity: { $gte: stockThreshold(qty) },
         track_inventory: { $in: [true, 'true'] },
         negative_stock: { $ne: true },
       },
-      { $inc: { available_quantity: -qty }, $set: { updated_date: new Date() } },
+      hold || fractional ? [{ $set: {
+        available_quantity: closing,
+        updated_date: '$$NOW',
+        ...(hold ? { [hold.field]: { quantity: qty, closing } } : {}),
+      } }] : { $inc: { available_quantity: -qty }, $set: { updated_date: new Date() } },
       { returnDocument: 'after' }
     );
 

@@ -49,6 +49,14 @@ class LoyaltyService {
     return current || DEFAULT_CONFIG.tiers[0];
   }
 
+  static awardSnapshot(source, points, amount, config, tier) {
+    const terms = { ...DEFAULT_CONFIG, ...config };
+    return { source, points, amount,
+      earn_amount: Number(terms.earn_amount), earn_points: Number(terms.earn_points),
+      min_spend: Number(terms.min_spend) || 0, earn_rounding: terms.earn_rounding,
+      multiplier: Number(tier?.multiplier) || 1 };
+  }
+
   /**
    * Points earned by spending `amount` (already in the branch's currency).
    * Honours min-spend, the earn ratio, the current tier multiplier and rounding.
@@ -185,12 +193,13 @@ class LoyaltyService {
   // ==================== earn / redeem / reverse ====================
 
   async _entry(db, e) {
-    const now = new Date();
-    await db.collection('loyalty_ledger').insertOne({
+    const now = e.postedAt || new Date();
+    const row = {
       customer_id: oid(e.customerId),
       customer_name: e.customerName || '',
       branch_id: e.branchId ? oid(e.branchId) : null,
       type: e.type,
+      ...(e.returnId ? { return_id: e.returnId } : {}),
       points: e.points,
       balance_after: e.balanceAfter,
       value: round2(e.value || 0),
@@ -204,7 +213,18 @@ class LoyaltyService {
       changed_by: (e.ctx && e.ctx.userName) || '',
       changed_by_id: e.ctx && e.ctx.userId ? oid(e.ctx.userId) : null,
       license: BaseModel.license,
-    });
+    };
+    const ledger = db.collection('loyalty_ledger');
+    if (!e.entryId) return ledger.insertOne(row);
+    // Match both the reserved identity and its immutable accounting fields.
+    // An unrelated row with the same ID must fail rather than be overwritten.
+    const { license, branch_id, customer_id, sale_id, type, points, value, balance_after } = row;
+    return ledger.updateOne(
+      { _id: e.entryId, license, branch_id, customer_id, sale_id, type, points, value, balance_after,
+        ...(e.returnId ? { return_id: e.returnId } : {}) },
+      { $setOnInsert: row },
+      { upsert: true }
+    );
   }
 
   /**
@@ -212,7 +232,7 @@ class LoyaltyService {
    * that re-runs the earn hook, must never credit the same sale twice, so we
    * refuse if an EARN row already exists for this sale.
    */
-  async earn(customerId, { amount, saleId, reference, config, ctx = {} } = {}) {
+  async earn(customerId, { amount, saleId, reference, config, ctx = {}, recordAward = false } = {}) {
     const db = await BaseModel.getDb();
     if (saleId) {
       const existing = await db.collection('loyalty_ledger').findOne({
@@ -229,12 +249,12 @@ class LoyaltyService {
     if (!cust) return { status: false, message: 'Customer not found' };
     const cfg = config || (await this.getConfig(ctx.branchId || cust.branch_id));
     const lifetime = Number(cust.loyalty && cust.loyalty.pointsEarned) || 0;
-    const { points } = LoyaltyService.computeEarn(amount, cfg, lifetime);
+    const { points, tier } = LoyaltyService.computeEarn(amount, cfg, lifetime);
     if (points <= 0) return { status: true, data: { points: 0 }, message: 'No points earned' };
 
     const balanceAfter = (Number(cust.loyalty && cust.loyalty.points) || 0) + points;
     const newTier = LoyaltyService.tierFor(lifetime + points, cfg).name;
-    await this._entry(db, {
+    const entry = await this._entry(db, {
       customerId,
       customerName: cust.name,
       branchId: ctx.branchId || cust.branch_id,
@@ -250,12 +270,21 @@ class LoyaltyService {
       ctx,
     });
     await custCol.updateOne(
-      { _id: oid(customerId) },
+      { _id: oid(customerId), license: BaseModel.license },
       {
         $inc: { 'loyalty.points': points, 'loyalty.pointsEarned': points },
-        $set: { 'loyalty.tier': newTier, 'loyalty.lastUpdated': new Date() },
+        $set: { 'loyalty.tier': newTier, 'loyalty.lastUpdated': new Date(), updated_date: new Date() },
       }
     );
+    if (recordAward && saleId && entry.insertedId) {
+      const award = LoyaltyService.awardSnapshot(entry.insertedId, points, amount, cfg, tier);
+      const saved = await db.collection('sales').updateOne({
+        _id: oid(saleId), license: BaseModel.license, branch_id: oid(ctx.branchId || cust.branch_id),
+        customer_id: oid(customerId), sales_total: amount, is_deleted: { $ne: true },
+        'items_return.0': { $exists: false }, loyalty_award: { $exists: false },
+      }, { $set: { loyalty_award: award, updated_date: new Date() } });
+      if (!saved.matchedCount) throw Error('Check the loyalty award on the original receipt.');
+    }
     return {
       status: true,
       data: { points, balance: balanceAfter, tier: newTier },
@@ -439,13 +468,14 @@ class LoyaltyService {
       tierAt: (cust.loyalty && cust.loyalty.tier) || '',
       ctx,
     });
-    await custCol.updateOne(
-      { _id: oid(customerId) },
+    const debit = await custCol.updateOne(
+      { _id: oid(customerId), license: BaseModel.license },
       {
         $inc: { 'loyalty.points': -pts, 'loyalty.pointsRedeemed': pts },
         $set: { 'loyalty.lastUpdated': new Date() },
       }
     );
+    if (debit.matchedCount !== 1) throw new Error('Redeemed points need reconciliation.');
     return {
       status: true,
       data: { points: pts, balance: balanceAfter },
@@ -458,48 +488,9 @@ class LoyaltyService {
    * earned points away, as fresh reversing rows. The wallet follows the ledger.
    */
   async reverse(saleId, ctx = {}) {
-    const db = await BaseModel.getDb();
-    const rows = await db
-      .collection('loyalty_ledger')
-      .find({
-        sale_id: oid(saleId),
-        license: BaseModel.license,
-        type: { $in: [LEDGER_TYPE.EARN, LEDGER_TYPE.REDEEM] },
-      })
-      .toArray();
-    if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
-
-    const custCol = db.collection('customers');
-    let reversed = 0;
-    for (const row of rows) {
-      const cust = await custCol.findOne({ _id: row.customer_id });
-      const delta = -Number(row.points || 0); // opposite of what happened
-      const balanceAfter = (Number(cust && cust.loyalty && cust.loyalty.points) || 0) + delta;
-      await this._entry(db, {
-        customerId: row.customer_id,
-        customerName: row.customer_name,
-        branchId: row.branch_id,
-        type: LEDGER_TYPE.REVERSE,
-        points: delta,
-        balanceAfter,
-        value: row.value,
-        currency: row.currency,
-        saleId,
-        reference: row.reference,
-        reason: 'Sale returned/voided',
-        tierAt: (cust && cust.loyalty && cust.loyalty.tier) || '',
-        ctx,
-      });
-      const inc = { 'loyalty.points': delta };
-      if (row.type === LEDGER_TYPE.EARN) inc['loyalty.pointsEarned'] = delta;
-      else inc['loyalty.pointsRedeemed'] = delta; // giving back a redemption
-      await custCol.updateOne(
-        { _id: row.customer_id },
-        { $inc: inc, $set: { 'loyalty.lastUpdated': new Date() } }
-      );
-      reversed += 1;
-    }
-    return { status: true, data: { reversed }, message: 'Loyalty reversed' };
+    return require('./loyalty-reversal').reverse(await BaseModel.getDb(), this, {
+      license: BaseModel.license, sale_id: oid(saleId), ...(ctx.branchId ? { branch_id: oid(ctx.branchId) } : {}),
+    }, ctx);
   }
 
   /** Balance, tier, progress to next tier, and recent ledger for a customer. */

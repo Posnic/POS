@@ -440,6 +440,27 @@ describe('SalesController', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     });
 
+    test('billing retry checks the saved redemption only within the original shop and branch', async () => {
+      BaseModel.license = VALID_ID;
+      const ctx = jest.spyOn(ctrl, 'buildLoyaltyCtx').mockReturnValue({ branchId: VALID_ID });
+      const hook = jest.spyOn(ctrl, 'applyLoyaltyEarn').mockResolvedValue(undefined);
+      const db = jest.spyOn(BaseModel, 'getDb').mockResolvedValue({ collection: jest.fn() });
+      try {
+        const sale = { _id: VALID_ID, license: VALID_ID, branch_id: VALID_ID, loyalty_redeem_points: 20 };
+        for (const change of [{ branch_id: 'other' }, { license: 'other' }, { loyalty_redeem_points: 0 }]) {
+          await ctrl.duplicateBillingData({}, { ...sale, ...change });
+        }
+        expect(hook).not.toHaveBeenCalled();
+        expect((await ctrl.duplicateBillingData({}, sale)).duplicate).toBe(true);
+        expect(hook).toHaveBeenCalledWith({}, expect.objectContaining({ _id: VALID_ID }),
+          expect.objectContaining({ settle: expect.any(Function) }));
+      } finally {
+        db.mockRestore();
+        hook.mockRestore();
+        ctx.mockRestore();
+      }
+    });
+
     test('returns the existing sale for a repeated billing transaction', async () => {
       Sale.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue({
@@ -471,6 +492,17 @@ describe('SalesController', () => {
           data: expect.objectContaining({ duplicate: true, sale_number: 'SID000123' }),
         })
       );
+    });
+
+    test.each(['exchangeReturn', 'exchangeReview'])('a %s cannot become a standalone sale or refund', async field => {
+      const body = { [field]: {}, items: [{ item_id: VALID_ID, item_quantity: 1 }], sales_total: 100 };
+      for (const action of ['create', 'returnSales']) {
+        const res = mockRes();
+        await ctrl[action](mockReq({ body }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+      }
+      expect(salesService.processSale).not.toHaveBeenCalled();
+      expect(salesService.returnSalesOrder).not.toHaveBeenCalled();
     });
 
     test('400 when service status false', async () => {
@@ -795,6 +827,46 @@ describe('SalesController', () => {
 
   // ── getAll ───────────────────────────────────────────────────────────────────
   describe('getAll', () => {
+    const pickerQuery = { receipt_picker: 'true', branch: VALID_BRANCH, include_summary: 'true' };
+    test('receipt picker intersects the branch day, escaped terms and visibility before count and list', async () => {
+      require('../../../src/services/sales-history-summary').mockResolvedValue({ count: 1, currencies: [] });
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'America/New_York' });
+      salesService.listSales.mockResolvedValue({ results: [
+        { _id: VALID_ID, sales_id: 'A.10', customer_name: 'Ali', customer_phone: 'private', items: [],
+          updated_date: new Date('2026-03-08T14:00:00.345Z') },
+      ] });
+      const res = mockRes();
+      await ctrl.getAll(mockReq({ query: { ...pickerQuery, business_day: '2026-03-08',
+        customer_name: 'Ali', sales_id: 'A.1' } }), res, mockNext());
+      const filter = salesService.listSales.mock.calls[0][0];
+      expect(filter.$and).toEqual(expect.arrayContaining([
+        expect.objectContaining({ branch_id: BaseModel.currentBranch, is_deleted: { $ne: true } }),
+        { date: { $gte: new Date('2026-03-08T05:00:00Z'), $lt: new Date('2026-03-09T04:00:00Z') } },
+        { customer_name: { $regex: 'Ali', $options: 'i' } },
+        { sales_id: { $regex: 'A\\.1', $options: 'i' } },
+      ]));
+      expect(require('../../../src/services/sales-history-summary')).toHaveBeenCalledWith(expect.anything(), filter);
+      const data = res.json.mock.calls[0][0].data;
+      expect(data.receiptZone).toBe('America/New_York');
+      expect(data.list[0]).toMatchObject({ sales_id: 'A.10', customer_name: 'Ali' });
+      expect(new Date(data.list[0].order_revision).toISOString()).toBe('2026-03-08T14:00:00.345Z');
+      expect(data.list[0]).not.toHaveProperty('customer_phone');
+      expect(data.list[0]).not.toHaveProperty('items');
+    });
+
+    test('receipt picker requires reprint access and a valid date before listing', async () => {
+      const user = { ...restrictedUser(), branch_id: VALID_BRANCH, license: VALID_LICENSE,
+        access: { sales: { read: true }, pos: { reprint_receipt: false } } };
+      const denied = mockRes();
+      await ctrl.getAll(mockReq({ user, query: pickerQuery }), denied, mockNext());
+      expect(denied.status).toHaveBeenCalledWith(403);
+      const invalid = mockRes();
+      salesService.getBranchById.mockResolvedValue({ time_zone: 'UTC' });
+      await ctrl.getAll(mockReq({ query: { ...pickerQuery, business_day: '2026-02-29' } }), invalid, mockNext());
+      expect(invalid.status).toHaveBeenCalledWith(400);
+      expect(salesService.listSales).not.toHaveBeenCalled();
+    });
+
     test('optional summary receives precisely the same scoped filters as the paginated history', async () => {
       const summary = require('../../../src/services/sales-history-summary');
       summary.mockResolvedValue({ count: 20, cancelled: 0, currencies: [] });
@@ -925,6 +997,15 @@ describe('SalesController', () => {
 
   // ── delete ───────────────────────────────────────────────────────────────────
   describe('delete', () => {
+    test('rejects an entire mixed selection before deleting any sale', async () => {
+      salesService.getSaleById.mockResolvedValueOnce({ sale_process: 'Add' })
+        .mockResolvedValueOnce({ sale_process: 'Hold' });
+      const res = mockRes();
+      await ctrl.delete(mockReq({ body: { data: [VALID_ID, '64f8f2f4c2b9c0a1e4b55555'] } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.deleteSales).not.toHaveBeenCalled();
+    });
+
     test('paid restaurant deletion explains the conflict instead of a generic 404', async () => {
       const message = 'This restaurant bill is already paid. Use Return items to reverse the sale.';
       salesService.deleteSales.mockResolvedValue({
@@ -1059,6 +1140,11 @@ describe('SalesController', () => {
   });
 
   // ── getLatestSales ───────────────────────────────────────────────────────────
+  test('parked list review requires sales write access', async () => {
+    const res = mockRes();
+    await ctrl.reviewParkedSales(mockReq({ user: restrictedUser() }), res, jest.fn());
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
   describe('clearParkedSales', () => {
     test('requires sales write permission', async () => {
       const res = mockRes();
@@ -1497,6 +1583,59 @@ describe('SalesController', () => {
   // ── holdSale ──────────────────────────────────────────────────────────────────
   describe('holdSale', () => {
     const body = { customer_name: 'Walk-in', items: [{ item_id: VALID_ID, item_quantity: 1 }] };
+
+    test('a resumed payment cannot be recovered as a new sale or another hold', async () => {
+      for (const action of ['create', 'holdSale']) {
+        const res = mockRes();
+        await ctrl[action](mockReq({ body: { ...body, settle_hold: VALID_ID } }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(salesService.processSale).not.toHaveBeenCalled();
+      }
+    });
+
+    test('a hold cannot be recovered as an ordinary sale', async () => {
+      const res = mockRes();
+      await ctrl.create(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
+    test('hold recovery requires a request identity', async () => {
+      const res = mockRes();
+      await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
+    test.each([true, false])('pricing refusal checks for unfinished inventory work (%s)', async pending => {
+      const lookup = jest.spyOn(require('../../../src/services/hold-reservation'), 'pending').mockResolvedValueOnce(pending);
+      try {
+        salesService.processSale.mockResolvedValueOnce({
+          status: false, message: 'Price changed', data: { submission_outcome: 'not_saved', request_id: 'park-1' },
+        });
+        const res = mockRes();
+        await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(res.status).toHaveBeenCalledWith(pending ? 503 : 400);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+          data: expect.objectContaining({ submission_outcome: pending ? 'unknown' : 'not_saved' }),
+        }));
+      } finally {
+        lookup.mockRestore();
+      }
+    });
+
+    test('unknown hold write keeps the cashier on the original retry key', async () => {
+      salesService.processSale.mockResolvedValueOnce({
+        status: false, message: 'Check hold', data: { submission_outcome: 'unknown' },
+      });
+      const res = mockRes();
+      await ctrl.holdSale(mockReq({ body: { ...body, hold_request: true, idempotencyKey: 'park-1' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error', data: { submission_outcome: 'unknown' },
+      }));
+    });
 
     test('200 success with hold message', async () => {
       const res = mockRes();
@@ -1966,6 +2105,14 @@ describe('SalesController', () => {
 
   // ── cancel ────────────────────────────────────────────────────────────────────
   describe('cancel', () => {
+    test('legacy holds without reservation evidence retain their original sale', async () => {
+      salesService.getSaleById.mockResolvedValue({ sale_process: 'Hold' });
+      const res = mockRes();
+      await ctrl.cancel(mockReq({ params: { id: VALID_ID } }), res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.deleteSales).not.toHaveBeenCalled();
+    });
+
     test('200 sale cancelled successfully', async () => {
       const res = mockRes();
       await ctrl.cancel(mockReq({ params: { id: VALID_ID } }), res);

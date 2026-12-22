@@ -1285,6 +1285,18 @@ describe('CustomerController — customerGraphicalReports', () => {
 // ─── customerOutstandingReportTable ───────────────────────────────────────────
 
 describe('CustomerController — customerOutstandingReportTable', () => {
+  it('restricts credit report selections to assigned branches before aggregation', async () => {
+    service.getCustomerOutstandingReport.mockResolvedValue({ status: true, data: { list: [] } });
+    const req = mockRequest({
+      query: { branch: [BRANCH_ID, VALID_ID] },
+      user: { ...adminUser, role: 'cashier', branch_access: [{ branch_id: BRANCH_ID }] },
+    });
+    await ctrl.customerOutstandingReportTable(req, mockResponse());
+    expect(service.getCustomerOutstandingReport).toHaveBeenCalledWith(expect.objectContaining({
+      branchIds: [BRANCH_ID],
+    }));
+  });
+
   it('returns 403 when user lacks report read permission', async () => {
     const req = mockRequest({
       query: {},

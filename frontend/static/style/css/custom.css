@@ -1095,6 +1095,65 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
 #dashboard_branch_style{
     color: #9fb1f4; border: 1px solid;padding: 5px;padding-left: 20px;padding-right: 20px;
 }
+/* The sale, purchase and expense clocks share one calendar style. */
+.datepicker[data-document-calendar] {
+    font-family: inherit;
+    max-width: calc(100vw - 16px);
+    border: 1px solid var(--theme-border-color);
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] .datepicker--pointer {
+    background: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] :is(.datepicker--nav-title, .datepicker--nav-title i, .datepicker--day-name,
+    .datepicker--time-current-ampm, .datepicker--time-current-hours, .datepicker--time-current-minutes, .datepicker--button) {
+    color: var(--theme-text-primary);
+}
+.datepicker[data-document-calendar] .datepicker--nav-action path {
+    stroke: var(--theme-text-primary);
+}
+.datepicker[data-document-calendar] :is(.datepicker--nav, .datepicker--buttons, .datepicker--time) {
+    border-color: var(--theme-border-color);
+}
+.datepicker[data-document-calendar] .datepicker--cell:is(.-other-month-, .-other-decade-, .-disabled-) {
+    color: var(--theme-text-secondary);
+}
+.datepicker[data-document-calendar] .datepicker--cell:is(.-other-month-, .-other-decade-) {
+    font-style: italic;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-disabled- {
+    opacity: .6;
+    cursor: not-allowed;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-focus-:not(.-disabled-),
+.datepicker[data-document-calendar] .datepicker--button:hover {
+    color: var(--theme-text-primary);
+    background: var(--theme-body-bg);
+    outline: 2px solid var(--theme-primary-color);
+    outline-offset: -2px;
+}
+.datepicker[data-document-calendar] .datepicker--cell.-selected-:not(.-disabled-),
+.datepicker[data-document-calendar] [data-date-close] {
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+.datepicker[data-document-calendar] [data-date-close] {
+    width: 100%;
+    min-height: 44px;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+}
+.datepicker[data-document-calendar] [data-date-close]:focus-visible {
+    outline: 2px solid var(--theme-card-bg);
+    outline-offset: -4px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .datepicker[data-document-calendar] { transition: none; }
+}
 /*date picker for sale*/
 .datepicker>div{
     display:block !important;
@@ -1477,6 +1536,13 @@ input[type="checkbox"]:checked:after, .checkbox input[type="checkbox"]:checked:a
     -o-filter: blur(4px);
     -ms-filter: blur(4px);
     filter: blur(4px);
+}
+/* A fixed header can escape the zero-width drawer in RTL. Closed panels
+   must not paint over the logo or intercept the cashier's next click. */
+#infobar-settings-sidebar-table-selection:not(.sidebarview):not(.sidebarshow),
+#infobar-settings-sidebar-tender-details:not(.sidebarview):not(.sidebarshow) {
+    visibility: hidden;
+    transition-property: width;
 }
 .infobar-settings-sidebar.sidebarview {
     width: 97%;
@@ -2441,14 +2507,109 @@ input:checked + .slider:before {
     cursor: pointer;
 }
 .global-search-trigger:hover, .global-search-trigger:focus-visible { border-color: var(--theme-primary-color, #506fe4); }
-.global-search-trigger kbd { margin-left: auto; background: transparent; color: inherit; opacity: .75; }
+.global-search-trigger span { overflow: hidden; text-overflow: ellipsis; }
+.global-search-trigger kbd { margin-inline-start: auto; background: transparent; color: inherit; opacity: .75; }
 @container (max-width: 200px) { .global-search-trigger kbd { display: none; } }
 @container (max-width: 135px) {
     .global-search-trigger span { display: none; }
     .global-search-trigger { width: 36px; padding: 0; justify-content: center; }
 }
 #posnic-mobile-search { width: 36px; padding: 0; justify-content: center; }
-#cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a); opacity: 1; }
+
+/* The phone drawer starts below the controls that close it. Keep the
+   title bar clear in Electron, even when the language changes in place. */
+@media (max-width: 767px) {
+    body.vertical-layout { --mobile-header-height: 64px; }
+    .vertical-layout .topbar-mobile {
+        top: var(--titlebar-h, 0px);
+        inset-inline: 0;
+        height: var(--mobile-header-height);
+        padding: 0 12px;
+    }
+    .topbar-mobile > .row { margin: 0; height: 100%; }
+    .topbar-mobile > .row > .col-md-12 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0;
+    }
+    .topbar-mobile .mobile-logobar { min-width: 0; }
+    .topbar-mobile .mobile-logobar h1 {
+        margin: 0;
+        font-size: clamp(20px, 7vw, 28px);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .vertical-layout .topbar-mobile .mobile-togglebar { margin: 0; flex: none; }
+    .topbar-mobile .mobile-togglebar ul { display: flex; gap: 6px; padding-inline: 0; }
+    .vertical-layout .topbar-mobile .mobile-togglebar .list-inline-item { margin: 0; }
+    .topbar-mobile .mobile-togglebar #posnic-mobile-search,
+    .topbar-mobile .mobile-togglebar .menubar .menu-hamburger,
+    .topbar-mobile .mobile-togglebar .topbar-toggle-icon .topbar-toggle-hamburger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        background: var(--theme-card-bg);
+        color: var(--theme-text-primary);
+        border: 1px solid var(--theme-border-color);
+        border-radius: 8px;
+    }
+    .topbar-mobile .mobile-togglebar button i { font-size: 20px; }
+    .topbar-mobile .mobile-togglebar :focus-visible {
+        outline: 2px solid var(--theme-text-primary);
+        outline-offset: 2px;
+    }
+    .vertical-layout.topbar-toggle-menu .topbar { margin-top: var(--mobile-header-height); }
+    /* Search already has a button in the phone header. Give the secondary
+       toolbar the full row and let a long branch or user name wrap. */
+    .topbar-toggle-menu .topbar > .row > .align-self-center { display: block; }
+    .topbar-toggle-menu .topbar .header-search-slot { display: none; }
+    .topbar-toggle-menu .topbar .infobar { float: none; display: block; }
+    .topbar-toggle-menu .topbar .infobar > ul {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding-inline: 0;
+    }
+    .topbar-toggle-menu .topbar .infobar > ul > li { margin: 0; max-width: 100%; }
+    .topbar-toggle-menu .topbar .infobar .infobar-icon { min-width: 44px; min-height: 44px; }
+    .topbar-toggle-menu .topbar #profilelink { display: flex; align-items: center; min-height: 44px; }
+    .topbar-toggle-menu .topbar #profilelink span { overflow-wrap: anywhere; white-space: normal; }
+    html .vertical-layout #containerbar > .leftbar {
+        top: calc(var(--titlebar-h, 0px) + var(--mobile-header-height));
+        height: calc(100dvh - var(--titlebar-h, 0px) - var(--mobile-header-height));
+        width: min(280px, 100vw);
+        margin: 0;
+        visibility: hidden;
+        /* Descendant transitions can otherwise leave a floating menu after
+           Escape. Retain dimensions for the existing boot check. */
+        opacity: 0;
+        pointer-events: none;
+    }
+    html .vertical-layout.toggle-menu #containerbar > .leftbar {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .leftbar .vertical-menu > li > a { white-space: normal; overflow-wrap: anywhere; height: auto; }
+    .vertical-layout .leftbar .navigationbar { height: 100%; }
+    .vertical-layout .leftbar .sidebar { height: 100%; }
+    .leftbar .vertical-menu-icon { overflow-y: auto; }
+    .leftbar .vertical-menu-icon .nav-pills .logobar,
+    .leftbar .vertical-menu-detail > .logobar { display: none; }
+    #sales_new .contentbar:has(.sale-header) { padding-inline: 12px; }
+    #sales_new .contentbar > .breadcrumbbar:has(.sale-header) { padding-inline: 0; }
+    #sales_new .sale-header .page-title { width: auto; max-width: 100%; overflow-wrap: anywhere; }
+    #sales_new .sale-header-actions { max-width: 100%; }
+}
+#cmdk-overlay #cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a) !important; opacity: 1; }
 #cmdk-overlay {position:fixed;inset:clamp(10px,6vh,56px) 0 auto;width:min(820px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - clamp(10px,6vh,56px) - 10px);margin:0 auto;padding:0;border:0;border-radius:10px;color:var(--theme-text-primary,#16203a);background:var(--theme-card-bg,#fff);box-shadow:0 0 0 2px var(--theme-primary-color,#506fe4),0 16px 48px #172a5145;}
 #cmdk-overlay::backdrop {background:rgba(20,31,56,.35);}
 #cmdk-overlay[open]{animation:cmdk-expand .24s cubic-bezier(.2,.75,.25,1);}
@@ -2462,8 +2623,59 @@ input:checked + .slider:before {
 .cmdk-field,#cmdk-tabs,#cmdk-hint{display:flex;align-items:center;}
 #cmdk-tabs{flex-wrap:wrap;gap:4px;padding:5px 12px;}
 #cmdk-box button{background:transparent;border:0;color:inherit;padding:5px 8px;border-radius:6px;cursor:pointer;}
-#cmdk-tabs [aria-pressed="true"]{background:var(--theme-primary-color,#506fe4);color:white;}
-#cmdk-clear{margin-left:auto;}.cmdk-section,#cmdk-status:not(:empty){padding:7px 18px;font-size:12px;}
+#cmdk-box { --cmdk-selected: var(--theme-btn-primary-bg, var(--theme-primary-color, #506fe4)); }
+/* The macOS preset's standard blue has only 4.02:1 against white. */
+[data-theme="macos"] #cmdk-box { --cmdk-selected: var(--theme-primary-hover); }
+#cmdk-tabs [aria-pressed="true"], #cmdk-list .cmdk-active {
+    background: var(--cmdk-selected);
+    color: var(--theme-btn-primary-text, #fff);
+}
+@supports (color: contrast-color(red)) {
+    #cmdk-tabs [aria-pressed="true"], #cmdk-list .cmdk-active { color: contrast-color(var(--cmdk-selected)); }
+}
+#cmdk-tabs button, #cmdk-clear, #cmdk-list .cmdk-item {
+    min-height: 44px;
+    min-width: 44px;
+    overflow-wrap: anywhere;
+}
+#cmdk-tabs button:focus-visible, #cmdk-clear:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+.cmdk-module { display: none; }
+@media (max-width: 520px), (max-height: 560px) {
+    #cmdk-tabs { display: none; }
+    #cmdk-box .cmdk-module {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px 12px;
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+    #cmdk-group {
+        appearance: auto;
+        flex: 1;
+        min-width: 0;
+        min-height: 44px;
+        padding-inline: 8px;
+        border: 1px solid var(--theme-border-color, #cbd5e1);
+        border-radius: 6px;
+        color: var(--theme-text-primary, #16203a);
+        background: var(--theme-card-bg, #fff);
+    }
+    #cmdk-group:focus-visible { outline: 2px solid var(--theme-text-primary, #16203a); }
+}
+.cmdk-keys { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cmdk-keys > span { max-width: 100%; overflow-wrap: anywhere; }
+#cmdk-hint { flex-wrap: wrap; gap: 4px 8px; }
+@media (max-width: 767px) {
+    #cmdk-box { display: flex; flex-direction: column; max-height: calc(100dvh - clamp(10px,6vh,56px) - 10px); }
+    #cmdk-tabs { max-height: 30dvh; overflow-y: auto; }
+    #cmdk-list { min-height: 88px; }
+    #cmdk-box #cmdk-hint { padding: 4px 12px; }
+}
+#cmdk-clear{margin-inline-start:auto;}.cmdk-section,#cmdk-status:not(:empty){padding:7px 18px;font-size:12px;}
 .cmdk-field {
     gap: 8px;
     padding: 6px 12px 6px 18px;
@@ -2500,6 +2712,7 @@ input:checked + .slider:before {
 }
 .cmdk-item {
     display: flex;
+    gap: 10px;
     align-items: center;
     justify-content: space-between;
     padding: 9px 18px;
@@ -2507,14 +2720,10 @@ input:checked + .slider:before {
     font-size: 14.5px;
 }
 .cmdk-item:hover { background: rgba(127, 127, 127, 0.10); }
-.cmdk-active,
-.cmdk-active:hover {
-    background: var(--theme-primary-color, #506fe4);
-    color: #fff;
-}
 .cmdk-kind {
-    font-size: 11px;
-    opacity: 0.65;
+    flex: none;
+    max-width: 35%;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
@@ -2524,8 +2733,8 @@ input:checked + .slider:before {
 }
 #cmdk-hint {
     padding: 8px 18px;
-    font-size: 11.5px;
-    color: var(--theme-text-muted, #5b6577);
+    font-size: 12px;
+    color: var(--theme-text-secondary, #3a4459);
     border-top: 1px solid rgba(127, 127, 127, 0.18);
 }
 
@@ -3021,9 +3230,6 @@ input:checked + .slider:before {
 }
 /* Action row: one 44px line. */
 #edit_style_button .btn { min-height: 44px; }
-/* Coupon + tip band: one height. */
-#sales_coupon_row .sales-coupon-box { height: 40px !important; }
-#sales_coupon_row .sales-coupon-apply { height: 30px !important; }
 .sale-tip-wrap input#sale_tip_input { height: 40px; }
 .tip-chips .tip-chip, .tip-chips button { min-width: 46px; height: 36px; }
 /* Sale tabs earn their touch height. */
@@ -3037,14 +3243,6 @@ input:checked + .slider:before {
 }
 #sales_coupon_row .sale-tip-wrap { margin-top: 0 !important; }
 
-/* Coupon + tip: crisp, not grayed-out - white fields, clear borders,
-   accent focus. The disabled look was the gray fills. */
-#sales_coupon_row .sales-coupon-box {
-    background: #fff !important;
-    border: 1px solid #e3e7ee !important;
-    box-shadow: none;
-}
-#sales_coupon_row .sales-coupon-box:focus-within { border-color: #506fe4 !important; }
 .sale-tip-wrap { background: transparent; padding: 0; }
 .sale-tip-wrap input#sale_tip_input {
     background: #fff; border: 1px solid #e3e7ee;
@@ -3074,6 +3272,38 @@ input:checked + .slider:before {
 .q-logo { max-height: 54px; max-width: 140px; display: block; margin-bottom: 6px; }
 .q-shop { font-weight: 700; font-size: 18px; }
 .q-muted { color: #67707f; font-size: 12.5px; line-height: 1.55; }
+#invoice-cancel {
+    width: min(26rem, 94vw);
+    padding: 1rem;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+}
+#invoice-cancel::backdrop { background: rgb(0 0 0 / 45%); }
+#invoice-cancel bdi { display: inline-block; max-width: 100%; }
+#invoice-cancel div { display: flex; flex-wrap: wrap; gap: .5rem; }
+#invoice-cancel :is(input,button) { min-height: 46px; min-width: 0; }
+#invoice-cancel :is(h4,p,label,button,input) { color: var(--theme-text-primary) !important; }
+#invoice-cancel input {
+    width: 100%;
+    background-color: var(--theme-card-bg) !important;
+    padding: .5rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+}
+#invoice-cancel button {
+    flex: 1 1 9rem;
+    padding: .5rem;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+}
+#invoice-cancel button:first-child { font-weight: 700; }
+#invoice-cancel :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#invoice-cancel button:disabled { opacity: .65; }
 .q-doc-title { font-weight: 700; font-size: 21px; letter-spacing: 3px; color: #2d3748; }
 .q-num { font-weight: 700; font-size: 14px; margin: 2px 0; }
 .q-title-block { text-align: right; white-space: nowrap; }
@@ -3131,6 +3361,71 @@ input:checked + .slider:before {
 #render_amount [id^="denom-btn-"] {
     min-height: 44px !important;
     font-size: 14px !important;
+}
+
+/* Keep currency amounts together and leave room for two count buttons. */
+#register_render_amount button,
+#saveDenominationBtn,
+#updateDenominationBtn,
+#updateDenominationBtn + button {
+    scroll-margin-block-start: 135px;
+}
+#delete_denomination_modal .modal-footer button:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+#delete_denomination_modal .modal-footer button,
+#saveDenominationBtn,
+#updateDenominationBtn,
+#updateDenominationBtn + button {
+    min-width: 44px;
+    min-height: 44px;
+    white-space: normal;
+    max-width: 100%;
+}
+#register_render_amount .register-denomination {
+    flex: 1 0 7rem;
+    min-width: max-content;
+    padding: 3px;
+}
+#register_render_amount .register-note {
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 6px;
+    padding: 6px;
+}
+#register_render_amount button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    border: 1px solid var(--theme-text-secondary);
+    border-radius: 4px;
+    font-size: 1.2rem;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+#register_render_amount [id^="register-denom-btn-"] {
+    width: 100%;
+    padding: 6px;
+    font-size: .875rem;
+}
+#register_render_amount button:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+#register_render_amount .has-count {
+    border: 2px solid var(--theme-primary-color);
+}
+#register_render_amount [id^="register-count-"] {
+    padding: 2px 8px;
+    margin-block-end: 4px;
+    color: var(--theme-card-bg);
+    background: var(--theme-text-primary);
+    border-radius: 1rem;
+    font-weight: 700;
 }
 
 /* Quotation editor
@@ -4199,6 +4494,44 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
 .q-status[data-status="invoiced"] { color: #245eb2; }
 /* The due date turns red only while money is still owed on it. */
 .i-overdue { color: #c53030; font-weight: 600; }
+#invoices_list_card .md-rail-rows :is(th,td) {
+    padding-inline: clamp(4px, 1.25vw, 12px) !important;
+    overflow-wrap: anywhere;
+}
+#invoices_list_card .md-rail-rows td.text-right { white-space: nowrap; }
+#invoices_list_card .rs-pill {
+    overflow-wrap: normal;
+    max-width: 100%;
+    padding-inline: 4px;
+    white-space: normal;
+    line-height: 1.25;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+}
+#invoices_view_actions :is(#invoice-check,#invoice-check-payment,button[onclick*="payOpen"]),
+#invoices_pay_strip :is(#ie_pay_confirm,#ie_pay_cancel) {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--theme-text-primary) !important;
+    background: var(--theme-card-bg) !important;
+    border: 1px solid currentColor !important;
+}
+#invoices_view_actions :is(#invoice-check,#invoice-check-payment,button[onclick*="payOpen"]),
+#invoices_pay_strip #ie_pay_confirm {
+    font-weight: 700;
+    color: var(--theme-card-bg) !important;
+    background: var(--theme-text-primary) !important;
+}
+#invoices_pay_strip :is(input,button,select) { min-height: 44px; min-width: 0; }
+#invoices_pay_strip :is(input,select) {
+    background: var(--theme-card-bg) !important;
+    color: var(--theme-text-primary) !important;
+}
+#ie_pay_error:not(:empty) { margin-top: 8px; color: var(--theme-text-primary); font-weight: 600; }
+#ie_pay_amount[aria-invalid="true"] { outline: 2px solid currentColor; }
 .ie-pay-strip {
     background: rgba(43, 183, 111, 0.08);
     border: 1px solid rgba(43, 183, 111, 0.35);
@@ -4468,6 +4801,52 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
    it by contrast with the rows above and below, so the smallest step that
    creates that contrast is the right one. */
 .quotes-split #quotes_view_card .q-sheet { padding: 24px 26px; }
+
+/* A desktop split can leave less room for the paper than a phone.
+   Size these two previews by their actual pane. Keep print layouts intact. */
+@media screen {
+    :is(#quotes_view_body, #invoices_view_body) {
+        container: document-preview / inline-size;
+    }
+    :is(#quotes_view_body, #invoices_view_body) .q-head {
+        flex-wrap: wrap;
+        overflow-wrap: anywhere;
+    }
+    :is(#quotes_view_body, #invoices_view_body) .q-title-block {
+        white-space: normal;
+    }
+    :is(#quotes_view_card, #invoices_view_card) > .card-body {
+        container: document-card / inline-size;
+    }
+    @container document-card (max-width: 410px) {
+        .md-detail-head { flex-wrap: wrap; justify-content: space-between; }
+        :is(#quotes_view_actions, #invoices_view_actions) {
+            order: 1;
+            flex-basis: 100% !important;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            justify-content: flex-end;
+        }
+        .md-detail-head .btn { min-height: 44px; min-width: 44px; margin: 0 !important; }
+    }
+    @container document-preview (max-width: 520px) {
+        :is(#quotes_view_body, #invoices_view_body) .q-sheet { padding: 18px 14px; }
+        .q-head { flex-direction: column; gap: 10px; padding-bottom: 14px; }
+        .q-title-block { text-align: start; }
+        .q-doc-title { letter-spacing: 1px; font-size: 18px; }
+        .q-footer { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+    }
+    @container document-preview (max-width: 320px) {
+        :is(#quotes_view_body, #invoices_view_body) .q-sheet { padding: 14px 8px; }
+        .q-items :is(th, td) { padding-inline: 2px; }
+        .q-items tbody td:nth-child(2) { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 480px) {
+        :is(.quotes-split, .invoices-split).master-detail { margin-inline: 4px !important; }
+        :is(#quotes_view_card, #invoices_view_card) > .card-body { padding-inline: 6px !important; }
+    }
+}
 
 /* Dark themes: the joined surface and its divider are the whole effect, so
    they have to follow the theme rather than stay light-mode grey. */
@@ -4868,7 +5247,86 @@ td.payable-total, td.pay_amount_total, td.discount-percentage-line-heigth { padd
 /* The saved print design lives in its own document so till styles cannot
    change its columns, fonts, logo or footer. A4 scales to the card width. */
 #tender_receipt_preview { width: 100%; min-width: 0; }
-.tender-receipt-paper { margin: 0 auto; background: #fff; }
+dialog.tender-sheet {
+    width: min(98vw, 1280px);
+    max-width: 100vw;
+    height: 96vh;
+    height: 96dvh;
+    max-height: 100vh;
+    margin: auto;
+    padding: 0;
+    background: var(--theme-body-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 12px;
+    overflow: hidden;
+}
+dialog.tender-sheet[open] { display: flex; flex-direction: column; }
+dialog.tender-sheet::backdrop { background: rgb(0 0 0 / 55%); }
+.tender-sheet header, .tender-sheet .sheet-tools, #tender_receipt_preview .tender-expand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.tender-sheet header {
+    justify-content: space-between;
+    background: var(--theme-card-bg);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--theme-border-color);
+    max-height: 45%;
+    overflow: auto;
+    flex-shrink: 0;
+}
+.tender-sheet h2 { margin: 0; font-size: 1.1rem; color: inherit; overflow-wrap: anywhere; }
+.tender-sheet .sheet-tools { margin-inline-start: auto; }
+.tender-sheet output { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
+.tender-sheet button, #tender_receipt_preview .tender-expand {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    font: inherit;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border: 1px solid var(--theme-border-color);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+#tender_receipt_preview .tender-expand { width: 100%; justify-content: center; margin-bottom: 12px; }
+.tender-sheet button:is(:hover,[aria-pressed=true]), #tender_receipt_preview .tender-expand:hover {
+    border-color: var(--theme-primary-color);
+    background: var(--theme-body-bg);
+}
+.tender-sheet button:disabled { color: var(--theme-text-muted); cursor: default; }
+.tender-sheet :focus-visible, #tender_receipt_preview .tender-expand:focus-visible {
+    outline: 3px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+.tender-sheet .sheet-viewport {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    outline-offset: -4px;
+    direction: ltr;
+}
+.tender-sheet .tender-receipt-paper { overflow: hidden; }
+.tender-sheet .tender-receipt-frame { pointer-events: none; }
+@media (max-width: 600px) {
+    dialog.tender-sheet { width: 100vw; height: 100dvh; border-radius: 0; }
+    .tender-sheet header {
+        padding: 6px 8px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    }
+    .tender-sheet .sheet-tools { grid-column: 1 / -1; grid-row: 2; width: 100%; gap: 5px; justify-content: space-between; }
+    .tender-sheet [data-sheet="close"] { grid-column: 2; grid-row: 1; }
+    .tender-sheet button { padding-inline: 6px; }
+}
+/* Preview scaling uses the physical top-left origin. Let the receipt
+   document set its own language without shifting its frame in RTL. */
+.tender-receipt-paper { margin: 0 auto; background: #fff; direction: ltr; }
 .tender-receipt-frame { display: block; border: 0; transform-origin: top left; background: #fff; }
 .tender-receipt-thermal { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 
@@ -7867,6 +8325,9 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header .page-title { margin:0; flex:none; }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
+#sales_new #layout-choice:not([hidden]) { display:inline-flex; gap:6px; flex-wrap:wrap; }
+#sales_new #layout-choice .btn { color:var(--theme-text-primary); background:var(--theme-card-bg); border-color:var(--theme-text-secondary); }
+#sales_new #layout-choice .btn:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:2px; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
 /* Secondary actions keep the same surface, typography and hit area on every theme. */
 :is(#sales_new .sale-header-actions, #demo_data_bar, .demo-data-card-actions) .pos-compact-action {
@@ -8253,6 +8714,299 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 #keys_show_tips { flex:none; white-space:nowrap; }
 @media(max-width:480px){ #sale_keys .keytips-note { flex-wrap:wrap; } }
 
+/* Catalogue refreshes belong behind the open tender. Keep its spinner
+   inside the product panel's stacking context. */
+body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_productList {
+    isolation: isolate;
+}
+
+/* Keep the line total, edit controls and tender in view on small desktop tills.
+   Use the existing tile grid and keep the quantity stepper at its natural width. */
+@media (min-width: 992px) and (max-width: 1499px) {
+    /* Keep Pay visible when the previous payment and account balance
+       are shown together on a short till. Leave controls at full size. */
+    #tenderpage:has(#collection-paid:not([hidden])) {
+        margin-bottom: 8px !important;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .payment-lockable {
+        padding-block: 8px;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .profilebox > .row {
+        margin-block: 6px !important;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .showhidDue .offset-md-2 {
+        margin-inline: 0;
+        flex-basis: 100%;
+        max-width: 100%;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .showhidDue p {
+        margin-bottom: 0;
+    }
+    #tenderpage:has(#collection-paid:not([hidden])) .sale-customer-account {
+        padding: 6px;
+        margin: 6px 0 !important;
+    }
+    /* Give amounts and method names room inside the three tender panels. */
+    #infobar-settings-sidebar-tender-details #render_amount .col-lg-3 {
+        flex: 1 0 106px;
+        max-width: 50%;
+        margin-bottom: 0 !important; /* Override Bootstrap mb-2. Card padding separates rows. */
+    }
+    #infobar-settings-sidebar-tender-details .card-body:has(#render_amount),
+    #infobar-settings-sidebar-tender-details .card-body:has(#tendered_amount) {
+        padding-block: 8px;
+    }
+    #infobar-settings-sidebar-tender-details .offset-md-2:has(#Partial_amount) {
+        margin-inline: 0;
+        flex-basis: 100%;
+        max-width: 100%;
+    }
+    #infobar-settings-sidebar-tender-details #Partial_amount { min-width: 10ch; }
+    #infobar-settings-sidebar-tender-details #payment_id .col-lg-4:has(.btn-payment-mode) {
+        flex: 1 0 138px;
+        max-width: 100%;
+    }
+    #infobar-settings-sidebar-tender-details #payment_id .btn-payment-mode {
+        height: auto;
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    #sales_new #sales_new_items_table :is(th,td) { padding-inline: 4px; }
+    #sales_new #sales_new_items_table td[id^="addSalesRemoveLineItem_"] { min-width: auto; }
+    #sales_new #sales_new_items_table td[id^="addSalesLineItemName_"] { overflow-wrap: anywhere; }
+    #sales_new #sales_new_items_table .sale-line-act { margin-inline: 0; }
+}
+@media (min-width: 992px) and (max-width: 1299px) {
+    #sales_new:has(#sales_new_items_table) #items_view_hide {
+        flex-basis: clamp(320px, 100% - 592px, 50%);
+        /* The parked table must scroll within its shelf, never push cart actions offscreen. */
+        min-width: 0;
+    }
+    #sales_new #parked_sales_table :is(th, td) {
+        padding-inline: 3px;
+        font-size: 0.875rem;
+    }
+    #sales_new #instance-view:has(#sales_new_items_table) {
+        flex: 1 1 0;
+        max-width: none;
+        min-width: 0;
+    }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar { flex-wrap: wrap; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar #sales_new_item_name { flex: 1 1 100%; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sales-search-toolbar .sales-customer-entry { flex: 1 1 165px; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide #defaultTabJustified .nav-item { flex: 1 1 50%; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide #defaultTabJustified .nav-link { padding: 9px 4px; }
+    #sales_new:has(#sales_new_items_table) #items_view_hide .sale-tile-grid {
+        grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+    }
+}
+
+/* Classic phone checkout uses the live sale rows and their original controls.
+   Keep hidden business fields out of the grid and leave returns independent. */
+@media (max-width: 767px) {
+    #sales_new:has(#sales_table #sales_new_items_table) .contentbar { padding-inline: 15px; }
+    #sales_new #instance-view, #sales_new #sales_table { scroll-margin-block-start: calc(76px + var(--titlebar-h, 0px)); }
+    #sales_new #items_view_hide .sales-search-toolbar #sales_customer_btn { flex: 0 0 44px; }
+    #sales_new:has(#sales_table #sales_new_items_table) :is(#items_view_hide, #instance-view) {
+        min-width: 0;
+        max-width: 100%;
+        flex: 0 0 100%;
+    }
+    #sales_new #items_view_hide .sales-search-toolbar { flex-wrap: wrap; gap: 8px; }
+    #sales_new #items_view_hide .sales-search-toolbar :is(#sales_new_item_name,.sales-customer-entry) {
+        flex: 1 1 100%;
+        min-width: 0;
+        margin: 0;
+    }
+    #sales_new #items_view_hide .sales-search-toolbar :is(input,.btn) { min-height: 44px; }
+    #sales_new #defaultTabJustified { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding-inline: 0; }
+    #sales_new #defaultTabJustified .nav-link { padding: 8px 4px; min-height: 44px; overflow-wrap: anywhere; }
+    #sales_new #items_view_hide :is(#sales_new_productList,#sales_new_categoryList) {
+        height: auto !important;
+        max-height: clamp(150px,32dvh,260px) !important;
+    }
+    #sales_new #items_view_hide .sale-tile-grid {
+        grid-template-columns: repeat(auto-fill,minmax(122px,1fr));
+        padding: 6px;
+        gap: 6px;
+    }
+    #sales_new #sales_table #sales_new_items_table,
+    #sales_new #sales_table #sales_new_items_tbody { display: block; width: 100%; min-width: 0; }
+    #sales_table #sales_new_items_table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    #sales_table #sales_new_items_tbody .sales_new_tablerow_content_area,
+    #sales_table #sales_new_items_tbody .sales_new_tablerow_content_area td { display: block; width: 100%; }
+    #sales_table .table_cart_content {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        margin: 8px 0;
+    }
+    #sales_new #paymentdisplay .sale-chip {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.35;
+    }
+    #sales_new #paymentdisplay a.sale-chip { min-height: 44px; }
+    #sales_new #paymentdisplay .sale-actionbar { flex-wrap: wrap; }
+    #sales_table .sales-cart-image { display: block; max-height: 96px; object-fit: contain; }
+    #sales_table #sales_new_items_tbody tr[id^="touch_row_"] {
+        display: grid;
+        grid-template-columns: minmax(0,3fr) minmax(104px,2fr);
+        gap: 6px 8px;
+        padding: 10px !important;
+        background: var(--theme-card-bg);
+        color: var(--theme-text-primary);
+        border-bottom: 1px solid var(--theme-border-color);
+        align-items: center;
+    }
+    #sales_new #sales_table #sales_new_items_table tr[id^="touch_row_"] td {
+        min-width: 0;
+        width: auto !important;
+        padding: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: start !important;
+    }
+    #sales_table #sales_new_items_tbody td[data-cart-label]::before {
+        content: attr(data-cart-label);
+        display: block;
+        color: var(--theme-text-secondary);
+        font-size: .875rem;
+        font-weight: 400;
+    }
+    #sales_table #sales_new_items_tbody td:is([id^="addSalesLineItemName_"],[name="addSalesLineTotal"]) {
+        font-size: 1rem;
+        font-weight: 600;
+    }
+    #sales_table #sales_new_items_tbody td[id^="addSalesRemoveLineItem_"] {
+        grid-area: 1 / 2;
+        justify-self: end;
+    }
+    #sales_table #sales_new_items_tbody .sale-line-act { margin: 0; }
+    #sales_table #sales_new_items_tbody :is(.button_qty_check,.cart-qty) {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        padding: 0;
+        height: 44px;
+    }
+    #sales_table #sales_new_items_tbody .button_qty_check i { margin: 0 !important; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay, #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody { display: block; width: 100%; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody > tr {
+        display: grid;
+        grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+        align-items: center;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay > tbody > tr > td {
+        width: auto !important;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding: 6px;
+        height: auto;
+        line-height: 1.45;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button { flex-wrap: wrap; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button > span { min-width: 44px; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button > :is(.salesBalanceAmount,#sales_save_button) { flex-basis: 100%; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .btn { white-space: normal; overflow-wrap: anywhere; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay :is(#payment_note,#edit_style_button) { grid-column: 1 / -1; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button { order: 1; }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay .change-pay-text { min-height: 44px; width: 100%; }
+}
+
+.sale-phone-label { display: none; }
+@media (max-width: 767px) {
+    #sales_new .sale-phone-label {
+        display: block;
+        flex: 1 1 100%;
+        margin: 0;
+        font-size: .875rem;
+        color: var(--theme-text-primary);
+        overflow-wrap: anywhere;
+    }
+    #sales_new :is(#sales_new_item_name,#sales_coupon_code)::placeholder { opacity: 0; }
+    #sales_new #sales_table .button_qty_check,
+    #sales_new #sales_table .sale-line-act,
+    #sales_new #sales_table .cart-qty,
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .btn,
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button {
+        color: var(--theme-text-primary) !important;
+        background: var(--theme-card-bg) !important;
+        border: 1px solid var(--theme-border-color);
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .change-pay-text,
+    #infobar-settings-sidebar-tender-details #save_btn:enabled {
+        background: var(--theme-text-primary) !important;
+        color: var(--theme-card-bg) !important;
+        font-weight: 600;
+    }
+    #sales_new:has(#sales_table #sales_new_items_table) #paymentdisplay #edit_style_button .change-pay-text lang,
+    #infobar-settings-sidebar-tender-details #save_btn:enabled span { color: inherit !important; }
+    #sales_new :is(.button_qty_check,.cart-qty,.sale-line-act,.change-pay-text):focus-visible,
+    #infobar-settings-sidebar-tender-details :is(input,button):focus-visible {
+        outline: 2px solid var(--theme-text-primary);
+        outline-offset: 2px;
+    }
+    html.is-electron #infobar-settings-sidebar-tender-details.sidebarview {
+        top: var(--titlebar-h, 44px);
+        height: calc(100% - var(--titlebar-h, 44px));
+    }
+    #infobar-settings-sidebar-tender-details .infobar-settings-sidebar-head {
+        /* The transformed drawer scrolls a fixed child out of reach. */
+        position: sticky !important;
+        top: 0;
+        justify-content: flex-end;
+        z-index: 2;
+        background: var(--theme-card-bg, #fff);
+        padding: 6px;
+    }
+    #infobar-settings-sidebar-tender-details .tender-close-button {
+        width: 44px;
+        height: 44px;
+    }
+    body:has(#infobar-settings-sidebar-tender-details.sidebarview) .jq-toast-wrap:is(.top-left,.top-right) {
+        top: calc(var(--titlebar-h, 0px) + 62px);
+    }
+    /* Keep one scroll area for receipt, tender and Save, including Electron. */
+    #infobar-settings-sidebar-tender-details { scroll-padding-top: 56px; }
+    #infobar-settings-sidebar-tender-details .slider-modal-body {
+        height: auto;
+        min-height: 0;
+        overflow: visible;
+        padding: 8px 8px 16px;
+    }
+    #infobar-settings-sidebar-tender-details .card-header { padding-inline: 12px; }
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button,
+    #infobar-settings-sidebar-tender-details :is(#Partial_amount,#tendered_amount,.btn-payment-mode) {
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        height: auto;
+    }
+    #infobar-settings-sidebar-tender-details .cancel-save-hide-show button {
+        width: 46%;
+        max-width: 46%;
+    }
+    #tenderpage .card-header { flex-wrap: wrap; gap: 6px; }
+    #tenderpage :is(#payment_status_label,.badge-success-inverse) { color: var(--theme-text-primary) !important; }
+    #tenderpage .card-header > div { flex-wrap: wrap; gap: 6px; }
+    #tenderpage .input-group-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: var(--theme-text-primary);
+    }
+    #tenderpage .card-header .switch { flex: none; }
+    #tenderpage .input-group:has(#Partial_amount) > * { flex-basis: 100%; }
+}
+
 /* Sales Team uses the full Manage content width. */
 #v-pills-salesteam .team-header { padding: 0 18px; }
 #team-nav { gap: 4px 18px; }
@@ -8388,4 +9142,51 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 #team-panel .team-starters button[aria-pressed="true"] {
     color: var(--theme-primary-color); border-color: currentColor;
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
+}
+
+/* Refund discounts come from the receipt. No new coupon can be applied. */
+#touchsales_page:has(#table_return_page #sales_new_items_table)
+:is(#sales_coupon_row, #sale_add_discount, #rupeeIcon, #percentIcon, .sale-chip:has(.sale-cart-quantity)) {
+    display: none !important;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #extraDisc {
+    pointer-events: none; border: none !important; font-variant-numeric: tabular-nums;
+}
+
+/* Classic moves both item tables into the return panes only for this route.
+   Stack them before the sidebar leaves too little room for the totals. */
+@media (max-width: 1500px) {
+    #touchsales_page:has(#table_return_page #sales_new_items_table) :is(#table_return_page_parent, #instance-view) {
+        flex: 0 0 100%; max-width: 100%; min-width: 0;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .table-responsive {
+        height: auto !important; min-height: 0; max-height: 32dvh; overflow: auto;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .sales_new_tablerow_content_area td {
+        height: auto !important; min-height: 0; background-image: none;
+    }
+    #touchsales_page :is(#table_return_page, #table_sale_page) .table_cart_content {
+        margin: 0; padding: 10px; height: auto; min-height: 0;
+    }
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay {
+    display: block; width: 100%; max-width: 100%;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay tbody { display: block; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center;
+    height: auto !important;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay td {
+    min-width: 0; width: auto; white-space: normal; overflow-wrap: anywhere;
+    height: auto !important; min-height: 40px; line-height: 1.4 !important;
+    padding-block: 8px !important; align-content: center;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #paymentdisplay #return_tax { display: none !important; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) :is(#button_return,#payment_note,#edit_style_button) {
+    grid-column: 1 / -1;
+}
+#touchsales_page:has(#table_return_page #sales_new_items_table) #edit_style_button { order: 1; flex-wrap: wrap; }
+#touchsales_page:has(#table_return_page #sales_new_items_table) :is(#refund_sub_total,#refund_pay_total) {
+    text-align: end; font-variant-numeric: tabular-nums;
 }

@@ -2,8 +2,10 @@
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const { context, allowed, fail } = require('../utils/branch-access');
+const origin = require('./correction-origin');
 const summary = require('../helpers/sale-payment-summary');
 const Money = require('../utils/currency');
+const { trackingPolicy, tracked } = require('./held-stock');
 const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const scope = (c) => ({ branch_id: c.branchId, license: c.license });
 const answer = (id) => ({
@@ -29,12 +31,14 @@ async function recover(db, c, id) {
   let sale = await sales.findOne({ ...scope(c), _id: id });
   const job = sale?.payment_correction_pending;
   if (!job || job.kind !== 'paid-bill-edit') return sale;
+  await origin.requireOrigin(db, c.license, job);
   const worker = crypto.randomUUID();
   const lease = await sales.updateOne(
     {
       ...scope(c),
       _id: id,
       'payment_correction_pending.id': job.id,
+      'payment_correction_pending.origin': job.origin,
       $or: [
         { 'payment_correction_pending.until': { $exists: false } },
         { 'payment_correction_pending.until': { $lt: new Date() } },
@@ -218,6 +222,7 @@ async function amend(req, payload, saleContext, options = {}) {
   const previous = old.paid_bill_corrections?.find((row) => row.id === request.id);
   if (previous && previous.fingerprint !== fingerprint)
     fail('Reopen this bill before submitting a different correction.', 409);
+  if (old.hold_edit_pending) fail('Finish the pending hold payment on the original till.', 409);
   if (old.payment_correction_pending) {
     if (
       old.payment_correction_pending.id !== request.id ||
@@ -325,13 +330,19 @@ async function amend(req, payload, saleContext, options = {}) {
       fail(
         'Use a new sale for additional items. This correction can remove items or change their prices.'
       );
+  // Repricing must not overwrite the original stock policy. In particular,
+  // a removed item is absent from the quote and needs a fresh catalog check.
+  const policy = trackingPolicy([...(old.items || []), ...(after.items || [])]);
+  const changed = () => fail('Inventory tracking changed. Review the original items before correcting this bill.', 409);
+  if ([...policy.values()].includes(null)) changed();
   const stock = [];
   for (const [key, qty] of beforeQuantities) {
     const difference = qty - (afterQuantities.get(key) || 0);
     if (difference <= 0) continue;
     const item = await db.collection('items').findOne({ ...scope(c), _id: new ObjectId(key) });
     if (!item) fail('An original item is missing. Restore it before correcting this bill.');
-    if ([true, 'true'].includes(item.track_inventory))
+    if (policy.has(key) && policy.get(key) !== tracked(item)) changed();
+    if (tracked(item))
       stock.push({
         id: item._id,
         quantity: difference,
@@ -389,6 +400,7 @@ async function amend(req, payload, saleContext, options = {}) {
   if (after.payment_description === 'Collected in Captain')
     after.payment_description = 'Corrected recorded payment';
   const job = {
+    origin: await origin.issue(db, c.license),
     kind: 'paid-bill-edit',
     id: request.id,
     fingerprint,
@@ -423,6 +435,7 @@ async function amend(req, payload, saleContext, options = {}) {
       payment_status: 'Paid',
       paid_amount: old.paid_amount,
       payment_correction_pending: { $exists: false },
+      hold_edit_pending: { $exists: false },
       return_refund_lock: { $exists: false },
       $or: [
         { captain_edit_until: { $exists: false } },

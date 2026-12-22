@@ -9,6 +9,8 @@
 const QuoteRepository = require('../repositories/quote.repository');
 
 const repository = new QuoteRepository();
+const canDeleteSalesDocument = require('./can-delete-sales-document');
+const quoteRevision = require('../utils/quote-revision');
 
 function contextOf(req) {
   const user = req.user || {};
@@ -71,7 +73,13 @@ module.exports = {
   async update(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.upsertQuote(req.body || {}, req.params.id, contextOf(req));
+      if (req.user?.access?.sales?.write === false) return fail(res, 'Unauthorized access', 403);
+      const data = req.body || {};
+      const ctx = contextOf(req);
+      const r = data.inlineDetails
+        ? await repository.editDetails(req.params.id, data.reviewedAt, data.inlineDetails, ctx, true)
+        : await repository.upsertQuote(data, req.params.id, ctx);
+      if (r.conflict) return fail(res, r.message, 409);
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in quotes update:', error);
@@ -89,42 +97,13 @@ module.exports = {
   async share(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const { s3Config, uploadObject } = require('../utils/s3');
-      if (!s3Config().bucket) {
-        return fail(
-          res,
-          'Quote links are not configured on this server - PDF, Email and WhatsApp text still work',
-          503
-        );
-      }
-      const b64 = String((req.body && req.body.pdf_base64) || '');
-      if (!b64) return fail(res, 'A rendered PDF is required', 400);
-      if (b64.length > 14 * 1024 * 1024) return fail(res, 'PDF too large', 400);
       const ctx = contextOf(req);
       const found = await repository.getQuote(req.params.id, ctx);
       if (!found.status) return fail(res, found.message, 404);
-      const doc = found.data;
-      const rev = ((doc.share && doc.share.rev) || 0) + 1;
-      const crypto = require('crypto');
-      /*
-       * q/<code>, matching the invoices' i/<code> (owner: short links,
-       * nothing brandable in them). 12 url-safe chars = 72 random bits;
-       * the rev still rides the recorded share, not the path. Old
-       * quotes/... keys stay served.
-       */
-      const key = `${process.env.SHARE_LINK_PREFIX || ''}q/${crypto.randomBytes(9).toString('base64url')}`;
-      const up = await uploadObject({
-        key,
-        body: Buffer.from(b64, 'base64'),
-        contentType: 'application/pdf',
-        contentDisposition: `inline; filename="quote-${String(doc.quote_id || 'quote').replace(/[^\w.-]/g, '_')}.pdf"`,
-      });
-      const rec = await repository.recordShare(req.params.id, { key, url: up.Location, rev }, ctx);
-      if (!rec.status) return fail(res, rec.message);
-      return ok(res, { url: up.Location, rev }, 'Quote link ready');
-    } catch (error) {
-      console.error('Error in quotes share:', error);
-      return fail(res, error.message, 500);
+      if (req.body?.revision !== quoteRevision(found.data)) return fail(res, 'Review the updated quotation.', 409);
+      return await require('../services/quote-link').publish(repository, ctx, found.data, req.body.pdf_base64, res);
+    } catch {
+      return fail(res, 'Review the updated quotation.', 503);
     }
   },
 
@@ -157,8 +136,13 @@ module.exports = {
   async getById(req, res) {
     try {
       if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.getQuote(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message, 404);
+      const ctx = contextOf(req);
+      const r = await repository.getQuote(req.params.id, ctx);
+      if (!r.status) return fail(res, r.message, 404);
+      const mayDelete = canDeleteSalesDocument(req.user) && await repository.removable(r.data, ctx);
+      const saleRevision = !r.data.sale_pending && !r.data.invoice_id && !r.data.converted_sale_id &&
+        ['open', 'draft', 'sent', 'accepted'].includes(r.data.status) && can(req, 'write') ? quoteRevision(r.data) : null;
+      return ok(res, { ...r.data, shareRevision: quoteRevision(r.data), saleRevision, deleteRevision: mayDelete ? saleRevision : null }, r.message);
     } catch (error) {
       console.error('Error in quotes getById:', error);
       return fail(res, error.message, 500);
@@ -168,12 +152,18 @@ module.exports = {
   async transition(req, res) {
     try {
       if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.transition(
-        req.params.id,
-        req.body?.action,
-        req.body || {},
-        contextOf(req)
-      );
+      const ctx = contextOf(req);
+      // Invoice and sale links are established by their booking services.
+      if (!['send', 'accept', 'decline', 'cancel', 'check-sale'].includes(req.body?.action))
+        return fail(res, 'Unknown action');
+      let reviewed;
+      if (req.body?.action === 'send') {
+        const found = await repository.getQuote(req.params.id, ctx);
+        if (!found.status || req.body.revision !== quoteRevision(found.data))
+          return fail(res, 'Review the updated quotation.', 409);
+        reviewed = found.data;
+      }
+      const r = await repository.transition(req.params.id, req.body?.action, req.body || {}, ctx, reviewed);
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
       console.error('Error in quotes transition:', error);
@@ -183,9 +173,9 @@ module.exports = {
 
   async remove(req, res) {
     try {
-      if (!can(req, 'write')) return fail(res, 'Unauthorized access', 403);
-      const r = await repository.deleteQuote(req.params.id, contextOf(req));
-      return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
+      if (!canDeleteSalesDocument(req.user)) return fail(res, 'Unauthorized access', 403);
+      const r = await repository.deleteQuote(req.params.id, contextOf(req), req.query?.revision);
+      return r.status ? ok(res, r.data, r.message) : fail(res, 'Quote changed. Reload it before trying again.', r.uncertain ? 503 : 409);
     } catch (error) {
       console.error('Error in quotes remove:', error);
       return fail(res, error.message, 500);

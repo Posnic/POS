@@ -324,12 +324,12 @@ test('the language-pack pattern matches packs and nothing else', () => {
   assert.ok(m, 'LANGUAGE_PACK is not a literal regex');
   // eslint-disable-next-line no-eval
   const re = eval(m[1]);
-  for (const good of ['/languages/ta.json', '/languages/hi.json', '/languages/pt-BR.json',
+  for (const good of ['/languages/index.json', '/languages/ta.json', '/languages/hi.json', '/languages/pt-BR.json',
     '/languages/msg-ta.json', '/languages/msg-fr.json']) {
     assert.ok(re.test(good), 'should match ' + good);
   }
   /* Not user uploads, not scripts, not anything that merely says "languages". */
-  for (const bad of ['/uploads/languages/x.json', '/api/languages.json', '/languages/ta.js', '/settings.json']) {
+  for (const bad of ['/api/languages/index.json', '/uploads/languages/ta.json', '/uploads/languages/x.json', '/api/languages.json', '/languages/ta.js', '/settings.json']) {
     assert.ok(!re.test(bad), 'should NOT match ' + bad);
   }
 });
@@ -863,6 +863,13 @@ test('the modules have nothing left to tag', () => {
 });
 
 /* ------------------------------------------- the words the server writes --- */
+
+test('both outcomes of a loyalty reversal are available to translators', () => {
+  const found = require('./tools/i18n-server-text.js').collect();
+  for (const sentence of ['Loyalty reversed', 'Nothing to reverse']) {
+    assert.ok(found.get(sentence)?.has('src/services/loyalty-reversal.js'), sentence);
+  }
+});
 
 test("the server writes its own sentences, and they can be answered here", () => {
   /*

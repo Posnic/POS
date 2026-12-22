@@ -75,3 +75,40 @@ test('journal validation messages use the supplied translator',()=>{
  const a=setup();const journal=create(a.storage,()=>a.scope,(key)=>'translated:'+key);
  assert.throws(()=>journal.save({}),/translated:lang_submission_id_required/);
 });
+
+for(const tender of ['Wallet','Card']){
+ test('exchange recovery checks stored '+tender+' amounts independently of display names',()=>{
+  const journal=setup().open();
+  const change={direction:'collect',difference:10};
+  const split={refund:{Cash:10,[tender]:20},payment:{Cash:20,[tender]:20},
+   cash:change,[tender.toLowerCase()]:{direction:'even',difference:0}};
+  const request={...change,exchangeReturn:{id:'old',method:tender==='Wallet'?tender:'Cash, Card'},
+   sales_total:40,exchangeCredit:30,exchangeSplit:split};
+  const reply={...change,_id:'new',return_id:'return',original_id:'old',price:40,credit:30,
+   manualCard:tender==='Card',split:structuredClone(split)};
+  assert.equal(journal.matchesExchange(request,reply),true);
+  reply.split.payment[tender]=19;
+  assert.equal(journal.matchesExchange(request,reply),false);
+  delete reply.split.payment[tender];
+  reply.split.payment.localized=20;
+  assert.equal(journal.matchesExchange(request,reply),false);
+ });
+}
+
+
+test('a stock refusal cannot release a retried or recovered payment',()=>{
+ const store=setup(),journal=store.open();
+ const request={...payload(),modern_stock_review:true};
+ const entry=journal.save(request);
+ const refusal={type:'error',data:{code:'stock_shortage',request_id:entry.id,submission_outcome:'attempt_refused'}};
+ assert.equal(journal.reject(journal.save(request),refusal),false);
+ const recovered=store.open();
+ assert.equal(recovered.reject(recovered.pending()[0],refusal),false);
+ assert.equal(recovered.pending().length,1);
+ assert.equal(journal.reject(entry,refusal),false);
+ assert.equal(recovered.pending().length,1);
+ assert.deepEqual(recovered.pending()[0].payload,request);
+ const fresh=setup().open();
+ assert.equal(fresh.reject(fresh.save(request),refusal),true);
+ assert.equal(fresh.pending().length,0);
+});

@@ -167,22 +167,29 @@ PosnicPro.dashboard = {
             applyAllClicked = true;
         });
 
-        $('.report-period').each(function () {
+        PosnicPro.dashboard.reportPeriods($(document));
+    },
+    reportPeriods: function (scope) {
+        scope.find('.report-period').each(function () {
             var period = $(this);
             if (period.data('daterangepicker')) return;
-            var start = moment().startOf('day'), end = moment().endOf('day');
-            var ranges = {
-                'Today':[start,end],
-                'Yesterday':[start.clone().subtract(1,'day'),end.clone().subtract(1,'day')],
-                'Last 7 Days':[start.clone().subtract(6,'days'),end],
-                'Last 90 Days':[start.clone().subtract(89,'days'),end],
-                'This Month':[start.clone().startOf('month'),end],
-                'Last Month':[start.clone().subtract(1,'month').startOf('month'),end.clone().subtract(1,'month').endOf('month')],
-                'This Year':[start.clone().startOf('year'),end],
-                'Last Year':[start.clone().subtract(1,'year').add(1,'day'),end],
-                'Last 3 years':[start.clone().subtract(3,'years').add(1,'day'),end],
-                'All Time':[moment('1970-01-01').startOf('day'),end]
-            };
+            function presets(day) {
+                var start = day.clone().startOf('day'), end = day.clone().endOf('day');
+                return {
+                    'Today':[start,end],
+                    'Yesterday':[start.clone().subtract(1,'day'),end.clone().subtract(1,'day')],
+                    'Last 7 Days':[start.clone().subtract(6,'days'),end],
+                    'Last 90 Days':[start.clone().subtract(89,'days'),end],
+                    'This Month':[start.clone().startOf('month'),end],
+                    'Last Month':[start.clone().subtract(1,'month').startOf('month'),end.clone().subtract(1,'month').endOf('month')],
+                    'This Year':[start.clone().startOf('year'),end],
+                    'Last Year':[start.clone().subtract(1,'year').add(1,'day'),end],
+                    'Last 3 years':[start.clone().subtract(3,'years').add(1,'day'),end],
+                    'All Time':[moment('1970-01-01').startOf('day'),end]
+                };
+            }
+            var ranges = presets(moment());
+            var start = ranges.Today[0], end = ranges.Today[1];
             period.daterangepicker({startDate:start,endDate:end,maxDate:end,showDropdowns:true,
                 timePicker:true,autoUpdateInput:false,opens:'right',ranges:ranges,
                 locale:{format:'YYYY/MM/DD h:mm A',customRangeLabel:'Custom range'}});
@@ -196,6 +203,20 @@ PosnicPro.dashboard = {
             }
             var picker = period.data('daterangepicker');
             period.on('apply.daterangepicker',function(e,p) { paint(p.chosenLabel || 'Custom range',p); });
+            // Day-End receives the selected outlet's zone with the permitted
+            // serving periods. The calendar widget works in local wall dates.
+            period.on('reportZone', function (event, zone) {
+                if (!zone || !moment.tz || !moment.tz.zone(zone)) return;
+                var today = moment(moment.tz(zone).format('YYYY-MM-DD'), 'YYYY-MM-DD', true);
+                ranges = presets(today);
+                picker.ranges = ranges;
+                picker.maxDate = ranges.Today[1].clone();
+                var label = period.data('reportPeriod');
+                if (!Object.prototype.hasOwnProperty.call(ranges, label) || picker.isShowing) return;
+                picker.setStartDate(ranges[label][0]);
+                picker.setEndDate(ranges[label][1]);
+                paint(label, picker);
+            });
             period.on('reportClear',function() {
                 picker.setStartDate(ranges['All Time'][0]); picker.setEndDate(ranges['All Time'][1]);
                 picker.chosenLabel = 'All Time';

@@ -14,6 +14,34 @@ try {
  const raw=fs.readFileSync(path.join(ROOT,'frontend/static/script/js/modules/js/sales.js'),'utf8').replace(/\r\n/g,'\n');const start=raw.indexOf('PosnicPro.sales.askSearchQuantity =');const end=raw.indexOf('$(document).ready',start);
  await page.addScriptTag({content:raw.slice(start,end)});
  await page.waitForFunction(()=>!!$('#sales_new_item_name').data('autocomplete'));
+ // Hold callbacks in the real widget so a delayed match cannot steal
+ // focus or become an unintended selection after cancellation.
+ await page.evaluate(()=>{
+  window.originalLookup=PosnicPro.get;
+  PosnicPro.get=(params,done,fail)=>{ window.pendingLookup={done,fail}; };
+ });
+ for(const action of ['Escape','Backspace','blur','replace','reset']){
+  await page.focus('#sales_new_item_name');
+  await page.keyboard.type('T');
+  await page.waitForFunction(()=>!!window.pendingLookup);
+  await page.evaluate(()=>{window.firstLookup=window.pendingLookup;delete window.pendingLookup;});
+  if(action==='blur') await page.evaluate(()=>document.activeElement.blur());
+  else if(action==='reset') await page.evaluate(()=>$('#sales_new_item_name').val(''));
+  else if(action==='replace') await page.keyboard.type('e');
+  else await page.keyboard.press(action);
+  const state=await page.evaluate(()=>{
+   window.firstLookup.done({suggestions:[{item_id:'tea',item_name:'Tea'}]});
+   const field=$('#sales_new_item_name'),widget=field.data('autocomplete');
+   const result={visible:!!widget.visible || $(widget.suggestionsContainer).is(':visible'),added:window.added.length};
+   field.val('').trigger('input');
+   delete window.firstLookup;
+   delete window.pendingLookup;
+   return result;
+  });
+  assert.deepEqual(state,{visible:false,added:0},action);
+ }
+ await page.evaluate(()=>{PosnicPro.get=window.originalLookup;delete window.originalLookup;});
+ console.log('PASS delayed lookup ignored after Escape, clearing, blur, replacement or reset');
  await page.type('#sales_new_item_name','Tea');await page.waitForSelector('.autocomplete-suggestion',{visible:true});
  await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
  await page.waitForSelector('.swal2-input',{visible:true});await page.waitForFunction(()=>document.activeElement.classList.contains('swal2-input'));await page.keyboard.type('3');await page.keyboard.press('Enter');

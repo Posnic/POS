@@ -97,3 +97,34 @@ test('what is still undecided is visible, not buried', () => {
   console.log(`  ${pending.length} collection(s) still undecided: ${pending.join(', ')}`);
   assert.ok(Array.isArray(pending));
 });
+
+test('coupon use stays with the issuer and the sale remains branch scoped', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  for (const name of ['coupons', 'coupon_redemptions']) {
+    assert.ok(decisions.local_only[name]);
+    assert.ok(!decisions.synced[name]);
+    assert.ok(!decisions.undecided[name]);
+  }
+});
+
+test('only the issuing API can own a pending loyalty checkout', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  assert.strictEqual(decisions.synced.customers, 'branch');
+  assert.ok(decisions.local_only.wallet_checkouts);
+  assert.ok(!decisions.synced.wallet_checkouts);
+  assert.ok(!decisions.undecided.wallet_checkouts);
+  assert.ok(decisions.local_only.loyalty_ledger);
+  assert.ok(!decisions.synced.loyalty_ledger);
+  assert.ok(!decisions.undecided.loyalty_ledger);
+  assert.ok(decisions.local_only.loyalty_checkouts);
+  assert.ok(!decisions.synced.loyalty_checkouts);
+  assert.ok(!decisions.undecided.loyalty_checkouts);
+});
+
+test('correction recovery belongs to the issuer while completed sales and drawers remain shared', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  assert.strictEqual(decisions.synced.cashregister, 'branch');
+  assert.ok(decisions.local_only.payment_correction_origins);
+  assert.ok(!decisions.synced.payment_correction_origins);
+  assert.ok(!decisions.undecided.payment_correction_origins);
+});

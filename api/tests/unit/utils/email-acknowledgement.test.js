@@ -63,3 +63,15 @@ test('scheduled reports disable provider retries and bound the acknowledgement w
     timeoutInSeconds: 30,
   });
 });
+
+test('interactive PDF sends disable automatic retries before the till timeout', async () => {
+  mockSend.mockResolvedValueOnce({ messageId: 'synthetic-document' });
+  const { transporter } = resolveShopTransport({}, { documentEmail: true });
+  await transporter.sendMail({
+    from: 'sender@example.invalid', to: 'owner@example.invalid', subject: 'Invoice',
+    attachments: [{ filename: 'invoice.pdf', content: Buffer.from('%PDF-1.4') }],
+  });
+  expect(mockSend).toHaveBeenLastCalledWith(expect.objectContaining({ subject: 'Invoice' }), {
+    maxRetries: 0, timeoutInSeconds: 15,
+  });
+});

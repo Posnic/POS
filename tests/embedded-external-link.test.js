@@ -69,3 +69,13 @@ test('unsafe embedded schemes are denied without reaching the external browser',
   }
   assert.deepStrictEqual(opened, []);
 });
+
+test('a WhatsApp invoice draft mentioning PDF opens externally without becoming a download', () => {
+  const opened = [];
+  const popup = productionPopupHandler({ openExternal: url => opened.push(url) });
+  const draft = 'https://wa.me/?text=' + encodeURIComponent('Shop PDF Supplies - https://files.example.test/b/abpdf123');
+  assert.deepStrictEqual(popup({ url: draft }), { action: 'deny' });
+  assert.deepStrictEqual(opened, [draft]);
+  assert.deepStrictEqual(popup({ url: 'https://example.test/invoice.pdf' }), { action: 'deny' });
+  assert.deepStrictEqual(opened, [draft]);
+});

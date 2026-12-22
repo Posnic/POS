@@ -1294,6 +1294,31 @@ table.dataTable thead th,
 /* Item-name link in tables was blue (.table_model_item has color:#506fe4 !important). */
 [data-theme="comfort"] .table_model_item { color: #4F7A69 !important; }
 
+/* Dashboard hints share the active palette, including custom and dark themes. */
+.vertical-layout .topbar .infobar-icon:focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 2px;
+}
+.vertical-layout > .tooltip.show { opacity: 1; }
+.vertical-layout > .tooltip .tooltip-inner {
+    background-color: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+    font-family: var(--theme-font-family);
+    font-size: var(--theme-font-size-small);
+    overflow-wrap: anywhere;
+}
+.vertical-layout > .bs-tooltip-top .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="top"] .arrow::before { border-top-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-bottom .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="bottom"] .arrow::before { border-bottom-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-left .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="left"] .arrow::before { border-left-color: var(--theme-text-primary); }
+.vertical-layout > .bs-tooltip-right .arrow::before,
+.vertical-layout > .bs-tooltip-auto[x-placement^="right"] .arrow::before { border-right-color: var(--theme-text-primary); }
+@media (prefers-reduced-motion: reduce) {
+    .vertical-layout > .tooltip.fade { transition: none; }
+}
+
 /* Icon tooltips: dark sage instead of pure black, to sit with the theme. */
 [data-theme="comfort"] .tooltip-inner { background-color: #3E6153 !important; color: #FBF6EA !important; }
 [data-theme="comfort"] .bs-tooltip-top .arrow::before,
@@ -2604,7 +2629,11 @@ body {
    pulled from each theme's own success/danger/warning/info colour so it
    harmonises, with universal fallbacks so it stays meaningful.
    ===================================================================== */
-.jq-toast-wrap { width: 340px; }
+.jq-toast-wrap { width: 340px; max-width: calc(100vw - 24px); overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+    .jq-toast-wrap.top-right, .jq-toast-wrap.bottom-right { right: 12px; }
+    .jq-toast-wrap.top-left, .jq-toast-wrap.bottom-left { left: 12px; }
+}
 .jq-toast-single {
     position: relative;
     background: var(--theme-card-bg, #ffffff) !important;
@@ -2782,88 +2811,87 @@ html:not([data-theme]) .card-body {
     padding: 8px 18px !important;
 }
 
-/* Sales till: coupon control as a single clean pill - icon, input and a
-   borderless Apply share one 34px height (the old input-group had a separate
-   icon box whose height never matched the input). Theme-agnostic: transparent
-   fill + inherited text so it reads on light and dark alike. */
+/* The cashier checks a code and its saving against the same till palette. */
 #sales_coupon_panel {
     width: 300px;
     max-width: 100%;
+    min-width: 0;
 }
 #sales_coupon_panel .sales-coupon-box {
     display: flex;
     align-items: center;
-    height: 34px;
-    padding: 0 4px 0 12px;
-    border: 1px solid rgba(128, 128, 128, 0.35);
-    border-radius: 8px;
-    background: transparent;
+    gap: 8px;
+    padding: 3px;
+    padding-inline-start: 10px;
+    border: 1px solid var(--theme-text-muted);
+    border-radius: 9px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
 }
 #sales_coupon_panel .sales-coupon-icon {
-    flex: 0 0 auto;
-    margin-right: 8px;
-    font-size: 14px;
-    color: #8a94a6;
+    flex: none;
+    font-size: var(--theme-font-size-base);
 }
-#sales_coupon_panel .sales-coupon-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: inherit;
-    font-size: 13px;
-}
-#sales_coupon_panel .sales-coupon-input::placeholder {
-    color: #8a94a6;
-}
-#sales_coupon_panel .sales-coupon-apply {
-    flex: 0 0 auto;
-    margin-left: 4px;
-    padding: 0 16px;
-    height: 26px;
-    border: 0;
-    border-radius: 6px;
-    background: rgba(67, 209, 135, 0.16);
-    color: #2ca77b;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-}
-#sales_coupon_panel .sales-coupon-apply:hover {
-    background: #43d187;
-    color: #ffffff;
-}
-#sales_coupon_panel .sales-coupon-clear {
-    flex: 0 0 auto;
-    padding: 0 6px;
-    border: 0;
-    background: transparent;
-    color: #8a94a6;
-    font-size: 18px;
-    line-height: 1;
-    cursor: pointer;
-}
-#sales_coupon_panel .sales-coupon-clear:hover {
-    color: #f9616d;
-}
-/* Applied state: the input + Apply collapse into this inline green summary
-   chip ("check −₹10 with DOIT"); it grows to fill and ellipsises if long. */
+#sales_coupon_panel .sales-coupon-input,
 #sales_coupon_panel .sales-coupon-applied {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #2ca77b;
-    font-size: 13px;
-    font-weight: 600;
+    overflow-wrap: anywhere;
+    font-size: var(--theme-font-size-base);
+    color: var(--theme-text-primary) !important;
 }
-#sales_coupon_panel .sales-coupon-applied .feather {
-    font-size: 13px;
-    vertical-align: middle;
+#sales_coupon_panel .sales-coupon-input {
+    min-height: 36px;
+    padding: 0 4px;
+    background: var(--theme-card-bg) !important;
+    border: 0;
+    border-radius: 4px;
+}
+#sales_coupon_panel .sales-coupon-input::placeholder {
+    color: var(--theme-text-secondary) !important;
+    opacity: 1;
+    text-transform: none;
+}
+#sales_coupon_panel .sales-coupon-apply,
+#sales_coupon_panel .sales-coupon-clear {
+    flex: none;
+    border: 0;
+    min-width: 44px;
+    min-height: 36px;
+    border-radius: 6px;
+    font-size: var(--theme-font-size-small);
+    font-weight: 600;
+    padding: 4px 12px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    max-width: 50%;
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+#sales_coupon_panel .sales-coupon-clear {
+    background: var(--theme-body-bg);
+    color: var(--theme-text-primary);
+    font-size: 20px;
+    line-height: 1;
+}
+#sales_coupon_panel .sales-coupon-apply:hover { text-decoration: underline; }
+#sales_coupon_panel .sales-coupon-clear:hover { box-shadow: inset 0 0 0 1px currentColor; }
+#sales_coupon_panel :is(input,button):focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 1px;
+}
+#sales_coupon_panel [aria-disabled="true"] { cursor: progress; }
+#sales_coupon_panel .sales-coupon-applied { font-weight: 600; }
+#sales_coupon_panel #sales_coupon_status:not(:empty) {
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    border-inline-start: 3px solid var(--theme-text-primary);
+    padding: 5px 8px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 767px), (pointer: coarse) {
+    #sales_coupon_panel :is(.sales-coupon-input,.sales-coupon-apply,.sales-coupon-clear) { min-height: 44px; }
 }
 
 /* Sales customer button: shows who the sale is for. Neutral/muted "Walk-in"
@@ -3019,6 +3047,13 @@ html:not([data-theme]) .card-body {
 #infobar-settings-sidebar-tender-details .infobar-settings-sidebar-head {
     display: none !important;
 }
+/* The narrow layout reserves a sticky row inside the scrolling drawer. */
+@media (max-width: 767px) {
+    #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
+        display: flex !important;
+    }
+}
+@media (width > 767px) {
 #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
     display: block !important;
     position: fixed !important;
@@ -3029,6 +3064,7 @@ html:not([data-theme]) .card-body {
     padding: 0 !important;
     z-index: 1060 !important;
     background: transparent !important;
+}
 }
 
 /* Default theme: crisp inputs - a clear border so fields read as distinct
@@ -3594,6 +3630,37 @@ html:not([data-theme]) .loadingSpinner::after {
 #sales_gst_breakdown { color:var(--theme-text-primary); margin-top:4px; }
 @media(max-width:480px) { .sales-search-toolbar { flex-wrap:wrap; } .sales-search-toolbar #sales_new_item_name { flex-basis:100%; } .sales-search-toolbar .sales-customer-entry { flex-basis:100%; } }
 
+.register_details_data .register-count-status:not(:empty) {
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    padding-block: .75rem;
+    overflow-wrap: anywhere;
+}
+.register_details_data .register-count-error {
+    border-inline-start: 4px solid currentColor;
+    padding-inline: .75rem;
+    margin-block-end: .5rem;
+}
+.register_details_data .register-count-error button {
+    display: block;
+    min-height: 44px;
+    max-width: 100%;
+    padding: .5rem .875rem;
+    margin-block-start: .625rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.register_details_data .register-count-error button:focus,
+.register_details_data #payment_tally_tbody a:focus-visible {
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
+}
+
 /* Shared badge selector in the Classic customer toolbar and Modern cart. */
 :is(#classic-salesperson, #seller-selection) .seller-trigger {
     display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px;
@@ -3636,4 +3703,28 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #classic-salesperson .seller-trigger { width: min(166px, 40cqw); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
+}
+
+/* Payment recovery must stay legible inside the register picker too. */
+#desktop-order-recovery button,
+#desktop-pending-orders,
+#register-pending-orders {
+    color: var(--theme-text-primary) !important;
+    background: var(--theme-card-bg) !important;
+    border: 1px solid currentColor !important;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#desktop-order-recovery button:enabled:hover,
+#desktop-pending-orders:enabled:hover,
+#register-pending-orders:enabled:hover {
+    color: var(--theme-card-bg) !important;
+    background: var(--theme-text-primary) !important;
+}
+#desktop-order-recovery :focus-visible,
+#desktop-pending-orders:focus-visible,
+#register-pending-orders:focus-visible {
+    outline: 2px solid var(--theme-text-primary) !important;
+    outline-offset: 2px;
 }

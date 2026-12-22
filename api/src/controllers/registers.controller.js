@@ -438,12 +438,13 @@ class RegistersController extends BaseController {
   async registerCountedAmount(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerCountedAmount(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerCountedAmount:', error);
@@ -590,12 +591,13 @@ class RegistersController extends BaseController {
   async deleteCashDenomination(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.deleteCashDenominationModel(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.deleteCashDenomination:', error);

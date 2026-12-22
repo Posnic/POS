@@ -470,6 +470,7 @@ describe('RegisterRepository', () => {
 
   describe('registercloseUpdate', () => {
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
@@ -629,11 +630,11 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
-        payment_Type: 'Cash',
+        payment_Type: 'Cash', lock_device_id: 'A',
         countedAmount: '500',
       });
       expect(r.status).toBe(true);
@@ -644,17 +645,17 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({ _id: FAKE_ID, countedAmount: [{ paymenttype: 'Cash', value: 0 }] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
-        payment_Type: 'Cash',
+        payment_Type: 'Cash', lock_device_id: 'A',
         countedAmount: '500',
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({ _id: expect.anything(), countedAmount: [{ paymenttype: 'Cash', value: 0 }] }),
+        expect.objectContaining({ $set: { 'countedAmount.0.value': 500, updated_date: expect.any(Date) } })
       );
     });
     test('returns error on exception', async () => {
@@ -769,7 +770,12 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(r.message).toBe('Cash added successfully');
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update] = col.updateOne.mock.calls[0];
+      expect(filter.register_status).toBe(REGISTER_STATUS.OPENED);
+      expect(update.$set.updated_date).toBeInstanceOf(Date);
+      expect(update.$set.cashDenomDetail).toEqual([r.data.cashfield]);
+      expect(r.data.cashfield[1]).toEqual([200]);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
@@ -822,12 +828,15 @@ describe('RegisterRepository', () => {
     });
   });
 
+  const shift = {
+    registerId: FAKE_ID, licenseId: FAKE_LICENSE, branchId: FAKE_BRANCH,
+    userId: FAKE_USER, deviceId: 'device-A',
+  };
   describe('addSaleRegisterEntry', () => {
     test('pushes sale entry', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.addSaleRegisterEntry({
-        registerId: FAKE_ID,
-        licenseId: FAKE_LICENSE,
+        ...shift,
         registerData: { sale_id: FAKE_ID },
       });
       expect(r.status).toBe(true);
@@ -852,8 +861,8 @@ describe('RegisterRepository', () => {
     test('updates sale entry', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.updateSaleRegisterEntry({
+        ...shift,
         saleId: FAKE_ID,
-        licenseId: FAKE_LICENSE,
         registerData: {
           date: new Date(),
           register_amount: 100,
@@ -867,7 +876,13 @@ describe('RegisterRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.CHANGES_RETRIEVED);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          'register_sales.sale_id': expect.anything(),
+          register_sales: { $elemMatch: { $or: [
+            { sales_id: { $in: [expect.anything(), FAKE_ID] } },
+            { sales_id: null, sale_id: { $in: [expect.anything(), FAKE_ID] } },
+          ] } },
+          branch_id: FAKE_BRANCH,
+          register_status: 'Opened',
+          lock_device_id: 'device-A',
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })
@@ -921,6 +936,14 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).toHaveBeenCalledTimes(1);
     });
 
+    test('a lost race to claim a legacy session stops checkout', async () => {
+      const session = openSession(FAKE_USER);
+      delete session.lock_device_id;
+      col.findOne.mockResolvedValue(session);
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-A')).status).toBe(false);
+    });
+
     test('a stale device cannot save and is told how to resume', async () => {
       col.findOne.mockResolvedValue(openSession(FAKE_USER));
       const result = await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-B');
@@ -936,6 +959,21 @@ describe('RegisterRepository', () => {
       expect(result.message).toContain('opened by Priya');
       expect(col.updateOne).not.toHaveBeenCalled();
     });
+
+    test.each(['missing', 'replacement', 'other owner', 'concurrent close'])(
+      'resume-only command cannot create or transfer a changed session (%s)', async state => {
+        const session = openSession(state === 'other owner' ? FAKE_REG : FAKE_USER);
+        if (state === 'replacement') session._id = FAKE_BRANCH;
+        col.findOne.mockResolvedValue(state === 'missing' ? null : session);
+        col.updateOne.mockResolvedValue({ matchedCount: 0 });
+        const answer = await repo.registeraddInsert({
+          register_Id: FAKE_REG, expected_session: FAKE_ID, lock_device_id: 'device-B',
+        });
+        expect(answer).toMatchObject({ status: false, statusCode: 409 });
+        expect(col.updateOne).toHaveBeenCalledTimes(state === 'concurrent close' ? 1 : 0);
+        expect(col.insertOne).not.toHaveBeenCalled();
+      }
+    );
 
     test('same user on a DIFFERENT device resumes, and the lock transfers', async () => {
       col.findOne.mockResolvedValue(openSession(FAKE_USER));

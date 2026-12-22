@@ -6,7 +6,7 @@
  * invoiced sale is indistinguishable from a counter sale in the books.
  *
  *   - catalog lines at the invoiced price, discount and tax;
- *   - custom lines and positive charges as instant items (counted, taxed,
+ *   - custom lines as instant items and named fees as sale charges (counted,
  *     reported), deductions as the extra discount;
  *   - Unpaid, no register, the invoice's own customer or the shop default;
  *   - source_invoice_id on the sale, and the mirror run for the reply;
@@ -32,6 +32,10 @@ jest.mock('../../../src/repositories/item.repository', () => {
 const mockGetInvoice = jest.fn();
 jest.mock('../../../src/repositories/invoice.repository', () => {
   return class MockInvoiceRepository {
+    async reserveIssue() {
+      return { status: true, saleId: new (require('mongodb').ObjectId)() };
+    }
+    async releaseIssue() {}
     getInvoice(...a) {
       return mockGetInvoice(...a);
     }
@@ -43,6 +47,9 @@ jest.mock('../../../src/services/invoice-sync', () => ({
   syncSale: (...a) => mockSync(...a),
 }));
 
+jest.mock('../../../src/services/data-sharing', () => ({
+  scopeBranch: async (entity, branchId) => branchId,
+}));
 const collections = {};
 jest.mock('../../../src/models/base.model', () => ({
   getDb: async () => ({ collection: (name) => collections[name] }),
@@ -64,6 +71,7 @@ const ctx = {
   licenseId: LICENSE,
   userId: null,
   userName: 'owner',
+  allowLines: () => true,
   branchName: 'Main',
 };
 
@@ -178,17 +186,10 @@ test('the payload is the one the till would have built', async () => {
     item_status: 'instant',
     tax: 18,
   });
-  /* the positive charge is a line too; the deduction joins the extra discount */
-  expect(mockCreateInstant.mock.calls[1][0]).toMatchObject({
-    items_name: 'Freight',
-    items_selling_price: 40,
-    items_tax: 0,
-  });
-  expect(payload.items[2]).toMatchObject({
-    item_quantity: 1,
-    sale_inline_item_price: 40,
-    item_status: 'instant',
-  });
+  expect(mockCreateInstant).toHaveBeenCalledTimes(1);
+  expect(payload.items).toHaveLength(2);
+  expect(payload.charges).toEqual([{ name: 'Freight', amount: 40, taxed: false }]);
+  expect(payload.discount_description).toBe('Rebate −15.00');
   expect(payload.extra_discount).toBe(20);
   expect(payload.extra_discount_type).toBe('price');
   /* unpaid, no till, the invoice's customer with the record's tax facts */
@@ -269,6 +270,16 @@ test('discount fields: percent stays percent, an amount is spread per unit', () 
   expect(booking.discountFields({ qty: 4 })).toEqual({ amount: 0, percent: 0 });
 });
 
+test.each([
+  [3, 10, 10],
+  [7, 100, 28],
+  [100000, 0.01, 0.01],
+])('spread the computed line discount across %i units before rounding', (qty, value, computed) => {
+  const discount = { type: 'amount', value, computed };
+  const result = booking.discountFields({ qty, discount });
+  expect(result.amount * qty).toBeCloseTo(computed, 10);
+});
+
 test('an invoice originating from a markup quote books the final unit price', async () => {
   mockGetInvoice.mockResolvedValue({
     status: true,
@@ -302,4 +313,39 @@ test('an invoice originating from a markup quote books the final unit price', as
     tax: 18,
   });
   expect(payload.tax).toBe(43.2);
+});
+
+test('a discounted or price-adjusted draft needs current authority before creating any items or sale', async () => {
+  for (const allowLines of [undefined, () => false]) {
+    const denied = await booking.issueInvoice(INVOICE, { ...ctx, allowLines });
+    expect(denied.code).toBe('INVOICE_PERMISSION');
+  }
+  const special = invoice();
+  special.items[0].counter_price_override = true;
+  mockGetInvoice.mockResolvedValue({ status: true, data: special });
+  const denied = await booking.issueInvoice(INVOICE, { ...ctx, editPrices: false });
+  expect(denied.code).toBe('INVOICE_PERMISSION');
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+});
+
+test('legacy deductions funded partly by a fee keep their original booking basis', async () => {
+  const doc = invoice({ subtotal: 10, total: 30 });
+  const payload = await booking.buildSalePayload(doc, ctx, {createInstantItem:mockCreateInstant});
+  expect(payload.extra_discount).toBe(20);
+  expect(payload.charges).toEqual([]);
+  expect(payload.items[2]).toMatchObject({item_name:'Freight',item_status:'instant',item_price:40});
+});
+
+test('a restricted operator cannot issue a custom item and can still recover an existing booking', async () => {
+  const denied = await booking.issueInvoice(INVOICE, { ...ctx, quickSale: false });
+  expect(denied.code).toBe('INVOICE_PERMISSION');
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
+  mockGetInvoice.mockResolvedValue({
+    status: true, data: invoice({ status: 'unpaid', sale_id: new ObjectId(SALE), sale_number: 'S000042' }),
+  });
+  const recovery = await booking.issueInvoice(INVOICE, { ...ctx, quickSale: false, checkIssueOnly: true });
+  expect(recovery.data.already).toBe(true);
+  expect(mockProcessSale).not.toHaveBeenCalled();
 });

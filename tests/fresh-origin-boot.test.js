@@ -62,7 +62,7 @@ test('no direct timezone read feeds moment anywhere', () => {
 });
 
 test('commonDate itself goes through the accessor', () => {
-  const at = core.indexOf('commonDate: function ()');
+  const at = core.indexOf('commonDate: function (');
   const fn = core.slice(at, at + 400);
   assert.match(fn, /PosnicPro\.timeZone\(\)/);
 });

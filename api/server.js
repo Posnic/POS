@@ -116,6 +116,7 @@ const startServer = async () => {
       process.env.POSNIC_DESKTOP !== '1' && !require('./src/db/tenant-context').isMultiTenant();
     const server = app.listen(PORT, HOST, () => {
       server.once('close', require('./src/services/catalogue-sharing').start({ tenants: () => [{ db: mongoose.connection.db }] }));
+      server.once('close', require('./src/services/document-summaries').start({ tenants: () => [{ db: mongoose.connection.db }] }));
       server.once('close', require('./src/services/price-schedule-worker').start({
         tenants: () => [{ db: mongoose.connection.db }],
       }));

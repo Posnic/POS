@@ -32,9 +32,9 @@ PosnicPro.printTills = {
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
                 html += '<tr>'
-                    + '<td>' + $('<span>').text(r.label || '').html() + '</td>'
-                    + '<td class="text-muted">' + $('<span>').text(r.hint || '').html() + '</td>'
-                    + '<td>' + PosnicPro.printTills.seen(r.last_seen_at) + '</td>'
+                    + '<td><bdi>' + $('<span>').text(r.label || '').html() + '</bdi></td>'
+                    + '<td class="text-muted"><bdi>' + $('<span>').text(r.hint || '').html() + '</bdi></td>'
+                    + '<td><bdi>' + PosnicPro.printTills.seen(r.last_seen_at) + '</bdi></td>'
                     + '<td class="text-right">'
                     + '<button type="button" class="btn btn-sm btn-outline-danger print-till-forget"'
                     + ' data-id="' + $('<span>').text(r.id).html() + '">'
@@ -47,7 +47,7 @@ PosnicPro.printTills = {
                    source, so a sentence split across `+` arrives in the language
                    pack with the quotes and plus signs still in it. */
                 html = '<tr><td colspan="4" class="text-muted">'
-                    + '<lang class="lang_print_tills_none">No till has been allowed yet. Phones on the shop Wi-Fi print without this.</lang>'
+                    + '<bdi><lang class="lang_print_tills_none">No till has been allowed yet. Phones on the shop Wi-Fi print without this.</lang></bdi>'
                     + '</td></tr>';
             }
             body.html(html);

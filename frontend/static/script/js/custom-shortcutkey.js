@@ -393,7 +393,7 @@ $(document).ready(function () {
         'Alt+L': saleControl('Focus cart row · Enter to edit', 'tr[data-sale-edit]', true),
         'Alt+5': saleControl('Add discount', '#sale_add_discount'),
         'Alt+6': saleControl('Add charge', '#sale_add_charge'),
-        'Alt+7': saleControl('Coupon code', '#sales_coupon_code', true),
+        'Alt+7': saleControl('Coupon code', '#sales_coupon_code, #sales_coupon_clear', true),
         'Alt+8': saleControl('Sale note', '#click_sales_description'),
         'Alt+9': saleControl('Payment note', '#click_payment_description'),
         'Alt+R': saleControl('Focus return', '#check_button', true),
@@ -448,41 +448,22 @@ $(document).ready(function () {
         "dashboard": "HOME / D"
 };
     const defaults = Object.keys(TILL_KEYS);
-    // Use the key the keyboard layout produced, including non-Latin letters.
-    function chord(event) {
-        const native = event.originalEvent || event;
-        let key = event.key || native.key;
-        if (!key || native.isComposing || native.getModifierState?.('AltGraph') ||
-            /^(Control|Shift|Alt|Meta|AltGraph|Dead|Process|Unidentified|CapsLock|NumLock|ScrollLock)$/.test(key)) return '';
-        if (key === ' ') key = 'Space';
-        if (key.length === 1 && key.toUpperCase().length === 1) key = key.toUpperCase();
-        return (event.ctrlKey ? 'Ctrl+' : '') + (event.metaKey ? 'Meta+' : '') +
-            (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + key;
+    const bindings = window.createTillKeys(defaults, { get: key => PosnicPro.local.get(key) });
+    const { chord, validKey, profile, mapping } = bindings;
+    PosnicPro.tillDefaults = () => defaults.slice();
+    // Expose the validated profile, never raw local storage, to layout adapters.
+    PosnicPro.tillBindings = () => Object.fromEntries(mapping());
+    // Only bind the currently loaded bill. Never run create-only actions
+    // such as Hold and Clear on an existing sale.
+    function editingSale() {
+        const route = /^#\/sales\/([a-f0-9]{24})\/(hold|edit)$/i.exec(location.hash);
+        const sales = PosnicPro.sales, bill = sales?.EditRecentSaleParams;
+        if (!route || route[1] !== sales?.editSaleId || !bill) return false;
+        if (route[2] === 'hold') return bill.sale_process === 'Hold';
+        return sales.SaleAction === 'edit' && !sales.paymentOnlyMode && !sales.refundSaleAction &&
+            bill.payment_status === 'Paid' && ['Add', 'Edit'].includes(bill.sale_process);
     }
-    function validKey(key) {
-        return typeof key === 'string' && /^(Ctrl\+)?(Meta\+)?(Alt\+)?(Shift\+)?(\S|F(?:[1-9]|1\d|2[0-4])|Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Space|Enter)$/u.test(key) &&
-            !/^(Space|Enter|Backspace|Delete|Alt\+\/|Alt\+M|Alt\+F4|(?:Ctrl|Meta)\+(?:Enter|K|L|W|T|N|R|C|X|V|A|Z|Y|F|P)|Ctrl\+Shift\+T)$/.test(key);
-    }
-    function profile() {
-        try {
-            const user = PosnicPro.local.get('userid'), branch = PosnicPro.local.get('branch_id_set');
-            if (user && branch) return 'posnic.keys.v1.' + JSON.stringify([user, branch]);
-        } catch (_) { /* No personal shortcuts before sign-in. */ }
-        return '';
-    }
-    function mapping() {
-        const scope = profile();
-        const result = new Map(defaults.map(key => [key, key]));
-        if (!scope) return result;
-        try {
-            for (const [id, key] of Object.entries(JSON.parse(localStorage.getItem(scope) || '{}'))) {
-                if ((!defaults.includes(id) && !id.startsWith('page:') && !/^focus:(?:[a-z_-]+:[a-z_-]+|items_v2:iv2-[a-z_-]+)$/i.test(id)) || !validKey(key) ||
-                    (defaults.includes(key) && id !== key) || [...result.values()].includes(key)) continue;
-                result.set(id, key);
-            }
-        } catch (_) { /* Storage unavailable or invalid. Keep the built-in keys. */ }
-        return result;
-    }
+    const editKeys = new Set(['F2', 'F9']);
     function pages() {
         return PosnicPro.palette?.shortcutPages?.() || [];
     }
@@ -612,9 +593,10 @@ $(document).ready(function () {
             const el = byId(field);
             if (el?.closest('.page_loader')?.id === page) add(el,key);
         }
-        if (location.hash === '#/sales/new') {
+        if (location.hash === '#/sales/new' || editingSale()) {
             const controls = { F2:'sales_new_item_name', F3:'sales_customer_add_new', F4:'holdSaleButton', F8:'clearSaleButton' };
             for (const [id,binding] of Object.entries(TILL_KEYS)) {
+                if (editingSale() && !editKeys.has(id)) continue;
                 if (!allowed(binding,true)) continue;
                 const el = id === 'F9' ? $('#sales_new .change-pay-text').filter(':visible')[0] :
                     controls[id] ? byId(controls[id]) : binding.target?.();
@@ -703,7 +685,7 @@ $(document).ready(function () {
         const action = $('#keys_action'), choice = $('#keys_choice').val('');
         const editButton = $('#keys_manage');
         let editing = manage === true;
-        const defaultGuide = route === '#/sales/new' ? 'sale' : (currentControls.length ? 'page' : 'nav');
+        const defaultGuide = route === '#/sales/new' || editingSale() ? 'sale' : (currentControls.length ? 'page' : 'nav');
         let guideGroup = defaultGuide, guideQuery = '';
         group.val(editing ? 'sale' : initialGroup || defaultGuide);
 
@@ -719,9 +701,10 @@ $(document).ready(function () {
             if (mode === 'sale') {
                 for (const id of defaults) {
                     const binding = TILL_KEYS[id];
+                    if (!editing && editingSale() && !editKeys.has(id)) continue;
                     if (!allowed(binding, editing || route !== '#/sales/new')) continue;
                     entries.push({ id, label: binding.label, key: keys.get(id), original: id,
-                        run: route !== '#/sales/new' ? null : () => { if (allowed(binding)) binding.run(); } });
+                        run: route !== '#/sales/new' && !(editKeys.has(id) && editingSale()) ? null : () => { if (allowed(binding)) binding.run(); } });
                 }
             } else if (mode === 'page') {
                 for (const control of currentControls) {
@@ -779,10 +762,8 @@ $(document).ready(function () {
             list.find('button').each(function () {
                 $(this).toggleClass('border-primary', !!editing && !!id && $(this).data('shortcutId') === id);
             });
-            const conflict = [...mapping()].find(([other, value]) => other !== id && value === key);
-            const reserved = defaults.includes(key) && key !== id;
-            const owner = reserved ? key : conflict?.[0];
-            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && (!validKey(key) || key === 'F1') ? 'This key is reserved. Try another combination.' : owner ?
+            const { owner, reserved } = bindings.check(id, key);
+            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && reserved ? 'This key is reserved. Try another combination.' : owner ?
                 key + ' belongs to ' + (TILL_KEYS[owner]?.label || currentControls.find(item => item.id === owner)?.label || pages().find(p => 'page:' + p.hash === owner)?.name || 'another page') + '.' : '';
             message.text(error).toggleClass('text-danger', !!error);
             $('#keys_save').prop('disabled', !!error || !key);
@@ -791,12 +772,10 @@ $(document).ready(function () {
         }
         function save(reset) {
             if (!scope || scope !== profile() || !action.val() || (!reset && !validate())) return;
-            const keys = mapping(), id = action.val();
-            if (reset) keys.delete(id);
-            else keys.set(id, choice.val());
-            try {
-                localStorage.setItem(scope, JSON.stringify(Object.fromEntries([...keys].filter(([a,b]) => a !== b))));
-            } catch (_) { message.text('Could not save shortcuts on this device.'); return; }
+            if (!bindings.save(scope, action.val(), reset ? null : choice.val())) {
+                message.text('Could not save shortcuts on this device.');
+                return;
+            }
             search.val('');
             render();
             labelTillButtons();
@@ -1014,7 +993,7 @@ $(document).ready(function () {
             openPage(match[0].slice(5));
             return false;
         }
-        if (window.location.hash.slice(1) !== '/sales/new') return;
+        if (window.location.hash.slice(1) !== '/sales/new' && !(editKeys.has(match[0]) && editingSale())) return;
         var binding = TILL_KEYS[match[0]];
         if (!allowed(binding)) return;
         e.preventDefault();

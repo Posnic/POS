@@ -30,6 +30,99 @@ function setup() {
     return { dom, w, $: w.$, branch, design, sale, engine: w.PosnicPro.receiptDesigner };
 }
 
+test('sample tax choice follows branch and stays separate from saved receipt data', () => {
+    const { dom, engine, branch, design } = setup();
+    try {
+        const sample = (country, interstate, enabled = true) =>
+            engine.sampleReceipt({ ...branch, country, module_tax_enable: enabled }, design, '80', interstate);
+        assert.equal(sample('IN', false).receipt_tax_rows.length, 2);
+        assert.equal(sample('IN', true).receipt_tax_rows[0].label, 'IGST 5%');
+        assert.equal(sample('IN', true).items_total, 47.25);
+        assert.equal(sample('US', true).receipt_tax_rows[0].label, 'Sales Tax 5%');
+        assert.equal(sample('IN', true, false).items_total, 45);
+        assert.equal(sample('IN', true, false).receipt_tax_rows.length, 0);
+        assert.equal(branch.receipt_tax_rows, undefined);
+    } finally { dom.window.close(); }
+});
+
+test('standard reset keeps unavailable fields and private extensions while replacing visible overrides', () => {
+    const { dom, engine, design } = setup();
+    try {
+        const layout = design.layouts['80'];
+        const store = layout.blocks.find(b => b.type === 'store');
+        Object.assign(store, { extra: 'known elsewhere', nameText: 'Custom', fssaiText: 'Food', fssaiInHeader: true });
+        layout.blocks.push({ type: 'field', field: 'table', id: 'table' });
+        const next = engine.resetLayout('80', layout, { country: 'US' });
+        const reset = next.blocks.find(b => b.type === 'store');
+        assert.equal(reset.id, store.id);
+        assert.equal(reset.nameText, undefined);
+        assert.equal(reset.extra, store.extra);
+        assert.equal(reset.fssaiText, store.fssaiText);
+        assert.equal(reset.fssaiInHeader, true);
+        assert.equal(store.nameText, 'Custom');
+        assert.deepEqual(next.blocks.find(b => b.id === 'table'), layout.blocks.at(-1));
+        assert.equal(next.blocks.some(b => b.type === 'qr'), false);
+    } finally { dom.window.close(); }
+});
+
+test('stored receipt quotes render escaped delimiters once as plain text on every paper', () => {
+    const { dom, $, engine, sale } = setup();
+    try {
+        sale.receipt_quote = { source: 'custom', text: 'Fresh &lt;bread&gt; & tea\nநன்றி' };
+        for (const paper of Object.keys(contract.formats)) {
+            const output = $('<div>').html(engine.render(sale, paper, false));
+            assert.equal(output.find('.rd-quote').text(), 'Fresh <bread> & tea\nநன்றி');
+            assert.equal(output.find('bread').length, 0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('stored receipt labels show literal angle brackets without treating text as markup', () => {
+    const { dom, $, engine, sale, design } = setup();
+    try {
+        design.customHeading = 'Price &lt; 10';
+        const blocks = design.layouts['80'].blocks;
+        blocks.find(b => b.type === 'items').heading = 'Item &gt; name';
+        blocks.push(engine.block('text', {text:'Welcome &lt;daily&gt; & thanks'}));
+        const page = $('<div>').html(engine.render(sale, '80', false));
+        assert.match(page.text(), /Price < 10/);
+        assert.match(page.text(), /Item > name/);
+        assert.match(page.text(), /Welcome <daily> & thanks/);
+        assert.equal(page.find('daily').length, 0);
+    } finally { dom.window.close(); }
+});
+
+test('first receipt design respects stored thermal printer widths and the sheet override', () => {
+    const { dom, engine } = setup();
+    try {
+        for (const width of ['58', '80', '112']) {
+            for (const print_width of [width+'mm', width, Number(width)]) {
+                const design = engine.defaults({ print_type: 'standard', print_width });
+                assert.equal(design.defaultFormat, width);
+                assert.ok(design.layouts[width]);
+                assert.equal(engine.defaults({ print_type: 'a4', print_width }).defaultFormat, 'a4');
+            }
+        }
+        for (const print_width of ['158mm','58cm','58mmx', null, undefined])
+            assert.equal(engine.defaults({ print_width }).defaultFormat, '80');
+    } finally { dom.window.close(); }
+});
+
+test('receipt formats show the collected tip once and preserve billed revenue', () => {
+    const { dom, $, sale, engine } = setup();
+    for (const format of ['58','80','a4']) {
+        for (const collect of [true, false, 'false', 'true']) {
+            const saved = Object.freeze({ ...sale, tip_in_total: collect, tip_amount: 5 });
+            const included = String(collect) === 'true';
+            const receipt = $('<div>').html(engine.render(saved, format, false));
+            assert.equal(receipt.find('.rd-total-row').filter((_,el) => $(el).text().includes('Tip')).length, included ? 1 : 0);
+            assert.ok(receipt.find('.rd-grand-total').text().includes(included ? '31.00' : '26.00'));
+            assert.equal(saved.items_total, 26);
+        }
+    }
+    dom.window.close();
+});
+
 test('template defaults inherit wording but explicit custom headings remain literal', () => {
     const { dom, w, engine, sale, $ } = setup();
     w.eval(read('frontend/static/script/js/core/receipt-design-labels.js'));
@@ -70,6 +163,24 @@ test('reprints use frozen wording while design previews use current wording', ()
         assert.match(output.find('thead').text(), /Original article/);
         assert.ok(!engine.render(sale, format, true).includes('Original article'));
     }
+    dom.window.close();
+});
+
+test('built-in tenders follow document wording without modifying custom names or references', () => {
+    const { dom, w, engine, sale, $ } = setup();
+    w.PosnicPro.i18n.t = (key, fallback) => key === 'lang_cash' ? 'Today' : fallback;
+    sale.wording_snapshot = { schemaVersion: 1, locales: { en: { values: {
+        lang_cash: 'Original cash', lang_card: 'Original card', lang_wallet: 'Original wallet :'
+    } } } };
+    sale.multi_payment = { Cash: 10, Card: 8, Wallet: 4, 'Cash voucher': 4 };
+    for (const format of ['58','80','a4']) {
+        const output = $('<div>').html(engine.render(sale, format, false));
+        const methods = output.find('.rd-total-row span:first-child').toArray().map(el => el.textContent);
+        for (const label of ['Original cash','Original card','Original wallet','Cash voucher'])
+            assert.ok(methods.includes(label), methods.join(', '));
+    }
+    sale.captain_payments = [{ method: 'Card', printReference: true, reference: 'TX-991' }];
+    assert.match(engine.render(sale, '58', false), /Card · TX-991/);
     dom.window.close();
 });
 
@@ -167,6 +278,59 @@ test('paid receipts use settlement time on every paper format and keep it on rep
         assert.equal(engine.render(sale, format, false), first);
     }
     assert.equal(sale.created_date, '14/10/2026 8:50 AM');
+    dom.window.close();
+});
+
+test('mixed selling units stay distinct on narrow, sheet and custom receipts', () => {
+    const {dom,engine,sale,$,design}=setup();
+    sale.receipt_line_rows=[['Box',1],['Pc',1],['kg',0.1],['kg',0.2],['كيس <em>',2]].map(([unit,qty])=>
+        ({name:'Long product description for a short paper roll',unit,qty,rate:10,amount:qty*10}));
+    const original=JSON.stringify(sale.receipt_line_rows);
+    for(const format of Object.keys(contract.formats)) for(const showUnit of [true,false]){
+        for(const itemLayout of ['columns','compact',undefined]){
+            design.layouts[format].blocks=[{type:'items',itemLayout,showUnit,showRowNumbers:true,hsn:true},
+                {type:'field',field:'total_quantity'}];
+            const out=$('<div>').html(engine.render(sale,format,false));
+            const rows=out.find('tbody tr:not(.rd-total-quantity)');
+            assert.equal(rows.length,5);
+            sale.receipt_line_rows.forEach(({unit},i)=>{
+                const row=rows.eq(i).text();
+                assert.equal(row.split(unit).length,2,format+' '+itemLayout+' '+row);
+            });
+            assert.deepEqual(out.find('.rd-unit-sums bdi').toArray().map(el=>el.textContent),
+                ['1 Box','1 Pc','0.3 kg','2 كيس <em>']);
+            assert.equal(out.find('em').length,0);
+            const total=out.find('.rd-total-quantity td');
+            if(total.length)assert.equal(Number(total.attr('colspan')),out.find('thead th').length);
+        }
+    }
+    assert.equal(JSON.stringify(sale.receipt_line_rows),original);
+    dom.window.close();
+});
+
+test('Fast receipt keeps the separate quantities on all thermal widths',()=>{
+    const {dom,engine,sale}=setup();
+    try{
+        sale.receipt_line_rows=[{name:'Roll',qty:1,unit:'Box',rate:300,amount:300},
+            {name:'Roll',qty:1,unit:'Pc',rate:60,amount:60},{name:'Bread',qty:0.5,unit:'kg',rate:85,amount:42.5}];
+        for(const size of ['58','80','112']){
+            sale.receipt_designs.layouts[size].blocks=[{type:'items',itemLayout:'columns'},{type:'field',field:'total_quantity'}];
+            const lines=engine.fastLines(engine.render(sale,size,false));
+            const bytes=require('../src/receipt-fast').renderFastReceipt(lines,size).toString('ascii');
+            assert.match(bytes,/1 Box - 1 Pc - 0[.]5 kg/);
+            assert.match(bytes,/Roll Box/);
+            assert.match(bytes,/Bread kg/);
+        }
+    }finally{dom.window.close();}
+});
+
+test('unknown unit on an old sale is never added to measured quantities',()=>{
+    const {dom,engine,sale,$}=setup();
+    sale.receipt_line_rows=[{name:'Old',qty:2},{name:'Coffee',qty:0.5,unit:'kg'}];
+    sale.receipt_designs.layouts['58'].blocks=[{type:'items',itemLayout:'columns'},{type:'field',field:'total_quantity'}];
+    const out=$('<div>').html(engine.render(sale,'58',false));
+    assert.equal(out.find('.rd-unit-sums').text(),'2 Qty · 0.5 kg');
+    assert.equal(out.find('.rd-item-unit').text(),'kg');
     dom.window.close();
 });
 
@@ -1160,6 +1324,29 @@ test('short thermal headers label the bill only when space allows and never trun
     dom.window.close();
 });
 
+test('sheet formats honor saved transaction formats and cleared labels restore the default', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        sale.receipt_date = '12/20/2026 07:05 PM';
+        sale.receipt_date_order = 'mdy';
+        for (const format of Object.keys(contract.formats)) {
+            const block = design.layouts[format].blocks.find(b => b.type === 'transaction');
+            Object.assign(block, { dateFormat: 'ymd', timeFormat: '24h' });
+            const render = () => {
+                sale.receipt_designs = contract.normalize(design);
+                return $('<div>').html(engine.render(sale, format, false));
+            };
+            const selector = contract.formats[format].height ? '.rd-invoice-meta' : '.rd-transaction';
+            const expected = render().find(selector).text();
+            assert.match(expected, /2026-12-20 19:05/);
+            block.labelText = '   ';
+            assert.equal(render().find(selector).text(), expected);
+            block.timeFormat = 'none';
+            assert.doesNotMatch(render().find(selector).text(), /19:05|07:05/);
+        }
+    } finally { dom.window.close(); }
+});
+
 test('thermal receipt custom label and date/time choices survive normalization', () => {
     const { dom, engine, design, sale, $ } = setup();
     for (const format of ['58', '80']) {
@@ -1348,13 +1535,42 @@ test('first-time designs include customer details and greeting but preserve expl
     dom.window.close();
 });
 
+test('only an unset receipt greeting follows the language and original document wording', () => {
+    const { dom, w, engine, sale, $ } = setup();
+    try {
+        const current = engine.defaults({});
+        const i18n = w.PosnicPro.i18n;
+        const key = 'lang_rd_thank_you';
+        i18n.code = () => 'ta';
+        i18n.t = (id,fallback) => id===key ? 'Current shop' : fallback;
+        i18n._dict = { [key]:'Shipped' };
+        const snapshot = {schemaVersion:1,locales:{ta:{values:{[key]:'Sale <hello>'}}}};
+        const original = engine.defaults({},snapshot);
+        const fallback = engine.defaults({wording_snapshot:{schemaVersion:1,locales:{}}});
+        const custom = engine.defaults({footer_print:'Thank you! Visit again.'},snapshot);
+        const blank = engine.defaults({footer_print:''},snapshot);
+        const texts = layout => layout.blocks.filter(b=>b.type==='text').map(b=>b.text).join('');
+        for(const format of Object.keys(original.layouts)){
+            assert.equal(texts(original.layouts[format]),'Sale <hello>');
+            assert.equal(texts(fallback.layouts[format]),'Shipped');
+            assert.equal(texts(custom.layouts[format]),'Thank you! Visit again.');
+            assert.equal(texts(blank.layouts[format]),'');
+            assert.equal(texts(engine.standardLayout(format)),'Current shop');
+            const render = design => $('<div>').html(engine.render({...sale,receipt_designs:design,wording_snapshot:snapshot},format,false));
+            assert.match(render(current).text(),/Thank you! Visit again/);
+            assert.equal(render(original).find('hello').length,0);
+            assert.match(render(original).text(),/Sale <hello>/);
+        }
+    } finally { dom.window.close(); }
+});
+
 test('four-inch fixed columns give HSN its own column and keep quantity totals aligned', () => {
     const { dom, engine, sale, design, $ } = setup();
     for (const format of ['58', '80', '112']) {
         design.layouts[format].blocks = [{ type: 'items', itemLayout: 'columns', hsn: true }, { type: 'field', field: 'total_quantity' }];
     }
     sale.items[0].hsncode = '12345678';
-    sale.items.push({ item_name: 'Without HSN', item_price: 2, item_quantity: 1, total_amount: 2 });
+    sale.items.push({ item_name: 'Without HSN', item_unit: 'ea', item_price: 2, item_quantity: 1, total_amount: 2 });
     const output = $('<div>').html(engine.render(sale, '112', false));
     assert.deepEqual(output.find('thead th').map((_i, el) => $(el).text()).get(), ['Item name', 'HSN', 'Rate', 'Qty', 'Amount']);
     assert.equal(output.find('tbody tr').first().children().length, 5);
@@ -1637,6 +1853,22 @@ test('tax line display is a per-format print choice and never changes the payabl
     dom.window.close();
 });
 
+test('invoice receipts show recorded outstanding amounts even without a partial tender', () => {
+    const { dom, engine, sale, $ } = setup();
+    const totals = before => $('<div>').html(engine.render(sale, '80', before)).find('.rd-totals').text();
+    Object.assign(sale, { partial_check: 'false', payment_status: 'Unpaid', partial_balance: 0, payment_pending: 26 });
+    assert.doesNotMatch(totals(false), /Balance due/);
+    sale.source_invoice_id = 'issued';
+    assert.match(totals(false), /Balance due.*26\.00/s);
+    assert.doesNotMatch(totals(true), /Balance due/);
+    delete sale.source_invoice_id;
+    Object.assign(sale, { invoice_sale: true, payment_status: 'Partialy Paid', partial_balance: 10, payment_pending: 16 });
+    assert.match(totals(false), /Payments \/ credits.*10\.00.*Balance due.*16\.00/s);
+    delete sale.payment_pending;
+    assert.doesNotMatch(totals(false), /Balance due/);
+    dom.window.close();
+});
+
 test('hiding payment method removes cash and card without hiding totals or balance due', () => {
     const { dom, engine, design, sale, $ } = setup();
     Object.assign(sale, { payment_mode: 'Card', partial_check: true, partial_balance: 10, payment_pending: 16 });
@@ -1769,6 +2001,26 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
     dom.window.close();
 });
 
+test('refund history preserves original totals, precision and escaped references across paper sizes', () => {
+    const { dom, $, sale, engine } = setup();
+    const receipt_returns = { digits: 3, net: 12.875, refunded: 13.125, refunds: [
+        { reference: '<b>R1</b>', amount: 13.125, lines: [{ quantity: 1, unit: 'Box <b>', name: '<img src=x>' }],
+            methods: [{ method: 'Wallet', amount: 13.125 }], review: true }
+    ] };
+    for (const format of ['58','80','a4']) {
+        const doc = $('<div>').html(engine.render({ ...sale, receipt_returns },format,false));
+        const returns = doc.find('.rd-returns');
+        assert.equal(returns.length,1);
+        assert.equal(returns.find('img,b').length,0);
+        assert.match(returns.text(),/1 Box <b> × <img src=x>/);
+        assert.match(returns.text(),/Wallet.*13[.]125/);
+        assert.match(returns.text(),/Check refund status/);
+        assert.match(returns.find('.rd-grand-total').text(),/12[.]875/);
+        assert.match(doc.find('.rd-grand-total').first().text(),/26[.]000/);
+    }
+    dom.window.close();
+});
+
 test('rapid checkouts queue distinct receipts, skip duplicate clicks and survive a failed job', async () => {
     const { dom, w, engine, sale } = setup();
     const ids = [], options = { propagateFailure: true, preserveWorkspace: true };
@@ -1825,6 +2077,34 @@ test('receipt names restore encoded angle brackets once as printable text', () =
             const cell = $('<div>').html(engine.render(sale, size, false)).find('tbody td').first();
             assert.ok(cell.text().startsWith('Wrap <silver> & "gold" <em> &amp;lt;'));
             assert.equal(cell.find('silver,em').length,0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('wide receipt headings keep prices aligned and allow product names to wrap', () => {
+    const { dom, w, engine, design, sale, $ } = setup();
+    try {
+        w.eval(read('frontend/static/script/js/core/receipt-design-labels.js'));
+        for (const format of ['58','80']) {
+            const items = design.layouts[format].blocks.find(b => b.type === 'items');
+            Object.assign(items,{itemLayout:'columns',heading:'Custom item',showRowNumbers:false,showUnit:false});
+            const render = () => $('<div>').html(engine.render(sale,format,false));
+            const widths = output => output.find('col').toArray().map(col => parseInt(col.style.width,10));
+            w.PosnicPro.i18n.t = (key, fallback) => fallback;
+            const original = widths(render());
+            w.PosnicPro.i18n.t = (key, fallback) => key === 'lang_qty_title' ? 'அளவு' : fallback;
+            const localized = render();
+            const columns = widths(localized);
+            assert.equal(columns.reduce((a,b)=>a+b),100);
+            assert.equal(columns.at(-1),original.at(-1));
+            assert.equal(columns.at(-3),original.at(-3));
+            assert.ok(columns.at(-2)>original.at(-2));
+            assert.equal(localized.find('.rd-item-fixed').length,0);
+            assert.equal(localized.find('thead th').first().text(),'Custom item');
+            Object.assign(items,{showRowNumbers:true,showUnit:true});
+            const crowded = widths(render());
+            assert.equal(crowded.reduce((a,b)=>a+b),100);
+            assert.ok(crowded.every(width=>width>0));
         }
     } finally { dom.window.close(); }
 });

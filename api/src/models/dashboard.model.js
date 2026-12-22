@@ -1035,10 +1035,10 @@ class DashboardModel extends BaseModel {
       let groupDate;
       const filter = data.filter || 'month';
       if (filter === 'year') {
-        groupDate = { $month: { date: '$updated_date', timezone: this.timeZone } };
+        groupDate = { $month: { date: '$date', timezone: this.timeZone } };
       } else {
         groupDate = {
-          $dateToString: { format: '%Y-%m-%d', date: '$updated_date', timezone: this.timeZone },
+          $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: this.timeZone },
         };
       }
 

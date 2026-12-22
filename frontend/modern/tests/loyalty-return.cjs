@@ -1,0 +1,63 @@
+const assert=require('node:assert/strict');
+
+module.exports=async({page,db,key,capture,verifyFloat,touch,sale})=>{
+    const press=selector=>touch?page.tap(selector):page.click(selector);
+    const trigger=touch?'#receipt-status .return-items':'#sale-cart .return-items';
+    const submit='#refund .primary';
+    const close='#refund footer button:first-child';
+    const ledger=db.collection('loyalty_ledger');
+    const account=async()=>(await db.collection('customers').findOne({name:'Test customer'})).loyalty;
+    const receipt=()=>db.collection('sales').findOne({_id:sale._id});
+    const wait=text=>page.waitForFunction(s=>document.querySelector('#refund').innerText.includes(s),{timeout:6000},text);
+    assert.equal((await receipt()).loyalty_award?.points,12);
+    assert.equal((await account()).points,32);
+    await db.collection('loyalty_config').updateOne({enabled:true},{$set:{earn_amount:1}});
+    const original=await ledger.findOne({type:'earn'});
+    await ledger.deleteOne({_id:original._id});
+    await press(trigger);
+    await wait('issuing till');
+    assert.equal(await page.$eval(submit,el=>el.hidden),true);
+    await capture('points-replica');
+    await press(close);
+    await ledger.insertOne(original);
+    let balance=32;
+    for(const [index,count] of [4,8,0].entries()){
+        await press(trigger);
+        await page.waitForSelector('#refund .refund-line input',{visible:true,timeout:5000});
+        if(touch)await press('#refund .refund-line button:last-child');
+        else await key('ArrowUp');
+        await press(submit);
+        await wait('Return Total');
+        await wait('Points to remove');
+        assert.equal((await account()).points,balance);
+        const check=async()=>{
+            const rows=await page.$$eval('#refund section bdi',els=>els.map(el=>el.innerText.trim()));
+            if(count)assert.ok(rows.includes(String(count)),JSON.stringify(rows));
+            assert.ok(await page.$eval('#refund',el=>el.scrollWidth<=el.clientWidth+1));
+        };
+        await check();
+        await capture('points-review-'+index);
+        await page.$eval(submit,el=>{el.click();el.click();});
+        await wait('Refund recorded');
+        assert.doesNotMatch(await page.$eval('#receipt-status',el=>el.textContent),/32 points left/);
+        const bill=await receipt();
+        assert.equal(bill.items_return.length,index+1);
+        const row=bill.items_return[index].returnArray;
+        assert.equal(row.review_required,undefined);
+        assert.equal(row.points_reversed,count);
+        balance-=count;
+        assert.equal((await account()).points,balance);
+        await check();
+        await capture('points-done-'+index);
+        await press(close);
+    }
+    assert.equal((await account()).pointsEarned,0);
+    assert.deepEqual((await ledger.find({sale_id:sale._id}).toArray()).map(row=>row.points),[12,-4,-8]);
+    assert.equal(await db.collection('loyalty_checkouts').countDocuments(),0);
+    assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,10);
+    await verifyFloat(db,await db.collection('cashregister').findOne({}),25);
+    await press(trigger);
+    await wait('Earned points removed');
+    await capture('points-history');
+    console.log('PASS original 12, partial reversals 4/8/0, balance 20, stock 10, cash 25');
+};

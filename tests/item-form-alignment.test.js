@@ -580,11 +580,13 @@ test('select2 is initialised once, not once per option', () => {
 test('a select becomes a select2 before anything triggers change.select2', () => {
   /* Firing it first hands select2 a widget that does not exist yet. */
   const code = stripComments(itemsJs);
-  for (const m of code.matchAll(/\$\("?\.items_category"?\)\.val\(''\)\.trigger\('change\.select2'\)/g)) {
+  const resets = [...code.matchAll(/\$\("?\.items_category"?\)\.val\(''\)\.trigger\('change\.select2'\)/g)];
+  assert.ok(resets.length, 'no category resets inspected');
+  for (const m of resets) {
     const before = code.slice(Math.max(0, m.index - 320), m.index);
     assert.match(
       before,
-      /items_category"?\)\.select2\(\{/,
+      /items_category"?\)\.select2\(PosnicPro\.items\.pickerOptions\('lang_choose_a_category_2',/,
       'change.select2 fires before the select is initialised',
     );
   }

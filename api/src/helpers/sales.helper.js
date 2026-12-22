@@ -988,7 +988,7 @@ const parseBranchIdsFromRequest = (req) => {
   return { uniqueBranchIds, validBranchIds };
 };
 
-const formatSaleListEntry = (saleDoc) => {
+const formatSaleListEntry = (saleDoc, { receipt = false } = {}) => {
   if (!saleDoc) return null;
   const doc = typeof saleDoc.toObject === 'function' ? saleDoc.toObject() : saleDoc;
 
@@ -997,7 +997,7 @@ const formatSaleListEntry = (saleDoc) => {
   // when presenting it in the desktop list.
   const allocation = doc.captain_transfer_allocation;
   const money = require('../utils/currency');
-  const currency = allocation ? money.policy(allocation) : null;
+  const currency = allocation ? money.policy(allocation) : receipt ? require('./receipt-currency')(doc) : null;
   if (allocation) require('../utils/transfer-allocation').read(doc, currency);
   const amount = currency
     ? (value) => money.fromMinor(money.toMinor(value, currency), currency)
@@ -1044,7 +1044,8 @@ const formatSaleListEntry = (saleDoc) => {
 
   return {
     ...(currency
-      ? { currencyCode: currency.currencyCode, currencyDigits: currency.currencyDigits }
+      ? { currencyCode: currency.currencyCode, currencyDigits: currency.currencyDigits,
+        ...(receipt ? { currencySymbol: currency.currencySymbol } : {}) }
       : {}),
     _id: id,
     id,

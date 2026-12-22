@@ -31,8 +31,10 @@ function getDotted(obj, path) {
 function matches(doc, query) {
   return Object.keys(query).every((k) => {
     const qv = query[k];
-    const dv = doc[k];
+    const dv = getDotted(doc, k);
+    if (qv === null) return dv == null;
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$ne' in qv) return dv !== qv.$ne;
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
     }
@@ -51,8 +53,18 @@ function makeCollection(seed = [], aggregateResult = null) {
       docs.push({ ...doc });
       return { insertedId: doc._id || new ObjectId() };
     },
-    async updateOne(query, update) {
+    async deleteOne(query) {
+      const index = docs.findIndex(row => matches(row, query));
+      if (index < 0) return { deletedCount: 0 };
+      docs.splice(index, 1);
+      return { deletedCount: 1 };
+    },
+    async updateOne(query, update, options) {
       const doc = docs.find((d) => matches(d, query));
+      if (!doc && options?.upsert) {
+        docs.push({ ...query, ...update.$setOnInsert });
+        return { upsertedCount: 1 };
+      }
       if (!doc) return { matchedCount: 0, modifiedCount: 0 };
       if (update.$set) Object.keys(update.$set).forEach((p) => setDotted(doc, p, update.$set[p]));
       if (update.$inc)
@@ -265,6 +277,9 @@ describe('LoyaltyService.reverse (DB)', () => {
     expect(r.data.reversed).toBe(2);
     // earn reversed: -10 ; redeem reversed: +30 => net +20 on 80 => 100
     expect(customers._docs[0].loyalty.points).toBe(100);
+    expect(customers._docs[0].loyalty.pointsRedeemed).toBe(0);
+    expect(customers._docs[0].loyalty.pointsEarned).toBe(0);
+    expect((await svc.reverse(SALE_ID)).data.reversed).toBe(0);
     expect(ledger._docs.filter((e) => e.type === LEDGER_TYPE.REVERSE)).toHaveLength(2);
   });
 

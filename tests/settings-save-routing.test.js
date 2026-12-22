@@ -123,3 +123,43 @@ test('the single Core Save includes changed account sharing only after the branc
     assert.equal(sharing, 1, 'unchanged account sharing must not be overwritten');
     h.dom.window.close();
 });
+
+test('account sharing ignores stale loads and hides denied controls', () => {
+    const { dom, w, $ } = setup();
+    const state = { userid:'one', usertype:'owner', branch_id_set:'A' };
+    const reads = [];
+    const settings = w.PosnicPro.settings;
+    w.PosnicPro.local.get = key => state[key];
+    w.PosnicPro.get = (options, success, fail) => reads.push({options,success,fail});
+    $('body').append('<fieldset id="sharing_fieldset"><input type="checkbox" id="set_share_customers"></fieldset>');
+    settings.SHARING_KEYS = ['share_customers'];
+    for (const key of ['loadSharing','_sharingOn']) {
+        w.eval(blockAt(source, 'PosnicPro.settings.' + key + ' = function ('));
+    }
+    const ok = {type:'success',data:{values:{share_customers:true}}};
+    try {
+        settings.loadSharing();
+        settings.loadSharing();
+        assert.equal(reads.length,1);
+        state.userid = 'two';
+        settings.loadSharing();
+        reads[0].success(ok);
+        assert.equal($('#sharing_fieldset').prop('hidden'),true);
+        reads[1].success(ok);
+        assert.equal($('#set_share_customers').prop('checked'),true);
+        assert.equal($('#sharing_fieldset').prop('disabled'),false);
+        settings.loadSharing();
+        state.branch_id_set = 'B';
+        reads[2].success(ok);
+        assert.equal(settings._sharingLoaded,false);
+        state.usertype = 'admin';
+        settings.loadSharing();
+        reads[3].fail({status:403});
+        assert.equal($('#sharing_fieldset').prop('hidden'),true);
+        assert.equal($('#set_share_customers').prop('checked'),false);
+        state.usertype = 'cashier';
+        settings.loadSharing();
+        assert.equal(reads.length,4);
+        assert.equal($('#sharing_fieldset').prop('disabled'),true);
+    } finally { dom.window.close(); }
+});

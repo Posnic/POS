@@ -201,6 +201,30 @@ PosnicPro.loyalty = {
   // (when redemption is on) lets the cashier spend points as a discount. The
   // summary is cached so redeem-at-checkout can validate without another call.
 
+  showOutcome: function (sale) {
+    var result = $('#sale-loyalty-result').empty().prop('hidden', true);
+    if (!result.length) return;
+    var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+    if (sale.loyalty_pending) {
+      result.text(t('lang_loyalty_posting_pending', 'Sale saved. Check the points balance before another redemption.'))
+        .prop('hidden', false);
+      return;
+    }
+    var posted = sale.loyalty_result;
+    var earned = sale.loyalty_earned;
+    if (!posted && !earned) return;
+    var rows = $('<dl class="mb-0">');
+    function row(label, count) {
+      var line = $('<div class="d-flex justify-content-between align-items-baseline">').appendTo(rows);
+      $('<dt class="font-weight-normal">').text(label).appendTo(line);
+      $('<dd class="mb-0 font-weight-bold mx-1">').text(Number(count).toLocaleString()).appendTo(line);
+    }
+    if (posted) row(t('lang_loyalty_points_used', 'Points used'), posted.redeemed);
+    row(t('lang_points_earned', 'Points earned'), posted ? posted.earned : earned.points);
+    row(t('lang_loyalty_points_balance', 'Points balance'), posted ? posted.balance : earned.balance);
+    result.append(rows).prop('hidden', false);
+  },
+
   tillState: { customerId: null, summary: null, redeem: null },
 
   tillShow: function (customerId) {
@@ -209,8 +233,10 @@ PosnicPro.loyalty = {
       PosnicPro.loyalty.tillClear();
       return;
     }
+    var selection = PosnicPro.loyalty.tillState;
+    $('#sales_loyalty_panel').hide();
     PosnicPro.loyalty.summary(customerId, function (s) {
-      if (PosnicPro.loyalty.tillState.customerId !== customerId) return; // selection moved on
+      if (PosnicPro.loyalty.tillState !== selection) return; // selection moved on
       if (!s || !s.enabled) {
         PosnicPro.loyalty.tillClear();
         return;
@@ -307,6 +333,7 @@ PosnicPro.loyalty.recalc = function () {
 $(document).on('click', '#sales_loyalty_redeem_apply', function () {
   var st = PosnicPro.loyalty.tillState;
   if (!st || !st.customerId || !st.summary) return;
+  var preview = st.preview = {};
   var pts = PosnicPro.loyalty.num($('#sales_loyalty_redeem_points').val(), 0);
   if (pts <= 0) {
     PosnicPro.loyalty.tillState.redeem = null;
@@ -321,6 +348,7 @@ $(document).on('click', '#sales_loyalty_redeem_apply', function () {
       data: JSON.stringify({ redeemPoints: pts, billTotal: bill, availablePoints: st.summary.balance }),
     },
     function (res) {
+      if (st !== PosnicPro.loyalty.tillState || st.preview !== preview) return;
       var rd = res && res.data ? res.data.redeem : null;
       if (!res || res.type !== 'success' || !rd) {
         PosnicPro.alert('error', (res && res.message) || 'Could not apply points');
@@ -347,8 +375,15 @@ $(document).on('click', '#sales_loyalty_redeem_apply', function () {
 });
 
 $(document).on('click', '#sales_loyalty_redeem_clear', function () {
-  if (PosnicPro.loyalty.tillState) PosnicPro.loyalty.tillState.redeem = null;
+  if (PosnicPro.loyalty.tillState) {
+    PosnicPro.loyalty.tillState.preview = null;
+    PosnicPro.loyalty.tillState.redeem = null;
+  }
   $('#sales_loyalty_redeem_points').val('');
   $('#sales_loyalty_redeem_status').empty();
   PosnicPro.loyalty.recalc();
+  // Another till may have changed the available balance since the cashier
+  // applied this discount. Refresh only after the cashier chooses to clear.
+  var customerId = PosnicPro.loyalty.tillState && PosnicPro.loyalty.tillState.customerId;
+  if (customerId) PosnicPro.loyalty.tillShow(customerId);
 });

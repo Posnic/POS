@@ -258,6 +258,7 @@ test('invoice and quotation PDFs use actual A4, A5 and Letter pages with content
   const source = read('frontend/static/script/js/modules/js/sales.js');
   const from = source.indexOf('PosnicPro.quotes = {'), end = source.indexOf('\n};', from) + 3;
   const PosnicPro = { i18n: { t: (_key, text) => text }, local: { get: () => 'Rs' } };
+  vm.runInNewContext(read('frontend/static/script/js/core/document-pdf.js'), { PosnicPro });
   vm.runInNewContext(source.slice(from, end), { PosnicPro });
   const builder = PosnicPro.quotes._buildPdf;
   for (const [paper, width, height] of [['a4', 210, 297], ['a5', 148, 210], ['letter', 215.9, 279.4]]) {
@@ -687,6 +688,41 @@ test('driver details stay plain text and paper detection respects explicit therm
   assert.equal(mode.val(),'fast');
   assert.equal(row.find('[data-setting=paper]').val(),'80mm');
   assert.match(note.text(),/58 mm/);
+});
+
+test('shared invoice renderer keeps sale, payment and document currencies aligned', () => {
+  const { jsPDF } = require('../frontend/static/script/js/jspdf.umd.min.js');
+  for (const [sign,code] of [['€','EUR'],['£','GBP'],['₹','Rs'],['KES','KES']]) {
+    const PosnicPro = { i18n: { t: (_key, text) => text }, local: { get: key => key==='currencySign'?sign:'' } };
+    vm.runInNewContext(read('frontend/static/script/js/core/document-pdf.js'), { PosnicPro });
+    const api = PosnicPro.documentPdf;
+    const paper = { invoice_id:'INV-004', sale_id:true, sale_number:'S-1', status:'partial',
+      created_date:'2026-12-19', due_date:'2028-02-29', paid_amount:30, balance:50, sale_total:80,
+      subtotal:80.05, total:80.05, items:[{item_name:'Cake', qty:1, unit_price:80.05, line_total:80.05}] };
+    const message=api.invoiceMessage(paper,'Bakery');
+    for(const amount of ['80.05','80.00','30.00','50.00'])assert.ok(message.includes(code+' '+amount));
+    assert.match(message,/Due date: 2028-02-29/);
+    assert.match(message,/Cake/);
+    const linked=api.invoiceMessage(paper,'Bakery',sign,'https://example.test/document');
+    assert.ok(linked.includes('https://example.test/document') && !linked.includes('Cake'));
+    for(const field of ['payment_check','pending_receipt','issue_pending']){
+      assert.equal(api.invoiceMessage({...paper,[field]:{}},'Bakery'),'');
+    }
+    const draft=api.invoiceMessage({...paper,status:'draft',sale_id:null},'Bakery');
+    assert.match(draft,/Proforma invoice INV-004/);
+    assert.doesNotMatch(draft,/Balance due|Paid/);
+    assert.doesNotMatch(api.invoiceMessage({...paper,status:'paid',paid_amount:80,balance:0},'Bakery'),/Balance due|Due date/);
+    assert.equal(api.invoiceMessage({...paper,status:'cancelled',cancel_reason:'private'},'Bakery'),
+      'Bakery\nInvoice INV-004\nCancelled');
+    const options = api._pdfOpts(paper);
+    const output = api._buildPdf(jsPDF,paper,{name:'Sample'},null,options).output();
+    for (const amount of ['80.05','80.00','30.00','50.00'])assert.ok(output.includes(code+' '+amount));
+    if (sign!=='₹')assert.ok(!output.includes('Rs '));
+    assert.ok(output.includes('29/02/2028'));
+    assert.equal(api._pdfOpts({...paper,payment_check:{}}).afterTotal.length,0);
+    assert.equal(api._pdfOpts({...paper,status:'cancelled',sale_id:null}).stamp,'CANCELLED');
+    assert.equal(api._pdfOpts({...paper,status:'draft',sale_id:null}).title,'PROFORMA INVOICE');
+  }
 });
 
 test('product label test uses a single bounded sample at the selected roll size', async t => {

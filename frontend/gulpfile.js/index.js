@@ -43,6 +43,12 @@ function buildHtml(cb) {
  * has actually finished. The explicit pages copy is gone: static/pages is
  * already inside this glob, and it only ever existed to paper over the race.
  */
+// The bundled editable stylesheet resolves ../img relative to public/style.
+const editableImages = 'static/style/plugins/bootstrap-xeditable/img/{clear.png,loading.gif}';
+function copyEditableImages() {
+    return src(editableImages, { encoding: false }).pipe(dest(publicDir + '/img'));
+}
+
 function copyStatic() {
     // Forward slashes, not path.sep. A glob is not a filesystem path: it uses
     // "/" on every platform. Built with path.sep this pattern became
@@ -90,6 +96,9 @@ function copyLazyScripts(cb) {
     const pathx = require('path');
     const LAZY = [
         ['static/script/js/jspdf.umd.min.js', 'jspdf2.js'],
+        ['node_modules/pdfjs-dist/build/pdf.min.mjs', 'pdf.min.mjs'],
+        ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'pdf.worker.min.mjs'],
+        ['node_modules/pdfjs-dist/LICENSE', 'pdfjs-LICENSE.txt'],
         ['static/script/js/html2canvas.min.js', 'html2canvas.js'],
         ['static/script/js/sortable.min.js', 'sortable.js'],
         ['static/script/js/plugins/summernote/summernote-bs4.js', 'summernote.js'],
@@ -141,6 +150,7 @@ exports.default = function() {
     watch(['**/*.html', '!static/**', '!public/**'], series(buildHtml, fingerprintAssets, buildServiceWorker));
     watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], copyRootPublicFiles);
     watch('static/style/**/*.css', series(buildCss, fingerprintAssets, buildServiceWorker));
+    watch(editableImages, copyEditableImages);
     watch('static/style/**/*.scss', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/script/**/*.js', series(buildJs, fingerprintAssets, buildServiceWorker));
     watch('static/script/vendor/**/*', copyVendorScripts);
@@ -149,7 +159,7 @@ exports.default = function() {
 exports.js = buildJs
 exports.css = buildCss
 exports.html = buildHtml
-exports.static = copyStatic
+exports.static = parallel(copyStatic, copyEditableImages)
 exports.rootPublicFiles = copyRootPublicFiles
 exports.vendorScripts = copyVendorScripts
 /* The service worker hashes the built bundles, so it must run after them. */
@@ -294,4 +304,21 @@ function buildLangPacks(cb) {
 }
 exports.langPacks = buildLangPacks;
 
-exports.build = series(parallel(copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+function copyReceiptContracts() {
+    return src(['../src/receipt-page-layout.js', '../api/src/helpers/receipt-design.js', '../api/src/helpers/sale-payment-summary.js'],
+        { encoding: false }).pipe(dest(publicDir + '/script/modern'));
+}
+function copyModern() {
+    // Explicit manifest keeps fixtures and tests out of the installed client.
+    return src([
+        'modern/{drawer,refund,exchange,quotation,quote-browser,quote-pricing,quote-layout,quote-decision,invoice-payment,invoice-details,invoice-paper,invoice-message,invoice-custom,invoice-money,invoice-products,receipt,receipt-blocks,receipt-media,receipt-quotes,receipt-sample,receipt-view,receipt-picker,receipt-audit,payment-correction,retail-correction,receipt-editor,receipt-output,receipt-share,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,sale-notes,sale-time,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
+        'static/script/js/jquery.min.js', 'static/script/js/jquery-barcode.min.js',
+        'static/script/js/core/{document-pdf,print-assets,print-settings,receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
+        'static/script/js/modules/js/{order-journal,weight-bridge,salesperson}.js', 'static/style/css/theme-variables.css'
+    ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
+}
+function copyModernPage() {
+    return src('modern/modern.html').pipe(dest(publicDir));
+}
+
+exports.build = series(parallel(copyReceiptContracts, copyModern, copyModernPage, copyRootPublicFiles, copyStatic, copyEditableImages, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

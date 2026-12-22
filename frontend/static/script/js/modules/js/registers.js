@@ -153,14 +153,15 @@ PosnicPro.registers = {
     },
 
     //  Get cash register data and display function on whole
-    cashReportRegister: function (id) {
+    cashReportRegister: function (id, reviewMethod) {
+        if (PosnicPro.registers.countSaving) return;
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
         PosnicPro.registers.reportReady = false;
         $('.register_details_data,.register_details_visibledata').hide();
         $('#register_cloeButton').prop('disabled', true);
         let loader = $(".loader-table-cashRegister");
-        loader.find('.loadingSpinner,.register-load-error').remove();
+        loader.find('.loadingSpinner,.register-load-error,.register-count-error,.register-count-status').remove();
         function failLoad(detail) {
             $('.register_details_data,.register_details_visibledata').hide();
             PosnicPro.registers.reportReady = false;
@@ -223,7 +224,7 @@ PosnicPro.registers = {
                 // Initialize denomination buttons
                 PosnicPro.registers.initRegisterDenominationButtons();
 
-                if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
+                if (Array.isArray(data.cashDenomDetail) && data.cashDenomDetail.length) {
                     PosnicPro.registers.viewDenomination(data.cashDenomDetail['0']);
                     $('#updateDenominationBtn').show();
                     $('#saveDenominationBtn').hide();
@@ -242,6 +243,8 @@ PosnicPro.registers = {
                 PosnicPro.local.set('openDate', data.register_opendate);
                 $('#reg_upd_id').val(data._id);
                 PosnicPro.local.set('cash_register_id', data._id);
+                PosnicPro.registers.reviewedSession = data._id;
+                PosnicPro.registers.reviewedCounts = undefined;
 
                 // Get register_id - handle both ObjectId format and string
                 console.log('Raw data.register_id:', data.register_id, 'Type:', typeof data.register_id);
@@ -328,18 +331,11 @@ PosnicPro.registers = {
                     var currency = PosnicPro.local.get('currencySign');
                     $('#payment_tally_tbody').empty();
 
-                    // Calculate denomination total for cash
-                    var denomTotal = 0;
-                    if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
-                        $.each(data.cashDenomDetail['0'], function (index, val) {
-                            for (var i = 0; i < val.length; i++) {
-                                denomTotal += parseFloat(val[i].amount);
-                            }
-                        });
-                    }
-
                     // Store counted amounts from database
-                    var countedAmounts = {};
+                    var register = PosnicPro.registers;
+                    var countedAmounts = Object.create(null);
+                    var countStatus = $('<div role="status" class="register-count-status"></div>')
+                        .insertBefore($('#payment_tally_tbody').closest('.table-responsive'));
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
                         data.countedAmount.forEach(function(item) {
                             if (item.paymenttype) {
@@ -348,12 +344,16 @@ PosnicPro.registers = {
                         });
                     }
 
+                    register.reviewedCounts = countedAmounts;
                     // Build rows for each payment method in paymentTally
                     $.each(data.paymentTally, function(method, expectedAmount) {
                         var methodLower = method.toLowerCase();
                         var methodId = methodLower.replace(/\s+/g, '_');
-                        var countedAmount = countedAmounts[methodLower] || 0;
-                        var difference = countedAmount - expectedAmount;
+                        // A blind close records no variance. Only an explicit count,
+                        // including zero, can establish an overage or shortage.
+                        var countedAmount = countedAmounts[methodLower];
+                        var countedText = countedAmount === undefined ? '' : countedAmount.toFixed(2);
+                        var difference = countedAmount === undefined ? '—' : (countedAmount - expectedAmount).toFixed(2);
 
                         var displayName = method;
                         if (methodLower === 'cash') {
@@ -364,19 +364,21 @@ PosnicPro.registers = {
                             '<th>' + displayName + '</th>' +
                             '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(2) + '</span></td>' +
                             '<td><div class="form-group mb-0">' +
-                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedAmount.toFixed(2) + '</a>' +
+                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedText + '</a>' +
                             '</div></td>' +
-                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + difference.toFixed(2) + '</span></td>' +
+                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + difference + '</span></td>' +
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
                             '</tr>';
 
                         $('#payment_tally_tbody').append(trow);
 
                         // Initialize editable for counted amount with backend save
-                        $('#counted_' + methodId + '_amount').editable({
+                        var countField = $('#counted_' + methodId + '_amount');
+                        countField.attr('aria-label', PosnicPro.i18n.t('lang_enter', 'Enter ').trim() + ' ' + method);
+                        countField.editable({
                             type: 'text',
                             pk: 1,
-                            emptytext: '..',
+                            emptytext: '—',
                             title: PosnicPro.i18n.t('lang_enter', 'Enter ') + method + ' Amount',
                             inputclass: 'form-control form-control-sm',
                             validate: function (value) {
@@ -388,32 +390,53 @@ PosnicPro.registers = {
                                 }
                             },
                             success: function (k, val) {
-                                var countedData = {
-                                    register_row_Id: $('#reg_upd_id').val(),
-                                    countedAmount: parseFloat(val),
-                                    payment_Type: methodLower
-                                };
-                                var params = {
+                                if (register.countSaving || !register.reportReady ||
+                                    register.reportRequestId !== requestId) return 'Check the register before continuing.';
+                                register.countSaving = true;
+                                register.reportReady = false;
+                                $('#register_cloeButton').prop('disabled', true);
+                                countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_register_saving_count', 'Saving count…')));
+                                function uncertain() {
+                                    register.countSaving = false;
+                                    register.countUnconfirmed = true;
+                                    countStatus.empty().addClass('register-count-error');
+                                    countStatus.append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_count_unconfirmed_check_the_saved_amount_b', 'Count unconfirmed. Check the saved amount before closing.') + ' '));
+                                    $('<button type="button"></button>')
+                                        .text(PosnicPro.i18n.t('lang_check_saved_count', 'Check saved count')).on('click', function () {
+                                            register.cashReportRegister(id, methodId);
+                                        }).appendTo(countStatus);
+                                    countField.editable('setValue', countedAmounts[methodLower] === undefined ? null : countedAmounts[methodLower]);
+                                    if (countedAmounts[methodLower] === undefined) countField.text('—');
+                                    // Focus after the inline editor finishes returning focus to its link.
+                                    window.requestAnimationFrame(function () {
+                                        countStatus.find('button').trigger('focus');
+                                    });
+                                }
+                                PosnicPro.request({
                                     method: 'POST',
                                     url: 'registers/registerCountedAmount',
-                                    data: JSON.stringify(countedData)
-                                };
-                                PosnicPro.request(params, function (response) {
-                                    if (response.type === 'success') {
-                                        // Update difference
-                                        var expected = parseFloat($('#expected_' + methodId + '_amount').text()) || 0;
-                                        var counted = parseFloat(val) || 0;
-                                        var diff = counted - expected;
-                                        $('#diffrent_' + methodId + '_amount').text(diff.toFixed(2));
-                                    }
-                                }, function (xhr) {
-                                    var response = jQuery.parseJSON(xhr.responseText);
-                                    PosnicPro.alert(response.type, response.message);
-                                });
+                                    quietStatuses: [0, 502, 503, 504],
+                                    timeout: 20000,
+                                    data: JSON.stringify({
+                                        register_row_Id: data._id,
+                                        countedAmount: Number(val),
+                                        payment_Type: methodLower
+                                    })
+                                }, function (response) {
+                                    if (!response || response.type !== 'success') return uncertain();
+                                    countedAmounts[methodLower] = Number(val);
+                                    var expected = Number($('#expected_' + methodId + '_amount').text());
+                                    $('#diffrent_' + methodId + '_amount').text((Number(val) - expected).toFixed(2));
+                                    register.countSaving = false;
+                                    register.reportReady = true;
+                                    countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_count_saved', 'Count saved.')));
+                                    $('#register_cloeButton').prop('disabled', false);
+                                }, uncertain);
                             }
                         });
 
-                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount);
+                        countField.editable('setValue', countedAmount === undefined ? null : countedAmount);
+                        if (countedAmount === undefined) countField.text('—');
 
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {
@@ -427,7 +450,7 @@ PosnicPro.registers = {
                 }
 
                 $.each(data.register_sales, function (index, val) {
-                    total_sum = data.register_sales.length;
+                    if (!val.refund_id) total_sum += 1;
                     return_sum += val.registerItems_return_total;
                     if (val.register_paymentmode === 'Pending') {
                         total_pending_sum += val.register_amount;
@@ -462,9 +485,15 @@ PosnicPro.registers = {
                 PosnicPro.registers.checkDenominationAccess(total_saleAmount);
                 (data.payment_note !== '') ? $('#register_add_payment_description').editable('setValue', data.payment_note) :
                         $('#register_add_payment_description').editable('setValue', '');
+                PosnicPro.registers.countUnconfirmed = false;
                 PosnicPro.registers.reportReady = true;
                 $('.register_details_data,.register_details_visibledata').show();
                 $('#register_cloeButton').prop('disabled', false);
+                if (reviewMethod && countStatus) {
+                    countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_register_reloaded_review_the_count_before', 'Register reloaded. Review the count before closing.')));
+                    var reviewed = document.getElementById('counted_' + reviewMethod + '_amount');
+                    if (reviewed) reviewed.focus();
+                }
             } catch (error) {
                 console.error('Cash Register report rendering failed:', error);
                 failLoad('The register data could not be displayed. Please share this error with support: ' + error.message);
@@ -498,12 +527,15 @@ PosnicPro.registers = {
         PosnicPro.registers.addLineTable = registerNameClose
     },
     viewDenomination: function (data) {
-        $("#denomination_table tbody tr").remove();
+        // The table contains the permanent total row, even after a reload.
         $('#addCashcalculation').hide();
         $('#editCashcalculation').hide();
         var currency = PosnicPro.local.get('currencySign');
         
-        // Reset denomination counts
+        // A refreshed snapshot can omit denominations previously counted.
+        $('#register_render_amount [id^="register-count-"]').text('0').hide();
+        $('#register_render_amount [id^="register-controls-"]').hide();
+        $('#register_render_amount .has-count').removeClass('has-count');
         if (PosnicPro.registers.registerDenominationCounts) {
             for (let denom in PosnicPro.registers.registerDenominationCounts) {
                 PosnicPro.registers.registerDenominationCounts[denom] = 0;
@@ -512,6 +544,8 @@ PosnicPro.registers = {
         
         var denomTotal = 0;
         $.each(data, function (index, val) {
+            // The saved snapshot also contains remove_id, the register key.
+            if (!Array.isArray(val)) return;
             for (var i = 0; i < val.length; i++) {
                 denomTotal += parseFloat(val[i].amount);
                 
@@ -522,19 +556,15 @@ PosnicPro.registers = {
                     PosnicPro.registers.registerDenominationCounts[denomValue] = count;
                     
                     // Update UI
-                    let $countBadge = $('#register-count-' + denomValue);
-                    let $denomBtn = $('#register-denom-btn-' + denomValue);
-                    let $controls = $('#register-controls-' + denomValue);
+                    let $countBadge = $(document.getElementById('register-count-' + denomValue));
+                    let $denomBtn = $(document.getElementById('register-denom-btn-' + denomValue));
+                    let $controls = $(document.getElementById('register-controls-' + denomValue));
                     
                     $countBadge.text(count);
                     if (count > 0) {
                         $countBadge.css('display', 'inline-block');
                         $controls.css('display', 'flex');
-                        $denomBtn.css({
-                            'background': '#3498db',
-                            'color': '#fff',
-                            'border-color': '#3498db'
-                        });
+                        $denomBtn.addClass('has-count');
                     }
                 }
             }
@@ -557,14 +587,33 @@ PosnicPro.registers = {
             $('#delete_denomination_modal').modal('hide');
             $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
         } else {
-            $('#delete_denomination_modal').modal('show');
+            $('#delete_denomination_modal').data('session', PosnicPro.registers.reviewedSession)
+                .one('shown.bs.modal', function () {
+                    $(this).find('.modal-footer [data-dismiss]').trigger('focus');
+                }).one('hidden.bs.modal', function () {
+                    const trigger = $('#updateDenominationBtn + button:enabled:visible');
+                    (trigger.length ? trigger : $('#saveDenominationBtn:enabled:visible')).trigger('focus');
+                }).modal('show');
         }
     },
+    // Other dashboard panels also write PosnicPro.record_id. A count
+    // belongs only to the drawer whose summary the cashier reviewed.
+    denominationSessionReady: function () {
+        const session = PosnicPro.registers.reviewedSession;
+        if (session && session === PosnicPro.local.get('cash_register_id')) return true;
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_register_changed_reload_cash_register', 'The register changed. Reload Cash Register before closing.'));
+        return false;
+    },
     deleteDenominationConfirmed: function () {
+        if (!PosnicPro.registers.denominationSessionReady() ||
+            $('#delete_denomination_modal').data('session') !== PosnicPro.registers.reviewedSession) {
+            $('#delete_denomination_modal').modal('hide');
+            return false;
+        }
         var params = {
             url: 'registers/deleteCashDenomination',
             data: JSON.stringify({
-                id: PosnicPro.record_id
+                id: PosnicPro.registers.reviewedSession
             })
         };
         PosnicPro.delete(params, function (response) {
@@ -587,11 +636,7 @@ PosnicPro.registers = {
                     $(this).text('0').css('display', 'none');
                 });
                 $('#register_render_amount').find('[id^="register-controls-"]').css('display', 'none');
-                $('#register_render_amount').find('[id^="register-denom-btn-"]').css({
-                    'background': '#fff',
-                    'color': '#3498db',
-                    'border-color': '#3498db'
-                });
+                $('#register_render_amount').find('[id^="register-denom-btn-"]').removeClass('has-count');
 
                 // After delete, user should create new denomination set
                 $('#saveDenominationBtn').show();
@@ -609,9 +654,15 @@ PosnicPro.registers = {
     },
     //register closing form when click close button on cash register
     registercloseFormSubmit: function () {
-        if (PosnicPro.registers.reportReady !== true) return false;
+        if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.countSaving ||
+            PosnicPro.registers.countUnconfirmed) return false;
+        if (PosnicPro.registers.reviewedSession !== PosnicPro.local.get('cash_register_id')) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_register_changed_reload_cash_register', 'The register changed. Reload Cash Register before closing.'));
+            return false;
+        }
         let registerCloseData = {
-            cash_register_id: PosnicPro.local.get('cash_register_id')
+            cash_register_id: PosnicPro.registers.reviewedSession,
+            reviewed_counts: PosnicPro.registers.reviewedCounts
         };
         let params = {
             method: 'POST',
@@ -626,13 +677,12 @@ PosnicPro.registers = {
                 $(".cash_Outtable").empty('');
                 $("#register_open_float").val('0.00');
                 $("#register_add_payment_description").val('');
-                $("#denomination_table tbody tr").html('');
                 $("#denomTotal").html('');
                 // $('#addCashcalculation').show(); // Hidden by user request
                 $('#editCashcalculation').hide();
                 PosnicPro.local.set('Registerstatus', 'Closed');
                 PosnicPro.local.set('userRegisterStatus', 'Closed');
-                PosnicPro.registers.printRegisterscreen(PosnicPro.local.get('cash_register_id'));
+                PosnicPro.registers.printRegisterscreen(registerCloseData.cash_register_id);
                 $('.register_details_data').hide();
                 PosnicPro.registers.renderOverview();
                 $(".register_details_visibledata").hide();
@@ -649,6 +699,10 @@ PosnicPro.registers = {
     },
 
     branchChangeCloseRegisterFormSubmit: function () {
+        if (PosnicPro.registers.countSaving || PosnicPro.registers.countUnconfirmed) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_check_the_saved_register_count_before_chan', 'Check the saved register count before changing branches.'));
+            return false;
+        }
         let registerCloseData = {
             cash_register_id: PosnicPro.local.get('cash_register_id')
         };
@@ -703,7 +757,7 @@ PosnicPro.registers = {
                 var $row = $(this);
                 var paymentType = $row.find('th').text().trim();
                 var expectedAmount = $row.find('span[id^="expected_"]').text().trim();
-                var countedAmount = $row.find('a[id^="counted_"]').text().trim() || '0';
+                var countedAmount = $row.find('a[id^="counted_"]').text().trim() || '—';
                 var diffAmount = $row.find('span[id^="diffrent_"]').text().trim();
                 
                 if (paymentType && paymentType !== '') {
@@ -822,9 +876,8 @@ PosnicPro.registers = {
                         $('#expected_cash_amount').text(newExpected.toFixed(2));
                         
                         // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
+                        var counted = parseFloat($('#counted_cash_amount').text());
+                        $('#diffrent_cash_amount').text(Number.isFinite(counted) ? (counted - newExpected).toFixed(2) : '—');
                     }
                     
                     // Add Cash Out entry to table if amount > 0
@@ -842,9 +895,8 @@ PosnicPro.registers = {
                         $('#expected_cash_amount').text(newExpected.toFixed(2));
                         
                         // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
+                        var counted = parseFloat($('#counted_cash_amount').text());
+                        $('#diffrent_cash_amount').text(Number.isFinite(counted) ? (counted - newExpected).toFixed(2) : '—');
                     }
                     
                     // Clear form fields
@@ -1013,7 +1065,7 @@ PosnicPro.registers = {
         var params = {
             url: url,
             data: {
-                id: PosnicPro.record_id
+                id: PosnicPro.registers.reviewedSession
             }
         };
         PosnicPro.get(params, function (response) {
@@ -1061,7 +1113,7 @@ PosnicPro.registers = {
             };
         }).get(denom_detail);
         var register_data = {
-            register_id: PosnicPro.record_id
+            register_id: PosnicPro.registers.reviewedSession
         };
         var denom_data = {
             denomination_values: denom_detail
@@ -1133,7 +1185,7 @@ jQuery('.close_cashinOutbutton').click(function () {
 PosnicPro.registers.checkDenominationAccess = function(totalSales) {
     if (totalSales <= 0) {
         // Disable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', true).css({
+        $('#register_render_amount button').prop('disabled', true).css({
             'opacity': '0.5',
             'cursor': 'not-allowed'
         });
@@ -1144,7 +1196,7 @@ PosnicPro.registers.checkDenominationAccess = function(totalSales) {
         });
     } else {
         // Enable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', false).css({
+        $('#register_render_amount button').prop('disabled', false).css({
             'opacity': '1',
             'cursor': 'pointer'
         });
@@ -1177,15 +1229,15 @@ PosnicPro.registers.initRegisterDenominationButtons = function() {
         PosnicPro.registers.registerDenominationCounts[denom] = 0;
         
         renderAmount += 
-            '<div class="col-3 mb-2" style="padding: 3px;">' +
-                '<div class="register-denom-card-' + denom + '" style="border: 1px solid #ddd; border-radius: 6px; padding: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">' +
+            '<div class="register-denomination mb-2">' +
+                '<div class="register-note register-denom-card-' + denom + '">' +
                     '<div id="register-controls-' + denom + '" style="display: none; align-items: center; gap: 4px; margin-bottom: 4px;">' +
-                        '<button onclick="PosnicPro.registers.decreaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #f8b4b4; color: #fff; border: none; cursor: pointer;">−</button>' +
-                        '<button onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #90ee90; color: #fff; border: none; cursor: pointer;">+</button>' +
+                        '<button type="button" onclick="PosnicPro.registers.decreaseRegisterDenom(' + denom + '); return false;">−</button>' +
+                        '<button type="button" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;">+</button>' +
                     '</div>' +
                     '<div style="position: relative;">' +
-                        '<span id="register-count-' + denom + '" style="position: absolute; top: -4px; left: -4px; display: none; font-size: 11px; min-width: 20px; padding: 2px 5px; background: #34495e; color: #fff; border-radius: 10px; font-weight: 700; text-align: center; z-index: 10; box-shadow: 0 1px 3px rgba(0,0,0,0.3);">0</span>' +
-                        '<button id="register-denom-btn-' + denom + '" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="width: 100%; font-weight: 600; font-size: 13px; padding: 6px 4px; background: #fff; color: #3498db; border: 1.5px solid #3498db; border-radius: 4px; cursor: pointer; transition: all 0.2s;">' + 
+                        '<span id="register-count-' + denom + '" style="display: none;">0</span>' +
+                        '<button type="button" id="register-denom-btn-' + denom + '" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;">' +
                             currency + ' ' + denom.toFixed(2) +
                         '</button>' +
                     '</div>' +
@@ -1194,6 +1246,16 @@ PosnicPro.registers.initRegisterDenominationButtons = function() {
     });
     
     $('#register_render_amount').append(renderAmount);
+    const decrease = PosnicPro.i18n.t('lang_decrease', 'Decrease');
+    const increase = PosnicPro.i18n.t('lang_increase', 'Increase');
+    denominations.forEach(denom => {
+        const controls = document.getElementById('register-controls-' + denom);
+        const amount = document.getElementById('register-denom-btn-' + denom);
+        const label = amount.textContent.trim();
+        controls.firstElementChild.setAttribute('aria-label', decrease + ' ' + label);
+        controls.lastElementChild.setAttribute('aria-label', increase + ' ' + label);
+        amount.setAttribute('aria-describedby', 'register-count-' + denom);
+    });
     
     // Initialize total to 0.00
     $('#denomTotal').text('0.00');
@@ -1205,20 +1267,16 @@ PosnicPro.registers.increaseRegisterDenom = function(denom) {
     }
     PosnicPro.registers.registerDenominationCounts[denom]++;
     
-    let $countBadge = $('#register-count-' + denom);
-    let $denomBtn = $('#register-denom-btn-' + denom);
-    let $controls = $('#register-controls-' + denom);
+    let $countBadge = $(document.getElementById('register-count-' + denom));
+    let $denomBtn = $(document.getElementById('register-denom-btn-' + denom));
+    let $controls = $(document.getElementById('register-controls-' + denom));
     
     $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
     
     if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
         $countBadge.css('display', 'inline-block');
         $controls.css('display', 'flex');
-        $denomBtn.css({
-            'background': '#3498db',
-            'color': '#fff',
-            'border-color': '#3498db'
-        });
+        $denomBtn.addClass('has-count');
     }
     
     PosnicPro.registers.updateRegisterDenomTotal();
@@ -1231,20 +1289,17 @@ PosnicPro.registers.decreaseRegisterDenom = function(denom) {
     if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
         PosnicPro.registers.registerDenominationCounts[denom]--;
         
-        let $countBadge = $('#register-count-' + denom);
-        let $denomBtn = $('#register-denom-btn-' + denom);
-        let $controls = $('#register-controls-' + denom);
+        let $countBadge = $(document.getElementById('register-count-' + denom));
+        let $denomBtn = $(document.getElementById('register-denom-btn-' + denom));
+        let $controls = $(document.getElementById('register-controls-' + denom));
         
         $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
         
         if (PosnicPro.registers.registerDenominationCounts[denom] === 0) {
+            if ($controls.has(document.activeElement).length) $denomBtn.trigger('focus');
             $countBadge.css('display', 'none');
             $controls.css('display', 'none');
-            $denomBtn.css({
-                'background': '#fff',
-                'color': '#3498db',
-                'border-color': '#3498db'
-            });
+            $denomBtn.removeClass('has-count');
         }
         
         PosnicPro.registers.updateRegisterDenomTotal();
@@ -1276,6 +1331,7 @@ PosnicPro.registers.updateRegisterDenomTotal = function() {
 };
 
 PosnicPro.registers.saveDenominationData = function() {
+    if (!PosnicPro.registers.denominationSessionReady()) return false;
     // Prepare denomination data in API format
     let denomData = [];
     for (let denom in PosnicPro.registers.registerDenominationCounts) {
@@ -1293,7 +1349,7 @@ PosnicPro.registers.saveDenominationData = function() {
         method: 'POST',
         url: 'registers/registerDenomsubmit',
         data: JSON.stringify({
-            register_id: PosnicPro.record_id,
+            register_id: PosnicPro.registers.reviewedSession,
             denomination_values: denomData
         })
     };
@@ -1311,6 +1367,7 @@ PosnicPro.registers.saveDenominationData = function() {
 };
 
 PosnicPro.registers.updateDenominationData = function() {
+    if (!PosnicPro.registers.denominationSessionReady()) return false;
     // Prepare denomination data in API format
     let denomData = [];
     for (let denom in PosnicPro.registers.registerDenominationCounts) {
@@ -1328,7 +1385,7 @@ PosnicPro.registers.updateDenominationData = function() {
         method: 'POST',
         url: 'registers/registerDenomsubmit',
         data: JSON.stringify({
-            register_id: PosnicPro.record_id,
+            register_id: PosnicPro.registers.reviewedSession,
             denomination_values: denomData
         })
     };

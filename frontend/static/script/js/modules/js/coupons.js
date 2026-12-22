@@ -186,10 +186,16 @@ PosnicPro.coupons = {
     }
   },
 
-  // Toggle the till coupon control between its entry state (icon + input +
-  // Apply) and its applied state (icon + green summary chip + remove ×), all on
-  // one line. The × only exists once a coupon is on; removing it returns to the
-  // entry state. Errors keep the entry state and show below in red.
+  // A validation belongs to the exact entry that requested it. Resetting
+  // the checkout or editing the field supersedes any outstanding response.
+  cancelCheck: function () {
+    PosnicPro.coupons.pendingCheck = null;
+    $('#sales_coupon_panel').removeAttr('aria-busy');
+    $('#sales_coupon_apply').removeAttr('aria-disabled');
+    $('#sales_coupon_code').removeAttr('aria-invalid');
+    $('#sales_coupon_status').empty();
+  },
+
   setApplied: function (applied, html) {
     if (applied) {
       $('#sales_coupon_applied').html(html || '').show();
@@ -203,46 +209,67 @@ PosnicPro.coupons = {
   },
 
   tillClear: function () {
+    PosnicPro.coupons.cancelCheck();
     PosnicPro.coupons.tillState = { code: null, discount: 0 };
     $('#sales_coupon_code').val('');
-    $('#sales_coupon_status').empty();
     PosnicPro.coupons.setApplied(false);
     PosnicPro.coupons.recalc();
   },
 
   tillApply: function () {
-    var code = ($('#sales_coupon_code').val() || '').trim();
+    var coupons = PosnicPro.coupons;
+    var input = $('#sales_coupon_code');
+    var code = input.val().trim();
+    if (coupons.pendingCheck || coupons.codeForPayload()) return;
+    function reject(message) {
+      input.attr('aria-invalid', 'true');
+      $('#sales_coupon_status').empty().append($('<span>').text(message));
+      if (document.activeElement === $('#sales_coupon_apply')[0]) input.trigger('focus');
+    }
     if (!code) {
-      PosnicPro.coupons.tillState = { code: null, discount: 0 };
-      $('#sales_coupon_status').empty();
-      PosnicPro.coupons.setApplied(false);
-      PosnicPro.coupons.recalc();
+      reject(PosnicPro.i18n.t('lang_a_coupon_code_is_required', 'A coupon code is required.'));
       return;
     }
-    var bill = PosnicPro.coupons.currentBill();
+    var bill = coupons.currentBill();
     var customerId = $('#sales_new_customer_id').val() || null;
-    PosnicPro.post(
-      { url: 'coupons/validate', data: JSON.stringify({ code: code, billTotal: bill, customerId: customerId }) },
-      function (res) {
-        var d = res && res.data;
-        if (!res || res.type !== 'success' || !d) {
-          PosnicPro.coupons.tillState = { code: null, discount: 0 };
-          PosnicPro.coupons.setApplied(false);
-          $('#sales_coupon_status').html(
-            '<span class="text-danger">' + PosnicPro.coupons.esc((res && res.message) || 'Coupon not accepted') + '</span>'
-          );
-          PosnicPro.coupons.recalc();
-          return;
-        }
-        PosnicPro.coupons.tillState = { code: d.code, discount: d.discount };
-        var sign = d.currency || PosnicPro.coupons.currencySign() || '';
-        $('#sales_coupon_code').val(d.code);
-        PosnicPro.coupons.setApplied(true,
-          '<i class="feather icon-check"></i> &minus;' + sign + PosnicPro.coupons.fmtMoney(d.discount) +
-            ' with ' + PosnicPro.coupons.esc(d.code) + (d.capped ? ' &middot; capped' : ''));
-        $('#sales_coupon_status').empty();
-        PosnicPro.coupons.recalc();
+    var branch = PosnicPro.local.get('branch_id_set');
+    var user = PosnicPro.local.get('userid');
+    var check = {};
+    coupons.cancelCheck();
+    coupons.pendingCheck = check;
+    $('#sales_coupon_panel').attr('aria-busy', 'true');
+    $('#sales_coupon_apply').attr('aria-disabled', 'true');
+    $('#sales_coupon_status').text(PosnicPro.i18n.t('lang_loading', 'Loading&hellip;').replace(/&hellip;/g, '\u2026'));
+    function finish(res) {
+      if (check !== coupons.pendingCheck) return;
+      coupons.cancelCheck();
+      if (code !== input.val().trim() || user !== PosnicPro.local.get('userid') ||
+          branch !== PosnicPro.local.get('branch_id_set') || PosnicPro.sales.submissionInProgress ||
+          PosnicPro.sales._loadingPaymentMethods || $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
+      if (bill !== coupons.currentBill() || customerId !== ($('#sales_new_customer_id').val() || null)) {
+        reject(PosnicPro.i18n.t('lang_hold_cart_changed', 'Cart changed. Go back and review it.'));
+        return;
       }
+      var d = res && res.data;
+      if (!res || res.type !== 'success' || !d || !d.code || !Number.isFinite(Number(d.discount)) || Number(d.discount) <= 0) {
+        reject((res && res.message) || PosnicPro.i18n.t('lang_request_failed', 'Request failed'));
+        return;
+      }
+      var focused = input.is(':focus') || $('#sales_coupon_apply').is(':focus');
+      coupons.tillState = { code: d.code, discount: d.discount };
+      var sign = d.currency || coupons.currencySign() || '';
+      input.val(d.code);
+      coupons.setApplied(true,
+        '<i class="feather icon-check" aria-hidden="true"></i> <bdi>&minus;' + coupons.esc(sign) +
+        '<span id="sales_coupon_discount">' + coupons.fmtMoney(d.discount) + '</span></bdi> &middot; <bdi>' +
+        coupons.esc(d.code) + '</bdi>' + (d.capped ? ' &middot; ' +
+          coupons.esc(PosnicPro.i18n.t('lang_coupon_max_discount', 'Coupon max discount')) : ''));
+      coupons.recalc();
+      if (focused) $('#sales_coupon_clear').trigger('focus');
+    }
+    PosnicPro.post(
+      { url: 'coupons/validate', timeout: 15000, data: JSON.stringify({ code: code, billTotal: bill, customerId: customerId }) },
+      finish, function () { finish(null); }
     );
   },
 
@@ -252,11 +279,21 @@ PosnicPro.coupons = {
   },
 };
 
+$(document).on('input', '#sales_coupon_code', function () {
+  PosnicPro.coupons.cancelCheck();
+});
+$(document).on('keydown', '#sales_coupon_code', function (event) {
+  if (event.key !== 'Enter' || event.originalEvent?.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (!event.originalEvent?.repeat) PosnicPro.coupons.tillApply();
+});
 $(document).on('click', '#sales_coupon_apply', function () {
   PosnicPro.coupons.tillApply();
 });
 $(document).on('click', '#sales_coupon_clear', function () {
   PosnicPro.coupons.tillClear();
+  $('#sales_coupon_code').trigger('focus');
 });
 
 // Form/list event wiring (delegated so it survives tab loads).

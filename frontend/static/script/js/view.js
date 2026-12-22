@@ -29,7 +29,7 @@ $("#checkall").click(function () {
     }
 });
 $(function () {
-    PosnicPro.getBranchDropdownOption();
+    PosnicPro.getBranchDropdownOption('startup');
     PosnicPro.getBranchTaxList();
 });
 $(document).ready(function () {
@@ -130,6 +130,8 @@ $('.vertical-menu').on('click', 'li a', function () {
 });
 
 $('.close_on_esc').on('hidden.bs.modal', function () {
+    // Approval is nested inside the current workflow. Its caller owns navigation.
+    if (this.id === 'manager_pin_modal') return;
     var patt = /^[a-f\d]{24}$/i;
     var parts = currentHash.split('/');
     if (typeof parts[1] !== 'undefined' && patt.test(parts[1]) === true) {
@@ -180,13 +182,13 @@ $(".click-action-button").click(function () {
     $(this).attr('aria-expanded', String(expanded)).toggleClass('click-action-buttons', expanded);
 
 });
-$('[data-toggle="tooltip"]').on('click', function () {
-    $(this).tooltip('hide');
+$(document).on('click', '[data-toggle="tooltip"]', function () {
+    if ($(this).data('bs.tooltip')) $(this).tooltip('hide');
 });
 
 function setLocalValue() {
-    $("body").tooltip({'delay': {show: 250, hide: 0}, selector: '[data-toggle="tooltip"]', container: 'body', placement: "top", trigger: 'hover'});
-    $(".select2").select2();
+    // The legacy item form mounts its own widgets alongside its data loaders.
+    __posnicDashboardSelects($('select.select2').not('#items_new select'));
     /*
      * The header showed a literal "null null".
      *

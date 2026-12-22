@@ -17,7 +17,11 @@ function setup(status = 'Unpaid', payments = { Upi: 250 }) {
     extraDiscount: { sale_new_tot: 262.5 }, EditRecentSaleParams: { sales_total: 262.5, payment_status: status, multi_payment: payments }, paymentOnlyMode: true
   } };
   win.eval(source.slice(source.indexOf('PosnicPro.sales.updateParcelCharge ='), source.indexOf('PosnicPro.sales.chargesTotal =')));
-  for (const name of ['sub', 'paymentMethodEnabled', 'showPaymentMode', 'showMultiPaymentMode', 'getPaymentObject', 'payableCap', 'initPaymentValidation', 'openTenderModel']) {
+  const walletStart = source.indexOf('PosnicPro.sales.walletDebit = function');
+  const walletEnd = source.indexOf('PosnicPro.sales.walletReview = function', walletStart);
+  assert.ok(walletStart >= 0 && walletEnd > walletStart);
+  win.eval(source.slice(walletStart, walletEnd));
+  for (const name of ['sub', 'paymentMethodEnabled', 'showPaymentMode', 'showMultiPaymentMode', 'getPaymentObject', 'payableCap', 'initPaymentValidation', 'showTenderStatus', 'cashTenderReady', 'openTenderModel']) {
     const start = source.indexOf('    ' + name + ': function');
     const end = source.indexOf('\n    },', start);
     assert.ok(start >= 0 && end > start);
@@ -87,6 +91,44 @@ for (const computed of [250, 260, NaN]) {
 }
 
 
+function installCartCalculations(win, $, sales) {
+  $.fn.number = function (value) { return this.text(Number(value).toFixed(2)); };
+  win.db = { customerDisplay: { put: () => {}, get: () => Promise.resolve(null) } };
+  sales.customerBalanceCheck = () => {};
+  sales.taxFeatureOn = () => true;
+  sales.chargesTotal = sales.chargesTax = () => 0;
+  sales.calculation = {};
+  for (const name of ['billLevelDiscount', 'salesTableRowCart', 'extraDiscoundCalculation']) {
+    const start = source.indexOf('    ' + name + ': function');
+    const end = source.indexOf('\n    },', start);
+    win.eval('PosnicPro.sales.calculation.' + name + ' = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
+  }
+}
+
+test('Classic keeps line savings and restores the validated coupon after order edits', () => {
+  const { dom, $, sales, win } = setup();
+  installCartCalculations(win, $, sales);
+  $('body').append('<table id="sales_new_items_table"><tbody><tr>' + '<td></td>'.repeat(8) +
+    '<td>1</td><td>line</td></tr></tbody></table><input id="grand_total"><span id="extraDisc">10</span>' +
+    '<span id="percentIcon" class="d-none"></span><span id="sales_new_grand_total"></span>' +
+    '<span id="discount_sale_amount"></span><span id="sales_coupon_discount"></span>' +
+    '<span id="returnLineTotal_1">40</span><span id="addSalesDiscount_1">5</span><input id="touchsale_item_qty1" value="1">');
+  win.PosnicPro.coupons = { tillState: { code: 'BAKE10', discount: 35 }, fmtMoney: String };
+  win.PosnicPro.loyalty = { tillState: { redeem: { value: 3 } } };
+  sales.calculation.salesTableRowCart();
+  assert.equal($('#sales_coupon_discount').text(), '30');
+  assert.equal($('#discount_sale_amount').text(), '35.00');
+  $('#extraDisc').text('0');
+  sales.calculation.extraDiscoundCalculation();
+  assert.equal($('#sales_coupon_discount').text(), '35');
+  assert.equal($('#discount_sale_amount').text(), '43.00');
+  assert.equal(sales.extraDiscount.sale_new_tot, 2);
+  win.PosnicPro.coupons.tillState = { code: null, discount: 0 };
+  sales.calculation.salesTableRowCart();
+  assert.equal($('#discount_sale_amount').text(), '8.00');
+  dom.window.close();
+});
+
 test('Azure Table 6 payment sums full-precision lines before rounding, matching the API', () => {
   const { dom, $, sales, win } = setup('Unpaid', {});
   const { computeLineTax } = require('../api/src/services/tax-engine');
@@ -101,17 +143,7 @@ test('Azure Table 6 payment sums full-precision lines before rounding, matching 
     $('#sales_new_items_table tbody').append('<tr>' + '<td></td>'.repeat(8) + '<td>' + id + '</td><td>line</td></tr>');
     $('body').append('<span id="addSalesLineTotal_' + id + '">' + total.toFixed(2) + '</span><span id="returnLineTotal_' + id + '">' + total + '</span><input id="touchsale_item_qty' + id + '" value="1"><span id="addSalesGstTax_' + id + '">' + (total - amounts[id]) + '</span>');
   });
-  $.fn.number = function (value) { return this.text(Number(value).toFixed(2)); };
-  win.db = { customerDisplay: { put: () => {}, get: () => Promise.resolve(null) } };
-  sales.customerBalanceCheck = () => {};
-  sales.taxFeatureOn = () => true;
-  sales.chargesTotal = sales.chargesTax = () => 0;
-  sales.calculation = { billLevelDiscount: () => 0 };
-  for (const name of ['salesTableRowCart', 'extraDiscoundCalculation']) {
-    const start = source.indexOf('    ' + name + ': function');
-    const end = source.indexOf('\n    },', start);
-    win.eval('PosnicPro.sales.calculation.' + name + ' = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
-  }
+  installCartCalculations(win, $, sales);
   sales.calculation.salesTableRowCart();
   assert.equal(sales.extraDiscount.sale_new_tot, expected);
   sales.EditRecentSaleParams.sales_total = expected;
@@ -354,8 +386,11 @@ test('opening payment repeatedly preserves new charges and the collected total',
   sales.addSalesLineItems({id:'water',name:'Water',selling_price:30,company_price:0,tax:5,tax_type:'inclusive',discount_amount:0,discount_percentage:0,item_quantity:1,unit:'pc'});
   $('#extraDisc').text(10); $('#percentIcon').removeClass('d-none'); sales.calculation.salesTableRowCart();
   assert.equal(sales.extraDiscount.sale_new_tot,95.32);
+  $('body').append('<div id="tender_status"></div>');
   for(let i=0;i<2;i++){
+    $('#tender_status').text('Old change');
     sales.openTenderModel(true);
+    assert.equal($('#tender_status').text(),'');
     assert.deepEqual(sales.charges,charges);
     assert.equal(sales.extraDiscount.sale_new_tot,95.32);
     assert.equal(Number($('#cash_input').val()),95.32);
@@ -417,12 +452,16 @@ test('successful-sale reset clears charges before the next customer is billed', 
   const start=source.indexOf('PosnicPro.sales.setDefaults = function');
   const end=source.indexOf('\n};',start)+3;
   win.eval(source.slice(start,end));
+  $('#time-format').remove();
+  $('body').append('<input id="time-format" class="commonDate" value="previous date">');
+  win.PosnicPro.commonDate = selector => $(selector).val('current time');
   sales.charges=[{name:'Previous service',amount:20,taxed:true,tax_amount:.05}];
   sales._chargeTaxShown=true;
   sales.customerViewDisplay=()=>{};
   sales.chargesTotal=()=>sales.charges.reduce((n,c)=>n+c.amount,0);
   sales.chargesTax=()=>sales.charges.reduce((n,c)=>n+c.tax_amount,0);
   sales.setDefaults();
+  assert.equal($('#time-format').val(),'current time');
   assert.equal(sales.charges.length,0);
   assert.equal($('#sale_charges_list').text(),'');
   assert.equal($('#sale_charge_entry').length,0);
@@ -452,4 +491,130 @@ test('disabled Cash and UPI are absent from single and split tender choices', ()
   assert.equal($('#upi_input').length,0);
   assert.equal($('#card_input').length,1);
   dom.window.close();
+});
+
+test('wallet plus one tender covers the bill even after changing the selected method', () => {
+  const { dom, $, sales } = setup('Paid', { Cash: 262.5 });
+  sales.SaleAction = 'add';
+  sales.paymentOnlyMode = false;
+  $('<input type="checkbox" id="wallet_balance" checked><input id="customer_current_balance" value="62.50">')
+    .appendTo(dom.window.document.body);
+  sales.showMultiPaymentMode();
+  $('#cash_input').val('200').trigger('input');
+  assert.equal(sales.walletDebit(), 62.5);
+  $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+  assert.deepEqual(JSON.parse(JSON.stringify(sales.getPaymentObject())), { Upi: 200 });
+  assert.equal($('#save_btn').prop('disabled'), false);
+  dom.window.close();
+});
+
+test('editing partial cash updates tender immediately and leaves existing settlements alone', t => {
+  const { dom, $, sales } = setup();
+  t.after(() => dom.window.close());
+  $('body').append('<input id="tendered_amount" value="262.50"><span id="tendered_payment">262.50</span>');
+  const start = source.indexOf("$('#Partial_amount').on('input'");
+  const end = source.indexOf("$('#Partial_amount').keyup(", start);
+  assert.ok(start >= 0 && end > start);
+  dom.window.eval(source.slice(start, end));
+  sales.SaleAction = 'add';
+  $('#Partial_amount').val('20').trigger('input');
+  assert.equal($('#tendered_amount').val(), '262.50');
+  sales.paymentOnlyMode = false;
+  $('#Partial_amount').trigger('input');
+  assert.equal($('#tendered_amount').val(), '20.00');
+  assert.equal($('#tendered_payment').text(), '20.00');
+});
+
+test('typed or pasted tender corrections never retain change from a larger amount', (t) => {
+  const {dom,win,$,sales}=setup();
+  t.after(()=>dom.window.close());
+  $('body').append('<input id="tendered_amount"><span id="tendered_payment">1,120.00</span><span id="tendered_balance"></span><div id="tender_status"></div>');
+  win.PosnicPro.i18n={t:(_,fallback)=>fallback};
+  const denominations=[];
+  sales.calculateDenominations=value=>denominations.push(value);
+  const start=source.indexOf("$('#tendered_amount').on('input");
+  const end=source.indexOf('// Denomination render_mode',start);
+  assert.ok(start>=0 && end>start);
+  win.eval(source.slice(start,end));
+  $('#tendered_amount').attr('aria-invalid','true').trigger($.Event('keyup',{originalEvent:{key:'Enter'}}));
+  assert.equal($('#tendered_amount').attr('aria-invalid'),'true');
+  for (const [amount,change,label] of [
+    ['1200','80.00',/80.00 change/],['1100','0.00',/20.00 still to pay/],
+    ['1120','0.00',/Exact amount/],['1120.50','0.50',/0.50 change/],
+    ['','0.00',/^$/],['invalid','0.00',/^$/]
+  ]) {
+    $('#tendered_amount').val(amount).trigger('input');
+    assert.equal($('#tendered_balance').text(),change);
+    assert.match($('#tender_status').text(),label);
+  }
+  assert.deepEqual(denominations,[1200,1100,1120,1120.50,0,0]);
+});
+
+test('short cash blocks only the cash allocation of a visible paid tender', (t) => {
+  const {dom,win,$,sales}=setup();
+  t.after(()=>dom.window.close());
+  $('body').append('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"><input id="tendered_amount"><span id="tendered_balance"></span><div id="tender_status"></div></div>');
+  $('#payment_id').append('<input id="Cash" class="payment_mode" type="radio" checked>');
+  $.expr.pseudos.visible=el=>el.id==='tendered_amount';
+  win.PosnicPro.i18n={t:(_,fallback)=>fallback};
+  const ready=value=>{ $('#tendered_amount').val(value); return sales.cashTenderReady(); };
+  for (const value of ['',0,'bad',-1,262.49]) assert.equal(ready(value),false);
+  $('#Partial_amount').val('3.00');
+  assert.equal(ready(2.99),false);
+  assert.match($('#tender_status').text(),/0.01 still to pay/);
+  $('#Partial_amount').val('262.50');
+  assert.equal(ready(262.50),true);
+  assert.equal(ready(300),true);
+  $('#unpaid_payment_toggle').prop('checked',false);
+  assert.equal(ready(0),true);
+  $('#unpaid_payment_toggle').prop('checked',true);
+  $('#Cash').attr('id','Card');
+  assert.equal(ready(0),true);
+  $('#Card').attr('id','Cash');
+  sales.SaleAction='add'; sales.paymentOnlyMode=false;
+  $('body').append('<input id="wallet_balance" type="checkbox" checked><input id="customer_current_balance" value="200">');
+  assert.equal(ready(62.49),false);
+  assert.equal(ready(62.50),true);
+  $('#payment_id').html('<input class="payment-amount-input" id="cash_input" value="20"><input class="payment-amount-input" id="card_input" value="42.50">');
+  assert.equal(ready(19),false);
+  assert.equal(ready(20),true);
+  sales.saleProcess='KOT';
+  assert.equal(ready(0),true);
+  sales.saleProcess='Add';
+  sales.SaleAction='return';
+  assert.equal(ready(0),true);
+  sales.SaleAction='add';
+  $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+  assert.equal(ready(0),true);
+});
+
+test('split cash change follows allocation and every edit revalidates before submission', t => {
+  const {dom,win,$,sales}=setup('Paid',{Cash:262.5});
+  t.after(()=>dom.window.close());
+  win.PosnicPro.i18n={t:(_,fallback)=>fallback};
+  $('body').append('<input id="tendered_amount" value="262.50"><span id="tendered_payment">262.50</span><span id="tendered_balance"></span><div id="tender_status"></div>');
+  sales.calculateDenominations=()=>{};
+  const start=source.indexOf("$('#tendered_amount').on('input");
+  win.eval(source.slice(start,source.indexOf('// Denomination render_mode',start)));
+  sales.showMultiPaymentMode();
+  $('#cash_input').val('50').trigger('input');
+  assert.equal($('#tendered_amount').val(),'50.00');
+  $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+  assert.equal($('#upi_input').val(),'212.50');
+  $('#tendered_amount').val('100').trigger('input');
+  assert.equal($('#tendered_balance').text(),'50.00');
+  for(const amount of ['2','212.49','212.51','212.499','-1']){
+    $('#upi_input').val(amount).trigger('input');
+    assert.equal($('#save_btn').prop('disabled'),true,amount);
+    assert.equal(sales.initPaymentValidation(true),false);
+  }
+  $('#upi_input').val('212.50').trigger('input');
+  assert.equal($('#save_btn').prop('disabled'),false);
+  assert.equal(sales.initPaymentValidation(true),true);
+  $('#cash_input').val('60').trigger('input');
+  assert.equal($('#tendered_amount').val(),'100');
+  assert.equal($('#tendered_balance').text(),'40.00');
+  $('#cash_input').val('0').trigger('input');
+  assert.equal($('#tendered_balance').text(),'0.00');
+  assert.equal($('#tender_status').text(),'');
 });

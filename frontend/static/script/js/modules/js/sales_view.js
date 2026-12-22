@@ -1,4 +1,11 @@
 PosnicPro.sales.view = {
+    refundReviewRow: function (block, columns) {
+        if (!block?.returnArray?.review_required?.length) return '';
+        const warning = PosnicPro.i18n.t('lang_refund_review',
+            'Refund recorded. Check stock and the register. Do not refund again.');
+        return '<tr class="d-print-none"><td colspan="' + columns +
+            '"><div role="status" class="alert alert-warning">' + PosnicPro.escapeHtml(warning) + '</div></td></tr>';
+    },
     renderOrderEvidence: function (data) {
         $('#sale-origin-details').remove();
         var origin = data.origin || data.client;
@@ -289,11 +296,12 @@ PosnicPro.sales.view = {
                 '<td class="pull-right">' + currency + "&nbsp;" + '-' + '<span class="number">' + data.sale_extra_discount + '</span></td>';
         }
         $('#extra_discount_view').html(extraDiscount);
+        var receiptAmounts = PosnicSalePayments.receiptAmounts(data, PosnicPro.i18n.t('lang_tip_title', 'Tip'));
         // Charges itemized on the view page too, mirroring the receipt rows
         $('.charge-view-row').remove();
-        if (Array.isArray(data.charges) && data.charges.length) {
+        if (receiptAmounts.charges.length) {
             var chargeViewRows = '';
-            data.charges.forEach(function (c) {
+            receiptAmounts.charges.forEach(function (c) {
                 var cTax = Number(c.tax_amount) || 0;
                 chargeViewRows += '<tr class="charge-view-row"><td>' + $('<i>').text((c.name || 'Charge') + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : '')).html()
                     + (cTax > 0 ? ' <small>(+' + (c.tax_name ? $('<i>').text(c.tax_name).html() : 'tax') + ' ' + cTax.toFixed(2) + ')</small>' : '')
@@ -302,7 +310,7 @@ PosnicPro.sales.view = {
             });
             $('#extra_discount_view').after(chargeViewRows);
         }
-        $('#total_amount_view').number(data.items_total, 2);
+        $('#total_amount_view').number(receiptAmounts.items_total, 2);
         $('#subtotal_amount_view').number(data.items_subtotal, 2);
 
         /* Indian gst calculation */
@@ -347,7 +355,7 @@ PosnicPro.sales.view = {
             var DateFormat = moment(timeStamp_value).tz(timeZone).format('YYYY/MM/DD LT');
             var updateDate = PosnicPro.convertDate(DateFormat);
 
-            var head = '<thead><tr><td>' + (j + 1) + '</td><td><span class="text-danger">' + data.items_return[j].returnArray['returnId'] + '</span></td><td colspan="4"><span class="text-danger">' + updateDate + '</span></td><td colspan="3">' +
+            var head = '<thead>' + PosnicPro.sales.view.refundReviewRow(data.items_return[j], 9) + '<tr><td>' + (j + 1) + '</td><td><span class="text-danger">' + data.items_return[j].returnArray['returnId'] + '</span></td><td colspan="4"><span class="text-danger">' + updateDate + '</span></td><td colspan="3">' +
                 '<a href="#/sales/' + data.items_return[j].returnArray['returnObjId'].$oid + '/returnprint" data-module="sales" data-access = "read" data-id="sales/' + data.items_return[j].returnArray['returnObjId'].$oid + '/returnprint" data-toggle="tooltip" title="print" class="point-cursor btn btn-success-rgba"><i class="feather icon-printer"></i></a></td></tr><tr class="row100 head">' +
                 '<th></th>' +
                 '<th><lang class="lang_name_title">Name </lang></th>' +
@@ -573,7 +581,7 @@ PosnicPro.sales.view = {
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
                 }
-                $('#extraDisc').prop('disabled', false);
+                $('#extraDisc').prop('disabled', false).removeAttr('aria-disabled tabindex');
                 $('#extraDisc').removeClass('extraDisc');
                 if (data.sale_process === 'Add' || data.sale_process === 'Edit' || data.sale_process === 'Hold' || data.sale_process === 'PartialReturn' || data.sale_process === 'KOT') {
                     $('#receiving_add_item_name,#sales_new_item_name').val('');
@@ -610,7 +618,7 @@ PosnicPro.sales.view = {
         PosnicPro.sales.defaultCustomer = false;
         $('#extraDisc').text(0);
         $('#extraDisc').editable('setValue', 0);
-        $('#extraDisc').prop('disabled', true);
+        $('#extraDisc').prop('disabled', true).attr({ 'aria-disabled': 'true', tabindex: '-1' });
         $('#extraDisc').addClass('extraDisc');
         $('#percentIcon, #rupeeIcon').css('pointer-events', 'none').css('opacity', '0.8');
         $("#paymentreturnhistory").hide();
@@ -629,7 +637,8 @@ PosnicPro.sales.view = {
         $('#sales_tax_return_value,.sales_discount_return_value').text("0.00");
 
         $('.return_sale_only_show').show();
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'));
+        $("#sales-text-change").attr('data-t', 'lang_action_return_sale').text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'))
+            .next('.sale-title-suffix').prop('hidden', false);
         $(".return_table_head_hide").text(PosnicPro.i18n.t('lang_returning', 'Returning'));
         $(".sale_table_head_hide").text(PosnicPro.i18n.t('lang_sold', 'Sold'));
         $(".return_table_head_text").text(PosnicPro.i18n.t('lang_cancel_return', 'Cancel Return'));
@@ -721,6 +730,7 @@ PosnicPro.sales.view = {
                 }
 
                 PosnicPro.sales.extraDiscount = {
+                    receipt: data,
                     sales_total: baseSalesTotal,
                     sale_extra_discount: saleExtraValueForReturn,
                     extra_discount_type: extraDiscountType,
@@ -803,7 +813,7 @@ PosnicPro.sales.view = {
                         var timeZone = PosnicPro.timeZone();
                         var DateFormat = moment(timeStamp_value).tz(timeZone).format('YYYY/MM/DD LT');
                         var updateDate = PosnicPro.convertDate(DateFormat);
-                        var head = '<thead><tr><td colspan="7"></td></tr><tr style="background:#e1e6f5;">' +
+                        var head = '<thead>' + PosnicPro.sales.view.refundReviewRow(response.data.items_return[i], 7) + '<tr><td colspan="7"></td></tr><tr style="background:#e1e6f5;">' +
                             '<td>' + (i + 1) + '</td><td colspan="3"><span class="text-danger">' + response.data.items_return[i].returnArray['returnId'] + '</span></td><td colspan="3"><span class="text-danger">' + updateDate + '</span></td></tr>' +
                             '<tr><th class="text-left"><lang class="lang_name_title">Name </lang></th>' +
                             '<th class="text-right"><lang class="lang_price_title">Price </lang></th>' +
@@ -1053,6 +1063,9 @@ PosnicPro.sales.view = {
             };
             jQuery.extend($, jQuery);
         }
+        if (name === 'sale' && data.tip_in_total) {
+            data = jQuery.extend({}, data, PosnicSalePayments.receiptAmounts(data, PosnicPro.i18n.t('lang_tip_title', 'Tip')));
+        }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
         var moneyDigits = transferredBill && Number.isInteger(transferredBill.currencyDigits)
             && transferredBill.currencyDigits >= 0 && transferredBill.currencyDigits <= 4
@@ -1174,12 +1187,16 @@ PosnicPro.sales.view = {
                         chargesA4 += '<tr class="charge-print-row">' +
                             '<td class="print-deatils-size-family print-footer-align">' + cName + ':' + taxNote + ' &nbsp; &nbsp; </td>' +
                             '<td class="print-deatils-size-family print-footer-align">' + currency + '&nbsp;<span class="number">' + cAmt + '</span></td></tr>';
-                        chargesStd += '<div class="row charge-print-row-std">' +
+                        chargesStd += '<div class="row charge-print-row-std"' + (c.source === 'staff-tip' ? ' data-receipt-tip="true"' : '') + '>' +
                             '<div class="col-md-8 col-sm-8 col-xs-6"><div class="invoice-footer-value">' + cName + taxNote + '</div></div>' +
                             '<div class="col-md-4 col-sm-4 col-xs-6"><div class="invoice-footer-value invoice-payment text-dark">' + currency + '&nbsp;' + cAmt + '</div></div></div>';
                     });
-                    $('#extra_disc_print_view').after(chargesA4);
-                    $('#extra_disc_standard_print').after(chargesStd);
+                    // Customized receipts can omit the extra discount block.
+                    // In that case keep the breakdown beside the grand total.
+                    if ($('#extra_disc_print_view').length) $('#extra_disc_print_view').after(chargesA4);
+                    else if (isA4Layout) $printContainer.find('.print-total').first().closest('tr').before(chargesA4);
+                    if ($('#extra_disc_standard_print').length) $('#extra_disc_standard_print').after(chargesStd);
+                    else if (!isA4Layout) $printContainer.find('.print-total').first().closest('.row').before(chargesStd);
                 }
                 if (name === 'sale') {
                     var subtotal = data.items_subtotal;
@@ -2205,7 +2222,7 @@ PosnicPro.sales.view = {
                     let sales_description = data.sales_description;
                     if (data.print_sale_notes === true && $.trim(sales_description).length !== 0) {
                         $('.print-sale-notes-hide').show();
-                        $('.print-sale-notes').html(sales_description);
+                        $('.print-sale-notes').text(sales_description).css('white-space', 'pre-line');
                     } else {
                         $('.print-sale-notes-hide').hide();
                     }

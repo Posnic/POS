@@ -76,6 +76,37 @@
                 padding-bottom: 10px;
                 padding-top: 5px;
             }
+            #Branch_selection_form .multi_branch_selection {
+                display: grid;
+                gap: 10px;
+                margin: 0;
+                max-height: 46vh;
+                overflow-y: auto;
+                padding: 5px;
+            }
+            .branch-choice {
+                display: grid;
+                grid-template-columns: 44px minmax(0, 1fr) 18px;
+                gap: 12px;
+                align-items: center;
+                padding: 12px;
+                background: var(--theme-card-bg, #fff);
+                color: var(--theme-text-primary, #16203a);
+                border: 1px solid var(--theme-border-color, #ccd5e4);
+                border-radius: 10px;
+                text-align: start;
+                cursor: pointer;
+            }
+            .branch-choice img { width: 44px; height: 44px; object-fit: contain; }
+            .branch-choice bdi { overflow-wrap: anywhere; font-weight: 600; }
+            .branch-choice:hover { border-color: var(--theme-primary-color, #3250bd); }
+            .branch-choice:focus-visible {
+                outline: 2px solid currentColor;
+                outline-offset: 2px;
+                background: var(--theme-menu-active-bg, #edf2ff);
+                transition: none;
+            }
+            [dir="rtl"] .branch-choice .icon-chevron-right { transform: scaleX(-1); }
             .border-control{
                 border: 1px solid #eae8e8;
             }
@@ -359,8 +390,9 @@
                 PosnicPro.users.loginCheck();
             }
         });
-        $(document).bind("keydown", '#logInBtn', function (e) {
-            if (e.keyCode === 13) {
+        // Let branch choices and recovery controls handle their own Enter key.
+        $('#login_form').on('keydown', 'input', function (e) {
+            if (e.keyCode === 13 && !e.originalEvent?.isComposing) {
                 $('#login_button').click();
                 return false;
             }
@@ -470,7 +502,8 @@
            and asset-updater. Cache invalidation is the worker's own contract -
            its cache name carries the build hash, so a server deploy replaces
            every cached bundle on the next navigation. */
-        if ('serviceWorker' in navigator && navigator.userAgent.indexOf('Electron') === -1) {
+        if ('serviceWorker' in navigator && navigator.userAgent.indexOf('Electron') === -1
+                && !(Math.min(screen.width || 9999, screen.height || 9999) < 820 && 'ontouchstart' in window)) {
             window.addEventListener('load', function () {
                 navigator.serviceWorker.register('sw.js').catch(function () { /* optional */ });
             });

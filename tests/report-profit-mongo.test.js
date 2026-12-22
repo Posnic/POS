@@ -204,6 +204,36 @@ test(
       if (id === 'mixed-tax')
         assert.equal(rows[1].tax, 0, 'untaxed item must stay untaxed');
     }
+    // A new receipt can arrive after the business day closed. Exercise the
+    // actual user graph, including a second branch and a pre-date legacy row.
+    const repository = fs.readFileSync(path.join(__dirname, '../api/src/repositories/sale.repository.js'), 'utf8');
+    const graph = repository.indexOf('  async getUserGraphicalReports(');
+    const mongoose = require('../api/node_modules/mongoose');
+    const branch = new mongoose.Types.ObjectId();
+    const reports = client.db('report_days');
+    const written = new Date('2026-12-10T12:00:00Z');
+    const original = new Date('2026-12-07T12:00:00Z');
+    const posted = {branch_id: branch, sale_process:'Add', date:original, updated_date:written, sales_total:74};
+    await reports.collection('sales').insertMany([
+      {...posted}, {...posted,branch_id:new mongoose.Types.ObjectId()},
+      {...posted,date:null,updated_date:original,sales_total:6},
+      {...posted,sale_process:'Hold'},
+    ]);
+    const ctx = {
+      mongoose, console,
+      ...require('../api/src/helpers/reportable-sales'),
+      round: n => Math.round(n * 100) / 100,
+      BaseModel: {getDb: async()=>reports, currentTimeZone:'UTC', startingDate:v=>v, endingDate:v=>v},
+    };
+    vm.runInNewContext('this.graph = ({' + repository.slice(graph,repository.indexOf('\n  }',graph)+4) +
+      '}).getUserGraphicalReports;',ctx);
+    const byDay = day => ctx.graph({branchid:String(branch),starting_date:day+'T00:00:00Z',ending_date:day+'T23:59:59Z'});
+    const booked = await byDay('2026-12-07');
+    assert.equal(booked.status,true);
+    assert.equal(booked.data.find(row=>row.week==='Mon')?.sales,80);
+    const uploaded = await byDay('2026-12-10');
+    assert.equal(uploaded.status,true);
+    assert.equal(uploaded.data.length,0);
     assert.equal(await col.countDocuments({ branch_id: 'another' }), 0);
     assert.equal(
       await col.countDocuments({ date: { $gte: new Date('2026-12-08') } }),

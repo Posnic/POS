@@ -228,3 +228,31 @@ test('desktop preparation observes grace, includes older-invoice refunds and rej
     else process.env.POSNIC_DESKTOP = priorDesktop;
   }
 });
+
+test('a changed or closed shift cannot commit an outdated count or close', async () => {
+  const f = await fixture();
+  const input = { register_row_Id: f.sessionId, payment_Type: 'Cash', countedAmount: 99, lock_device_id: 'till-a' };
+  const close = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  const save = (changes) => f.repository.registerCountedAmount({ ...input, ...changes });
+  assert.equal((await save({ lock_device_id: 'old-till' })).statusCode, 409);
+  assert.equal((await save()).status, true);
+  assert.equal((await save({ payment_Type: 'cash', countedAmount: 100 })).status, true);
+  assert.equal((await f.repository.registercloseUpdate({ ...close, reviewed_counts: { cash: 99 } })).statusCode, 409);
+  const original = f.repository._expectedCashAtClose.bind(f.repository);
+  const collection = db.collection('cashregister');
+  const update = collection.updateOne.bind(collection);
+  const changed = new RegisterRepository({ ...f.repository.model, getCollection: async () => collection });
+  collection.updateOne = async (filter, patch) => {
+    await save({ countedAmount: 98 });
+    return update(filter, patch);
+  };
+  assert.equal((await changed.registercloseUpdate(close)).statusCode, 409);
+  const result = await f.repository.registercloseUpdate({ ...close, reviewed_counts: { cash: 98 } });
+  assert.equal(result.status, true);
+  assert.equal((await save()).statusCode, 409);
+  const shift = await collection.findOne({});
+  assert.deepEqual(shift.countedAmount, [{ paymenttype: 'cash', value: 98 }]);
+  assert.equal(shift.closing_expected, original(shift));
+  assert.equal(shift.closing_counted, 98);
+  assert.equal(shift.over_short, -2);
+});

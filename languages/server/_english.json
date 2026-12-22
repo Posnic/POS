@@ -85,6 +85,12 @@
   "Add transaction successfully": [
     "src/controllers/customers.controller.js"
   ],
+  "Added, and the rest requested": [
+    "src/services/customer-order.service.js"
+  ],
+  "Additional charges are disabled for this branch.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "All categories are already imported": [
     "src/models/category.model.js",
     "src/services/category.service.js"
@@ -131,6 +137,9 @@
   "Amount and type are required": [
     "src/services/expense.service.js"
   ],
+  "An authorized operator must review the invoice prices and discounts.": [
+    "src/services/invoice-booking.js"
+  ],
   "An error occurred while computing profit": [
     "src/controllers/dashboard.controller.js"
   ],
@@ -167,8 +176,14 @@
   "An error occurred while verifying the token": [
     "src/controllers/auth.controller.js"
   ],
+  "An exchange review cannot be submitted as a refund.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "An invoice id is required": [
     "src/repositories/quote.repository.js"
+  ],
+  "An item is unavailable for this sale.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "An item name is needed first": [
     "src/services/ai-item-description.js"
@@ -195,6 +210,12 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Ask Posnic could not load the answer.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Ask Posnic is available": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Ask Posnic is off": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Ask Posnic is off. An owner can enable it in Settings → Features → Ask Posnic.": [
@@ -367,6 +388,9 @@
   "Campaigns": [
     "src/services/campaign.service.js"
   ],
+  "Cancel the draft to keep its link to the quote.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Cancellation requested": [
     "src/repositories/sale.repository.js",
     "src/services/customer-order.service.js"
@@ -443,15 +467,136 @@
     "src/services/category.service.js"
   ],
   "Change requested": [
-    "src/repositories/sale.repository.js"
+    "src/repositories/sale.repository.js",
+    "src/services/customer-order.service.js"
   ],
   "Changes Retrieved": [
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Check both receipts, stock and the drawer before continuing. Do not repeat the exchange.": [
+    "src/services/exchange-settlement.js"
+  ],
+  "Check invoice status before trying to issue again.": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "Check on the original till": [
+    "src/services/credit.service.js"
+  ],
+  "Check refund history on the issuing till.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the cancellation in Parked.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the charge names and amounts.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the customer and points.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the customer balance before collecting payment.": [
+    "src/services/sale.service.js"
+  ],
+  "Check the customer wallet and review the return again.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Check the filters.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the incomplete exchange before another refund.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Check the invoice and the payment already recorded.": [
+    "src/services/invoice-sync.js"
+  ],
+  "Check the invoice before continuing.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the items and discount.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the original customer and remove extra charges.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the original customer points before exchanging.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Check the original receipt total and discount before refunding.": [
+    "src/services/sale-return-pricing.js"
+  ],
+  "Check the original register and sale entry before editing.": [
+    "src/services/sale.service.js"
+  ],
+  "Check the original till before continuing.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the parked sale and stock before starting another sale.": [
+    "src/services/hold-reservation.js"
+  ],
+  "Check the payment request.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the points ledger on the issuing till before refunding.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Check the quantities and review this sale again.": [
+    "src/services/held-sale.js"
+  ],
+  "Check the quantity and decimal places.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the quotation details.": [
+    "src/repositories/quote.repository.js"
+  ],
+  "Check the receipt number and message.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the recorded payment before continuing.": [
+    "src/services/invoice-sync.js"
+  ],
+  "Check the register session and existing sale entry.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Check the register session and sale link.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Check the required customer details.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the sale date and shop time zone.": [
+    "src/services/sale.service.js"
+  ],
+  "Check the sale linked to this invoice.": [
+    "src/services/invoice-sync.js"
+  ],
+  "Check the sales linked to this invoice before continuing.": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "Check the selected return lines.": [
+    "src/services/sale-return-pricing.js"
+  ],
+  "Check the selling units and quantities. Refresh the product and try again.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the staff tip amount and collection method.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Check the staff tip amount.": [
+    "src/services/sale.service.js"
+  ],
+  "Check your register session. Resume it on this device before continuing.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Checkout preview unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
+  ],
+  "Choose a customer from this branch.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in Ask Posnic. You can then copy it into your normal messaging workflow.": [
     "src/controllers/ask-posnic.controller.js"
@@ -474,6 +619,9 @@
   "Choose a valid number format.": [
     "src/models/setting.model.js"
   ],
+  "Choose an amount or a percentage per unit.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
   ],
@@ -481,11 +629,24 @@
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
   ],
+  "Choose the saved customer or enter a different name.": [
+    "src/controllers/modern-sale.controller.js",
+    "src/services/sale-customer.js"
+  ],
   "Claim failed": [
     "app.js"
   ],
   "Client initialized": [
     "src/services/whatsapp.service.js"
+  ],
+  "Clocked in": [
+    "src/repositories/shift.repository.js"
+  ],
+  "Clocked in (the forgotten shift was closed automatically)": [
+    "src/repositories/shift.repository.js"
+  ],
+  "Clocked in (your forgotten shift was closed automatically)": [
+    "src/repositories/shift.repository.js"
   ],
   "Clocked out": [
     "src/repositories/shift.repository.js"
@@ -500,7 +661,7 @@
     "src/routes/settings-groups.routes.js"
   ],
   "Complete Add customer before taking payment.": [
-    "src/services/sale.service.js"
+    "src/services/sale-customer.js"
   ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
@@ -540,6 +701,12 @@
   ],
   "Could not complete the sign-in": [
     "src/controllers/users.controller.js"
+  ],
+  "Could not confirm the invoice.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Could not confirm the quotation.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Could not create \"": [
     "src/services/item.service.js"
@@ -592,8 +759,14 @@
   "Could not read what needs attention": [
     "src/repositories/print-job.repository.js"
   ],
+  "Could not record payment method removal. Retry.": [
+    "src/models/setting.model.js"
+  ],
   "Could not register webhook": [
     "app.js"
+  ],
+  "Could not remove payment method.": [
+    "src/controllers/settings.controller.js"
   ],
   "Could not remove that till": [
     "src/repositories/print-till.repository.js"
@@ -613,8 +786,14 @@
   "Coupon redemptions reversed": [
     "src/services/coupon.service.js"
   ],
+  "Coupon unavailable.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Coupons": [
     "src/services/coupon.service.js"
+  ],
+  "Coupons are disabled for this branch.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Credentials are never copied between branches": [
     "src/repositories/settings.repository.js"
@@ -673,12 +852,22 @@
   "Customer created successfully": [
     "src/services/customer.service.js"
   ],
+  "Customer creation unavailable.": [
+    "src/controllers/modern-sale.controller.js",
+    "src/services/sale-customer.js"
+  ],
   "Customer deleted successfully": [
     "src/services/customer.service.js"
+  ],
+  "Customer fields changed. Review the customer before taking payment.": [
+    "src/services/sale-customer.js"
   ],
   "Customer name is required": [
     "src/models/customer.model.js",
     "src/services/customer.service.js"
+  ],
+  "Customer name is too long.": [
+    "src/services/sale-customer.js"
   ],
   "Customer not found": [
     "src/controllers/customers.controller.js",
@@ -700,7 +889,8 @@
     "src/services/customer.service.js"
   ],
   "Customer with this phone number already exists": [
-    "src/services/customer.service.js"
+    "src/services/customer.service.js",
+    "src/services/sale-customer.js"
   ],
   "Customers exported successfully": [
     "src/services/customer.service.js"
@@ -794,8 +984,11 @@
   "Duplicate key error": [
     "src/middleware/async.js"
   ],
+  "Email acceptance could not be confirmed. Check before sending again.": [
+    "src/services/document-email.js"
+  ],
   "Email is not configured on this server - the PDF was generated but not sent": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Email is required": [
     "src/controllers/users.controller.js"
@@ -818,14 +1011,29 @@
   "Enter a code": [
     "src/controllers/online-ordering.controller.js"
   ],
+  "Enter a coupon code.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Enter a customer name.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Enter a phone number to test": [
     "src/services/messaging.service.js"
+  ],
+  "Enter a positive amount with up to two decimal places.": [
+    "src/services/invoice-sync.js"
   ],
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Enter a valid customer email.": [
+    "src/services/sale-customer.js"
+  ],
+  "Enter a valid due date.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Enter a valid email address": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Enter a valid non-negative parcel charge.": [
     "src/repositories/item.repository.js"
@@ -891,6 +1099,9 @@
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
   ],
+  "Exchange review unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Expense Data Exported": [
     "src/models/expense.model.js"
   ],
@@ -929,7 +1140,7 @@
   "Failed to fetch category options": [
     "src/routes/categories.routes.js"
   ],
-  "Failed to fetch template: ": [
+  "Failed to fetch template": [
     "src/controllers/whatsapp.controller.js"
   ],
   "Failed to retrieve branch list": [
@@ -962,11 +1173,23 @@
   "File writing completed": [
     "src/controllers/crons.controller.js"
   ],
+  "Finish linking both receipts.": [
+    "src/services/exchange-settlement.js"
+  ],
+  "Finish the pending hold edit on the original till.": [
+    "src/services/sale.service.js"
+  ],
+  "Finish the pending hold payment on the original till before deleting sales.": [
+    "src/services/parked-sales.js"
+  ],
   "Finish the pending payment correction before closing this register.": [
     "src/repositories/register.repository.js"
   ],
   "Finish the pending payment correction first.": [
     "src/services/sale.service.js"
+  ],
+  "Finish the points update on the issuing till.": [
+    "src/services/exchange-settlement.js"
   ],
   "Frequent items fetched": [
     "src/repositories/sale.repository.js"
@@ -1030,11 +1253,20 @@
     "src/routes/receivings.routes.js",
     "src/routes/sales.routes.js"
   ],
+  "Handsets": [
+    "src/routes/handsets.routes.js"
+  ],
   "Happy birthday, {name}! Best wishes from our team.": [
     "src/services/customer-messaging-options.js"
   ],
+  "Held sale pricing changed.": [
+    "src/services/sale.service.js"
+  ],
   "Help is not enabled for your role.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Hold status unknown. Check the parked sale and stock before starting another sale.": [
+    "src/services/sale.service.js"
   ],
   "Hourly rate must be a non-negative number": [
     "src/services/shift.service.js"
@@ -1207,6 +1439,9 @@
   "Invalid user ID format. ID must be a 24 character hex string.": [
     "src/routes/users.routes.js"
   ],
+  "Inventory tracking changed. The bill was not edited. Check the item settings and any cash received.": [
+    "src/services/sale.service.js"
+  ],
   "Invoice ": [
     "src/repositories/invoice.repository.js"
   ],
@@ -1216,13 +1451,23 @@
   "Invoice cancelled": [
     "src/repositories/invoice.repository.js"
   ],
+  "Invoice changed. Reload before cancelling.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Invoice deleted": [
     "src/repositories/invoice.repository.js"
   ],
   "Invoice issued - booked as sale ": [
     "src/services/invoice-booking.js"
   ],
+  "Invoice link ready": [
+    "src/services/invoice-link.js"
+  ],
+  "Invoice links are not configured on this server - PDF, Email and WhatsApp text still work": [
+    "src/services/invoice-link.js"
+  ],
   "Invoice not found": [
+    "src/controllers/modern-sale.controller.js",
     "src/repositories/invoice.repository.js"
   ],
   "Invoice saved": [
@@ -1231,8 +1476,14 @@
   "Invoice updated": [
     "src/repositories/invoice.repository.js"
   ],
+  "Invoices unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Issue the invoice first": [
     "src/services/invoice-sync.js"
+  ],
+  "Issue this invoice from Invoices.": [
+    "src/services/sale.service.js"
   ],
   "Item Data Exported": [
     "src/repositories/item.repository.js"
@@ -1255,8 +1506,14 @@
   "Item write permission required": [
     "src/routes/items.routes.js"
   ],
+  "Items added to this channel": [
+    "src/repositories/item.repository.js"
+  ],
   "Items marked served": [
     "src/repositories/sale.repository.js"
+  ],
+  "Items removed from this channel": [
+    "src/repositories/item.repository.js"
   ],
   "Items retrieved": [
     "src/repositories/item.repository.js"
@@ -1291,6 +1548,9 @@
   "License information is required.": [
     "src/models/customer-category.model.js"
   ],
+  "Line editing is disabled for this branch.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Link requested - the connector will show a QR code shortly": [
     "src/controllers/whatsapp.controller.js"
   ],
@@ -1307,7 +1567,7 @@
     "src/services/loyalty.service.js"
   ],
   "Loyalty reversed": [
-    "src/services/loyalty.service.js"
+    "src/services/loyalty-reversal.js"
   ],
   "Loyalty summary": [
     "src/services/loyalty.service.js"
@@ -1321,6 +1581,15 @@
   "Managed Bedrock embeddings are not enabled.": [
     "src/services/ask-posnic-embedding.service.js"
   ],
+  "Manager PIN cleared": [
+    "src/services/authorization.service.js"
+  ],
+  "Manager PIN set": [
+    "src/services/authorization.service.js"
+  ],
+  "Manager approval required.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Message has been sent": [
     "src/services/sms.service.js"
   ],
@@ -1331,6 +1600,7 @@
     "src/services/whatsapp.service.js"
   ],
   "Messaging permission required.": [
+    "app.js",
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
   ],
@@ -1348,6 +1618,9 @@
   ],
   "Module is required": [
     "src/services/base.service.js"
+  ],
+  "More than one customer has this name. Select the correct customer.": [
+    "src/services/sale-customer.js"
   ],
   "New password and confirmation are required": [
     "src/controllers/users.controller.js"
@@ -1430,6 +1703,9 @@
   "No files uploaded": [
     "src/models/setting.model.js"
   ],
+  "No handset has signed in yet": [
+    "src/routes/handsets.routes.js"
+  ],
   "No handset with that id has signed in to this shop": [
     "src/routes/handsets.routes.js"
   ],
@@ -1451,11 +1727,17 @@
   "No old deleted logs to cleanup": [
     "src/repositories/stock-log.repository.js"
   ],
+  "No open shift": [
+    "src/repositories/shift.repository.js"
+  ],
   "No open shift to clock out": [
     "src/repositories/shift.repository.js"
   ],
   "No points earned": [
     "src/services/loyalty.service.js"
+  ],
+  "No records found": [
+    "src/repositories/sale.repository.js"
   ],
   "No referral points configured": [
     "src/services/loyalty.service.js"
@@ -1468,6 +1750,9 @@
   ],
   "No rows to import": [
     "src/repositories/item.repository.js"
+  ],
+  "No sale was saved. Choose a valid, unambiguous past time or use Now.": [
+    "src/services/sale.service.js"
   ],
   "No sales data found for the period": [
     "src/models/dashboard.model.js"
@@ -1578,6 +1863,7 @@
     "src/utils/db.js"
   ],
   "Not found": [
+    "app.js",
     "src/models/setting.model.js"
   ],
   "Not implemented yet": [
@@ -1607,7 +1893,7 @@
   ],
   "Nothing to reverse": [
     "src/services/coupon.service.js",
-    "src/services/loyalty.service.js"
+    "src/services/loyalty-reversal.js"
   ],
   "Nothing to update": [
     "src/repositories/item.repository.js"
@@ -1625,6 +1911,12 @@
   "Nothing was said": [
     "src/services/voice-intent.service.js"
   ],
+  "Notification could not be delivered. Check device registration and try again.": [
+    "app.js"
+  ],
+  "Offer unavailable or checkout pending. Refresh and try again.": [
+    "src/services/coupon.service.js"
+  ],
   "Offline recovery is unavailable here.": [
     "src/routes/recovery.routes.js"
   ],
@@ -1636,6 +1928,9 @@
   ],
   "Online ordering is not enabled for this branch.": [
     "src/utils/online-ordering.js"
+  ],
+  "Only a completed, paid sale can be refunded.": [
+    "src/services/sale-return-pricing.js"
   ],
   "Only a draft can be deleted - an issued invoice is reversed on its sale": [
     "src/repositories/invoice.repository.js"
@@ -1697,6 +1992,9 @@
   "Order was cancelled by the customer": [
     "src/repositories/sale.repository.js"
   ],
+  "Original customer unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Outlet access changed. Request the comparison again.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -1715,6 +2013,9 @@
   ],
   "PIN must be 4 to 8 digits": [
     "src/services/authorization.service.js"
+  ],
+  "Parked sales may have reserved stock. Review them in New Sale and exclude them from deletion.": [
+    "src/services/parked-sales.js"
   ],
   "Password mismatch": [
     "src/controllers/users.controller.js",
@@ -1747,6 +2048,9 @@
   "Payment Gateway Updated": [
     "src/models/setting.model.js"
   ],
+  "Payment already recorded": [
+    "src/services/invoice-sync.js"
+  ],
   "Payment details retrieved successfully": [
     "src/services/customer.service.js",
     "src/services/supplier.service.js"
@@ -1754,8 +2058,14 @@
   "Payment method added successfully": [
     "src/models/setting.model.js"
   ],
+  "Payment method removal is not permitted.": [
+    "src/controllers/settings.controller.js"
+  ],
   "Payment method updated successfully": [
     "src/models/setting.model.js"
+  ],
+  "Payment methods changed. Review the sale again.": [
+    "src/services/sale.service.js"
   ],
   "Payment mode data retrieved successfully": [
     "src/controllers/dashboard.controller.js"
@@ -1810,6 +2120,9 @@
     "src/routes/base.routes.js",
     "src/services/help-feedback.service.js"
   ],
+  "Points recovery unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Posnic API v2 root": [
     "app.js"
   ],
@@ -1830,6 +2143,9 @@
   ],
   "Price list saved": [
     "src/models/setting.model.js"
+  ],
+  "Prices or discounts changed. Review the sale again.": [
+    "src/services/sale.service.js"
   ],
   "Pricing settings could not be loaded. Try again before placing the order.": [
     "src/repositories/sale.repository.js"
@@ -1893,6 +2209,12 @@
   "Queued": [
     "src/repositories/print-job.repository.js"
   ],
+  "Quotation not found.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Quotations unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Quote ": [
     "src/repositories/quote.repository.js"
   ],
@@ -1906,6 +2228,9 @@
     "src/repositories/quote.repository.js"
   ],
   "Quote cancelled": [
+    "src/repositories/quote.repository.js"
+  ],
+  "Quote changed. Reload it before trying again.": [
     "src/repositories/quote.repository.js"
   ],
   "Quote converted": [
@@ -1929,8 +2254,29 @@
   "Quote updated": [
     "src/repositories/quote.repository.js"
   ],
+  "RFID card assigned": [
+    "src/services/authorization.service.js"
+  ],
+  "RFID card cleared": [
+    "src/services/authorization.service.js"
+  ],
+  "Receipt amounts changed. Review the return again.": [
+    "src/services/sale-return-pricing.js"
+  ],
+  "Receipt not found in this outlet.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Receipt printing is not permitted for this user.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
+  ],
+  "Receipt sharing unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Receipt unavailable.": [
+    "src/services/modern-return.js"
   ],
   "Receiving Data Exported": [
     "src/models/receiving.model.js"
@@ -1953,6 +2299,9 @@
   "Recent cashback": [
     "src/services/cashback.service.js"
   ],
+  "Records fetched": [
+    "src/repositories/sale.repository.js"
+  ],
   "Referral rewarded": [
     "src/services/loyalty.service.js"
   ],
@@ -1962,20 +2311,42 @@
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
   ],
+  "Refund history does not match the sale. Review the bill before returning more items.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
+  ],
+  "Register access required.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Reload the invoice to check its sale.": [
+    "src/repositories/invoice.repository.js",
+    "src/services/invoice-booking.js"
+  ],
+  "Reminder dry run complete": [
+    "src/services/credit.service.js"
   ],
   "Reminders are off": [
     "src/services/credit.service.js"
   ],
+  "Reminders sent": [
+    "src/services/credit.service.js"
+  ],
+  "Remove tax from charges before continuing.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Reopen the quotation and check its invoice link before continuing.": [
+    "src/repositories/invoice.repository.js"
+  ],
   "Report PDF missing or too large": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Report email setting updated": [
     "src/models/setting.model.js"
   ],
   "Report emailed": [
-    "app.js"
+    "src/services/document-email.js"
   ],
   "Report failed": [
     "app.js"
@@ -1985,6 +2356,9 @@
   ],
   "Return id is required": [
     "src/repositories/sale.repository.js"
+  ],
+  "Return kept. No replacement sale.": [
+    "src/services/exchange-return-only.js"
   ],
   "Return quantity cannot exceed the remaining sale quantity": [
     "src/repositories/sale.repository.js"
@@ -2001,17 +2375,75 @@
   "Return sales value is null": [
     "src/repositories/sale.repository.js"
   ],
+  "Return unavailable.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Review the available payment methods before collecting.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the balance before collecting payment.": [
+    "src/routes/sales.routes.js"
+  ],
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the bill again.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the changed balance.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the changed price or items in Classic.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the document again.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "Review the existing invoice before converting this quote.": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "Review the invoice total before issuing.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the linked exchange before changing this sale.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the original return.": [
+    "src/services/exchange-return-only.js"
   ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],
+  "Review the parked sale again.": [
+    "src/services/hold-cancellation.js"
+  ],
+  "Review the payment amount including the staff tip before saving.": [
+    "src/services/sale.service.js"
+  ],
+  "Review the receipt again before returning items.": [
+    "src/repositories/sale.repository.js",
+    "src/services/modern-return.js"
+  ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the return and replacement again.": [
+    "src/services/exchange-review.js"
+  ],
+  "Review the updated quotation.": [
+    "src/controllers/modern-sale.controller.js",
+    "src/repositories/quote.repository.js",
+    "src/services/sale.service.js"
+  ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review this receipt again before sharing.": [
+    "src/controllers/modern-sale.controller.js",
+    "src/controllers/whatsapp.controller.js"
+  ],
+  "Review wallet payment on a new sale.": [
+    "src/services/sale.service.js"
   ],
   "Role created": [
     "src/repositories/role.repository.js"
@@ -2043,8 +2475,14 @@
   "Sale Data Exported": [
     "src/repositories/sale.repository.js"
   ],
+  "Sale access required.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "Sale added successfully": [
     "src/models/sale.model.js"
+  ],
+  "Sale and return access required.": [
+    "src/controllers/modern-sale.controller.js"
   ],
   "Sale checkout is not enabled for your account.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2056,6 +2494,9 @@
   ],
   "Sale not found for update": [
     "src/services/sale.service.js"
+  ],
+  "Sale paid.": [
+    "src/services/held-sale.js"
   ],
   "Sale saved successfully": [
     "src/services/sale.service.js"
@@ -2088,11 +2529,17 @@
   "Saved action status": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Schedule deleted.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Schedule entry not found": [
     "src/repositories/shift.repository.js"
   ],
   "Schedule entry removed": [
     "src/repositories/shift.repository.js"
+  ],
+  "Schedule not found.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Schedule owner no longer has messaging access.": [
     "src/services/campaign.service.js"
@@ -2141,6 +2588,9 @@
   "Send failed": [
     "app.js"
   ],
+  "Sent": [
+    "app.js"
+  ],
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
@@ -2149,7 +2599,8 @@
   ],
   "Share recorded": [
     "src/repositories/invoice.repository.js",
-    "src/repositories/quote.repository.js"
+    "src/repositories/quote.repository.js",
+    "src/services/quote-link.js"
   ],
   "Shift not found": [
     "src/repositories/shift.repository.js"
@@ -2169,6 +2620,9 @@
   "Source branch, target branch and licence are all required": [
     "src/services/catalogue-copy.js"
   ],
+  "Staff tips are disabled for this branch.": [
+    "src/services/sale.service.js"
+  ],
   "Starter settings updated": [
     "src/controllers/settings.controller.js"
   ],
@@ -2176,6 +2630,12 @@
     "app.js"
   ],
   "Stock changed at another billing counter. Please refresh the item and try again.": [
+    "src/services/sale.service.js"
+  ],
+  "Stock changed. Review the quantities before holding this sale.": [
+    "src/services/hold-reservation.js"
+  ],
+  "Stock changed. The original bill is unchanged. Reduce the quantity and check any cash received.": [
     "src/services/sale.service.js"
   ],
   "Stock count": [
@@ -2426,8 +2886,29 @@
   "The bill PDF could not be prepared. Nothing was sent.": [
     "src/services/whatsapp.service.js"
   ],
+  "The bill cannot use all these points. Reduce the points and review the total.": [
+    "src/services/sale.service.js"
+  ],
+  "The bill or balance changed. Reopen the sale before collecting payment.": [
+    "src/services/sale.service.js"
+  ],
+  "The cart changed. Review it before holding.": [
+    "src/services/sale.service.js"
+  ],
+  "The cart changed. Review the document again.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
+  "The count changed. Reload Cash Register before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "The family needs a product name.": [
     "src/services/item.service.js"
+  ],
+  "The held sale changed.": [
+    "src/services/sale.service.js"
+  ],
+  "The hold was not saved. Review the cart before trying again.": [
+    "src/services/hold-reservation.js"
   ],
   "The live voice service did not answer": [
     "src/services/ai.service.js"
@@ -2438,11 +2919,20 @@
   "The outlet total differs from the displayed bill. Review prices and charges before saving.": [
     "src/services/sale.service.js"
   ],
+  "The register changed. Check the saved count before continuing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "The register session changed. Check Cash Register before continuing.": [
+    "src/repositories/register.repository.js"
+  ],
   "The sale behind this invoice was not found": [
     "src/services/invoice-sync.js"
   ],
   "The sample data is already here - switch Demo Data on to see it.": [
     "src/services/install.service.js"
+  ],
+  "The shop date settings changed. No sale was saved. Choose Now and review the payment.": [
+    "src/services/sale.service.js"
   ],
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"
@@ -2493,6 +2983,9 @@
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "This bill changed. Reopen it before editing. Check any cash received.": [
+    "src/services/sale.service.js"
+  ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
     "src/services/customer-category.service.js"
@@ -2500,11 +2993,20 @@
   "This content is too long for a QR code. Shorten it and try again.": [
     "src/controllers/settings.controller.js"
   ],
+  "This customer was deleted. Restore the customer or use a different name.": [
+    "src/services/sale-customer.js"
+  ],
   "This database already contains a shop. Installing would replace it, ": [
     "src/services/install.service.js"
   ],
   "This details already exist in our system": [
     "src/models/setting.model.js"
+  ],
+  "This draft changed. Reload the invoice before editing.": [
+    "src/repositories/invoice.repository.js"
+  ],
+  "This email belongs to a saved customer. Select that customer.": [
+    "src/services/sale-customer.js"
   ],
   "This endpoint is not available to API keys.": [
     "src/middleware/api-key.js"
@@ -2514,6 +3016,9 @@
   ],
   "This group is used by ": [
     "src/models/setting.model.js"
+  ],
+  "This hold is being cancelled or was already cancelled.": [
+    "src/services/sale.service.js"
   ],
   "This invoice can no longer be edited - it has been issued, or it is closed": [
     "src/repositories/invoice.repository.js"
@@ -2605,6 +3110,9 @@
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
+  "This shift is no longer available. Check Cash Register.": [
+    "src/controllers/modern-sale.controller.js"
+  ],
   "This shop has no active managed AI allowance.": [
     "src/services/managed-ai-credits.service.js"
   ],
@@ -2657,6 +3165,9 @@
   ],
   "Token is required": [
     "src/controllers/users.controller.js"
+  ],
+  "Token revoked": [
+    "app.js"
   ],
   "Token sent to email!": [
     "src/controllers/auth.controller.js"
@@ -2915,6 +3426,9 @@
   "Webhook registered. Store the secret now - it is not shown again.": [
     "app.js"
   ],
+  "Webhook removed": [
+    "app.js"
+  ],
   "Welcome to the Posnic API v2": [
     "app.js"
   ],
@@ -2924,11 +3438,20 @@
   "WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.": [
     "src/services/whatsapp.service.js"
   ],
+  "WhatsApp could not start the browser on the server. Please contact support.": [
+    "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp could not start the browser. Check your Chrome or Edge installation and try again.": [
+    "src/services/whatsapp.service.js"
+  ],
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": [
     "src/services/whatsapp.service.js"
   ],
   "WhatsApp is not connected. Please go to Settings → WhatsApp Connection and connect your WhatsApp first.": [
     "src/services/whatsapp.service.js"
+  ],
+  "WhatsApp is not enabled for this branch": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": [
     "src/services/whatsapp.service.js"

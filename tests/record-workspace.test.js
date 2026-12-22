@@ -180,3 +180,92 @@ test('category swatches update every shape preview and clearing restores theme c
   methods.setCatTileColor('');assert.equal(d.getElementById('category_tile_shapes').style.getPropertyValue('--record-shape-color'),'var(--theme-primary-color)');
   dom.window.close();
 });
+
+test('absent address states do not become selectable text in a till or billing window', () => {
+  const source = read('frontend/static/script/js/core/PosnicPro.js');
+  const start = source.indexOf('PosnicPro.local = {');
+  const end = source.indexOf('\n};', start);
+  for (const billingWindowStore of [null, {}]) {
+    const dom = new JSDOM('', {url: 'https://test.invalid/'});
+    const local = require('node:vm').runInNewContext(source.slice(start, end + 3),
+      { PosnicPro: {}, localStorage: dom.window.localStorage, billingWindowStore });
+    for (const key of ['state_setting', 'edit_customer_state', 'edit_supplier_state', 'edit_branch_state']) {
+      for (const missing of [null, undefined]) {
+        local.set(key, missing);
+        assert.equal(local.get(key), '');
+      }
+      local.set(key, 'Tamil Nadu');
+      assert.equal(local.get(key), 'Tamil Nadu');
+    }
+    local.set('unrelated', 'null');
+    assert.equal(local.get('unrelated'), 'null');
+    dom.window.close();
+  }
+});
+
+test('customer categories refresh once, preserve a valid selection and do not clear item errors', () => {
+  const dom = new JSDOM('<select class="customer_category"></select><span class="error_item">Required</span>',
+    { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(read('frontend/static/script/js/jquery.min.js'));
+  const field = w.$('select');
+  let inits = 0, changes = 0, rows = [];
+  w.__posnicDashboardSelects = el => { inits++; el.data('select2', {}); };
+  w.PosnicPro = { get: (params, done) => done({ suggestions: rows }) };
+  const source = read('frontend/static/script/js/modules/js/customer_categories.js');
+  const start = source.indexOf('    loadSelectCustomereCategory: function');
+  const load = w.eval('({' + source.slice(start, source.indexOf('\n};', start)) + '})').loadSelectCustomereCategory;
+  field.on('change.select2', () => changes++);
+  load();
+  assert.equal(field.val(), null);
+  rows = Array.from({length: 300}, (_, i) => ({id: String(i), name: 'Group ' + i}));
+  rows[0].name = 'A "quoted" <group> & தமிழ்';
+  load();
+  assert.equal(field.val(), '299');
+  assert.equal(field[0].childNodes.length, 300);
+  assert.equal(field[0].options[0].textContent, rows[0].name);
+  assert.equal(field[0].options[0].dataset.categoryName, rows[0].name);
+  field.val('0');
+  load();
+  assert.equal(field.val(), '0');
+  assert.equal(inits, 1);
+  assert.equal(changes, 3);
+  assert.equal(w.document.querySelector('.error_item').style.display, '');
+  dom.window.close();
+});
+
+test('the phone drawer and desktop workspace rail remain independent across resizes', async () => {
+  const dom = new JSDOM('<body class="vertical-layout"><button class="menu-hamburger"></button></body>',
+    {url: 'https://test.invalid/#/sales/new', runScripts: 'outside-only'});
+  const w = dom.window;
+  w.eval(read('frontend/static/script/js/jquery.min.js'));
+  const media = new w.EventTarget();
+  media.matches = true;
+  w.matchMedia = () => media;
+  w.$.fn.popover = w.$.fn.tooltip = function () { return this; };
+  w.PosnicPro = {};
+  const start = emailSource.indexOf('PosnicPro.collapseMenuForWorkspace =');
+  w.eval(emailSource.slice(start, emailSource.indexOf('\n};', start) + 3));
+  w.eval(read('frontend/static/script/js/vertical.js'));
+  await new Promise(resolve => w.$(function () { resolve(); }));
+  const toggle = () => w.document.querySelector('button').click();
+  const resized = (desktop, expected) => {
+    media.matches = desktop;
+    media.dispatchEvent(new w.Event('change'));
+    assert.equal(w.document.body.classList.contains('toggle-menu'), expected);
+  };
+  w.PosnicPro.collapseMenuForWorkspace();
+  resized(false, false);
+  resized(true, true);
+  toggle();
+  resized(false, false);
+  toggle();
+  resized(true, false);
+  resized(false, false);
+  w.PosnicPro.collapseMenuForWorkspace();
+  resized(true, true);
+  resized(false, false);
+  w.location.hash = '#/customers';
+  resized(true, false);
+  dom.window.close();
+});

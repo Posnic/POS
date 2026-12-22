@@ -118,7 +118,9 @@ const REFERENCE = /^\/(api\/)?setting\/getJSON(Country|State|Currency|TimeZone|G
  * sentences the server sends. Left out, a Tamil till that lost its connection
  * would keep its screens in Tamil and answer every save in English.
  */
-const LANGUAGE_PACK = /\/languages\/(msg-)?[a-z]{2}(-[A-Za-z]{2,4})?\.json$/;
+// Modern resolves the saved locale through the public index first.
+// Only allow the static language directory, never an upload or API path.
+const LANGUAGE_PACK = /^\/languages\/(index|(msg-)?[a-z]{2}(-[A-Za-z]{2,4})?)\.json$/;
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;

@@ -1303,7 +1303,7 @@ app.delete(
  * Report email (owner ask): the client renders the exact PDF the user
  * saw on screen and posts it here; the server only addresses and sends
  * it through the same transport chain as the purchase-order mailer.
- * Branch-write holders: mailing a report sends shop data outward.
+ * Mailing a document requires both branch write and email permission.
  */
 app.post(
   ['/reports/email', '/api/reports/email'],
@@ -1312,57 +1312,14 @@ app.post(
   express.json({ limit: '12mb' }),
   async (req, res) => {
     try {
-      const to = String(req.body?.to || '').trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-        return res.status(400).json({ type: 'error', message: 'Enter a valid email address' });
-      }
-      const b64 = String(req.body?.pdf_base64 || '');
-      if (!b64 || b64.length > 12 * 1024 * 1024) {
-        return res.status(400).json({ type: 'error', message: 'Report PDF missing or too large' });
-      }
-      const filename =
-        String(req.body?.filename || 'report')
-          .replace(/[^a-z0-9-_]/gi, '')
-          .slice(0, 60) || 'report';
-      const title = String(req.body?.title || 'Report').slice(0, 120);
-      // Owner rule: the shop's own SMTP first, the platform chain otherwise.
-      const { resolveShopTransport } = require('./src/utils/email');
-      let branchDoc = null;
-      try {
-        const bid = req.user && req.user.branch_id;
-        if (bid && req.db) {
-          branchDoc = await req.db
-            .collection('branches')
-            .findOne({ _id: new (require('mongodb').ObjectId)(String(bid)) });
-        }
-      } catch (e) {
-        /* platform chain covers it */
-      }
-      const resolved = resolveShopTransport(branchDoc);
-      const transporter = resolved.transporter;
-      const shopName = (req.user && req.user.branch_name) || 'Posnic POS';
-      const info = await transporter.sendMail({
-        from: `${shopName} <${resolved.from}>`,
-        to,
-        subject: `${title} - ${shopName}`,
-        text: `Please find attached: ${title}.`,
-        attachments: [{ filename: `${filename}.pdf`, content: Buffer.from(b64, 'base64') }],
-      });
-      /* The dev fallback transport prints to console instead of delivering -
-         say so rather than claiming a send that never left the box. */
-      if (!resolved.shopOwned && transporter.options && transporter.options.jsonTransport) {
-        return res.status(503).json({
-          type: 'error',
-          message: 'Email is not configured on this server - the PDF was generated but not sent',
-        });
-      }
-      return res.json({
-        type: 'success',
-        data: { to, messageId: info.messageId || '' },
-        message: 'Report emailed',
-      });
+      const mail = require('./src/services/document-email');
+      if (!mail.canEmail(req.user)) return res.status(403).json({ type: 'error', message: 'Messaging permission required.' });
+      const bid = req.user.branch_id;
+      const branch = bid && req.db
+        ? await req.db.collection('branches').findOne({ _id: new (require('mongodb').ObjectId)(String(bid)) })
+        : null;
+      return await mail.deliver(res, branch, req.user.branch_name || 'Posnic POS', req.body || {});
     } catch (e) {
-      console.error('Error in reports/email:', e);
       return res.status(500).json({ type: 'error', message: 'Could not email the report' });
     }
   }

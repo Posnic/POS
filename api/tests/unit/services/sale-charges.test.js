@@ -55,3 +55,23 @@ test('explicit removal clears charges; oversized lists and empty names are rejec
   ).rejects.toThrow();
   await expect(normalizeSaleCharges([{ name: ' ', amount: 1 }], [], context)).rejects.toThrow();
 });
+
+test('preview derives one scoped rate for multiple charges and submit checks that snapshot', async () => {
+  const rows = [
+    { name: 'Delivery', amount: 10, taxed: true },
+    { name: 'Service', amount: 5, taxed: true, tax_amount: 7 },
+  ];
+  const quoted = await normalizeSaleCharges(rows, [], context, { quoteTax: true });
+  expect(quoted.map((c) => c.tax_amount)).toEqual([0.5, 0.25]);
+  expect(findOne).toHaveBeenCalledTimes(1);
+  await expect(normalizeSaleCharges(rows, [], context)).rejects.toThrow(/differs/);
+  findOne.mockResolvedValueOnce({ name: 'New rate', rate: 10 });
+  await expect(normalizeSaleCharges(quoted, [], context)).rejects.toThrow(/differs/);
+});
+
+test('a disabled rate cannot silently turn a taxed preview into a net charge', async () => {
+  findOne.mockResolvedValueOnce({ name: 'Zero', rate: 0 });
+  await expect(normalizeSaleCharges(
+    [{ name: 'Delivery', amount: 10, taxed: true }], [], context, { quoteTax: true }
+  )).rejects.toThrow(/no longer available/);
+});

@@ -98,6 +98,7 @@ function getPreSaveFn() {
 function makeDoc(overrides = {}) {
   const base = {
     isNew: false,
+    $locals: {},
     sales_id: 'INV000001',
     branch: null,
     branch_id: null,
@@ -620,6 +621,17 @@ describe('saleSchema › arrays and schema options', () => {
 // 14. Pre-save hook
 // ══════════════════════════════════════════════════════════════════════════════
 describe('saleSchema pre-save hook', () => {
+  test('paid edits use the supplied revision even when the business date changes', async () => {
+    const revision = new Date('2026-06-11T08:15:00Z');
+    const ctx = makeDoc({ $locals: { retailRevision: revision }, isModified: () => true });
+    await getPreSaveFn().call(ctx);
+    expect(ctx.updated_date).toEqual(revision);
+  });
+
+  test('the issuer snapshot persists but is excluded from normal sale projections', () => {
+    expect(saleSchema.path('loyalty_award').options.select).toBe(false);
+  });
+
   test('at least one pre-save hook is registered', () => {
     const pres = saleSchema.s.hooks._pres.get('save') || [];
     expect(pres.length).toBeGreaterThan(0);
@@ -717,6 +729,21 @@ describe('saleSchema pre-save hook', () => {
     expect(ctx.license).toBe('license-xyz-001');
   });
 
+  test.each(['2020-01-01T08:00Z', '2099-01-01T08:00Z'])(
+    'new sales keep business time %s separate from their sync revision',
+    async (date) => {
+      const business = new Date(date);
+      const ctx = makeDoc({ isNew: true, sales_id: 'INV000001', date: business,
+        created_date: null, updated_date: business });
+      const before = Date.now();
+      await getPreSaveFn().call(ctx);
+      expect(ctx.date).toEqual(business);
+      expect(ctx.created_date).toEqual(business);
+      expect(ctx.updated_date.getTime()).toBeGreaterThanOrEqual(before);
+      expect(ctx.updated_date.getTime()).toBeLessThanOrEqual(Date.now());
+    }
+  );
+
   test('syncs created_date and updated_date when updated_date is missing', async () => {
     const fn = getPreSaveFn();
     const saleDate = new Date('2024-06-01');
@@ -747,6 +774,20 @@ describe('saleSchema pre-save hook', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 // 15. LegacySaleModel
 // ══════════════════════════════════════════════════════════════════════════════
+test('saved sale retains the validated points and currency discount for ledger posting', async () => {
+  const redemption = { loyalty_redeem_points: 5, loyalty_redeem_value: 2.5 };
+  const stored = new Sale(redemption).toObject();
+  expect(stored).toMatchObject(redemption);
+  expect(Sale.hydrate(stored).toObject()).toMatchObject(redemption);
+  for (const field of Object.keys(redemption)) {
+    expect(LegacySaleModel.fields[field]).toMatchObject({ type: 'Number', select: true });
+    expect(new Sale().toObject()[field]).toBeUndefined();
+  }
+  await expect(new Sale({ loyalty_redeem_points: 0.5 }).validate()).rejects.toHaveProperty(
+    'errors.loyalty_redeem_points'
+  );
+});
+
 describe('LegacySaleModel', () => {
   test('typeof LegacySaleModel is function (class)', () => {
     expect(typeof LegacySaleModel).toBe('function');
@@ -1070,6 +1111,20 @@ describe('item translation snapshots', () => {
       unit_price: 28.57,
       item_base_price: 28.57,
     });
+  });
+  test('live orders keep distinct selling-unit line identities for the same item', async () => {
+    const sale = new Sale({
+      sale_method: 'Live-Order',
+      items: [
+        { item_id: 'bread', item_unit: 'piece', line_id: 'unit_piece' },
+        { item_id: 'bread', item_unit: 'pack', line_id: 'unit_pack' },
+        { item_id: 'other' },
+      ],
+    });
+    await getPreSaveFn().call(sale);
+    const stored = sale.toObject().items;
+    expect(stored.map((line) => line.line_id)).toEqual(['unit_piece', 'unit_pack', undefined]);
+    expect(stored[2]).not.toHaveProperty('line_id');
   });
   test('Mongoose and live-order normalization retain names without menu descriptions', async () => {
     const sale = new Sale({

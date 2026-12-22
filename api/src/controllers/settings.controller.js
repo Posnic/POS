@@ -558,7 +558,8 @@ class SettingController extends BaseController {
 
   async previewReceiptQr(req, res) {
     const text = req.body && req.body.text;
-    if (typeof text !== 'string' || !text.trim() || text.length > 1000) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 1000 ||
+      (req.body.contentLength !== undefined && req.body.contentLength !== text.length)) {
       return res.status(400).json({
         type: 'error',
         message: 'Enter up to 1,000 characters for the QR code.',
@@ -566,11 +567,7 @@ class SettingController extends BaseController {
       });
     }
     try {
-      const src = await require('qrcode').toDataURL(text, {
-        width: 384,
-        margin: 4,
-        errorCorrectionLevel: 'M',
-      });
+      const src = await require('../helpers/resolve-receipt-design').receiptQr(text);
       return res.json({ type: 'success', data: { src } });
     } catch (_) {
       return res.status(400).json({
@@ -1719,6 +1716,9 @@ class SettingController extends BaseController {
 
   async deletePayment(req, res) {
     try {
+      if (!this.checkPermission('branch', 'delete', req.user)) {
+        return res.status(403).json({ type: 'error', message: 'Payment method removal is not permitted.' });
+      }
       const settingModel = this.createModelWithContext(req);
       settingsService.setModel(settingModel);
 
@@ -1729,11 +1729,12 @@ class SettingController extends BaseController {
           .status(200)
           .json({ type: 'success', message: result.message, data: result.data });
       } else {
-        return res.status(404).json({ type: 'error', message: result.message, data: result.data });
+        return res.status(result.statusCode === 503 ? 503 : 404)
+          .json({ type: 'error', message: result.message, data: result.data });
       }
     } catch (error) {
       console.error('Error in deletePayment:', error);
-      return res.status(500).json({ type: 'error', message: error.message });
+      return res.status(500).json({ type: 'error', message: 'Could not remove payment method.' });
     }
   }
 

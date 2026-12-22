@@ -132,14 +132,16 @@ function keysUsed() {
     }
   }
   let calls = 0;
-  for (const file of jsFiles(path.join(ROOT, 'static', 'script'))) {
+  const modern = path.join(ROOT, 'modern');
+  const modules = fs.readdirSync(modern).filter(name => name.endsWith('.mjs')).map(name => path.join(modern, name));
+  for (const file of [...jsFiles(path.join(ROOT, 'static', 'script')), ...modules]) {
     /* Block comments only, and only for the markup patterns below: a doc
        comment that shows what a <lang> tag looks like is documentation, not
        a string the app renders. Line comments are left alone because a
        naive // strip eats https:// inside real string literals. */
     const js = stripComments(fs.readFileSync(file, 'utf8'));
     // UI and document translators all carry stable lang_ keys and English defaults.
-    for (const m of js.matchAll(/(?:i18n\.t|(?<![\w.])(?:t|text|translate)(?=\(\s*['"]lang_))\(\s*(['"])([A-Za-z0-9_-]+)\1\s*,\s*(['"])((?:\\.|(?!\3)[^\\])*)\3/g)) {
+    for (const m of js.matchAll(/(?:i18n\.t|PosnicPro\.items\.pickerOptions|(?<![\w.])(?:t|text|translate)(?=\(\s*['"]lang_))\(\s*(['"])([A-Za-z0-9_-]+)\1\s*,\s*(['"])((?:\\.|(?!\3)[^\\])*)\3/g)) {
       const english = m[4].replace(/\\(['"\\])/g, '$1').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
       // Explicit JS line breaks delimit paragraphs in confirmation dialogs.
       remember(m[2], english, file, (value) => value.split('\n').map(tidy).join('\n').trim());

@@ -24,6 +24,33 @@
     }
 })();
 
+// Dashboard CSS already sizes .select2-container and the inline search
+// input with !important. Measuring and then overwriting these widths on
+// each branch option change forces layout across the entire dashboard.
+// Keep Select2's configured adapters and events local to these controls.
+function __posnicDashboardSelects(fields, panel) {
+    fields = fields || $('select.select2');
+    if (!fields.length) return;
+    var Options = $.fn.select2.amd && $.fn.select2.amd.require('select2/options');
+    fields.each(function () {
+        var field = $(this);
+        if (field.data('select2')) {
+            if (!panel) return;
+            field.select2('destroy');
+        }
+        var config = {width: null};
+        if (panel) config.dropdownParent = panel;
+        if (this.hasAttribute('data-placeholder')) config.placeholder = this.getAttribute('data-placeholder');
+        if (this.multiple && Options) {
+            var Selection = new Options({placeholder: config.placeholder}, field).get('selectionAdapter');
+            config.selectionAdapter = class extends Selection {
+                resizeSearch() { /* Inline input width comes from custom.css. */ }
+            };
+        }
+        field.select2(config);
+    });
+}
+
 /*
  * The deferred panes (PAGE_SPLIT_ANALYSIS Option A, first slice).
  *
@@ -32,87 +59,53 @@
  * with its own content, markup byte-identical to the old page, so every
  * selector and test downstream behaves as before.
  *
- * Desktop inflates everything right here, at core load - before any other
- * bundle file runs, which keeps desktop behaviour indistinguishable from
- * the pre-template page. A phone keeps the panes furled and inflates them
- * at ONE choke point: the first PosnicPro.lazy.load('reports') call - the
- * moment a report route is actually entered - which also runs before the
- * chunk's own top-level code can look for its markup.
+ * New Sale and touch devices keep report panes outside the active DOM.
+ * Other desktop entries retain their initial controls. Attach only once,
+ * before running report scripts, and populate only the late controls.
  */
-var __panesInflatedLate = false;
+var __lateReportRoots = [];
 function __posnicInflatePanes() {
     document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
-        if (tpl.content && tpl.content.firstChild) {
-            tpl.replaceWith(tpl.content);
-        } else if (tpl.__paneHtml) {
-            /* phone path: the pane lives as a STRING - parse it back into
-               exactly the spot the template holds */
-            tpl.insertAdjacentHTML('beforebegin', tpl.__paneHtml);
-            tpl.__paneHtml = null;
-            tpl.remove();
-            __panesInflatedLate = true;
-        } else {
-            tpl.remove();
-        }
+        if (tpl.__paneHtml) tpl.innerHTML = tpl.__paneHtml;
+        if (__deferReportPanes) __lateReportRoots.push(...tpl.content.children);
+        tpl.replaceWith(tpl.content);
     });
 }
 
-/*
- * A pane inflated after boot missed every boot-time BROADCAST: the branch
- * fill (setBranchDropdownOption writes every .load-select-branch select on
- * the page - the Day-End report's own filter among them), the tax fill,
- * the currency signs, the date pickers. The owner's first phone report
- * after the furl: "i dont see any details inside" - the report's guard
- * read its empty branch select and silently returned.
- *
- * So inflation owes a repair, and the branch fill must COMPLETE before a
- * report can run its guard - it is awaited inside the reports chunk's
- * load promise; the rest may land eventually.
- */
 function __posnicRepairInflatedPanes() {
-    if (!__panesInflatedLate) { return Promise.resolve(); }
-    __panesInflatedLate = false;
-    try { $('.display-currency').html(PosnicPro.local.get('currencySign') || ''); } catch (e) { }
-    /* selects born after boot never met select2 - the branch setter calls
-       .select2('val', ...) and select2 throws at uninitialised elements */
-    try {
-        $('select.select2').each(function () {
-            if (!$(this).data('select2')) { $(this).select2(); }
-        });
-    } catch (e) { }
-    try { PosnicPro.dashboard.datePicker(); } catch (e) { }
-    try { PosnicPro.getBranchTaxList(); } catch (e) { }
-    return new Promise(function (resolve) {
-        var done = function () { resolve(); };
-        try {
-            PosnicPro.get('branches/getBranchList', function (response) {
-                try {
-                    if (response.type === 'success') {
-                        PosnicPro.setBranchDropdownOption(response.data);
-                    }
-                } catch (e) { }
-                done();
-            }, done);
-        } catch (e) { done(); }
+    if (!__lateReportRoots.length) return Promise.resolve();
+    var scope = $(__lateReportRoots);
+    var branch = PosnicPro.local.get('branch_id_set');
+    var user = PosnicPro.local.get('userid');
+    return new Promise(function (resolve, reject) {
+        PosnicPro.get('branches/getBranchList', function (response) {
+            try {
+                if (response.type !== 'success' || branch !== PosnicPro.local.get('branch_id_set') ||
+                    user !== PosnicPro.local.get('userid')) throw new Error('Report branch unavailable');
+                scope.find('.display-currency').text(PosnicPro.local.get('currencySign') || '');
+                __posnicDashboardSelects(scope.find('select.select2'));
+                PosnicPro.dashboard.reportPeriods(scope);
+                PosnicPro.setBranchDropdownOption(response.data, scope);
+                __lateReportRoots.length = 0;
+                resolve();
+            } catch (err) { reject(err); }
+        }, reject);
     });
 }
 window.__posnicInflatePanes = __posnicInflatePanes;
-if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
+var __deferReportPanes = location.hash === '#/sales/new';
+if (!__deferReportPanes && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
     __posnicInflatePanes();
 } else {
-    /*
-     * The honest phone win is NODE MEMORY, and a template's content is
-     * still 6,442 parsed nodes - display:none panes never had render
-     * boxes to save. So on a phone the furled panes are demoted further:
-     * each template keeps its pane as one STRING (bytes, roughly a tenth
-     * of the same markup as live nodes) and the parsed fragment is
-     * dropped for the collector. The empty template element stays as the
-     * position marker; inflation parses the string back into place.
-     */
-    document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
-        tpl.__paneHtml = tpl.innerHTML;
-        tpl.innerHTML = '';
-    });
+    __deferReportPanes = true;
+    // On phones release the parsed fragments too. Desktop keeps the
+    // fragments so first use moves the nodes without reparsing HTML.
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+        document.querySelectorAll('template.pane-defer').forEach(function (tpl) {
+            tpl.__paneHtml = tpl.innerHTML;
+            tpl.innerHTML = '';
+        });
+    }
 }
 
 PosnicPro = {
@@ -582,46 +575,97 @@ PosnicPro = {
         });
     },
     /* Set Branches Select Dropdown wherever In branch Select*/
-    getBranchDropdownOption: function () {
+    getBranchDropdownOption: function (reason) {
+        // Both dashboard ready and shop settings request these controls.
+        // The second render used to reset a filter already chosen by the user.
+        var current = PosnicPro.local.get('branch_id_set');
+        var prior = PosnicPro._branchOptionsRequest;
+        if (reason === 'startup' && prior && prior.branch === current) return;
+        var request = { branch: current, pendingNames: new Map() };
+        PosnicPro._branchOptionsRequest = request;
+        function failed() {
+            if (PosnicPro._branchOptionsRequest === request) PosnicPro._branchOptionsRequest = null;
+        }
         PosnicPro.get('branches/getBranchList', function (response) {
+            if (request !== PosnicPro._branchOptionsRequest) return;
+            if (current !== PosnicPro.local.get('branch_id_set')) return failed();
             if (response.type === 'success') {
-                var data = response.data;
-                PosnicPro.setBranchDropdownOption(data);
+                response.data.forEach(function (branch) {
+                    var id = String(branch.id);
+                    if (request.pendingNames.has(id)) branch.branch_name = request.pendingNames.get(id);
+                });
+                request.pendingNames = null;
+                PosnicPro.setBranchDropdownOption(response.data);
             } else {
+                failed();
                 PosnicPro.alert(response.type, response.message);
             }
+        }, failed);
+    },
+    updateBranchLabel: function (branchId, name) {
+        if (!branchId || typeof name !== 'string' || !name) return;
+        var id = String(branchId);
+        var request = PosnicPro._branchOptionsRequest;
+        // A list requested before the save may still be in flight.
+        if (request && request.pendingNames) request.pendingNames.set(id, name);
+        if (id === String(PosnicPro.local.get('branch_id_set'))) $('#header_current_branch').text(name);
+        $('#header_branch_list button, #change_branch_list a').each(function () {
+            if (this.dataset.id === id) this.textContent = name;
+        });
+        $('#branch_name, .load-branch, .load-select-branch').each(function () {
+            var changed = false;
+            Array.from(this.options || []).forEach(function (option) {
+                if (option.value === id && !option.hasAttribute('name') && option.text !== name) {
+                    option.text = name;
+                    changed = true;
+                }
+            });
+            if (changed) $(this).trigger('change.select2');
         });
     },
-    setBranchDropdownOption: function (data) {
-        PosnicPro.renderBranchSwitcher(data);
+    setBranchDropdownOption: function (data, panes) {
+        var scope = panes || $(document);
+        if (!panes) PosnicPro.renderBranchSwitcher(data);
         var allbranch = [];
-        var branchOption = [];
-        var dashboardBranchOption = [];
-        var AllbranchOption = [];
-        var addNewBranch = [];
-        $('#change_branch_list').html('');
-        $.each(data, function (index, Value) {
-            allbranch.push(Value.id);
-            branchOption += '<option selected="selected" value="' + Value.id + '" data-logo="' + Value.branch_image + '" >' + Value.branch_name + '</option>';
-            dashboardBranchOption += '<option value="' + Value.id + '">' + Value.branch_name + '</option>';
-            var branch_id = PosnicPro.local.get('branch_id_set');
-            if (branch_id !== Value.id) {
-                var change_branch_value = '<a href="#/branches/' + Value.id + '/change" class="dropdown-item" data-id="' + Value.id + '">' + Value.branch_name + '' +
-                    '</a>';
-                $('#change_branch_list').append(change_branch_value);
+        var choices = document.createDocumentFragment();
+        var dashboard = document.createDocumentFragment();
+        var listBranch = document.createDocumentFragment();
+        var branch_id = PosnicPro.local.get('branch_id_set');
+        var links = document.createDocumentFragment();
+        $.each(data, function (index, value) {
+            var id = String(value.id);
+            allbranch.push(id);
+            var option = new Option(value.branch_name, id, true, true);
+            option.dataset.logo = value.branch_image || '';
+            choices.appendChild(option);
+            dashboard.appendChild(new Option(value.branch_name, id, branch_id === id, branch_id === id));
+            if (!panes && branch_id !== id) {
+                var link = document.createElement('a');
+                link.className = 'dropdown-item';
+                link.href = '#/branches/' + encodeURIComponent(id) + '/change';
+                link.dataset.id = id;
+                link.textContent = value.branch_name;
+                links.appendChild(link);
             }
         });
+        if (!panes) $('#change_branch_list').empty().append(links);
         if (allbranch.length > 1) {
-            AllbranchOption += '<option name="selectall" value="' + allbranch + '">selectall</option><option name="removeall" value="' + allbranch + '">removeall</option>';
-            $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'pointer' });
-            $('#dropdownMenuLink').addClass('dropdown-toggle');
-            if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = false;
-        } else if ($("#change_branch_list").is(":empty")) {
+            ['selectall', 'removeall'].forEach(function (name) {
+                var option = new Option(name, allbranch.join(','));
+                option.setAttribute('name', name);
+                listBranch.appendChild(option);
+            });
+            if (!panes) {
+                $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'pointer' });
+                $('#dropdownMenuLink').addClass('dropdown-toggle');
+                if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = false;
+            }
+        } else if (!panes && $("#change_branch_list").is(":empty")) {
             $('.dropdown-cursor-pointer').attr("disabled", false).css({ cursor: 'auto' });
             $('#dropdownMenuLink').removeClass('dropdown-toggle');
             if (document.getElementById("dropdownMenuLink")) document.getElementById("dropdownMenuLink").disabled = true;
         }
-        $('.row_filter .custom_search_input').each(function () {
+        scope.find('.row_filter .custom_search_input').each(function () {
             var input = $(this), bar = input.closest('.row_filter');
             var apply = bar.find('button[onclick*="PosnicPro.search("]').first();
             if (!apply.length || input.data('quickSearch')) return;
@@ -637,7 +681,7 @@ PosnicPro = {
                 .on('keydown',function (e) { if(e.key==='Enter'){e.preventDefault();clearTimeout(delay);commit();} });
             bar.find('select[id$="_fields"]').on('change',function () { if(input.val()) commit(); });
         });
-        $('.row_filter').each(function () {
+        scope.find('.row_filter').each(function () {
             var bar = $(this), period = bar.find('.daterange-style').first();
             var apply = bar.find('button').filter(function(){return $(this).text().trim()==='Apply' || $(this).find('.lang_filter_title').length && !$(this).hasClass('click-action-button');}).last();
 
@@ -712,10 +756,10 @@ PosnicPro = {
                 applyChoices();
             });
         });
-        var listBranch = AllbranchOption.concat(branchOption);
-        $('.branch-switch-control').prop('hidden', allbranch.length <= 1);
-        $('.row_filter .load-branch, .row_filter .load-select-branch').closest('.tb_filter').toggleClass('single-branch-filter', allbranch.length <= 1);
-        $('.row_filter:has(.report-period)').each(function () {
+        listBranch.appendChild(choices.cloneNode(true));
+        scope.find('.branch-switch-control').prop('hidden', allbranch.length <= 1);
+        scope.find('.row_filter .load-branch, .row_filter .load-select-branch').closest('.tb_filter').toggleClass('single-branch-filter', allbranch.length <= 1);
+        scope.find('.row_filter:has(.report-period)').each(function () {
             var row = $(this);
             var widget = row.find('.tb_widget').first();
             if (!widget.length) return;
@@ -736,21 +780,19 @@ PosnicPro = {
             widget.empty().addClass('lf-quick report-options-trigger');
             PosnicPro.listFilter.reportPopup(widget, panel, $(), trigger);
         });
-        $('.load-branch').html(listBranch);
-        $('.load-select-branch').html(branchOption);
-        var branch_id = PosnicPro.local.get('branch_id_set');
-        $('.display-current-branch').select2('val', [branch_id]);
+        scope.find('.load-branch').empty().append(listBranch);
+        scope.find('.load-select-branch').empty().append(choices);
+        scope.find('.display-current-branch').select2('val', [branch_id]);
+        if (panes) return;
 
-        addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
+        var branchSelect = $('#branch_name').empty();
         if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
-            var ChangeBranchOption = addNewBranch.concat(dashboardBranchOption);
-        } else {
-            var ChangeBranchOption = dashboardBranchOption;
+            branchSelect.append('<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>');
         }
-        $('#branch_name').html(ChangeBranchOption);
-        var branch_id = PosnicPro.local.get('branch_id_set');
-        $("#branch_name option[value='" + branch_id + "']").attr("selected", true);
-        $(".select-current-branches").select2().val(branch_id).trigger("change");
+        branchSelect.append(dashboard);
+        var currentBranches = $(".select-current-branches");
+        __posnicDashboardSelects(currentBranches);
+        currentBranches.val(branch_id).trigger("change");
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
@@ -769,6 +811,7 @@ PosnicPro = {
             if (active) $('#header_current_branch').text(branch.branch_name);
             var item = $('<button type="button" class="dropdown-item" style="white-space:normal"></button>')
                 .text(branch.branch_name || 'Branch').prop('disabled', active).toggleClass('active', active);
+            item.attr('data-id', String(branch.id));
             if (active) item.attr('aria-current', 'true');
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);
@@ -1006,12 +1049,7 @@ PosnicPro = {
             var files = PosnicPro.lazy._sets[name] || [];
             var p = files.reduce(function (prev, url) {
                 return prev.then(function () { return PosnicPro.lazy._script(url); });
-            }, Promise.resolve());
-            if (name === 'reports') {
-                /* the late panes' broadcasts (branch fill above all) must be
-                   in place before the router runs a report's own code */
-                p = p.then(function () { return __posnicRepairInflatedPanes(); });
-            }
+            }, name === 'reports' ? __posnicRepairInflatedPanes() : Promise.resolve());
             p = p.catch(function (err) {
                 /* A failed load must be retryable on the next click, never
                    cached as forever-broken. */
@@ -1308,8 +1346,10 @@ PosnicPro = {
         email: function (elId, meta, builder) {
             var ex = PosnicPro.reportExport;
             if (!$('#report_email_modal').length) {
+                // Bootstrap ignores hide during its opening transition. A fast
+                // delivery must close this dialog before another send is possible.
                 $('body').append(
-                    '<div class="modal fade" id="report_email_modal" tabindex="-1" role="dialog" aria-hidden="true">'
+                    '<div class="modal" id="report_email_modal" tabindex="-1" role="dialog" aria-hidden="true">'
                     + '<div class="modal-dialog modal-dialog-centered modal-sm" role="document"><div class="modal-content">'
                     + '<div class="modal-header py-2"><h5 class="modal-title"><lang class="lang_email_this_report">Email this report</lang></h5>'
                     + '<button type="button" class="close" data-dismiss="modal">&times;</button></div>'
@@ -1339,7 +1379,7 @@ PosnicPro = {
                             $('#report_email_send').prop('disabled', false);
                             PosnicPro.alert(r.type, r.message);
                             if (r.type === 'success') {
-                                $('#report_email_modal').modal('hide');
+                                if (PosnicPro.reportExport._emailJob === m) $('#report_email_modal').modal('hide');
                                 if (m.meta && typeof m.meta.onSent === 'function') { m.meta.onSent(); }
                             }
                         }, function (xhr) {
@@ -2345,6 +2385,8 @@ PosnicPro = {
             var on = PosnicPro.shiftWidget.enabled();
             $('#shift_clock_li').toggle(on);
             $('#labour_report_menu').toggle(on);
+            // Branch settings can arrive after New Sale has opened.
+            if (PosnicPro.sales && PosnicPro.sales.refreshTipVisibility) PosnicPro.sales.refreshTipVisibility();
         },
         // Page-load sync for the header's on-shift dot (the modal's refresh
         // keeps it current afterwards). Silent: never disturbs the page.
@@ -2755,6 +2797,14 @@ PosnicPro = {
    aclLoaded: function () {
        var acl = PosnicPro.userACL;
        return !!acl && typeof acl === 'object' && Object.keys(acl).length > 0;
+   },
+
+   canReadItemSettings: function (mobile) {
+       const type = String(PosnicPro.local.get('usertype') || '').toLowerCase();
+       // Mobile uses its own policy. Inventory preferences also accept the
+       // existing store manager roles in branch-access.
+       return PosnicPro.checkAccess('item', 'read') ||
+           (mobile ? PosnicPro.authority.moduleAdmin(type) : PosnicPro.authority.storeManager(type));
    },
 
    checkAccess: function (module, access_type) {
@@ -3180,8 +3230,10 @@ PosnicPro = {
         if (!samplesOn) {
             PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
             $('#demo_data_bar,#demo_data_card').hide();
-        } else {
-            /* How many, before anything is said: a shop whose samples are all
+        } else if ($('#demo_data_bar').length) {
+            /* The login page also initializes the sidebar, but has no
+               sample banner or signed-in shop to count yet.
+               How many, before anything is said: a shop whose samples are all
                gone but whose switch is still on is told nothing. */
             PosnicPro.demoSamples.load();
         }
@@ -3706,55 +3758,7 @@ PosnicPro = {
     },
 
     waitForPrintAssets: function (doc) {
-        // Print frames live off screen. Lazy images will never enter the
-        // viewport, and a fixed delay can print before a remote logo arrives.
-        return new Promise(function (resolve, reject) {
-            var cleanups = [];
-            var timer = setTimeout(function () { finish(new Error('Print assets timed out')); }, 15000);
-            var finished = false;
-            function finish(error) {
-                if (finished) { return; }
-                finished = true;
-                clearTimeout(timer);
-                cleanups.forEach(function (cleanup) { cleanup(); });
-                if (error) { reject(error); } else { resolve(); }
-            }
-            function loaded(element, ready) {
-                return new Promise(function (done, fail) {
-                    function onLoad() { done(); }
-                    function onError() { fail(new Error('Could not load a print asset')); }
-                    element.addEventListener('load', onLoad);
-                    element.addEventListener('error', onError);
-                    cleanups.push(function () {
-                        element.removeEventListener('load', onLoad);
-                        element.removeEventListener('error', onError);
-                    });
-                    if (ready()) { done(); }
-                });
-            }
-            var pending = Array.from(doc.images).filter(function (img) {
-                return !!img.getAttribute('src');
-            }).map(function (img) {
-                img.removeAttribute('loading');
-                img.removeAttribute('decoding');
-                img.loading = 'eager';
-                if (img.complete && !img.naturalWidth) {
-                    return Promise.reject(new Error('Could not load a receipt image'));
-                }
-                return loaded(img, function () { return img.complete && img.naturalWidth > 0; }).then(function () {
-                    return img.decode ? img.decode() : undefined;
-                });
-            });
-            Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).forEach(function (link) {
-                pending.push(loaded(link, function () { return !!link.sheet; }));
-            });
-            Promise.all(pending).then(function () {
-                // A newly loaded stylesheet can introduce fonts after the old
-                // fonts.ready promise has resolved. Force layout, then wait.
-                doc.body.getBoundingClientRect();
-                return doc.fonts ? doc.fonts.ready : undefined;
-            }).then(function () { finish(); }, finish);
-        });
+        return window.posnicWaitForPrintAssets(doc);
     },
     printView: function (contents, image, layout, purchaseProfile) {
         var purchaseWidth = purchaseProfile && purchaseProfile.paperSize.replace('mm','');
@@ -3991,96 +3995,72 @@ PosnicPro = {
         try { return moment.tz.guess(); } catch (e) { return 'Asia/Kolkata'; }
     },
 
-    commonDate: function () {
-        let timeZone = PosnicPro.timeZone();
-        let dateTime = new Date();
-        let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
-        let currentDate = new Date(currentDateTimeCentralTimeZone);
-        currentDate.toLocaleString('en', { timeZone: timeZone });
-        $('.commonDate').datepicker({
-            language: 'en',
-            dateFormat: 'yyyy/mm/dd',
-            maxDate: currentDate,
-            startDate: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            timeFormat: 'h:ii AA',
-            timepicker: true,
-            autoClose: false,
-            dateTimeSeparator: ' ',
-            todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onShow: function () {
-                var currentDate = currentDate = new Date();
-                var jsDate = $('#time-format').val();
-                if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                    $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-                }
-            }
+    // The minute timer updates untouched drafts only. A specific input means
+    // the owning form has started a fresh document.
+    commonDate: function (reset) {
+        var now = moment().tz(PosnicPro.timeZone()).format('YYYY/MM/DD hh:mm A');
+        $(reset || '.commonDate').filter('.commonDate').each(function () {
+            var field = $(this);
+            PosnicPro.bindDocumentDate(field);
+            if (reset) field.removeData('dateChosen');
+            var picker = field.data('datepicker');
+            if (!reset && (field.data('dateChosen') || (picker && picker.visible))) return;
+            field.val(now);
         });
-        $('.commonDate').click(function () {
-            $(".datepicker").show();
-            var currentDate = new Date();
-            var jsDate = $('#time-format').val();
-            if (currentDate.getDate() !== moment(jsDate).format('DD')) {
-                $('#time-format').data('datepicker').selectDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate(), currentDate.getHours(), currentDate.getMinutes(), currentDate.getSeconds()));
-            }
-        });
-
-        $('.field:last-child').remove();
-        var r = $('<input/>').attr({
-            type: "button",
-            class: "field",
-            value: "OK",
-            onclick: "PosnicPro.okButtonClickListener()"
-        });
-        $(".datepicker").append(r);
-        $('.field').css({
-            'margin-left': '210px',
-            'border-radius': '4px',
-            'color': '#4EB5E6',
-            'display': 'inline-flex',
-            'justify-content': 'center',
-            'align-items': 'center',
-            'height': '25px',
-            'cursor': 'pointer',
-            'border': 'none',
-            'background-color': '#fff',
-            'font-weight': '350'
-        });
-        $('.field').mouseenter(function () {
-            $('.field').css({ 'background-color': '#E7E7E7', 'color': '#4A4A4A' });
-        });
-        $('.field').mouseleave(function () {
-            $('.field').css({ 'background-color': '#fff', 'color': '#4EB5E6' });
-        });
-        $(".commonDate").val(currentDateTimeCentralTimeZone);
     },
 
-    okButtonClickListener: function () {
-        $(".datepicker").hide();
+    commonEditDate: function (date, selector) {
+        var field = $(selector).removeClass('commonDate').addClass('commonEditDate');
+        PosnicPro.bindDocumentDate(field);
+        field.data('dateChosen', true).val(moment(date).format('YYYY/MM/DD hh:mm A'));
     },
 
-    commonEditDate: function (date) {
-        $('#receiving_add_date,#time-format,#expenses_date').removeClass('commonDate');
-        $('#receiving_add_date,#time-format,#expenses_date').addClass('commonEditDate');
-        var currentDateTimeCentralTimeZone = moment(date).format('YYYY/MM/DD hh:mm A');
-
-        var timeZone = PosnicPro.timeZone();
-        $('.commonEditDate').datepicker({
-            language: 'en',
-            dateFormat: 'yyyy/mm/dd',
-            startDate: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            timeFormat: 'h:ii AA',
-            timepicker: true,
-            dateTimeSeparator: ' ',
-            autoClose: true,
-            todayButton: new Date(new Date().toLocaleString('en', { timeZone: timeZone })),
-            toggleSelected: false,
-            onSelect: function (selectedDate, selectedtime, inst) {
-                $(inst.el).trigger('change');
+    bindDocumentDate: function (field) {
+        if (field.data('dateBound')) return;
+        field.data('dateBound', true).on('input.documentDate change.documentDate', function () {
+            field.data('dateChosen', true);
+        }).on('focus.documentDate click.documentDate', function () {
+            if (this.disabled || field.data('dateLocked')) return;
+            var picker = field.data('datepicker');
+            if (picker && picker.visible) return;
+            // Air Datepicker reads local wall time. Transfer the shop's clock
+            // components without parsing a locale-dependent date string.
+            var shop = moment().tz(PosnicPro.timeZone());
+            var now = new Date(shop.year(), shop.month(), shop.date(), shop.hour(), shop.minute());
+            var value = field.val();
+            var selected = moment(value, 'YYYY/MM/DD h:mm A');
+            var edit = field.hasClass('commonEditDate');
+            var rect = this.getBoundingClientRect();
+            var side = rect.left + rect.width / 2 > window.innerWidth / 2 ? 'right' : 'left';
+            var edge = rect.top > window.innerHeight - rect.bottom ? 'top' : 'bottom';
+            var options = {position: edge + ' ' + side, startDate: selected.isValid() ? selected.toDate() : now,
+                maxDate: edit ? false : now, todayButton: now, autoClose: false};
+            if (!picker) {
+                field.datepicker(Object.assign(options, {
+                    language: 'en', dateFormat: 'yyyy/mm/dd', timeFormat: 'h:ii AA',
+                    timepicker: true, dateTimeSeparator: ' ', toggleSelected: false,
+                    showEvent: 'openDocumentCalendar',
+                    onSelect: function () {
+                        if (!field.data('dateSync')) field.trigger('change');
+                    }
+                }));
+                picker = field.data('datepicker');
+                $('<button type="button" data-date-close></button>')
+                    .text(PosnicPro.i18n.t('lang_close_title', 'Close'))
+                    .on('click', function () { picker.hide(); }).appendTo(picker.$datepicker);
             }
+            field.data('dateSync', true);
+            try {
+                picker.update(options);
+                // The plugin replaces its class list when positioning the popup.
+                picker.$datepicker.attr('data-document-calendar', '');
+                picker.selectDate(options.startDate);
+                picker.opts.autoClose = edit;
+            } finally {
+                field.val(value).removeData('dateSync');
+            }
+            picker.show();
         });
-
-        $("#receiving_add_date,#time-format,#expenses_date").val(currentDateTimeCentralTimeZone);
     },
 
     convertDate: function (date) {
@@ -4769,9 +4749,8 @@ PosnicPro = {
  * so `PosnicPro.customers.customer_phone.isValidNumber()` still works and
  * simply builds the widget at that moment. Three triggers, whichever comes
  * first: the user focusing the field, any code touching the property, or -
- * on desktop only - an idle callback, so the flag appears without anyone
- * noticing a change. Phones skip the idle build on purpose: there the whole
- * point is that those nodes never exist unless the field is used.
+ * on desktop only - the field coming into view. Hidden forms and offscreen
+ * drawers should not construct country lists while a cashier types.
  */
 /*
  * "Collapse the menu so this screen gets the room" - what the sale, item
@@ -4787,6 +4766,9 @@ PosnicPro = {
 PosnicPro.collapseMenuForWorkspace = function () {
     if (window.matchMedia('(min-width: 768px)').matches) {
         $('.vertical-layout').addClass('toggle-menu');
+    } else {
+        // Restore this workspace's rail if a phone or split window widens.
+        $('body').data('desktopRail', location.hash);
     }
 };
 
@@ -4798,23 +4780,42 @@ PosnicPro.renderNoRecords = function (selector, message) {
 
 PosnicPro.lazyPhoneInput = function (selector, target, prop, opts) {
     var made = null;
+    var observer;
+    // A settings read can supply these defaults before the form opens.
+    // Leave the current input value authoritative for keyboard/autofill edits.
+    var options = Object.assign({}, opts);
     function build() {
         if (made) { return made; }
         var el = document.querySelector(selector);
         if (!el) { return null; }
         try {
             var existing = window.intlTelInputGlobals && window.intlTelInputGlobals.getInstance(el);
-            made = existing || window.intlTelInput(el, opts || {});
+            made = existing || window.intlTelInput(el, options);
+            if (made && observer) observer.disconnect();
         } catch (e) { return null; }
         return made;
     }
     try {
         Object.defineProperty(target, prop, { configurable: true, get: build });
     } catch (e) { target[prop] = build(); }
+    build.setNumber = function (value) {
+        if (made) return made.setNumber(value);
+        var field = document.querySelector(selector);
+        if (field) field.value = value;
+    };
+    build.setCountry = function (code) {
+        if (made) return made.setCountry(code);
+        if (code) options.initialCountry = code;
+    };
     $(document).on('focusin', selector, build);
     if (!window.__mobileSafeMode) {
-        var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 4000); };
-        idle(function () { build(); });
+        var field = document.querySelector(selector);
+        if (!made && field && window.IntersectionObserver) {
+            observer = new window.IntersectionObserver(function (entries) {
+                if (entries.some(function (entry) { return entry.intersectionRatio > 0; })) build();
+            }, { threshold: 0.01 });
+            observer.observe(field);
+        }
     }
     return build;
 };
@@ -4855,6 +4856,10 @@ PosnicPro.local = {
     get: function (key) {
         if (Object.prototype.hasOwnProperty.call(this.volatile, key)) return this.volatile[key];
         var value = billingWindowStore ? (billingWindowStore[key] ?? null) : localStorage.getItem(key);
+        // Older installs stored absent state fields as literal strings. Never
+        // offer those strings as a selectable region on a new or edited record.
+        if ((value === 'null' || value === 'undefined') &&
+            ['state_setting','edit_customer_state','edit_supplier_state','edit_branch_state'].includes(key)) return '';
         if (key === 'currencySign' && (value == null || value === 'null' || value === 'undefined')) return '';
         return value;
     },
@@ -7422,13 +7427,17 @@ PosnicPro.mountServingPeriodFilter = function (options) {
         select.val(data.restaurant_enabled && previous && (previous === '__custom' || periods.some(function (p) { return p.id === previous && p.hours; })) ? previous : '');
         select.prop('disabled', !data.restaurant_enabled);
         hint.text(periods.length ? '' : PosnicPro.i18n.t('lang_set_serving_periods', 'Set breakfast, lunch and dinner in Restaurant > Menu.'));
-        if (options.ready) options.ready(select.val() || '');
+        if (options.ready) options.ready(select.val() || '', data.timezone);
     }, fail);
 };
 
 PosnicPro.itemStockPreference = {
  load: function (selector, done) {
+  const branch = PosnicPro.local.get('branch_id_set');
+  const request = {};
+  $(selector).data('stockRequest', request);
   PosnicPro.get({url:'items/stockPreference'}, function (r) {
+   if (branch !== PosnicPro.local.get('branch_id_set') || $(selector).data('stockRequest') !== request) return;
    if (r.type === 'success') { $(selector).val(r.data.preference || ''); if (done) done(r.data.preference); }
   });
  },

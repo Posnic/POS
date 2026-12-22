@@ -41,4 +41,4 @@ async function prepare(db, scope, actor, payload, document) {
   document.submission_payload_hash = fingerprint(payload);
   return null;
 }
-module.exports = { prepare, lookup };
+module.exports = { prepare, lookup, identity };

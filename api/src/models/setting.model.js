@@ -3148,16 +3148,17 @@ class SettingModel extends BaseModel {
         license: this.normalizeId(this.licenseId),
       };
 
-      console.log('DEBUG - deletePaymentFiledModel filter:', filter);
-
       const doc = await collection.findOne(filter);
-      if (doc) await BaseModel.deletedDocumentBackup(this.paymentCollection, doc);
+      if (!doc) {
+        return { status: false, data: 0, message: 'Payment not found or already deleted' };
+      }
+      // Peers learn about removals through the recycle_bin sync lane.
+      // The backup helper reports write failures without throwing.
+      const backup = await BaseModel.deletedDocumentBackup(this.paymentCollection, doc);
+      if (!backup?.status) {
+        return { status: false, statusCode: 503, data: 0, message: 'Could not record payment method removal. Retry.' };
+      }
       const result = await collection.deleteOne(filter);
-
-      console.log('DEBUG - deletePaymentFiledModel result:', {
-        deletedCount: result.deletedCount,
-        acknowledged: result.acknowledged,
-      });
 
       // Only return success if something was actually deleted
       if (result.deletedCount > 0) {
@@ -5044,7 +5045,11 @@ class SettingModel extends BaseModel {
   async getSelectTaxAjaxList(query = null) {
     try {
       const collection = await this.getCollection(this.taxCollection);
-      const filter = this.buildFilter();
+      // Filter before the suggestion limit. Existing document snapshots
+      // keep their rate even after the shop retires the tax.
+      const filter = this.buildFilter({
+        del_status: { $nin: [1, '1', true] }, is_deleted: { $ne: true },
+      });
 
       if (query && typeof query === 'string' && query.trim()) {
         filter.name = { $regex: query.trim(), $options: 'i' };

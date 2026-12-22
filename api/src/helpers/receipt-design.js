@@ -134,6 +134,35 @@
     'divider',
     'signature',
   ];
+  // Send media only on insertion or replacement. The server always renders QR pixels.
+  const insertable = ['text', 'divider', 'field', 'logo', 'barcode', 'signature', 'qr', 'image'];
+  function blockProperties(type) {
+    const keys = [];
+    if (textTypes.includes(type)) keys.push('fontSize', 'bold');
+    if (!['items', 'totals', 'transaction'].includes(type)) keys.push('align');
+    if (type === 'text' || type === 'qr') keys.push('text');
+    if (type === 'image') keys.push('src');
+    if (type === 'store') keys.push('nameText', 'addressText', 'phoneText', 'emailText', 'registrationText',
+      'fssaiText', 'showName', 'showAddress', 'showPhone', 'showEmail', 'showRegistration', 'fssaiInHeader');
+    if (type === 'transaction') keys.push('showTitle', 'labelText', 'dateFormat', 'timeFormat');
+    if (type === 'items') keys.push('heading', 'showRowNumbers', 'showUnit', 'itemLayout', 'lineStyle',
+      'nameMaxChars', 'hsn', 'rowNumberLabel');
+    if (type === 'totals') keys.push('showPaymentMethod', 'taxDisplay');
+    if (type === 'divider') keys.push('width', 'lineStyle', 'thickness');
+    if (['field', 'image', 'qr', 'signature'].includes(type)) keys.push('width');
+    return keys;
+  }
+  // Only reset controls the current branch can edit. Preserve regional
+  // overrides and unknown extension properties on mandatory blocks.
+  function resetBlock(block, branch) {
+    const result = { ...block };
+    for (const key of blockProperties(block.type)) {
+      if (['fssaiText', 'fssaiInHeader'].includes(key) && !fieldAvailable('fssai', branch)) continue;
+      if (key === 'hsn' && !fieldAvailable('hsn', branch)) continue;
+      delete result[key];
+    }
+    return result;
+  }
   const required = ['store', 'transaction', 'items', 'totals'];
   const textTypes = ['store', 'transaction', 'items', 'totals', 'text', 'field', 'signature'];
   function image(value) {
@@ -379,8 +408,11 @@
     restaurant: restaurant,
     fieldAvailable: fieldAvailable,
     types: types,
+    resetBlock: resetBlock,
     required: required,
     textTypes: textTypes,
+    insertable: insertable,
+    blockProperties: blockProperties,
     image: image,
     normalize: normalize,
     layoutFor: layoutFor,

@@ -304,7 +304,7 @@
                                 localStorage.setItem(K + '_cdeaths', '0');
                                 localStorage.setItem('posnic_fn_probe', '0');
                                 localStorage.setItem('posnic_fresh_boot', '1');
-                                beaconMsg('FRESH BUILD ' + buildId.slice(-30) + ' - streak and probes reset');
+                                window.__flight.stamp('fresh-build');
                             }
                         } catch (efb) { }
                     });
@@ -319,48 +319,9 @@
                             }
                         } catch (e11) { }
                     }, 20000);
-                    /*
-                     * MOBILE SAFE MODE (owner's order: "local storage or
-                     * indexed db or service workers. those just stop and
-                     * check first."). On phones, UNCONDITIONALLY at 0ms:
-                     * unregister every worker, delete every cache, delete
-                     * every IndexedDB database, and say so once per session.
-                     * Every crash-free reproduction ran with these stores
-                     * empty; the dying iPhone runs with months of them.
-                     * If the deaths stop here, the storage layer is
-                     * convicted and the subsystems return one at a time.
-                     */
-                    try {
-                        var phoneish = window.__mobileSafeMode;
-                        if (phoneish) {
-                            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-                                navigator.serviceWorker.getRegistrations().then(function (rs) {
-                                    rs.forEach(function (r) { r.unregister().catch(function () { }); });
-                                }).catch(function () { });
-                            }
-                            if (window.caches && caches.keys) {
-                                caches.keys().then(function (ks) {
-                                    ks.forEach(function (k) { caches.delete(k).catch(function () { }); });
-                                }).catch(function () { });
-                            }
-                            try {
-                                if (window.indexedDB && indexedDB.databases) {
-                                    indexedDB.databases().then(function (dbs) {
-                                        (dbs || []).forEach(function (d) {
-                                            if (d && d.name) { try { indexedDB.deleteDatabase(d.name); } catch (e5) { } }
-                                        });
-                                    }).catch(function () { });
-                                }
-                            } catch (e6) { }
-                            if (!sessionStorage.getItem('posnic_safemode_said')) {
-                                sessionStorage.setItem('posnic_safemode_said', '1');
-                                try {
-                                    var payloadS = JSON.stringify({ message: '[boot-flight] SAFE-MODE active: worker unregistered, caches + indexeddb wiped on this phone boot', at: 'boot-flight' });
-                                    if (navigator.sendBeacon) { navigator.sendBeacon('client-errors', new Blob([payloadS], { type: 'application/json' })); }
-                                } catch (e7) { }
-                            }
-                        }
-                    } catch (eq) { /* safe mode must never be a new failure */ }
+                    /* A small touch screen opts out of heavy startup work.
+                       Never erase stored drafts, caches or worker registrations
+                       on navigation. Explicit recovery is a separate action. */
                     /* A browser restoring a dead session brings its old URL
                        back with it - which greeted the owner with an empty
                        Add form after login ("why first showing add category
@@ -1002,8 +963,9 @@
                                         PosnicPro.userACL = response.data;
                                         PosnicPro.ACLApplyForAll();
                                         $(function () {
+                                            PosnicPro.sales.loadCatTiles();
                                             PosnicPro.stocklogs.viewLowStockDashboard();
-                                            PosnicPro.settings.viewSettings(PosnicPro.local.get('branch_id_set'));
+                                            PosnicPro.settings.viewSettings(PosnicPro.local.get('branch_id_set'), 'startup');
                                         });
                                         PosnicPro.dashboard.datePicker();
                                         PosnicPro.redirectPage();
@@ -1137,37 +1099,51 @@
                     if (!fab.contains(e.relatedTarget)) closeMenu();
                 });
 
-                // --- Tray branch switching ---------------------------------
-                // Mirror the header's branch dropdown into the tray menu, and
-                // run the app's own switch flow (incl. open-register guard)
-                // when a branch is picked from the tray.
-                if (window.electronAPI.tray) {
-                    const harvestBranches = () => {
-                        const items = document.querySelectorAll('#change_branch_list a[data-id]');
-                        if (!items.length) return;
-                        const branches = Array.from(items).map((a) => ({
-                            id: a.getAttribute('data-id'),
-                            name: (a.textContent || '').trim()
-                        })).filter((b) => b.id && b.name);
-                        const currentName = (document.querySelector('.branch-name, #current_branch_name')?.textContent || '').trim() || null;
-                        if (branches.length) {
-                            window.electronAPI.tray.setBranches({ branches, currentName });
-                        }
+                // Mirror only the current, authorized branch menu. Its active
+                // button changes on rename even when no other label changes.
+                const tray = window.electronAPI.tray;
+                const branchMenu = document.getElementById('header_branch_list');
+                if (tray && branchMenu && !(typeof billingWindowId !== 'undefined' && billingWindowId)) {
+                    const user = window.PosnicPro?.local?.get('userid');
+                    const available = id => user && user === window.PosnicPro?.local?.get('userid') &&
+                        id && id === PosnicPro.local.get('branch_id_set') && !document.querySelector('#posnic-lock.is-open');
+                    const sync = () => {
+                        const branches = Array.from(branchMenu.querySelectorAll('button[data-id]'), button => ({
+                            id: button.dataset.id, name: button.textContent.trim()
+                        }));
+                        const currentId = branchMenu.querySelector('button[aria-current="true"]')?.dataset.id;
+                        tray.setBranches(available(currentId) ? {branches, currentId} : {branches:[]}).catch(() => {});
                     };
-                    const list = () => document.getElementById('change_branch_list');
-                    const arm = () => {
-                        const el = list();
-                        if (!el) return setTimeout(arm, 2000);
-                        new MutationObserver(harvestBranches).observe(el, { childList: true, subtree: true });
-                        harvestBranches();
-                    };
-                    arm();
-
-                    window.electronAPI.tray.onSwitchBranch((id) => {
-                        if (window.PosnicPro?.branches?.showChange) {
-                            PosnicPro.branches.showChange(id);
-                        } else {
-                            window.location.hash = '#/branches/' + id + '/change';
+                    const observer = new MutationObserver(sync);
+                    observer.observe(branchMenu, {childList:true, subtree:true, characterData:true, attributes:true,
+                        attributeFilter:['aria-current','data-id']});
+                    // The lock screen is created lazily on first use.
+                    const lockObserver = new MutationObserver(() => {
+                        const lock = document.getElementById('posnic-lock');
+                        if (!lock) return;
+                        lockObserver.disconnect();
+                        lockObserver.observe(lock, {attributes:true,attributeFilter:['class']});
+                        sync();
+                    });
+                    const lock = document.getElementById('posnic-lock');
+                    if (lock) lockObserver.observe(lock, {attributes:true,attributeFilter:['class']});
+                    else lockObserver.observe(document.body, {childList:true});
+                    window.addEventListener('storage', sync);
+                    sync();
+                    const off = tray.onSwitchBranch(id => {
+                        const active = branchMenu.querySelector('button[aria-current="true"]');
+                        if (!available(active?.dataset.id)) return;
+                        const button = Array.from(branchMenu.querySelectorAll('button[data-id]'))
+                            .find(item => item.dataset.id === id && !item.disabled);
+                        if (button && branchMenu.isConnected) button.click();
+                    });
+                    window.addEventListener('pageshow', sync);
+                    window.addEventListener('pagehide', event => {
+                        if (!event.persisted) {
+                            observer.disconnect();
+                            lockObserver.disconnect();
+                            window.removeEventListener('storage', sync);
+                            off?.();
                         }
                     });
                 }
@@ -1179,10 +1155,8 @@
            and asset-updater. Cache invalidation is the worker's own contract -
            its cache name carries the build hash, so a server deploy replaces
            every cached bundle on the next navigation. */
-        /* MOBILE SAFE MODE (owner: "local storage or indexed db or service
-           workers. those just stop and check first."): phones get NO worker
-           until the iOS crash is closed - and window.__mobileSafeMode (set
-           by the flight recorder, which also wipes the stores) is the flag. */
+        /* Match the sign-in page. Do not register a new worker on small
+           touch devices while the low-memory startup path is active. */
         if ('serviceWorker' in navigator && navigator.userAgent.indexOf('Electron') === -1
                 && !window.__mobileSafeMode) {
             window.addEventListener('load', function () {

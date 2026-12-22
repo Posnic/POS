@@ -656,6 +656,12 @@ describe('updateCommonSettings', () => {
     expect(settingsService.updateCommonSettings).not.toHaveBeenCalled();
   });
 
+  test('QR preview refuses a transport length mismatch instead of encoding changed text', async () => {
+    const res = mockRes();
+    await ctrl.previewReceiptQr(mockReq({ body: { text: 'abc', contentLength: 4 } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
   test('QR preview rejects blank and oversized content', async () => {
     for (const text of ['', 'x'.repeat(1001)]) {
       const res = mockRes();
@@ -1956,6 +1962,23 @@ describe('editPaymentForm', () => {
 });
 
 describe('deletePayment', () => {
+  test('branch write permission alone cannot remove a payment method', async () => {
+    const user = { ...planBlockedUser, access: { branch: { write: true, delete: false } } };
+    const res = mockRes();
+    settingsService.deletePayment.mockClear();
+    await ctrl.deletePayment(mockReq({ user, query: { id: 'pm1' } }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(settingsService.deletePayment).not.toHaveBeenCalled();
+  });
+
+  test('authorized staff see a recording failure separately from a missing method', async () => {
+    const user = { ...planBlockedUser, access: { branch: { write: true, delete: true } } };
+    settingsService.deletePayment.mockResolvedValue({ ...err('Retry'), statusCode: 503 });
+    const res = mockRes();
+    await ctrl.deletePayment(mockReq({ user, query: { id: 'pm1' } }), res);
+    expect(res.status).toHaveBeenCalledWith(503);
+  });
+
   test('200 on success', async () => {
     settingsService.deletePayment.mockResolvedValue(ok(null, 'Deleted'));
     const res = mockRes();

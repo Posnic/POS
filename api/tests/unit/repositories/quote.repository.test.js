@@ -4,7 +4,7 @@
  * Quotes: the invariant worth pinning is the same one purchase orders pin -
  * a quote NEVER touches stock or payments. The mock records every collection
  * name the repository opens; creating, converting and deleting must only
- * ever open 'quotes'.
+ * write quotes and the local numbering counter. Deletion reads reverse links.
  */
 
 const mockRequestedCollections = [];
@@ -24,6 +24,13 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if (name === 'counters') {
+        let seq;
+        return {
+          async updateOne(_, update) { seq = update.$max.seq; },
+          async findOneAndUpdate() { return seq === undefined ? null : {seq: ++seq}; },
+        };
+      }
       return mockCollection;
     }
   };
@@ -53,6 +60,7 @@ const mkFindChain = (rows, calls = {}) => ({
     return mkFindChain(rows, calls);
   },
   project: () => mkFindChain(rows, calls),
+  [Symbol.asyncIterator]: async function* () { yield* rows; },
   toArray: async () => rows,
 });
 
@@ -61,6 +69,7 @@ describe('QuoteRepository', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
     mockCollection.find.mockReturnValue(mkFindChain([]));
@@ -161,7 +170,26 @@ describe('QuoteRepository', () => {
     expect(mockCollection.insertOne).not.toHaveBeenCalled();
   });
 
-  test('create writes only the quotes collection and numbers QUO-000001', async () => {
+  test('number search and direct reads preserve the sample-data exclusion',async()=>{
+    const demo=require('../../../src/services/demo-data');
+    const hidden=demo.notSeededClause('quotes');
+    const filter=jest.spyOn(demo,'filterFor').mockResolvedValue(hidden);
+    try {
+      await repo.listQuotes({search:'QUO-DEMO-001',field:'quote_id',exact:true},ctx);
+      const [query]=mockCollection.find.mock.calls[0];
+      expect(query.quote_id.test('QUO-DEMO-001')).toBe(true);
+      expect(query.$and[0].quote_id.$not.test('QUO-DEMO-001')).toBe(true);
+      expect(query.demo_pack).toEqual({$exists:false});
+      await repo.getQuote(QUOTE_ID,ctx);
+      expect(mockCollection.findOne.mock.calls[0][0]).toEqual({
+        ...hidden, _id:new ObjectId(QUOTE_ID), branch_id:new ObjectId(BRANCH), license:new ObjectId(LICENSE)
+      });
+    } finally {
+      filter.mockRestore();
+    }
+  });
+
+  test('create writes only quotes and their number counter and numbers QUO-000001', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(QUOTE_ID) });
     const r = await repo.upsertQuote(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
@@ -172,7 +200,7 @@ describe('QuoteRepository', () => {
     expect(r.data.quote_id).toBe('QUO-000001');
     /* branches is READ for the quotation-defaults prefill; every WRITE
        still lands only in quotes - the invariant this file exists for. */
-    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['quotes', 'branches', 'counters']);
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     expect(mockCollection.deleteOne).not.toHaveBeenCalled();
@@ -293,12 +321,13 @@ describe('QuoteRepository', () => {
     const r = await repo.recordShare(
       QUOTE_ID,
       { key: 'quotes/x/y.pdf', url: 'https://b.s3/x.pdf', rev: 1 },
-      ctx
+      ctx, { _id:new ObjectId(QUOTE_ID), status:'open' }
     );
     expect(r.status).toBe(true);
-    /* second write flips open/draft to sent, scoped in the query itself */
-    const statusCall = mockCollection.updateOne.mock.calls[1];
-    expect(statusCall[0].status).toEqual({ $in: ['open', 'draft'] });
+    expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
+    const statusCall = mockCollection.updateOne.mock.calls[0];
+    expect(statusCall[0]).toMatchObject({ status:'open', updated_date:null, sale_pending:null, 'share.rev':null });
+    expect(statusCall[1].$set.share.rev).toBe(1);
     expect(statusCall[1].$set.status).toBe('sent');
 
     mockCollection.findOne.mockResolvedValue({ _id: new ObjectId(QUOTE_ID), status: 'sent' });
@@ -407,10 +436,15 @@ describe('QuoteRepository', () => {
 
   test('delete touches the editable family only, in the query itself', async () => {
     mockCollection.deleteOne.mockResolvedValue({ deletedCount: 0 });
-    const r = await repo.deleteQuote(QUOTE_ID, ctx);
+    const doc = { _id: new ObjectId(QUOTE_ID), status: 'sent', updated_date: new Date() };
+    const revision = require('../../../src/utils/quote-revision')(doc);
+    mockCollection.findOne.mockResolvedValueOnce(doc).mockResolvedValue(null);
+    const r = await repo.deleteQuote(QUOTE_ID, ctx, revision);
     expect(r.status).toBe(false);
     const filter = mockCollection.deleteOne.mock.calls[0][0];
-    expect(filter.status).toEqual({ $in: ['open', 'draft', 'sent'] });
+    expect(filter).toEqual({ _id: doc._id, status: 'sent', updated_date: doc.updated_date,
+      branch_id: new ObjectId(BRANCH), license: new ObjectId(LICENSE), converted_sale_id: null, invoice_id: null, sale_pending: null });
+    expect(mockRequestedCollections).toEqual(['quotes', 'invoices', 'sales', 'quotes']);
   });
 
   /*
@@ -698,6 +732,7 @@ describe('QuoteRepository invoiced', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
     mockRequestedCollections.length = 0;
     repo = new QuoteRepository();
     mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });

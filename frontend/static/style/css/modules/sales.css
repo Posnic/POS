@@ -438,6 +438,14 @@ select{
     overflow-x:hidden;
     width:100%;
 }
+/* Keep the loading overlay inside the shelf. Search and tab controls
+   must stay reachable while a previous request is pending. */
+#sales_new_productList:has(> .loadingSpinner),
+#sales_new_categoryList:has(> .loadingSpinner) {
+    position: relative;
+    z-index: auto;
+    min-height: 7rem;
+}
 #sales_new_categorySubList{
     overflow-y:auto;
     overflow-x:hidden;

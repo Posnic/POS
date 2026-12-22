@@ -18,6 +18,7 @@ PosnicPro.invoices = {
     _esc: function (v) { return PosnicPro.quotes._esc(v); },
     _money: function (n) { return PosnicPro.quotes._money(n); },
     _d: function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; },
+    _due: function (v) { return v ? new Date(v).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : ''; },
     _iso: function (v) { return v ? new Date(v).toISOString().slice(0, 10) : ''; },
     _on: function () {
         try {
@@ -32,16 +33,17 @@ PosnicPro.invoices = {
     /* PROFORMA while it is a draft; once issued, the shop's own word for a
        bill - TAX INVOICE under GST, INVOICE elsewhere. */
     _title: function (inv) {
-        if (!inv || inv.status === 'draft') { return 'PROFORMA INVOICE'; }
-        return PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_tax_invoice', 'TAX INVOICE') : PosnicPro.i18n.t('lang_invoice', 'INVOICE');
+        return PosnicPro.documentPdf._title(inv);
     },
     _pill: function (inv) {
+        if (inv.payment_check) { return '<span class="rs-pill hold">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')) + '</span>'; }
+        if (inv.issue_pending) { return '<span class="rs-pill hold">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_pending_status', 'Checking sale status')) + '</span>'; }
         var s = inv.status;
         var cls = s === 'paid' ? 'paid' : (s === 'cancelled' || inv.is_overdue) ? 'unpaid' : 'hold';
         var text = inv.is_overdue ? 'Overdue' : PosnicPro.invoices._label(s);
         return '<span class="rs-pill ' + cls + '">' + text + '</span>';
     },
-    _editable: function (inv) { return inv && inv.status === 'draft'; },
+    _editable: function (inv) { return inv && inv.status === 'draft' && !inv.issue_pending; },
     _booked: function (inv) { return inv && !!inv.sale_id; },
 
     showDataTablePage: function () {
@@ -132,6 +134,7 @@ PosnicPro.invoices = {
             }
             var ed = PosnicPro.invoices._edBlank();
             ed.id = String(inv._id);
+            ed.reviewedAt = inv.updated_date;
             ed.invoice_id = inv.invoice_id || '';
             ed.customer_id = inv.customer_id ? String(inv.customer_id) : '';
             ed.lines = (inv.items || []).map(function (l) {
@@ -416,6 +419,7 @@ PosnicPro.invoices = {
             bank_details: $.trim($('#ie_bank').val()),
             terms: $.trim($('#ie_terms').val()),
             notes: $.trim($('#ie_notes').val()),
+            reviewedAt: ed.reviewedAt,
             reference: $.trim($('#ie_reference').val()),
             due_date: $('#ie_due_date').val() || '',
             total: PosnicPro.invoices.edRecalc()
@@ -500,13 +504,13 @@ PosnicPro.invoices = {
             + '</tr></thead><tbody>';
         rows.forEach(function (inv) {
             /* a proforma is not a receivable: only issued invoices show a balance */
-            var owed = inv.status === 'unpaid' || inv.status === 'partial';
+            var owed = !inv.payment_check && (inv.status === 'unpaid' || inv.status === 'partial');
             var balance = inv.balance !== undefined && inv.balance !== null ? Number(inv.balance) : Number(inv.total) || 0;
             html += '<tr class="md-row invoices-row highlight-select" data-id="' + esc(inv._id) + '" style="cursor:pointer;">'
                 + '<td>' + esc(inv.invoice_id) + '</td>'
                 + '<td>' + esc(inv.customer_name || 'Walk-in') + '</td>'
                 + '<td class="i-col-date">' + d(inv.issue_date || inv.created_date) + '</td>'
-                + '<td class="i-col-due">' + (inv.is_overdue ? '<span class="i-overdue">' + d(inv.due_date) + '</span>' : d(inv.due_date)) + '</td>'
+                + '<td class="i-col-due">' + (inv.is_overdue ? '<span class="i-overdue">' + PosnicPro.invoices._due(inv.due_date) + '</span>' : (PosnicPro.invoices._due(inv.due_date) || '-')) + '</td>'
                 + '<td class="text-right">' + PosnicPro.invoices._money(inv.total) + '</td>'
                 + '<td class="text-right i-col-balance">' + (owed ? PosnicPro.invoices._money(balance) : '<span class="text-muted">-</span>') + '</td>'
                 + '<td class="text-center">' + PosnicPro.invoices._pill(inv) + '</td>'
@@ -626,7 +630,7 @@ PosnicPro.invoices = {
             + '<div class="q-doc-title">' + PosnicPro.invoices._title(inv) + '</div>'
             + '<div class="q-num">' + esc(inv.invoice_id) + '</div>'
             + '<div class="q-muted">Date: ' + d(inv.issue_date || inv.created_date) + '</div>'
-            + '<div class="q-muted">Due: ' + ed('due_date', d(inv.due_date), 'dd/mm/yyyy') + '</div>'
+            + '<div class="q-muted">Due: ' + ed('due_date', PosnicPro.invoices._due(inv.due_date), 'dd/mm/yyyy') + '</div>'
             + (open || inv.reference ? '<div class="q-muted">Ref: ' + ed('reference', inv.reference, 'customer PO / job no.') + '</div>' : '')
             + (inv.source_quote_number ? '<div class="q-muted">From quote ' + esc(inv.source_quote_number) + '</div>' : '')
             + (stamp ? '<div class="q-status' + (inv.status === 'paid' ? ' is-paid' : '') + '" data-status="' + esc(inv.status !== 'paid' && inv.status !== 'cancelled' && inv.is_overdue ? 'overdue' : inv.status) + '">' + esc(stamp) + '</div>' : '')
@@ -680,7 +684,7 @@ PosnicPro.invoices = {
             })()
             + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_total">TOTAL</lang></th>'
             + '<th class="text-right">' + money(inv.total) + '</th></tr>'
-            + (booked
+            + (booked && !inv.payment_check
                 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_paid">Paid</lang></td><td class="text-right">' + money(inv.paid_amount) + '</td></tr>'
                     + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_balance_due_2">BALANCE DUE</lang></th><th class="text-right">' + money(inv.balance) + '</th></tr>'
                 : '')
@@ -727,11 +731,7 @@ PosnicPro.invoices = {
        what it is), and OVERDUE beats UNPAID because it is the thing the
        reader must act on. */
     _stamp: function (inv) {
-        if (inv.status === 'draft') { return ''; }
-        if (inv.status === 'paid') { return 'PAID'; }
-        if (inv.status === 'cancelled') { return 'CANCELLED'; }
-        if (inv.is_overdue) { return 'OVERDUE'; }
-        return inv.status === 'partial' ? PosnicPro.i18n.t('lang_partially_paid_3', 'PARTIALLY PAID') : PosnicPro.i18n.t('lang_unpaid_2', 'UNPAID');
+        return PosnicPro.documentPdf._stamp(inv);
     },
     /* One primary action per state (the quotes rule): Issue while it is a
        proforma, Record payment while it is owed. Sending copies lives under
@@ -739,6 +739,17 @@ PosnicPro.invoices = {
        is also offered on a draft - the customer paying IS the moment the
        bill is real, and the server issues it on the way. */
     _actions: function (inv) {
+        if (inv.payment_check) {
+            return '<span role="status">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_pending_payment', 'Payment confirmation pending. Do not collect again.'))
+                + ' ' + PosnicPro.invoices._money(inv.payment_check.amount)
+                + '</span><button type="button" id="invoice-check-payment" class="btn btn-primary" data-module="sales" data-access="write" onclick="PosnicPro.invoices.checkPayment();">'
+                + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_payment', 'Check payment status')) + '</button>';
+        }
+        if (inv.issue_pending) {
+            return '<span role="status">' + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_hint', 'Check for a saved sale before continuing. This will not create another sale.'))
+                + '</span> <button type="button" class="btn btn-primary" id="invoice-check" data-module="sales" data-access="write" onclick="PosnicPro.invoices.issue(true);">'
+                + PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_check_sale', 'Check sale status')) + '</button>';
+        }
         var open = PosnicPro.invoices._editable(inv);
         var booked = PosnicPro.invoices._booked(inv);
         var owed = inv.status === 'unpaid' || inv.status === 'partial';
@@ -757,7 +768,9 @@ PosnicPro.invoices = {
         var share = menu('Share', ''
             + mi('PosnicPro.invoices.printNow();', 'Print')
             + mi('PosnicPro.invoices.print();', 'Download PDF')
-            + mi('PosnicPro.invoices.emailInvoice();', 'Email')
+            + (PosnicPro.userACL && PosnicPro.userACL.branch && PosnicPro.userACL.branch.write === true &&
+                PosnicPro.messaging && PosnicPro.messaging.can('send_email')
+                ? mi('PosnicPro.invoices.emailInvoice();', 'Email') : '')
             + mi('PosnicPro.invoices.whatsappInvoice();', 'WhatsApp')
             + mi('PosnicPro.invoices.shareLink();', 'Copy link'));
         var moreItems = '';
@@ -766,8 +779,10 @@ PosnicPro.invoices = {
                 + mi('hasher.setHash(\'sales/' + String(inv.sale_id) + '\');', 'Open sale ' + PosnicPro.invoices._esc(inv.sale_number || ''));
         }
         if (open) {
-            moreItems += mi('PosnicPro.invoices.cancel();', 'Cancel invoice', 'text-danger', 'write')
-                + mi('PosnicPro.invoices.remove();', 'Delete invoice', 'text-danger', 'delete');
+            moreItems += mi('PosnicPro.invoices.cancel();', PosnicPro.invoices._esc(PosnicPro.i18n.t('lang_invoice_cancel_draft', 'Cancel invoice')), 'text-danger', 'write');
+            if (inv.can_delete === true) {
+                moreItems += mi('PosnicPro.invoices.remove();', 'Delete invoice', 'text-danger', 'delete');
+            }
         }
 
         var visible = '';
@@ -819,8 +834,13 @@ PosnicPro.invoices = {
         var read = function (f) { return $.trim($('#invoices_view_body .q-edit[data-f="' + f + '"]').text() || ''); };
         var due = read('due_date');
         var m = due.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-        var dueIso = m ? (m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2)) : PosnicPro.invoices._iso(inv.due_date);
+        var dueIso = m ? (m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2)) : '';
+        if (due && (!dueIso || !Number.isFinite(Date.parse(dueIso)) || PosnicPro.invoices._iso(dueIso) !== dueIso)) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_invoice_bad_date','Enter a valid due date.'));
+            return;
+        }
         var payload = {
+            reviewedAt: inv.updated_date,
             items: (inv.items || []).map(function (l) {
                 return {
                     kind: l.kind, item_id: l.item_id ? String(l.item_id) : '',
@@ -860,38 +880,16 @@ PosnicPro.invoices = {
 
     /* --------------------------------------------------------------- PDF -- */
     _pdfMoney: function (n) {
-        return 'Rs ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return PosnicPro.documentPdf._pdfMoney(n);
     },
     _dmy: function (v) {
-        if (!v) { return ''; }
-        var dt = new Date(v);
-        if (isNaN(dt)) { return ''; }
-        var p = function (x) { return (x < 10 ? '0' : '') + x; };
-        return p(dt.getDate()) + '/' + p(dt.getMonth() + 1) + '/' + dt.getFullYear();
+        return PosnicPro.documentPdf._dmy(v);
     },
     /* The quotation sheet, told it is an invoice: title, number, the head
        lines (date, due, reference, sale), the stamp, and the paid/balance
        rows under the total. */
     _pdfOpts: function (inv) {
-        var dmy = PosnicPro.invoices._dmy;
-        var booked = PosnicPro.invoices._booked(inv);
-        return {
-            title: PosnicPro.invoices._title(inv),
-            paperSize: PosnicPro.printSettings ? PosnicPro.printSettings.get('invoice').paperSize : 'a4',
-            number: inv.invoice_id,
-            headLines: [
-                'Date: ' + dmy(inv.issue_date || inv.created_date),
-                inv.due_date ? 'Due: ' + dmy(inv.due_date) : '',
-                inv.reference ? 'Ref: ' + inv.reference : '',
-                inv.source_quote_number ? 'Quote: ' + inv.source_quote_number : '',
-                booked && inv.sale_number ? 'Sale: ' + inv.sale_number : ''
-            ].filter(Boolean),
-            stamp: PosnicPro.invoices._stamp(inv),
-            afterTotal: booked ? [
-                { label: PosnicPro.i18n.t('lang_paid', 'Paid'), value: PosnicPro.invoices._pdfMoney(inv.paid_amount) },
-                { label: PosnicPro.i18n.t('lang_balance_due_2', 'BALANCE DUE'), value: PosnicPro.invoices._pdfMoney(inv.balance), bold: true }
-            ] : []
-        };
+        return PosnicPro.documentPdf._pdfOpts(inv);
     },
     _withDoc: function (use) {
         var inv = PosnicPro.invoices._current;
@@ -926,8 +924,9 @@ PosnicPro.invoices = {
         });
     },
     printNow: function () {
+        var number = (PosnicPro.invoices._current || {}).invoice_id || 'invoice';
         PosnicPro.invoices._withDoc(function (doc) {
-            PosnicPro.printPdfDocument(doc, (PosnicPro.invoices._current || {}).invoice_id || 'invoice',
+            PosnicPro.printPdfDocument(doc, number,
                 PosnicPro.i18n.t('lang_allow_pop_ups_so_the_invoice_can_print', 'Allow pop-ups so the invoice can print.'), 'invoice');
         });
     },
@@ -952,13 +951,15 @@ PosnicPro.invoices = {
             var b64 = String(doc.output('datauristring')).split(',')[1] || '';
             PosnicPro.post({
                 url: 'invoices/' + inv._id + '/share',
-                data: JSON.stringify({ pdf_base64: b64 })
+                data: JSON.stringify({ pdf_base64: b64, reviewedAt: inv.updated_date })
             }, function (r) {
                 if (r.type !== 'success' || !r.data || !r.data.url) {
                     PosnicPro.alert(r.type === 'success' ? 'error' : r.type, r.message || 'Could not create the link');
                     if (then) { then(null); }
                     return;
                 }
+                if (PosnicPro.invoices._current !== inv) { return; }
+                if (r.data.updated_date) { inv.updated_date = r.data.updated_date; }
                 inv.share = { url: r.data.url, rev: r.data.rev };
                 if (then) { then(r.data.url); return; }
                 var url = r.data.url;
@@ -971,27 +972,21 @@ PosnicPro.invoices = {
             }, function (xhr) {
                 var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                 PosnicPro.alert('warning', resp.message || 'Could not create the link');
-                if (then) { then(null); }
+                if (then && xhr.status === 503 && resp.code === 'links_unconfigured') { then(null); }
             });
         });
     },
     whatsappInvoice: function () {
-        var inv = PosnicPro.invoices._current || {};
-        var shop = PosnicPro.local.get('branchname') || 'Our shop';
-        var openWa = function (msg) { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
-        var owed = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
-        var head = (inv.status === 'draft' ? PosnicPro.i18n.t('lang_proforma_invoice', 'Proforma invoice ') : PosnicPro.i18n.t('lang_invoice_3', 'Invoice ')) + (inv.invoice_id || '') + ' from ' + shop
-            + '\nTotal: ' + Number(inv.total || 0).toFixed(2)
-            + (inv.status === 'paid' ? '\nPaid - thank you' : '\nBalance due: ' + owed.toFixed(2)
-                + (inv.due_date ? ' by ' + new Date(inv.due_date).toLocaleDateString('en-IN') : ''));
+        var inv = PosnicPro.invoices._current;
+        var shop = PosnicPro.local.get('branchname') || '';
+        var currency = PosnicPro.local.get('currencySign');
+        var message = PosnicPro.documentPdf.invoiceMessage;
+        var text = message(inv, shop, currency);
+        if (!text) { return; }
         PosnicPro.invoices.shareLink(function (url) {
-            if (url) {
-                openWa(head + '\n\nView or download the invoice:\n' + url);
-                return;
-            }
-            openWa(head + '\n\nItems:\n' + (inv.items || []).map(function (l) {
-                return '- ' + l.item_name + ' x' + l.qty + ' = ' + Number(l.line_total || 0).toFixed(2);
-            }).join('\n'));
+            if (PosnicPro.invoices._current !== inv) { return; }
+            var body = url ? message(inv, shop, currency, url) : text;
+            if (body) { window.open('https://wa.me/?text=' + encodeURIComponent(body), '_blank'); }
         });
     },
 
@@ -1000,11 +995,11 @@ PosnicPro.invoices = {
        moves, tax is recorded, the numbers freeze - and the page shows what
        it now owes. One confirmation, because it is the one step that cannot
        be edited back. */
-    issue: function () {
+    issue: function (checkOnly) {
         var inv = PosnicPro.invoices._current;
         if (!inv) { return; }
-        if (!window.confirm('Issue invoice ' + (inv.invoice_id || '') + '? Stock and tax are recorded and the numbers are frozen.')) { return; }
-        PosnicPro.post({ url: 'invoices/' + inv._id + '/issue', data: '{}' }, function (r) {
+        if (!checkOnly && !window.confirm('Issue invoice ' + (inv.invoice_id || '') + '? Stock and tax are recorded and the numbers are frozen.')) { return; }
+        PosnicPro.post({ url: 'invoices/' + inv._id + '/issue', data: JSON.stringify({ checkOnly: checkOnly === true, reviewedAt: inv.updated_date }) }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') {
                 PosnicPro.invoices.showDetails(String(inv._id));
@@ -1014,6 +1009,7 @@ PosnicPro.invoices = {
         }, function (xhr) {
             var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
             PosnicPro.alert('error', resp.message || 'Could not issue the invoice');
+            if (PosnicPro.invoices._current === inv) { PosnicPro.invoices.showDetails(String(inv._id)); }
         });
     },
     /* Re-read the sale: the mirror is written on every sale save, but a
@@ -1028,31 +1024,72 @@ PosnicPro.invoices = {
     },
     cancel: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        var reason = window.prompt('Cancel invoice ' + (inv.invoice_id || '') + '? A short reason is kept on the document (optional).', '');
-        if (reason === null) { return; }
-        PosnicPro.post({ url: 'invoices/' + inv._id + '/transition', data: JSON.stringify({ action: 'cancel', reason: reason }) }, function (r) {
-            PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') { PosnicPro.invoices.showDetails(String(inv._id)); PosnicPro.invoices.loadSummary(); }
-        });
+        if (!inv || inv.status !== 'draft' || document.getElementById('invoice-cancel')) { return; }
+        var dialog = document.createElement('dialog');
+        dialog.id = 'invoice-cancel';
+        dialog.setAttribute('aria-labelledby', 'invoice-cancel-title');
+        dialog.innerHTML = '<h4 id="invoice-cancel-title"></h4><p></p>'
+            + '<label for="invoice-cancel-reason"></label><input id="invoice-cancel-reason" maxlength="200">'
+            + '<p role="alert"></p><div><button type="button" autofocus></button><button type="button"></button></div>';
+        var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+        var buttons = dialog.querySelectorAll('button');
+        var error = dialog.querySelector('[role=alert]');
+        var input = dialog.querySelector('input');
+        var title = t('lang_invoice_cancel_draft', 'Cancel invoice');
+        var reference = document.createElement('bdi');
+        reference.dir = 'ltr';
+        reference.textContent = inv.invoice_id;
+        dialog.querySelector('h4').append(title + ' · ', reference);
+        dialog.querySelector('p').textContent = inv.source_quote_id
+            ? t('lang_invoice_keep_link', 'The cancelled draft stays linked to the quote. This cannot be undone.')
+            : t('lang_invoice_cancel_effect', 'The cancelled draft stays in your records. This cannot be undone.');
+        dialog.querySelector('label').textContent = t('lang_invoice_cancel_note', 'Reason saved on the invoice (optional)');
+        buttons[0].textContent = t('lang_invoice_keep', 'Keep draft');
+        buttons[1].textContent = title;
+        buttons[0].onclick = function () { dialog.close(); };
+        dialog.onclose = function () { dialog.remove(); };
+        dialog.oncancel = function (e) { if (buttons[0].disabled) { e.preventDefault(); } };
+        buttons[1].onclick = function () {
+            if (buttons[1].disabled) { return; }
+            buttons[0].disabled = buttons[1].disabled = input.disabled = true;
+            function failed() {
+                error.textContent = t('lang_invoice_cancel_check', 'Cancellation not confirmed. Close and reload the invoice to check its status.');
+                buttons[0].textContent = t('lang_close_title', 'Close');
+                buttons[0].disabled = false;
+                buttons[0].focus();
+            }
+            PosnicPro.post({ url: 'invoices/' + inv._id + '/transition', timeout: 20000,
+                data: JSON.stringify({ action: 'cancel', reason: input.value, reviewedAt: inv.updated_date })
+            }, function (r) {
+                if (r.type !== 'success') { failed(); return; }
+                dialog.close();
+                PosnicPro.alert(r.type, r.message);
+                if (PosnicPro.invoices._current === inv) { PosnicPro.invoices.showDetails(String(inv._id)); }
+                PosnicPro.invoices.loadSummary();
+            }, failed);
+        };
+        document.body.appendChild(dialog);
+        dialog.showModal();
     },
     remove: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        if (!window.confirm('Delete invoice ' + (inv.invoice_id || '') + ' permanently? This cannot be undone.')) { return; }
-        PosnicPro.request({ method: 'DELETE', url: 'invoices/' + inv._id, data: '{}' }, function (r) {
+        if (!inv || inv.can_delete !== true || inv.source_quote_id || !inv.updated_date || inv.status !== 'draft') { return; }
+        if (!window.confirm(PosnicPro.i18n.t('lang_invoice_delete_draft', 'Delete draft') + ' ' + (inv.invoice_id || '') + '?\n'
+            + PosnicPro.i18n.t('lang_invoice_delete_effect', 'This permanently removes the draft. To keep a record, cancel the invoice instead. Shared copies may still be available.'))) { return; }
+        PosnicPro.request({ method: 'DELETE', url: 'invoices/' + inv._id + '?reviewedAt=' + encodeURIComponent(inv.updated_date), data: '{}' }, function (r) {
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') { hasher.setHash('invoices'); PosnicPro.invoices.showDataTablePage(); }
-        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_delete_the_invoice', 'Could not delete the invoice')); });
+        }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_invoice_delete_reload', 'Deletion not confirmed. Reload the list and check the draft before continuing.')); });
     },
     /* Record payment: the strip asks how much (the balance, or less), how,
        and with what reference; the sale behind the invoice is paid down and
        the document follows. On a draft the server issues it first. */
     payOpen: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
+        if (!inv || inv.payment_check || inv.issue_pending) { return; }
         var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
-        $('#ie_pay_amount').val(due.toFixed(2));
+        $('#ie_pay_error').empty();
+        $('#ie_pay_amount').removeAttr('aria-invalid').val(due.toFixed(2));
         $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
         $('#ie_pay_reference').val('');
         $('#invoices_pay_strip').show();
@@ -1061,26 +1098,49 @@ PosnicPro.invoices = {
     payClose: function () { $('#invoices_pay_strip').hide(); },
     payConfirm: function () {
         var inv = PosnicPro.invoices._current;
-        if (!inv) { return; }
-        var amount = parseFloat($('#ie_pay_amount').val());
-        if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
-        var $btn = $('#ie_pay_confirm').prop('disabled', true);
+        if (!inv || inv.payment_check || inv.issue_pending || $('#ie_pay_confirm').prop('disabled')) { return; }
+        var raw = $('#ie_pay_amount').val();
+        var amount = Number(raw);
+        if (!/^(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})$/.test(raw) || !(amount > 0)) {
+            $('#ie_pay_error').text(!raw ? PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')
+                : PosnicPro.i18n.t('lang_invoice_amount_precision', 'Enter a positive amount with up to two decimal places.'));
+            $('#ie_pay_amount').attr('aria-invalid', 'true').focus().select();
+            return;
+        }
+        $('#ie_pay_error').empty();
+        $('#ie_pay_amount').removeAttr('aria-invalid');
+        var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        var key = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        PosnicPro.invoices._submitPayment(inv, {
+            request_id: key,
+            expectedBalance: Number(inv.sale_id ? inv.balance : inv.total),
+            amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val())
+        });
+    },
+    checkPayment: function () {
+        var inv = PosnicPro.invoices._current;
+        if (!inv || !inv.payment_check) { return; }
+        PosnicPro.invoices._submitPayment(inv, { request_id: inv.payment_check.request_id, checkOnly: true });
+    },
+    _submitPayment: function (inv, body) {
+        var buttons = $('#ie_pay_confirm,#invoice-check-payment').prop('disabled', true);
+        function refresh() {
+            buttons.prop('disabled', false);
+            if (PosnicPro.invoices._current !== inv) { return; }
+            $('#invoices_pay_strip').hide();
+            PosnicPro.invoices.showDetails(String(inv._id));
+            PosnicPro.invoices.load(true);
+            PosnicPro.invoices.loadSummary();
+        }
         PosnicPro.post({
-            url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            url: 'invoices/' + inv._id + '/payment', timeout: 20000, data: JSON.stringify(body)
         }, function (r) {
-            $btn.prop('disabled', false);
             PosnicPro.alert(r.type, r.message);
-            if (r.type === 'success') {
-                $('#invoices_pay_strip').hide();
-                PosnicPro.invoices.showDetails(String(inv._id));
-                PosnicPro.invoices.load(true);
-                PosnicPro.invoices.loadSummary();
-            }
+            refresh();
         }, function (xhr) {
-            $btn.prop('disabled', false);
-            var resp = {}; try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            PosnicPro.alert('error', resp.message || 'Could not record the payment');
+            var resp = xhr.responseJSON || {};
+            PosnicPro.alert('error', resp.message || PosnicPro.i18n.t('lang_invoice_pending_payment', 'Payment confirmation pending. Do not collect again.'));
+            refresh();
         });
     },
     /* From the quote page: the quote's numbers become an invoice, the quote
@@ -1214,6 +1274,12 @@ $(document).on('click', '.invoices-chip', function () {
     PosnicPro.invoices.mountFilters();
     PosnicPro.listFilter.setExtra('invoices', 'status', $(this).data('status') || '');
 });
+$(document).on('input', '#ie_pay_amount', function () {
+    if (/^(?:[0-9]+(?:[.][0-9]{1,2})?|[.][0-9]{1,2})$/.test(this.value) && Number(this.value) > 0) {
+        $('#ie_pay_error').empty();
+        this.removeAttribute('aria-invalid');
+    }
+});
 $(document).on('click', '#ie_pay_confirm', function () { PosnicPro.invoices.payConfirm(); });
 $(document).on('click', '#ie_pay_cancel', function () { PosnicPro.invoices.payClose(); });
 
@@ -1272,8 +1338,8 @@ $(document).on('click', '#ie_charges .qe-c-del', function () {
 });
 $(document).on('click', '.ie-due-chip', function () {
     var days = Number($(this).data('days')) || 0;
-    var dt = new Date(Date.now() + days * 86400000);
-    $('#ie_due_date').val(dt.toISOString().slice(0, 10));
+    var day = moment().tz(PosnicPro.timeZone()).add(days, 'days').locale('en').format('YYYY-MM-DD');
+    $('#ie_due_date').val(day);
     $('.ie-due-chip').removeClass('btn-primary').addClass('btn-secondary-rgba');
     $(this).removeClass('btn-secondary-rgba').addClass('btn-primary');
     PosnicPro.invoices.edRecalc();

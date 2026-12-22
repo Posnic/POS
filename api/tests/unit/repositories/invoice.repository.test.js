@@ -3,7 +3,7 @@
 /*
  * Invoices: the invariant worth pinning is the one the design is built on -
  * AN INVOICE NEVER HOLDS MONEY. The mock records every collection name the
- * repository opens; every WRITE must land in 'invoices' and nothing else.
+ * repository opens; only invoices and their local numbering counter may be written.
  * `branches` may be READ for the shop's defaults, exactly as quotes do.
  *
  * The lifecycle it pins is the international one: a draft is a proforma
@@ -29,6 +29,14 @@ jest.mock('../../../src/models/base.model', () => {
 
     async getCollection(name) {
       mockRequestedCollections.push(name);
+      if (name === 'sales') return { findOne: async () => null };
+      if (name === 'counters') {
+        let seq;
+        return {
+          async updateOne(_, update) { seq = update.$max.seq; },
+          async findOneAndUpdate() { return seq === undefined ? null : {seq: ++seq}; },
+        };
+      }
       return mockCollection;
     }
   };
@@ -61,6 +69,7 @@ const mkFindChain = (rows, calls = {}) => ({
     return mkFindChain(rows, calls);
   },
   project: () => mkFindChain(rows, calls),
+  [Symbol.asyncIterator]: async function* () { yield* rows; },
   toArray: async () => rows,
 });
 
@@ -84,14 +93,14 @@ describe('InvoiceRepository', () => {
     require('../../../src/db/ensure-index')._reset();
   });
 
-  test('create writes only the invoices collection, numbers INV-000001 and starts from the shop defaults', async () => {
+  test('create writes only invoices and their number counter, numbers INV-000001 and starts from the shop defaults', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockResolvedValue({
       invoice_due_days: 15,
       invoice_terms: 'Payment within 15 days.',
       quote_default_bank_details: 'HDFC0001234 / 50100234567890',
     });
-    const before = Date.now();
+    const before = InvoiceRepository.calendarDay({});
     const r = await repo.upsertInvoice(
       { items: [{ item_id: ITEM, item_name: 'Rice', qty: 2, unit_price: 50 }] },
       '',
@@ -99,7 +108,7 @@ describe('InvoiceRepository', () => {
     );
     expect(r.status).toBe(true);
     expect(r.data.invoice_id).toBe('INV-000001');
-    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches']);
+    expect([...new Set(mockRequestedCollections)]).toEqual(['invoices', 'branches', 'counters']);
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(1);
     expect(mockCollection.updateOne).not.toHaveBeenCalled();
     const doc = mockCollection.insertOne.mock.calls[0][0];
@@ -110,9 +119,7 @@ describe('InvoiceRepository', () => {
     expect(doc.sale_id).toBeNull();
     expect(doc.terms).toBe('Payment within 15 days.');
     expect(doc.bank_details).toBe('HDFC0001234 / 50100234567890');
-    const days = (doc.due_date.getTime() - before) / 86400000;
-    expect(days).toBeGreaterThan(14.9);
-    expect(days).toBeLessThan(15.1);
+    expect(doc.due_date.getTime()).toBe(before.getTime() + 15 * 86400000);
     expect(String(doc.branch_id)).toBe(BRANCH);
     expect(String(doc.license)).toBe(LICENSE);
   });
@@ -323,17 +330,17 @@ describe('InvoiceRepository', () => {
 
   test('sharing records the newest revision and the first time it left the shop, changing no status', async () => {
     mockCollection.updateOne.mockResolvedValue({ matchedCount: 1 });
-    const r = await repo.recordShare(
-      INVOICE,
-      { key: 'b/abc', url: 'https://x/b/abc', rev: 2 },
-      ctx
-    );
+    const reviewed = { _id: INVOICE, status: 'draft', total: 80, updated_date: new Date() };
+    const r = await repo.recordShare(INVOICE, { key: 'b/abc', url: 'https://x/b/abc' }, ctx, reviewed);
     expect(r.status).toBe(true);
-    expect(mockCollection.updateOne.mock.calls[0][1].$set.share.rev).toBe(2);
-    const sent = mockCollection.updateOne.mock.calls[1];
-    expect(sent[0].sent_date).toEqual({ $exists: false });
-    expect(sent[1].$set.sent_date).toBeInstanceOf(Date);
-    expect(sent[1].$set.status).toBeUndefined();
+    expect(mockCollection.updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = mockCollection.updateOne.mock.calls[0];
+    expect(filter).toMatchObject({
+      updated_date: reviewed.updated_date, 'share.rev': null, pending_receipt: null, issue_pending: null,
+    });
+    expect(update.$set.share.rev).toBe(1);
+    expect(update.$set.sent_date).toBeInstanceOf(Date);
+    expect(update.$set.status).toBeUndefined();
   });
 
   test('overdue is read off the due date of an ISSUED invoice, never stored - a proforma is not a receivable', () => {
@@ -363,12 +370,36 @@ describe('InvoiceRepository', () => {
     const calls2 = {};
     mockCollection.find.mockReturnValue(mkFindChain([], calls2));
     await repo.listInvoices({ sort: 'created_by' }, ctx);
-    expect(calls2.sort).toEqual({ created_date: -1 });
+    expect(calls2.sort).toEqual({ created_date: -1, _id: -1 });
+  });
+
+  test.each([
+    [{}, 'Default transfer', 'Default bank'],
+    [{ payment_method: '', bank_details: '' }, '', ''],
+    [{ payment_method: 'Cheque', bank_details: '' }, 'Cheque', ''],
+    [{ bank_details: 'Quote bank' }, 'Default transfer', 'Quote bank'],
+  ])('conversion preserves quoted instructions, including explicit blanks %j', async (fields, method, bank) => {
+    mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
+    mockCollection.findOne.mockImplementation(async filter =>
+      filter.source_quote_id ? null : { quote_default_payment_method: 'Default transfer',
+        quote_default_bank_details: 'Default bank', invoice_terms: 'Invoice terms' });
+    const quote = { _id: new ObjectId(QUOTE), quote_id: 'Q-1', customer_id: new ObjectId(ITEM),
+      customer_name: 'Buyer', customer_phone: '+91 123', customer_email: 'orders@example.test',
+      customer_address: 'Chennai', customer_gstin: 'TEST-42', ...fields,
+      items: [{ item_id: new ObjectId(ITEM), item_name: 'Rice', qty: 2, unit_price: 50 }], total: 100 };
+    expect((await repo.createFromQuote(quote, ctx)).status).toBe(true);
+    expect(mockCollection.insertOne.mock.calls[0][0]).toMatchObject({
+      payment_method: method, bank_details: bank, customer_id: quote.customer_id,
+      customer_name: 'Buyer', customer_phone: '+91 123', customer_email: 'orders@example.test',
+      customer_address: 'Chennai', customer_gstin: 'TEST-42', terms: 'Invoice terms', total: 100,
+    });
   });
 
   test('a quote becomes a draft invoice at the quoted numbers, remembering where it came from', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
-    mockCollection.findOne.mockResolvedValue({ invoice_terms: 'Pay in 30 days.' });
+    mockCollection.findOne.mockImplementation(async filter =>
+      filter.source_quote_id ? null : { invoice_terms: 'Pay in 30 days.' }
+    );
     const quote = {
       _id: new ObjectId(QUOTE),
       quote_id: 'QUO-000012',

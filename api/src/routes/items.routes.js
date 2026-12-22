@@ -138,11 +138,17 @@ router.post(
     );
   })
 );
+const { AppError } = require('../middleware/errorHandler');
 const stockPreference = require('../services/item-stock-preference');
 const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
+    // Branch-access services use status. The shared HTTP handler expects
+    // statusCode on operational failures. Keep unexpected errors private.
+    if (error.status === 403 || error.status === 422) {
+      return next(new AppError(error.message, error.status));
+    }
     next(error);
   }
 };

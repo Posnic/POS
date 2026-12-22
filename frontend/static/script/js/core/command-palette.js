@@ -10,7 +10,7 @@
   /* name, hash, acl [module, perm], keywords for matching */
   var PAGES = [
     ['New Sale', 'sales/new', ['sales', 'write'], 'bill billing pos sell tender'],
-    ['Sales History', 'sales', ['sales', 'read'], 'invoices orders list my sales sold by cashier payment filter'],
+    ['Sales History', 'sales', ['sales', 'read'], 'invoices orders list my sales sold by cashier payment filter receipt number outstanding balance amount due'],
     ['Sales Report', 'salereport', ['report', 'read'], 'graph analytics'],
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
@@ -49,6 +49,12 @@
 
   var ACTIONS = [
     {
+      name: 'Modern checkout', nameKey: 'lang_modern_checkout', group: 'Sales',
+      keywords: 'new look layout appearance classic modern sale',
+      visible: () => aclCan('sales', 'write') && !!PosnicPro.modernLayout?.available(),
+      run: () => PosnicPro.modernLayout.focus(),
+    },
+    {
       name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),
@@ -85,7 +91,7 @@
     },
 
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      name: 'Add customer to current sale', keywords: 'new customer client birthday date of birth dob checkout shopper F3',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },
@@ -258,7 +264,13 @@
       const labels = [entry.name, ...(entry.phrases || [])];
       if (entry.hash && !entry.control && !entry.extension) labels.push(entry.hash.replace(/[/_-]/g, ' '));
       for (const label of labels) register(action, label, entry);
+      // Adding a line to an existing document starts at the document picker.
+      for (const label of entry.addToExisting || []) register('new', label, entry);
     }
+    // Reserve explicit receipt lookups even without a reprint command. Otherwise
+    // the generic Sales History keyword "receipt number" matches via fuzzy search.
+    for (const phrase of ['browse receipts', 'find receipt by customer',
+      PosnicPro.i18n.t('lang_browse_receipts', 'Browse receipts')]) register('view', phrase);
     for (const [hash, labels] of Object.entries(primaryLists)) {
       const destination = entries.find((entry) => entry.hash === hash && !entry.control);
       for (const label of labels) {
@@ -284,7 +296,11 @@
     const all = title.concat(aliases, command.create ? ['new'] : ['view']);
     if (!terms.every((term) => all.some((word) => word === term || word.startsWith(term)))) return 0;
     if (title.join(' ') === terms.join(' ')) return 4;
-    return terms.every((term) => title.includes(term)) ? 3 : 2;
+    if (terms.every((term) => title.includes(term))) return 3;
+    // An exact action such as "save quotation" outranks a prefix hit on
+    // "saved quotes". A menu title still takes precedence over its aliases.
+    if (command.phrases?.some(phrase => words(phrase).join(' ') === terms.join(' '))) return 2.5;
+    return 2;
   }
   const groupKeys = {
     Sales: 'lang_rgrp_sales',
@@ -294,9 +310,12 @@
     Employees: 'lang_user_title',
     Reports: 'lang_report_title',
     Extensions: 'lang_extensions',
-    Settings: 'lang_settings_title',
-    All: 'lang_all_title',
+    All: 'lang_fg_all',
   };
+  function groupLabel(group) {
+    return group === 'Settings' ? PosnicPro.i18n.t('lang_setting', 'Settings') :
+      PosnicPro.i18n.t(groupKeys[group], group);
+  }
   const kindLabels = {
     sales: 'Sale',
     customers: 'Customer',
@@ -400,10 +419,90 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // Keep the original action phrase even when the UI uses the translated menu label.
+    const sale = list.get('sales/new');
+    if (sale) {
+      sale.phrases = [...(sale.phrases || []), sale.name, PosnicPro.i18n.t('lang_new_sale', 'New sale')];
+      sale.name = PosnicPro.i18n.t('lang_addnewsale_title', 'New Sale');
+    }
+    // Return items starts with choosing the original receipt. Never submit a
+    // return or assume the most recent sale belongs to the person searching.
+    const history = list.get('sales');
+    if (history && aclCan('sales','read') && aclCan('sales','write')) {
+      history.phrases = [...(history.phrases || []),
+        PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund',
+        PosnicPro.i18n.t('lang_exchange_items','Exchange items'), 'exchange a product', 'swap an item',
+        'return by receipt number', 'find receipt for refund', 'record card refund', 'wallet refund'];
+    }
+    if (history && aclCan('sales','read') && PosnicPro.posCan?.('reprint_receipt')) {
+      history.phrases = [...(history.phrases || []), PosnicPro.i18n.t('lang_modern_receipts','Receipts'),
+        PosnicPro.i18n.t('lang_browse_receipts','Browse receipts'), 'find receipt by customer',
+        'find receipt', 'reprint receipt', 'payment receipt'];
+      // The matcher also indexes word prefixes. Keep "returned" out of
+      // the read-only index so "return by receipt number" cannot match it.
+      if (aclCan('sales','write')) history.phrases.push(
+        PosnicPro.i18n.t('lang_settlement','Take payment'), 'take payment from receipt', 'collect receipt balance',
+        'reprint returned sale', 'return from receipt', 'refund from receipt',
+        PosnicPro.i18n.t('lang_pc_correct_payment_method','Correct payment method'),
+        'fix receipt split', 'change recorded payment',
+        PosnicPro.i18n.t('lang_pc_review_correction','Review correction'),
+        'finish payment correction', 'resume receipt correction', 'blocked register correction', 'pending receipt correction',
+        PosnicPro.i18n.t('lang_pc_payment_correction_history','Payment correction history'),
+        'payment change history', 'receipt audit history',
+        PosnicPro.i18n.t('lang_retail_correct','Correct quantities'), 'correct paid bill', 'change receipt quantity');
+    }
+    const invoices = list.get('invoices');
+    if (invoices && aclCan('sales','read')) {
+      invoices.phrases = [...(invoices.phrases || []), 'saved invoices', 'check invoice payment', 'invoice due date', 'find invoice', 'overdue invoices',
+        'outstanding invoices', PosnicPro.i18n.t('lang_invoices_title','Invoices')];
+      if (aclCan('sales','write')) {
+        invoices.phrases.push('record invoice payment', 'issue invoice', 'edit invoice',
+          'edit invoice items', 'remove invoice item', 'invoice discount', 'invoice charges', 'custom invoice line', 'invoice item tax', 'print invoice', 'invoice pdf', 'download invoice', 'invoice message', 'copy invoice message', 'email invoice pdf', 'send invoice by email', 'copy invoice link', 'share invoice', 'whatsapp invoice', 'refresh invoice from sale', 'linked invoice sale', 'open invoice sale', 'cancel invoice', 'cancel draft invoice', 'change invoice customer', 'change invoice buyer', 'invoice contact', 'invoice email', 'invoice address', 'invoice phone', 'invoice deductions', 'edit invoice price', 'invoice quantity');
+        if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false) {
+          invoices.phrases.push('delete draft invoice', 'delete invoice', PosnicPro.i18n.t('lang_invoice_delete_draft','Delete draft'));
+        }
+        invoices.addToExisting = ['add invoice item', 'add item to invoice'];
+      }
+    }
+    const quotes = list.get('quotes');
+    if (quotes && aclCan('sales','read')) {
+      quotes.phrases = [...(quotes.phrases || []), 'find quotation', 'saved quotes', 'view estimate',
+        PosnicPro.i18n.t('lang_quotes_title','Quotes')];
+      if (aclCan('customer','read')) quotes.phrases.push('print quotation', 'download quote PDF', 'preview quote PDF',
+        PosnicPro.i18n.t('lang_quote_preview_pdf','Preview quotation PDF'));
+      if (aclCan('sales','write') && aclCan('customer','read')) {
+        if (aclCan('messaging','send_whatsapp')) quotes.phrases.push('whatsapp quotation');
+        if (aclCan('branch','write') && aclCan('messaging','send_email')) quotes.phrases.push('email quote pdf', 'send quotation by email');
+        if (aclCan('sales','delete') && PosnicPro.userACL.sale?.delete !== false)
+          quotes.phrases.push('delete quote','delete quotation','remove quote',PosnicPro.i18n.t('lang_quote_delete','Delete quote'));
+        quotes.phrases.push('edit quote details', 'quote validity', 'quotation terms', 'change quote expiry',
+          'preview quotation message', 'copy quote message', 'share quotation', 'copy quotation link',
+          'check quote sale', 'quote sale status', 'convert quote to sale', 'sell quotation', 'quotation checkout', 'sale from quote',
+          'accept quote', 'decline quote', 'cancel quotation', 'cancel quote', 'record quote decision',
+          PosnicPro.i18n.t('lang_quote_accept','Mark accepted'), PosnicPro.i18n.t('lang_quote_decline','Mark declined'),
+          PosnicPro.i18n.t('lang_quote_cancel','Cancel quote'),
+          'quote layout', 'reorder quote sections', 'custom quotation sections', 'quotation footer',
+          PosnicPro.i18n.t('lang_quote_layout','Quotation layout'),
+          'edit quote pricing', 'saved quote pricing', 'change quote pricing mode', 'show quotation markup', 'hide quote markup', 'edit quote items', 'quotation markup', 'quote discount', 'quotation charges', 'quote address', 'quote email', 'quote phone', 'quotation tax ID', 'quote bank details', 'quote payment instructions',
+          PosnicPro.i18n.t('lang_quote_pricing_current','Pricing for this quote'),
+          PosnicPro.i18n.t('lang_quote_contact','Quote contact'),
+          PosnicPro.i18n.t('lang_quote_instructions','Payment instructions'),
+          PosnicPro.i18n.t('lang_quote_edit_details','Edit quote details'));
+      }
+      if (list.has('invoices')) quotes.phrases.push('view linked invoice', 'invoice for quote');
+      if (list.has('invoices') && aclCan('sales','write'))
+        quotes.phrases.push('convert quote to invoice', 'draft invoice from quotation');
+    }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
-        list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
+        const quotation = module === 'quotes';
+        list.set(module + '/new', {
+          name: quotation ? PosnicPro.i18n.t('lang_new_quotation', name) : PosnicPro.i18n.t('lang_new_invoice', 'New invoice'),
+          hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true,
+          ...(quotation ? { phrases: ['prepare estimate', 'make a quote', 'save quotation', PosnicPro.i18n.t('lang_save_quotation', 'Save quotation')] } :
+            { phrases: [name, 'save invoice', 'save as invoice', 'create draft invoice', PosnicPro.i18n.t('lang_save_invoice','Save invoice')] }),
+        });
       }
     }
     if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
@@ -433,7 +532,77 @@
         list.set('branch-number-format', { hash: 'branches/' + activeBranch + '/edit', control: 'number_format',
           name: 'Number format', group: 'Settings', keywords: 'regional branch number grouping thousands separator receipt dashboard' });
       }
-      list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
+      const receiptDesign = PosnicPro.i18n.t('lang_receipt_design', 'Receipt Design');
+      list.set('settings/print', { hash: 'settings/print', name: receiptDesign, group: 'Settings',
+        phrases: ['receipt designer', 'edit receipt layout', 'receipt template'], keywords: 'thermal roll logo footer barcode default paper' });
+      list.set('settings/print@rd-text-size', { hash: 'settings/print', control: 'rd-text-size',
+        name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_rd_default_text_size', 'Default text size'),
+        group: 'Settings', phrases: ['receipt font size', 'receipt text size'] });
+      list.set('settings/print@rd-custom-heading', { hash: 'settings/print', control: 'rd-custom-heading',
+        name: receiptDesign + ' · ' + PosnicPro.i18n.t('lang_document_title', 'Document title'),
+        group: 'Settings', phrases: ['receipt heading', 'receipt document title'] });
+      for (const [control, label, phrases] of [
+        ['printall', PosnicPro.i18n.t('lang_autoprintaftersale_title', 'Auto Print'), ['auto print after sale', 'automatic receipt printing', 'stop printing receipts']],
+        ['rd-preview-fit', PosnicPro.i18n.t('lang_rd_preview_zoom', 'Preview zoom'), ['receipt preview zoom', 'fit whole receipt']],
+        ['rd-expand', PosnicPro.i18n.t('lang_rd_full_screen', 'Full screen'), ['receipt designer full screen', 'expand receipt designer']],
+        ['rd-reset-template', PosnicPro.i18n.t('lang_rd_reset_template', 'Reset template'), ['reset receipt template', 'restore receipt design']],
+        ['rd-print-sample', PosnicPro.i18n.t('lang_rd_print_sample', 'Print sample'), ['print sample receipt', 'test receipt layout']],
+        ['rd-quote-source', PosnicPro.i18n.t('lang_receipt_quotes', 'Receipt quotes'), ['receipt quotes', 'receipt quote library', 'thirukkural']],
+        ['rd-quote-order', PosnicPro.i18n.t('lang_in_bill_number_order', 'In bill-number order'), ['receipt quote order', 'random receipt quote']],
+        ['rd-quote-list', PosnicPro.i18n.t('lang_my_quotes', 'My quotes'), ['my receipt quotes', 'custom receipt quote']],
+        ['rd-quote-qr', PosnicPro.i18n.t('lang_quote_qr_meaning', 'QR for Tamil and English meaning'), ['receipt quote qr', 'thirukkural qr']],
+        ['rd-quote-qr-size', PosnicPro.i18n.t('lang_quote_qr_size', 'QR size'), ['receipt quote qr size']],
+        ['rd-branding', PosnicPro.i18n.t('lang_branding', 'Branding'), ['receipt branding', 'show receipt footer']],
+        ['rd-branding-text', PosnicPro.i18n.t('lang_footer_content', 'Footer content'), ['receipt footer text']],
+        ['rd-tax-display', PosnicPro.i18n.t('lang_tax_detail', 'Tax Details'), ['receipt tax display', 'hide receipt tax', 'receipt tax breakdown']],
+        ['rd-first-block', PosnicPro.i18n.t('lang_rd_your_layout', 'Your layout'), ['receipt blocks', 'reorder receipt', 'receipt block size', 'select a block', 'edit receipt section']],
+        ['rd-add-text', PosnicPro.i18n.t('lang_rd_text', 'Text'), ['add receipt text', 'receipt thank you message']],
+        ['rd-add-qr', PosnicPro.i18n.t('lang_rd_qr_code', 'QR code'), ['add receipt qr code', 'receipt qr']],
+        ['rd-add-image', PosnicPro.i18n.t('lang_rd_upload_image', 'Upload image'), ['add receipt image', 'receipt picture']],
+        ['rd-add-divider', PosnicPro.i18n.t('lang_rd_divider', 'Divider'), ['add receipt divider', 'receipt separator']],
+      ]) list.set('settings/print@' + control, { hash: 'settings/print', control,
+        name: receiptDesign + ' · ' + label, group: 'Settings', phrases,
+        addToExisting: phrases.filter(phrase => phrase.startsWith('add ')) });
+      const available=scope()===searchScope?historyData.receiptFields:null;
+      if(available?.fssai===true)list.set('settings/print@branch_fssai_number',{
+        hash:'settings/print',control:'branch_fssai_number',group:'Settings',regional:true,
+        name:receiptDesign+' · '+PosnicPro.i18n.t('lang_rd_branch_fssai','Branch FSSAI licence number'),
+        phrases:['branch fssai','food licence number','food license number']
+      });
+      if(available?.restaurant===true)list.set('settings/print@bill_print_copies',{
+        hash:'settings/print',control:'bill_print_copies',group:'Settings',regional:true,
+        name:receiptDesign+' · '+PosnicPro.i18n.t('lang_bill_copies_from_the_floor','Copies of a bill asked for from the floor'),
+        phrases:['guest bill copies','waiter bill copies','captain bill copies']
+      });
+      const receiptField = (block, prop, label, phrase) => {
+        const regional=prop.startsWith('fssai')?'fssai':prop==='hsn'?'hsn':null;
+        if(regional && available?.[regional]!==true)return;
+        const control = 'rd-' + block + '-' + prop;
+        list.set('settings/print@' + control, { hash: 'settings/print', control, block, prop, regional:!!regional,
+          name: receiptDesign + ' · ' + label, group: 'Settings', phrases: [phrase] });
+      };
+      for (const [key, label, term] of [
+        ['Name', PosnicPro.i18n.t('lang_shop_name', 'Shop name'), 'store name'],
+        ['Address', PosnicPro.i18n.t('lang_address_title', 'Address'), 'address'],
+        ['Phone', PosnicPro.i18n.t('lang_phone_title', 'Phone'), 'phone'],
+        ['Email', PosnicPro.i18n.t('lang_email_title', 'Email'), 'email'],
+        ['Registration', PosnicPro.i18n.t('lang_tax_id', 'Tax ID'), 'tax registration']
+      ]) {
+        receiptField('store', key.toLowerCase() + 'Text', label, 'receipt ' + term);
+        receiptField('store', 'show' + key, PosnicPro.i18n.t('lang_show', 'Show') + ' · ' + label, 'show receipt ' + term);
+      }
+      for (const [block, prop, key, label, phrase] of [
+        ['transaction', 'labelText', 'lang_rd_left_label', 'Custom left label', 'receipt custom label'],
+        ['transaction', 'showTitle', 'lang_rd_show_title', 'Show invoice / receipt title', 'show receipt title'],
+        ['transaction', 'dateFormat', 'lang_rd_date_format', 'Date format', 'receipt date format'],
+        ['transaction', 'timeFormat', 'lang_rd_time_format', 'Time format', 'receipt time format'],
+        ['items', 'rowNumberLabel', 'lang_rd_serial_number', 'S.No', 'receipt row number label'],
+        ['items', 'nameMaxChars', 'lang_rd_max_name_chars', 'Maximum item name characters', 'receipt item name length'],
+        ['items', 'hsn', 'lang_rd_show_hsn_sac_codes', 'Show HSN / SAC codes', 'receipt hsn sac'],
+        ['store', 'fssaiText', 'lang_fssai_number', 'FSSAI licence number', 'receipt fssai'],
+        ['store', 'fssaiInHeader', 'lang_rd_fssai_header', 'Show FSSAI below GSTIN', 'receipt fssai header']
+      ]) receiptField(block, prop, PosnicPro.i18n.t(key, label), phrase);
+      list.set('settings/printers', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
         'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
         'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',
@@ -457,13 +626,20 @@
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');
       const control = document.getElementById(label.htmlFor);
       if (!pane || !control || control.type === 'hidden' || control.type === 'password') continue;
+      if(['branch_fssai_number','bill_print_copies','printall'].includes(control.id))continue;
+      if (control.closest('#inv-sub-stock,#inv-sub-expiry') && !PosnicPro.canReadItemSettings?.(false)) continue;
+      if (control.closest('#inv-sub-mobile') && !PosnicPro.canReadItemSettings?.(true)) continue;
+      const billField={bill_print_fssai:'fssai',bill_print_hsn:'hsn'}[control.id];
+      if(billField && (scope()!==searchScope || !aclCan('branch','write') ||
+          historyData.receiptFields?.[billField]!==true || historyData.receiptFields.restaurant!==true ||
+          control.closest('[hidden]')))continue;
       const hash = 'settings/' + pane.id.slice('v-pills-'.length);
       const page = list.get(hash);
       const name = (label.querySelector('lang') || label).textContent.trim();
       if (!page || !name) continue;
       list.set(hash + '@' + control.id, {
         hash,
-        control: control.id,
+        control: control.id, regional:!!billField,
         phrases: [label.title, control.getAttribute('aria-label'), control.placeholder,
           ...(control.dataset.searchAliases || '').split('|')].filter(Boolean),
         name,
@@ -532,7 +708,7 @@
         entry.kind ||
         (entry.create
           ? PosnicPro.i18n.t('lang_action', 'Action')
-          : PosnicPro.i18n.t(groupKeys[entry.group], entry.group));
+          : groupLabel(entry.group));
       row.append(kind);
       row.addEventListener('click', () => pick(entry));
       list.append(row);
@@ -540,7 +716,7 @@
     if (!entries.length) {
       const empty = document.createElement('div');
       empty.className = 'cmdk-empty';
-      empty.textContent = 'No matches';
+      empty.textContent = PosnicPro.i18n.t('lang_no_matches_found', 'No matches found.');
       list.append(empty);
     }
     highlight();
@@ -666,7 +842,19 @@
         clearInterval(handle);
         return;
       }
-      const field = node(entry.control);
+      let field = node(entry.control);
+      if (field && entry.control.startsWith('rd-quote-') && (field.closest('[hidden]') || field.disabled)) {
+        // Never enable a library or QR from search. Focus its prerequisite.
+        field = field.disabled && !field.closest('[hidden]') ? node('rd-quote-qr') : node('rd-quote-source');
+      }
+      if (entry.hash === 'settings/print' && entry.block) {
+        const selector = '.tab-pane.active [data-receipt-block="' + CSS.escape(entry.block) + '"]';
+        const card = document.querySelector(selector);
+        if (!card) return;
+        if (!card.classList.contains('is-selected')) card.querySelector('.rd-select').click();
+        const selected = document.querySelector(selector);
+        field = selected?.querySelector('[data-prop="' + CSS.escape(entry.prop) + '"]') || selected?.querySelector('.rd-select');
+      }
       if (field?.dataset.team && field.closest('.tab-pane.active')) field.click();
       if (field && field.hasAttribute('data-print-tab')) field.click();
       const printPanel = field && field.closest('[data-print-panel]');
@@ -688,7 +876,18 @@
       }
       if (!field.getClientRects().length) return;
       clearInterval(handle);
-      field.scrollIntoView({ block: 'center' });
+      const toolbar = entry.block && field.closest('#receipt-designer')?.querySelector('.rd-topbar');
+      if (toolbar) {
+        // Center inside the independently scrolling block list first. Moving
+        // only the page can leave Save behind the desktop title bar.
+        const layout = field.closest('.rd-layout');
+        if (layout) {
+          const rect = field.getBoundingClientRect();
+          layout.scrollTop += rect.top - layout.getBoundingClientRect().top - (layout.clientHeight - rect.height) / 2;
+        }
+        toolbar.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+      field.scrollIntoView({ block: toolbar ? 'nearest' : 'center' });
       field.focus({ preventScroll: true });
     }, 80);
   }
@@ -832,25 +1031,41 @@
     if (node('cmdk-overlay')) return;
     const dialog = document.createElement('dialog');
     dialog.id = 'cmdk-overlay';
-    dialog.setAttribute('aria-label', 'Search POSNIC');
+    dialog.setAttribute('data-t-aria-label', 'lang_search_posnic');
     dialog.innerHTML =
-      '<div id="cmdk-box"><div class="cmdk-field"><input id="cmdk-input" type="search" maxlength="96" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" placeholder="Search anything" data-t-placeholder="lang_search_anything"><button type="button" id="cmdk-close" aria-label="Close search" data-t-aria-label="lang_close_search" title="Close search" data-t-title="lang_close_search"><i class="feather icon-x" aria-hidden="true"></i></button></div><div id="cmdk-tabs"></div><div id="cmdk-list" role="listbox"></div><div id="cmdk-status" role="status"></div><div id="cmdk-hint">↑ ↓ Select · Enter Open · Esc Close <button type="button" id="cmdk-clear"><lang class="lang_clear_history">Clear history</lang></button></div></div>';
+      '<div id="cmdk-box"><div class="cmdk-field"><input id="cmdk-input" type="search" maxlength="96" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" placeholder="Search" data-t-placeholder="lang_search"><button type="button" id="cmdk-close" aria-label="Close search" data-t-aria-label="lang_close_search" title="Close search" data-t-title="lang_close_search"><i class="feather icon-x" aria-hidden="true"></i></button></div><label class="cmdk-module"><lang class="lang_module">Module</lang><select id="cmdk-group"></select></label><div id="cmdk-tabs"></div><div id="cmdk-list" role="listbox"></div><div id="cmdk-status" role="status"></div><div id="cmdk-hint"><span class="cmdk-keys"><span><bdi dir="ltr">↑ ↓</bdi> <lang class="lang_select">Select</lang></span> <span><bdi dir="ltr">Enter</bdi> <lang class="lang_ai_howto_1">Open</lang></span> <span><bdi dir="ltr">Esc</bdi> <lang class="lang_close_title">Close</lang></span></span> <button type="button" id="cmdk-clear"><lang class="lang_clear_history">Clear history</lang></button></div></div>';
     document.body.append(dialog);
+    bindDialog(dialog);
+  }
+  function buildTabs() {
+    // The dialog is reused across language, branch and operator changes.
+    node('cmdk-tabs').replaceChildren();
+    const select = node('cmdk-group');
+    select.replaceChildren();
     for (const name of groupNames) {
       if (name === 'Employees' && !aclCan('user', 'read')) continue;
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.group = name;
-      b.textContent = PosnicPro.i18n.t(groupKeys[name], name);
-      b.onclick = () => {
-        itemMenu = false;
-        tab = name;
-        refreshTabs();
-        render();
-        node('cmdk-input').focus();
-      };
+      b.textContent = groupLabel(name);
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = b.textContent;
+      select.append(option);
+      b.onclick = () => chooseGroup(name);
       node('cmdk-tabs').append(b);
     }
+  }
+  function chooseGroup(name) {
+    itemMenu = false;
+    tab = name;
+    refreshTabs();
+    render();
+    // Keep focus on the native selector so arrow keys can visit every module.
+    if (document.activeElement !== node('cmdk-group')) node('cmdk-input').focus();
+  }
+  function bindDialog(dialog) {
+    node('cmdk-group').onchange = e => chooseGroup(e.target.value);
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       dismiss();
@@ -864,13 +1079,21 @@
       PosnicPro.delete({ url: 'search/history' }, (r) => {
         if (opened && searchScope === owner) {
           requestedSearches.length = 0;
-          historyData = { events: [], records: [], generation: r.data?.generation || 0 };
+          historyData = { events: [], records: [], receiptFields:historyData.receiptFields, generation: r.data?.generation || 0 };
           render();
         }
       });
     };
     node('cmdk-input').oninput = () => { itemMenu = false; render(); };
     node('cmdk-input').onkeydown = (e) => {
+      if (e.isComposing) return;
+      // A search input otherwise consumes Escape to clear its value first.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismiss();
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         if (results[selected]) pick(results[selected]);
@@ -885,6 +1108,7 @@
     };
   }
   function refreshTabs() {
+    node('cmdk-group').value = tab;
     for (const b of node('cmdk-tabs').children)
       b.setAttribute('aria-pressed', String(tab === b.dataset.group));
   }
@@ -899,7 +1123,9 @@
     searchScope = scope();
     opened = true;
     tab = 'All';
+    buildTabs();
     refreshTabs();
+    node('cmdk-overlay').setAttribute('aria-label', PosnicPro.i18n.t('lang_search_posnic', 'Search POSNIC'));
     node('cmdk-overlay').showModal();
     node('cmdk-input').value = '';
     node('cmdk-input').focus();
@@ -951,7 +1177,13 @@
       (r) => {
         if (!opened || token !== session || scope() !== searchScope) return;
         historyData = r.data || historyData;
-        if (!node('cmdk-input').value) render();
+        const query=node('cmdk-input').value.trim();
+        const regional=historyData.receiptFields?commands().filter(entry=>entry.regional):[];
+        if(regional.length){
+          catalog.push(...regional);
+          actionsByPhrase=actionIndex(catalog);
+        }
+        if (!query || regional.some(entry=>score(query,entry))) render();
       },
       () => {},
     );

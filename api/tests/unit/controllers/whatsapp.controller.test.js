@@ -21,7 +21,9 @@ jest.mock('../../../src/services/whatsapp.service', () => ({
 
 jest.mock('../../../src/services/messaging.service', () => {
   const sendWhatsapp = jest.fn();
-  const Service = jest.fn(() => ({ sendWhatsapp }));
+  const getSettings = jest.fn();
+  const Service = jest.fn(() => ({ sendWhatsapp, getSettings }));
+  Service.getSettings = getSettings;
   Service.sendWhatsapp = sendWhatsapp;
   return Service;
 });
@@ -73,6 +75,9 @@ jest.spyOn(global, 'setTimeout').mockImplementation((fn) => {
 });
 
 // ─── Load controller & mocks ──────────────────────────────────────────────────
+jest.mock('../../../src/services/sale.service', () => ({
+  getBranchById: jest.fn().mockResolvedValue({ currency_type: 'KWD', branch_name: 'Bakery' }),
+}));
 const ctrl = require('../../../src/controllers/whatsapp.controller');
 jest.mock('../../../src/services/receipt-document.service', () => ({
   prepare: jest
@@ -109,6 +114,7 @@ const mockReq = (overrides = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockMessaging.getSettings.mockResolvedValue({ whatsapp_enabled: true });
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -664,7 +670,7 @@ describe('sendMessage', () => {
       expect(sentMsg).not.toContain('{total_amount}');
     });
 
-    test('skips variable replacement when sale not found', async () => {
+    test('does not send an unresolved receipt when sale is missing', async () => {
       const tpl = { message: 'Hi {customer_name}', branch_id: null };
       MockTemplate.findOne.mockResolvedValue(tpl);
       mockSale.findOne.mockResolvedValue(null);
@@ -672,9 +678,8 @@ describe('sendMessage', () => {
       const req = mockReq({ body: { ...templateBody, sale_id: 'badid' } });
       const res = mockRes();
       await ctrl.sendMessage(req, res);
-      // Template still used, variables not replaced
-      const sentMsg = mockMessaging.sendWhatsapp.mock.calls[0][2];
-      expect(sentMsg).toContain('{customer_name}');
+      expect(mockMessaging.sendWhatsapp).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({ type: 'error', message: 'Sale not found' });
     });
 
     test('template fetch error returns error json', async () => {
@@ -1054,4 +1059,51 @@ describe('known production issues', () => {
     // This is a known code smell that should be replaced with proper branch lookup
     expect(true).toBe(true); // Documented, not testable in isolation
   });
+});
+
+describe('manual receipt delivery', () => {
+  const documents = require('../../../src/services/receipt-document.service');
+  const body = { sale_id: 'sale001', phone_number: '447700900123', message: 'Receipt' };
+  test.each([
+    [{ whatsapp_transport: 'inprocess' }, false],
+    [{ whatsapp_transport: 'connector' }, true],
+    [{ whatsapp_mode: 'cloud' }, true],
+  ])('only publish when the sender needs links %j', async (settings, publish) => {
+    mockMessaging.getSettings.mockResolvedValue({ ...settings, whatsapp_enabled: true });
+    mockMessaging.sendWhatsapp.mockResolvedValue({ ok: true });
+    await ctrl.sendMessage(mockReq({ body }), mockRes());
+    expect(documents.prepare).toHaveBeenCalledWith('sale001', 'branch001', { publish });
+  });
+  test('a disabled sender cannot publish a bill', async () => {
+    mockMessaging.getSettings.mockResolvedValue({ whatsapp_enabled: false });
+    await ctrl.sendMessage(mockReq({ body }), mockRes());
+    expect(documents.prepare).not.toHaveBeenCalled();
+    expect(mockMessaging.sendWhatsapp).not.toHaveBeenCalled();
+  });
+  test('preview and sent text agree, with literal names, zero totals and branch precision', async () => {
+    MockTemplate.findOne.mockResolvedValue({
+      message: '{customer_name} {branch_name} {total_amount} {tax} {cgst} {items_list}',
+    });
+    mockSale.findOne.mockResolvedValue({
+      customer_name: 'A $& {tax}', sales_total: '1.234', tax: '0.100',
+      items: [{ item_name: 'Sample', item_quantity: 1, total_amount: 0, price: 5, tax_amount: 0.1 }],
+    });
+    mockMessaging.sendWhatsapp.mockResolvedValue({ ok: true });
+    const req = mockReq({ body: { ...body, template_id: 'tpl001' } });
+    const res = mockRes();
+    await ctrl.getSalesReceiptTemplate(req, res);
+    await ctrl.sendMessage(req, mockRes());
+    const text = res.json.mock.calls[0][0].data.message;
+    expect(text).toContain('A $& {tax} Bakery 1.234 0.100 0.000');
+    expect(text).toContain('KWD 0.000');
+    expect(mockMessaging.sendWhatsapp.mock.calls[0][2]).toBe(text);
+  });
+});
+
+test('saved receipt values keep actual tax components and currency with a different current branch', () => {
+  const { render } = require('../../../src/services/receipt-message');
+  expect(render('{items_list}{cgst} {sgst} {igst} {branch_phone}', {
+    currency_type: 'JPY',
+    items: [{ item_name: 'A', item_quantity: 2, total_amount: 101, cgst_tax: 2, sgst_tax: 2, igst_tax: 0 }],
+  }, { store_telephone: '123', currency_type: 'INR' })).toBe('\n1. A × 2 · JPY 101\n2 2 0 123');
 });

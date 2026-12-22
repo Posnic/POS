@@ -352,6 +352,37 @@ const saleSchema = new mongoose.Schema(
     seating_request_id: { type: String },
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
+    hold_settlement_id: { type: String },
+    hold_edit_pending: { type: mongoose.Schema.Types.Mixed },
+    // Created only by the verified manual checkout path, never inferred
+    // from a legacy label or an integrated provider response.
+    manual_card_amount: { type: Number, immutable: true },
+    // Full settlement and earlier installments must remain recognizable even
+    // when another till receives the updated bill before a retry.
+    balance_collection_id: { type: String },
+    // The last applied invoice receipt, not a command to collect on another till.
+    invoice_receipt_id: { type: 'ObjectId' },
+    balance_installments: {
+      type: [new mongoose.Schema({
+        receipt: { type: String, required: true },
+        request: { type: String, required: true },
+        amount: { type: Number, required: true },
+        remaining: { type: Number, required: true },
+        received_at: { type: Date, required: true },
+        methods: { type: mongoose.Schema.Types.Mixed, required: true },
+      }, { _id: false })],
+      default: undefined,
+    },
+    // Historical evidence of successful pre-insert deductions only. This is
+    // neither an instruction to adjust stock on sync nor a current balance.
+    hold_initial_reservations: {
+      type: [new mongoose.Schema({
+        item_id: { type: String, required: true },
+        quantity: { type: Number, required: true, min: 0 },
+      }, { _id: false })],
+      default: undefined,
+      immutable: true,
+    },
     extension_stock_operation: { type: String },
     extension_id: { type: String },
     seating_primary_id: { type: String },
@@ -491,6 +522,20 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+
+    // Staff tips are recorded separately from taxable merchandise.
+    tip_amount: { type: Number, min: 0 },
+    tip_in_total: { type: Boolean },
+
+    // The points ledger reads the validated redemption from the saved sale.
+    loyalty_redeem_points: { type: Number, min: 0, validate: Number.isSafeInteger },
+    loyalty_redeem_value: { type: Number, min: 0 },
+    // Issuer evidence used by the return service. Keep out of ordinary bill projections.
+    loyalty_award: { type: mongoose.Schema.Types.Mixed, select: false },
+
+    // The redemption step reads the validated discount back from the saved sale.
+    coupon_code: { type: String, trim: true },
+    coupon_discount_value: { type: Number, min: 0 },
 
     // Normalized by sale-charges before checkout. Keep the exact breakdown
     // alongside the payable so reopening/printing never loses these amounts.
@@ -801,6 +846,11 @@ const saleSchema = new mongoose.Schema(
       type: Date,
     },
 
+    // Keep both sides of a quotation conversion on the actual strict model.
+    exchange_origin: { type: mongoose.Schema.Types.Mixed },
+    source_quote_id: { type: mongoose.Schema.Types.ObjectId },
+    quote_price_honoured: { type: Boolean },
+
     // The invoice this sale was recorded from (INVOICING_MODULE_DESIGN).
     // Same lesson as invoice_key: the schema is strict, so an undeclared
     // field is stripped without a word and the invoice never learns it was
@@ -942,8 +992,15 @@ saleSchema.pre('save', async function () {
     this.payment_pending = balance > 0 ? balance : 0;
   }
 
-  // Sync PHP-style created_date/updated_date audit fields
-  if (this.isModified('date') || !this.updated_date) {
+  // The agent checkpoints updated_date. A historical business date must
+  // never put a new receipt behind an already acknowledged checkpoint.
+  if (this.isNew) {
+    this.updated_date = new Date();
+    if (!this.created_date) this.created_date = this.date || this.updated_date;
+  } else if (this.$locals.retailRevision) {
+    // A paid edit may also intentionally change the business date.
+    this.updated_date = this.$locals.retailRevision;
+  } else if (this.isModified('date') || !this.updated_date) {
     const baseDate = this.date || this.updated_date || this.created_date || new Date();
     this.updated_date = baseDate;
     if (!this.created_date) {
@@ -1007,6 +1064,8 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
+        // Separate selling units can share one product. Retain their edit identity.
+        ...require('../utils/order-line').identity(src),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing
           ? {
@@ -1135,6 +1194,10 @@ saleSchema.index(
   { license: 1, branch_id: 1, 'salesperson_credit.at': 1 },
   { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } }
 );
+saleSchema.index(
+  { license: 1, branch_id: 1, 'hold_edit_pending.recovery.actor': 1, 'hold_edit_pending.recovery.device': 1 },
+  { partialFilterExpression: { 'hold_edit_pending.recovery.actor': { $exists: true } } }
+);
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });
@@ -1218,9 +1281,14 @@ class LegacySaleModel {
     extra_discount: { type: 'Number', select: true },
     tip_amount: { type: 'Number', select: true },
     tip_in_total: { type: 'Boolean', select: true },
+    exchange_origin: { type: 'Object', select: true },
     source_quote_id: { type: 'ObjectId', select: true },
     quote_price_honoured: { type: 'Boolean', select: true },
     source_invoice_id: { type: 'ObjectId', select: true },
+    loyalty_redeem_points: { type: 'Number', select: true },
+    loyalty_redeem_value: { type: 'Number', select: true },
+    coupon_code: { type: 'String', select: true },
+    coupon_discount_value: { type: 'Number', select: true },
     charges: { type: 'Mixed', select: true },
     outlet_id: { type: 'String', select: true },
     outlet_snapshot: { type: 'Mixed', select: true },

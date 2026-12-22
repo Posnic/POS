@@ -146,7 +146,7 @@ PosnicPro.branches = {
                 $('#branch_gstin_number').val(d.branch_gstin_number);
                 // All reference lists are ready before selecting saved values.
                 $('#setting_country').val(d.country).trigger('change.select2');
-                PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '');
+                PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '', d.store_telephone);
                 PosnicPro.settings.applyTaxProfile(d.country || '');
                 $('#currency_setting').val(d.currency_text).trigger('change.select2');
                 var cv = (d.currency_value && d.currency_value[0]) || { currency_text: 'INR', currency_sign: '₹' };
@@ -157,7 +157,20 @@ PosnicPro.branches = {
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
                 $('#number_format').val(d.number_format || 'auto');
-                $('#time_zone').val(d.time_zone).trigger('change.select2');
+                // Older branches may store an alias such as Asia/Calcutta
+                // while the list uses Asia/Kolkata. Preserve the saved value
+                // on unrelated edits and remove it when switching branches.
+                var zones = $('#time_zone');
+                zones.find('option[data-saved-zone]').remove();
+                if (d.time_zone && !Array.from(zones[0].options).some(function (option) {
+                    return option.value === d.time_zone;
+                })) {
+                    var savedZone = new Option(d.time_zone, d.time_zone);
+                    savedZone.dataset.timezoneName = d.time_zone;
+                    savedZone.dataset.savedZone = 'true';
+                    zones.append(savedZone);
+                }
+                zones.val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);
                 $('#dateText').val(d.dateformat_text);
@@ -268,12 +281,22 @@ PosnicPro.branches = {
             PosnicPro.listDoc.body('branches', '<div class="text-danger p-3"><lang class="lang_could_not_open_this_branch">Could not open this branch.</lang></div>');
         });
     },
+    canLeaveSale: function () {
+        var sale = PosnicPro.sales;
+        if (!sale || !(sale.submissionInProgress || sale._loadingPaymentMethods || sale._searchScanPending ||
+            sale.addSalesLineTable?.length || sale.returnSalesLineTable?.length || sale.SaleTableLineItems?.length ||
+            sale.paymentOnlyMode || sale.kotPaymentMode || sale.salesExchange || sale.editSaleAction ||
+            $('#sales_new_items_table [name="addSalesLineItemId"], #sale_charges_list > *').length)) return true;
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_sale_busy', 'Finish or hold this sale before switching branches.'));
+        return false;
+    },
     showChange: function (id) {
-        if (!id || String(id) === String(PosnicPro.local.get('branch_id_set'))) { return; }
+        if (PosnicPro.branches.switchPending || !id || String(id) === String(PosnicPro.local.get('branch_id_set'))) { return; }
         if (typeof billingWindowId !== 'undefined' && billingWindowId) {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_this_window_belongs_to_one_branch_open_ano', 'This window belongs to one branch. Open another outlet from the main window.'));
             return;
         }
+        if (!PosnicPro.branches.canLeaveSale()) return;
         PosnicPro.local.set('changebranchid', id);
         return db.currentregister.get('1').then(function (record) {
             if ((record && record.register_status === 'open') || PosnicPro.local.get('userRegisterStatus') === 'Open') {

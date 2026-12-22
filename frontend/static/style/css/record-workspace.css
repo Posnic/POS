@@ -12,6 +12,8 @@
     border-radius: 16px;
     box-shadow: 0 20px 70px rgba(0, 0, 0, .24) !important;
     overflow-y: auto;
+    /* Leave the sticky title and action row clear when focusing a field. */
+    scroll-padding-block: 88px 92px;
     transition: none !important;
     color: var(--theme-text-primary);
 }
@@ -118,6 +120,24 @@
 #user_form_upload:has(#apiMethod:checked) .profilebox { display: none; }
 .record-grid > .form-group > label { display: block; }
 .record-grid .iti { display: block; width: 100%; }
+/* Read the calling code and the local number in dialing order even when
+   the editor and the country names are right-to-left. */
+.record-dialog .iti .iti__selected-flag,
+.record-dialog .iti .iti__selected-dial-code,
+.record-dialog .iti .iti__dial-code,
+.record-dialog .iti input[type="tel"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+.record-dialog .iti input[type="tel"]:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+/* The branch rail and logo leave much less space than the viewport suggests.
+   Fit at most two columns and reserve room for the separate dial code. */
+#setting_add-section-0 .record-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17rem, 50% - 11px)), 1fr));
+}
 #customer_add_form .record-grid > .form-group:has(#customer_name),
 #supplier_add .record-grid > .form-group:has(#supplier_name) { grid-column: auto; }
 #user_form_upload .record-grid > .form-group:has(#users_email) { grid-column: 1 / -1; }

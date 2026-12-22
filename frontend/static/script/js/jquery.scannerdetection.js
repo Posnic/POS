@@ -107,7 +107,18 @@
                     return false;
                 }
             }
-            $self.data('scannerDetection',{options:options}).unbind('.scannerDetection').bind('keydown.scannerDetection',function(e){
+            // Capture-phase Enter handlers can consume an unfinished scan before
+            // autocomplete handles the key. Leave idle and hardware detection intact.
+            $self.data('scannerDetection',{
+                options:options,
+                pending:function(){ return stringWriting; },
+                reset:function(){
+                    clearTimeout(testTimer);
+                    testTimer=false;
+                    callIsScanner=false;
+                    initScannerDetection();
+                }
+            }).unbind('.scannerDetection').bind('keydown.scannerDetection',function(e){
 			    // If it's just the button of the scanner, ignore it and wait for the real input
 		        if(options.scanButtonKeyCode !== false && e.which==options.scanButtonKeyCode) {
                     scanButtonCounter++;

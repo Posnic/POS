@@ -475,6 +475,60 @@ router.post(
 
 router.use(protect);
 
+if (require('../utils/runtime-info').modernSaleReview(process.env)) {
+  const review = require('../controllers/modern-sale.controller');
+  router.get('/modern/context', review.open);
+  router.get('/modern/receipt-design', review.receiptDesign);
+  router.post('/modern/receipt-design', review.receiptDesign);
+  router.get('/modern/receipt/:id', review.receipt);
+  router.post('/modern/receipt-lookup', review.findReceipt);
+  router.post('/modern/share/:id', require('../utils/messaging-access').requireActions('send_whatsapp'), review.share);
+  router.post('/modern/register-resume', review.resumeRegister);
+  router.post('/modern/total', review.total);
+  router.post('/modern/exchange-confirm', review.settleExchange);
+  router.post('/modern/exchange-points', review.exchangePoints);
+  router.post('/modern/exchange-return-only', review.exchangeReturnOnly);
+  router.post('/modern/exchange-links', review.exchangeLinks);
+  router.post('/modern/exchange-status', review.exchangeStatus);
+  router.post('/modern/quotation', review.quotation);
+  router.post('/modern/invoice-draft', review.draftInvoice);
+  router.post('/modern/quotation-invoice', review.quotationInvoice);
+  router.post('/modern/invoices', review.savedInvoices);
+  router.post('/modern/invoice-refresh', review.refreshInvoice);
+  router.post('/modern/invoice-email', review.emailInvoice);
+  router.post('/modern/invoice-link', require('../middleware/auth-rate-limit').invoiceLimiter, review.shareInvoice);
+  router.post('/modern/invoice-payment', review.invoicePayment);
+  router.post('/modern/invoice-issue', review.invoiceIssue);
+  router.post('/modern/invoice-cancel', review.cancelInvoice);
+  router.post('/modern/invoice-delete', review.deleteInvoice);
+  router.post('/modern/invoice-edit', review.editInvoice);
+  router.post('/modern/quotations', review.savedQuotations);
+  router.post('/modern/quotation-email', review.emailQuotation);
+  router.post('/modern/quotation-link', require('../middleware/auth-rate-limit').invoiceLimiter, review.shareQuotation);
+  router.post('/modern/quotation-edit', review.editQuotation);
+  router.post('/modern/quotation-decision', review.decideQuotation);
+  router.post('/modern/quotation-delete', review.deleteQuotation);
+  router.get('/modern/parked-review', review.reviewClear);
+  router.post('/modern/return-review', review.reviewReturn);
+  router.post('/modern/return-record', review.recordReturn);
+  router.post('/modern/return-points', review.finishReturnPoints);
+  router.post('/modern/balance-review', review.reviewBalance);
+  router.post('/modern/balance-settle', review.settleBalance);
+  router.get('/modern/locked-receipt', review.lockedReceipt);
+  router.post('/modern/payment-correction/:id', review.correctPayment);
+  router.post('/modern/retail-review', review.reviewRetail);
+  router.post('/modern/retail-confirm', review.confirmRetail);
+  router.post('/modern/hold-review', review.reviewHold);
+  router.post('/modern/hold-settle', review.settleHold);
+  router.post('/modern/hold-cancel', review.cancelHold);
+  router.post(
+    '/modern/customer',
+    review.prepareCustomer,
+    require('../middleware/customers.validation').validateCreateCustomer,
+    require('../controllers/customers.controller').createCustomer
+  );
+}
+
 // Payment corrections are a separate workflow: never collect money again.
 const paymentCorrection = require('../services/payment-correction');
 const correctionRoute = (handler) => async (req, res) => {
@@ -650,6 +704,7 @@ router.get(
 
 // Legacy endpoint: GET /sales/getLatestSales
 router.get('/getLatestSales', bindController(salesController.getLatestSales));
+router.get('/parked/review', bindController(salesController.reviewParkedSales));
 router.post('/parked/clear', bindController(salesController.clearParkedSales));
 
 // Legacy user report routes that frontend still requests under /sales
@@ -947,6 +1002,21 @@ router.get(
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
 router.get('/:id/edit', ensureValidSaleIdParam, bindController(salesController.getOne));
 router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
+// Older servers must reject an incremental payment instead of treating
+// the amount collected today as the entire payment for an edited sale.
+router.put(
+  '/:id/collect',
+  ensureValidSaleIdParam,
+  validateUpdateSale,
+  handleValidationErrors,
+  prepareUpdateSalePayload,
+  (req, res, next) => {
+    if (req.body.collect_balance === undefined)
+      return res.status(400).json({ status: false, message: 'Review the balance before collecting payment.' });
+    return next();
+  },
+  bindController(salesController.update)
+);
 router.put(
   '/:id',
   ensureValidSaleIdParam,

@@ -63,3 +63,26 @@ test('quantity confirmation validates stock and adds full item details; cancel a
  ask();resolve({value:'5'});await new Promise(setImmediate);assert.equal(added.length,1);assert.equal(alerts.length,1);
  ask();resolve({dismiss:'cancel'});await new Promise(setImmediate);assert.equal(added.length,1);
 });
+
+test('a parked-sale shortage refreshes only the active product page without losing category or scroll', () => {
+ const requests=[];
+ let visible=true, cleared=0;
+ const shelf={
+  find(selector) {
+   assert.equal(selector,'#item-lists');
+   return {data:key=>key==='tilePage'?{categoryId:'bread',offset:96}:null};
+  },
+  is:selector=>selector===':visible' && visible,
+  scrollTop:()=>210
+ };
+ const sales={itemCache:{clear(){cleared++;}}};
+ const context={PosnicPro:{sales},$:selector=>{assert.equal(selector,'#sales_new_productList');return shelf;}};
+ vm.runInNewContext(section('PosnicPro.sales.itemsMenu = {','    onlineProductList: function')+'};',context);
+ sales.itemsMenu.onlineProductList=(...args)=>requests.push(args);
+ sales.itemsMenu.refreshStock();
+ assert.deepEqual(requests,[['bread',96,210]]);
+ visible=false;
+ sales.itemsMenu.refreshStock();
+ assert.equal(requests.length,1);
+ assert.equal(cleared,2);
+});

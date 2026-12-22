@@ -1,4 +1,4 @@
-const { redact } = require('../utils/redact');
+const receiptMessage = require('../services/receipt-message');
 const whatsappService = require('../services/whatsapp.service');
 const BaseController = require('./base.controller');
 const qrcode = require('qrcode');
@@ -27,6 +27,20 @@ const branchIdentity = (req, branchId) => ({
   _id: branchId,
   ...(req.tenantContext ? { license: req.tenantContext.licenseId } : {}),
 });
+
+async function renderReceipt(req, id, template) {
+  const branchId = activeBranchId(req);
+  if (!branchId) return null;
+  const sale = await require('../models/sale.model').findOne({
+    _id: id,
+    branch_id: branchId,
+    ...(req.tenantContext ? { license: req.tenantContext.licenseId } : {}),
+    is_deleted: { $ne: true },
+  });
+  if (!sale) return null;
+  const branch = await require('../services/sale.service').getBranchById(branchId);
+  return receiptMessage.render(template.message, sale, branch || {});
+}
 
 const templateScope = (req) =>
   req.tenantContext ? tenantScope(req) : { branch_id: activeBranchId(req) };
@@ -322,19 +336,12 @@ class WhatsAppController extends BaseController {
   /**
    * Send WhatsApp message
    */
-  async sendMessage(req, res) {
+  async sendMessage(req, res, review) {
     try {
-      console.log('[WHATSAPP SEND] ========== START ==========');
-      console.log('[WHATSAPP SEND] Request body:', redact(req.body));
-
       const { phone_number, message, template_id, sale_id } = req.body;
 
       // Get branch_id with multiple fallbacks
       const branchId = activeBranchId(req);
-      const license = req.tenantContext?.licenseId;
-
-      console.log('[WHATSAPP SEND] Branch ID resolved:', branchId);
-
       if (!phone_number) {
         return res.json({
           type: 'error',
@@ -361,7 +368,6 @@ class WhatsAppController extends BaseController {
       // If template_id is provided, get template content
       if (template_id) {
         try {
-          console.log('Looking for template:', { template_id, branch_id: branchId });
           const Template = require('../models/whatsapp-template.model');
           const { ObjectId } = require('mongoose').Types;
 
@@ -377,195 +383,37 @@ class WhatsAppController extends BaseController {
             });
           }
 
-          const template = await Template.findOne({ _id: templateIdObj, ...tenantScope(req) });
-
-          if (template) {
-            finalMessage = template.message;
-
-            // Get sale data for variable replacement
-            console.log('Checking sale_id for variable replacement:', sale_id);
-            if (sale_id) {
-              try {
-                const Sale = require('../models/sale.model');
-                console.log('Looking for sale with ID:', sale_id);
-                const sale = await Sale.findOne({
-                  _id: sale_id,
-                  ...(req.tenantContext
-                    ? {
-                        branch_id: branchId,
-                        branch_name: req.tenantContext.branchName,
-                        license,
-                      }
-                    : {}),
-                });
-                console.log('Found sale data:', sale);
-
-                if (sale) {
-                  console.log('Original template message:', finalMessage);
-
-                  // Populate branch if needed
-                  if (!sale.branch_id && sale.branch) {
-                    await sale.populate('branch_id');
-                  }
-
-                  // Calculate totals
-                  const subtotal = sale.items_subtotal || sale.subtotal_amount || 0;
-                  const discount = sale.discount || 0;
-                  const tax = sale.tax || 0;
-                  const total = sale.sales_total || 0;
-
-                  // Calculate GST breakdown from items
-                  let totalCGST = 0;
-                  let totalSGST = 0;
-                  let totalIGST = 0;
-
-                  if (sale.items && sale.items.length > 0) {
-                    console.log('[GST DEBUG] Sale customer_gst_type:', sale.customer_gst_type);
-                    sale.items.forEach((item, idx) => {
-                      console.log(`[GST DEBUG] Item ${idx + 1} (${item.item_name}):`, {
-                        cgst_tax: item.cgst_tax,
-                        sgst_tax: item.sgst_tax,
-                        igst_tax: item.igst_tax,
-                        tax_amount: item.tax_amount,
-                        tax: item.tax,
-                        tax_type: item.tax_type,
-                        tax_name: item.tax_name,
-                      });
-
-                      // First try to use the stored GST values
-                      let itemCGST = item.cgst_tax || 0;
-                      let itemSGST = item.sgst_tax || 0;
-                      let itemIGST = item.igst_tax || 0;
-
-                      // If GST values are 0 but tax exists, calculate from tax_amount
-                      if (itemCGST === 0 && itemSGST === 0 && itemIGST === 0) {
-                        const taxAmount = item.tax_amount || item.tax || 0;
-
-                        if (taxAmount > 0) {
-                          // Check tax type or customer GST type to determine CGST/SGST vs IGST
-                          const isIGST =
-                            item.tax_type === 'IGST' ||
-                            sale.customer_gst_type === 'igst' ||
-                            item.tax_name?.toLowerCase().includes('igst');
-
-                          console.log(`[GST DEBUG] Item ${idx + 1} - Tax calculation:`, {
-                            taxAmount,
-                            isIGST,
-                            calculated_cgst: isIGST ? 0 : taxAmount / 2,
-                            calculated_sgst: isIGST ? 0 : taxAmount / 2,
-                            calculated_igst: isIGST ? taxAmount : 0,
-                          });
-
-                          if (isIGST) {
-                            itemIGST = taxAmount;
-                          } else {
-                            // For CGST+SGST, split the tax equally
-                            itemCGST = taxAmount / 2;
-                            itemSGST = taxAmount / 2;
-                          }
-                        }
-                      }
-
-                      totalCGST += itemCGST;
-                      totalSGST += itemSGST;
-                      totalIGST += itemIGST;
-                    });
-
-                    console.log('[GST DEBUG] Final GST totals:', {
-                      totalCGST: totalCGST.toFixed(2),
-                      totalSGST: totalSGST.toFixed(2),
-                      totalIGST: totalIGST.toFixed(2),
-                    });
-                  }
-
-                  // Replace template variables with actual data
-                  finalMessage = finalMessage.replace(
-                    /{customer_name}/g,
-                    sale.customer_name || 'Valued Customer'
-                  );
-                  finalMessage = finalMessage.replace(/{sale_id}/g, sale.sales_id || sale._id);
-                  finalMessage = finalMessage.replace(
-                    /{sale_date}/g,
-                    new Date(sale.date).toLocaleDateString()
-                  );
-                  finalMessage = finalMessage.replace(/{total_amount}/g, total.toFixed(2));
-                  finalMessage = finalMessage.replace(/{company_name}/g, 'Your Company');
-
-                  // Branch details
-                  finalMessage = finalMessage.replace(/{branch_name}/g, sale.branch_name || '');
-                  finalMessage = finalMessage.replace(
-                    /{branch_address}/g,
-                    sale.branch_id?.address || ''
-                  );
-                  finalMessage = finalMessage.replace(
-                    /{branch_phone}/g,
-                    sale.branch_id?.phone || ''
-                  );
-                  finalMessage = finalMessage.replace(
-                    /{branch_email}/g,
-                    sale.branch_id?.email || ''
-                  );
-
-                  // Amount breakdown
-                  finalMessage = finalMessage.replace(/{subtotal}/g, subtotal.toFixed(2));
-                  finalMessage = finalMessage.replace(/{discount}/g, discount.toFixed(2));
-                  finalMessage = finalMessage.replace(/{tax}/g, tax.toFixed(2));
-
-                  // GST breakdown
-                  finalMessage = finalMessage.replace(/{cgst}/g, totalCGST.toFixed(2));
-                  finalMessage = finalMessage.replace(/{sgst}/g, totalSGST.toFixed(2));
-                  finalMessage = finalMessage.replace(/{igst}/g, totalIGST.toFixed(2));
-
-                  // Items list
-                  if (sale.items && sale.items.length > 0) {
-                    console.log('Sale items data:', sale.items);
-                    let itemsList = '\n📋 Items:\n';
-                    sale.items.forEach((item, index) => {
-                      console.log(`Item ${index + 1}:`, item);
-                      const itemTotal =
-                        item.item_total || item.total_amount || item.total || item.price || '0';
-                      console.log(`Item total for ${item.item_name}:`, itemTotal);
-                      itemsList += `${index + 1}. ${item.item_name} - Qty: ${item.item_quantity} - ₹${itemTotal}\n`;
-                    });
-                    finalMessage = finalMessage.replace(/{items_list}/g, itemsList);
-                  } else {
-                    finalMessage = finalMessage.replace(/{items_list}/g, '');
-                  }
-
-                  console.log('Template after variable replacement:', finalMessage);
-                } else {
-                  console.log('Sale not found with ID:', sale_id);
-                }
-              } catch (error) {
-                console.log('Error getting sale data for template variables:', error);
-              }
-            } else {
-              console.log('No sale_id provided for variable replacement');
-            }
-
-            console.log('Template message loaded:', finalMessage);
-          } else {
-            console.log('Template not found with ID:', template_id);
-            return res.json({
-              type: 'error',
-              message: 'Template not found',
-            });
+          const template = await Template.findOne({ _id: templateIdObj, ...templateScope(req) });
+          if (!template || template.is_active === false)
+            return res.json({ type: 'error', message: 'Template not found' });
+          finalMessage = template.message;
+          if (sale_id) {
+            const text = await renderReceipt(req, sale_id, template);
+            if (text === null) return res.json({ type: 'error', message: 'Sale not found' });
+            finalMessage = text;
           }
-        } catch (error) {
-          console.error('Error fetching template:', error);
-          return res.json({
-            type: 'error',
-            message: 'Failed to fetch template: ' + error.message,
-          });
+        } catch {
+          return res.json({ type: 'error', message: 'Failed to fetch template' });
         }
       }
 
-      const document = sale_id
-        ? await require('../services/receipt-document.service').prepare(sale_id, branchId)
-        : null;
-      if (document?.url) finalMessage += '\n\nView or download your bill:\n' + document.url;
       const MessagingService = require('../services/messaging.service');
-      const result = await new MessagingService().sendWhatsapp(
+      const sender = new MessagingService();
+      let document;
+      if (sale_id) {
+        const settings = await sender.getSettings(branchId);
+        if (!settings.whatsapp_enabled)
+          return res.json({ type: 'error', message: 'WhatsApp is not enabled for this branch' });
+        const publish = receiptMessage.needsLink(settings);
+        if (review && review.link !== publish)
+          return res.status(409).json({ message: 'Review this receipt again before sharing.' });
+        document = await require('../services/receipt-document.service').prepare(sale_id, branchId, {
+          publish,
+          ...(review ? { revision: review.revision } : {}),
+        });
+        if (document.url) finalMessage += '\n\nView or download your bill:\n' + document.url;
+      }
+      const result = await sender.sendWhatsapp(
         branchId,
         phone_number,
         finalMessage,
@@ -793,55 +641,11 @@ class WhatsAppController extends BaseController {
 
       // Get template
       const Template = require('../models/whatsapp-template.model');
-      const template = await Template.findOne({ _id: template_id, ...tenantScope(req) });
-
-      if (!template) {
-        return res.json({
-          type: 'error',
-          message: 'Template not found',
-        });
-      }
-
-      // Get sale data
-      const Sale = require('../models/sale.model');
-      const sale = await Sale.findOne({
-        _id: sale_id,
-        ...(req.tenantContext
-          ? {
-              branch_id: req.tenantContext.branchId,
-              branch_name: req.tenantContext.branchName,
-              license: req.tenantContext.licenseId,
-            }
-          : {}),
-      });
-
-      if (!sale) {
-        return res.json({
-          type: 'error',
-          message: 'Sale not found',
-        });
-      }
-
-      // Replace template variables with actual data
-      let message = template.message;
-
-      // Common variables
-      message = message.replace(/{customer_name}/g, sale.customer_name || 'Valued Customer');
-      message = message.replace(/{sale_id}/g, sale.sales_id || sale._id);
-      message = message.replace(/{sale_date}/g, new Date(sale.date).toLocaleDateString());
-      message = message.replace(/{total_amount}/g, sale.sales_total || '0');
-      message = message.replace(/{company_name}/g, 'Your Company'); // You can get this from settings
-
-      // Items list
-      if (sale.items && sale.items.length > 0) {
-        let itemsList = '\n📋 Items:\n';
-        sale.items.forEach((item, index) => {
-          itemsList += `${index + 1}. ${item.item_name} - Qty: ${item.item_quantity} - ₹${item.item_total}\n`;
-        });
-        message = message.replace(/{items_list}/g, itemsList);
-      } else {
-        message = message.replace(/{items_list}/g, '');
-      }
+      const template = await Template.findOne({ _id: template_id, ...templateScope(req) });
+      if (!template || template.is_active === false)
+        return res.json({ type: 'error', message: 'Template not found' });
+      const message = await renderReceipt(req, sale_id, template);
+      if (message === null) return res.json({ type: 'error', message: 'Sale not found' });
 
       return res.json({
         type: 'success',

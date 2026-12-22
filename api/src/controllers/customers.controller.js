@@ -1504,8 +1504,12 @@ class CustomerController extends BaseController {
         });
       }
 
+      const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
+      const allowed = assignedBranches(req.user, req.tenantContext);
+      const selected = (Array.isArray(branchIds) ? branchIds : [branchIds]).filter(Boolean);
+      if (!selected.length && req.tenantContext?.branchId) selected.push(req.tenantContext.branchId);
       const result = await this.service.getCustomerOutstandingReport({
-        branchIds: Array.isArray(branchIds) ? branchIds : [branchIds],
+        branchIds: selected.filter(id => includesBranch(allowed, id)),
         startingDate,
         endingDate,
         customerId,

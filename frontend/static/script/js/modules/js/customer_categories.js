@@ -449,21 +449,26 @@ PosnicPro.customercategory = {
             data: 'query='
         };
         PosnicPro.get(params, function (response) {
-            categorySelect.empty();
-            suggestions: $.map(response.suggestions, function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.id + '" data-category-name="' + dataItem.name + '" data-category-id="' + dataItem.id + '" data-item-discountamount="' + dataItem.discount_amount + '" data-item-discountpercentage="' + dataItem.discount_percentage + '">' + dataItem.name + ' </option>';
-                categorySelect.append(option).select2();
+            // Select2 already owns the control on a normal dashboard. Reuse it
+            // and publish one completed list, including the existing newest
+            // category default. A refresh must retain a still-valid choice.
+            var rows = response.suggestions || [];
+            categorySelect.each(function () {
+                var field = $(this);
+                var selected = field.val();
+                var options = rows.map(function (row) {
+                    var option = new Option(row.name, row.id);
+                    option.dataset.categoryName = row.name;
+                    option.dataset.categoryId = row.id;
+                    if (row.discount_amount != null) option.dataset.itemDiscountamount = row.discount_amount;
+                    if (row.discount_percentage != null) option.dataset.itemDiscountpercentage = row.discount_percentage;
+                    return option;
+                });
+                var keep = selected && options.some(function (option) { return option.value === selected; });
+                field.empty().append(options);
+                if (!field.data('select2')) __posnicDashboardSelects(field);
+                field.val(keep ? selected : rows.length ? rows[rows.length - 1].id : null).trigger('change.select2');
             });
-            $(".customer_category").val(1).trigger('change.select2');
-            $(".customer_category").select2({
-                placeholder: "Choose a customer category"
-            });
-            if (response.suggestions.length > 0) {
-                var lastCategory = response.suggestions[response.suggestions.length - 1];
-                categorySelect.val(lastCategory.id).trigger('change.select2');
-                $('.error_item').css('display', 'none');
-            }
         }, function (xhr) {
             var response = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(response.type, response.message);

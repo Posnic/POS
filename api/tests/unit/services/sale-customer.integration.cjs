@@ -26,6 +26,39 @@ test('committed sale recovery works after restart and never crosses branches or 
  const sale=await saved();const other={...scope,branchId:new ObjectId()};await service.recover(db,other,'New');assert.equal(await db.collection('customers').countDocuments(),0);await service.recover(db,scope,'New');assert.equal(await db.collection('customers').countDocuments(),1);
  await db.collection('customers').updateOne({_id:sale.customer_id},{$set:{is_deleted:true}});await assert.rejects(service.plan(db,scope,input),/deleted/);await service.finish(db,scope,sale._id);assert.equal((await db.collection('customers').findOne({_id:sale.customer_id})).is_deleted,true);
 });
+test('deferred checkout rechecks current permissions and customer fields before writing', async () => {
+ const data={...input,customer_new_only:true,customer_phone:'+447700900123'};
+ const refusal={code:'customer_review'};
+ await assert.rejects(service.plan(db,{...scope,canCreateCustomer:false},data),refusal);
+ for(const fields of [[],['city:required'],['date_of_birth:required'],['phone','email:required']])
+  await assert.rejects(service.plan(db,scope,data,fields),refusal);
+ assert.equal((await service.plan(db,scope,data,['phone:required'])).pending,true);
+ assert.equal(await db.collection('customers').countDocuments(),0);
+});
+
+test('phone sharing requires explicit immediate creation and honors the license boundary', async () => {
+ const data={...input,customer_phone:'+447700900123',allow_shared_phone:true};
+ const people=db.collection('customers');
+ const row={license:scope.license,branch_id:new ObjectId(),name:'Other person',phone:data.customer_phone};
+ await people.insertMany([{...row,license:new ObjectId()},{...row,is_deleted:true}]);
+ assert.equal((await service.plan(db,scope,data)).pending,true);
+ await people.insertOne(row);
+ await assert.rejects(service.plan(db,scope,data),{code:'customer_review',message:/phone/});
+ assert.equal(await people.countDocuments(),3);
+ assert.equal(await db.collection('sales').countDocuments(),0);
+});
+
+test('a customer appearing after review requires selection for new-only checkout',async()=>{
+ const fresh={...input,customer_new_only:true};
+ assert.equal((await service.plan(db,scope,fresh)).pending,true);
+ const sale=await saved();
+ await service.finish(db,scope,sale._id);
+ await assert.rejects(service.plan(db,scope,fresh),{code:'customer_review',message:/Choose the saved/});
+ assert.equal(String((await service.plan(db,scope,input)).id),String(sale.customer_id));
+ await service.finish(db,scope,sale._id);
+ assert.equal(await db.collection('customers').countDocuments(),1);
+});
+
 test('cloud and other till reuse the same identifier and preserve references on round-trip',async()=>{
  const sale=await saved();await service.finish(db,scope,sale._id);const docs=await db.collection('customers').find().toArray();const cloud=client.db('sale_customer_cloud'),till=client.db('sale_customer_other');await cloud.dropDatabase();await till.dropDatabase();for(const target of [cloud,till]){for(const doc of docs)await target.collection('customers').replaceOne({_id:doc._id},doc,{upsert:true});assert.equal(String((await service.plan(target,scope,input)).id),String(sale.customer_id));}assert.notEqual(String(service.customerId({...scope,branchId:new ObjectId()},input.customer_name)),String(sale.customer_id));await cloud.dropDatabase();await till.dropDatabase();
 });

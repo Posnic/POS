@@ -98,6 +98,20 @@
     margin-right: 5px;
 }
 
+/* On a phone the drawer overlays the page. Desktop offsets would leave
+   only 64px for the sale at 320px and push search outside the viewport. */
+@media (max-width: 767px) {
+    [dir="rtl"] .rightbar,
+    [dir="rtl"] .toggle-menu .rightbar {
+        margin-right: 0;
+    }
+    [dir="rtl"] .topbar,
+    [dir="rtl"] .toggle-menu .rightbar .topbar {
+        right: 0;
+    }
+    [dir="rtl"] .vertical-menu-icon { float: right; }
+}
+
 /* ----------------------------------------------------- the utilities --- */
 
 /* Bootstrap 4 ships no RTL build. The utilities the screens use, mirrored. */
