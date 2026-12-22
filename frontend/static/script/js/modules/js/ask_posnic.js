@@ -591,7 +591,7 @@ PosnicPro.askposnic = {
     preparePurchaseOrder: function () {
         this.prepareAction('purchase_order');
     },
-    actionLink: function (type) { return type === 'supplier_message' ? '#/settings/ai' : type === 'sale_draft' ? '#/quotes' : type === 'stock_count' ? '#/inventorycounts' : type === 'campaign' ? '#/customers' : '#/purchaseorders'; },
+    actionLink: function (type) { return type === 'supplier_message' ? '#/settings/ai' : type === 'sale_draft' ? '#/quotes' : type === 'stock_count' ? '#/inventorycounts' : type === 'campaign' ? '#/settings/messagingmodule' : '#/purchaseorders'; },
     loadSupplierMessages: function () {
         var self = this;
         $('#ask_history_panel').prop('hidden', false);
@@ -670,8 +670,11 @@ PosnicPro.askposnic = {
                 '</p><p class="text-muted">Draft only. No message will be scheduled or sent.</p></div>';
         }
         $('#ask_draft_content').html(html);
+        $('#ask_draft_modal .modal-body > p, #ask_draft_modal .modal-footer, #ask_draft_title lang').show();
+        $('#ask_campaign_result_title').remove();
         $('#ask_draft_confirm').prop('disabled', false).off('click').on('click', function () {
             $(this).prop('disabled', true);
+            if (draft.type === 'campaign') return self.confirmCampaign(draft);
             PosnicPro.request({ url: 'ask-posnic/actions/confirm', method: 'POST', data: JSON.stringify({ token: draft.token }) }, function (response) {
                 $('#ask_draft_modal').modal('hide');
                 var result = response && response.data;
@@ -691,6 +694,36 @@ PosnicPro.askposnic = {
         // Wait for both the modal and its backdrop to finish closing.
         if (modal.data('ask-closing')) modal.one('hidden.bs.modal', function () { modal.modal('show'); });
         else modal.modal('show');
+    },
+    confirmCampaign: function (draft) {
+        var self = this, modal = $('#ask_draft_modal');
+        modal.find('.modal-body > p, .modal-footer, #ask_draft_title lang').hide();
+        $('<span id="ask_campaign_result_title">').text('Campaign draft').appendTo('#ask_draft_title');
+        var status = $('<div role="status" tabindex="-1">').text('Saving campaign draft…')
+            .appendTo($('#ask_draft_content').empty()).trigger('focus');
+        function completed(response) {
+            var result = response && response.type === 'success' && response.data;
+            return !!(draft.id && result && result.id === draft.id && result.type === 'campaign' && result.status === 'completed');
+        }
+        function finish(saved) {
+            // An earlier response must never replace a later review.
+            if (!status[0].isConnected || !modal.hasClass('show')) return;
+            status.empty();
+            $('<h6>').text(saved ? 'Campaign draft saved' : 'Campaign status unknown').appendTo(status);
+            $('<p>').text(saved ? 'Nothing was sent or scheduled. Open Messaging and choose Campaigns to review the draft.' :
+                'Check Campaigns in Messaging before creating another draft.').appendTo(status);
+            $('<a class="btn btn-link px-0">').attr('href', self.actionLink('campaign')).text('Open Messaging')
+                .on('click', function () { modal.modal('hide'); }).appendTo(status);
+            $('<button type="button" class="btn btn-primary float-right" data-dismiss="modal">').text('Close').appendTo(status);
+            status.attr('id','ask_campaign_outcome').trigger('focus');
+        }
+        function recover() {
+            status.text('Checking campaign status…');
+            PosnicPro.request({url:'ask-posnic/actions/' + encodeURIComponent(draft.id),method:'GET'},
+                function (response) { finish(completed(response)); }, function () { finish(false); });
+        }
+        PosnicPro.request({url:'ask-posnic/actions/confirm',method:'POST',data:JSON.stringify({token:draft.token})},
+            function (response) { if (completed(response)) finish(true); else recover(); }, recover);
     },
     checkActionOutcome: function (draft, failureMessage) {
         var self = this;
@@ -731,6 +764,8 @@ PosnicPro.askposnic = {
         var self = this, form = $('#ask_campaign_form'), modal = $('#ask_campaign_modal');
         if (!form.length || form.data('bound')) return;
         form.data('bound', true);
+        var channel = $('#ask_campaign_channel'), fields = $('#ask_campaign_fields'), access = $('#ask_campaign_access');
+        var campaignScope, permittedChannels;
         var audience = $('#ask_campaign_audience'), value = $('#ask_campaign_value');
         var matches = $('#ask_campaign_matches'), search = $('#ask_campaign_search');
         var error = $('#ask_campaign_error'), selected = new Map(), version = 0, requestId = 0, timer;
@@ -792,7 +827,43 @@ PosnicPro.askposnic = {
             lookup();
         });
         search.on('input', lookup).on('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
-        modal.on('hide.bs.modal', function () { ++requestId; });
+        function resetAccess() {
+            campaignScope = null;
+            permittedChannels = [];
+            fields.prop('disabled', true);
+            channel.empty().prop('disabled', true);
+            form.find(':submit').prop('disabled', true);
+        }
+        modal.on('show.bs.modal', function () {
+            var loading = ++requestId;
+            resetAccess();
+            form.find(':submit').show();
+            access.removeClass('text-danger').text('Checking campaign access…');
+            fields.prop('hidden', true);
+            function unavailable(message) {
+                if (requestId !== loading) return;
+                form.find(':submit').hide();
+                access.addClass('text-danger').text(message || 'Campaign access could not be verified. Close and reopen this form.');
+            }
+            PosnicPro.request({url:'ask-posnic/access?check=campaign',method:'GET',quietStatuses:[403]}, function (response) {
+                if (requestId !== loading) return;
+                var data = response && response.type === 'success' && response.data;
+                if (!data || typeof data.scope !== 'string' || !data.scope || !Array.isArray(data.channels))
+                    return unavailable(response && response.message);
+                permittedChannels = ['sms','whatsapp'].filter(function (name) { return data.channels.indexOf(name) >= 0; });
+                if (!permittedChannels.length) return unavailable();
+                campaignScope = data.scope;
+                if (permittedChannels.length > 1) $('<option>').val('').text('Choose a channel').appendTo(channel);
+                permittedChannels.forEach(function (name) {
+                    $('<option>').val(name).text(name === 'sms' ? 'SMS' : 'WhatsApp').appendTo(channel);
+                });
+                access.empty();
+                channel.prop('disabled', false);
+                fields.prop('disabled', false).prop('hidden', false);
+                form.find(':submit').prop('disabled', false);
+            }, function (xhr) { unavailable(xhr && xhr.responseJSON && xhr.responseJSON.message); });
+        });
+        modal.on('hide.bs.modal', function () { ++requestId; resetAccess(); });
         modal.on('hidden.bs.modal', function () {
             ++version;
             clearTimeout(timer);
@@ -801,12 +872,11 @@ PosnicPro.askposnic = {
             form.find('.modal-body').prop('inert', false);
             form[0].reset();
             audience.trigger('change');
-            form.find(':submit').prop('disabled', false);
         });
         form.on('submit', function (event) {
             event.preventDefault();
             var kind = audience.val(), segment = {type:kind}, submit = form.find(':submit');
-            if (submit.prop('disabled')) return;
+            if (submit.prop('disabled') || !campaignScope || permittedChannels.indexOf(channel.val()) < 0) return;
             if (kind === 'tier') segment.tier = value.val().trim();
             if (kind === 'min_points') segment.min_points = Number(value.val());
             if (kind === 'lapsed') segment.lapsed_days = Number(value.val());
@@ -830,7 +900,7 @@ PosnicPro.askposnic = {
                 submit.prop('disabled', false);
                 error.text(message || 'Could not prepare the draft. Review your selection and try again.');
             }
-            PosnicPro.request({url:'ask-posnic/actions/draft',method:'POST',data:JSON.stringify({type:'campaign',payload:payload})},
+            PosnicPro.request({url:'ask-posnic/actions/draft',method:'POST',data:JSON.stringify({type:'campaign',payload:payload,campaignScope:campaignScope})},
                 function (response) {
                     if (requestId !== requestVersion) return;
                     if (!response || response.type !== 'success' || !response.data) return failed(response && response.message);

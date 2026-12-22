@@ -402,6 +402,18 @@ async function discovery(req, preferences, version=1, ids) {
 }
 
 class AskPosnicController {
+  async campaignAccess(req, res, preferences) {
+    const verify = require('../services/ai-assist-verified-read').begin(req, preferences);
+    await require('../services/ai-assist-access').requireMode(req, 'write');
+    if (!platform.capabilityAllowed(preferences, 'actions', req.user) ||
+        !preferences.allowed_actions.includes('campaign') || !canPrepare(req, 'campaign'))
+      return res.status(403).json({type:'error', message:'Campaign drafts are unavailable with your current permissions.'});
+    const channels = campaignDraft.availableChannels(req.user);
+    const scope = require('../services/ai-assist-operator').operatorScope(req);
+    await verify();
+    return res.json({type:'success', data:{channels, scope}});
+  }
+
   async capabilities(req,res) {
     res.set('Cache-Control','private, no-store');
     const version=req.query?.version ?? '1';
@@ -3674,6 +3686,10 @@ class AskPosnicController {
           payload
         );
       } else if (type === 'campaign') {
+        // Older clients send no scope. A supplied scope is a precondition, never a grant.
+        if (Object.hasOwn(req.body, 'campaignScope') &&
+            req.body.campaignScope !== require('../services/ai-assist-operator').operatorScope(req))
+          return res.status(403).json({type:'error', message:'Your shop, outlet or account changed. Reopen the campaign form.'});
         const verifyWrite = require('../services/ai-assist-verified-read').beforeWrite(req,preferences);
         payload = await campaignDraft.prepare(req,payload);
         await verifyWrite();

@@ -22323,13 +22323,46 @@ test('supplier message draft remains unsent and scoped to its purchase and opera
   assert.deepEqual(await snapshot(),before);
 });
 
+test('campaign form access follows mode, active grants and the original operator scope',async t=>{
+  const {grant}=await campaignFixture(t);
+  const read=(status=200)=>call(assistant+'access?check=campaign',{status});
+  const all=await read();
+  assert.deepEqual(Object.keys(all).sort(),['channels','scope']);
+  assert.deepEqual(all.channels.slice().sort(),['sms','whatsapp']);
+  assert.equal(typeof all.scope,'string');
+  assert.ok(all.scope.length);
+  await grant(true,true,false);
+  assert.deepEqual(await read(),{scope:all.scope,channels:['sms']});
+  await grant(true,false,true);
+  assert.deepEqual(await read(),{scope:all.scope,channels:['whatsapp']});
+  const drafts=db.collection('ask_posnic_action_drafts');
+  const before=await drafts.countDocuments();
+  const payload={name:'Weekend',channel:'whatsapp',segment:{type:'all'},message:'Tea sale'};
+  for(const campaignScope of [null,'',all.scope+'-changed'])
+    await post('actions/draft',{type:'campaign',payload,campaignScope},{status:403});
+  assert.equal(await drafts.countDocuments(),before);
+  await grant(false,true,true);
+  await read(403);
+  await grant(true,false,false);
+  await read(403);
+  await grant();
+  await setMode('read');
+  try{await read(403);}finally{await setMode('ask');}
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)},original=await prefs.findOne(key);
+  t.after(()=>original?prefs.replaceOne(key,original,{upsert:true}):prefs.deleteOne(key));
+  await prefs.updateOne(key,{$set:{allowed_actions:[]}},{upsert:true});
+  await read(403);
+});
+
 if(process.env.ASSIST_CAMPAIGN_PROOF)
 for(const [width,kind] of [[320,'customers'],[390,'category'],[768,'min_points'],[1440,'lapsed'],[320,'tier'],[390,'all']])
 test('campaign browser '+kind+' at '+width,async t=>{
-  await campaignFixture(t);
+  const {grant}=await campaignFixture(t);
+  const channels=kind==='customers'?['sms']:kind==='category'?['whatsapp']:['sms','whatsapp'];
+  await grant(true,channels.includes('sms'),channels.includes('whatsapp'));
   const campaigns=db.collection('campaigns'),query={...scope,name:'Weekend tea'};
   t.after(()=>campaigns.deleteMany(query));
-  await require('./campaign-review.cjs')(t,{url,token,branch,db,scope,width,kind,rows:()=>campaigns.find(query).toArray()});
+  await require('./campaign-review.cjs')(t,{url,token,branch,db,scope,width,kind,channels,grant,rows:()=>campaigns.find(query).toArray()});
 });
 
 async function twoSupplierOrder(t){

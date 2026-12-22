@@ -94,4 +94,8 @@ async function validate(req, payload) {
     throw new Error('The audience changed. Review the campaign again.');
 }
 
-module.exports = { allowed, prepare, validate };
+function availableChannels(user) {
+  return channels.filter(channel => allowed(user, channel));
+}
+
+module.exports = { allowed, availableChannels, prepare, validate };

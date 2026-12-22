@@ -354,6 +354,7 @@ router.get(
     const accessRevision = operatorRevision(req, prefsForAccess);
     res.set('Cache-Control','no-store');
     if (req.query.check === 'revision') return res.json({type:'success', data:{accessRevision}});
+    if (req.query.check === 'campaign') return controller.campaignAccess(req, res, prefsForAccess);
     if (req.query.check === 'stock-ageing') {
       const { branch_id } = platform.scope(req);
       if (!branch_id || req.query.branch !== branch_id ||
