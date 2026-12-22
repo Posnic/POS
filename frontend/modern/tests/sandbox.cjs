@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict');
+const puppeteer=require('../../../api/node_modules/puppeteer');
+
+async function run(){
+    const restricted=process.argv.includes('--restricted');
+    const fixture=await require('./shop.cjs').start({restricted});
+    let browser,page;
+    try{
+        browser=await puppeteer.launch({headless:true});
+        page=await browser.newPage();
+        page.setDefaultTimeout(60000);
+        const errors=[];
+        page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
+        page.on('response',r=>{if(r.status()>=400)console.log(new URL(r.url()).pathname,r.status());});
+        await page.setViewport({width:1366,height:768});
+        process.env.DEMO_MODE='false';
+        await page.goto(fixture.origin+'/public/login.html');
+        await page.waitForSelector('#username',{visible:true});
+        await page.evaluate(()=>{for(const field of ['username','password'])document.getElementById(field).value='';});
+        await page.type('#username','bakery');
+        await page.type('#password',fixture.password);
+        assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
+        await page.click('#login_button');
+        await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        process.env.DEMO_MODE='true';
+        const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
+        const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        const [first]=await Promise.all([response(),open()]);
+        assert.equal(first.status(),restricted?403:200);
+        if(restricted){
+            assert.equal(await page.$('#product-query'),null);
+            console.log('Restricted cashier denied');
+            return;
+        }
+        await page.waitForSelector('.keyboard-sale');
+        for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        const count=process.argv.includes('--minute')?60:2;
+        const start=performance.now();
+        const durations=[];
+        for(let i=0;i<count;i++){
+            if(count===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
+            const begin=performance.now();
+            if(!i)await page.focus('#product-query');
+            await page.keyboard.type(i%2?'Cin':'Cro',{delay:35});
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#kb-save:enabled');
+            await page.keyboard.down('Shift');
+            await page.keyboard.press('F9');
+            await page.keyboard.up('Shift');
+            await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
+            durations.push(performance.now()-begin);
+        }
+        const elapsed=performance.now()-start;
+        const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
+        assert.equal(sales.length,count);
+        for(const [i,sale] of sales.entries())assert.equal(Number(sale.sales_total),i%2?60:40);
+        assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
+        assert.deepEqual(errors,[]);
+        durations.sort((a,b)=>a-b);
+        console.log(JSON.stringify({elapsed,count,p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
+        assert.ok(elapsed<60000);
+        await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:true}});
+        const [locked]=await Promise.all([response(),open()]);
+        assert.equal(locked.status(),409);
+        await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:false}});
+        await fixture.db.collection('payment_method').updateOne({},{$set:{enabled:false}});
+        const [unavailable]=await Promise.all([response(),open()]);
+        assert.equal(unavailable.status(),409);
+        process.env.DEMO_MODE='false';
+        const [disabled]=await Promise.all([response(),open()]);
+        assert.equal(disabled.status(),404);
+        console.log('Non-demo gate passed');
+    }catch(error){
+        console.error(await page?.evaluate(()=>document.body.innerText.slice(0,750)));
+        throw error;
+    }finally{
+        await browser?.close();
+        await fixture.close();
+    }
+}
+run().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});

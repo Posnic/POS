@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title data-t="lang_new_sale">New sale</title>
+<link rel="stylesheet" href="script/static/style/css/theme-variables.css">
+<link rel="stylesheet" href="script/modern/sale.css">
+<body style="margin:0">
+<main><p role="status" id="notice"><lang class="lang_loading_3">Loading…</lang></p><a href="dashboard.html#/sales/new"><lang class="lang_new_sale">New sale</lang></a> · <a href="login.html"><lang class="lang_login">Login</lang></a></main>
+<script src="script/static/script/js/jquery.min.js"></script>
+<script>
+const API_URL = location.origin + '/';
+const PosnicPro = window.PosnicPro = {
+    local: {get: key => localStorage.getItem(key)},
+    i18n: {t: (_,text) => text},
+    alert: (_,message) => { const el=document.querySelector('#notice'); if(el)el.textContent=message; },
+    users: {createCookie: () => location.replace('login.html')}
+};
+</script>
+<script src="script/modern/till-keys.js"></script>
+<script src="script/static/script/js/core/ajax.js"></script>
+<script src="script/static/script/js/core/themeManager.js"></script>
+<script src="script/static/script/js/modules/js/order-journal.js"></script>
+<script type="module" src="script/modern/sandbox.mjs"></script>
+</body></html>
