@@ -2,6 +2,7 @@ const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock')
 const { stockBalance } = require('../helpers/selling-units');
 const { quantity: purchaseUnits } = require('../services/business-stock-facts');
 const writeStockMovement = require('../utils/write-stock-movement');
+const { purchaseScope } = require('../services/purchase-visibility');
 // src/models/receiving_model.js
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
@@ -1658,6 +1659,11 @@ async function claimPurchaseMovement(collection, receipt, action, options, deliv
     ...(action==='receive'?{updated_date:receipt.updated_date??null,supplier_id:receipt.supplier_id??null,
       is_deleted:receipt.is_deleted??null,source_po_id:receipt.source_po_id??null}:{}),
     ...delivery?.approvalFilter?.(receipt),
+    // Keep sample visibility separate from the approved receipt number.
+    // Either may change between loading the purchase and reserving stock.
+    ...(action === 'receive' && {
+      $and: [await purchaseScope({ licenseId: receipt.license, branchId: receipt.branch_id })],
+    }),
     items:receipt.items ?? null, stock_movement_pending:{$exists:false},
   },{$set:{stock_movement_pending:{token,action,at:new Date()}}}, options);
   if (!result.matchedCount) throw Object.assign(
@@ -1858,10 +1864,9 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
 
     const receiving = await collection.findOne({
       _id: new ObjectId(String(id)),
-      branch_id: new ObjectId(String(branchId)),
-      license: new ObjectId(String(license)),
+      ...await purchaseScope({ licenseId: license, branchId }),
     });
-    if (!receiving) return { status: false, statusCode:404, message: 'Purchase not found' };
+    if (!receiving) return { status: false, statusCode: context.delivery ? 409 : 404, message: 'Purchase not found' };
     if (receiving.receiving_status === 'Cancelled') {
       return { status: false, message: 'This purchase was voided - nothing can be received' };
     }

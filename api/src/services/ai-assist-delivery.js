@@ -3,6 +3,7 @@ const crypto=require('node:crypto');
 const jwt=require('jsonwebtoken');
 const {ObjectId}=require('mongodb');
 const platform=require('./ask-posnic-platform.service');
+const {purchaseScope}=require('./purchase-visibility');
 const {currentSecret}=require('../db/tenant-context');
 const {moduleAccessAllowed}=require('../utils/access-resolver');
 const {activeCatalog}=require('./ask-posnic-catalog');
@@ -36,8 +37,8 @@ async function authorize(req,starting=false){
     if(starting)return null;
     fail('Enable stock tracking at this outlet before receiving goods.',409);
   }
-  const filter={branch_id:branchId,license:licenseId,...await require('./demo-data').filter({branchId,licenseId}),
-    receiving_status:{$in:['Open','Ordered','Partial']},is_deleted:{$ne:true},deleted:{$ne:true},closed_short:{$ne:true},
+  const filter={...await purchaseScope(req.tenantContext),
+    receiving_status:{$in:['Open','Ordered','Partial']},closed_short:{$ne:true},
     status:{$nin:['cancelled','draft','void']},stock_movement_pending:{$exists:false},'items_return.0':{$exists:false}};
   return {filter,verifyAccess:require('./ai-assist-verified-read').beforeWrite(req,prefs)};
 }

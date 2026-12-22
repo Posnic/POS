@@ -57659,6 +57659,84 @@ test('delivery authorization changes after the first line prevent duplicate stoc
     (replica?'replica-':'single-')+kind+'.json'),JSON.stringify({replica,statuses,before,after,restored,steps,movements,retryUnchanged:true,adjustments:logs.map(({process,count,opening_balance,closing_balance})=>({process,count,opening_balance,closing_balance}))}));
 });
 
+for(const sample of ['legacy','tagged'])for(const step of ['choose','confirm','native','status','claim']){
+  test('delivery purchase visibility for '+sample+' sample at '+step,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    const branches=db.collection('branches');
+    const original=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+    t.after(async()=>{
+      await branches.replaceOne({_id:branch},original);
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_receive']}});
+    const sku=await item('SHIP-802',{company_price:10,available_quantity:7});
+    const purchases=db.collection('receivings');
+    const tag=sample==='legacy'?{receiving_id:'R-DEMO-802'}:{demo_pack:'test'};
+    const base={...scope,date:new Date(),supplier_id:new ObjectId(),supplier_name:'Town Supply',
+      receiving_status:'Open',items:[{item_id:sku,item_quantity:5,qty_received:0,item_price:10,total_amount:50}]};
+    const {insertedId:_id}=await purchases.insertOne({...base,receiving_id:'SHIP-802',...(step==='claim'?{}:tag)});
+    const {insertedId:other}=await purchases.insertOne({...base,receiving_id:'REAL-802'});
+    const question='Record goods received from Town Supply';
+    const list=async()=> (await ask(question)).deliveries.map(row=>row.id);
+    const chosen=(await ask(question)).deliveries.find(row=>row.id===String(_id));
+    assert.ok(chosen);
+    const lines=[{item_id:String(sku),qty:'2'}];
+    const {token}=await post('deliveries/review',{...chosen,lines});
+    const confirm=options=>post('deliveries/confirm',{token},options);
+    const facts=async()=>{
+      const receipt=await purchases.findOne({_id});
+      return {received:receipt.items[0].qty_received,stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+        logs:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku}),pending:!!receipt.stock_movement_pending};
+    };
+    if(step==='status')await confirm();
+    await show(false);
+    const proof={question,sample,step,before:await facts()};
+    const options={status:step==='native'?404:409,onStatus:value=>proof.http=value};
+    if(step==='claim'){
+      const collection=Object.getPrototypeOf(purchases),update=collection.updateOne;
+      t.mock.method(collection,'updateOne',async function(...args){
+        if(!proof.changed && this.collectionName==='receivings' && args[1].$set?.stock_movement_pending?.action==='receive'){
+          await update.call(this,{_id},{$set:tag});
+          proof.changed=true;
+        }
+        return update.apply(this,args);
+      });
+    }
+    try{
+      if(step==='choose'){
+        const ids=await list();
+        proof.visible=ids.includes(String(_id));
+        proof.real=ids.includes(String(other));
+        assert.equal(proof.visible,false);
+        assert.ok(proof.real);
+        await post('deliveries/review',{...chosen,lines},options);
+      }else if(step==='native'){
+        await call('/api/receivings/'+_id+'/receive',{method:'POST',body:{lines},...options});
+      }else if(step==='status'){
+        await post('deliveries/status',{token},options);
+        await show(true);
+        proof.restored=(await post('deliveries/status',{token})).verified;
+        assert.equal(proof.restored,true);
+      }else{
+        await confirm(options);
+        if(step==='claim')assert.ok(proof.changed);
+      }
+    }finally{
+      proof.after=await facts();
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/ship-'+sample+'-'+step+'.json',JSON.stringify(proof,null,2));
+      assert.deepEqual(proof.after,proof.before);
+    }
+  });
+}
+
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{
  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
  const permit=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?['purchase_receive']:[]}},{upsert:true});
