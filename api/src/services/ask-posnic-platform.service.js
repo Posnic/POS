@@ -840,7 +840,7 @@ function applyHistoryCursor(filter, page) {
     { updated_at: updated, _id: { $lt: new ObjectId(before) } },
   ];
 }
-async function history(req, conversationId, page) {
+async function history(req, conversationId, page, { directoryOnly = false } = {}) {
   const s = scope(req);
   applyHistoryCursor(s, page);
   const cutoff = retention.cutoffFor(await getPreferences(req));
@@ -853,7 +853,18 @@ async function history(req, conversationId, page) {
         ...(conversationId ? { _id: new ObjectId(conversationId) } : {}),
         messages: { $elemMatch: { at: { $type: 'date', $gte: cutoff } } },
       },
-      { projection: { messages: { $slice: -100 } } }
+      {
+        // Refreshing an open roster only needs proof of a retained directory
+        // request. Never load old names, questions or other reports for it.
+        projection: directoryOnly
+          ? {
+              'messages.at': 1,
+              'messages.role': 1,
+              'messages.payload.intent': 1,
+              'messages.payload.scope.branch_id': 1,
+            }
+          : { messages: { $slice: -100 } },
+      }
     )
     .sort({ updated_at: -1, _id: -1 })
     .limit(conversationId ? 1 : page ? 21 : 20)
@@ -862,10 +873,12 @@ async function history(req, conversationId, page) {
     .map((row) => ({
       ...row,
       messages: (row.messages || [])
+        .slice(-100)
         .filter((message) => retention.isCurrent(message, cutoff))
         .slice(conversationId ? -100 : -20),
     }))
     .filter((row) => row.messages.length);
+  if (directoryOnly) return visible;
   if (conversationId) {
     const answers = (visible[0]?.messages || []).filter(
       (message) => message.role === 'assistant' && typeof message.payload?.exchange_id === 'string'

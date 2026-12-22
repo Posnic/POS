@@ -15788,6 +15788,60 @@ async function directoryFixture(){
   return {users,insertedId};
 }
 
+test('directory refresh returns only current names from a retained conversation',async()=>{
+  const {users,insertedId}=await directoryFixture(),auth={bearer:staffToken};
+  const initial=await post('ask',{question:directoryPrompts[0]},auth);
+  const id=initial.conversation_id,route=assistant+'history/'+id,compact=route+'?view=directory';
+  const chats=db.collection('ask_posnic_conversations'),key={_id:new ObjectId(id)};
+  const stored=await chats.findOne(key);
+  const earlier=Array.from({length:98},(_,i)=>({at:new Date(Date.now()-100000+i),
+    ...(i%2?{role:'assistant',payload:{intent:'help',answer:'Earlier guidance '+i+' '+('sample '.repeat(120))}}:
+      {role:'user',payload:{question:'Earlier question '+i}})}));
+  await chats.updateOne(key,{$set:{messages:[...earlier,...stored.messages]}});
+  const snapshot=await chats.findOne(key);
+  const measure=async path=>{
+    const start=performance.now(),reply=await call(path,{...auth,envelope:true});
+    return {reply,ms:Math.round(performance.now()-start),bytes:Buffer.byteLength(JSON.stringify(reply))};
+  };
+  const full=await measure(route),small=await measure(compact);
+  assert.equal(full.reply.data.messages.length,100);
+  assert.match(JSON.stringify(full.reply),/Earlier question/);
+  const summary={messages:100,fullBytes:full.bytes,compactBytes:small.bytes,fullMs:full.ms,compactMs:small.ms};
+  if(process.env.ASSIST_DIRECTORY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_DIRECTORY_WEB,'history-size.json'),JSON.stringify(summary,null,2));
+  assert.deepEqual(Object.keys(small.reply.data).sort(),['_id','directory']);
+  assert.equal(small.reply.data._id,id);
+  assert.equal(small.reply.data.directory.answer,initial.answer);
+  assert.doesNotMatch(JSON.stringify(small.reply),/Earlier question|Earlier guidance|hidden@example|Other outlet|Other shop|exchange_id/);
+  assert.ok(small.bytes<full.bytes/10,JSON.stringify(summary));
+  assert.deepEqual(await chats.findOne(key),snapshot);
+  await call(compact,{status:404});
+  const unrelated=await post('ask',{question:'How do I record a cash sale?'},auth);
+  assert.deepEqual(await call(assistant+'history/'+unrelated.conversation_id+'?view=directory',auth),
+    {_id:unrelated.conversation_id,directory:null});
+  const mismatch=async field=>{
+    const original=stored[field];
+    await chats.updateOne(key,{$set:{[field]:String(new ObjectId())}});
+    await call(compact,{...auth,status:404});
+    await chats.updateOne(key,{$set:{[field]:original}});
+  };
+  for(const field of ['license','branch_id'])await mismatch(field);
+  await chats.updateOne(key,{$set:{'messages.99.payload.scope.branch_id':String(otherBranch)}});
+  assert.deepEqual(await call(compact,auth),{_id:id,directory:null});
+  await chats.updateOne(key,{$set:{'messages.99.payload.scope.branch_id':String(branch)}});
+  await users.updateOne({_id:insertedId},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  const moved=await call(compact,auth);
+  assert.match(moved.directory.answer,/2 employees/);
+  assert.doesNotMatch(JSON.stringify(moved),/Sam Example/);
+  await users.updateOne({_id:cashier},{$set:{'access.user.read':false}});
+  assert.deepEqual(await call(compact,auth),{_id:id,directory:null});
+  await users.updateOne({_id:cashier},{$set:{'access.user.read':true}});
+  const expired=new Date(0);
+  await chats.updateOne(key,{$set:{'messages.99.at':expired}});
+  assert.deepEqual(await call(compact,auth),{_id:id,directory:null});
+  await chats.updateOne(key,{$set:{'messages.$[].at':expired}});
+  await call(compact,{...auth,status:404});
+});
+
 test('five languages read one unchanged employee roster in a single conversation',async()=>{
   const {users}=await directoryFixture(),auth={bearer:staffToken};
   const snapshot=()=>users.find({license,'branch_access.branch_id':branch}).sort({username:1}).toArray();
@@ -15809,7 +15863,7 @@ test('five languages read one unchanged employee roster in a single conversation
     JSON.stringify({before:initial.map(u=>u.username),trace,after:(await snapshot()).map(u=>u.username)},null,2));
 });
 
-if(process.env.ASSIST_DIRECTORY_WEB)for(const mode of ['revoke','transfer','unchanged','help','denied','unavailable'])
+if(process.env.ASSIST_DIRECTORY_WEB)for(const mode of ['revoke','transfer','unchanged','help','denied','unavailable','legacy'])
 test('visible employee list reflects '+mode,async t=>{
   const dir=process.env.ASSIST_DIRECTORY_WEB,base=path.join(dir,'Directory-'+mode);
   const {users,insertedId}=await directoryFixture(),auth={bearer:staffToken};
@@ -15832,24 +15886,27 @@ test('visible employee list reflects '+mode,async t=>{
   const before=await read();
   assert.equal(before.links,1);
   await panel.screenshot({path:base+'-before.png'});
-  const revoked=mode==='revoke'||mode==='denied',moved=mode==='transfer'||mode==='help';
+  const revoked=mode==='revoke'||mode==='denied',moved=mode==='transfer'||mode==='help'||mode==='legacy';
   if(revoked)await users.updateOne({_id:cashier},{$set:{'access.user.read':false}});
   if(moved)await users.updateOne({_id:insertedId},{$set:{branch_access:[{branch_id:otherBranch}]}});
   const history=await call(assistant+'history/'+initial.conversation_id,auth);
   const saved=history.messages.at(-1).payload;
   assert.equal(saved.intent,revoked?'restricted':'employee_list');
   assert.equal(saved.answer.includes('Sam Example'),!revoked&&!moved);
-  await page.evaluate(unavailable=>{
+  await page.evaluate(mode=>{
     window.historyReads=0;
+    window.directoryRequests=[];
     const request=PosnicPro.request;
     PosnicPro.request=(o,ok,fail)=>{
       if(o.url.startsWith('ask-posnic/history/')){
         window.historyReads++;
-        if(unavailable)return fail({status:503});
+        window.directoryRequests.push(o.url.endsWith('?view=directory'));
+        if(mode==='unavailable')return fail({status:503});
+        if(mode==='legacy')o={...o,url:o.url.split('?')[0]};
       }
       return request(o,ok,fail);
     };
-  },mode==='unavailable');
+  },mode);
   const next=mode==='transfer'||mode==='denied'?directoryPrompts[3]:'How do I record a cash sale?';
   await page.type('#ai-assist-chat textarea',next);
   await page.keyboard.press('Enter');
@@ -15858,6 +15915,7 @@ test('visible employee list reflects '+mode,async t=>{
   const after=await read();
   const reads=await page.evaluate(()=>window.historyReads);
   assert.equal(reads,mode==='transfer'?0:1);
+  assert.deepEqual(await page.evaluate(()=>window.directoryRequests),reads?[true]:[]);
   if(moved)assert.ok(await page.$eval('.assist-feed',el=>el.textContent.includes('2 employees in this outlet.')));
   await page.evaluate(()=>document.querySelector('.assist-feed').scrollTop=0);
   await panel.screenshot({path:base+'-after.png'});
