@@ -22232,6 +22232,63 @@ test('pending review checks the quoted amount and binds approval to the exact re
   assert.equal(await db.collection('quotes').countDocuments(scope),0);
 });
 
+for(const stage of ['confirm','cancel','reopen','signed deadline','stored deadline','accepted'])
+test('pending draft database deadline during '+stage,async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const proposal=await ask(question);
+  const id=proposal.purchase_action_id,route='actions/'+id;
+  const drafts=db.collection('ask_posnic_action_drafts'),key={_id:new ObjectId(id)};
+  // Shorten the fixture's pending review, then obtain its actual signed replacement.
+  const deadline=new Date(Date.now()+3000);
+  const initial=await drafts.findOne(key);
+  assert.ok(initial.expires_at>deadline);
+  const stored=stage==='stored deadline';
+  if(!stored)await drafts.updateOne(key,{$set:{expires_at:deadline}});
+  const review=await post(route+'/resume',{reopen:true},{status:201});
+  assert.equal(review.expires_at,(stored?initial.expires_at:deadline).toISOString());
+  if(stage==='signed deadline'||stored)
+    await drafts.updateOne(key,{$set:{expires_at:stored?deadline:initial.expires_at}});
+  const before=await drafts.findOne(key),start=await snapshot();
+  assert.deepEqual(start,{orders:[],stock:[10,10]});
+  const cancel=stage==='cancel',reopen=stage==='reopen',accepted=stage==='accepted';
+  const method=cancel||reopen?'updateOne':'findOneAndUpdate';
+  const proto=Object.getPrototypeOf(drafts),write=proto[method];
+  let delayed=false;
+  const hook=t.mock.method(proto,method,async function(filter,patch,...rest){
+    if(delayed||this.collectionName!=='ask_posnic_action_drafts'||!key._id.equals(filter._id)||filter.status!=='pending')
+      return write.call(this,filter,patch,...rest);
+    delayed=true;
+    const result=accepted?await write.call(this,filter,patch,...rest):null;
+    assert.ok(deadline.getTime()>Date.now());
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline.getTime()-Date.now())+60));
+    return accepted?result:write.call(this,filter,patch,...rest);
+  });
+  const endpoint=cancel?route+'/cancel':reopen?route+'/resume':'actions/confirm';
+  const body=reopen?{reopen:true}:{token:review.token};
+  let http;
+  try{
+    await post(endpoint,body,{status:accepted?200:cancel?409:400,onStatus:code=>{http=code;}});
+  }finally{
+    hook.mock.restore();
+    const after=await drafts.findOne(key);
+    if(process.env.ASSIST_MONEY_POLICY)fs.writeFileSync(path.join(process.env.ASSIST_MONEY_POLICY,'deadline-'+stage+'.json'),
+      JSON.stringify({stage,question,answer:proposal.answer,http,delayed,original:before.status,
+        status:after.status,reviewChanged:after.nonce!==before.nonce,start,end:await snapshot()},null,2));
+  }
+  assert.ok(delayed);
+  if(accepted){
+    const saved=await snapshot();
+    assert.equal((await drafts.findOne(key)).status,'completed');
+    assert.deepEqual(saved.stock,[10,10]);
+    assert.deepEqual(saved.orders.map(row=>row.slice(2)),[[2,16],[3,12]]);
+    await post(endpoint,body,{status:400});
+    assert.deepEqual(await snapshot(),saved);
+  }else{
+    assert.deepEqual(await drafts.findOne(key),before);
+    assert.deepEqual(await snapshot(),start);
+  }
+});
+
 test('pending review replacement keeps expiry and rejects stale approval, changed stock and expired drafts',async t=>{
   const {question,snapshot}=await twoSupplierOrder(t);
   const quote=await ask(question);

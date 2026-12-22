@@ -1040,7 +1040,7 @@ function verifyDraftToken(req, token) {
   )
     throw new Error('Invalid action confirmation.');
   const s = scope(req);
-  if (decoded.expires < Date.now()) throw new Error('This action draft has expired.');
+  if (decoded.expires <= Date.now()) throw new Error('This action draft has expired.');
   if (
     decoded.license !== s.license ||
     decoded.branch_id !== s.branch_id ||
@@ -1061,12 +1061,25 @@ async function cancelDraft(req, id, token, permitted) {
   const drafts = await collection('ask_posnic_action_drafts');
   const match = {_id:new ObjectId(id), ...s, type:decoded.type, nonce:decoded.nonce,
     resume_steps:{$exists:false}, confirmed_at:{$exists:false}};
-  const cancelled = await drafts.updateOne({...match, status:'pending', expires_at:{$gt:now()}},
+  const cancelled = await drafts.updateOne({...match, status:'pending', expires_at:{$gt:now()},
+    ...pendingDeadline(decoded.expires)},
     {$set:{status:'cancelled',cancelled_at:now()}});
   if (cancelled.modifiedCount === 1)
     await audit(req,'action_cancelled',{draft_id:id,type:decoded.type}).catch(()=>{});
   else if (!await drafts.findOne({...match,status:'cancelled'},{projection:{_id:1}})) return null;
   return {id,type:decoded.type,status:'cancelled'};
+}
+
+// A queued write can reach MongoDB after the request passed validation.
+// Both deadlines must still be live at the pending-state transition. Once
+// executing, finish the accepted work without splitting a supplier batch.
+function pendingDeadline(expires) {
+  return {
+    $expr: { $and: [
+      { $gt: ['$expires_at', '$$NOW'] },
+      { $gt: [new Date(expires), '$$NOW'] },
+    ] },
+  };
 }
 
 async function confirmDraft(req, token, execute) {
@@ -1082,6 +1095,7 @@ async function confirmDraft(req, token, execute) {
       nonce: { $eq: decoded.nonce },
       type: { $eq: decoded.type },
       expires_at: { $gt: now() },
+      ...pendingDeadline(decoded.expires),
       status: 'pending',
     },
     {
@@ -1093,7 +1107,7 @@ async function confirmDraft(req, token, execute) {
     },
     { returnDocument: 'after' }
   );
-  if (!result) throw new Error('This action was already used or cancelled.');
+  if (!result) throw new Error('This action expired, was already used or was cancelled.');
   try {
     let payload = result.payload;
     if (result.resume_steps) {
@@ -1246,6 +1260,7 @@ async function resumeDraft(req, id, validate, reopen=false, permitted) {
     const token=body+'.'+sign(body);
     if(token.length>MAX_ACTION_TOKEN)throw new Error('Split this action into smaller drafts.');
     const updated=await drafts.updateOne({_id:draft._id,...s,type,status:'pending',nonce:draft.nonce,
+      ...pendingDeadline(expires_at.getTime()),
       expires_at:{$eq:expires_at,$gt:now()},resume_steps:{$exists:false},confirmed_at:{$exists:false}},
       {$set:{nonce,reviewed_at:now()}});
     if(updated.modifiedCount!==1)throw new Error('The review changed or expired. Refresh recent actions.');
