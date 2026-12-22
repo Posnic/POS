@@ -791,6 +791,7 @@
 ["post","/mobile/v1/inventory/policy","post_mobile_v1_inventory_policy"],
 ["get","/mobile/v1/inventory/catalogue","get_mobile_v1_inventory_catalogue"],
 ["post","/mobile/v1/inventory/availability","post_mobile_v1_inventory_availability"],
+["post","/mobile/v1/inventory/items/{id}/details","post_mobile_v1_inventory_items_id_details"],
 ["get","/mobile/v1/inventory/items/{id}/history","get_mobile_v1_inventory_items_id_history"],
 ["get","/mobile/v1/inventory/requests/{id}","get_mobile_v1_inventory_requests_id"],
 ["post","/mobile/v1/inventory/requests/{id}/cancel","post_mobile_v1_inventory_requests_id_cancel"],
