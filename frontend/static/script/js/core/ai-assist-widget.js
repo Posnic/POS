@@ -4099,6 +4099,10 @@ $(function () {
     }
     function withdrawReport(view,error){
         if(error.status!==403 || !view?.actions?.[0].isConnected)return false;
+        // The health endpoint denies access for the entire outlet, including
+        // older reports that did not initiate this download.
+        if(view.intent==='business_health')
+            return removeReportViews(view,error.message,row=>row.intent===view.intent && row.branch===view.branch);
         return retireReports(view,error.message,error.code==='ASSIST_CATALOG_FINANCIALS');
     }
     const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
@@ -4295,7 +4299,7 @@ $(function () {
             const nodes=feed.children().slice(reportStart);
             const financial=!itemOnlyCatalog.has(reply.intent) &&
                 !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
-            const view={catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,
+            const view={catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,branch:reply.scope?.branch_id,
                 outlets:outletReport?(reply.scope?.outlets||[]).map(row=>String(row.branch_id)):undefined,
                 rankingBranch:(dashboard || reply.ranking_export) && reply.scope?.branch_id,
                 sections:dashboard && Array.isArray(reply.components)?reply.components:undefined,

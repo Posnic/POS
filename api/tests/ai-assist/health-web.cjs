@@ -125,6 +125,28 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
     }finally{
       await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
     }
+    // A refused download must retire earlier copies immediately, even
+    // when the operator never submits another question.
+    for(const count of [4,8]){
+      await page.type('textarea[aria-label="Message AI Assist"]',direct);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(n=>document.querySelectorAll('.assist-business-report').length===n,{},count);
+    }
+    const latest=await page.evaluateHandle(()=>[...document.querySelectorAll('#ai-assist-chat button')].filter(n=>n.innerText==='Download full CSV').at(-1));
+    try{
+      await users.updateOne({_id:owner},{$set:{'access.item.read':false}});
+      const denied=page.waitForResponse(r=>r.url().endsWith('/reports/business-health'));
+      await latest.focus();
+      await page.keyboard.press('Enter');
+      assert.equal((await denied).status(),403);
+      await page.waitForFunction(()=>!document.querySelector('.assist-business-report'));
+      assert.equal(await page.evaluate(()=>window.exports.length),1);
+      assert.equal(await page.$$eval('#ai-assist-chat button',buttons=>buttons.filter(b=>b.innerText==='Download full CSV').length),0);
+      assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'alert');
+      await capture('export-denied',await page.$('.assist-feed'));
+    }finally{
+      await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
+    }
     assert.deepEqual(errors,[]);
     await page.close();
   }finally{
