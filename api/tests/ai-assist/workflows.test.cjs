@@ -51725,6 +51725,62 @@ test('inventory withholds a saved '+state+' response after access changes',async
   assert.equal(await db.collection('stocklogs').countDocuments({...scope,view_item_id:id}),0);
 });
 
+for(const stage of ['unclaimed','interrupted'])
+test('stock review expiry at the movement boundary when '+stage,async t=>{
+  const id=await item('TEA',{name:'Green tea',unit:'packs'});
+  const question='Record damage 2 SKU TEA',review=await ask(question);
+  const pathToReview='physical-stock/'+review.stock_review+'/confirm';
+  const body={stock_snapshot:review.stock_snapshot};
+  const operations=db.collection('inventory_operations'),filter={_id:review.stock_review};
+  const expire=()=>operations.updateOne(filter,{$set:{'assistReview.expires':new Date(0)}});
+  const snapshot=async()=>({
+    state:(await operations.findOne(filter)).state,
+    balance:(await db.collection('items').findOne({_id:id})).available_quantity,
+    movements:await db.collection('stocklogs').countDocuments({...scope,view_item_id:id,reference:review.stock_review})
+  });
+  const before=await snapshot();
+  const proto=Object.getPrototypeOf(operations),updateOne=proto.updateOne;
+  let fired=false;
+  const hook=t.mock.method(proto,'updateOne',async function(key,update,...args){
+    if(!fired && stage==='unclaimed' && this.collectionName==='inventory_operations' &&
+        key._id===review.stock_review && update.$set?.state==='applying'){
+      fired=true;
+      await expire();
+    }
+    if(!fired && stage==='interrupted' && this.collectionName==='stocklogs' &&
+        update.$setOnInsert?.reference===review.stock_review){
+      fired=true;
+      throw new Error('Simulated interruption before stock log');
+    }
+    return updateOne.call(this,key,update,...args);
+  });
+  const response=await nativeFetch(new URL(assistant+pathToReview,url),{method:'POST',redirect:'error',
+    headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+    body:JSON.stringify(body)});
+  hook.mock.restore();
+  assert.ok(fired);
+  const after=await snapshot();
+  if(stage==='interrupted')await expire();
+  const evidence={question,stage,before,after,status:response.status};
+  const save=()=>{if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,stage+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.deepEqual(before,{state:'prepared',balance:10,movements:0});
+  if(stage==='unclaimed'){
+    assert.equal(response.status,409);
+    assert.deepEqual(after,before);
+    await post(pathToReview,body,{status:409});
+  }else{
+    assert.equal(response.status,503);
+    assert.deepEqual(after,{state:'applying',balance:8,movements:0});
+    const restored=await post(pathToReview,body);
+    assert.equal(restored.state,'complete');
+    assert.deepEqual(await post(pathToReview,body),restored);
+  }
+  evidence.final=await snapshot();
+  assert.deepEqual(evidence.final,stage==='unclaimed'?before:{state:'complete',balance:8,movements:1});
+  save();
+});
+
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});

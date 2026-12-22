@@ -491,11 +491,25 @@ async function confirm(req, deps = {}) {
   // Revalidate after the policy lookup, before the first change. Once claimed,
   // finish the stock movement and journal together even if the login changes.
   if (doc.assistReview) await deps.verifyAccess?.();
+  // Check expiry at the database claim itself. An interrupted operation may
+  // already have changed stock and must still be able to finish its journal.
+  const eligible = doc.assistReview
+    ? { $or: [
+        { state: 'applying' },
+        { state: 'prepared', 'assistReview.expires': { $type: 'date' },
+          $expr: { $gt: ['$assistReview.expires', '$$NOW'] } },
+      ] }
+    : { state: { $in: ['prepared', 'applying', 'conflict'] } };
   const claimed = await operations.updateOne(
-    { _id: doc._id, state: { $in: doc.assistReview ? ['prepared','applying'] : ['prepared', 'applying', 'conflict'] } },
+    { _id: doc._id, ...wall(c), ...eligible },
     { $set: { state: 'applying', confirmedBy: c.userId } }
   );
-  if (!claimed.matchedCount) return get(req);
+  if (!claimed.matchedCount) {
+    const current = await get(req);
+    if (doc.assistReview && current.state === 'prepared')
+      mobile.fail('This inventory review expired. Request a fresh balance.', 409);
+    return current;
+  }
   const conflicts = [];
   for (const line of doc.lines) {
     const marker = 'inventory_effects.' + doc._id;
