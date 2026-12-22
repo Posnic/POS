@@ -68,6 +68,8 @@
 .keyboard-sale .kb-extra{position:relative}
 .keyboard-sale .kb-menu{position:absolute;bottom:100%;background:var(--paper);padding:12px;box-shadow:0 6px 30px #0002;display:grid;gap:6px;min-width:200px;z-index:3;max-height:45vh;overflow:auto}
 .keyboard-sale .kb-action kbd:not(:empty){font:500 .82em var(--theme-font-family);border:1px solid;border-radius:4px;padding:2px 6px;margin-inline-start:10px}
+/* Key chords stay LTR, but the gap follows the button label. */
+.keyboard-sale .kb-action:dir(rtl) kbd:not(:empty){margin-inline:0 10px}
 .keyboard-sale #sale-cart .kb-foot{padding:14px var(--gutter);margin-inline:calc(-1 * var(--gutter));background:var(--kb-band);color:var(--kb-band-text);min-height:96px}
 .keyboard-sale #sale-cart .kb-foot .total{margin-inline-start:auto;display:grid;gap:0;text-align:end;color:inherit;background:none;padding:0;border:0;position:static}
 .keyboard-sale .kb-foot output{font-size:2em;line-height:1.1}
