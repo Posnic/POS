@@ -246,7 +246,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 [![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
 [![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
-[![API](https://img.shields.io/badge/REST%20API-985%20endpoints-blue)](docs/API.md)
+[![API](https://img.shields.io/badge/REST%20API-987%20endpoints-blue)](docs/API.md)
 
 | | |
 |---|---|

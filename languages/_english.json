@@ -1268,6 +1268,7 @@
   "lang_demo_kind_quotes": "quotes",
   "lang_demo_kind_sales": "sales",
   "lang_demo_kind_suppliers": "suppliers",
+  "lang_demo_receipt_preview": "Demo preview. Sending is disabled.",
   "lang_demo_start_fresh": "Start fresh",
   "lang_demo_start_fresh_q": "Start fresh?",
   "lang_demo_start_fresh_warning": "This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers.\nEvery sale with a sample product is removed, including mixed sales with your own products.\nSales containing only your own products stay.\nYou cannot undo this here.",
