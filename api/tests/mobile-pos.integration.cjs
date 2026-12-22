@@ -703,6 +703,9 @@ test(
         );
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
+        await page.screenshot({
+          path: require('node:path').resolve(__dirname, '../../tmp/mobile-return-saved.png'),
+        });
       }
       await page.screenshot({
         path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
@@ -1700,3 +1703,123 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   assert.equal(next.amount, 1050);
   assert.equal(await stock(), before + 1);
 });
+
+test('branch-enabled cash and staff-confirmed UPI split balances, replays once and remains itemized', async () => {
+  const branches = db.collection('branches');
+  const scope = { _id: branch._id };
+  const old = await branches.findOne(scope);
+  try {
+    await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+    const grant = await mobile.bootstrap(req);
+    assert.equal(grant.shop.permissions.splitUpi, true);
+    const paid = sale({
+      receipt: 'split-demo',
+      snapshotVersion: grant.shop.snapshotVersion,
+      payment: {
+        method: 'split',
+        cashAmount: 1000,
+        upiAmount: 1100,
+        status: 'staff-confirmed',
+        account: grant.shop.upiAccounts[0],
+        reference: 'test-only-1234',
+      },
+    });
+    const send = (sale) => mobile.ingest({ ...req, body: { sale, idempotencyKey: sale.id } });
+    await assert.rejects(
+      send({ ...paid, payment: { ...paid.payment, upiAmount: 1101 } }),
+      /split amounts/
+    );
+    await assert.rejects(
+      send({ ...paid, payment: { ...paid.payment, reference: '' } }),
+      /reference/
+    );
+    const ack = await send(paid);
+    assert.equal((await send(paid)).serverId, ack.serverId);
+    const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(stored.payment_mode, 'Multiple');
+    assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
+    const history = await mobile.receipts({ ...req, query: { split: '1', q: 'split-demo' } });
+    assert.equal(history.receipts[0].upiAmount, 1100);
+    assert.equal(history.receipts[0].cashAmount, 1000);
+    await branches.updateOne(scope, { $set: { enable_multi_payment: false } });
+    await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
+  } finally {
+    await branches.updateOne(
+      scope,
+      old.enable_multi_payment === undefined
+        ? { $unset: { enable_multi_payment: 1 } }
+        : { $set: { enable_multi_payment: old.enable_multi_payment } }
+    );
+  }
+});
+
+test(
+  'cash plus UPI screen charges only the balance and clears confirmation on edits',
+  { skip: process.env.MOBILE_SPLIT !== '1' },
+  async () => {
+    const { chromium, expect } = require(
+      process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+    );
+    const browser = await chromium.launch({ headless: true });
+    const scope = { _id: branch._id };
+    const branches = db.collection('branches');
+    const old = await branches.findOne(scope);
+    try {
+      await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.goto(base.slice(0, -4));
+      await page
+        .getByRole('button', { name: 'Connect a local or Community shop', exact: true })
+        .click();
+      await page.getByTestId('manual-server').click();
+      await page.getByTestId('server-input').fill(base);
+      await page.getByTestId('choose-server-next').click();
+      await page.getByRole('textbox', { name: 'Username', exact: true }).fill(user.username);
+      await page.getByRole('textbox', { name: 'Password', exact: true }).fill('test-password');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByTestId('item-' + String(item._id)).click({ timeout: 10000 });
+      await page.getByTestId('view-cart').click();
+      await page.getByTestId('take-payment').click();
+      await page.getByText(/UPI \/ Cash/).click({ timeout: 6000 });
+      const cash = page.getByTestId('split-cash');
+      await cash.fill('3');
+      const confirm = page.getByLabel('I checked the merchant account');
+      const record = page.getByRole('button', { name: 'Record staff-confirmed payment' });
+      await expect(record).toBeDisabled();
+      await page
+        .getByRole('textbox', { name: 'Payment reference', exact: true })
+        .fill('qa-only-reference');
+      await confirm.click();
+      await expect(record).toBeEnabled();
+      await cash.fill('5');
+      await expect(record).toBeDisabled();
+      await page
+        .getByRole('textbox', { name: 'Payment reference', exact: true })
+        .fill('qa-only-reference');
+      await confirm.click();
+      await page.screenshot({
+        path: require('node:path').resolve(__dirname, '../../tmp/split-review.png'),
+      });
+      await record.click();
+      await expect(page.getByTestId('receipt-number')).toBeVisible();
+      await page.screenshot({
+        path: require('node:path').resolve(__dirname, '../../tmp/split-saved.png'),
+      });
+      const receipt = await page.getByTestId('receipt-number').innerText();
+      const find = () =>
+        db.collection('sales').findOne({ sales_description: 'Mobile POS ' + receipt });
+      await expect.poll(find).toBeTruthy();
+      const saved = await find();
+      assert.equal(saved.multi_payment.Cash, 5);
+      assert.equal(saved.multi_payment.Upi, Number((saved.sales_total - 5).toFixed(2)));
+    } finally {
+      await browser.close();
+      await branches.updateOne(
+        scope,
+        old.enable_multi_payment === undefined
+          ? { $unset: { enable_multi_payment: 1 } }
+          : { $set: { enable_multi_payment: old.enable_multi_payment } }
+      );
+    }
+  }
+);

@@ -268,6 +268,11 @@ async function bootstrap(req) {
       customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: false,
+      splitUpi:
+        c.branch.enable_multi_payment === true &&
+        c.config.paymentMethods.includes('cash') &&
+        c.config.paymentMethods.includes('upi') &&
+        c.config.upiAccounts.some((a) => a.active && a.verification === 'manual'),
       manualUpi: c.config.paymentMethods.includes('upi') && c.config.upiAccounts.length > 0,
     },
     paymentMethods: c.config.paymentMethods,
@@ -452,7 +457,27 @@ function validateSale(sale, grant, c, grants = new Map()) {
   if (total <= 0 || total > 99999999999 || total !== sale.total || tax !== sale.tax)
     fail('Sale totals do not match.', 409);
   const p = sale.payment;
-  if (grant.shop.paymentMethods && !grant.shop.paymentMethods.includes(p?.method))
+  if (p?.method === 'split') {
+    if (
+      !grant.shop.permissions.splitUpi ||
+      c.branch.enable_multi_payment !== true ||
+      !['cash', 'upi'].every(
+        (m) => grant.shop.paymentMethods?.includes(m) && c.config.paymentMethods.includes(m)
+      )
+    )
+      fail('Split payments are disabled.', 403);
+    if (
+      !Number.isSafeInteger(p.cashAmount) ||
+      !Number.isSafeInteger(p.upiAmount) ||
+      p.cashAmount <= 0 ||
+      p.upiAmount <= 0 ||
+      p.cashAmount + p.upiAmount !== total ||
+      typeof p.reference !== 'string' ||
+      !p.reference.trim() ||
+      p.reference.length > 100
+    )
+      fail('Review the split amounts and payment reference.', 400);
+  } else if (grant.shop.paymentMethods && !grant.shop.paymentMethods.includes(p?.method))
     fail('Payment method is disabled.', 403);
   if (p?.method === 'cash') {
     if (!Number.isSafeInteger(p.received) || p.received < total || p.change !== p.received - total)
@@ -464,7 +489,7 @@ function validateSale(sale, grant, c, grants = new Map()) {
       (p.reference !== undefined && (typeof p.reference !== 'string' || p.reference.length > 100))
     )
       fail('Card confirmation is invalid.', 403);
-  } else if (p?.method === 'upi') {
+  } else if (p?.method === 'upi' || p?.method === 'split') {
     if (grant.shop.permissions.manualUpi !== true) fail('UPI confirmation is not permitted.', 403);
     const account = grant.shop.upiAccounts.find(
       (a) =>
@@ -723,6 +748,15 @@ async function finish(db, intent, c, deps = {}) {
       payment_status: 'Paid',
       payment_mode:
         sale.payment.method === 'cash' ? 'Cash' : sale.payment.method === 'card' ? 'Card' : 'Upi',
+      ...(sale.payment.method === 'split'
+        ? {
+            payment_mode: 'Multiple',
+            multi_payment: {
+              Cash: sale.payment.cashAmount / 100,
+              Upi: sale.payment.upiAmount / 100,
+            },
+          }
+        : {}),
       partial_balance: amount,
       payment_pending: 0,
       paid_amount: amount,
@@ -736,7 +770,7 @@ async function finish(db, intent, c, deps = {}) {
         0
       ),
       payment_description:
-        sale.payment.method === 'upi'
+        sale.payment.method === 'upi' || sale.payment.method === 'split'
           ? 'Staff-confirmed UPI: ' +
             sale.payment.account.vpa +
             ' ' +
@@ -896,6 +930,7 @@ async function receipts(req) {
   )
     fail('Invalid receipt search.', 400);
   const filter = { license: c.license, branchId: c.branchId, userId: c.userId, state: 'complete' };
+  if (req.query?.split !== '1') filter['sale.payment.method'] = { $ne: 'split' };
   if (before) {
     const [time, key] = before.split('|');
     filter.$and = [
@@ -984,6 +1019,9 @@ async function receipts(req) {
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.method === 'split'
+        ? { cashAmount: row.sale.payment.cashAmount, upiAmount: row.sale.payment.upiAmount }
+        : {}),
       ...(row.sale.payment.method === 'cash'
         ? { received: row.sale.payment.received, change: row.sale.payment.change }
         : {}),
