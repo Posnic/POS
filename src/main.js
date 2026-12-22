@@ -28,6 +28,7 @@ const {
  * There were 78 handlers across this file and three others, and not one looked
  * at event.senderFrame. backup:restore and backup:delete were among them.
  */
+const { isPackagedPage } = require('./ipc-guard');
 const ipcMain = require('./ipc-guard').guard(rawIpcMain);
 require('./billing-windows').register({ ipcMain, BrowserWindow });
 const {
@@ -2407,7 +2408,7 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
         (parsed.hostname === 'localhost' ||
           parsed.hostname === '127.0.0.1' ||
           parsed.hostname === '[::1]')) ||
-        parsed.protocol === 'file:');
+        isPackagedPage(parsed));
 
     if (!local) {
       console.log(`[Security] blocked navigation to ${url}`);
@@ -3793,6 +3794,10 @@ function confirmFullAccountRemoval() {
 // by these handlers; recovery files stay local and outside the active database.
 let setupExistingShop = false;
 function assertSetupPage(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Open setup to continue.');
+  }
   let page;
   try { page = require('url').fileURLToPath(event.senderFrame.url); } catch { /* refused below */ }
   if (page !== path.join(__dirname, 'install-wizard.html')) throw new Error('Open setup to continue.');
@@ -5268,7 +5273,10 @@ function getInstallCredentials() {
 }
 
 // The wizard runs in a renderer and has to send the same pair the API checks.
-ipcMain.handle('install:credentials', () => getInstallCredentials());
+ipcMain.handle('install:credentials', event => {
+  assertSetupPage(event);
+  return getInstallCredentials();
+});
 
 /*
  * Secrets this installation signs and encrypts with.
