@@ -54,6 +54,9 @@ module.exports = function verifiedRead(handler, { requireWriteMode = false } = {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const verify = begin(req, await platform.getPreferences(req));
+    // Even a conflict response can describe records from the original outlet.
+    // Keep handler metadata and JSON together until access is confirmed.
+    const headers = [];
     let status = 200;
     const reply = {
       status(code) {
@@ -61,7 +64,7 @@ module.exports = function verifiedRead(handler, { requireWriteMode = false } = {
         return reply;
       },
       set(name, value) {
-        res.set(name, value);
+        headers.push([name, value]);
         return reply;
       },
       json(body) {
@@ -70,11 +73,11 @@ module.exports = function verifiedRead(handler, { requireWriteMode = false } = {
     };
     const body = await handler(req, reply);
     if (body === undefined) throw new Error('Missing AI Assist read response.');
-    if (status >= 400) return res.status(status).json(body);
     await verify();
     // Some read-only results (e.g. checkout choices) are only available
     // while editing is enabled. Mode is stored separately from role grants.
     if (requireWriteMode) await require('./ai-assist-access').requireMode(req, 'write');
+    for (const [name, value] of headers) res.set(name, value);
     return res.status(status).json(body);
   };
 };
