@@ -7848,6 +7848,54 @@ if(process.env.PACKAGE_BROWSER_DIR)for(const width of [320,390,768,1440])for(con
   });
 }
 
+for(const kind of ['new','quoted','cart'])for(const change of ['sales','mode']){
+  test('cash choice honors current access after catalog lookup '+kind+' '+change,async t=>{
+    const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+    const original=await db.collection('branches').findOne({_id:branch});
+    t.after(()=>db.collection('branches').replaceOne({_id:branch},original));
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});
+    await item('BOX90',{name:'Box of Tea',unit:'piece',selling_price:90});
+    await item('TEA60',{name:'Tea',unit:'boxes',selling_price:60});
+    await item('WATER',{name:'Water',selling_price:15});
+    const cart=kind==='cart'?await ask('Sell one Water for cash'):null;
+    const existing=async()=>cart?db.collection('assist_cash_reviews').findOne({_id:new ObjectId(cart.cash_review)}):null;
+    const before=await existing();
+    if(cart)assert.ok(before);
+    const reviewCount=await db.collection('assist_cash_reviews').countDocuments({});
+    const drafts=require('../../src/services/ask-posnic-sale-draft.service'),key=cart?'resolveItems':'prepare',prepare=drafts[key];
+    const update=restricted=>change==='mode'?setMode(restricted?'read':'ask'):
+      db.collection('users').updateOne({_id:owner},{$set:{'access.sales.write':!restricted}});
+    let changed=false;
+    t.mock.method(drafts,key,async function(...args){
+      try{return await prepare.apply(this,args);}catch(error){
+        if(error.picker&&!changed){await update(true);changed=true;}
+        throw error;
+      }
+    });
+    const question=kind==='new'?'Sell 2 Box of Tea for cash':'Could you add two Box of Tea to my cart for 60 rupees?';
+    const body=cart?{question,conversation_id:cart.conversation_id,cart_review:cart.cash_review+':0'}:{question};
+    const send=()=>nativeFetch(url+assistant+'ask',{method:'POST',headers:{authorization:'Bearer '+token,
+      'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify(body)});
+    let response,reply;
+    try{response=await send();reply=await response.json();}finally{if(changed)await update(false);}
+    assert.equal(changed,true);
+    const restored=await (await send()).json();
+    const result={question,kind,change,reviewCount,status:response.status,message:reply.message,choices:(reply.item_picker||reply.data?.item_picker)?.choices.length??0,
+      restored:(restored.item_picker||restored.data?.item_picker)?.choices.length,unchanged:require('node:util').isDeepStrictEqual(before,await existing()),sales:await db.collection('sales').countDocuments(scope),
+      reviews:await db.collection('assist_cash_reviews').countDocuments({})};
+    if(process.env.CASH_CHOICE_ACCESS_DIR)fs.writeFileSync(path.join(process.env.CASH_CHOICE_ACCESS_DIR,
+      kind+'-'+change+'.json'),JSON.stringify(result,null,2));
+    assert.equal(response.status,403);
+    assert.equal(reply.item_picker,undefined);
+    assert.equal(reply.data,null);
+    assert.doesNotMatch(reply.message,/Tea|BOX90|TEA60/);
+    assert.equal(result.restored,2);
+    assert.equal(result.sales,0);
+    assert.equal(result.unchanged,true);
+    assert.equal(result.reviews,reviewCount);
+  });
+}
+
 test('spoken measures keep exact product names and require compatible outlet units',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});

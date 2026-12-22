@@ -637,6 +637,11 @@ async function prepareReview(req, preferences, linesText, quotedRupees, reviewId
   const verifyPricing = require('./ai-assist-verified-read').beforeWrite(req,preferences);
   const bill = await snapshot(req, linesText, discountPercent, tender, discounts, {
     choices, splitChoices, previousSplit:inheritedSplit, pricing, priceCustomer, discountOnly
+  }).catch(async error => {
+    // A failed lookup can still disclose names, prices and available variants.
+    // Check access before either the error or a choice list leaves checkout.
+    await verifyPricing();
+    throw error;
   });
   if (calculateOnly || quotedRupees !== undefined) await verifyPricing();
   // Freeze actual amounts for approval and subsequent cart edits. Never
@@ -803,6 +808,7 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
   if(addToCart && req.body.cart_review)
     fail('Use Add item on the current bill to check its outlet price. Your existing cart is unchanged.',409);
   const preferences = await authorize(req);
+  const verifyChoices = priced && require('./ai-assist-verified-read').beforeWrite(req,preferences);
   const discount = /(?:[,.;]?\s+(?:with|less|(?:and\s+)?apply)\s+)(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)$/i.exec(orderText);
   const discountPercent = discount ? Number(discount[1]) : 0;
   if (discount) orderText = orderText.slice(0, discount.index);
@@ -825,6 +831,7 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
         const data={intent:'sale_item_search',conversation_id,
           answer:'Choose the outlet item for '+error.picker.quantity+' × '+error.picker.query+'. I will check the quoted price of ₹'+quoted[1]+' each before checkout.'};
         await platform.saveMessage(req,conversation_id,'assistant',data);
+        await verifyChoices();
         return {...data,item_picker:error.picker};
       }
       error.picker.discountPercent = discountPercent;
@@ -1099,12 +1106,14 @@ async function reviseFromChat(req, question) {
   }
   let quotedItem;
   if(change?.quote){
+    const verifyChoices=require('./ai-assist-verified-read').beforeWrite(req,preferences);
     const extra=await chatLines(req,change.text,{deferChoices:true,forSale:true,channel:'pos'});
     if(extra.includes('\n'))fail('Give the unit price for one item at a time.');
     let selected;
     try{
       selected=await drafts.resolveItems(await dashboard.ensureContext(req),extra,'pos',true);
     }catch(error){
+      await verifyChoices();
       if(error.picker){
         const picker={...error.picker,quoted:change.quote,cart_review:id+':'+revision};
         return {intent:'sale_item_search',conversation_id:req.body.conversation_id,item_picker:picker,
