@@ -5218,12 +5218,17 @@ class AskPosnicController {
       !id && req.query?.page === '1' ? platform.historyCursor(req.query.before) : undefined;
     if (page === null)
       return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
+    const directoryOnly = Boolean(id && req.query?.view === 'directory');
     const [rows, preferences] = await Promise.all([
-      platform.history(req, id, page),
+      platform.history(req, id, page, { directoryOnly }),
       platform.getPreferences(req),
     ]);
     if (id && !rows.length)
       return res.status(404).json({ type: 'error', message: 'This chat is unavailable.' });
+    if (directoryOnly) {
+      const directory = await employeeDirectory.currentDirectoryForHistory(req, preferences, rows);
+      return res.json({ type: 'success', data: { _id: id, directory } });
+    }
     const next = page ? platform.nextHistoryCursor(rows) : null;
     if (page) rows.splice(20);
     const financials = dashboardController.canSeeFinancials(req.user);

@@ -4032,10 +4032,13 @@ $(function () {
         let unavailable=false;
         if(!directory && id){
             try{
-                const chat=await request('history/'+encodeURIComponent(id));
-                if(chat?._id===id && Array.isArray(chat.messages)){
+                const chat=await request('history/'+encodeURIComponent(id)+'?view=directory');
+                if(chat?._id!==id)unavailable=true;
+                else if(current(chat.directory))directory=chat.directory;
+                else if(Array.isArray(chat.messages)){
+                    // Older servers ignore the view parameter and return full history.
                     directory=chat.messages.find(m=>m.role==='assistant' && current(m.payload))?.payload;
-                }else unavailable=true;
+                }else if(chat.directory!==null)unavailable=true;
             }catch{unavailable=true;}
         }
         if(revision!==turn || conversation!==id || !currentChatSession())return;
