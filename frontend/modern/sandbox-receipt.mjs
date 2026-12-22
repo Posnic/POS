@@ -29,11 +29,14 @@ export function savedPreview({root,search,saved,priced,status,mobileStatus,total
         row(t('lang_tax','Tax'),priced.tax);
         row(t('lang_sale_total','Sale total'),total);
         const paid=append(dialog,'dl','');
-        for(const [name,value] of Object.entries(allocation||{Cash:total})){
+        const payments=allocation||{Cash:total};
+        for(const [name,value] of Object.entries(payments)){
             append(paid,'dt',tenderLabel(t,name));
             append(paid,'dd',money(value));
         }
-        if(change>0){
+        if(change>0 && payments.Cash>0){
+            append(paid,'dt',t('lang_modern_cash_received','Cash received'));
+            append(paid,'dd',money(payments.Cash+change));
             append(paid,'dt',t('lang_captain_change_to_return','Change to return'));
             append(paid,'dd',money(change));
         }
