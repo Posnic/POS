@@ -88,6 +88,29 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--notice-focus')){
+            const conf=require('node:fs').readFileSync(require.resolve('../../../scripts/sandbox/nginx-develop.conf'),'utf8');
+            const [,markup,script]=conf.match(/sub_filter '<\/body>' '(.*?)<script>(.*?)<\/script>/);
+            await page.evaluate(html=>document.body.insertAdjacentHTML('beforeend',html),markup);
+            await page.addScriptTag({content:script});
+            const focus=()=>page.evaluate(()=>document.activeElement.id);
+            await page.focus('#product-query');
+            await page.click('#pz-sb-ok');
+            assert.equal(await focus(),'product-query');
+            await page.keyboard.press('F3');
+            assert.equal(await focus(),'new-name');
+            await page.keyboard.press('Escape');
+            await page.focus('#product-query');
+            await page.click('#pz-sb');
+            await page.keyboard.press('Tab');
+            assert.equal(await focus(),'pz-sb-ok');
+            await page.keyboard.press('Enter');
+            assert.equal(await focus(),'product-query');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Sandbox dismissal restored scanner focus and F3. Keyboard reopen and dismissal passed');
+            return;
+        }
         if(smallSearch){
             assert.equal(session.next,null);
             for(const term of ['81230000011','BAKE42']){
