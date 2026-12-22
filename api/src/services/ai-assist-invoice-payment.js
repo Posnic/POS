@@ -332,6 +332,15 @@ async function prepare(req, question) {
       ...previous.invoice_payment_draft,
       ...(number ? { number: number[1], id: undefined } : parsed),
     };
+    // A fixed receipt and a payoff are alternative instructions. Before the
+    // invoice is chosen, keep only the latest explicit amount instruction.
+    if (parsed?.amount != null) delete draft.payoff;
+    else if (parsed?.payoff) delete draft.amount;
+    else if (draft.payoff && draft.amount != null) {
+      // Older drafts may contain both with no record of which came last.
+      delete draft.payoff;
+      delete draft.amount;
+    }
   }
   await authorize(req);
   const detected = require('./ai-assist-review-language').commandLanguage(question);
