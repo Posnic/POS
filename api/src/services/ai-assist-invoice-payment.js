@@ -51,9 +51,10 @@ function terms(text) {
     )
   )
     return { payoff: true, ...method };
-  const numeric = /^(?:(INR|₹) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: (rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
-    value
-  );
+  const numeric =
+    /^(?:(INR|₹) *)?((?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?)(?: (rupees?|रुपये|रुपया|ரூபாய்))?$/iu.exec(
+      value
+    );
   if (numeric)
     return {
       amount: Number(numeric[2].replace(/,/g, '')),
