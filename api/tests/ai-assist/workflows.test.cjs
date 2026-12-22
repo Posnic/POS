@@ -17778,6 +17778,20 @@ test('spoken totals treat payment examples as inclusive only with an explicit wh
   }
 });
 
+test('payment breakdown reconciles rupee aliases across split tenders',async()=>{
+  const sales=db.collection('sales');
+  const bill=(amount,methods,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
+    sales_total:amount,items_total:amount,payment_mode:'Cash',multi_payment:methods,...extra});
+  await sales.insertMany([bill(32.15,{Cash:10.15,Card:20,UPI:2},{currency_code:'₹'}),
+    bill(12.05,{Cash:12.05},{currencyCode:'INR'}),bill(99,{Cash:99},{currencyCode:'₹',branch_id:otherBranch}),
+    bill(88,{Cash:88},{currencyCode:'INR',training:true})]);
+  const before=await sales.find(scope).sort({_id:1}).toArray();
+  const result=await ask('Total cash and card sales today?');
+  assert.equal(result.intent,'payment_mix');
+  assert.match(result.answer,/Cash \+ Card combined · INR 42\.20\. All methods · INR 44\.20 across 2 bills/);
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
