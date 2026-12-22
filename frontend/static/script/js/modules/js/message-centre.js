@@ -122,6 +122,11 @@ PosnicPro.messageCentre = {
         "Offer WhatsApp receipt after a sale",
       ),
     );
+    $("#message_receipt_option").prepend(
+      '<div class="custom-control custom-switch mb-2"><input type="checkbox" class="custom-control-input" id="whatsapp_auto_receipt" disabled aria-describedby="wa_auto_help">' +
+      '<label class="custom-control-label" for="whatsapp_auto_receipt"><lang class="lang_automatically_send_whatsapp_receipts_after">Automatically send WhatsApp receipts after payment</lang></label>' +
+      '<small class="d-block text-muted" id="wa_auto_help">Select a customer with a phone number including + and country code. New paid sales only. Walk-ins and shared numbers are skipped. Linked phones send a PDF. WhatsApp API sends a bill link. Only enable for customers who agree to receive receipts.</small></div>',
+    );
     $("#message_automatic").append(
       '<details id="message_templates"><summary>Receipt and message wording</summary></details>',
     );
