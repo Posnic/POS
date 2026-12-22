@@ -10460,6 +10460,7 @@ $(function () {
                 line('The review is incomplete or belongs to another outlet. Request a new review.');
                 return;
             }
+            let orderStatus;
             if(r.setting_review || r.setting_status){
                 if(!['settings_action','setting_status'].includes(r.intent) || r.proposal || r.action ||
                     r.cash_review || r.invoice_payment_review || r.restaurant_enable || r.receipt_print){
@@ -10482,6 +10483,8 @@ $(function () {
                         line('I could not verify this review. Open the original record in POS to check it.');
                         return;
                     }
+                }else if(r.refresh===true && r.page==='onlineorders' && r.intent==='guided_help'){
+                    orderStatus=line(r.answer).attr({'data-order-status':'',role:'status','aria-atomic':'true'});
                 }else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
@@ -10993,21 +10996,42 @@ $(function () {
                 const text=table ? (table==='TA'?'Open takeaway tickets':'Open table '+table) : 'Open '+label;
                 recordLink(feed,destination,text).on('click',()=>setOpen(false));
             }
-            if(r.refresh){
-                const status=$('<div aria-live="polite">').appendTo(feed);
-                $('<button type="button" data-watch>').text(i18n.t('lang_watch_orders', 'Watch orders')).appendTo(feed).on('click',function(){
-                    if(orderWatch){stopWatch();return;}
-                    const button=$(this);button.text(i18n.t('lang_stop_watching', 'Stop watching'));let busy=false;
-                    async function refresh(){
-                        if(busy||document.hidden)return;
-                        busy=true;
-                        try{const update=await request('orders/status');if(revision===turn&&orderWatch)status.text(update.answer+' Checked '+new Date().toLocaleTimeString());}
-                        catch(error){stopWatch();status.text(error.message);}finally{busy=false;}
+            if(orderStatus){
+                const status=orderStatus;
+                const watch=$('<button type="button" data-watch>').text(i18n.t('lang_watch_orders', 'Watch orders')).appendTo(feed);
+                const once=$('<button type="button">').text(i18n.t('lang_refresh_orders', 'Refresh orders')).appendTo(feed);
+                let sequence=0, polling=null, active=null;
+                // A stopped timer can finish after its replacement. Only the
+                // latest request for this card may update it or stop a watch.
+                async function refresh(timer){
+                    if(timer && (polling===timer||document.hidden))return;
+                    const id=++sequence;
+                    if(timer)polling=timer;
+                    const current=()=>id===sequence && revision===turn && status[0].isConnected && (!timer||orderWatch===timer);
+                    try{
+                        const update=await request('orders/status');
+                        if(current())status.text(update.answer+' Checked '+new Date().toLocaleTimeString());
+                    }catch(error){
+                        if(!current())return;
+                        if(active && active===orderWatch)stopWatch();
+                        status.text(error.message);
+                    }finally{
+                        if(timer && polling===timer)polling=null;
                     }
-                    orderWatch=setInterval(refresh,20000);refresh();
+                }
+                watch.on('click',function(){
+                    if(orderWatch){
+                        const stopping=active===orderWatch;
+                        stopWatch();
+                        if(stopping)return;
+                    }
+                    watch.text(i18n.t('lang_stop_watching', 'Stop watching'));
+                    const timer=setInterval(()=>refresh(timer),20000);
+                    active=orderWatch=timer;
+                    refresh(timer);
                 });
+                once.on('click',()=>refresh(null));
             }
-            if(r.refresh)$('<button type="button">').text(i18n.t('lang_refresh_orders', 'Refresh orders')).appendTo(feed).on('click',()=>{input.val('Check new orders');composer.trigger('submit');});
             if(r.tool==='diagnose_printer')PosnicPro.assistPrinter.show(feed,r,()=>request('printer/sample',{}),()=>access.cloud && access.mode!=='read' && revision===turn);
             if(r.tool==='support')$('<button type="button" class="assist-choose-file" data-assist-support>').append('<lang class="lang_help_feedback">Help &amp; feedback</lang>').appendTo(feed);
             if(['attach','photo','sheet','pdf'].includes(r.tool)){

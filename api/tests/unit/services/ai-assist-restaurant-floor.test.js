@@ -1,13 +1,20 @@
 'use strict';
 
-jest.mock('../../../src/models/base.model', () => class BaseModel {});
+jest.mock(
+  '../../../src/models/base.model',
+  () =>
+    class BaseModel {
+      static getDb = jest.fn();
+    }
+);
 
 jest.mock('../../../src/services/sale.service', () => ({ getTablesWithActiveOrders: jest.fn() }));
 
 const { ObjectId } = require('mongodb');
 const platform = require('../../../src/services/ask-posnic-platform.service');
 const sales = require('../../../src/services/sale.service');
-const { restaurantAnswer } = require('../../../src/services/ai-assist-workflows');
+const BaseModel = require('../../../src/models/base.model');
+const { restaurantAnswer, orderStatus } = require('../../../src/services/ai-assist-workflows');
 
 let req, prefs, floor, load, save;
 const table = (name, orders = 1, since = null) => ({
@@ -173,4 +180,87 @@ test.each([
   expect(result.answer).toContain('Open KOT');
   expect(result.kot_table).toBeUndefined();
   expect(load).not.toHaveBeenCalled();
+});
+
+describe('online order counts', () => {
+  let aggregate;
+  beforeEach(() => {
+    aggregate = jest.fn();
+    BaseModel.getDb.mockReset().mockResolvedValue({
+      collection(name) {
+        expect(name).toBe('sales');
+        return { aggregate };
+      },
+    });
+  });
+
+  test.each([
+    [[], '0 online orders need attention at this outlet. Awaiting acceptance: 0.'],
+    [
+      [{ total: 1, pending: 0 }],
+      '1 online order needs attention at this outlet. Awaiting acceptance: 0.',
+    ],
+    [
+      [{ total: 7, pending: 3 }],
+      '7 online orders need attention at this outlet. Awaiting acceptance: 3.',
+    ],
+  ])('allows count-only polling without financial access for %j', async (rows, expected) => {
+    req.user.access.dashboard = { financials: false };
+    aggregate.mockReturnValue({ toArray: async () => rows });
+    expect(await orderStatus(req, prefs)).toEqual(expected);
+    expect(aggregate.mock.calls[0][0][0].$match).toMatchObject({
+      license: req.tenantContext.licenseId,
+      branch_id: req.tenantContext.branchId,
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [
+      'Cloud off',
+      () => {
+        req.assistAccess.cloud = false;
+      },
+    ],
+    [
+      'sales revoked',
+      () => {
+        req.user.access.sales.read = false;
+      },
+    ],
+    [
+      'legacy sales denial',
+      () => {
+        req.user.access.sale = { read: false };
+      },
+    ],
+    [
+      'session only',
+      () => {
+        req.user.access.sales.session_filter = true;
+      },
+    ],
+    [
+      'help disabled',
+      () => {
+        prefs.help_enabled = false;
+      },
+    ],
+    [
+      'insights disabled',
+      () => {
+        prefs.insights_enabled = false;
+      },
+    ],
+    [
+      'help limited to owner',
+      () => {
+        prefs.roles = { help: ['owner'] };
+      },
+    ],
+  ])('blocks polling before querying orders when %s', async (_, change) => {
+    change();
+    await expect(orderStatus(req, prefs)).rejects.toMatchObject({ statusCode: 403 });
+    expect(BaseModel.getDb).not.toHaveBeenCalled();
+  });
 });
