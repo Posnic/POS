@@ -1624,10 +1624,15 @@ function answerComparison(
           };
         }
       } else if (explainChange) {
-        answer +=
-          before === 0
-            ? ' There were no bills in the previous period.'
-            : ' There were no bills in the current period.';
+        if (!before && !after) {
+          answer = 'There were no bills in either period, so there is no sales trend to explain.';
+        } else if (!before) {
+          answer += ' There were no bills in the previous period.';
+        } else {
+          answer += ' There were no bills in the current period.';
+          if (previousAmount > 0 && currentAmount === 0)
+            answer += ` The full decrease of ${amountText(previousAmount)} reflects fewer bills. There is no current average bill to compare.`;
+        }
       }
     }
   }
