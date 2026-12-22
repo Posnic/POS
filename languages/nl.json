@@ -1,4 +1,7 @@
 {
+  "lang_default_salesperson": "Standaardverkoper",
+  "lang_demo_receipt_preview": "Demovoorbeeld. Verzenden is uitgeschakeld.",
+  "lang_no_salespeople_synced_yet": "Er zijn nog geen verkopers gesynchroniseerd.",
   "lang_posnic_2": "POSNIC",
   "lang_sl_advanced_roll": "Geavanceerde rolinstellingen",
   "lang_sl_invalid_percent": "Voer een korting groter dan 0% en maximaal 100% in met hoogstens twee decimalen.",
