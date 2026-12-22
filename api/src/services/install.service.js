@@ -116,7 +116,9 @@ class InstallService {
             .trim()
             .toLowerCase()
         ),
-        businessType: String(data.businessType || data.business || '').trim(),
+        businessType: String(data.businessType || data.business || '')
+          .trim()
+          .toLowerCase(),
       };
       console.log('📦 Installation data received:', {
         register_demo: data.register_demo,
@@ -258,6 +260,23 @@ class InstallService {
       // Add email fields to branch
       await this._addBranchEmailFields(branchId, licenseId, data);
 
+      // A fresh shop can opt out of sample records and still get trade wording.
+      if (!sourceSetup && data.businessType) {
+        try {
+          const draft = require('./trade-wording').tradeWording(data.businessType);
+          if (draft) {
+            const { WordingProfiles } = require('./wording-profiles');
+            const profiles = new WordingProfiles(
+              await this.repository.getCollection('settings'),
+              licenseId
+            );
+            await profiles.seedInitial(draft, branchId, userId);
+          }
+        } catch (error) {
+          console.warn('Using existing or default shop wording:', error.message);
+        }
+      }
+
       // Handle demo data or default data
       const userBranch = [
         {
@@ -285,6 +304,7 @@ class InstallService {
           businessType: data.businessType || 'supermarket', // Generic retail default
           location: {
             country: data.register_country || '',
+            city: data.register_city || '',
             country_id: data.register_countryid || '',
             state: data.register_state || '',
             sortname,
@@ -562,6 +582,7 @@ class InstallService {
     const money = this._currencyForCountry(data.register_country, data.register_currency);
     const dateFmt = this._dateFormatForCountry(data.register_country, data.register_dateformat);
     const branchData = {
+      business_type: data.businessType || 'retail',
       theme: DEFAULTS.THEME,
       branch_name: data.register_companyname.trim(),
       store_address: (data.register_address || '').trim(),
@@ -1125,6 +1146,7 @@ class InstallService {
         businessType,
         location: {
           country: branch.country || '',
+          city: branch.city || '',
           country_id: branch.country_id || branch.countryid || '',
           state: branch.state || '',
           sortname: branch.sortname || '',
@@ -1250,6 +1272,12 @@ class InstallService {
       } else {
         const { getDemoDataByType } = require('../../utils/demoData');
         demoData = getDemoDataByType(businessType);
+        if (demoData)
+          demoData = require('./trade-prices').samplePrices(
+            demoData,
+            businessType,
+            params.currencyCode
+          );
       }
 
       if (!demoData) {
@@ -1551,11 +1579,14 @@ class InstallService {
           pack: packTag,
           items: itemMultiData,
           userName: username,
-          /* The dataset's own customers and suppliers, already placed in its
-             own city. Without this the seeder falls back to a hardcoded list
-             from Chennai, for every country on earth. */
+          // Keep location metadata so shared currencies do not select a different country's contacts.
           datasetPeople: datasetPack
-            ? { customers: datasetPack.customers, suppliers: datasetPack.suppliers }
+            ? {
+                customers: datasetPack.customers,
+                suppliers: datasetPack.suppliers,
+                currency: datasetPack.currency,
+                countryCode: datasetPack.countryCode,
+              }
             : null,
           location: location || {},
         });
@@ -1608,7 +1639,16 @@ class InstallService {
           license: { $eq: licenseId },
           demo_purchase_supply: { $ne: true },
         },
-        { projection: { _id: 1, name: 1, selling_price: 1, company_price: 1, unit: 1 } }
+        {
+          projection: {
+            _id: 1,
+            name: 1,
+            selling_price: 1,
+            company_price: 1,
+            unit: 1,
+            track_inventory: 1,
+          },
+        }
       )
       .limit(60)
       .toArray();
@@ -1633,6 +1673,7 @@ class InstallService {
       now,
       base: {
         country: branch.country || '',
+        city: branch.city || '',
         country_id: branch.country_id || '',
         state: branch.state || '',
         sortname: branch.sortname || '',
@@ -1672,7 +1713,13 @@ class InstallService {
       now,
       userName: userName,
     });
-    const quotes = demoSeed.buildQuotes({ items: stored, branch, pack, now });
+    const quotes = demoSeed.buildQuotes({
+      items: stored,
+      branch,
+      pack,
+      now,
+      customers: seededCustomers,
+    });
     /* Both sides of the counter: a Purchase History that opens empty says
        the product does not do purchasing. From the sample suppliers, over
        the same week, no stock movement - same rules as the sales. */

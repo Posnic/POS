@@ -1504,6 +1504,7 @@ class ItemsController extends BaseController {
       await this.ensureContext(req);
       const { listDemoPacks } = require('../../utils/demoData');
       const packs = listDemoPacks();
+      let signupTrade = null;
 
       /*
        * Plus the website's per-currency trades, when this shop's currency has
@@ -1519,8 +1520,9 @@ class ItemsController extends BaseController {
           .collection('branches')
           .findOne(
             { _id: new OIDC(String(this.model.branchId)) },
-            { projection: { currency_value: 1, country: 1 } }
+            { projection: { currency_value: 1, country: 1, business_type: 1, businessType: 1 } }
           );
+        signupTrade = br?.business_type || br?.businessType;
         const cur =
           br && Array.isArray(br.currency_value) && br.currency_value[0]
             ? br.currency_value[0].currency_text
@@ -1556,6 +1558,14 @@ class ItemsController extends BaseController {
         current = null;
       }
 
+      // Prefer the loaded pack. For a fresh shop, preselect its signup trade.
+      // Resolve aliases such as fashion_boutique using the same catalogue as setup.
+      const preferred = current || signupTrade;
+      if (preferred && !packs.some((p) => p.key === preferred)) {
+        const { getDemoDataByType } = require('../../utils/demoData');
+        const catalogue = getDemoDataByType(preferred);
+        current = packs.find((p) => getDemoDataByType(p.key) === catalogue)?.key || null;
+      } else if (preferred) current = preferred;
       return this.success(res, { packs, current }, 'success');
     } catch (error) {
       console.error('Error in listDemoPacks:', error);
