@@ -34760,7 +34760,7 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
   save();
 });
 
-for(const mode of ['sequential','parallel','native'])test('credit checkout shares the customer limit across '+mode+' sales',async t=>{
+async function creditCheckoutPair(t,mode){
   const flags=db.collection('branch_features'),customers=db.collection('customers');
   const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
   t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
@@ -34785,7 +34785,8 @@ for(const mode of ['sequential','parallel','native'])test('credit checkout share
     const response=await nativeFetch(new URL(route,url),{method:'POST',redirect:'error',
       headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
       body:JSON.stringify(route==='/api/sales'?payload:{})});
-    const {message,duplicate}=await response.json();
+    const {message,data}=await response.json();
+    const duplicate=data?.duplicate;
     return {status:response.status,message,duplicate};
   };
   const inspect=async()=>({
@@ -34794,6 +34795,12 @@ for(const mode of ['sequential','parallel','native'])test('credit checkout share
     logs:await db.collection('stocklogs').countDocuments(scope),
     payments:await db.collection('transaction').countDocuments({...scope,customer_id:customer})
   });
+  return {first,second,question,lines,submit,inspect,customer};
+}
+
+for(const mode of ['sequential','parallel','native'])test('credit checkout shares the customer limit across '+mode+' sales',async t=>{
+  const {first,second,question,lines,submit,inspect,customer}=await creditCheckoutPair(t,mode);
+  const customers=db.collection('customers');
   const before=await inspect();
   const repo=require('../../src/repositories/sale.repository'),create=repo.createSaleUnique;
   let enter,resume;
@@ -34838,6 +34845,110 @@ for(const mode of ['sequential','parallel','native'])test('credit checkout share
   assert.deepEqual(await inspect(),approved);
   Object.assign(evidence,{approved,raisedLimit:200});
   save();
+});
+
+for(const fault of ['acquire','release','reply','posted','checking','posting','pending','wrong outlet','legacy','wrong customer','wrong review','fresh','transition'])
+test('credit checkout recovers interrupted claims during '+fault,async t=>{
+  const {first,second,question,lines,submit,inspect,customer}=await creditCheckoutPair(t,'parallel');
+  const claims=db.collection('credit_checkout_claims'),proto=Object.getPrototypeOf(claims);
+  const key={license:scope.license,'_id.customer':String(customer)};
+  const current=()=>claims.findOne(key);
+  const before=await inspect();
+  const proof={fault,question,lines,before};
+  const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,
+    fault.replace(' ','-')+'.json'),JSON.stringify(proof,null,2));};
+  let original,result,retry;
+  const alternate=new ObjectId();
+  if(['acquire','release','reply','transition'].includes(fault)){
+    const method=fault==='acquire'?'insertOne':fault==='transition'?'updateOne':'deleteOne',write=proto[method];
+    let attempts=0;
+    const mock=t.mock.method(proto,method,async function(...args){
+      if(this.collectionName==='credit_checkout_claims' && ++attempts===1){
+        if(fault!=='release')await write.apply(this,args);
+        throw Error('Interrupted credit claim '+fault);
+      }
+      return write.apply(this,args);
+    });
+    result=await submit(first);
+    mock.mock.restore();
+    proof.attempts=attempts;
+    proof.afterFault=await inspect();
+    proof.locked=!!await current();
+    retry=await submit(first);
+  }else if(['checking','fresh'].includes(fault)){
+    const credit=require('../../src/services/credit.service').prototype,check=credit.checkCreditLimit;
+    let entered=false;
+    const mock=t.mock.method(credit,'checkCreditLimit',async function(...args){
+      const value=await check.apply(this,args);
+      if(!entered && await current()){
+        entered=true;
+        if(fault==='checking')await claims.updateOne(key,{$set:{started:new Date(0)}});
+        proof.takeover=await submit(second);
+      }
+      return value;
+    });
+    result=await submit(first);
+    mock.mock.restore();
+    retry=await submit(first);
+  }else{
+    const repo=require('../../src/repositories/sale.repository'),create=repo.createSaleUnique;
+    const hook=t.mock.method(repo,'createSaleUnique',async function(...args){
+      original=await current();
+      if(fault==='posting'){
+        await claims.updateOne(key,{$set:{started:new Date(0)}});
+        proof.concurrent=await submit(second);
+      }
+      return create.apply(this,args);
+    });
+    result=await submit(first);
+    hook.mock.restore();
+    if(fault!=='posting'){
+      // Restore the exact persisted claim as it would remain after process loss.
+      await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:200}});
+      proof.raisedLimit=200;
+      original.started=new Date(0);
+      if(fault==='legacy')delete original.phase;
+      if(fault==='wrong outlet')original.branch_id=otherBranch;
+      if(fault==='wrong review')original.checkout='assist-cash-'+new ObjectId();
+      if(fault==='wrong customer')await db.collection('sales').updateOne({...scope,customer_id:customer},{$set:{customer_id:alternate}});
+      if(fault==='pending')await db.collection('sales').updateOne({...scope,customer_id:customer},{$set:{assist_posting_pending:true}});
+      await claims.insertOne(original);
+    }
+    retry=await submit(second);
+    if(fault==='wrong customer')await db.collection('sales').updateOne({...scope,customer_id:alternate},{$set:{customer_id:customer}});
+  }
+  const after=await inspect(),remaining=await current();
+  Object.assign(proof,{result,retry,after,claimRemaining:!!remaining,originalOwner:!!remaining && String(remaining.owner)===String(original?.owner)});
+  save();
+  if(['acquire','transition'].includes(fault)){
+    assert.equal(result.status,503);
+    assert.deepEqual(proof.afterFault,before);
+    assert.equal(retry.status,200);
+  }else if(fault==='fresh'){
+    assert.equal(proof.takeover.status,409);
+    assert.equal(result.status,200);
+    assert.equal(retry.duplicate,true);
+  }else if(fault==='checking'){
+    assert.equal(proof.takeover.status,200);
+    assert.equal(result.status,409);
+    assert.equal(retry.status,400);
+  }else{
+    assert.equal(result.status,200);
+    if(fault==='posting')assert.equal(proof.concurrent.status,409);
+    if(['pending','wrong outlet','legacy','wrong customer','wrong review'].includes(fault)){
+      assert.equal(retry.status,409);
+      assert.ok(proof.originalOwner);
+      await claims.deleteOne({...key,owner:original.owner});
+    }else{
+      assert.equal(retry.status,fault==='posting'?400:200);
+      if(['release','reply'].includes(fault))assert.equal(retry.duplicate,true);
+    }
+  }
+  if('locked' in proof)assert.equal(proof.locked,false);
+  assert.equal(await current(),null);
+  const count=fault==='posted'?2:1;
+  assert.deepEqual([after.stock,after.logs,after.receipts.length],[10-count*2,count,count]);
+  assert.ok(after.receipts.every(row=>row.payment_pending===100));
 });
 
 test('credit checkout counts partial payments once alongside unpaid receipts and independent ledger balances',async t=>{

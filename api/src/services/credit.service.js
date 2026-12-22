@@ -105,22 +105,62 @@ class CreditService {
   // ============================ outstanding ============================
 
   // The balance is company-wide, so simultaneous outlets must share this key.
-  // Never expire a claim while the original writer could still commit a sale.
-  async claimCheckout(customerId) {
+  async claimCheckout(customerId, branchId, assistKey) {
     const db = await BaseModel.getDb();
     const claims = db.collection('credit_checkout_claims');
     const license = BaseModel.license;
-    const _id = { license: String(license), customer: String(oid(customerId)) };
-    const owner = new ObjectId();
+    const customer = oid(customerId);
+    const _id = { license: String(license), customer: String(customer) };
+    const key = { _id, license, owner: new ObjectId() };
+    const claim = { ...key, branch_id: oid(branchId), started: new Date(), phase: 'checking' };
+    if (/^assist-cash-[a-f0-9]{24}$/.test(assistKey || '')) claim.checkout = assistKey;
+
+    // A lost acknowledgement may mean the write already succeeded. Retrying
+    // with this exact owner cannot release a replacement checkout.
+    const release = async () => {
+      try {
+        await claims.deleteOne(key);
+      } catch {
+        await claims.deleteOne(key);
+      }
+    };
     try {
-      await claims.insertOne({ _id, license, owner, started: new Date() });
+      try {
+        await claims.insertOne(claim);
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        const prior = await claims.findOne({ _id, license }, { readPreference: 'primary' });
+        if (!prior || !prior.owner || !(prior.started instanceof Date)) return null;
+        // Only an uncommitted check can be displaced by age. The owner must
+        // still win the conditional transition below before touching stock.
+        const abandoned = prior.phase === 'checking' && Date.now() - prior.started.getTime() >= 120000;
+        if (!abandoned) {
+          if (prior.phase !== 'posting' || !prior.branch_id ||
+              !/^assist-cash-[a-f0-9]{24}$/.test(prior.checkout || '')) return null;
+          // The server-issued review key is unique within this company. A
+          // receipt still waiting for stock or audit posting is insufficient.
+          const posted = await db.collection('sales').findOne({
+            license, branch_id: prior.branch_id, customer_id: customer,
+            billing_transaction_id: prior.checkout, sale_process: 'Add',
+            assist_posting_pending: { $exists: false },
+          }, { projection: { _id: 1 }, readPreference: 'primary', readConcern: { level: 'majority' } });
+          if (!posted) return null;
+        }
+        const replaced = await claims.replaceOne({
+          _id, license, owner: prior.owner, phase: prior.phase, started: prior.started,
+        }, claim);
+        if (replaced.modifiedCount !== 1) return null;
+      }
     } catch (error) {
-      if (error.code === 11000) return null;
+      await release();
       throw error;
     }
-    return async () => {
-      const released = await claims.deleteOne({ _id, license, owner });
-      if (released.deletedCount !== 1) throw new Error('Credit checkout claim was not released');
+    return {
+      release,
+      beginPosting: async () => {
+        const changed = await claims.updateOne({ ...key, phase: 'checking' }, { $set: { phase: 'posting' } });
+        return changed.modifiedCount === 1;
+      },
     };
   }
 

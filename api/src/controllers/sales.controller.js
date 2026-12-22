@@ -839,15 +839,15 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
-    let releaseCredit;
+    let creditClaim;
     const finishCredit = async () => {
-      if (!releaseCredit) return;
+      if (!creditClaim) return;
       try {
-        await releaseCredit();
+        await creditClaim.release();
       } catch (error) {
         console.error('[credit] verify checkout claim before retrying', error.message);
       }
-      releaseCredit = null;
+      creditClaim = null;
     };
     try {
       let payload = req.createSalePayload || req.body;
@@ -923,16 +923,24 @@ class SalesController extends BaseController {
         let creditCheck;
         if (payload.customer_id && (String(payload.unpaid) === 'true' || String(payload.partial_check) === 'true')) {
           try {
-            releaseCredit = await creditService.claimCheckout(payload.customer_id);
-            if (!releaseCredit) creditCheck = { blocked: true, statusCode: 409,
+            creditClaim = await creditService.claimCheckout(payload.customer_id, context.branchId, req.assistCheckoutKey);
+            if (!creditClaim) creditCheck = { blocked: true, statusCode: 409,
               error: 'Another credit checkout is pending for this customer. Check Sales History before retrying.' };
           } catch {
             creditCheck = { blocked: true, statusCode: 503, error: 'Customer credit is unavailable. Retry the sale.' };
           }
         }
         creditCheck ??= await this.checkCustomerCreditLimit(req, payload);
+        if (creditClaim && !creditCheck.blocked) {
+          try {
+            if (!await creditClaim.beginPosting()) creditCheck = { blocked: true, statusCode: 409,
+              error: 'Customer credit changed during checkout. Review the balance before retrying.' };
+          } catch {
+            creditCheck = { blocked: true, statusCode: 503, error: 'Customer credit could not be verified. Retry the sale.' };
+          }
+        }
         if (creditCheck.blocked) {
-          if (releaseCredit) await finishCredit();
+          if (creditClaim) await finishCredit();
           // No stock or sale was attempted. Allow a fresh check on the same review.
           if (req.assistCheckoutKey && req.releaseRejectedStock && !(await req.releaseRejectedStock()))
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
@@ -964,7 +972,7 @@ class SalesController extends BaseController {
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)
         : await salesService.processSale(payload, '', processValue, context);
-      if (releaseCredit) await finishCredit();
+      if (creditClaim) await finishCredit();
 
       if (!result || typeof result !== 'object') {
         return this.error(res, ERROR_MESSAGES.FAILED_TO_SAVE_SALE_UNEXPECTED, 500);
@@ -1065,7 +1073,7 @@ class SalesController extends BaseController {
         return res.status(error.status).json({ error: { code: error.code } });
       next(error);
     } finally {
-      if (releaseCredit) await finishCredit();
+      if (creditClaim) await finishCredit();
     }
   }
 
