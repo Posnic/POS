@@ -1094,6 +1094,13 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         return !invalid;
     }
     on(given,'focus',()=>given.select());
+    on(given,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !keyboard.active())return;
+        event.preventDefault();
+        // A scanner suffix or held key must never submit the payment.
+        if(!event.repeat && !pending && !uncertain && !confirm.disabled)confirm.focus();
+    });
     on(given,'input',()=>{
         if(!quote || pending || uncertain || changePanel.hidden) return;
         cashEdited=true;
@@ -1311,6 +1318,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
+        if(keyboard.active() && !changePanel.hidden && !quote.fromQuotation)given.focus();
     }
     on(dialog,'close',()=>{
         if(!dialog.open && quote?.fromQuotation){
