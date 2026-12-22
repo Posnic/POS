@@ -625,8 +625,25 @@ test(
       await expect(product.locator('img')).toHaveAttribute('src', /^data:image\/png/);
       await page.getByTestId('item-' + String(item._id)).click();
       const before = await db.collection('sales').countDocuments();
-      await context.setOffline(true);
       await page.getByTestId('view-cart').click();
+      if (process.env.MOBILE_CUSTOMER_LOOKUP === '1') {
+        await db
+          .collection('customers')
+          .insertOne({
+            name: 'Tea shopper',
+            phone: '9345678999',
+            license: branch.license,
+            branch_id: branch._id,
+          });
+        await page.getByRole('button', { name: /Add customer/ }).click();
+        await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Tea shopper');
+        await page.getByRole('button', { name: /Search branch/ }).click();
+        await expect(page.getByText('Tea shopper', { exact: true })).toBeVisible();
+        await expect(page.getByText(/9345678999/)).toHaveCount(0);
+        await page.getByText('Tea shopper', { exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Tea shopper', exact: true })).toBeVisible();
+      }
+      await context.setOffline(true);
       await page.getByTestId('take-payment').click();
       await page.getByRole('button', { name: /^Cash ·/ }).click();
       await page.getByTestId('cash-received').fill('20');
@@ -640,6 +657,8 @@ test(
       const saved = await db.collection('sales').findOne({ sales_total: 12.6 });
       assert.ok(saved);
       assert.equal(saved.payment_mode, 'Cash');
+      if (process.env.MOBILE_CUSTOMER_LOOKUP === '1')
+        assert.equal(saved.customer_name, 'Tea shopper');
       await page.screenshot({
         path: path.resolve(__dirname, '../../tmp/mobile-pos-live-sale.png'),
       });
@@ -1559,4 +1578,47 @@ test('mobile cable discount is charged once from its downloaded catalogue', asyn
   } finally {
     await db.collection('items').deleteOne({ _id: cable._id });
   }
+});
+
+test('branch customer search masks phones, requires access and reuses one record on replay', async () => {
+  const customers = db.collection('customers');
+  const person = {
+    _id: new ObjectId(),
+    branch_id: branch._id,
+    license: branch.license,
+    name: 'Find [me]',
+    phone: '9000012345',
+  };
+  const other = { ...person, _id: new ObjectId(), branch_id: new ObjectId() };
+  const deleted = { ...person, _id: new ObjectId(), is_deleted: true };
+  await customers.insertMany([person, other, deleted]);
+  const body = { query: '[me]' };
+  const result = await mobile.searchCustomers({ ...req, body });
+  assert.deepEqual(result.customers, [
+    { id: 'branch_' + person._id, name: person.name, phone: '2345' },
+  ]);
+  assert.equal(
+    (await mobile.searchCustomers({ ...req, body: { query: '12345' } })).customers.length,
+    1
+  );
+  await assert.rejects(
+    mobile.searchCustomers({ ...req, body, user: { ...user, usertype: 'staff', access: {} } }),
+    /not permitted/
+  );
+  await assert.rejects(mobile.searchCustomers({ ...req, body: { query: '12' } }), /3 to 80/);
+  const grant = await mobile.bootstrap(req);
+  assert.equal(grant.shop.permissions.customerLookup, true);
+  const paid = sale({ snapshotVersion: grant.shop.snapshotVersion });
+  const send = () => mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
+  paid.cart.customer = { ...result.customers[0], id: 'branch_' + other._id };
+  await assert.rejects(send(), /no longer available/);
+  paid.cart.customer = { ...result.customers[0], name: 'Stale' };
+  const count = await customers.countDocuments();
+  const ack = await send();
+  assert.equal((await send()).serverId, ack.serverId);
+  assert.equal(await customers.countDocuments(), count);
+  const saved = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+  assert.equal(String(saved.customer_id), String(person._id));
+  assert.equal(saved.customer_name, person.name);
+  assert.equal(saved.customer_phone, person.phone);
 });

@@ -265,6 +265,7 @@ async function bootstrap(req) {
       voidLine: allowed(req.user, 'pos', 'void_line'),
       receiptPrint: allowed(req.user, 'pos', 'reprint_receipt'),
       customerWrite: allowed(req.user, 'customer'),
+      customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: false,
       manualUpi: c.config.paymentMethods.includes('upi') && c.config.upiAccounts.length > 0,
@@ -558,6 +559,18 @@ async function ingest(req, dependencies = {}) {
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
     const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])));
+    let selectedCustomer;
+    if (sale.cart.customer?.id.startsWith('branch_')) {
+      if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
+        fail('Customer lookup is not permitted.', 403);
+      const key = sale.cart.customer.id.slice(7);
+      if (!/^[a-f0-9]{24}$/.test(key)) fail('Invalid customer.');
+      selectedCustomer = await req.db
+        .collection('customers')
+        .findOne({ ...customerScope(c), _id: oid(key) }, { projection: { name: 1, phone: 1 } });
+      if (!selectedCustomer) fail('Customer is no longer available at this branch.', 409);
+      immutable.cart = { ...sale.cart, customer: customerSummary(selectedCustomer) };
+    }
     const serverId = new ObjectId();
     const ack = {
       saleId: localId,
@@ -569,6 +582,7 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      ...(selectedCustomer ? { selectedCustomer } : {}),
       lines,
       serverId,
       ack,
@@ -597,8 +611,9 @@ async function finish(db, intent, c, deps = {}) {
   // Stable customer ids prevent a replay creating another customer. A phone
   // number is not silently treated as identity (family members can share one).
   let customerId;
-  const customer = sale.cart.customer;
-  if (customer) {
+  const customer = intent.selectedCustomer || sale.cart.customer;
+  if (intent.selectedCustomer) customerId = intent.selectedCustomer._id;
+  else if (customer) {
     if (
       typeof customer.id !== 'string' ||
       typeof customer.name !== 'string' ||
@@ -818,6 +833,51 @@ async function finish(db, intent, c, deps = {}) {
     /* periodic scanner remains available */
   }
 }
+function canLookupCustomer(user) {
+  return allowed(user, 'sales') && allowed(user, 'customer') && allowed(user, 'customer', 'read');
+}
+function customerScope(c) {
+  return {
+    license: c.license,
+    branch_id: c.branchId,
+    is_deleted: { $ne: true },
+    status: { $in: ['active', null] },
+  };
+}
+function customerSummary(row) {
+  return {
+    id: 'branch_' + id(row._id),
+    name: String(row.name || '').slice(0, 200),
+    phone: String(row.phone || '')
+      .replace(/[^0-9]/g, '')
+      .slice(-4),
+  };
+}
+async function searchCustomers(req) {
+  const c = await context(req);
+  if (!req.handsetDevice || !canLookupCustomer(req.user))
+    fail('Customer lookup is not permitted.', 403);
+  const query = req.body?.query;
+  if (typeof query !== 'string' || query.trim().length < 3 || query.length > 80)
+    fail('Enter 3 to 80 characters.');
+  const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(literal, 'i');
+  const customers = await req.db
+    .collection('customers')
+    .find(
+      { ...customerScope(c), $or: [{ name: match }, { phone: match }] },
+      { projection: { name: 1, phone: 1 } }
+    )
+    .sort({ name: 1, _id: 1 })
+    .limit(10)
+    .toArray();
+  return {
+    shopId: c.shopId,
+    branchId: id(c.branchId),
+    staffId: id(c.userId),
+    customers: customers.map(customerSummary),
+  };
+}
 // Receipt lookup is scoped to the signed-in cashier and branch, including owners.
 // It cannot expose another cashier's receipts through a client-supplied identity.
 async function receipts(req) {
@@ -978,6 +1038,7 @@ module.exports = {
   deliveryStatus,
   cataloguePage,
   receipts,
+  searchCustomers,
   bootstrap,
   ingest,
   finish,
