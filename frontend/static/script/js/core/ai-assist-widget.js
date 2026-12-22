@@ -4325,6 +4325,9 @@ $(function () {
         const label=$('<strong>').text(compact?i18n.t('lang_print','Print'):i18n.t('lang_print_receipt','Print receipt')).appendTo(button);
         if(!compact)$('<span class="assist-print-number">').text(receipt.number).appendTo(button);
         refreshApprovalButtons();
+        // The device can finish preparing a job after a same-window sign-in.
+        // Check every destination and discard late acknowledgements or retry controls.
+        const current=()=>revision===turn && currentChatSession() && button[0].isConnected;
         let printError;
         async function print(confirmed){
             if(!button.is('[data-pending-receipt]'))return;
@@ -4335,26 +4338,27 @@ $(function () {
             try{
                 const data=await request('receipts/'+encodeURIComponent(receipt.id)+'/print',{confirmed});
                 if(changingAccess)await changingAccess;
-                if(revision!==turn)return;
+                if(!current())return;
                 if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
                 if(!/^[a-f\d]{24}$/i.test(data.id) || data.id.toLowerCase()!==String(receipt.id).toLowerCase())
                     throw Error('Invalid receipt reference.');
                 if(typeof PosnicPro.sales?.view?.printSale!=='function')
                     throw Error('Open Sales History to print this receipt.');
                 const beforeDispatch=()=>{
-                    if(revision!==turn || !button[0].isConnected || panel.prop('hidden') || changingAccess ||
+                    if(!current() || panel.prop('hidden') || changingAccess ||
                        !access.cloud || access.mode==='read' || (!confirmed && access.mode!=='auto'))
                         throw Error('Printing stopped. Check your access before trying again.');
                 };
                 const result=await PosnicPro.sales.view.printSale(data.id,'sale',false,undefined,
                     {propagateFailure:true,preserveWorkspace:true,beforeDispatch});
+                if(!current())return;
                 if(result?.success!==true)throw Error('Print request unconfirmed. Check the printer before trying again.');
                 button.addClass('assist-print-requested');
                 glyph.html(icon('check'));
                 label.text(i18n.t('lang_print_requested','Print requested'));
                 if(confirmed)revealReceiptAction(button[0]);
             }catch(error){
-                if(revision!==turn)return;
+                if(!current())return;
                 if(error?.code==='PARTIAL_RECEIPT'){
                     button.addClass('assist-print-partial');
                     label.text(i18n.t('lang_check_printers','Check printers'));
