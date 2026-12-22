@@ -133,7 +133,10 @@ async function inspect(req,claim){
 
 async function review(req,res){
   const {id,signature,lines}=req.body;
-  const {doc,data}=await inspect(req,{id,signature});
+  res.set('Cache-Control','private, no-store');
+  const {doc,data,verifyAccess}=await inspect(req,{id,signature});
+  // Both the outstanding quantities and the signed review disclose shop data.
+  await verifyAccess();
   if(lines===undefined)return res.json({type:'success',data});
   if(!Array.isArray(lines)||!lines.length||lines.length>data.pending.length)fail('Enter quantities received.');
   const selected=new Set();

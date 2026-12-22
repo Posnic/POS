@@ -602,7 +602,9 @@ const approvalFilter = (doc) =>
   Object.fromEntries(reviewFields.map((key) => [key, doc[key] ?? null]));
 
 async function review(req, res) {
+  res.set('Cache-Control', 'private, no-store');
   const prefs = await authorize(req);
+  const verifyAccess = require('./ai-assist-verified-read').beforeWrite(req, prefs);
   const { id, amount, reference, signature } = req.body;
   if (
     typeof id !== 'string' ||
@@ -653,6 +655,8 @@ async function review(req, res) {
   if (money.toMinor(paid, policy) !== value.paid + delta ||
       money.toMinor(due, policy) !== value.remaining - delta)
     fail('Check the payment and balance precision before recording this amount.');
+  // The purchase and the refreshed balance report both require current access.
+  await verifyAccess();
   const token = jwt.sign(
     {
       ...platform.scope(req),

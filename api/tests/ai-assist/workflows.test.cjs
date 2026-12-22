@@ -45040,6 +45040,84 @@ for(const route of ['native','assist']){
   });
 }
 
+for(const kind of ['payment','delivery','lines'])for(const change of ['operator','mode','preference'])
+test('supplier review rechecks '+change+' while loading '+kind,async t=>{
+  const payment=kind==='payment',action=payment?'supplier_payment':'purchase_receive';
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const allow=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?[action]:[]}},{upsert:true});
+  const branches=db.collection('branches'),users=db.collection('users');
+  const previous=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  t.after(()=>branches.replaceOne({_id:branch},previous));
+  await allow(true);
+  await setMode('ask');
+  const purchases=db.collection('receivings');
+  const sku=await item('SUPPLY98',{company_price:12.5});
+  let request;
+  if(payment){
+    const {insertedId}=await purchases.insertOne({...scope,receiving_id:'PAY98',supplier_name:'Town Supply',
+      currencyCode:'INR',receiving_status:'Received',date:new Date(),total_amount:170,items_total:170,
+      paid_amount:20,balance:150,payment_status:'partial'});
+    const report=await ask('Show pending supplier payments');
+    request={id:String(insertedId),signature:report.scope.signature,amount:'45.50',reference:'TX98'};
+  }else{
+    const purchase=await call('/api/receivings',{method:'POST',body:{
+      supplier_id:String(new ObjectId()),supplier_name:'Town Supply',status:'Open',invoice_total_declared:125,
+      items:[{item_id:String(sku),item_name:'Tea',item_quantity:10,item_tax:0}]
+    }});
+    const report=await ask('Record goods received from a supplier.');
+    request=report.deliveries.find(d=>d.id===purchase.receiving_id);
+    assert.ok(request);
+    if(kind==='delivery')request={...request,lines:[{item_id:String(sku),qty:'3.5'}]};
+  }
+  const route=payment?'supplier-payments/review':'deliveries/review';
+  const check=async()=>{
+    const review=await post(route,request);
+    assert.equal(!!review.token,kind!=='lines');
+    if(payment)assert.deepEqual([review.previous,review.amount,review.paid,review.due],['20.00','45.50','65.50','104.50']);
+    else if(kind==='lines')assert.equal(review.pending[0].remaining,10);
+    else assert.equal(review.items[0].qty,3.5);
+  };
+  await check();
+  const snapshot=()=>Promise.all(['receivings','items','stocklogs','transaction'].map(name=>
+    db.collection(name).find(scope).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  const update=async enabled=>{
+    if(change==='operator')await users.updateOne({_id:owner},{$set:{isActive:enabled,status:enabled?'active':'inactive'}});
+    if(change==='mode')await setMode(enabled?'ask':'read');
+    if(change==='preference')await allow(enabled);
+  };
+  const proto=Object.getPrototypeOf(purchases),find=proto.findOne;
+  let changed=false;
+  const hook=t.mock.method(proto,'findOne',async function(...args){
+    const row=await find.apply(this,args);
+    if(!changed && this.collectionName==='receivings' && String(row?._id)===request.id){
+      changed=true;
+      await update(false);
+    }
+    return row;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',body:JSON.stringify(request),
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  }finally{
+    hook.mock.restore();
+    await update(true);
+  }
+  const body=await response.json();
+  assert.deepEqual(await snapshot(),before);
+  await check();
+  assert.deepEqual(await snapshot(),before);
+  const evidence={kind,change,changed,status:response.status,returnedData:body.data!=null,
+    issued:!!body.data?.token,cache:response.headers.get('cache-control'),unchanged:true,restored:true};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,kind+'-'+change+'.json'),JSON.stringify(evidence,null,2));
+  assert.ok(changed);
+  assert.equal(response.status,403);
+  assert.equal(evidence.returnedData,false);
+  assert.equal(evidence.issued,false);
+  assert.match(evidence.cache,/no-store/);
+});
+
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);
