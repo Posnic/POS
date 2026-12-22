@@ -52,6 +52,37 @@ test(`api engine and frontend port agree on every field across ${VECTORS.length}
   }
 });
 
+test('weighed lines round exact half-cent taxes up after applying discounts', () => {
+  // Independent integer calculation for three quarters of a unit at 5%.
+  // Tax is 1/21 of an inclusive price or 1/20 of an exclusive price.
+  for (const [taxType, cents, percent, expected] of [
+    ['inclusive', 5642, 0, 202],
+    ['inclusive', 8260, 10, 266],
+    ['inclusive', 7672, 25, 206],
+    ['exclusive', 5480, 0, 206],
+    ['exclusive', 13200, 10, 446],
+    ['exclusive', 8480, 25, 239],
+  ]) {
+    const denominator = 4 * 100 * (taxType === 'inclusive' ? 21 : 20);
+    for (const delta of [-1, 0, 1]) {
+      const numerator = (cents + delta) * 3 * (100 - percent);
+      const rounded = Math.floor((numerator + denominator / 2) / denominator);
+      if (!delta) {
+        assert.equal(numerator % denominator, denominator / 2);
+        assert.equal(rounded, expected);
+      }
+      const price = (cents + delta) / 100;
+      for (const engine of [api, fe]) {
+        const result = engine.computeLineTax({
+          sellingPrice: price, itemQuantity: 0.75, itemAmount: price * 0.75,
+          taxType, itemTax: 5, discountPercentage: percent, currencyFactor: 100,
+        });
+        assert.equal(result.taxForItem, rounded / 100, [taxType, cents, percent, delta].join('/'));
+      }
+    }
+  }
+});
+
 test('both engines expose the same surface', () => {
   assert.deepStrictEqual(Object.keys(fe).sort(), Object.keys(api).sort());
   assert.strictEqual(fe.round2(30.505), api.round2(30.505));

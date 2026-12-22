@@ -24,6 +24,52 @@
         return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
     }
 
+    // Catalog discounts apply to the pre-tax price, including when the shelf
+    // price already contains tax. Keep the rate and weighed quantity as ratios
+    // until the final division. Round only the stored line tax to minor units.
+    function discountedCatalogLine(price, quantity, tax, type, amount, percent, factor) {
+      const unit = Math.round(price * factor);
+      const weight = Math.round(quantity * 1000);
+      const rate = Math.round(tax * 100);
+      const fixed = Math.round(amount * factor);
+      const bp = Math.round(percent * 100);
+      if (![factor, unit, weight, rate, fixed, bp].every(Number.isSafeInteger) ||
+          factor <= 0 || unit <= 0 || weight <= 0 || rate < 0 || fixed < 0 || bp < 0 || bp > 10000 ||
+          unit / factor !== price || weight / 1000 !== quantity || rate / 100 !== tax ||
+          fixed / factor !== amount || bp / 100 !== percent) return;
+
+      const full = 10000n;
+      const taxRate = BigInt(rate);
+      const grossRate = full + taxRate;
+      const basis = type === 'exclusive' ? full : grossRate;
+      const units = BigInt(weight);
+      const before = BigInt(unit) * units * full;
+      // A fixed per-unit discount takes precedence over the percentage.
+      const reduction = fixed ? BigInt(fixed) * units * basis * full : before * BigInt(bp);
+      const net = before * full - reduction;
+      if (net < 0n) return;
+      const divisor = 1000n * basis * full;
+      const taxMinor = net * taxRate;
+      const denominator = divisor * full;
+      const currency = BigInt(factor);
+      const value = (n, d) => {
+        const den = d * currency;
+        // Cancel common factors before converting large intermediates to Number.
+        let a = n, b = den;
+        while (b) [a, b] = [b, a % b];
+        return Number(n / a) / Number(den / a);
+      };
+      return {
+        subtotal: value(before, 1000n * basis),
+        discount: value(reduction, divisor),
+        tax: value(taxMinor, denominator),
+        taxForItem: Number((taxMinor + denominator / 2n) / denominator) / factor,
+        total: value(net * grossRate, denominator),
+        effectiveTax: tax,
+        effectiveTaxType: type,
+      };
+    }
+
     function computeLineTax(line) {
         var itemAmount = Number(line.itemAmount) || 0;
         var sellingPrice = Number(line.sellingPrice) || 0;
@@ -52,6 +98,13 @@
         var effectiveTaxType = taxType;
 
         var tax_price, tax_itemprice, tax_discount_multiple, tax_quantity_multiple;
+
+        if ((discountAmount > 0 || discountPercentage > 0) && !line.roundGrossUnit &&
+            itemAmount === sellingPrice * itemQuantity && !(gstAmount > 0 && itemTax <= 0)) {
+          const priced = discountedCatalogLine(sellingPrice, itemQuantity, itemTax, taxType,
+            discountAmount, discountPercentage, factor);
+          if (priced) return priced;
+        }
 
         if (discountAmount > 0 && itemTax > 0) {
             var itemDiscountAmountMultiple = discountAmount * itemQuantity;
@@ -94,39 +147,42 @@
                 taxForItem = roundTax(tax);
             }
         } else if (itemTax > 0) {
-            if (taxType === 'exclusive') {
-                // Keep exact minor units through multiplication for whole quantities
-                // and currency-aligned prices. Preserve custom and weighed amounts.
-                var priceMinor = Math.round(sellingPrice * factor);
-                var rate = Math.round(itemTax * 100);
-                var baseMinor = priceMinor * itemQuantity;
-                var taxNumerator = baseMinor * rate;
-                var denominator = factor * 10000;
-                var gross = baseMinor * 10000 + taxNumerator;
-                if (!line.roundGrossUnit && Number.isSafeInteger(itemQuantity) && sellingPrice > 0 &&
-                    priceMinor / factor === sellingPrice && rate / 100 === itemTax &&
-                    itemAmount === sellingPrice * itemQuantity &&
-                    [priceMinor,rate,baseMinor,taxNumerator,denominator,gross].every(Number.isSafeInteger)) {
-                  tax = taxNumerator / denominator;
-                  total = gross / denominator;
-                  taxForItem = Math.round(taxNumerator / 10000) / factor;
-                } else {
-                  tax = (itemAmount / 100) * itemTax;
-                  total = itemAmount + tax;
-                  taxForItem = roundTax(tax);
-                }
-                discount = 0;
-                subtotal = itemAmount;
-            } else {
-                total = itemAmount;
-                tax_price = (sellingPrice * itemTax) / (100 + itemTax);
-                tax_itemprice = sellingPrice - tax_price;
-                tax_quantity_multiple = tax_itemprice * itemQuantity;
-                tax = (tax_quantity_multiple / 100) * itemTax;
-                discount = 0;
-                subtotal = tax_quantity_multiple;
-                taxForItem = roundTax(tax);
-            }
+          // Retain thousandths of a unit through the tax calculation. Multiplying
+          // the price as a float first can turn 43.155 into 43.154999999999994.
+          // Preserve custom line amounts, gross-unit pricing and finer quantities.
+          const priceMinor = Math.round(sellingPrice * factor);
+          const rate = Math.round(itemTax * 100);
+          const scale = Number.isInteger(itemQuantity) ? 1 : 1000;
+          const quantity = Math.round(itemQuantity * scale);
+          const base = priceMinor * quantity;
+          const exclusive = taxType === 'exclusive';
+          const divisor = scale * (exclusive ? 10000 : 10000 + rate);
+          const taxNumerator = base * rate;
+          const gross = base * (10000 + rate);
+          const denominator = factor * divisor;
+          if (!line.roundGrossUnit && sellingPrice > 0 && quantity > 0 &&
+              priceMinor / factor === sellingPrice && rate / 100 === itemTax &&
+              quantity / scale === itemQuantity && itemAmount === sellingPrice * itemQuantity &&
+              [priceMinor, rate, quantity, base, taxNumerator, denominator, gross].every(Number.isSafeInteger)) {
+            tax = taxNumerator / denominator;
+            total = gross / denominator;
+            taxForItem = Math.round(taxNumerator / divisor) / factor;
+            subtotal = exclusive ? base / (factor * scale) : (base * 10000) / denominator;
+          } else if (exclusive) {
+            tax = (itemAmount / 100) * itemTax;
+            total = itemAmount + tax;
+            taxForItem = roundTax(tax);
+            subtotal = itemAmount;
+          } else {
+            total = itemAmount;
+            const tax_price = (sellingPrice * itemTax) / (100 + itemTax);
+            const tax_itemprice = sellingPrice - tax_price;
+            const tax_quantity_multiple = tax_itemprice * itemQuantity;
+            tax = (tax_quantity_multiple / 100) * itemTax;
+            subtotal = tax_quantity_multiple;
+            taxForItem = roundTax(tax);
+          }
+          discount = 0;
         } else if (discountAmount > 0) {
             var amtMultiple = discountAmount * itemQuantity;
             total = itemAmount - amtMultiple;

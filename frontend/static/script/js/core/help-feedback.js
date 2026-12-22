@@ -14,7 +14,7 @@
         node.hidden = false;
         node.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
         node.textContent = message;
-        node.scrollIntoView({block:'nearest',behavior:'instant'});
+        if (typeof node.scrollIntoView === 'function') node.scrollIntoView({block:'nearest',behavior:'instant'});
     }
     function clearAttachmentError() {
         if (field('transcript').getAttribute('aria-invalid') !== 'true') return;
