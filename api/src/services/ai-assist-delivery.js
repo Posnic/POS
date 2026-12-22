@@ -1,4 +1,5 @@
 'use strict';
+const approvalDeadline = require('./ai-assist-approval-deadline');
 const crypto=require('node:crypto');
 const jwt=require('jsonwebtoken');
 const {ObjectId}=require('mongodb');
@@ -201,6 +202,7 @@ async function status(req,res){
       Math.abs(Number(line.item_quantity)-Number(line.qty_received)-item.remaining+item.qty)<1e-9;
   }))return unresolved();
   await verifyAccess();
+  if(!approvalDeadline.current(claim))return unresolved();
   return res.json({type:'success',data:{receiving_status:doc.receiving_status,verified:true}});
 }
 
@@ -211,7 +213,9 @@ async function confirm(req,res){
   if(!claim.items.every(i=>data.pending.some(p=>p.item_id===i.item_id && p.name===i.name && p.sku===i.sku)))
     fail('Product details changed. Review this delivery again.',409);
   req.params.id=claim.id;
-  req.assistDelivery={verifyAccess,productFilters,verify:fingerprint,approvalFilter,signature:claim.signature,eventId:claim.jti};
+  req.assistDelivery={verifyAccess,productFilters,verify:fingerprint,
+    approvalFilter:receipt=>({...approvalFilter(receipt),...approvalDeadline.filter(claim)}),
+    signature:claim.signature,eventId:claim.jti};
   req.body={lines:claim.items.map(({item_id,qty})=>({item_id,qty}))};
   return require('../controllers/receivings.controller').receive(req,res);
 }

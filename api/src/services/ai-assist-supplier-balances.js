@@ -1,4 +1,5 @@
 'use strict';
+const approvalDeadline = require('./ai-assist-approval-deadline');
 
 const { paymentScope } = require('./purchase-visibility');
 const crypto = require('node:crypto');
@@ -709,6 +710,7 @@ async function checkedReview(req) {
 // A payment reference can be typed on another till. Only the original event,
 // with matching amounts and operator, proves this particular approval settled.
 function settled(invoice, claim) {
+  if (!approvalDeadline.current(claim)) return false;
   if (
     !invoice ||
     invoice.is_deleted ||
@@ -776,7 +778,7 @@ async function confirm(req, res) {
     verify: fingerprint,
     creditedTotal: (doc) => creditedTotal(doc, money.snapshot(doc)),
     expectedDue: claim.due,
-    approvalFilter,
+    approvalFilter: invoice => ({ ...approvalFilter(invoice), ...approvalDeadline.filter(claim) }),
     eventId: claim.jti,
     settled: (invoice) => settled(invoice, claim),
   };

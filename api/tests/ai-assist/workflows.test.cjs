@@ -45155,8 +45155,7 @@ for(const route of ['native','assist']){
   });
 }
 
-for(const kind of ['payment','delivery','lines'])for(const change of ['operator','mode','preference'])
-test('supplier review rechecks '+change+' while loading '+kind,async t=>{
+async function supplierReviewFixture(t,kind){
   const payment=kind==='payment',action=payment?'supplier_payment':'purchase_receive';
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const allow=enabled=>prefs.updateOne(key,{$set:{allowed_actions:enabled?[action]:[]}},{upsert:true});
@@ -45185,6 +45184,73 @@ test('supplier review rechecks '+change+' while loading '+kind,async t=>{
     if(kind==='delivery')request={...request,lines:[{item_id:String(sku),qty:'3.5'}]};
   }
   const route=payment?'supplier-payments/review':'deliveries/review';
+  return {payment,allow,users,purchases,sku,request,route};
+}
+
+for(const kind of ['payment','delivery'])for(const stage of ['confirm','status'])
+test('supplier approval expires during '+kind+' '+stage,async t=>{
+  const {payment,route,purchases,request,sku}=await supplierReviewFixture(t,kind);
+  const base=payment?'supplier-payments/':'deliveries/';
+  const sign=jwt.sign;
+  const short=t.mock.method(jwt,'sign',function(payload,key,options,...rest){
+    if(['posnic-assist-delivery','posnic-assist-supplier-payment'].includes(options?.audience))
+      options={...options,expiresIn:4};
+    return sign.call(this,payload,key,options,...rest);
+  });
+  const {token:approval}=await post(route,request);
+  short.mock.restore();
+  const deadline=jwt.decode(approval).exp*1000;
+  assert.ok(deadline>Date.now() && deadline<=Date.now()+4000);
+  const body={token:approval};
+  const snapshot=async()=>{
+    const doc=await purchases.findOne({_id:new ObjectId(request.id)});
+    return {paid:doc.paid_amount??0,due:doc.balance??null,entries:doc.payment_history?.length||0,
+      received:doc.items?.[0]?.qty_received||0,reserved:!!doc.stock_movement_pending,
+      stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+      logs:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku,process:'Receive Purchase'})};
+  };
+  const initial=await snapshot();
+  if(stage==='status')await post(base+'confirm',body);
+  const before=await snapshot(),method=stage==='confirm'?'updateOne':'findOne';
+  const proto=Object.getPrototypeOf(purchases),original=proto[method];
+  let waited=false;
+  const hook=t.mock.method(proto,method,async function(...args){
+    if(!waited && this.collectionName==='receivings' && String(args[0]?._id)===request.id &&
+       (stage==='status'||args[1]?.$push?.payment_history||args[1]?.$set?.stock_movement_pending)){
+      waited=true;
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now())+40));
+    }
+    return original.apply(this,args);
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+base+stage,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(body)});
+  }finally{hook.mock.restore();}
+  const reply=await response.json(),after=await snapshot();
+  const evidence={kind,stage,waited,status:response.status,returned:reply.data!=null,initial,before,after};
+  const save=()=>{if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,kind+'-'+stage+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.ok(waited);
+  assert.equal(response.status,409);
+  assert.equal(evidence.returned,false);
+  assert.deepEqual(after,before);
+  if(stage==='confirm'){
+    const fresh={token:(await post(route,request)).token};
+    await post(base+'confirm',fresh);
+    assert.equal((await post(base+'status',fresh)).verified,true);
+    await post(base+'confirm',fresh,{status:payment?200:409});
+  }
+  evidence.final=await snapshot();
+  assert.deepEqual(evidence.final,payment?{...initial,paid:65.5,due:104.5,entries:1}:
+    {...initial,received:3.5,stock:13.5,logs:1});
+  save();
+});
+
+for(const kind of ['payment','delivery','lines'])for(const change of ['operator','mode','preference'])
+test('supplier review rechecks '+change+' while loading '+kind,async t=>{
+  const {payment,allow,users,purchases,request,route}=await supplierReviewFixture(t,kind);
   const check=async()=>{
     const review=await post(route,request);
     assert.equal(!!review.token,kind!=='lines');
