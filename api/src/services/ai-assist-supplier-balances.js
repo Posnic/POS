@@ -1,5 +1,6 @@
 'use strict';
 
+const { paymentScope } = require('./purchase-visibility');
 const crypto = require('node:crypto');
 const moment = require('moment-timezone');
 const Base = require('../models/base.model');
@@ -166,20 +167,6 @@ function reconcile(doc, currency) {
   return { original, paid, credit, remaining };
 }
 
-function visiblePurchases(req) {
-  const { branchId, licenseId } = req.tenantContext;
-  return {
-    branch_id: branchId,
-    license: licenseId,
-    is_deleted: { $ne: true },
-    deleted: { $ne: true },
-    training: { $ne: true },
-    is_training: { $ne: true },
-    receiving_status: { $not: /^\s*(?:cancelled|canceled|fullreturn|draft|void|voided)\s*$/i },
-    status: { $not: /^\s*(?:cancelled|canceled|draft|void|voided)\s*$/i },
-  };
-}
-
 // Recheck record visibility, not the old amount. Settling an invoice later
 // does not invalidate a snapshot the operator still has permission to see.
 async function savedAccess(req, prefs, chats) {
@@ -213,7 +200,7 @@ async function savedAccess(req, prefs, chats) {
   const visible = new Set();
   if (ids.size) {
     const cursor = req.db.collection('receivings').find({
-      ...visiblePurchases(req), _id:{$in:Array.from(ids,id=>new ObjectId(id))},
+      ...await paymentScope(req.tenantContext), _id:{$in:Array.from(ids,id=>new ObjectId(id))},
     },{projection:{_id:1}}).maxTimeMS(15000);
     for await (const doc of cursor) visible.add(String(doc._id));
   }
@@ -233,7 +220,7 @@ async function read(req, prefs, ageSummary = false) {
   const cursor = db
     .collection('receivings')
     .find(
-      visiblePurchases(req),
+      await paymentScope(req.tenantContext),
       {
         projection: {
           ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
@@ -628,12 +615,9 @@ async function review(req, res) {
     reference.split('').some((char) => char.charCodeAt(0) < 32)
   )
     fail('Enter a positive payment amount and its reference.');
-  const { branchId, licenseId } = req.tenantContext;
-  const doc = await (
-    await Base.getDb()
-  )
-    .collection('receivings')
-    .findOne({ _id: new ObjectId(id), license: licenseId, branch_id: branchId });
+  const doc = await (await Base.getDb()).collection('receivings').findOne({
+    _id: new ObjectId(id), ...await paymentScope(req.tenantContext),
+  });
   const current = await read(req, prefs);
   const index = current.ids.indexOf(id);
   if (
@@ -770,11 +754,8 @@ function settled(invoice, claim) {
 
 async function status(req, res) {
   const {claim, verifyAccess} = await checkedReview(req);
-  const { branchId, licenseId } = req.tenantContext;
   const invoice = await (await Base.getDb()).collection('receivings').findOne({
-    _id: new ObjectId(claim.id),
-    branch_id: branchId,
-    license: licenseId,
+    _id: new ObjectId(claim.id), ...await paymentScope(req.tenantContext),
   });
   await verifyAccess();
   if (!settled(invoice, claim))

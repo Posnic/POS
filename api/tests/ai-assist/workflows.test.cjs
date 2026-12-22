@@ -43521,6 +43521,117 @@ test('payables authorization during '+flow+' after '+change+' changes',async t=>
       restored:restored.map(x=>x.length),deniedUnchanged:true,replayUnchanged:true}));
 });
 
+for(const sample of ['tagged','legacy'])for(const path of ['report','confirm','native','status']){
+  test('supplier payment visibility after hiding '+sample+' samples in '+path,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    t.after(async()=>{
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['supplier_payment']}});
+    const invoices=db.collection('receivings');
+    const base={...scope,supplier_name:'Supply',currencyCode:'INR',receiving_status:'Received',date:new Date(),
+      total_amount:170,items_total:170,paid_amount:20,balance:150,payment_status:'partial'};
+    const number=sample==='legacy'?'R-DEMO-802':'SAMPLE-802';
+    const {insertedId:_id}=await invoices.insertOne({...base,receiving_id:number,...(sample==='tagged'&&{demo_pack:'test'})});
+    const {insertedId:real}=await invoices.insertOne({...base,receiving_id:'REAL-802'});
+    t.after(()=>invoices.deleteMany({_id:{$in:[_id,real]}}));
+    const question='Show pending supplier payments';
+    const report=await ask(question);
+    const rows=view=>view.presentation.rows.map(row=>row[0]).filter(n=>[number,'REAL-802'].includes(n)).sort();
+    assert.deepEqual(rows(report),[number,'REAL-802'].sort());
+    const review={id:String(_id),amount:'25',reference:'HOLD-802',signature:report.scope.signature};
+    const {token:approval}=await post('supplier-payments/review',review);
+    const confirm=opts=>post('supplier-payments/confirm',{token:approval},opts);
+    if(path==='status')await confirm();
+    const before=await invoices.findOne({_id});
+    await show(false);
+    const proof={sample,path,question,shown:rows(report),before:[before.paid_amount,before.balance]};
+    const options={status:path==='native'?404:409,onStatus:value=>proof.http=value};
+    try{
+      if(path==='report'){
+        proof.visible=rows(await ask(question));
+        const history=await call(assistant+'history/'+report.conversation_id);
+        proof.history=history.messages.at(-1).payload.intent;
+        assert.deepEqual(proof.visible,['REAL-802']);
+        assert.equal(proof.history,'restricted');
+        await post('reports/supplier-balances',{report_branch:String(branch),signature:review.signature},options);
+        await post('supplier-payments/review',review,{status:409});
+        const fresh=await ask(question);
+        const csv=await post('reports/supplier-balances',{report_branch:String(branch),signature:fresh.scope.signature});
+        assert.ok(csv.rows.some(row=>row[0]==='REAL-802'));
+        assert.ok(!csv.rows.some(row=>row[0]===number));
+      }else if(path==='confirm')await confirm(options);
+      else if(path==='native')await call('/api/receivings/'+_id+'/paid-total',{method:'POST',...options,
+        body:{paid:45,reference:'HOLD-802',revision:0}});
+      else{
+        await post('supplier-payments/status',{token:approval},options);
+        await confirm({status:409});
+        await show(true);
+        assert.equal((await post('supplier-payments/status',{token:approval})).verified,true);
+      }
+    }finally{
+      const after=await invoices.findOne({_id});
+      proof.after=[after.paid_amount,after.balance];
+      proof.entries=after.payment_history?.length||0;
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/pay-'+sample+'-'+path+'.json',JSON.stringify(proof,null,2));
+      assert.deepEqual(after,before);
+    }
+  });
+}
+
+for(const route of ['native','assist']){
+  test('supplier payment visibility changes between lookup and write on '+route,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    await features.updateOne(scope,{$set:{module_demo_data_enable:false}},{upsert:true});
+    demo.invalidate(license);
+    t.after(async()=>{
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['supplier_payment']}});
+    const invoices=db.collection('receivings');
+    const {insertedId:_id}=await invoices.insertOne({...scope,receiving_id:'CHANGED-802',supplier_name:'Supply',
+      currencyCode:'INR',receiving_status:'Received',date:new Date(),total_amount:170,items_total:170,
+      paid_amount:20,balance:150,payment_status:'partial'});
+    t.after(()=>invoices.deleteOne({_id}));
+    const before=await invoices.findOne({_id});
+    const question='Show pending supplier payments';
+    const report=await ask(question);
+    const review=await post('supplier-payments/review',{id:String(_id),amount:'25',reference:'CHANGE-802',signature:report.scope.signature});
+    const collection=Object.getPrototypeOf(invoices),write=collection.updateOne;
+    let changed=false;
+    t.mock.method(collection,'updateOne',async function(filter,update,...args){
+      if(this.collectionName==='receivings' && _id.equals(filter._id) && update.$push?.payment_history){
+        await write.call(this,{_id},{$set:{demo_pack:'sample'}});
+        changed=true;
+      }
+      return write.call(this,filter,update,...args);
+    });
+    const proof={route,question};
+    const options={status:409,onStatus:value=>proof.http=value};
+    try{
+      if(route==='assist')await post('supplier-payments/confirm',{token:review.token},options);
+      else await call('/api/receivings/'+_id+'/paid-total',{method:'POST',...options,body:{paid:45,reference:'CHANGE-802',revision:0}});
+    }finally{
+      const after=await invoices.findOne({_id});
+      Object.assign(proof,{changed,before:[before.paid_amount,before.balance],after:[after.paid_amount,after.balance],entries:after.payment_history?.length||0});
+      if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/during-'+route+'.json',JSON.stringify(proof,null,2));
+      assert.ok(changed);
+      assert.deepEqual(after,{...before,demo_pack:'sample'});
+    }
+  });
+}
+
 test('supplier payment approval records only the reviewed increment once and rechecks role, amount and invoice',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);

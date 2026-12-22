@@ -1,4 +1,5 @@
 'use strict';
+const { purchaseScope } = require('./purchase-visibility');
 const { effectiveType } = require('../utils/access-resolver');
 
 const { ensureIndexOnce } = require('../db/ensure-index');
@@ -1309,7 +1310,7 @@ async function savedSupplierReturn(draft, s) {
   if (!payload?.expected || !ObjectId.isValid(payload.id)) return null;
   const returns = require('../models/receiving-return.model');
   const receipt = await (await collection('receivings')).findOne({
-    ...await returns.purchaseScope({ branchId: s.branch_id, licenseId: s.license }),
+    ...await purchaseScope({ branchId: s.branch_id, licenseId: s.license }),
     _id:new ObjectId(payload.id), 'items_return.returnArray.assist_action_id':String(draft._id),
   },{projection:{...returns.currencyProjection,items_return:1}});
   const events = receipt?.items_return?.filter(r=>r.returnArray?.assist_action_id===String(draft._id));

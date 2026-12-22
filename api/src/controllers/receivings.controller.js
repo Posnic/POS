@@ -1,4 +1,5 @@
 const money = require('../utils/currency');
+const { paymentScope } = require('../services/purchase-visibility');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/receivings_controller.js
 const mongoose = require('mongoose');
@@ -241,16 +242,16 @@ class ReceivingsController extends BaseController {
         typeof reference !== 'string' || !reference.trim() || reference.trim().length > 120 ||
         !Number.isSafeInteger(revision) || revision < 0)
       return this.error(res, 'Enter the total paid and a payment reference', 400);
-    const filter = { _id: new ObjectId(req.params.id), branch_id: branchId, license: licenseId };
     try {
       const invoices = (await BaseModel.getDb()).collection('receivings');
-      const invoice = await invoices.findOne(filter);
-      if (!invoice) return this.error(res, 'Purchase unavailable', 404);
+      const review = req.assistSupplierPayment;
+      const id = new ObjectId(req.params.id);
+      const invoice = await invoices.findOne({ _id: id, ...await paymentScope(req.tenantContext) });
+      if (review) await review.verifyAccess();
+      if (!invoice) return this.error(res, 'Purchase unavailable', review ? 409 : 404);
       const prior = invoice.payment_history || [];
       const referenceText = reference.trim();
       const existing = prior.find(row => row.reference === referenceText);
-      const review = req.assistSupplierPayment;
-      if (review) await review.verifyAccess();
       if (existing) {
         if (review && !review.settled(invoice)) return this.error(res, 'Check this payment reference in Purchases.', 409);
         if (existing.paid !== paid) return this.error(res, 'This reference already records another amount', 409);
@@ -294,7 +295,9 @@ class ReceivingsController extends BaseController {
       const entry = { paid, due, reference: referenceText, at, user_id: req.user._id || req.user.id,
         ...(review ? {assist_payment:review.eventId} : {}), previous_paid: invoice.paid_amount ?? null };
       const result = await invoices.updateOne({
-        ...filter, receiving_status: invoice.receiving_status, total_amount: invoice.total_amount,
+        // Keep visibility predicates separate from the approved field values.
+        _id: id, $and: [await paymentScope(req.tenantContext)],
+        receiving_status: invoice.receiving_status, total_amount: invoice.total_amount,
         currencyDigits: invoice.currencyDigits ?? null, currency_digits: invoice.currency_digits ?? null,
         currencyCode: invoice.currencyCode ?? null, currency_code: invoice.currency_code ?? null,
         items_return: invoice.items_return ?? null,

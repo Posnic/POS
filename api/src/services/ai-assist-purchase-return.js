@@ -1,5 +1,6 @@
 'use strict';
 
+const { purchaseScope } = require('./purchase-visibility');
 const BaseModel = require('../models/base.model');
 const { canRead } = require('./ai-assist-stock-received');
 const { allowed } = require('./ai-assist-operator');
@@ -181,7 +182,7 @@ async function latestReturnCandidate(req, preferences) {
   if (!canRead(req) || !allowed(req.user,'receiving','write') ||
       !platform.capabilityAllowed(preferences,'actions',req.user)) return null;
   const db = await BaseModel.getDb();
-  const row = await db.collection('receivings').findOne(await returns.purchaseScope(req.tenantContext), {
+  const row = await db.collection('receivings').findOne(await purchaseScope(req.tenantContext), {
     sort: {date:-1,_id:-1}, projection: { _id: 1, receiving_id: 1, receiving_number: 1 },
   });
   return row ? {id:String(row._id), number:row.receiving_id || row.receiving_number} : null;
@@ -192,7 +193,7 @@ async function review(req, question, preferences, request) {
     throw Object.assign(new Error('Purchase read and write access and AI Assist actions are required.'),{statusCode:403});
   const {branchId} = req.tenantContext;
   const db = await BaseModel.getDb();
-  const filter = await returns.purchaseScope(req.tenantContext);
+  const filter = await purchaseScope(req.tenantContext);
   if (request.receipt) filter._id = new ObjectId(request.receipt);
   const purchases = db.collection('receivings');
   if (request.choosePurchase) {

@@ -1,4 +1,5 @@
 const { ObjectId } = require('mongodb');
+const { purchaseScope } = require('../services/purchase-visibility');
 const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock');
 const { stockBalance } = require('../helpers/selling-units');
 const writeStockMovement = require('../utils/write-stock-movement');
@@ -96,17 +97,6 @@ function productScope(license, branch) {
       { 'branch_access.branch_id': { $in: outlets } },
       { 'branch_access.0': { $exists: false }, branch_id: { $in: outlets } },
     ],
-  };
-}
-
-// Use the same purchase scope for preview, native and approved returns,
-// and later verification. Older sample purchases only have a receipt prefix.
-async function purchaseScope({ licenseId, branchId }) {
-  const license = new ObjectId(String(licenseId));
-  const branch = new ObjectId(String(branchId));
-  return {
-    license, branch_id: branch, is_deleted: { $ne: true }, deleted: { $ne: true },
-    ...await require('../services/demo-data').filterFor('receivings', { licenseId: license, branchId: branch }),
   };
 }
 
@@ -464,4 +454,4 @@ function matchesReview(receipt, returnId, payload) {
     money.toMinor(event.excess_credit,currency) === split.excess;
 }
 
-module.exports = { purchaseScope, productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = { productScope, currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
