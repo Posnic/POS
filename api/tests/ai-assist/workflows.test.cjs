@@ -21663,6 +21663,22 @@ test('daily reports retain legacy currency precision and refuse conflicting alia
   if(process.env.FUNNEL_BOUNDARY)fs.writeFileSync(process.env.FUNNEL_BOUNDARY.replace('.json','-daily.json'),JSON.stringify({bill,checks}));
 });
 
+async function checkSavedBreakdown(report){
+  const id=report.conversation_id,users=db.collection('users');
+  assert.ok(id && report.exchange_id,report.intent);
+  const read=()=>call(assistant+'history/'+id+'?view=report_access');
+  assert.deepEqual(await read(),{_id:id,exchanges:[report.exchange_id]},report.intent);
+  const before=await users.findOneAndUpdate({_id:owner},{$set:{'access.sales.session_filter':true}});
+  try{
+    assert.deepEqual(await read(),{_id:id,exchanges:[]},report.intent);
+  }finally{
+    const sales=before.access?.sales;
+    await users.updateOne({_id:owner},sales && Object.hasOwn(sales,'session_filter')
+      ?{$set:{'access.sales.session_filter':sales.session_filter}}
+      :{$unset:{'access.sales.session_filter':1}});
+  }
+}
+
 test('daily discounts reconcile sale dates, mixed discounts and zero days with outlet and role scope',async()=>{
   await setMode('read');
   const sales=db.collection('sales');
@@ -21678,6 +21694,7 @@ test('daily discounts reconcile sale dates, mixed discounts and zero days with o
   const question='Show daily discounts from 2025-05-01 to 2025-05-03';
   const result=await ask(question);
   assert.equal(result.intent,'daily_discounts',JSON.stringify(result));
+  await checkSavedBreakdown(result);
   assert.deepEqual(result.presentation?.rows,[['2025-05-01',17.2,1],['2025-05-02',0,0],['2025-05-03',4.35,1]],JSON.stringify(result));
   assert.deepEqual(result.presentation.stats,[['Discounts','INR 21.55'],['Discounted bills',2],['Line discounts','INR 4.55'],['Bill discounts','INR 17.00']]);
   const empty=await post('ask',{question:'Yesterday',conversation_id:result.conversation_id});
@@ -21753,6 +21770,7 @@ test('daily refunds use return dates, separate partial events and reject inconsi
   const question='Show daily refunds from 2025-05-01 to 2025-05-03';
   const result=await ask(question);
   assert.equal(result.intent,'daily_refunds',JSON.stringify(result));
+  await checkSavedBreakdown(result);
   assert.deepEqual(result.presentation?.rows,[['2025-05-01',17.2,2],['2025-05-02',0,0],['2025-05-03',4.35,1]],JSON.stringify(result));
   assert.deepEqual(result.presentation.stats,[['Refunds','INR 21.55'],['Returns',3]]);
   const empty=await post('ask',{question:'Yesterday',conversation_id:result.conversation_id});
@@ -27064,36 +27082,46 @@ if(process.env.MOBILE_ARCHIVE)for(const width of [320,390,667,768])test('mobile 
  assert.equal(replies.length,2);assert.deepEqual(errors,[]);
  const fresh=await ask(scenarios[0]);
  assert.equal(fresh.presentations[0].waterfall.end,720);
+ const previousWeek=moment.tz('Asia/Kolkata').startOf('isoWeek').subtract(1,'week').toDate();
+ await sales.insertOne({...bill(1,125,0,40),date:previousWeek});
  const quotes=db.collection('quotes'),users=db.collection('users');
  const {insertedId}=await quotes.insertOne({...scope,created_date:new Date(),status:'open'});
  t.after(()=>quotes.deleteOne({_id:insertedId}));
- const question='Show quote conversion funnel today';
- await page.getByTestId('assist-question').fill(question);await btn('Send').click();
- await report.waitFor();
- assert.equal(replies.at(-1).data.intent,'quote_funnel');
- assert.deepEqual(replies.at(-1).data.presentation.rows.map(row=>row[1]),[1,0,0,0]);
- const original=await csv();
- assert.match(original,/Quotes created/);
- await reset();
- await btn('Chat history').click();
- await page.getByRole('button',{name:/Show quote conversion/}).first().click();
- await report.waitFor();
- const reopened=await csv();
- assert.equal(reopened,original);
- const files=[];
- page.on('download',file=>files.push(file.suggestedFilename()));
- try{
-   await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
-   await report.getByTestId('report-export').click();
-   await report.waitFor({state:'detached'});
-   await page.getByText('Your role does not allow this action.',{exact:true}).first().waitFor();
-   assert.equal(await page.getByTestId('report-export').count(),0);
-   assert.equal(await page.getByText(question,{exact:true}).count(),1);
-   assert.deepEqual(files,[]);
-   await page.screenshot({path:prefix+'-quotes-denied.png'});
-   outputs.push({text:original,restored:reopened,downloadsAfterRestriction:files});
- }finally{
-   await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+ for(const [kind,intent,question,expected] of [
+   ['quotes','quote_funnel','Show quote conversion funnel today',/Quotes created/],
+   ['monthly-sales','monthly_sales','Analyse sales trends for the last six months.',/Bills/],
+   ['weekly-sales','weekly_sales','Show weekly sales for the last three weeks',/Bills/],
+ ]){
+   await page.getByTestId('assist-question').fill(question);await btn('Send').click();
+   await report.waitFor();
+   assert.equal(replies.at(-1).data.intent,intent);
+   if(intent==='quote_funnel')assert.deepEqual(replies.at(-1).data.presentation.rows.map(row=>row[1]),[1,0,0,0]);
+   const original=await csv();
+   assert.match(original,expected);
+   await reset();
+   await btn('Chat history').click();
+   await page.getByRole('button',{name:new RegExp(question.slice(0,18))}).first().click();
+   await report.waitFor();
+   const reopened=await csv();
+   assert.equal(reopened,original);
+   const files=[];
+   const observe=file=>files.push(file.suggestedFilename());
+   page.on('download',observe);
+   try{
+     await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+     await report.getByTestId('report-export').click();
+     await report.waitFor({state:'detached'});
+     await page.getByText('Your role does not allow this action.',{exact:true}).first().waitFor();
+     assert.equal(await page.getByTestId('report-export').count(),0);
+     assert.equal(await page.getByText(question,{exact:true}).count(),1);
+     assert.deepEqual(files,[]);
+     await page.screenshot({path:prefix+'-'+kind+'-denied.png'});
+     outputs.push({text:original,restored:reopened,downloadsAfterRestriction:files});
+   }finally{
+     page.off('download',observe);
+     await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+   }
+   await reset();
  }
  assert.deepEqual(errors,[]);
  fs.writeFileSync(prefix+'.json',JSON.stringify({records,costs,extra,replies,history,times,requests,outputs,fresh,errors},null,2));
@@ -57211,6 +57239,7 @@ test('sales by payment method reconciles split tenders, outlet scope and currenc
   await db.collection('sales').insertMany(records);
   const result=await ask(question);
   assert.equal(result.intent,'payment_mix',JSON.stringify(result));
+  await checkSavedBreakdown(result);
   const [inr,kwd]=result.presentations;
   assert.equal(inr.rows.length,11);
   assert.deepEqual(inr.rows.find(r=>r[0]==='Cash'),['Cash','25.00',20.83]);
@@ -57339,6 +57368,7 @@ test('category revenue keeps all ranks beyond a report card and flags incomplete
     {...scope,date,sale_process:'Add',items_total:59,items:[{item_quantity:1,total_amount:'missing'}]}]);
   const result=await ask('Show category performance today');
   assert.equal(result.intent,'category_performance');
+  await checkSavedBreakdown(result);
   assert.match(result.answer,/2 categories tied/);
   assert.deepEqual(result.presentations.map(view=>view.rows.length),[500,1]);
   assert.deepEqual(result.presentations.map(v=>v.ranking),[0,500].map(start=>({start,count:501,total,preferPareto:false})));
@@ -58082,6 +58112,7 @@ test('supplier purchase budget retains the selected supplier and rejects stale a
   const question='Restock from Tea Supply within ₹150';
   const report=await ask(question);
   assert.equal(report.intent,'purchase_budget',JSON.stringify(report));
+  await checkSavedBreakdown(report);
   assert.equal(report.scope.budget.supplier,'Tea Supply');
   assert.deepEqual(report.budget_review.products.map(p=>p.id),[String(products[0])]);
   assert.deepEqual(report.presentation.rows[0].slice(1),[5,3,'40.00','120.00','Partial']);
@@ -58777,6 +58808,7 @@ test('sales forecasts backtest the same horizon and enforce outlet history restr
   await sales.insertMany(records.slice(0,7));
   const result=await ask(question);
   assert.equal(result.intent,'sales_forecast');
+  await checkSavedBreakdown(result);
   const days=now.diff(now.clone().subtract(3,'months'),'days');
   const expected=((10+8/days)*target.daysInMonth()).toFixed(2);
   assert.equal(result.period,target.format('YYYY-MM'));
@@ -62660,6 +62692,12 @@ test('daily employee review scopes signals, checks current recipient and permiss
 // Each viewport gets a fresh operator and ledgers from beforeEach so the
 // permission matrix and follow-ups stay inside the normal request budget.
 const healthScreens=[];
+if(process.env.HEALTH_WEB)for(const width of [320,390,768,1440])test('sales trend export permissions at '+width,async()=>{
+ const now=require('moment-timezone').tz('Asia/Kolkata');
+ const dates=[now.clone().startOf('isoWeek').subtract(1,'week'),now.clone().startOf('month').subtract(2,'months')];
+ await db.collection('sales').insertMany(dates.map(date=>({...scope,date:date.toDate(),sale_process:'Add',payment_status:'Paid',sales_total:125,items_total:125})));
+ await require('./health-web.cjs')({url,token,branch,db,owner,width,screens:healthScreens});
+});
 const healthCases=[];
 if(process.env.HEALTH_HANDSET)for(const width of [320,390,768,1024])healthCases.push(['mobile',width]);
 if(process.env.HEALTH_WEB)for(const width of [320,390,768,1440])healthCases.push(['web',width]);
@@ -72656,6 +72694,7 @@ test('financial product rankings isolate conflicting receipt units and precision
     assert.equal(view.currencyDigits,2);
     assert.doesNotMatch(reply.answer,/Rice|Oil|Soap/);
     if(intent==='profit_opportunities'){
+      await checkSavedBreakdown(reply);
       assert.match(reply.answer,/3 product groups were excluded/);
       continue;
     }

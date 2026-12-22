@@ -5249,6 +5249,17 @@ class AskPosnicController {
       'business_review',
       'comparison',
       quoteFunnel.intent,
+      ...[
+        'profitOpportunities',
+        'purchaseBudget',
+        'salesForecast',
+        'dailyDiscounts',
+        'dailyRefunds',
+        'weeklyTrend',
+        'monthlyTrend',
+        'salesByTender',
+        'categories',
+      ].map((key) => reportCapabilities[key].intent),
     ];
     const checkedReport = (message) =>
       message.role === 'assistant' && reportIntents.includes(message.payload?.intent);
