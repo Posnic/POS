@@ -201,4 +201,107 @@
 .keyboard-sale #products #product-results>button b{margin-inline-start:auto}
 .keyboard-sale #products #product-results img{display:none}
 .keyboard-sale #products #product-results>button:focus{background:var(--kb-active);outline:2px solid var(--kb-mark);outline-offset:-2px}
-.keyboard-sale #products #product-results>button:focus::before{content:"▸"}
+
+/* Keep the in-cart customer actions on a shared baseline. The picker dialog
+   supplies its own spacing when the controls return to Touch. */
+.modern-sale header .layout-choice {
+    max-width: min(30vw, 16em);
+    min-height: 40px;
+    padding: 5px 10px;
+    border: var(--edge);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+.keyboard-sale #sale-cart .cart-heading #new-customer { margin: 0; }
+.keyboard-sale #sale-cart .cart-heading :is(#new-customer,#choose-customer) {
+    min-height: 40px;
+    padding: 6px 10px;
+    border-radius: 7px;
+}
+.keyboard-sale #sale-cart .lines>div { cursor: pointer; }
+.keyboard-sale #sale-cart .lines>div>[role=spinbutton] {
+    min-width: 32px;
+    min-height: 30px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 5px;
+    cursor: pointer;
+}
+@media (hover:hover) {
+    .keyboard-sale #sale-cart .lines>div:not([data-current]):hover { background: var(--kb-tint); }
+    .keyboard-sale #sale-cart .lines>div>[role=spinbutton]:hover,
+    .keyboard-sale #sale-cart .cart-heading :is(button,select):enabled:hover,
+    .keyboard-sale #products button:enabled:hover,
+    .modern-sale header .layout-choice:hover {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
+    display: flex;
+    overflow: auto;
+    gap: 10px;
+    padding: 4px;
+    scrollbar-width: thin;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button {
+    display: grid;
+    flex: 1 0 182px;
+    grid-template-columns: minmax(0,1fr);
+    gap: 3px 9px;
+    padding: 6px;
+    min-height: 68px;
+    font-size: 1em;
+    line-height: 1.2;
+    border-radius: 9px;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button:has(img) {
+    grid-template-columns: 52px minmax(0,1fr);
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button img {
+    grid-column: 1;
+    grid-row: 1/3;
+    display: block;
+    width: 52px;
+    height: 54px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button b {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 500;
+}
+.modern-sale[data-view=modern] #products { padding-top: 10px; }
+.modern-sale[data-view=modern] #product-query { min-height: 48px; padding-block: 8px; font-size: 1.15em; }
+.modern-sale[data-view=modern] #sale-cart .cart-heading { padding-block: 4px; }
+.modern-sale[data-view=modern] #sale-cart .kb-foot { min-height: 0; padding-block: 9px; }
+.modern-sale[data-view=modern] #sale-cart .kb-tools { padding-block: 5px; }
+
+@media (min-width:960px) {
+    .modern-sale[data-view=touch] #product-results:not(.price-list) {
+        grid-template-columns: repeat(auto-fill,minmax(min(164px,100%),1fr));
+        align-content: start;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) button {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: center;
+        text-align: center;
+        padding: 8px;
+        gap: 6px;
+        min-height: 88px;
+        font-size: 1em;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) button img {
+        width: 100%;
+        height: clamp(82px,14vh,160px);
+        object-fit: cover;
+        border-radius: 8px;
+        margin: 0;
+    }
+}

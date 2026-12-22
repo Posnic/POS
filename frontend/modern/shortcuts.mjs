@@ -273,7 +273,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         else target.focus();
     });
     if(keyboard){
-        on(get('.layout-choice'),'click',refresh);
+        on(get('.layout-choice'),'change',refresh);
         on(window.matchMedia('(min-width:960px)'),'change',refresh);
     }
     refresh();

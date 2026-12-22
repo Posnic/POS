@@ -54,7 +54,8 @@ async function test(shop, origin) {
             throw Error('Cannot tab to '+selector);
         };
         await tabTo('.layout-choice');
-        await press('Enter');
+        await press('ArrowDown');
+        await press('F2');
         const scan=async code=>{
             await page.keyboard.type(code,{delay:35});
             await press('Enter');
@@ -107,12 +108,25 @@ async function test(shop, origin) {
         await scan('P3');
         await shot('sale');
         await require('./keyboard-colour.cjs')(page,shot);
+        await page.click('.lines>div:first-child .line-heading b');
+        assert.ok(await page.$('.lines>div:first-child[data-current] [role=spinbutton]:focus'));
+        await page.hover('.lines>div:last-child');
+        assert.ok(await page.$('.lines>div:first-child[data-current]'));
+        const customerDelta=await page.evaluate(()=>{
+            const center=id=>{const r=document.querySelector(id).getBoundingClientRect();return r.top+r.height/2;};
+            return Math.abs(center('#choose-customer')-center('#new-customer'));
+        });
+        assert.ok(customerDelta<1);
+        await page.select('.layout-choice','modern');
+        assert.ok(await page.$('.keyboard-sale[data-view=modern]'));
+        assert.ok(await page.$eval('.shelf button',b=>b.getBoundingClientRect().width>0));
         await tabTo('.layout-choice');
-        await press('Enter');
+        await press('Home');
         assert.equal(await page.$$eval('.lines>div',rows=>rows.length),3);
         assert.ok(!await page.$('.keyboard-sale'));
         await tabTo('.layout-choice');
-        await press('Enter');
+        await press('ArrowDown');
+        await press('F2');
         await ready();
         await chord('Alt','/');
         await tabTo('#edit-keys');

@@ -16,14 +16,18 @@ async function run() {
         {},
         { $set: { sales_team_enable: true, time_zone: "Asia/Kolkata" } },
       );
-    browser = await puppeteer.launch({ headless: true });
+    browser = await puppeteer.launch({
+      headless: process.argv.includes("--headless-shell") ? "shell" : true,
+    });
     page = await browser.newPage();
     const downloads = fs.mkdtempSync(path.join(process.env.SALES_TEAM_QA || os.tmpdir(), "sales-exports-"));
     console.log("QA " + downloads);
     await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: downloads });
     async function getFile(selector, pattern) {
       await page.click(selector);
-      for (let i = 0; i < 120; i++) {
+      // Wait for Chrome to finalize the download, never read a partial file.
+      const deadline = Date.now() + page.getDefaultTimeout();
+      while (Date.now() < deadline) {
         const name = fs.readdirSync(downloads).find((n) => pattern.test(n));
         if (name) return fs.readFileSync(path.join(downloads, name));
         await delay(100);
@@ -199,8 +203,8 @@ async function run() {
     const keyboard=process.argv.includes("--keyboard");
     if(keyboard){
       await page.setViewport({width:1366,height:768});
-      await page.focus(".layout-choice");
-      await page.keyboard.press("Enter");
+      await page.select(".layout-choice","keyboard");
+      await page.focus("#product-query");
       await wait(".keyboard-sale");
     }
     await page.click("#seller-selection .seller-trigger");

@@ -9,13 +9,19 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         return node;
     };
     const header=get('header'), cart=get('#sale-cart'), lines=get('.lines');
-    const toggle=make('button','layout-choice');
+    const toggle=make('select','layout-choice');
+    toggle.setAttribute('aria-label',t('lang_sale_layout','Sale layout'));
+    toggle.add(new Option(t('lang_touch_layout','Touch'),'grid'));
+    toggle.add(new Option(t('lang_keyboard_sales','Keyboard sales'),'keyboard'));
+    toggle.add(new Option(t('lang_modern_layout','Modern'),'modern'));
     header.prepend(toggle);
     const scope=bindings.profile();
     const storage=scope && 'posnic.sale.layout.v1.'+scope;
-    let selected=false;
-    try { selected=!!storage && localStorage.getItem(storage)==='keyboard'; } catch {}
-    const active=()=>selected && wide.matches;
+    try {
+        const saved=storage && localStorage.getItem(storage);
+        if(saved==='keyboard' || saved==='modern')toggle.value=saved;
+    } catch {}
+    const active=()=>toggle.value!=='grid' && wide.matches;
     const help=make('span','kb-line-help',t('lang_keyboard_line_help','↑ ↓ Select line · + − or ← → Adjust · Enter or type quantity'));
     get('.line-count').after(help);
     const last=make('div','kb-last');
@@ -101,7 +107,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     function layout(){
         toggle.hidden=!wide.matches;
-        toggle.textContent=active()?t('lang_product_grid','Product grid'):t('lang_keyboard_sales','Keyboard sales');
+        root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
         search.placeholder=active()?t('lang_scan_search','Scan or type an item name'):placeholder;
         if(active() && !original.size){
@@ -126,11 +132,9 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         }
         sync();
     }
-    on(toggle,'click',()=>{
-        selected=!selected;
-        try { if(storage)localStorage.setItem(storage,selected?'keyboard':'grid'); } catch {}
+    on(toggle,'change',()=>{
+        try { if(storage)localStorage.setItem(storage,toggle.value); } catch {}
         layout();
-        search.focus();
     });
     on(wide,'change',layout);
     on(root,'focusin',e=>{ if(!more.contains(e.target))more.open=false; });
@@ -223,7 +227,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(active() && row)selectRow(row);
     });
     on(lines,'click',event=>{
-        if(active() && event.target.matches('[role=spinbutton]'))editCount(event.target.parentElement);
+        if(!active() || event.target.closest('button,input,select,a,textarea,label'))return;
+        const row=event.target.closest('.lines>div');
+        if(!row || !lines.contains(row))return;
+        selectRow(row);
+        if(event.target.matches('[role=spinbutton]'))editCount(row);
+        else qty()?.focus({preventScroll:true});
     });
     function sync(){
         payment.disabled=review.disabled;
@@ -236,6 +245,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     observer.observe(review,{attributes:true,attributeFilter:['disabled']});
     on(signal,'abort',()=>{
         observer.disconnect();
+        delete root.dataset.view;
         root.classList.remove('keyboard-sale','kb-searching');
     });
     layout();
