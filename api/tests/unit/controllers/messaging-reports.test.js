@@ -20,6 +20,7 @@ const req = () => ({
     timezone: 'Asia/Kolkata',
     frequency: 'monthly',
     report: 'sales',
+    revision: new Date(100).toISOString(),
   },
 });
 beforeEach(() => {
@@ -120,6 +121,33 @@ test('SMS report configuration remains off until explicitly enabled', async () =
   );
 });
 
+test.each([
+  ['missing version', { revision: undefined }],
+  ['old version', { revision: new Date(99).toISOString() }],
+  ['different recipient', { destination: 'other@example.com' }],
+  ['different report', { report: 'profit' }],
+  ['different channel', { channel: 'sms' }],
+])('test rejects a stale screen before preparation: %s', async (_, change) => {
+  const request = req();
+  request.params = { id: 'shown' };
+  Object.assign(request.body, change);
+  schedules.list.mockResolvedValue([
+    {
+      _id: 'shown',
+      user_id: 'owner',
+      source: 'messaging',
+      channel: 'email',
+      report: 'sales',
+      destination: 'owner@example.com',
+      updated_at: new Date(100),
+    },
+  ]);
+  const runner = require('../../../src/services/ask-posnic-runner.service');
+  expect((await controller.testReport(request, {})).status).toBe(409);
+  expect(runner.buildReport).not.toHaveBeenCalled();
+  expect(runner.deliver).not.toHaveBeenCalled();
+});
+
 test.each(['creator', 'requester'])(
   'delivery stops when %s loses access after preparation',
   async (denied) => {
@@ -128,6 +156,8 @@ test.each(['creator', 'requester'])(
     const row = {
       _id: 'monthly',
       user_id: 'creator',
+      updated_at: new Date(100),
+      destination: 'owner@example.com',
       report: 'sales',
       source: 'messaging',
       channel: 'email',

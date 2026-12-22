@@ -43977,6 +43977,52 @@ test('expiry lists respect the current shop, effective outlet assignments and it
   assert.equal(denied.status,403);
 });
 
+test('manual report delivery matches the displayed recipient before and after preparation',async t=>{
+  const route='/api/messaging/reports';
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const deliveries=[];
+  t.mock.method(runner,'deliver',async row=>{
+    assert.equal(row.test,true);
+    deliveries.push(row.destination);
+    return {status:'simulated'};
+  });
+  await db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.messaging.manage_reports':true,'access.messaging.send_email':true,
+    'access.dashboard.financials':true
+  }});
+  const save=body=>call(route,{method:'POST',body,bearer:staffToken});
+  const config={channel:'email',destination:'first@example.invalid',timezone:'UTC',frequency:'daily',report:'sales',enabled:false};
+  const {_id:id}=await save(config);
+  const screen=async()=>{
+    const row=(await call(route,{bearer:staffToken})).find(r=>r._id===id);
+    assert.equal(row.enabled,false);
+    return {revision:row.updated_at,report:row.report,channel:row.channel,destination:row.destination};
+  };
+  const send=(body,status)=>call(route+'/'+id+'/test',{method:'POST',body,status,bearer:staffToken});
+  const first=await screen();
+  await save({...config,id,destination:'second@example.invalid'});
+  const second=await screen();
+  assert.equal(second.destination,'second@example.invalid');
+  await send(first,409);
+  await send({},409);
+  assert.deepEqual(deliveries,[]);
+  const build=runner.buildReport;
+  const intercept=t.mock.method(runner,'buildReport',async(...args)=>{
+    const result=await build(...args);
+    await save({...config,id,destination:'third@example.invalid'});
+    return result;
+  });
+  await send(second,409);
+  assert.equal(intercept.mock.callCount(),1);
+  intercept.mock.restore();
+  assert.deepEqual(deliveries,[]);
+  const current=await screen();
+  assert.equal(current.destination,'third@example.invalid');
+  await send(current,200);
+  assert.deepEqual(deliveries,['third@example.invalid']);
+  assert.deepEqual(await screen(),current);
+});
+
 test('scheduled financial reports require current financial access at setup, preparation and delivery',async t=>{
   const route='/api/messaging/reports';
   const runner=require('../../src/services/ask-posnic-runner.service');
