@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "المخزون السريع",
+  "lang_add_stock": "إضافة مخزون",
+  "lang_reduce_stock": "تقليل المخزون",
+  "lang_scan_next": "مسح التالي",
+  "lang_save_price_only": "حفظ السعر فقط",
   "lang_scan_printed_text": "مسح النص المطبوع",
   "lang_use_as_item_photo": "استخدام كصورة للصنف",
   "lang_create_a_transaction": "إنشاء معاملة",

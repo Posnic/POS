@@ -68,3 +68,54 @@ test('the signup nudge fires once per browser and sells the no-commitment path',
   assert.match(face, /no commitment/i);
   assert.match(face, /Community Edition/);
 });
+
+const vm = require('node:vm');
+
+function loginPage(hostname, demo, values = []) {
+  const element = () => ({
+    children: [], style: {}, setAttribute() {},
+    appendChild(child) { this.children.push(child); },
+  });
+  const form = element();
+  const submits = [];
+  const fields = {
+    username: {}, password: {},
+    login_form: { previousElementSibling: { querySelectorAll: () => values.map(textContent => ({ textContent })) } },
+    login_button: { parentElement: form, click() { submits.push([fields.username.value, fields.password.value]); } },
+  };
+  const body = element();
+  vm.runInNewContext(read('frontend/static/script/js/core/demo-mode.js'), {
+    window: { location: { hostname } },
+    document: { body, createElement: element, getElementById: id => fields[id] },
+    XMLHttpRequest: class {
+      open() {}
+      send() { this.responseText = JSON.stringify({ demo }); this.onload(); }
+    },
+  });
+  for (const button of form.children.flatMap(wrap => wrap.children)) button.onclick();
+  return { submits, banners: body.children.length };
+}
+
+test('Develop shortcuts use the login card published by nginx, independent of row order', () => {
+  const card = read('scripts/sandbox/nginx-develop.conf').split('\n').find(line => line.includes('admin@develop.posnic.io'));
+  const [password, ...emails] = Array.from(card.matchAll(/<code[^>]*>([^<]+)<\/code>/g), m => m[1]);
+  const roles = ['admin', 'manager', 'cashier'];
+  const seed = read('scripts/sandbox/seed.js');
+  for (const role of roles) {
+    const row = seed.split('\n').find(line => line.includes(role + '@develop.posnic.io'));
+    assert.ok(row && row.includes(password), 'seed and card disagree for ' + role);
+  }
+  assert.deepEqual(loginPage('develop.posnic.io', true, [password, ...emails.reverse()]), {
+    submits: roles.map(role => [role + '@develop.posnic.io', password]), banners: 0,
+  });
+});
+
+test('Develop never guesses missing demo fields and ordinary shops have no shortcuts', () => {
+  assert.deepEqual(loginPage('develop.posnic.io', true).submits, []);
+  assert.deepEqual(loginPage('develop.posnic.io', true, ['example', 'cashier@develop.posnic.io']).submits,
+    [['cashier@develop.posnic.io', 'example']]);
+  assert.deepEqual(loginPage('shop.posnic.io', false), { submits: [], banners: 0 });
+  assert.deepEqual(loginPage('demo.posnic.io', true), {
+    submits: ['admin', 'manager', 'cashier'].map(role => [role, role]), banners: 1,
+  });
+});

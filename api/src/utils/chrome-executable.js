@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 /** Find a browser for QR-linked WhatsApp when Puppeteer's download is absent. */
-function chromeExecutable({
+async function chromeExecutable({
   env = process.env,
   platform = process.platform,
   home = os.homedir(),
@@ -22,8 +22,8 @@ function chromeExecutable({
 
   // Keep Puppeteer's tested Chrome build when it has actually been installed.
   try {
-    const cached = puppeteer?.executablePath();
-    if (exists(cached)) return cached;
+    const cached = await puppeteer?.executablePath();
+    if (typeof cached === 'string' && exists(cached)) return cached;
   } catch (_) {
     // A missing or unconfigured cache is expected in packaged installations.
   }
@@ -73,6 +73,11 @@ function chromeExecutable({
   }
   const found = candidates.find(exists);
   if (found) return found;
+  if (!process.versions.electron) {
+    throw new Error(
+      'WhatsApp linking is unavailable on the server. Ask the server administrator to configure Chrome or Chromium and retry.'
+    );
+  }
   throw new Error(
     'WhatsApp needs Chrome or Microsoft Edge installed on this machine. Install one, or set CHROME_PATH to its executable, then retry the connection.'
   );

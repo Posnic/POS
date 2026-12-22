@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Greitas atsargų valdymas",
+  "lang_add_stock": "Pridėti atsargų",
+  "lang_reduce_stock": "Sumažinti atsargas",
+  "lang_scan_next": "Skenuoti kitą",
+  "lang_save_price_only": "Išsaugoti tik kainą",
   "lang_scan_printed_text": "Nuskaityti spausdintą tekstą",
   "lang_use_as_item_photo": "Naudoti kaip prekės nuotrauką",
   "lang_create_a_transaction": "Sukurti operaciją",

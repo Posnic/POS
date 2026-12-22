@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Gyors készletkezelés",
+  "lang_add_stock": "Készlet növelése",
+  "lang_reduce_stock": "Készlet csökkentése",
+  "lang_scan_next": "Következő beolvasása",
+  "lang_save_price_only": "Csak az ár mentése",
   "lang_scan_printed_text": "Nyomtatott szöveg beolvasása",
   "lang_use_as_item_photo": "Használat termékfotóként",
   "lang_create_a_transaction": "Tranzakció létrehozása",

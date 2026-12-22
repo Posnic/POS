@@ -16,7 +16,7 @@ function setup(){
 }
 test('receipt retains sale context, blocks repeated clicks and allows another send after completion',()=>{
  const {dom,w,$,requests}=setup();w.sendReceipt();w.sendReceipt();
- assert.equal(requests.length,1);assert.equal(requests[0][0].data.sale_id,'sale-1');assert.equal(requests[0][0].data.phone_number,'919008427482');
+ assert.equal(requests.length,1);assert.equal(JSON.parse(requests[0][0].data).sale_id,'sale-1');assert.equal(JSON.parse(requests[0][0].data).phone_number,'919008427482');
  assert.equal($('#sms_form :submit').prop('disabled'),true);
  requests[0][1]({type:'success',message:'Accepted'});
  assert.equal($('#sms_form :submit').prop('disabled'),false);assert.equal(w.PosnicPro.sales.receiptSending,false);

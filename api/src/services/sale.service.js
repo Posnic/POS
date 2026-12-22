@@ -2370,7 +2370,18 @@ const processSale = async (
         message: 'Sale saved. Check inventory and Sales History before continuing. Do not take payment again.',
       };
     }
-    return await savedAnswer(saleId, salePrefixedId, false, cashTender);
+    const answer = await savedAnswer(saleId, salePrefixedId, false, cashTender);
+    if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
+      const receipts = require('./automatic-receipt');
+      const phone = receipts.recipient(pricingBranch, finalSaleData, customer);
+      // The sale is committed. Transport errors must never cause a till retry.
+      if (phone) {
+        receipts.deliver(branchId, saleId, salePrefixedId, phone).catch(() => {
+          console.warn('[sales] Could not prepare or send automatic WhatsApp receipt');
+        });
+      }
+    }
+    return answer;
   } catch (error) {
     console.error('processSale Error:', error);
     if (error.name === 'DocumentNotFoundError') {

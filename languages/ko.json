@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "빠른 재고 관리",
+  "lang_add_stock": "재고 추가",
+  "lang_reduce_stock": "재고 차감",
+  "lang_scan_next": "다음 항목 스캔",
+  "lang_save_price_only": "가격만 저장",
   "lang_scan_printed_text": "인쇄된 텍스트 스캔",
   "lang_use_as_item_photo": "상품 사진으로 사용",
   "lang_create_a_transaction": "거래 생성",

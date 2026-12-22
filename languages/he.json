@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "מלאי מהיר",
+  "lang_add_stock": "הוספת מלאי",
+  "lang_reduce_stock": "הפחתת מלאי",
+  "lang_scan_next": "סריקת הפריט הבא",
+  "lang_save_price_only": "שמירת מחיר בלבד",
   "lang_scan_printed_text": "סריקת טקסט מודפס",
   "lang_use_as_item_photo": "שימוש כתמונת פריט",
   "lang_create_a_transaction": "יצירת עסקה",

@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Hurtig lagerføring",
+  "lang_add_stock": "Tilføj lager",
+  "lang_reduce_stock": "Reducer lager",
+  "lang_scan_next": "Scan næste",
+  "lang_save_price_only": "Gem kun prisen",
   "lang_scan_printed_text": "Scan trykt tekst",
   "lang_use_as_item_photo": "Brug som varebillede",
   "lang_create_a_transaction": "Opret transaktion",

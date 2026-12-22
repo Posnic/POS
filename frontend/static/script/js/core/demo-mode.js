@@ -23,6 +23,12 @@
             try {
                 var info = JSON.parse(x.responseText || '{}');
                 if (!info.demo) { return; }
+                // The development sandbox omits the public banner. The runtime
+                // flag is authoritative for preview visibility on both sites.
+                if (!document.getElementById('login_form')) {
+                    document.documentElement.dataset.receiptDemo = 'true';
+                    document.querySelectorAll('.sale-done-send').forEach(function (group) { group.hidden = false; });
+                }
 
                 /*
                  * Where a signup from here came from.
@@ -44,6 +50,9 @@
                     return 'https://www.posnic.com/signup.html';
                 };
 
+                // Develop publishes a separate set of demo accounts in its
+                // nginx login card. Never submit the hourly demo's role aliases there.
+                var sandbox = window.location.hostname === 'develop.posnic.io';
                 var bar = document.createElement('div');
                 bar.id = 'posnic_demo_bar';
                 bar.setAttribute('style',
@@ -54,16 +63,31 @@
                     'Public demo. Everything resets on the hour. ' +
                     '<a href="' + signupHref('demo_bar') + '" style="color:#8ab4ff;font-weight:600;">Create your free shop</a>' +
                     '<span style="opacity:.65;"> · no credit card, and the offline desktop till is free forever</span>';
-                document.body.appendChild(bar);
-                document.body.style.paddingBottom = '34px';
+                if (!sandbox) {
+                    document.body.appendChild(bar);
+                    document.body.style.paddingBottom = '34px';
+                }
 
                 var user = document.getElementById('username');
                 var pass = document.getElementById('password');
                 if (user && pass) {
+                    var form = document.getElementById('login_form');
+                    var card = sandbox && form && form.previousElementSibling;
+                    var codes = card && card.querySelectorAll('code');
                     var wrap = document.createElement('div');
                     wrap.setAttribute('style', 'margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap;');
                     [['admin', 'Enter as admin'], ['manager', 'Enter as manager'], ['cashier', 'Enter as cashier']]
                         .forEach(function (role) {
+                            var login = role[0];
+                            var password = role[0];
+                            if (sandbox) {
+                                login += '@develop.posnic.io';
+                                if (!codes || !codes.length) { return; }
+                                password = codes[0].textContent.trim();
+                                if (!password || !Array.prototype.some.call(codes, function (code) {
+                                    return code.textContent.trim() === login;
+                                })) { return; }
+                            }
                             var b = document.createElement('button');
                             b.type = 'button';
                             b.textContent = role[1];
@@ -71,15 +95,15 @@
                                 'flex:1 1 0;padding:9px 6px;border:1px solid #cfd6dd;border-radius:6px;' +
                                 'background:#f6f8fb;cursor:pointer;font-size:13px;');
                             b.onclick = function () {
-                                user.value = role[0];
-                                pass.value = role[0];
+                                user.value = login;
+                                pass.value = password;
                                 var go = document.getElementById('login_button');
                                 if (go) { go.click(); }
                             };
                             wrap.appendChild(b);
                         });
                     var anchor = document.getElementById('login_button');
-                    if (anchor && anchor.parentElement) {
+                    if (wrap.children.length && anchor && anchor.parentElement) {
                         anchor.parentElement.appendChild(wrap);
                     }
                 }

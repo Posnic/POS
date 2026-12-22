@@ -128,6 +128,7 @@
             "static/script/js/modules/js/items_v2.js",
             "static/script/js/modules/js/lowstock.js",
             "static/script/js/modules/js/inventory_counts.js",
+        "static/script/js/core/quick-stock.js",
             "static/script/js/modules/js/receiving_add.js",
             "static/script/js/modules/js/receiving_view.js",
             "static/script/js/modules/js/weight-bridge.js",

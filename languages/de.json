@@ -1,4 +1,9 @@
 {
+  "lang_quick_stock": "Schnellerfassung",
+  "lang_add_stock": "Bestand erhöhen",
+  "lang_reduce_stock": "Bestand reduzieren",
+  "lang_scan_next": "Weiter scannen",
+  "lang_save_price_only": "Nur Preis speichern",
   "lang_scan_printed_text": "Gedruckten Text scannen",
   "lang_use_as_item_photo": "Als Artikelfoto verwenden",
   "lang_create_a_transaction": "Transaktion erstellen",

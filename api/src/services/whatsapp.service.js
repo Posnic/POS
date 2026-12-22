@@ -2,13 +2,21 @@ const EventEmitter = require('events');
 const path = require('path');
 const fs = require('fs');
 
+function lostBrowser(error) {
+  return /detached frame|target closed|execution context was destroyed|session closed/i.test(
+    error?.message || ''
+  );
+}
+
 class WhatsAppService extends EventEmitter {
   constructor() {
     super();
     this.clients = new Map();
     this.initializations = new Map();
+    this.closing = new Map();
     this.connectionTimers = new Map();
     this.qrCodes = new Map();
+    this.loginPages = new WeakSet();
     this.connectionStatus = new Map();
     this.sessionPath = path.join(__dirname, '../../.wwebjs_auth');
     this.legacySessionPath = this.sessionPath;
@@ -73,6 +81,7 @@ class WhatsAppService extends EventEmitter {
       const qrcode = require('qrcode');
 
       const clientKey = this._clientKey(deviceId, branchId);
+      while (this.closing.has(clientKey)) await this.closing.get(clientKey);
       if (this.legacySessionPath !== this.sessionPath) {
         const oldSession = path.join(this.legacySessionPath, `session-${clientKey}`);
         const newSession = path.join(this.sessionPath, `session-${clientKey}`);
@@ -96,17 +105,7 @@ class WhatsAppService extends EventEmitter {
           );
         }
 
-        // Replace stale/inactive client sessions so a fresh QR can be generated.
-        try {
-          await existingClient.destroy();
-        } catch (err) {
-          console.warn(
-            `[WHATSAPP INIT] Existing client destroy failed for ${clientKey}, continuing:`,
-            err?.message || err
-          );
-        }
-
-        this._safeCleanupClient(clientKey);
+        await this._retireClient(clientKey, existingClient);
       }
 
       // Ensure we don't have leftover QR/status from a prior attempt.
@@ -128,14 +127,16 @@ class WhatsAppService extends EventEmitter {
       } catch (_) {
         // The connector can still use a system browser if Puppeteer is unavailable here.
       }
-      const executablePath = require('../utils/chrome-executable').chromeExecutable({
+      const executablePath = await require('../utils/chrome-executable').chromeExecutable({
         env: browserEnv,
         puppeteer,
       });
       client = new Client({
         authTimeoutMs: 90000,
         webVersionCache: { type: 'none' },
-        deviceName: 'Posnic',
+        // Keep WhatsApp's native device label. Overriding it calls a private
+        // browser-info module that can be null before QR setup (wwebjs 1.34.7).
+        // Branding must never prevent authentication.
         authStrategy: new LocalAuth({
           clientId: clientKey,
           dataPath: this.sessionPath,
@@ -150,7 +151,7 @@ class WhatsAppService extends EventEmitter {
               : [],
         },
       });
-      this._recoverNavigationDuringInjection(client);
+      this._recoverNavigationDuringInjection(client, clientKey);
 
       let rejectDeadline;
       const deadline = new Promise((_, reject) => {
@@ -164,11 +165,9 @@ class WhatsAppService extends EventEmitter {
         clearDeadline();
         const timer = setTimeout(() => {
           if (this.clients.get(clientKey) !== client) return;
-          this._safeCleanupClient(clientKey);
+          void this._retireClient(clientKey, client);
           this.connectionStatus.set(clientKey, 'auth_failed');
           rejectDeadline(new Error('WhatsApp connection timed out. Please try again.'));
-          // Preserve the saved login; a retry may resume it without another scan.
-          void client.destroy().catch(() => {});
         }, 120000);
         timer.unref?.();
         this.connectionTimers.set(clientKey, timer);
@@ -213,7 +212,8 @@ class WhatsAppService extends EventEmitter {
         console.log(`Disconnected ${deviceId}:`, reason);
         this.connectionStatus.set(clientKey, 'disconnected');
         this.qrCodes.delete(clientKey);
-        this._safeCleanupClient(clientKey);
+        void this._retireClient(clientKey, client);
+        rejectDeadline(new Error('WhatsApp disconnected while connecting. Please try again.'));
         this.emit('disconnected', { deviceId, clientKey, reason });
       });
 
@@ -228,30 +228,137 @@ class WhatsAppService extends EventEmitter {
         connected: this.connectionStatus.get(clientKey) === 'connected',
       };
     } catch (error) {
-      console.error('Error initializing WhatsApp:', error);
+      const message = String(error?.message || error);
+      const busy =
+        /browser is already running for|user data directory is already in use|profile appears to be in use/i.test(
+          message
+        );
+      console.error(
+        'Error initializing WhatsApp:',
+        busy ? 'WhatsApp profile already in use' : error
+      );
       try {
         const failedKey = this._clientKey(deviceId, branchId);
         const failedClient = this.clients.get(failedKey);
         if (failedClient === client && client) {
-          this._safeCleanupClient(failedKey);
-          await this._closeFailedClient(client);
+          await this._retireClient(failedKey, client);
           this.connectionStatus.set(failedKey, 'auth_failed');
         }
       } catch (_) {
         /* Invalid identifiers never create sessions. */
       }
-      return { status: false, message: String(error?.message || error), connected: false };
+      if (busy) {
+        return {
+          status: false,
+          connected: false,
+          message: process.versions.electron
+            ? 'WhatsApp is already in use. Close any other copy of Posnic, then refresh the connection. If this continues, exit Posnic from the tray and reopen it.'
+            : 'WhatsApp is already in use on the server. Refresh the connection in a moment. If this continues, contact support.',
+        };
+      }
+      if (
+        /failed to launch the browser|error while loading shared libraries|does not point to an installed browser/i.test(
+          message
+        )
+      ) {
+        return {
+          status: false,
+          message: process.versions.electron
+            ? 'WhatsApp could not start the browser. Check your Chrome or Edge installation and try again.'
+            : 'WhatsApp could not start the browser on the server. Please contact support.',
+          connected: false,
+        };
+      }
+      if (error?.name === 'TimeoutError' || /Waiting failed: .*ms exceeded/i.test(message)) {
+        return {
+          status: false,
+          message:
+            'WhatsApp Web took too long to finish linking. Refresh the status before retrying. If this continues, contact support.',
+          connected: false,
+        };
+      }
+      return { status: false, message, connected: false };
     }
   }
 
-  _recoverNavigationDuringInjection(client) {
+  _recoverNavigationDuringInjection(client, clientKey) {
     // WhatsApp can reload while its web client is being attached. Retry that
     // attachment in the same browser; never create another login/session.
     if (typeof client.inject !== 'function') return;
     const inject = client.inject.bind(client);
+    let firstLoad = true;
     client.inject = async (...args) => {
+      const initial = firstLoad;
+      firstLoad = false;
       for (let attempt = 0; ; attempt++) {
         try {
+          // Debug.VERSION can appear before WhatsApp's auth modules finish loading.
+          // The upstream injector dereferences Socket immediately; wait for it
+          // in this same browser rather than failing a first-time connection.
+          if (client.pupPage?.waitForFunction) {
+            const waitUntilReady = (timeout) =>
+              client.pupPage.waitForFunction(
+                () => {
+                  try {
+                    // Runs in WhatsApp's page, not in Node.
+                    // eslint-disable-next-line no-undef
+                    const page = window;
+                    if (
+                      page.location?.origin === 'https://web.whatsapp.com' &&
+                      /^\/login\/?$/.test(page.location.pathname)
+                    ) {
+                      const images = page.document.querySelectorAll(
+                        'canvas[role="img"][aria-label]'
+                      );
+                      const image = images[0];
+                      return (
+                        images.length === 1 &&
+                        image.offsetWidth > 0 &&
+                        image.offsetHeight > 0 &&
+                        image.width === image.height &&
+                        image.width >= 100 &&
+                        image.width <= 1024
+                      );
+                    }
+                    const loadWebModule = page.require?.bind(page);
+                    return !!(loadWebModule && loadWebModule('WAWebSocketModel')?.Socket);
+                  } catch (_) {
+                    return false;
+                  }
+                },
+                { timeout, polling: 250 }
+              );
+            // Only refresh a stalled first load, before the connector installs
+            // navigation listeners. Never reload during pairing or after login.
+            if (initial && attempt === 0 && typeof client.pupPage.reload === 'function') {
+              try {
+                await waitUntilReady(25000);
+              } catch (error) {
+                if (error.name !== 'TimeoutError') throw error;
+                await client.pupPage.reload({ waitUntil: 'load', timeout: 20000 });
+                await waitUntilReady(40000);
+              }
+            } else {
+              await waitUntilReady(90000);
+            }
+          }
+          // The standalone login page has its own visible QR and no app socket.
+          // Let whatsapp-web.js install its navigation listener. It invokes
+          // inject again when the phone approves and the main app loads.
+          if (clientKey && this.clients.get(clientKey) !== client) return;
+          if (clientKey) {
+            const page = client.pupPage;
+            if (/^https:\/\/web\.whatsapp\.com\/login\/?(?:[?#]|$)/.test(page?.url?.() || '')) {
+              if (this.connectionStatus.get(clientKey) === 'initializing') {
+                this.loginPages.add(client);
+                this.connectionStatus.set(clientKey, 'qr_ready');
+              }
+              return;
+            }
+            if (this.loginPages.delete(client)) {
+              this.connectionStatus.set(clientKey, 'initializing');
+            }
+          }
           return await inject(...args);
         } catch (error) {
           if (
@@ -263,6 +370,21 @@ class WhatsAppService extends EventEmitter {
         }
       }
     };
+  }
+
+  // A disconnect can arrive before Chromium releases the profile. Detach
+  // listeners immediately, then serialize reconnects behind our own cleanup.
+  _retireClient(key, client) {
+    if (this.clients.get(key) !== client) return this.closing.get(key);
+    this._safeCleanupClient(key);
+    const closing = Promise.resolve()
+      .then(() => this._closeFailedClient(client))
+      .catch(() => console.warn('[WHATSAPP] Browser cleanup did not complete'))
+      .finally(() => {
+        if (this.closing.get(key) === closing) this.closing.delete(key);
+      });
+    this.closing.set(key, closing);
+    return closing;
   }
 
   async _closeFailedClient(client) {
@@ -280,11 +402,69 @@ class WhatsAppService extends EventEmitter {
       }
       if (child.exitCode === null && !child.killed) child.kill();
     }
+    // kill() only requests termination. Allow Chromium to release the profile
+    // before launching its replacement, even when close() lost its connection.
+    if (child?.exitCode === null && child.signalCode == null && child.once) {
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          child.removeListener('exit', done);
+          resolve();
+        };
+        const timer = setTimeout(done, 3000);
+        child.once('exit', done);
+      });
+    }
   }
 
   getQRCode(deviceId, branchId) {
     const clientKey = this._clientKey(deviceId, branchId);
+    const client = this.clients.get(clientKey);
+    if (client && this.loginPages.has(client)) return this._loginImage(clientKey, client);
     return this.qrCodes.get(clientKey) || null;
+  }
+
+  // Render only the current official login image in the authorized settings
+  // view. Never persist it or reuse an earlier image after a navigation.
+  async _loginImage(key, client) {
+    const current = () =>
+      this.clients.get(key) === client &&
+      this.loginPages.has(client) &&
+      this.connectionStatus.get(key) === 'qr_ready';
+    if (!current()) return null;
+    try {
+      const image = await client.pupPage.evaluate(() => {
+        // eslint-disable-next-line no-undef
+        const page = window;
+        if (
+          page.location.origin !== 'https://web.whatsapp.com' ||
+          !/^\/login\/?$/.test(page.location.pathname)
+        )
+          return null;
+        const matches = page.document.querySelectorAll('canvas[role="img"][aria-label]');
+        if (matches.length !== 1) return null;
+        const canvas = matches[0];
+        if (
+          !canvas.offsetWidth ||
+          !canvas.offsetHeight ||
+          canvas.width !== canvas.height ||
+          canvas.width < 100 ||
+          canvas.width > 1024
+        )
+          return null;
+        return canvas.toDataURL('image/png');
+      });
+      return current() && image?.startsWith('data:image/png;base64,') ? image : null;
+    } catch {
+      // The page can disappear mid-read when the phone approves.
+      return null;
+    }
+  }
+
+  // A preview may check for a saved link, but must never start a browser or QR flow.
+  canResume(deviceId, branchId) {
+    const key = this._clientKey(deviceId, branchId);
+    return !this.clients.has(key) && fs.existsSync(path.join(this.sessionPath, `session-${key}`));
   }
 
   getConnectionStatus(deviceId, branchId) {
@@ -294,10 +474,22 @@ class WhatsAppService extends EventEmitter {
 
   async logout(deviceId, branchId) {
     const clientKey = this._clientKey(deviceId, branchId);
-    const client = this.clients.get(clientKey);
+    const pending = this.closing.get(clientKey);
+    const closing = Promise.resolve(pending)
+      .then(() => this._logoutClient(clientKey))
+      .finally(() => {
+        if (this.closing.get(clientKey) === closing) this.closing.delete(clientKey);
+      });
+    this.closing.set(clientKey, closing);
+    return closing;
+  }
 
+  async _logoutClient(clientKey) {
+    const client = this.clients.get(clientKey);
     try {
       if (client) {
+        // Explicit logout owns cleanup. Its disconnect event must not race it.
+        this._safeCleanupClient(clientKey);
         // whatsapp-web.js / puppeteer can throw errors like
         // "Attempted to use detached Frame" or "Target closed" if the
         // underlying Chromium page is already gone. For a "Disconnect"
@@ -362,6 +554,10 @@ class WhatsAppService extends EventEmitter {
     if (require('../config/demo-mode').isDemoMode()) {
       return { status: false, message: require('../config/demo-mode').DEMO_BLOCKED_MESSAGE };
     }
+    return this._sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, true);
+  }
+
+  async _sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, canRecover) {
     const clientKey = this._clientKey(deviceId, branchId);
     let client = this.clients.get(clientKey);
     // A process restart loses the client map, not the phone's saved link.
@@ -397,15 +593,17 @@ class WhatsAppService extends EventEmitter {
         message: 'WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.',
       };
     }
-    const state = await client.getState();
-    if (state !== 'CONNECTED') {
-      return {
-        status: false,
-        message: 'WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.',
-      };
-    }
-
+    let submitting = false;
     try {
+      const state = await client.getState();
+      if (state !== 'CONNECTED') {
+        return {
+          status: false,
+          message:
+            'WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.',
+        };
+      }
+
       // WhatsApp IDs require digits only, even when the UI accepts E.164 + notation.
       const digits = String(phoneNumber || '')
         .replace(/@c\.us$/, '')
@@ -440,6 +638,7 @@ class WhatsAppService extends EventEmitter {
         try {
           chat = await client.getChatById(chatId);
         } catch (error) {
+          if (lostBrowser(error)) throw error;
           chat = null;
         }
         if (!chat && chatId !== recipient._serialized) {
@@ -465,6 +664,10 @@ class WhatsAppService extends EventEmitter {
         options.sendMediaAsDocument = true;
         options.caption = message;
       }
+      if (this.clients.get(clientKey) !== client) {
+        return { status: false, message: 'WhatsApp connection changed. No message was sent.' };
+      }
+      submitting = true;
       const sent = await client.sendMessage(chatId, content, options);
       const messageId = sent?.id?._serialized || sent?.id?.$1;
       if (typeof messageId !== 'string' || !messageId) {
@@ -481,11 +684,32 @@ class WhatsAppService extends EventEmitter {
         messageId,
       };
     } catch (error) {
+      if (lostBrowser(error)) {
+        // Only replace our own dead browser. A concurrent logout or new link
+        // must never redirect a pending receipt to a different account.
+        const owned = this.clients.get(clientKey) === client;
+        if (owned) await this._retireClient(clientKey, client);
+        if (submitting) {
+          return {
+            status: false,
+            uncertain: true,
+            message: 'WhatsApp disconnected while sending. Check the chat before retrying.',
+          };
+        }
+        if (owned && canRecover && !this.clients.has(clientKey)) {
+          return this._sendLinkedMessage(deviceId, branchId, phoneNumber, message, document, false);
+        }
+        return {
+          status: false,
+          message:
+            'WhatsApp disconnected. Check the linked phone before retrying. No message was sent.',
+        };
+      }
       console.error('Error sending message:', error);
-      const message = /No LID|toUserLid/i.test(error.message || '')
+      const failure = /No LID|toUserLid/i.test(error.message || '')
         ? 'WhatsApp could not resolve this recipient. Confirm the full phone number and let the linked device finish syncing before retrying.'
         : 'WhatsApp could not confirm sending. Check Message history and the recipient before retrying.';
-      return { status: false, message };
+      return { status: false, message: failure };
     }
   }
 
