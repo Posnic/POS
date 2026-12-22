@@ -6988,6 +6988,98 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
+if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['before send','queued','failed reply'])
+test('order question stays in the original outlet after '+scenario,async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB;
+  const {page}=await openReviewWidget(t,390,dir,null,false);
+  await page.click('#ai-assist-launch');
+  const input='#ai-assist-chat textarea';
+  await page.waitForSelector(input,{visible:true});
+  await page.evaluate(other=>{
+    const send=PosnicPro.request,get=PosnicPro.local.get;
+    window.moveOutlet=()=>{PosnicPro.local.get=key=>key==='branch_id_set'?other:get(key);};
+    window.sentQuestions=[];
+    PosnicPro.request=(o,ok,fail)=>{
+      if(o.url!=='ask-posnic/ask')return send(o,ok,fail);
+      window.sentQuestions.push(JSON.parse(o.data).question);
+      return send(o,json=>{window.finishQuestion=failed=>failed?fail({status:503}):ok(json);},fail);
+    };
+  },String(otherBranch));
+  await page.type(input,'Check pending orders');
+  if(scenario==='before send')await page.evaluate(()=>window.moveOutlet());
+  await page.keyboard.press('Enter');
+  if(scenario!=='before send'){
+    await page.waitForFunction(()=>!!window.finishQuestion);
+    await page.type(input,'Which tables are open?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#ai-assist-chat .assist-queue:not([hidden])');
+    await page.evaluate(failed=>{window.moveOutlet();window.finishQuestion(failed);},scenario==='failed reply');
+  }
+  await page.waitForSelector('#ai-assist-chat',{hidden:true});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+  const state=await page.evaluate(()=>({
+    questions:window.sentQuestions,closed:document.querySelector('#ai-assist-chat').hidden,
+    queued:document.querySelector('#ai-assist-chat .assist-queue').childElementCount,
+    messages:document.querySelectorAll('#ai-assist-chat .assist-feed .assist-answer').length
+  }));
+  fs.writeFileSync(path.join(dir,'question-'+scenario.replace(' ','-')+'.json'),JSON.stringify(state));
+  assert.deepEqual(state.questions,scenario==='before send'?[]:['Check pending orders']);
+  assert.equal(state.closed,true);
+  assert.equal(state.queued,0);
+  assert.equal(state.messages,0);
+});
+
+if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['reopen','outlet','before','watch','new chat'])
+test('order refresh follows the active outlet and chat after '+scenario,async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB,sales=db.collection('sales');
+  const row={...scope,order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING};
+  await sales.insertOne({...row});
+  const {page,waitText}=await openReviewWidget(t,390,dir,'Check pending orders',false);
+  await waitText('[data-order-status]','Awaiting acceptance: 1');
+  await sales.insertOne({...row});
+  await page.evaluate(other=>{
+    const send=PosnicPro.request,get=PosnicPro.local.get;
+    window.moveOutlet=()=>{PosnicPro.local.get=key=>key==='branch_id_set'?other:get(key);};
+    window.orderCalls=0;
+    PosnicPro.request=(options,ok,fail)=>{
+      if(options.url!=='ask-posnic/orders/status')return send(options,ok,fail);
+      window.orderCalls++;
+      return send(options,json=>{window.finishOrderCheck=()=>ok(json);},fail);
+    };
+  },String(otherBranch));
+  if(scenario==='before')await page.evaluate(()=>window.moveOutlet());
+  await page.evaluate(watch=>{
+    const button=watch?document.querySelector('[data-watch]'):
+      [...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.innerText==='Refresh orders');
+    button.click();
+  },scenario==='watch');
+  if(scenario!=='before'){
+    await page.waitForFunction(()=>!!window.finishOrderCheck);
+    if(scenario==='reopen'){
+      await page.click('#ai-assist-launch');
+      await page.waitForSelector('#ai-assist-chat',{hidden:true});
+      await page.click('#ai-assist-launch');
+      await page.waitForSelector('#ai-assist-chat',{visible:true});
+    }else if(scenario==='new chat')await page.click('#ai-assist-chat [data-do="fresh"]');
+    else await page.evaluate(()=>window.moveOutlet());
+    await page.evaluate(()=>window.finishOrderCheck());
+  }
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+  const state=await page.evaluate(()=>({
+    calls:window.orderCalls,closed:document.querySelector('#ai-assist-chat').hidden,
+    count:document.querySelector('[data-order-status]')?.textContent||''
+  }));
+  fs.writeFileSync(path.join(dir,'order-'+scenario.replace(' ','-')+'.json'),JSON.stringify(state));
+  assert.equal(state.calls,scenario==='before'?0:1);
+  if(scenario==='reopen'){
+    assert.equal(state.closed,false);
+    assert.match(state.count,/Awaiting acceptance: 1/);
+  }else{
+    assert.equal(state.count,'');
+    if(scenario!=='new chat')assert.equal(state.closed,true);
+  }
+});
+
 if(process.env.ASSIST_QUEUE_WEB)test('order watch refresh preserves unfinished messages and ignores stopped polls',async t=>{
   const dir=process.env.ASSIST_QUEUE_WEB,sales=db.collection('sales');
   const pending={...scope,order_state:require('../../src/utils/order-approval').ORDER_STATE.PENDING};

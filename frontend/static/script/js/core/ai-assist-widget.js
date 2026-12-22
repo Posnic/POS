@@ -421,6 +421,7 @@ $(function () {
             await changingAccess;
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
+        if(url==='ask' && !currentChatOutlet())throw Error('The active outlet changed.');
         const issuedScope=scopeRevision;
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
         return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
@@ -4226,6 +4227,13 @@ $(function () {
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
         $('.assist-history-settings dialog[open]').each(function(){this.close();});
         $('#posnic_feedback_dialog').removeData('assistSubmit').removeData('assistPreview').trigger('posnic:feedback-reset');
+    }
+    // A storage update can arrive before the dashboard's change event.
+    // Invalidate the entire old turn, including queued questions, on a switch.
+    function currentChatOutlet(){
+        if(branch===PosnicPro.local.get('branch_id_set'))return true;
+        visible();
+        return false;
     }
     function visible(){
         const active=PosnicPro.local.get('branch_id_set');if(active!==branch){
@@ -10405,7 +10413,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatOutlet())return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -11005,10 +11013,16 @@ $(function () {
                 // latest request for this card may update it or stop a watch.
                 async function refresh(timer){
                     if(timer && (polling===timer||document.hidden))return;
-                    const id=++sequence;
+                    const id=++sequence, opened=accessRevision;
                     if(timer)polling=timer;
-                    const current=()=>id===sequence && revision===turn && status[0].isConnected && (!timer||orderWatch===timer);
+                    const current=()=>{
+                        if(id!==sequence || revision!==turn || opened!==accessRevision ||
+                            panel.prop('hidden') || !status[0].isConnected || (timer && orderWatch!==timer))return false;
+                        return currentChatOutlet();
+                    };
                     try{
+                        if(changingAccess)await changingAccess;
+                        if(!current())return;
                         const update=await request('orders/status');
                         if(current())status.text(update.answer+' Checked '+new Date().toLocaleTimeString());
                     }catch(error){
@@ -11571,7 +11585,7 @@ $(function () {
                 }
             }
         }catch(err){
-            if(revision===turn){
+            if(revision===turn && currentChatOutlet()){
                 queuePaused=queue.length>0;
                 const notice=line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
                 if(selection && salePicker===selection){
