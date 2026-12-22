@@ -20916,6 +20916,84 @@ async function preserveCheckoutBranch(t){
   t.after(()=>branches.replaceOne({_id:branch},previous));
 }
 
+for(const operation of ['cancel','preview','confirm','hold'])for(const change of ['role','read only'])
+test('payment recovery checks the active cashier during '+operation+' after '+change,async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId(),methods=db.collection('payment_method'),users=db.collection('users');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:90});
+  const question='Sell 1 TEA split 40 cash and 50 card';
+  const draft=await ask(question),id=draft.cash_review,route='cash-sales/'+id+'/';
+  const disabled=await methods.insertOne({...scope,payment_field:'Card',enabled:false});
+  t.after(()=>methods.deleteOne({_id:disabled.insertedId}));
+  const refusal=await post(route+'confirm',{revision:0},{status:400,envelope:true});
+  assert.equal(refusal.code,'CHECKOUT_PAYMENT_CHANGED');
+  const edit={review_id:id,revision:0,payment_method:'Cash',replace_split:true};
+  const revision=operation==='preview'?0:(await post('cash-sales/preview',edit)).revision;
+  const path=operation==='preview'?'cash-sales/preview':route+operation;
+  const body=operation==='preview'?edit:{revision};
+  const snapshot=async()=>({
+    review:await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(id)}),
+    chat:await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(draft.conversation_id)}),
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').countDocuments(scope),
+    logs:await db.collection('stocklogs').countDocuments({view_item_id:sku}),
+    audit:await db.collection('audit_log').countDocuments({event:'assist_checkout',actor_user_id:owner})
+  });
+  const parked=operation==='hold'?await post(path,body):null;
+  const before=await snapshot();
+  assert.ok(before.review && before.chat);
+  const other=jwt.sign({id:String(owner),jti:'next-login'},secret,{expiresIn:'1h'});
+  await post(path,body,{bearer:other,status:parked||operation==='confirm'?403:409});
+  await post(path,body,{bearer:staffToken,status:403});
+  assert.deepEqual(await snapshot(),before);
+  const platform=require('../../src/services/ask-posnic-platform.service'),get=platform.getPreferences;
+  const operator=await users.findOne({_id:owner});
+  const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
+  let revoked=false;
+  const during=t.mock.method(platform,'getPreferences',async function(req,...args){
+    const prefs=await get.call(this,req,...args);
+    if(!revoked && req.originalUrl.endsWith('/'+path)){
+      revoked=true;
+      if(change==='role')await users.updateOne({_id:owner},{$set:{'access.sales.write':false}});
+      else await mode('read');
+    }
+    return prefs;
+  });
+  try{
+    await post(path,body,{status:403});
+    assert.equal(revoked,true);
+    assert.deepEqual(await snapshot(),before);
+  }finally{
+    during.mock.restore();
+    if(change==='role')await users.replaceOne({_id:owner},operator);
+    else await mode('ask');
+  }
+  const restored=parked?await post(path,body):await post(route+'cancel',{revision});
+  const after=await snapshot();
+  if(parked){
+    assert.equal(restored.duplicate,true);
+    assert.equal(restored.sales_id,parked.sales_id);
+    assert.deepEqual(after,before);
+  }else{
+    assert.equal(restored.cancelled,true);
+    assert.equal(after.review.cancelled,true);
+    const turns=after.chat.messages.filter(m=>m.payload?.checkoutKey==='assist-cash-'+id);
+    assert.ok(turns.length>0);
+    assert.ok(turns.every(m=>m.payload.checkout_status==='cancelled'));
+  }
+  assert.equal(after.stock,before.stock);
+  assert.equal(after.sales,before.sales);
+  assert.equal(after.logs,before.logs);
+  assert.equal(after.audit,before.audit);
+  if(process.env.ASSIST_RECOVERY_ACCESS)fs.writeFileSync(require('node:path').join(process.env.ASSIST_RECOVERY_ACCESS,
+    operation+'-'+change.replace(' ','-')+'.json'),JSON.stringify({operation,change,question,revision,
+    disabled:refusal.code,withdrawn:revoked,reviewUnchanged:true,historyUnchanged:true,restored,
+    stock:[before.stock,after.stock],sales:[before.sales,after.sales],logs:[before.logs,after.logs],audit:[before.audit,after.audit]},null,2));
+});
+
 for(const method of ['Card','Upi','Cash'])test('disabled tender stops confirmation and requires a fresh review for '+method,async t=>{
   await preserveCheckoutBranch(t);
   const customer=new ObjectId(),methods=db.collection('payment_method');
@@ -28147,8 +28225,12 @@ if(process.env.RECEIPT_STATE_PROOF)for(const width of [320,390,768,1440])test('r
   fs.writeFileSync(require('path').join(dir,'ReceiptState-'+width+'.json'),JSON.stringify({width,fault,before,events,pending,after,refused,draft,recorded,unresolved},null,2));
 });
 
-if(process.env.ASSIST_METHOD_CHANGE)for(const [width,none] of [[320,false],[390,true],[768,false],[1440,false]])
-test('cashier reviews a replacement for disabled card at '+width+(none?' and cancels without alternatives':''),async t=>{
+if(process.env.ASSIST_METHOD_CHANGE)for(const [width,none,handover] of [
+  [320,false],[390,true],[768,false],[1440,false],
+  [360,false,'before replacement'],[412,false,'during preview'],[1024,false,'before confirmation']
+])
+test('cashier reviews a replacement for disabled card at '+width+
+  (none?' and cancels without alternatives':handover?' with handover '+handover:''),async t=>{
   await preserveCheckoutBranch(t);
   const dir=process.env.ASSIST_METHOD_CHANGE,customer=new ObjectId(),methods=db.collection('payment_method');
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -28179,6 +28261,42 @@ test('cashier reviews a replacement for disabled card at '+width+(none?' and can
   assert.ok(await page.$eval(confirm,b=>!b.getClientRects().length));
   assert.deepEqual(await snapshot(),before);
   await capture('paused');
+  if(handover){
+    const cash='button[aria-label="Confirm cash received"]';
+    if(handover==='during preview'){
+      await page.evaluate(()=>{
+        const request=window.PosnicPro.request;
+        window.PosnicPro.request=(opts,ok,fail)=>request(opts,json=>{
+          if(opts.url==='ask-posnic/cash-sales/preview')window.releasePreview=()=>ok(json);
+          else ok(json);
+        },fail);
+      });
+    }
+    if(handover!=='before replacement'){
+      await page.click(review);
+      if(handover==='during preview')await page.waitForFunction(()=>typeof window.releasePreview==='function');
+      else await page.waitForSelector(cash,{visible:true});
+    }
+    // A sign-in in this window does not fire a storage event here.
+    await page.evaluate(({stage,control})=>{
+      localStorage.setItem('posnic_jwt_token','replacement-session');
+      if(stage==='during preview')window.releasePreview();
+      else document.querySelector(control).click();
+    },{stage:handover,control:handover==='before replacement'?review:cash});
+    await page.waitForSelector('#ai-assist-chat',{hidden:true,timeout:5000});
+    const state=await page.evaluate(()=>({
+      oldControls:document.querySelectorAll('[data-review-method],.assist-cash-choices').length,
+      oldSale:document.querySelector('.assist-feed').textContent.includes('TEA'),
+      requests:window.events.filter(e=>e.route.includes('/cash-sales/')).map(e=>[e.route.split('/').at(-1),e.status])
+    }));
+    assert.equal(state.oldControls,0);
+    assert.equal(state.oldSale,false);
+    assert.deepEqual(state.requests,handover==='before replacement'?[['confirm',400]]:[['confirm',400],['preview',200]]);
+    const after=await snapshot();
+    assert.deepEqual(after,before);
+    fs.writeFileSync(require('path').join(dir,'Method-'+width+'.json'),JSON.stringify({prompt,handover,before,after,state},null,2));
+    return;
+  }
   if(none){
     assert.equal(await page.$('[data-review-method]'),null);
     await page.click(cancel);
