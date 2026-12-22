@@ -80,8 +80,16 @@ async function start(client) {
                 return {id,name:result.data.name};
             }
         }:{}),
-        loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
-            response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
+        async loadDenominations(){
+            check();
+            const result=await new Promise((resolve,reject)=>client.get({
+                url:'setting/getDenomAll',timeout:10000
+            },resolve,reject));
+            check();
+            if(!Array.isArray(result.data))throw Error('Missing denomination list');
+            return result.data.length ? result.data.map(row=>row.denom_value)
+                : client.currencyDenominations(session.currencySymbol);
+        },
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
         ...(session.next!=null ? {
             firstPage:{products:session.catalog,offset:0,next:session.next},
