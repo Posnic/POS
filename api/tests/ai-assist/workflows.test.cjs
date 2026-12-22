@@ -57628,6 +57628,16 @@ test('delivery authorization changes after the first line prevent duplicate stoc
   const records=await db.collection('stocklogs').find({view_item_id:ids[0]}).sort({_id:1}).toArray();
   const movements=records.map(({process,adjustment_mode,count,opening_balance,closing_balance})=>({process,adjustment_mode,count,opening_balance,closing_balance}));
   assert.equal(records.filter(row=>row.adjustment_mode).length,steps.length);
+  const question='What stock arrived today?';
+  const report=async()=>{
+    const response=await ask(question);
+    return {answer:response.answer,rows:response.presentation?.rows||[]};
+  };
+  const interrupted=await report();
+  const record=retried=>{
+    if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/arrival-'+kind+'.json',
+      JSON.stringify({kind,question,replica,after,movements,interrupted,retried},null,2));
+  };
   if(pending!==undefined){
     assert.deepEqual(after,{stock:[pending,10],logs:1,received:[0,0],pending:true});
     assert.equal(records.length,1+steps.length);
@@ -57636,6 +57646,9 @@ test('delivery authorization changes after the first line prevent duplicate stoc
     assert.deepEqual(await read(),after);
     if(process.env.ASSIST_DELIVERY_POLICY)require('fs').writeFileSync(require('path').join(process.env.ASSIST_DELIVERY_POLICY,
       kind+'.json'),JSON.stringify({before,after,statuses,steps,movements,retryUnchanged:true}));
+    record();
+    assert.deepEqual(interrupted.rows,[]);
+    assert.match(interrupted.answer,/incomplete/i);
     return;
   }
   assert.deepEqual(after,replica?before:{stock:[balance,10],logs:1,received:[0,0],pending:false});
@@ -57652,6 +57665,10 @@ test('delivery authorization changes after the first line prevent duplicate stoc
   await submit(200);
   const restored=await read();
   assert.deepEqual(restored,{stock:[balance+2,12],logs:replica?2:3,received:[2,2],pending:false});
+  const retried=await report();
+  record(retried);
+  assert.deepEqual(interrupted.rows,[]);
+  assert.deepEqual(retried.rows.map(row=>row[1]),[2,2]);
   assert.equal((await post('deliveries/status',{token})).verified,true);
   await submit(409);
   assert.deepEqual(await read(),restored);
@@ -67720,6 +67737,51 @@ test('conversational scope preserves review boundaries and dates',async()=>{
   }
   assert.equal(value.measure('What is our inventory worth based on what I paid for it?'),'cost');
   assert.equal(value.measure('What is our inventory worth based on what I paid for it at West?'),'unsupported');
+});
+
+test('incoming stock reconciles a later reversal against the exact original delivery only',async()=>{
+  const logs=db.collection('stocklogs'),sku=await item('LATER-REVERSAL');
+  const source={...scope,date:new Date(Date.now()-86400000),action:'Add',process:'Receive Purchase',reference:'REV-802',
+    item_name:'Tea',view_item_id:sku,item_quantity:3,count:3};
+  const first=new ObjectId(),second=new ObjectId();
+  const reversal={...source,date:new Date(),action:'Void',process:'Reverse Purchase Receipt',count:-3,reversal_of:first};
+  await logs.insertMany([{...source,_id:first},{...source,_id:second,item_quantity:2,count:2},reversal,
+    {...reversal,reversal_of:second,branch_id:otherBranch},{...reversal,reversal_of:second,license:new ObjectId()},
+    {...reversal,reversal_of:second,is_deleted:true},{...reversal,reversal_of:second,date:new Date(Date.now()+60000)}]);
+  const question='What stock arrived yesterday?';
+  const report=await ask(question);
+  assert.deepEqual(report.presentation.rows,[['Tea',2]]);
+  if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/arrival-later.json',JSON.stringify({
+    question,original:3,reversed:3,second:2,answer:report.answer,rows:report.presentation.rows},null,2));
+});
+
+test('incoming stock verifies a native delivery interrupted before posting',async t=>{
+  const branches=db.collection('branches');
+  const prior=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  t.after(()=>branches.replaceOne({_id:branch},prior));
+  const sku=await item('INTERRUPTED-802',{available_quantity:10});
+  const receipts=db.collection('receivings');
+  const {insertedId:_id}=await receipts.insertOne({...scope,date:new Date(),receiving_status:'Open',receiving_id:'INT-802',
+    items:[{item_id:sku,item_quantity:3,qty_received:0,item_price:5,total_amount:15}]});
+  await db.command({collMod:'receivings',validator:{receiving_status:{$ne:'Received'}}});
+  try{await call('/api/receivings/'+_id+'/receive',{method:'POST',body:{all:true},status:400});}
+  finally{await db.command({collMod:'receivings',validator:{}});}
+  const doc=await receipts.findOne({_id});
+  const log=await db.collection('stocklogs').findOne({...scope,view_item_id:sku});
+  const question='What stock arrived today?';
+  const report=await ask(question);
+  const replica=process.env.ASSIST_REFUND_REPLICA==='1';
+  const stock=(await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(stock,replica?10:13);
+  assert.equal(doc.items[0].qty_received,0);
+  assert.ok(!report.presentation);
+  if(replica)assert.ok(!log && !doc.stock_movement_pending);
+  else{
+    assert.ok(doc.stock_movement_pending.token.equals(log.delivery_claim));
+    assert.match(report.answer,/incomplete/i);
+  }
+  if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/arrival-native.json',
+    JSON.stringify({question,replica,stock,received:doc.items[0].qty_received,logged:!!log,answer:report.answer},null,2));
 });
 
 test('incoming stock preserves ledger precision and excludes inactive or future movements',async()=>{

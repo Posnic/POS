@@ -76,26 +76,38 @@ async function answer(req, question, preferences) {
   const { copy, day } = require('./ai-assist-delivery-language').deliveryLabels(
     req.body?.question || question, preferences.response_language, req.body?.client, range, timezone
   );
-  const date = { $lte: new Date(Math.min(Date.now(), +range.end_date)) };
-  const visibility = await require('./demo-data').filterFor('stocklogs', { branchId, licenseId });
+  const now = new Date();
+  const date = { $lte: new Date(Math.min(+now, +range.end_date)) };
   if (range.start_date) date.$gte = range.start_date;
+  const scope = { license: licenseId, branch_id: branchId };
+  const active = {
+    ...scope, ...await require('./demo-data').filterFor('stocklogs', req.tenantContext),
+    deleted: { $ne: true }, is_deleted: { $ne: true }, training: { $ne: true }, is_training: { $ne: true },
+  };
+  // Stock can move before the receipt settles on standalone installations.
+  // A claim belongs to one attempt, even when the same purchase is retried.
+  const pending = await db.collection('receivings').distinct('stock_movement_pending.token', {
+    ...scope, 'stock_movement_pending.action': 'receive',
+  }, { maxTimeMS: 15000 });
   const [result] = await db
     .collection('stocklogs')
     .aggregate([
-      {
-        $match: {
-          ...visibility,
-          deleted: { $ne: true },
-          training: { $ne: true },
-          is_training: { $ne: true },
-          license: licenseId,
-          branch_id: branchId,
-          date,
-          is_deleted: { $ne: true },
-          action: 'Add',
-          process: { $in: ['Add Receiving', 'Receive Purchase'] },
-        },
-      },
+      { $match: { ...active, date, action: 'Add', process: { $in: ['Add Receiving', 'Receive Purchase'] } } },
+      { $project: { date: 1, action: 1, delivery_claim: 1, item_quantity: 1, view_item_id: 1, item_name: 1, reference: 1 } },
+      // A reversal can land after the requested period. Match its exact
+      // movement, never the reference shared by a later successful delivery.
+      { $unionWith: { coll: 'stocklogs', pipeline: [
+        { $match: { ...active, action: 'Void', process: 'Reverse Purchase Receipt',
+          reversal_of: { $type: 'objectId' }, date: { ...date, $lte: now } } },
+        { $project: { reversal_of: 1, action: 1 } },
+      ] } },
+      { $group: {
+        _id: { $cond: [{ $eq: ['$action', 'Void'] }, '$reversal_of', '$_id'] },
+        reversed: { $max: { $eq: ['$action', 'Void'] } },
+        movement: { $first: '$$ROOT' },
+      } },
+      { $match: { reversed: false } },
+      { $replaceWith: '$movement' },
       {
         $set: {
           // Never coerce flags or dates to units. Sum in decimal before
@@ -115,6 +127,7 @@ async function answer(req, question, preferences) {
           _id: { $ifNull: [{ $toString: '$view_item_id' }, { name: '$item_name' }] },
           name: { $last: '$item_name' },
           quantity: { $sum: '$quantity' },
+          pending: { $max: { $in: ['$delivery_claim', { $literal: pending }] } },
           invalid: { $sum: { $cond: [{ $and: [
             { $gte: ['$quantity', { $toDecimal: '0.000000001' }] },
             { $lte: ['$quantity', Number.MAX_SAFE_INTEGER] },
@@ -125,12 +138,12 @@ async function answer(req, question, preferences) {
       // Count problems before limiting the display to the top 50.
       { $facet: {
         rows: [
-          { $match: { invalid: 0, quantity: { $lte: Number.MAX_SAFE_INTEGER } } },
+          { $match: { pending: false, invalid: 0, quantity: { $lte: Number.MAX_SAFE_INTEGER } } },
           { $sort: { quantity: -1, name: 1, _id: 1 } },
           { $limit: 51 },
         ],
         issues: [
-          { $match: { $or: [{ invalid: { $gt: 0 } }, { quantity: { $gt: Number.MAX_SAFE_INTEGER } }] } },
+          { $match: { $or: [{ pending: true }, { invalid: { $gt: 0 } }, { quantity: { $gt: Number.MAX_SAFE_INTEGER } }] } },
           { $group: { _id: null, items: { $sum: 1 }, invalid: { $sum: '$invalid' } } },
         ],
       } },
