@@ -1321,7 +1321,7 @@ async function savedSupplierReturn(draft, s) {
   return {purchase_id:payload.id,return_id:returnId};
 }
 
-async function supplierReturnOutcome(req, draft, s, drafts, readOnly) {
+async function supplierReturnOutcome(req, draft, s, drafts, readOnly, verify) {
   const id=String(draft._id);
   const result={id,type:draft.type,expected:1,remaining:1,saved:[],resumable:false,status:draft.status};
   if (!['executing','needs_review','completed'].includes(draft.status)) return result;
@@ -1332,6 +1332,7 @@ async function supplierReturnOutcome(req, draft, s, drafts, readOnly) {
       result.status='needs_review';
     return result;
   }
+  await verify?.();
   if (!readOnly && draft.status!=='completed') {
     const recovered=await drafts.updateOne({_id:draft._id,...s,status:draft.status},
       {$set:{status:'completed',completed_at:now(),output}});
@@ -1363,19 +1364,21 @@ async function actionHistory(req,types,{before,unfinished}={}) {
   return {version:1,branch_id:wall.branch_id,entries,next:rows.length>5?entries[4].id:null};
 }
 
-async function actionOutcome(req, id, permitted, { readOnly = false } = {}) {
+async function actionOutcome(req, id, permitted, { readOnly = false, verify } = {}) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) return null;
   const s = scope(req);
   const drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
   if (!draft) return null;
   if (permitted && !permitted(draft.type)) return {type:draft.type};
-  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts,readOnly);
+  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts,readOnly,verify);
   const refs = require('./ask-posnic-action-identity').records(draft);
   const conflicts = [];
   const saved = await savedActionRecords(draft, s, conflicts);
   if (conflicts.length) return {id,type:draft.type,status:'needs_review',saved,expected:refs.length,
     remaining:refs.length-saved.length,resumable:false};
+  // Revalidate after loading the underlying records, before any recovery write.
+  if (saved.length === refs.length || draft.status === 'completed') await verify?.();
   const allSaved = saved.length === refs.length;
   let status = draft.status;
   // Missing records on an already completed action require investigation.

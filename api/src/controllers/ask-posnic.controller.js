@@ -3792,6 +3792,7 @@ class AskPosnicController {
   }
 
   async actionOutcome(req, res) {
+    res.set('Cache-Control', 'private, no-store');
     const preferences = await platform.getPreferences(req);
     if (!platform.capabilityAllowed(preferences, 'actions', req.user))
       return res.status(403).json({
@@ -3800,8 +3801,19 @@ class AskPosnicController {
         data: null,
       });
     const permitted = type => preferences.allowed_actions.includes(type) && canPrepare(req, type);
-    const readOnly = await require('../services/ai-assist-access').get(req) === 'read';
-    const data = await platform.actionOutcome(req, req.params.id, permitted, { readOnly });
+    const access = require('../services/ai-assist-access');
+    const check = require('../services/ai-assist-verified-read').begin(req, preferences);
+    const mode = await access.get(req);
+    const verify = async () => {
+      if (await access.get(req) !== mode)
+        throw Object.assign(new Error('Access changed. Refresh and try again.'), { statusCode: 403 });
+      await check();
+    };
+    // Reading an interrupted action may reconcile the draft and its audit.
+    const data = await platform.actionOutcome(req, req.params.id, permitted, {
+      readOnly: mode === 'read', verify,
+    });
+    await verify();
     if (!data)
       return res.status(404).json({ type: 'error', message: 'Action not found.', data: null });
     if (!permitted(data.type))

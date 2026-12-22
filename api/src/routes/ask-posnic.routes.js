@@ -401,7 +401,7 @@ router.get('/capabilities', endpoint(controller.capabilities.bind(controller)));
 router.get('/status', controller.status.bind(controller));
 router.get('/preferences', readEndpoint(controller.preferences.bind(controller)));
 router.put('/preferences', controller.savePreferences.bind(controller));
-router.get('/recovery', controller.recoveryStatus.bind(controller));
+router.get('/recovery', readEndpoint(controller.recoveryStatus.bind(controller)));
 const archive = require('../services/ai-assist-archive');
 router.post('/exchanges/:id/rating', endpoint(archive.rate));
 router.post(
@@ -462,11 +462,11 @@ router.post('/invoices/payment', endpoint(require('../services/ai-assist-invoice
 router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-invoice').confirm));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
 router.get('/actions', readEndpoint(controller.actionHistory.bind(controller)));
-router.get('/actions/:id', controller.actionOutcome.bind(controller));
+router.get('/actions/:id', endpoint(controller.actionOutcome.bind(controller)));
 router.post('/actions/:id/cancel', endpoint(controller.cancelDraft.bind(controller)));
 router.post('/actions/:id/resume', controller.resumeDraft.bind(controller));
-router.get('/supplier-messages', controller.supplierMessages.bind(controller));
-router.get('/schedules', controller.listSchedules.bind(controller));
+router.get('/supplier-messages', readEndpoint(controller.supplierMessages.bind(controller)));
+router.get('/schedules', readEndpoint(controller.listSchedules.bind(controller)));
 router.post('/schedules', controller.saveSchedule.bind(controller));
 router.delete('/schedules/:id', controller.removeSchedule.bind(controller));
 router.post('/schedules/:id/run', controller.runScheduleNow.bind(controller));

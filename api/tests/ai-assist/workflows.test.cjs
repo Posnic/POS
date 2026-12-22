@@ -2582,6 +2582,125 @@ test('invoice switch changes stop pending Assist responses before saving or rele
   assert.deepEqual(checks.filter(c=>c.status!==403||c.reply.data!=null||c.before!==c.after).map(c=>c.prompt||c.route),[]);
 });
 
+for(const target of ['schedules','recovery','supplier-messages','checkout-role','checkout-credit','checkout-mode','checkout-saved'])
+test('Assist rechecks pending business response for '+target,async t=>{
+  const users=db.collection('users'),user={_id:owner};
+  await users.updateOne(user,{$set:{'access.receiving.write':true}});
+  const textScope={license:String(license),branch_id:String(branch),user_id:String(owner)};
+  const probe='SYNTHETIC-REVIEW-86';
+  let service,method,route=assistant+target,options={},expected=probe;
+  const insert=async(name,doc)=>{
+    const col=db.collection(name),{insertedId}=await col.insertOne(doc);
+    t.after(()=>col.deleteOne({_id:insertedId}));
+  };
+  if(target==='supplier-messages'){
+    service=require('../../src/services/ask-posnic-supplier-message.service');
+    method='list';
+    await insert(service.COLLECTION,{...scope,user_id:owner,status:'draft',body:probe});
+    await insert(service.COLLECTION,{...scope,user_id:cashier,status:'draft',body:'EXCLUDED-86'});
+    await insert(service.COLLECTION,{...scope,license:new ObjectId(),user_id:owner,status:'draft',body:'EXCLUDED-86'});
+  }else if(target.startsWith('checkout')){
+    const {first}=await creditCheckoutPair(t,'parallel');
+    route=first.replace('/confirm','/status');
+    options={method:'POST',body:{}};
+    if(target==='checkout-saved')await call(first,options);
+    expected='ONACCOUNT';
+    // Use the actual review read boundary for a ready checkout.
+    service=Object.getPrototypeOf(db.collection('sales'));
+    method='findOne';
+  }else{
+    await insert('ask_posnic_schedules',{...textScope,report:probe,last_status:'needs_review'});
+    await insert('ask_posnic_schedules',{...textScope,branch_id:String(otherBranch),report:'EXCLUDED-86',last_status:'needs_review'});
+    await insert('ask_posnic_schedules',{...textScope,license:String(new ObjectId()),report:'EXCLUDED-86',last_status:'needs_review'});
+    service=target==='recovery'?require('../../src/services/ask-posnic-recovery.service'):require('../../src/services/ask-posnic-schedule.service');
+    method=target==='recovery'?'inspect':'list';
+  }
+  const visible=JSON.stringify(await call(route,options));
+  assert.ok(visible.includes(expected),visible);
+  assert.ok(!visible.includes('EXCLUDED-86'));
+  const original=service[method];
+  let changed=false;
+  const hook=t.mock.method(service,method,async function(...args){
+    const result=await original.apply(this,args);
+    if(!changed && (method!=='findOne'||(this.collectionName==='sales'&&args[0]?.billing_transaction_id))){
+      changed=true;
+      if(target==='checkout-credit')await db.collection('branch_features').updateOne(scope,{$set:{module_credit_enable:false}});
+      else if(target==='checkout-mode')await setMode('read');
+      else if(target==='checkout-saved')await users.updateOne(user,{$set:{'access.sales.read':false}});
+      else if(target==='checkout-role')await users.updateOne(user,{$set:{'access.customer.read':false}});
+      else await users.updateOne(user,{$set:{isActive:false,status:'inactive'}});
+    }
+    return result;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(route,url),{...options,body:options.body?'{}':undefined,redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  }finally{
+    hook.mock.restore();
+    await users.updateOne(user,{$set:{isActive:true,status:'active','access.customer.read':true,'access.sales.read':true}});
+    if(target==='checkout-credit')await db.collection('branch_features').updateOne(scope,{$set:{module_credit_enable:true}});
+    if(target==='checkout-mode')await setMode('ask');
+  }
+  const body=await response.json();
+  const result={target,changed,controlVisible:visible.includes(expected),otherScopeVisible:visible.includes('EXCLUDED-86'),
+    status:response.status,returnedData:body.data!=null,returnedMarker:JSON.stringify(body).includes(expected),
+    cache:response.headers.get('cache-control'),sales:await db.collection('sales').countDocuments(scope)};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,target+'.json'),JSON.stringify(result,null,2));
+  assert.ok(changed);
+  assert.equal(response.status,403);
+  assert.equal(body.data,undefined);
+  assert.equal(result.returnedMarker,false);
+  assert.match(result.cache,/no-store/);
+  assert.equal(result.sales,target==='checkout-saved'?1:0);
+  assert.equal(JSON.stringify(await call(route,options)),visible);
+});
+
+for(const change of ['mode','role','outlet'])test('Assist rechecks pending action recovery for '+change,async t=>{
+  await item('REVIEW86');
+  await setMode('ask');
+  const sheet=await post('actions/draft',{type:'stock_count'},{status:201});
+  await post('actions/confirm',{token:sheet.token});
+  const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
+  const id=sheet.id,filter={_id:new ObjectId(id)},route=assistant+'actions/'+id;
+  const users=db.collection('users'),user={_id:owner};
+  const counts=db.collection('inventory_counts'),proto=Object.getPrototypeOf(counts),read=proto.findOne;
+  const state=async()=>({draft:(await drafts.findOne(filter)).status,
+    audits:await audit.countDocuments({event:'action_recovered','detail.draft_id':id}),
+    counts:await counts.countDocuments({...scope,ask_posnic_action_id:id})});
+  assert.equal((await call(route)).status,'completed');
+  await drafts.updateOne(filter,{$set:{status:'needs_review'},$unset:{output:''}});
+  const before=await state();
+  let changed=false;
+  const hook=t.mock.method(proto,'findOne',async function(query,...args){
+    const row=await read.call(this,query,...args);
+    if(!changed && this.collectionName==='inventory_counts' && query.ask_posnic_action_id===id && row){
+      changed=true;
+      if(change==='mode')await setMode('read');
+      if(change==='role')await users.updateOne(user,{$set:{'access.item.write':false}});
+      if(change==='outlet')await users.updateOne(user,{$set:{branch_access:[{branch_id:otherBranch}]}});
+    }
+    return row;
+  });
+  const res=await nativeFetch(new URL(route,url),{redirect:'error',headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  const body=await res.json();
+  hook.mock.restore();
+  const after=await state();
+  await users.updateOne(user,{$set:{'access.item.write':true,branch_access:[{branch_id:branch}]}});
+  await setMode('ask');
+  const restored=await call(route);
+  const result={change,changed,before,after,status:res.status,returnedData:body.data!=null,
+    cache:res.headers.get('cache-control'),restored:restored.status,final:await state()};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,'action-'+change+'.json'),JSON.stringify(result,null,2));
+  assert.ok(changed);
+  assert.equal(res.status,403);
+  assert.equal(body.data,undefined);
+  assert.deepEqual(after,before);
+  assert.equal(restored.status,'completed');
+  assert.deepEqual(result.final,{draft:'completed',audits:1,counts:1});
+  assert.match(result.cache,/no-store/);
+});
+
 test('check role access before releasing a saved chat after reading its messages',async t=>{
   const platform=require('../../src/services/ask-posnic-platform.service');
   const auth={bearer:staffToken};
@@ -39922,6 +40041,33 @@ test('approval readback recovers the exact committed supplier event without appr
     assert.deepEqual(unresolved.saved,[]);
     await receipts.updateOne({_id:insertedId},{$set:{[field+key]:event[key]}});
   }
+  // Access changes after the receipt read must not complete the draft or
+  // backfill its success audit until an authorized status check.
+  const drafts=db.collection('ask_posnic_action_drafts'),filter={_id:new ObjectId(id)};
+  const state=async()=>({status:(await drafts.findOne(filter)).status,
+    confirmations:await audit.countDocuments({_id:'action_confirmed:'+id}),
+    returns:(await read()).items_return.length,
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity});
+  const prior=await state();
+  const proto=Object.getPrototypeOf(receipts),find=proto.findOne;
+  let revoked=false;
+  const revoke=t.mock.method(proto,'findOne',async function(query,...args){
+    const result=await find.call(this,query,...args);
+    if(this.collectionName==='receivings' && query['items_return.returnArray.assist_action_id']===id && result){
+      revoked=true;
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.write':false}});
+    }
+    return result;
+  });
+  const denied=await call(url,{status:403,envelope:true});
+  revoke.mock.restore();
+  assert.equal(revoked,true);
+  assert.equal(denied.data,undefined);
+  const after=await state();
+  assert.deepEqual(after,prior);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.write':true}});
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,'supplier-return.json'),
+    JSON.stringify({prior,after,revoked,status:403,returnedData:denied.data!=null},null,2));
   await setMode('read');
   const recovered=await call(url);
   assert.deepEqual(recovered,{id,type:'purchase_return',status:'completed',expected:1,remaining:0,resumable:false,

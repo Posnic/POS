@@ -1196,7 +1196,7 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   Object.assign(key, revisionFilter(req.body?.revision), { cancelled: { $exists: false } });
   const review = await reviews.findOne(key);
   if (!review) fail('Cash-sale review expired or unavailable.', 403);
-  const beforeWrite = !statusOnly && require('./ai-assist-verified-read').beforeWrite(
+  const beforeWrite = require('./ai-assist-verified-read').beforeWrite(
     req, prefs, review.tender?.creditCustomer ? creditEnabled : undefined
   );
   if (review.tender?.creditCustomer) await requireCreditAccess(req);
@@ -1237,6 +1237,7 @@ async function lookupCheckout(req,hold,{statusOnly=false}={}) {
   const receipt=existing && !review.verifyStock ? { sales_id: String(existing._id), sale_number: existing.sales_id, duplicate: true,
     ...(existing.cash_received !== undefined ? {cash_received: existing.cash_received, change_due: existing.change_due} : {}) } : null;
   if (receipt && !hold) {
+    await beforeWrite();
     await require('./checkout-audit').flush(db, {
       license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId, _id: existing._id,
     });
@@ -1298,7 +1299,8 @@ function creditAttempt(req,review,transaction) {
 // This endpoint never claims a review or invokes checkout. A missing receipt
 // after the claim may still be in flight and is never a reason to start over.
 async function checkoutStatus(req,res){
-  const {receipt,review,pending,transaction}=await lookupCheckout(req,false,{statusOnly:true});
+  res.set('Cache-Control', 'private, no-store');
+  const {receipt,review,pending,transaction,beforeWrite}=await lookupCheckout(req,false,{statusOnly:true});
   let retryCredit = false, reservedStock = false;
   if (!receipt && !pending && !review.verifyStock && review.started && review.tender?.creditCustomer && review.bill.credit) {
     const credit = require('./credit.service'), db = await Base.getDb();
@@ -1306,6 +1308,7 @@ async function checkoutStatus(req,res){
     reservedStock = await credit.recoverReservations(db, attempt);
     retryCredit = reservedStock || await credit.canRetryCheck(db, attempt);
   }
+  await beforeWrite();
   const state=receipt?'recorded':review.verifyStock?'verify_stock':review.started?'processing':review.bill.split_draft?'payment_required':'ready';
   return res.json({type:'success',data:{state,...(retryCredit ? {credit_retry:true}:{}),...(reservedStock ? {reserved_stock:true}:{}),...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
 }
