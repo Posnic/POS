@@ -60183,10 +60183,14 @@ test('actual adjustment and incomplete catalog history distinguish stock counts 
   await post('ask',{question},{...auth,status:403});
   await grant(true);
   await check('restored',[true,true,true]);
-  if(process.env.ASSIST_STOCK_ACCESS)fs.writeFileSync(process.env.ASSIST_STOCK_ACCESS,JSON.stringify({
-    question,movement,stock:stock.intent,direction:stock.stock_direction,row,plain:plain.presentation.rows,
-    costs:costs.presentation.rows,states
-  },null,2));
+  const output=process.env.ASSIST_STOCK_ACCESS;
+  if(output){
+    const file=fs.statSync(output,{throwIfNoEntry:false})?.isDirectory()?path.join(output,'history.json'):output;
+    fs.writeFileSync(file,JSON.stringify({
+      question,movement,stock:stock.intent,direction:stock.stock_direction,row,plain:plain.presentation.rows,
+      costs:costs.presentation.rows,states
+    },null,2));
+  }
 });
 
 test('unusual stock adjustments reconcile till and mobile journals with scoped SKU baselines',async t=>{
@@ -67171,10 +67175,11 @@ test('stock CSV on mobile verifies every page at '+width,async t=>{
   }
 });
 
-if(process.env.ASSIST_SAVED_STOCK)for(const mode of ['cost','stock','all','unchanged'])
-test('saved catalog finance access '+mode,async t=>{
+if(process.env.ASSIST_SAVED_STOCK)for(const followup of [false,true])
+for(const mode of ['cost',followup?'denied':'stock','all','unchanged'])
+test((followup?'saved catalog next question ':'saved catalog finance access ')+mode,async t=>{
   const width=mode==='stock'||mode==='all'?320:1200;
-  const dir=process.env.ASSIST_SAVED_STOCK,base=path.join(dir,'Finance-'+mode);
+  const dir=process.env.ASSIST_SAVED_STOCK,base=path.join(dir,(followup?'Followup-':'Finance-')+mode);
   const users=db.collection('users'),actor={_id:cashier},prior=await users.findOne(actor);
   t.after(()=>users.updateOne(actor,{$set:{access:prior.access}}));
   await users.updateOne(actor,{$set:{'access.item.read':true,'access.dashboard.financials':true}});
@@ -67204,9 +67209,23 @@ test('saved catalog finance access '+mode,async t=>{
   const before=await read();
   assert.ok(before.stock&&before.value&&before.downloads===2,JSON.stringify(before));
   await panel.screenshot({path:base+'-before.png'});
-  const draft='Review incoming orders tomorrow';
-  await page.type('#ai-assist-chat textarea',draft);
+  const count=mode==='all'?0:mode==='unchanged'?2:1;
+  const expected={stock:count>0,value:count===2,cards:count,headers:count,downloads:count,alerts:mode==='unchanged'?0:1};
+  const draft=followup?'':'Review incoming orders tomorrow';
+  if(draft)await page.type('#ai-assist-chat textarea',draft);
   if(mode!=='unchanged')await users.updateOne(actor,{$set:{'access.dashboard.financials':false,'access.item.read':mode!=='all'}});
+  if(followup){
+    const denied=mode==='denied',question=denied?prompts[1]:'How do I record a cash sale?';
+    await page.type('#ai-assist-chat textarea',question);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((q,status)=>window.events.some(e=>e.question===q&&e.status===status&&e.response?.answer&&
+      document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:9000},question,denied?403:200);
+    const after=await read();
+    await panel.screenshot({path:base+'-after.png'});
+    fs.writeFileSync(base+'.json',JSON.stringify({width,prompts:[...prompts,question],before,after},null,2));
+    assert.deepEqual(after,{...expected,draft,focus:'',exported:false});
+    return;
+  }
   const success=mode==='stock'||mode==='unchanged';
   await page.evaluate(first=>[...document.querySelectorAll('.assist-feed > .assist-record-actions button')].filter(b=>b.textContent==='Download full CSV').at(first?0:-1).focus(),success);
   await page.keyboard.press('Enter');
@@ -67215,9 +67234,7 @@ test('saved catalog finance access '+mode,async t=>{
   const after=await read();
   await panel.screenshot({path:base+'-after.png'});
   fs.writeFileSync(base+'.json',JSON.stringify({width,prompts,before,after},null,2));
-  const count=mode==='all'?0:mode==='unchanged'?2:1;
-  assert.deepEqual(after,{stock:count>0,value:count===2,cards:count,headers:count,downloads:count,draft,
-    alerts:mode==='unchanged'?0:1,focus:success?'Download full CSV':'alert',exported:success});
+  assert.deepEqual(after,{...expected,draft,focus:success?'Download full CSV':'alert',exported:success});
   if(mode==='stock'){
     const csv=await page.evaluate(()=>window.exported);
     assert.match(csv,/Jasmine debt rice/);
@@ -67272,7 +67289,8 @@ test('saved stock denial clears related reports without discarding help at '+wid
   assert.deepEqual(after,{help:true,stock:false,ratings:1,helpRating:true,cards:0,headers:0,downloads:0,draft,alerts:1,focus:'alert',exported:false});
 });
 
-if(process.env.ASSIST_STOCK_ACCESS)for(const kind of ['stock','pricing'])for(const action of ['load','filtered'])
+const stockAccessScreens=process.env.ASSIST_STOCK_ACCESS && fs.statSync(process.env.ASSIST_STOCK_ACCESS,{throwIfNoEntry:false})?.isDirectory();
+if(stockAccessScreens)for(const kind of ['stock','pricing'])for(const action of ['load','filtered'])
 test('catalog access loss during '+kind+' '+action,async t=>{
   const dir=process.env.ASSIST_STOCK_ACCESS,base=path.join(dir,kind+'-'+action);
   const users=db.collection('users'),key={_id:owner},prior=await users.findOne(key);
@@ -67311,7 +67329,7 @@ test('catalog access loss during '+kind+' '+action,async t=>{
   assert.deepEqual(denied,{stale:false,cards:0,controls:0,exported:false,focus:'alert'});
 });
 
-if(process.env.ASSIST_STOCK_ACCESS)for(const [width,question,quantity] of [
+if(stockAccessScreens)for(const [width,question,quantity] of [
   [320,'Find products with negative inventory.',-0.375],
   [390,'Show products with exactly zero stock',0],
   [768,'Show all out-of-stock products',-2],

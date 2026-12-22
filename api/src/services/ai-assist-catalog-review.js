@@ -584,6 +584,15 @@ async function exportRows(req, res) {
   });
 }
 
+function catalogRestriction(req, preferences) {
+  if (
+    !allowed(req.user, 'item', 'read') ||
+    !platform.capabilityAllowed(preferences, 'insights', req.user)
+  )
+    return 'items';
+  return dashboard.canSeeFinancials(req.user) ? null : 'costs';
+}
+
 async function readReport(
   req,
   preferences,
@@ -598,10 +607,8 @@ async function readReport(
   const combined = intent === 'incomplete_catalog';
   const cost = intent === 'missing_purchase_costs';
   const images = intent === 'missing_product_images';
-  if (
-    !allowed(req.user, 'item', 'read') ||
-    !platform.capabilityAllowed(preferences, 'insights', req.user)
-  )
+  const restriction = catalogRestriction(req, preferences);
+  if (restriction === 'items')
     throw Object.assign(
       new Error(
         'Item read permission and AI Assist insights are required to review the item catalog.'
@@ -615,7 +622,7 @@ async function readReport(
       intent === margin.intent ||
       intent === valuation.intent ||
       intent === 'below_purchase_cost') &&
-    !dashboard.canSeeFinancials(req.user)
+    restriction === 'costs'
   )
     throw Object.assign(new Error('Financial access is required to review purchase costs.'), {
       statusCode: 403,
@@ -918,6 +925,7 @@ async function reviewFields(
 }
 
 module.exports = {
+  catalogRestriction,
   fromChat,
   exportRows,
   reportIntents,

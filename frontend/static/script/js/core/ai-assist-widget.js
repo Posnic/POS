@@ -455,11 +455,13 @@ $(function () {
             method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => {
                 if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
+                if(url==='ask')applyCatalogRestriction(r?.catalog_restriction);
                 if(r?.type==='success')resolve(r.data);
                 else reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code}));
             },
             xhr => {
                 if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
+                if(url==='ask')applyCatalogRestriction(xhr?.responseJSON?.catalog_restriction);
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker,paymentChoices:xhr?.responseJSON?.payment_choices});
                 if(error.status===403 &&
                     ['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'].includes(error.code)){
@@ -4016,13 +4018,20 @@ $(function () {
     }
     const itemOnlyCatalog=new Set(['negative_stock','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
+    function applyCatalogRestriction(restriction){
+        if(restriction!=='items' && restriction!=='costs')return;
+        const costsOnly=restriction==='costs';
+        const label=costsOnly?i18n.t('lang_po_cost','Purchase cost'):i18n.t('lang_items','Items');
+        const message=label+' — '+i18n.t('lang_permission_is_required','Permission is required');
+        retireReports({catalogBranch:String(PosnicPro.local.get('branch_id_set'))},message,costsOnly);
+    }
     function retireReports(view,message,costsOnly){
         const {catalogBranch}=view;
         const active=document.activeElement;
         // A catalog refusal can apply to more than one turn in the open
         // conversation. Keep unrelated answers and the unsent draft intact.
         const affected=new Set();
-        if(!costsOnly || view.financial)affected.add(view);
+        if(view.actions && (!costsOnly || view.financial))affected.add(view);
         if(catalogBranch)feed.children('.assist-record-actions').each((_,node)=>{
             const other=downloadViews.get(node);
             if(other?.catalogBranch===catalogBranch && (!costsOnly || other.financial))affected.add(other);
@@ -4630,8 +4639,7 @@ $(function () {
             if(page.costVisible===false){
                 const view=reportViews.get(report);
                 if(view?.actions?.[0].isConnected){
-                    const message=i18n.t('lang_po_cost','Purchase cost')+' — '+i18n.t('lang_permission_is_required','Permission is required');
-                    retireReports(view,message,true);
+                    applyCatalogRestriction('costs');
                     if(view.financial)return 0;
                 }
             }
