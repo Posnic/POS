@@ -28,6 +28,34 @@ describe('WhatsApp attempt history', () => {
     );
     expect(JSON.stringify(insertOne.mock.calls[0][0])).not.toMatch(/Private bill|919876543210/);
   });
+  test('a lost linked browser during receipt submission needs review, not a second send', async () => {
+    const insertOne = jest.fn();
+    const findOne = jest.fn().mockResolvedValue({ whatsapp_device_id: 'lane' });
+    BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => ({ insertOne, findOne }) });
+    const svc = new MessagingService();
+    jest.spyOn(svc, '_raw').mockResolvedValue({ whatsapp_enabled: true, whatsapp_mode: 'web' });
+    const linked = require('../../../src/services/whatsapp.service');
+    const client = {
+      getState: async () => 'CONNECTED',
+      getNumberId: async () => ({ _serialized: 'buyer@lid' }),
+      sendMessage: jest.fn().mockRejectedValue(new Error('Attempted to use detached Frame')),
+      destroy: jest.fn().mockResolvedValue(undefined),
+    };
+    linked.clients.set('branch-a_lane', client);
+    try {
+      const result = await svc.sendWhatsapp('branch-a', '12025550123', 'Example', {
+        purpose: 'Sales receipt',
+        document: { buffer: Buffer.from('sample'), filename: 'sample.pdf' },
+      });
+      expect(result).toMatchObject({ ok: false, uncertain: true });
+      expect(client.sendMessage).toHaveBeenCalledTimes(1);
+      expect(insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'needs_review', provider: 'whatsapp_web' })
+      );
+    } finally {
+      linked.clients.delete('branch-a_lane');
+    }
+  });
   test('logging failure never turns an accepted send into a retry', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     BaseModel.getDb = jest.fn().mockRejectedValue(new Error('history unavailable'));
