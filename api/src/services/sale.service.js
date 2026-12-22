@@ -203,6 +203,7 @@ const processSale = async (
     stockGrant,
     beforeStockCommit,
     verifyAssistCheckout,
+    creditReservation,
     prepareAllocated = false,
     preparePaidEdit = false,
   } = {}
@@ -1693,7 +1694,7 @@ const processSale = async (
         try {
           reserved = await itemRepository.deductStockIfAvailable(
             request.doc._id, request.quantity,
-            ...(assistPosting ? [{ license: licenseId, branch_id: branchId }] : [])
+            ...(assistPosting ? [{ license: licenseId, branch_id: branchId, reservationId: creditReservation?.owner }] : [])
           );
         } catch (error) {
           // Only earlier deductions are known to have succeeded.
@@ -1796,11 +1797,24 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
+        // Save the exact debits before handing the bill to the repository.
+        // A recovered attempt and the original insert must never both proceed.
+        let beforeInsert;
+        if (assistPosting && creditReservation && stockReservations.size) {
+          const plan = Array.from(stockReservations.values(), ({ itemId, quantity }) => ({ itemId, quantity }));
+          try {
+            if (!await creditReservation.record(plan)) return { status: false, reservationInterrupted: true };
+          } catch {
+            return { status: false, reservationInterrupted: true };
+          }
+          beforeInsert = creditReservation.beginInsert;
+        }
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
-        });
+        }, { beforeInsert });
       } catch (error) {
+        if (error.reservationInterrupted) return { status: false, reservationInterrupted: true };
         if (error.checkoutUncertain) return {
           status: false, stockUncertain: true,
           message: 'Checkout could not be verified. Check inventory and Sales History before retrying.',

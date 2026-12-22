@@ -9235,7 +9235,9 @@ $(function () {
                         if(processing)
                             choices.find('[data-pending-change]:visible').attr('data-checkout-processing','').prop('disabled',true);
                         else choices.find('[data-pending-change]').removeAttr('data-checkout-processing');
-                        paymentStatus.text(retryCredit
+                        paymentStatus.text(retryCredit && result.reserved_stock===true
+                            ? 'Stock was reserved before checkout stopped. Retry to restore those units and recheck the sale.'
+                            : retryCredit
                             ? 'The credit check timed out before stock changed. Retry this checkout to check the balance again.'
                             : processing
                                 ? 'Sale submitted. Check the receipt again or review Sales History before taking another payment.'

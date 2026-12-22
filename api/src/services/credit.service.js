@@ -116,6 +116,29 @@ class CreditService {
     };
   }
 
+  static async recoverReservations(db, attempt, apply = false) {
+    const filter = this.expiredCheck(attempt);
+    if (!filter) return false;
+    filter.phase = { $in: ['posting', 'restoring'] };
+    filter['reservations.0'] = { $exists: true };
+    const claims = db.collection('credit_checkout_claims');
+    const prior = await claims.findOne(filter, { readPreference: 'primary' });
+    if (!prior) return false;
+    const scope = { license: filter.license, branch_id: filter.branch_id };
+    const Item = require('../repositories/item.repository');
+    if (!await Item.recoverCreditStock(db, scope, prior.owner, prior.reservations)) return false;
+    if (!apply) return true;
+    const owned = { ...filter, owner: prior.owner, reservations: prior.reservations };
+    // beginInsert removes the plan atomically. Never restore after that point.
+    const locked = await claims.updateOne(owned, { $set: { phase: 'restoring' } });
+    if (!locked.matchedCount) return false;
+    if (!await Item.recoverCreditStock(db, scope, prior.owner, prior.reservations, true))
+      throw new Error('Credit reservation recovery incomplete');
+    const done = await claims.updateOne({ ...owned, phase: 'restoring' },
+      { $set: { phase: 'retired' }, $unset: { reservations: '' } });
+    return done.modifiedCount === 1;
+  }
+
   static async canRetryCheck(db, attempt) {
     const filter = this.expiredCheck(attempt);
     return Boolean(filter && await db.collection('credit_checkout_claims').findOne(filter, {
@@ -149,10 +172,11 @@ class CreditService {
     // A lost acknowledgement may mean the write already succeeded. Retrying
     // with this exact owner cannot release a replacement checkout.
     const release = async () => {
+      const releasable = { ...key, phase: { $ne: 'retired' }, reservations: { $exists: false } };
       try {
-        await claims.deleteOne(key);
+        await claims.deleteOne(releasable);
       } catch {
-        await claims.deleteOne(key);
+        await claims.deleteOne(releasable);
       }
     };
     try {
@@ -189,6 +213,17 @@ class CreditService {
     }
     return {
       release,
+      owner: key.owner,
+      record: async reservations => {
+        const result = await claims.updateOne({ ...key, phase: 'posting', reservations: { $exists: false } },
+          { $set: { reservations, started: new Date() } });
+        return result.modifiedCount === 1;
+      },
+      beginInsert: async () => {
+        const result = await claims.updateOne({ ...key, phase: 'posting', 'reservations.0': { $exists: true } },
+          { $unset: { reservations: '' } });
+        return result.modifiedCount === 1;
+      },
       beginPosting: async () => {
         const changed = await claims.updateOne({ ...key, phase: 'checking' }, { $set: { phase: 'posting' } });
         return changed.modifiedCount === 1;

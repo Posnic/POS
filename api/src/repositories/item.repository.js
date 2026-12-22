@@ -8467,6 +8467,45 @@ class ItemRepository extends BaseModel {
     return result;
   }
 
+  // A checkout recovery must match the original debit on this item. Mark
+  // that debit released in the same update that restores its quantity.
+  static async recoverCreditStock(db, scope, owner, reservations, apply = false) {
+    if (!(owner instanceof ObjectId) || !Array.isArray(reservations) || !reservations.length) return false;
+    const items = db.collection('items');
+    const options = { projection: { _id: 1 }, readPreference: 'primary', readConcern: { level: 'majority' } };
+    const seen = new Set();
+    for (const { itemId, quantity } of reservations) {
+      if (!(itemId instanceof ObjectId) || seen.has(String(itemId)) || !Number.isFinite(quantity) || quantity <= 0)
+        return false;
+      seen.add(String(itemId));
+      const identity = { ...scope, _id: itemId, $expr: { $isNumber: '$available_quantity' } };
+      const proof = { id: owner, quantity };
+      const filter = { ...identity, stock_deduction_proofs: { $elemMatch: proof } };
+      if (!await items.findOne(filter, options)) return false;
+    }
+    if (!apply) return true;
+    for (const { itemId, quantity } of reservations) {
+      const proof = { id: owner, quantity };
+      const identity = { ...scope, _id: itemId };
+      const result = await items.updateOne({
+        ...identity, $expr: { $isNumber: '$available_quantity' },
+        stock_deduction_proofs: { $elemMatch: { ...proof, released: { $exists: false } } },
+      }, [{ $set: {
+        available_quantity: require('../helpers/selling-units').stockBalanceExpression('$available_quantity', quantity),
+        stock_deduction_proofs: { $map: { input: '$stock_deduction_proofs', as: 'entry',
+          in: { $cond: [{ $eq: ['$$entry.id', owner] },
+            { $mergeObjects: ['$$entry', { released: true }] }, '$$entry'] } } },
+      } }]).catch(() => null);
+      // If the reply was lost, the marker must prove the restoration on the
+      // primary. Never add stock a second time to resolve an uncertain reply.
+      if (result?.modifiedCount !== 1 && !await items.findOne({
+        ...identity, stock_deduction_proofs: { $elemMatch: { ...proof, released: true } },
+      }, options)) return false;
+      await require('../sync/outbox').enqueueInventory(itemId, 'sale_inventory');
+    }
+    return true;
+  }
+
   /**
    * Atomically deduct stock only when the requested quantity is available.
    * This prevents two billing counters from both passing a stale read check.
@@ -8498,7 +8537,7 @@ class ItemRepository extends BaseModel {
       ],
     };
     const closing = require('../helpers/selling-units').stockBalanceExpression(balance, -qty);
-    const marker = checkoutScope ? new ObjectId() : null;
+    const marker = checkoutScope ? checkoutScope.reservationId || new ObjectId() : null;
     const identity = marker
       ? { _id: objectId, license: checkoutScope.license, branch_id: checkoutScope.branch_id }
       : { _id: objectId };

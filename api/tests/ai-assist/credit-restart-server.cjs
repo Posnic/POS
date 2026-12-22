@@ -42,6 +42,8 @@ async function start({ uri, secret, stopAt }) {
       result.release = () => process.exit(74);
       return result;
     };
+  } else if (stopAt === 'inserting') {
+    require('../../src/repositories/sale.repository').create = () => process.exit(75);
   } else if (stopAt === 'reserved' || stopAt === 'inserted') {
     const repo = require('../../src/repositories/sale.repository');
     const create = repo.createSaleUnique;

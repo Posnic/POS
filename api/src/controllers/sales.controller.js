@@ -964,6 +964,7 @@ class SalesController extends BaseController {
         const tender = { customer_id, sales_total, unpaid, partial_check, partial_balance };
         decisionOptions = {
           ...decisionOptions,
+          creditReservation: creditClaim,
           verifyAssistCheckout: async () => {
             const credit = await this.checkCustomerCreditLimit(req, tender);
             await req.verifyAssistCheckout();
@@ -981,6 +982,8 @@ class SalesController extends BaseController {
       }
 
       if (result.status !== true) {
+        if (result.reservationInterrupted)
+          return this.error(res, 'Check the receipt before retrying this credit checkout.', 409);
         if (result.stockUncertain) {
           if (req.assistCheckoutKey && req.markStockUncertain) {
             await req.markStockUncertain(result.savedNumber, result.repair);

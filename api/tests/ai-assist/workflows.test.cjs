@@ -34951,6 +34951,108 @@ test('credit checkout recovers interrupted claims during '+fault,async t=>{
   assert.ok(after.receipts.every(row=>row.payment_pending===100));
 });
 
+for(const fault of ['missing','overlap','last units','reply','unavailable','changed balance','access'])
+test('credit checkout reservation recovery handles '+fault,async t=>{
+  const {first,question,lines,inspect,customer}=await creditCheckoutPair(t,'parallel');
+  const claims=db.collection('credit_checkout_claims'),key={license,'_id.customer':String(customer)};
+  const item=await db.collection('items').findOne(scope);
+  const items=db.collection('items'),where={...scope,_id:item._id};
+  if(fault==='last units')await items.updateOne(where,{$set:{available_quantity:2}});
+  const before=await inspect();
+  const repo=require('../../src/repositories/sale.repository'),create=repo.createSaleUnique;
+  let resume,entered=false;
+  const wait=new Promise(resolve=>{resume=resolve;});
+  t.mock.method(repo,'createSaleUnique',async function(...args){
+    if(!entered){entered=true;await wait;}
+    return create.apply(this,args);
+  });
+  const send=async route=>{
+    const response=await nativeFetch(new URL(route,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},body:'{}'});
+    const {data,message}=await response.json();
+    return {status:response.status,message,reserved:data?.reserved_stock,duplicate:data?.duplicate};
+  };
+  const original=send(first);
+  try{
+    for(let n=0;n<150&&!entered;n++)await new Promise(resolve=>setTimeout(resolve,35));
+    assert.ok(entered);
+    const claim=await claims.findOne(key);
+    assert.equal(claim.reservations.length,1);
+    assert.equal(claim.reservations[0].quantity,2);
+    assert.equal(String(claim.reservations[0].itemId),String(item._id));
+    const stopped=await inspect();
+    assert.equal(stopped.stock,before.stock-2);
+    const status=first.replace('/confirm','/status');
+    assert.equal((await send(status)).reserved,undefined);
+    await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
+    if(fault==='missing')await items.updateOne(where,{$unset:{stock_deduction_proofs:''}});
+    if(fault==='overlap')await items.updateOne(where,{$inc:{available_quantity:-3}});
+    if(fault==='changed balance')await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:50}});
+    const eligible=await send(status);
+    const prior=await inspect();
+    const proof={question,lines,fault,before,stopped,eligible,prior};
+    if(fault==='reply'||fault==='unavailable'){
+      const proto=Object.getPrototypeOf(items),write=proto.updateOne;
+      let lost=false;
+      t.mock.method(proto,'updateOne',async function(filter,update,...args){
+        if(!lost && fault==='unavailable' && this.collectionName==='items' && filter.stock_deduction_proofs){
+          lost=true;
+          throw Error('Restoration unavailable');
+        }
+        const result=await write.call(this,filter,update,...args);
+        if(!lost && this.collectionName==='items' && filter.stock_deduction_proofs && result.modifiedCount===1){
+          lost=true;
+          throw Error('Lost restoration reply');
+        }
+        return result;
+      });
+      if(fault==='unavailable'){
+        proof.interrupted=await send(first);
+        assert.ok(lost);
+        assert.equal(proof.interrupted.status,503);
+        proof.failed=await inspect();
+        assert.deepEqual(proof.failed,stopped);
+      }
+      t.after(()=>assert.ok(lost));
+    }
+    if(fault==='access'){
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':false}});
+      proof.denied=await send(first);
+      assert.equal(proof.denied.status,403);
+      assert.deepEqual(await inspect(),prior);
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':true}});
+    }
+    let retry=await send(first);
+    proof.retry=retry;
+    if(fault==='missing'){
+      assert.equal(eligible.reserved,undefined);
+      assert.equal(retry.status,409);
+      assert.deepEqual(await inspect(),stopped);
+    }else{
+      assert.equal(eligible.reserved,true);
+      if(fault==='changed balance'){
+        proof.restored=await inspect();
+        assert.equal(retry.status,400);
+        assert.deepEqual(proof.restored,before);
+        await db.collection('customers').updateOne({_id:customer},{$set:{creditLimit:150}});
+        retry=proof.approved=await send(first);
+      }
+      assert.equal(retry.status,200,JSON.stringify(retry));
+    }
+    resume();
+    proof.original=await original;
+    assert.equal(proof.original.status,fault==='missing'?200:409);
+    const after=proof.after=await inspect();
+    assert.deepEqual([after.stock,after.logs,after.receipts.length,after.receipts[0].payment_pending],
+      [before.stock-2-(fault==='overlap'?3:0),1,1,100]);
+    assert.equal((await send(first)).duplicate,true);
+    assert.deepEqual(await inspect(),after);
+    assert.equal(await claims.findOne(key),null);
+    if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,
+      'recovery-'+fault.replace(' ','-')+'.json'),JSON.stringify(proof,null,2));
+  }finally{resume();await original;}
+});
+
 async function startCreditServer(t,stopAt){
   const child=require('node:child_process').fork(path.join(__dirname,'credit-restart-server.cjs'),[],{
     windowsHide:true,execArgv:[],stdio:['ignore','ignore','inherit','ipc']
@@ -34972,12 +35074,12 @@ async function startCreditServer(t,stopAt){
       signal:AbortSignal.timeout(30000),headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),
         'content-type':'application/json'},body:'{}'});
     const {data,message}=await response.json();
-    return {status:response.status,message,duplicate:data?.duplicate,state:data?.state};
+    return {status:response.status,message,duplicate:data?.duplicate,state:data?.state,retryCredit:data?.credit_retry,reserved:data?.reserved_stock};
   };
   return {send,exit,pid:child.pid};
 }
 
-for(const [stage,code] of Object.entries({checking:71,reserved:72,inserted:73,posted:74}))
+for(const [stage,code] of Object.entries({checking:71,reserved:72,inserting:75,inserted:73,posted:74}))
 test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   const {first,second,question,lines,inspect,customer}=await creditCheckoutPair(t,'parallel');
   const claims=db.collection('credit_checkout_claims'),key={license:scope.license,'_id.customer':String(customer)};
@@ -35007,8 +35109,10 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
     assert.equal(aged.modifiedCount,1);
   }
   const waitedMs=Math.round(performance.now()-start);
+  const eligible=await restart.send(status);
+  assert.deepEqual(await snapshot(),stopped);
   let mismatched,contender,retry;
-  if(stage==='checking'){
+  if(stage==='checking'||(stage==='reserved'&&eligible.reserved)){
     const lock=await claims.findOne(key);
     assert.ok(lock.reviewStarted instanceof Date);
     await claims.updateOne(key,{$set:{reviewStarted:new Date(0)}});
@@ -35026,7 +35130,7 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   const replay=await restart.send(first);
   const again=await snapshot();
   const proof={stage,question,lines,exit,originalPid:original.pid,restartPid:restart.pid,before,stopped,
-    recovered,immediate,early,ageSeconds:121,realWait,waitedMs,mismatched,contender,retry,after,replay,again};
+    recovered,immediate,early,ageSeconds:121,eligible,realWait,waitedMs,mismatched,contender,retry,after,replay,again};
   const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,
     'restart-'+stage+'.json'),JSON.stringify(proof,null,2));};
   save();
@@ -35035,9 +35139,15 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   assert.equal(recovered.state,stage==='posted'?'recorded':'processing');
   assert.equal(immediate.status,stage==='posted'?200:409);
   assert.deepEqual([stopped.stock,stopped.logs,stopped.receipts.length,stopped.pending],
-    {checking:[10,0,0,0],reserved:[8,0,0,0],inserted:[8,0,1,1],posted:[8,1,1,0]}[stage]);
+    {checking:[10,0,0,0],reserved:[8,0,0,0],inserting:[8,0,0,0],inserted:[8,0,1,1],posted:[8,1,1,0]}[stage]);
   assert.equal(stopped.phase,stage==='checking'?'checking':'posting');
-  if(stage==='reserved'||stage==='inserted'){
+  if(stage==='reserved'){
+    assert.equal(eligible.reserved,true);
+    assert.equal(eligible.retryCredit,true);
+    assert.equal(after.phase,null);
+  }
+  if(stage==='inserting'||stage==='inserted'){
+    assert.equal(eligible.retryCredit,undefined);
     assert.equal(retry.status,409);
     assert.equal(replay.status,409);
     assert.deepEqual(after,stopped);
@@ -35061,9 +35171,9 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   save();
 });
 
-if(process.env.CREDIT_UI_DIR)for(const width of [320,390,768,1440])
-test('credit review retries only a verified interrupted check at '+width,async t=>{
-  const dir=process.env.CREDIT_UI_DIR;
+if(process.env.CREDIT_UI_DIR)for(const reserved of [false,true])for(const width of [320,390,768,1440])
+test('credit review retries only a verified interrupted '+(reserved?'reservation':'check')+' at '+width,async t=>{
+  const dir=process.env.CREDIT_UI_DIR,prefix=reserved?'reserved-':'retry-';
   const {customer,question,lines,inspect}=await creditCheckoutPair(t,'parallel');
   const {page,audit}=await openReviewWidget(t,width,dir,null,false);
   await page.evaluate(id=>history.replaceState({},'', '#/customers/'+id),String(customer));
@@ -35082,7 +35192,13 @@ test('credit review retries only a verified interrupted check at '+width,async t
   let resume,paused=false;
   const wait=new Promise(resolve=>{resume=resolve;});
   const credit=require('../../src/services/credit.service').prototype,claim=credit.claimCheckout;
-  t.mock.method(credit,'claimCheckout',async function(...args){
+  if(reserved){
+    const repo=require('../../src/repositories/sale.repository'),create=repo.createSaleUnique;
+    t.mock.method(repo,'createSaleUnique',async function(...args){
+      if(!paused){paused=true;await wait;}
+      return create.apply(this,args);
+    });
+  }else t.mock.method(credit,'claimCheckout',async function(...args){
     const lock=await claim.apply(this,args);
     if(!paused && lock){paused=true;await wait;}
     return lock;
@@ -35113,12 +35229,12 @@ test('credit review retries only a verified interrupted check at '+width,async t
     assert.equal(active.disabled,true);
     await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
     const ready=await read(2);
-    assert.deepEqual(await inspect(),before);
+    assert.deepEqual(await inspect(),reserved?{...before,stock:8}:before);
     assert.equal(ready.disabled,false,ready.text);
-    assert.match(ready.text,/credit check/i);
+    assert.match(ready.text,reserved?/stock was reserved/i:/credit check/i);
     assert.equal(ready.overflow,false);
-    await audit('credit-retry');
-    await page.screenshot({path:path.join(dir,'retry-'+width+'.png')});
+    await audit(reserved?'credit-reserved':'credit-retry');
+    await page.screenshot({path:path.join(dir,prefix+width+'.png')});
     await page.click(retry);
     await page.waitForFunction(()=>window.events.some(e=>e.route.endsWith('/confirm')&&e.status===200));
     resume();
@@ -35131,10 +35247,10 @@ test('credit review retries only a verified interrupted check at '+width,async t
     })));
     // The displaced request cannot clear the newer review. The controller
     // directs it to Sales History rather than claiming a successful rollback.
-    assert.deepEqual(calls.map(c=>c.status),[200,200,200,503]);
+    assert.deepEqual(calls.map(c=>c.status),[200,200,200,reserved?409:503]);
     assert.equal(calls[0].retry,undefined);
     assert.equal(calls[1].retry,true);
-    fs.writeFileSync(path.join(dir,'retry-'+width+'.json'),JSON.stringify({width,question,lines,active,ready,calls,before,after},null,2));
+    fs.writeFileSync(path.join(dir,prefix+width+'.json'),JSON.stringify({width,question,lines,active,ready,calls,before,after},null,2));
   }finally{resume();}
 });
 

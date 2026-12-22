@@ -1288,18 +1288,26 @@ async function repairStock(req,res) {
   return res.json({type:'success',data:verified.receipt});
 }
 
+function creditAttempt(req,review,transaction) {
+  return {
+    license: req.tenantContext.licenseId, branchId: req.tenantContext.branchId,
+    customerId: review.bill.customerId, checkout: transaction, reviewStarted: review.started,
+  };
+}
+
 // This endpoint never claims a review or invokes checkout. A missing receipt
 // after the claim may still be in flight and is never a reason to start over.
 async function checkoutStatus(req,res){
   const {receipt,review,pending,transaction}=await lookupCheckout(req,false,{statusOnly:true});
-  const retryCredit = !receipt && !pending && !review.verifyStock && review.started &&
-    review.tender?.creditCustomer && review.bill.credit &&
-    await require('./credit.service').canRetryCheck(await Base.getDb(), {
-      license: req.tenantContext.licenseId, branchId: req.tenantContext.branchId,
-      customerId: review.bill.customerId, checkout: transaction, reviewStarted: review.started,
-    });
+  let retryCredit = false, reservedStock = false;
+  if (!receipt && !pending && !review.verifyStock && review.started && review.tender?.creditCustomer && review.bill.credit) {
+    const credit = require('./credit.service'), db = await Base.getDb();
+    const attempt = creditAttempt(req,review,transaction);
+    reservedStock = await credit.recoverReservations(db, attempt);
+    retryCredit = reservedStock || await credit.canRetryCheck(db, attempt);
+  }
   const state=receipt?'recorded':review.verifyStock?'verify_stock':review.started?'processing':review.bill.split_draft?'payment_required':'ready';
-  return res.json({type:'success',data:{state,...(retryCredit ? {credit_retry:true}:{}),...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
+  return res.json({type:'success',data:{state,...(retryCredit ? {credit_retry:true}:{}),...(reservedStock ? {reserved_stock:true}:{}),...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
 }
 async function confirm(req, res, next, hold = false) {
   const {receipt,reviews,key,review,transaction,pending,beforeWrite}=await lookupCheckout(req,hold);
@@ -1310,6 +1318,16 @@ async function confirm(req, res, next, hold = false) {
   });
   if (pending) fail('Checkout is still processing. Check Sales History before retrying.',409);
   if (review.bill.split_draft) fail('The total changed. Review the split payments before confirming.',409);
+  // Restore proven debits before repricing, including the last available unit.
+  if (review.started && !hold && review.tender?.creditCustomer && review.bill.credit) {
+    await beforeWrite();
+    const credit = require('./credit.service');
+    try {
+      await credit.recoverReservations(await Base.getDb(), creditAttempt(req,review,transaction), true);
+    } catch {
+      fail('Stock recovery could not be verified. Check the receipt before retrying.',503);
+    }
+  }
   let bill;
   try {
     bill = await snapshot(req, review.linesText, review.bill.discountPercent, review.tender, lineDiscounts(review), {priceCustomer:review.bill.priceCustomer});
@@ -1344,10 +1362,7 @@ async function confirm(req, res, next, hold = false) {
   await beforeWrite();
   let expectedStart = { $exists: false };
   if (review.started && !hold && review.tender?.creditCustomer && bill.credit) {
-    const retired = await require('./credit.service').retireCheck(await Base.getDb(), {
-      license: req.tenantContext.licenseId, branchId: req.tenantContext.branchId,
-      customerId: bill.customerId, checkout: transaction, reviewStarted: review.started,
-    });
+    const retired = await require('./credit.service').retireCheck(await Base.getDb(), creditAttempt(req,review,transaction));
     if (retired) expectedStart = review.started;
   }
   const started = new Date();

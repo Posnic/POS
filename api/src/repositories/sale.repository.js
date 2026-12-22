@@ -14855,7 +14855,12 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6 } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert } = {}) {
+    // Cross this boundary once, even if assigning a unique bill number retries.
+    if (beforeInsert) {
+      const owned = await beforeInsert().catch(() => false);
+      if (!owned) throw Object.assign(new Error('Credit reservation unavailable'), { reservationInterrupted: true });
+    }
     for (let i = 0; ; i++) {
       try {
         return await this.create(data);
