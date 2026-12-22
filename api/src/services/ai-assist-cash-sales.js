@@ -1847,9 +1847,11 @@ async function reviseFromChat(req, question) {
 }
 
 async function cancel(req, res) {
-  await authorize(req);
+  const preferences = await authorize(req);
   if (!ObjectId.isValid(req.params.id)) fail('Invalid cash-sale review.');
+  const beforeWrite = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   const db = await Base.getDb();
+  await beforeWrite();
   const result = await db.collection('assist_cash_reviews').updateOne(
     {
       _id: new ObjectId(req.params.id),
@@ -1961,8 +1963,10 @@ async function lookupCheckout(req, hold, { statusOnly = false } = {}) {
             : {}),
         }
       : null;
+  // A parked bill has no payment audit to flush, but its receipt still belongs
+  // to the original operator and requires current access on every replay.
+  if (receipt) await beforeWrite();
   if (receipt && !hold) {
-    await beforeWrite();
     await require('./checkout-audit').flush(db, {
       license: req.tenantContext.licenseId,
       branch_id: req.tenantContext.branchId,

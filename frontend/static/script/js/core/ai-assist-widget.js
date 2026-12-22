@@ -9185,19 +9185,19 @@ $(function () {
             stale=true;
             prompt.add(tools).add(cashControls).hide();
             choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
-            choices.attr('aria-label','Payment method changed').removeAttr('data-t-aria-label');
+            choices.attr({'aria-label':i18n.t('lang_assist_payment_changed','Payment method changed'),'data-t-aria-label':'lang_assist_payment_changed'});
             const methods=['Cash','Card','Upi'].filter(name=>Array.isArray(available)&&available.includes(name));
             paymentStatus.empty().addClass('assist-price-update').prop('hidden',false).attr('tabindex','-1');
             $('<strong>').text(message).appendTo(paymentStatus);
-            $('<span>').text('Sale not recorded. Check any payment already received before continuing.').appendTo(paymentStatus);
+            $('<span>').text(i18n.t('lang_assist_payment_unrecorded','Sale not recorded. Check any payment already received before continuing.')).appendTo(paymentStatus);
             if(methods.length){
-                $('<span>').text(bill.allocation?'Replace the split and review the full amount.':'Review the full amount with another method.').appendTo(paymentStatus);
+                $('<span>').text(bill.allocation?i18n.t('lang_assist_payment_replace','Replace the split and review the full amount.'):i18n.t('lang_assist_payment_alternative','Review the full amount with another method.')).appendTo(paymentStatus);
                 for(const name of methods){
                     $('<button type="button" class="assist-inline-action">').attr('data-review-method',name)
-                        .text('Review with '+paymentLabel(name)).appendTo(paymentStatus)
+                        .text(i18n.t('lang_assist_payment_review','Review with {method}').replace('{method}',paymentLabel(name))).appendTo(paymentStatus)
                         .on('click',()=>reviseReview({payment_method:name,...(bill.allocation?{replace_split:true}:{})},'payment'));
                 }
-            }else $('<span>').text('Cancel this checkout and review payment options in New Sale.').appendTo(paymentStatus);
+            }else $('<span>').text(i18n.t('lang_assist_payment_cancel','Cancel this checkout and review payment options in New Sale.')).appendTo(paymentStatus);
             paymentStatus.trigger('focus');
             const fits=choices[0].getBoundingClientRect().bottom-paymentStatus[0].getBoundingClientRect().top+16<=feed[0].clientHeight;
             revealReceiptAction(fits?choices[0]:paymentStatus[0]);
@@ -9557,7 +9557,7 @@ $(function () {
                     // with unchanged currency and total. Confirmation stays manual.
                     if(refreshing==='rejected' && received.val() && amount(bill)===amount(next))
                         updatedCard.find('.assist-cash-tender input').val(received.val()).trigger('input');
-                    $('<strong>').text(refreshing==='payment'?'Payment method changed':refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
+                    $('<strong>').text(refreshing==='payment'?i18n.t('lang_assist_payment_changed','Payment method changed'):refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
                     $('<span>').text(amount(bill)===amount(next)?'Total unchanged at '+amount(next):amount(bill)+' → '+amount(next)).appendTo(notice);
                     $('<span>').text(i18n.t('lang_review_the_changes_before_confirming', 'Review the changes before confirming.')).appendTo(notice);
                     notice.trigger('focus');
@@ -9577,7 +9577,7 @@ $(function () {
                 if(refreshing==='payment'){
                     choices.find('[data-cancel-sale]').prop('disabled',false);
                     // A failed preview may have advanced the revision. Never retry a payment here.
-                    paymentStatus.empty().text('Could not verify the new payment method. '+error.message).trigger('focus');
+                    paymentStatus.empty().text(i18n.t('lang_assist_payment_unverified','Could not verify the new payment method.')+' '+error.message).trigger('focus');
                     revealReceiptAction(paymentStatus[0]);
                     return;
                 }
