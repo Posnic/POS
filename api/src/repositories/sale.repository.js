@@ -5046,6 +5046,19 @@ class SalesRepository {
 
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
+      // A reviewed Assist return can race an outlet transfer, withdrawal or
+      // correction. Keep both writes conditional on the original receipt.
+      const reviewedSale = expectedVersion
+        ? [
+            activeTenantFilter(),
+            require('../services/ai-assist-recorded-sales').recordedSales(),
+            {
+              payment_correction_pending: { $exists: false },
+              refund_reconciliation_pending: { $exists: false },
+            },
+            require('../utils/refund-version').writeFilter(saleDocument),
+          ]
+        : [];
       if (!preview) {
         if (beforeRefund) {
           try {
@@ -5065,6 +5078,7 @@ class SalesRepository {
             payment_correction_pending: { $exists: false },
             refund_reconciliation_pending: { $exists: false },
             $and: [
+              ...reviewedSale,
               {
                 $or: [
                   { return_refund_lock: { $exists: false } },
@@ -5094,14 +5108,17 @@ class SalesRepository {
         );
 
         if (!lockResult.modifiedCount) {
+          const conflict = { status: false, statusCode: 409, data: null };
+          if (reviewExpires && reviewExpires <= new Date())
+            return {
+              ...conflict,
+              message: 'This review expired. Check Sales History before retrying.',
+            };
           return {
-            status: false,
-            statusCode: 409,
-            data: null,
-            message:
-              reviewExpires && reviewExpires <= new Date()
-                ? 'This review expired. Check Sales History before retrying.'
-                : 'Refund is already processing or already completed for this sale',
+            ...conflict,
+            message: expectedVersion
+              ? 'This bill is unavailable for refund. Review Sales History.'
+              : 'Refund is already processing or already completed for this sale',
           };
         }
 
@@ -5625,6 +5642,7 @@ class SalesRepository {
           _id: saleObjectId,
           ...licenseFilter,
           'return_refund_lock.token': lockToken,
+          ...(reviewedSale.length ? { $and: reviewedSale } : {}),
         },
         require('../services/business-item-origin').withOriginalItemFacts(
           saleDocument,
@@ -5661,7 +5679,9 @@ class SalesRepository {
           status: false,
           statusCode: 409,
           data: null,
-          message: 'Refund could not be saved because another return changed this sale',
+          message: expectedVersion
+            ? 'This bill is unavailable for refund. Review Sales History.'
+            : 'Refund could not be saved because another return changed this sale',
         };
       }
 

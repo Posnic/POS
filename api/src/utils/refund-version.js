@@ -25,4 +25,24 @@ function version(sale) {
     .map((key) => sale[key]);
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
-module.exports = { projection, version };
+// Compare the same receipt at the database write, including fields needed to
+// route the return and its existing return history. Keep the saved version
+// format unchanged for reviews issued before this guard was added.
+function writeFilter(sale) {
+  const fields = [
+    ...Object.keys(projection),
+    'license',
+    'branch_id',
+    'date',
+    'sales_id',
+    'sale_process',
+    'payment_mode',
+    'cashregister_id',
+    'items_return',
+    'items_return_total',
+  ];
+  return Object.fromEntries(
+    fields.map((key) => [key, Object.hasOwn(sale, key) ? { $eq: sale[key] } : { $exists: false }])
+  );
+}
+module.exports = { projection, version, writeFilter };
