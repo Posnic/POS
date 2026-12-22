@@ -415,7 +415,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         return b;
     }
     let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
-    let visibleCatalogue;
+    let visibleCatalogue, pageTiles;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
@@ -441,6 +441,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             const result=await loadTiles(offset);
             if (token!==searchVersion || life.signal.aborted) return;
             page=result;
+            pageTiles=undefined;
             if (refresh) {
                 paging=false;
                 pager();
@@ -537,6 +538,14 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             // tiles and their loaded images when the same page is still visible.
             const items=page ? page.products : catalog;
             if(visibleCatalogue===items && grid.childElementCount) return;
+            // Restore only this register's current page after a search. Paging
+            // and price refreshes invalidate it. Never cache search results.
+            if(pageTiles && pageTiles.items===items){
+                grid.replaceChildren(...pageTiles.buttons);
+                visibleCatalogue=items;
+                searchState('idle');
+                return;
+            }
             return renderShelf(items);
         }
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
@@ -570,6 +579,9 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
                 b.append(badge);
             }
             fragment.append(b);
+        }
+        if(page && visibleCatalogue===page.products && fragment.childElementCount){
+            pageTiles={items:page.products,buttons:Array.from(fragment.children)};
         }
         grid.replaceChildren(fragment);
         if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));

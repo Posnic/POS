@@ -32,11 +32,14 @@ exports.exercise=async(page,db,session)=>{
     assert.equal(last.catalog.at(-1).sku,'SKU1199');
     const exact=await request({paged:'true',kind:'barcode',query:'8123000001199'});
     assert.deepEqual(exact.catalog.map(p=>p.sku),['SKU1199']);
+    const oldFirst=await page.$('.shelf button');
     await page.select('.layout-choice','grid');
     await wait('#next-products');
     await page.click('#next-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
     assert.equal(await page.$$('.shelf button').then(rows=>rows.length),24);
+    assert.equal(await oldFirst.evaluate(el=>el.isConnected),false);
+    await db.collection('items').updateOne({name:'Croissant'},{$set:{selling_price:47,price:47}});
     await page.select('.layout-choice','modern');
     await wait('#next-products');
     await page.click('#next-products');
@@ -45,7 +48,9 @@ exports.exercise=async(page,db,session)=>{
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
     await page.click('#previous-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='1–24');
+    assert.match(await page.$eval('.shelf',el=>el.textContent),/Croissant.*47[.]00/);
     await page.select('.layout-choice','keyboard');
+    const first=await page.$('.shelf button');
     await press('F2');
     await page.keyboard.sendCharacter('Tea');
     await page.waitForFunction(()=>document.querySelector('#product-feedback p').textContent.includes('48+'));
@@ -60,6 +65,8 @@ exports.exercise=async(page,db,session)=>{
     assert.match(await page.$eval('.shelf',e=>e.innerText),/Zürich/);
     await press('ArrowDown');await press('Enter');
     await wait('#kb-save:enabled');
+    assert.equal(await first.evaluate(el=>el===document.querySelector('.shelf button')),true);
+    assert.equal(await page.$eval('#product-feedback',el=>el.dataset.state),'idle');
     await scan('9000000000001');
     await wait('#barcode-picker[open]');
     assert.equal((await page.$$('#barcode-options button')).length,2);
