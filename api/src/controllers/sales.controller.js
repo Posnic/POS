@@ -1117,6 +1117,18 @@ class SalesController extends BaseController {
             );
           }
         }
+        // Preserve the Classic shortage array. This identifies only the refused
+        // attempt and cannot settle a previous submission with an unknown outcome.
+        const attempt = req.headers?.['idempotency-key'];
+        if (
+          result.stockRejected === true &&
+          Array.isArray(result.data) &&
+          typeof attempt === 'string' &&
+          attempt === req.body?.idempotencyKey &&
+          /^[a-f0-9-]{36}$/i.test(attempt)
+        ) {
+          res.set('X-Posnic-Stock-Rejected', attempt);
+        }
         // Mirror PHP controller behaviour: bubble up model message and data
         // when salesInsertUpdate fails.
         return this.error(res, result.message || ERROR_MESSAGES.SALES_NOT_ADDED, 400, result.data);
