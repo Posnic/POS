@@ -9,7 +9,7 @@ export function fieldsForCheckout(fields) {
     return result;
 }
 
-export function mountCustomer(root,{fields,create,on,picker,select,search,edit,current,issue,t}) {
+export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,select,search,edit,current,issue,t}) {
     const add=document.createElement('button');
     add.id='new-customer';
     add.type='button';
@@ -39,7 +39,7 @@ export function mountCustomer(root,{fields,create,on,picker,select,search,edit,c
         date_of_birth:t('lang_date_of_birth','Date of birth'),address:t('lang_address_title','Address'),city:t('lang_city_title','City')
     };
     const inputs=new Map();
-    const canDefer=!config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
+    const canDefer=allowDeferred && !config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
     for (const {key,required} of config) {
         const label=document.createElement('label'),input=document.createElement('input');
         label.textContent=names[key]+(required?' ('+t('lang_rd_required','Required')+')':'');
@@ -170,7 +170,7 @@ export function mountCustomer(root,{fields,create,on,picker,select,search,edit,c
             const person=deferred ? {id:'',name:data.name,draft:data} : await create(data);
             dialog.close();
             select(person);
-            root.querySelector('#choose-customer').focus();
+            root.querySelector('#product-query').focus();
         } catch (e) {
             uncertain=!!e.uncertain;
             if (uncertain) {

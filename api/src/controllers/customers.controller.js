@@ -1,3 +1,4 @@
+const { isDemoMode } = require('../config/demo-mode');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/customers-refactored.controller.js
 const asyncHandler = require('express-async-handler');
@@ -168,6 +169,8 @@ class CustomerController extends BaseController {
    * POST /api/customers
    */
   createCustomer = asyncHandler(async (req, res) => {
+    if (isDemoMode() && !this.checkPermission('customer', 'write', req.user))
+      return res.sendStatus(403);
     this.setRequestContext(req);
 
     // Validate request
@@ -464,6 +467,8 @@ class CustomerController extends BaseController {
    * PHP: getCustomersAjaxList()
    */
   getCustomersAjaxList = asyncHandler(async (req, res) => {
+    if (isDemoMode() && !this.checkPermission('customer', 'read', req.user))
+      return res.sendStatus(403);
     this.setRequestContext(req);
 
     const searchTerm = req.query.query || req.query.q || req.query.search;

@@ -523,6 +523,9 @@
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Check customer availability.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Check item availability.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
