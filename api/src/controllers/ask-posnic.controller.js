@@ -5326,6 +5326,10 @@ class AskPosnicController {
           isEarnings &&
           earnings.permitted(req.user, metric, message.payload.includes_cash_book !== false);
         const allowed =
+          (!platform.liveOrderReport(message.payload) ||
+            (platform.capabilityAllowed(preferences, 'help', req.user) &&
+              req.user.access?.sales?.session_filter !== true &&
+              require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))) &&
           canOpenSavedReceipt(message.payload) &&
           canOpenSavedPayment(message.payload) &&
           (!isEarnings || canReadEarnings) &&
