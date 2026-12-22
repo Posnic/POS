@@ -71,7 +71,7 @@ function reference(question) {
     return /\bmy\b/.test(request) ? { field: 'return', mine: true } : { field: 'return' };
   // A relative edit request without a record type must never default to
   // the outlet's newest sale or a receipt cached on the device.
-  if (/^(?:(?:is there )?still time to |can i |could i )?(?:edit|modify|correct|amend|fix|tweak|adjust)\s+(?:(?:the )?(?:last|previous|recent) one|that last one)(?:[?,.!— –-]+(?:can|could|would) you (?:open|pull) (?:it|that)(?: up)?)?$/.test(request))
+  if (/^(?:(?:is there )?still time to |can i |could i )?(?:edit|modify|correct|amend|fix|tweak|adjust)\s+(?:(?:the )?(?:last|previous|recent) one|that last one)(?:[?,.!\u2014 \u2013-]+(?:can|could|would) you (?:open|pull) (?:it|that)(?: up)?)?$/.test(request))
     return { field: 'editor', current: true, implicitRecord: true };
   const edit = request.match(
     /^(edit|modify|correct|amend|open)\s+(?:(the|my)\s+)?(?:last|latest|most recent|previous)\s+(?:sales?|bills?|receipts?|invoices?)(?:\s+(for editing|in (?:the )?editor|to edit))?$/
@@ -990,7 +990,7 @@ async function propose(req, question, ref, prefs) {
               const number=String(sale.sales_id || sale._id);
               if(draft.selection.length){
                 const lines=draft.selection.map(s=>s.quantity+' × '+labels.get(s.key));
-                quantitySummary='Updated return for bill '+number+' — '+lines.join(', ')+'. Preview the amount before confirming.';
+                quantitySummary='Updated return for bill '+number+' - '+lines.join(', ')+'. Preview the amount before confirming.';
               }else{
                 quantitySummary=ref.change.operation==='replace'
                   ? 'I couldn’t match that swap on bill '+number+'. Choose the items and quantities again. No refund was submitted.'

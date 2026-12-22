@@ -12410,7 +12410,7 @@ test('receipt corrections bind the requested interval to editor access without p
     assert.equal(result.receipt_context,String(rows[index]._id));
     assert.ok(result.answer.includes(rows[index].sales_id));
     assert.equal(result.refund_request,undefined);
-    if(index===1)assert.match(result.answer,/14:00–15:00/);
+    if(index===1)assert.match(result.answer,/14:00 - 15:00/);
     proof.push({question,reply,initial,result});
   }
   const none=await ask('Edit the most recent bill yesterday between 16:00 and 17:00');
@@ -12692,7 +12692,7 @@ test('timed receipt views keep the read-only operation after a day reply',async(
     assert.equal(result.refund_request,undefined);
     assert.equal(result.recent_sales.entries.length,1);
     assert.equal(result.recent_sales.entries[0].lines.length,2);
-    assert.match(result.recent_sales.heading,/14:00–15:00/);
+    assert.match(result.recent_sales.heading,/14:00 - 15:00/);
     proof.push({question,picker,day,result});
   }
   for(const question of ['latest sale details yesterday between 14:00 and 15:00','yesterday, last sale from 14:00 to 15:00']){
@@ -12721,7 +12721,7 @@ test('timed receipt views keep the read-only operation after a day reply',async(
   await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}});
   const guide=await ask(request);
   assert.doesNotMatch(guide.answer,/refund/i);
-  const single=await ask(guide.answer.split(' — ').at(-1));
+  const single=await ask(guide.answer.split(' - ').at(-1));
   assert.equal(single.receipt_context,String(rows[1]._id));
   assert.equal(single.intent,'recent_sales');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
@@ -12921,7 +12921,7 @@ test('receipt windows resolve a missing day and never widen a timed refund',asyn
   assert.equal(privateReply.pending_receipt_window,undefined);
   for(const [question,index] of [[null,1],[proof[0].question,0],[proof[1].question,1]]){
     const guide=question?await ask(question):privateReply;
-    const example=guide.answer.split(' — ').at(-1);
+    const example=guide.answer.split(' - ').at(-1);
     assert.notEqual(example,guide.answer);
     const standalone=await ask(example);
     assert.equal(standalone.receipt_context,String(rows[index]._id),example);
@@ -28424,7 +28424,7 @@ test('mobile timed refund uses the original outlet and day at '+width,async t=>{
     const confirm=page.getByRole('button',{name:/Confirm refund.*50/});
     await confirm.waitFor();
     assert.equal(await choice.count(),0);
-    assert.ok(await page.getByTestId('assist-refund').getByText('14:00–15:00 (Asia/Kolkata)',{exact:false}).isVisible());
+    assert.ok(await page.getByTestId('assist-refund').getByText('14:00 - 15:00 (Asia/Kolkata)',{exact:false}).isVisible());
     await capture('preview',confirm);
     assert.deepEqual(await snapshot(),before);
     await confirm.tap();
@@ -28697,7 +28697,7 @@ test('timed editor link preserves the chosen receipt at '+width,async t=>{
   await page.focus(edit);
   await capture('edit');
   const text=await page.$eval('.assist-feed',el=>el.innerText);
-  assert.match(text,/14:00–15:00/);
+  assert.match(text,/14:00 - 15:00/);
   assert.doesNotMatch(text,/REMOTE-003|MINE-001/);
   await page.keyboard.press('Enter');
   await page.waitForFunction(hash=>location.hash===hash,{},route);

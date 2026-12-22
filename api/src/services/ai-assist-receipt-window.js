@@ -55,7 +55,7 @@ function parse(question) {
     if(datedView)return {field:'view',window:{calendar:true,day:days.get(datedView[1]),locale:'en'}};
     // A repeated reference can qualify the first with a calendar day.
     // Require a complete view operation, never a write or another filter.
-    const restated=/^(.+?)\s*(?:[—–]|,)\s*(?:just |only )?(?:the )?(?:latest|last|most recent) one (?:that )?(?:came in|was recorded|was issued) (today|yesterday)$/.exec(text);
+    const restated=/^(.+?)\s*(?:[\u2014\u2013]|,)\s*(?:just |only )?(?:the )?(?:latest|last|most recent) one (?:that )?(?:came in|was recorded|was issued) (today|yesterday)$/.exec(text);
     if(restated && language.operation(restated[1])==='view')
       return {field:'view',window:{calendar:true,day:days.get(restated[2]),locale:'en'}};
     const tamilSale=/^(இன்று|நேற்று) (?:விற்பனையான|பதிவான) (.+)$/u.exec(text);
@@ -154,7 +154,7 @@ function parse(question) {
   }
   // Remove conversational framing only at the edges. Keep the full subject
   // so a customer, item or payment qualifier cannot silently disappear.
-  action=action.replace(/^(?:hey[, ]+)?(?:just (?:had )?a quick (?:one|question)|just a sec(?:ond)?)[,:—–-] */,'')
+  action=action.replace(/^(?:hey[, ]+)?(?:just (?:had )?a quick (?:one|question)|just a sec(?:ond)?)[,:\u2014\u2013-] */,'')
     .replace(/(?: real quick)?[?.,]+ (?:like,? )?the one (?:that )?came through$/,'');
   const deadline=processing.test(action);
   if(deadline)action=action.replace(processing,'');
@@ -245,7 +245,7 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
   if(window.ambiguous){
     if(!remember)return {answer:'Include the day and use 24-hour times in the full request, for example 02:15 for morning or 14:15 for afternoon.'};
     const known=day===0 || day===1;
-    return {answer:'Was '+start+'–'+end+' AM or PM in '+zone+'?'+(known?'':' Include today or yesterday.'),
+    return {answer:'Was '+start+' - '+end+' AM or PM in '+zone+'?'+(known?'':' Include today or yesterday.'),
       suggestions:known?['AM','PM']:['Today AM','Today PM','Yesterday AM','Yesterday PM'],
       pending_receipt_window:{...pending,ambiguous:true,day}};
   }
@@ -254,15 +254,15 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
       if(field==='editor')return {answer:'Chat history is off. Include today or yesterday in the full edit request, or give the receipt number.'};
       if(window.findOne)return {answer:'Chat history is off. Include today or yesterday in the original receipt request.'};
       const instructions=field==='view'?{
-        es:'El historial está desactivado. Ejemplo — Muestra el último recibo entre las '+start+' y '+end+' ayer.',
+        es:'El historial está desactivado. Ejemplo - Muestra el último recibo entre las '+start+' y '+end+' ayer.',
         pt:'O histórico está desativado. Inclua hoje ou ontem no fim do pedido completo.',
         fr:'L’historique est désactivé. Ajoutez aujourd’hui ou hier à la fin de votre demande.',
         de:'Der Chatverlauf ist ausgeschaltet. Ergänze heute oder gestern am Ende deiner Anfrage.',
-        en:'Chat history is off. Example — Show the latest receipt between '+start+' and '+end+' yesterday.',
+        en:'Chat history is off. Example - Show the latest receipt between '+start+' and '+end+' yesterday.',
       }:{
-        es:'El historial está desactivado. Incluye hoy o ayer al final de la solicitud completa. Ejemplo — Entre las '+start+' y '+end+', haz la devolución completa de todos los artículos del último comprobante ayer.',
-        pt:'O histórico está desativado. Inclua hoje ou ontem no fim do pedido completo. Exemplo — Faça o estorno completo de todos os itens da venda mais recente das '+start+' às '+end+' ontem.',
-        en:'Chat history is off. Include today or yesterday at the end of the full request. Example — Refund the latest receipt in full between '+start+' and '+end+' yesterday.',
+        es:'El historial está desactivado. Incluye hoy o ayer al final de la solicitud completa. Ejemplo - Entre las '+start+' y '+end+', haz la devolución completa de todos los artículos del último comprobante ayer.',
+        pt:'O histórico está desativado. Inclua hoje ou ontem no fim do pedido completo. Exemplo - Faça o estorno completo de todos os itens da venda mais recente das '+start+' às '+end+' ontem.',
+        en:'Chat history is off. Include today or yesterday at the end of the full request. Example - Refund the latest receipt in full between '+start+' and '+end+' yesterday.',
       };
       return {answer:instructions[locale]||instructions.en};
     }
@@ -296,7 +296,7 @@ async function constrain(req,db,filter,window,remember,field='return',reportZone
     }
     return {label,calendarDay:day,date:localDate,outlet,zone};
   }
-  const label=date.format('YYYY-MM-DD')+' · '+start+'–'+end+' ('+zone+')';
+  const label=date.format('YYYY-MM-DD')+' · '+start+' - '+end+' ('+zone+')';
   if(field==='view'){
     // The sales report accepts inclusive instants. Only convert wall times
     // when the outlet day has a single UTC offset and no skipped hour.

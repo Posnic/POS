@@ -10209,7 +10209,7 @@ $(function () {
             return control.attr({required:true,autocomplete:'off',...attrs}).appendTo(wrapper);
         };
         const pct=()=>field('Discount (%)',{type:'number',min:0.01,max:99.99,step:0.01,inputmode:'decimal'});
-        const code=()=>field('Coupon code',{pattern:'[A-Za-z0-9_\\-]{2,32}',maxlength:32,title:'Use 2–32 letters, digits, underscores or hyphens'});
+        const code=()=>field('Coupon code',{pattern:'[A-Za-z0-9_\\-]{2,32}',maxlength:32,title:'Use 2 to 32 letters, digits, underscores or hyphens'});
         const amount=label=>field(label+' ('+report.currency+')',{type:'number',min:0.01,max:999999999.99,step:0.01,inputmode:'decimal'});
         let command;
         if(kind==='group_pricing'){

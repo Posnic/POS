@@ -99,7 +99,7 @@ const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our
 // normalize a complete earnings request, without dropping filters or dates.
 function costQuestion(question) {
   const text=question.trim().replace(/[’‘]/g,"'").replace(/^(?:hey|hi)[, ]+/i,'')
-    .replace(/^(?:just (?:checking|quickly|wondering)|quick (?:question|q))[,: —–-]+/i,'')
+    .replace(/^(?:just (?:checking|quickly|wondering)|quick (?:question|q))[,: \u2014\u2013-]+/i,'')
     .replace(/^how much (?:(?:did|have) )?(?:we|i) (?:actually )?(?:make|made|earn|earned|bring in|brought in|take in|taken in) /i,'how much profit ')
     .replace(/ before (?:takin[g’']?|taking) out /i,' before subtracting ');
   // Takings do not specify whether product costs were deducted.

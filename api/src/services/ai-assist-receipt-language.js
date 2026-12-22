@@ -36,10 +36,10 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
 // An explicit correction purpose can precede or follow a lookup. Consume
 // both clauses in full so a different target or an extra action cannot
 // silently become a request to open the most recent receipt.
-const editIntro=/(?:(?:hey|hi|hello)[, ]+)?(?:(?:just a (?:sec(?:ond)?|moment)|quick question)[,—–: -]+)?/;
+const editIntro=/(?:(?:hey|hi|hello)[, ]+)?(?:(?:just a (?:sec(?:ond)?|moment)|quick question)[,\u2014\u2013: -]+)?/;
 const lineDetails=/(?:all )?(?:the |its )?(?:items|products|lines) and (?:units sold|quantities|totals|prices)/;
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:bill|transaction|receipt|invoice)/,{
-  view:phrase`(?:show(?: me)?|display|pull up|bring up|open|get) (?:the )?@ with ${lineDetails}(?:[,?.!—–-]+ *(?:just )?(?:(?:want|need) to|wanna) see (?:exactly )?what (?:went through|was sold)(?: the register)? (?:last|latest))?`,
+  view:phrase`(?:show(?: me)?|display|pull up|bring up|open|get) (?:the )?@ with ${lineDetails}(?:[,?.!\u2014\u2013-]+ *(?:just )?(?:(?:want|need) to|wanna) see (?:exactly )?what (?:went through|was sold)(?: the register)? (?:last|latest))?`,
 });
 register(/(?:सबसे (?:नया|नए|नवीन|हाल का)|आखिरी|अंतिम) (?:बिल|इनवॉइस)/,{
   refund:/@ में (?:जितने भी|सभी) (?:सामान|आइटम|उत्पाद) बिके (?:हैं|थे),? (?:उन )?सबका पूरा (?:रिफंड|रीफंड) तैयार (?:कर दो|करो|करें)/,
@@ -48,7 +48,7 @@ const openBill=/(?:(?:can|could|would) you |(?:let me|lemme) )?(?:please |just )
 // Match whole-bill language against the full request. Keep unknown
 // qualifiers intact so a partial return cannot select the entire bill.
 register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:bill|receipt|invoice|sale)/,{
-  refund: /(?:(?:alright|okay|ok|yo|right),? )?(?:let['’]s )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start|(?:would you )?mind (?:processing|preparing)) (?:a|that|the) (?:full|complete) (?:refund|return) (?:for|of) (?:everything|all (?:the )?(?:goods|items|products)|every (?:item|product))(?: listed| shown)? (?:on|from) @(?:, (?:please|will (?:you|ya))| *[—–] *ready)?/,
+  refund: /(?:(?:alright|okay|ok|yo|right),? )?(?:let['’]s )?(?:just )?(?:quickly )?(?:sort out|sort|prepare|process|start|(?:would you )?mind (?:processing|preparing)) (?:a|that|the) (?:full|complete) (?:refund|return) (?:for|of) (?:everything|all (?:the )?(?:goods|items|products)|every (?:item|product))(?: listed| shown)? (?:on|from) @(?:, (?:please|will (?:you|ya))| *[\u2014\u2013] *ready)?/,
 });
 // Reuse the same receipt reference for read, correction and whole-bill
 // review. Any remaining item, exception, outlet or date blocks this shortcut.
@@ -57,7 +57,7 @@ const quick=/(?:real quick|quickly|right away)/;
 const editSomething=/(?:tweak|correct|change|fix|edit) (?:something|an error|a mistake)/;
 register(recentDocument,{
   view:phrase`(?:please )?(?:pull up|bring up|open|show(?: me)?|display|get) @ (?:${quick}(?: for (?:me|us))?|for (?:me|us) ${quick})`,
-  editor:phrase`(?:(?:i |we )?(?:want|need) to )?${editSomething} (?:on|in) @(?:[.!?] +|, +| *[—–] *| so )(?:(?:can|could|would) you )?(?:please )?(?:open|bring up|pull up) it(?: up)?`,
+  editor:phrase`(?:(?:i |we )?(?:want|need) to )?${editSomething} (?:on|in) @(?:[.!?] +|, +| *[\u2014\u2013] *| so )(?:(?:can|could|would) you )?(?:please )?(?:open|bring up|pull up) it(?: up)?`,
 });
 register(/(?:सबसे हाल (?:के|की)|आखिरी|पिछले) (?:बिल|रसीद)/,{
   refund:/@ (?:में|का) (?:सारा सामान|सभी आइटम) वापस लेने के लिए तैयार (?:करो|करें|कर दो)/u,
@@ -90,9 +90,9 @@ const playback=/(?:show (?:me|you|us) (?:exactly )?what (?:just )?(?:went throug
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|ticket|bill|invoice)/,{
   // A single day can modify the receipt or the detail clause. Never
   // resolve two competing dates by taking the first one.
-  view: phrase`${openBill}${processed}(?: (?:from )?(?:today|yesterday)(?:[, —–-]+${playback})?|[, —–-]+${playback}(?: (?:today|yesterday))?)?`,
+  view: phrase`${openBill}${processed}(?: (?:from )?(?:today|yesterday)(?:[, \u2014\u2013-]+${playback})?|[, \u2014\u2013-]+${playback}(?: (?:today|yesterday))?)?`,
 });
-const joinPurpose=/(?:[.!?] +|, +| *[—–] *| so | to )/;
+const joinPurpose=/(?:[.!?] +|, +| *[\u2014\u2013] *| so | to )/;
 register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|ticket|checkout|transaction)|(?:last|latest|previous|most recent|newest) sale/, {
   editor: phrase`${editIntro}(?:${openBill}${joinPurpose}(?:(?:we|i) can )?${fixBill}|${fixBill}${joinPurpose}${openBill}|(?:edit|correct|amend|modify) (?:the )?@|${openBill} (?:for editing|to edit|in the editor))`,
 });
@@ -101,26 +101,26 @@ register(/(?:last|latest|previous|most recent|newest) (?:sales? )?(?:receipt|bil
 // A deadline applies to the requested action. Only a possessive day or
 // explicit sale date in receipt-window may narrow the transaction search.
 register(/(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction|sale)/,{
-  refund: /(?:just |please )?(?:refund|return) (?:the )?(?:entire|whole|full) @(?:[,—– -]+(?:everything on it|all (?:items|lines|products)|every item))?(?:[,—– -]+no (?:conditions|exceptions))?(?:[,—– -]+(?:do (?:it|this)|process it) (?:today|now))?/,
+  refund: /(?:just |please )?(?:refund|return) (?:the )?(?:entire|whole|full) @(?:[,\u2014\u2013 -]+(?:everything on it|all (?:items|lines|products)|every item))?(?:[,\u2014\u2013 -]+no (?:conditions|exceptions))?(?:[,\u2014\u2013 -]+(?:do (?:it|this)|process it) (?:today|now))?/,
 });
 register(/(?:கடைசி|சமீபத்திய) (?:விற்பனை )?(?:ரசீதில்|பில்லில்)/,{
   refund: /@ (?:உள்ள|இருக்கும்) (?:அனைத்துப்|எல்லா|அனைத்து) பொருட்களுக்கும் முழு(?:த்)? (?:தொகையையும் திருப்பி(?:த்)? (?:தர|கொடுக்க) (?:ஏற்பாடு|தயார்)|திரும்ப(?:ப்)? பெறுதலை தயார்) (?:செய்யுங்க|செய்யுங்கள்|செய்யவும்|செய்)/,
 });
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|transaction)/, {
-  refund:/refund all (?:items|products) (?:from|on) @,? (?:no conditions[,—– -]+)?(?:just )?(?:a )?full (?:return|refund) on every (?:transaction |sale )?line/,
+  refund:/refund all (?:items|products) (?:from|on) @,? (?:no conditions[,\u2014\u2013 -]+)?(?:just )?(?:a )?full (?:return|refund) on every (?:transaction |sale )?line/,
 });
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|sale|invoice|transaction)/, {
   refund: /(?:please )?refund (?:the (?:entire|full) list of (?:items|products)|every (?:item|product)|all (?:items|products)) (?:from|on) @,? (?:all )?in full/,
 });
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|sale|invoice|transaction)/, {
-  refund: /(?:i['’]ve got|i have) a return here[,—– -]+(?:can|could) you (?:process|prepare) a full refund for (?:everything|all items) (?:from|on) @/,
+  refund: /(?:i['’]ve got|i have) a return here[,\u2014\u2013 -]+(?:can|could) you (?:process|prepare) a full refund for (?:everything|all items) (?:from|on) @/,
 });
 register(/(?:the )?(?:last|latest|most recent|newest) (?:sales? )?(?:receipt|bill|invoice|sale)/, {
   refund: /(?:(?:just|please) )?(?:give back|return|refund) the (?:full|entire) amount for (?:every (?:item|product)|all (?:the )?(?:items|products)) (?:on|from) @/,
 });
 register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sales? slip|(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|ran|processed)|(?:just )?(?:came (?:through|in)|went through|happened|was rung (?:up|through))))?/, {
   view: /(?:please )?(?:(?:show(?: me)?|let me see|(?:can|could|may) i see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i (?:see|get a look at|have a look at)|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:showing (?:all items|everything) (?:purchased|that was bought)|(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:(?:everything|all (?:the )?(?:bits|details|items)) on it|(?:all )?(?:(?:the|its) )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
-  refund: /(?:(?:i|we) (?:want|need) to )?(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|the whole (?:thing|lot|basket)|every (?:item|product)) (?:from|on) @(?: in full)?(?:,? (?:so )?(?:start|prepare) a full (?:return|refund) for (?:that|this) (?:sale|transaction))?|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:(?:give back|refund|return) (?:the )?(?:full|entire) amount|(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement)) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products|stuff)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@(?:,? please|(?: *[—–-] *|, )(?:start|do|prepare) (?:that|it) now)?/,
+  refund: /(?:(?:i|we) (?:want|need) to )?(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|the whole (?:thing|lot|basket)|every (?:item|product)) (?:from|on) @(?: in full)?(?:,? (?:so )?(?:start|prepare) a full (?:return|refund) for (?:that|this) (?:sale|transaction))?|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:(?:give back|refund|return) (?:the )?(?:full|entire) amount|(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement)) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products|stuff)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@(?:,? please|(?: *[\u2014\u2013-] *|, )(?:start|do|prepare) (?:that|it) now)?/,
 });
 register(/(?:सबसे हाल (?:ही )?(?:का|की)|आखिरी|पिछली|पिछला|नवीनतम) (?:(?:सेल्स|बिक्री की) )?(?:रसीद|बिल|इनवॉइस)/,{
   editor:/@ (?:को )?(?:गलती|त्रुटि) (?:ठीक करने|सुधारने) के लिए (?:खोलो|खोल दो|खोलें)/,
@@ -265,7 +265,7 @@ register(germanReceipt,{
   editor:/(?:(?:mach|mache) (?:bitte )?den @ (?:nochmal |noch mal |wieder )?auf|(?:öffne|öffnen sie) (?:bitte )?den @),? (?:da|dort) (?:war|ist) ein (?:fehler|irrtum)(?: drin)?/,
 });
 register(/(?:allerneuesten|neuesten|letzten|aktuellsten) (?:kassenzettel|kassenbon|beleg|verkaufsbeleg)/,{
-  view:/(?:na klar,? )?(?:zeig|zeige|zeigen sie) (?:mir )?(?:doch )?(?:einfach )?(?:mal )?den @[, —–-]+mit (?:jeder (?:einzelnen )?position|allen (?:artikeln|positionen))(?: drauf)?/,
+  view:/(?:na klar,? )?(?:zeig|zeige|zeigen sie) (?:mir )?(?:doch )?(?:einfach )?(?:mal )?den @[, \u2014\u2013-]+mit (?:jeder (?:einzelnen )?position|allen (?:artikeln|positionen))(?: drauf)?/,
 });
 const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) (?:verkaufsrechnung|verkaufsquittung)/;
 // Relative clauses put recency after the receipt. Printing is a
@@ -321,7 +321,7 @@ register(/(?:letzten|neuesten|aktuellsten) (?:verkaufsquittung|quittung|verkaufs
 // Require a second clause explicitly requesting a return of every
 // item. Cancellation on its own is a different operation.
 register(germanReceipt,{
-  refund: /(?:bitte )?(?:storniere|stornieren sie) (?:einfach )?alles (?:vom|auf dem) @[,—– -]+(?:volle|vollständige|komplette) rückgabe (?:aller|sämtlicher) (?:artikel|waren|produkte|positionen)(?:,? punkt)?/,
+  refund: /(?:bitte )?(?:storniere|stornieren sie) (?:einfach )?alles (?:vom|auf dem) @[,\u2014\u2013 -]+(?:volle|vollständige|komplette) rückgabe (?:aller|sämtlicher) (?:artikel|waren|produkte|positionen)(?:,? punkt)?/,
 });
 const germanBasket=phrase`für ${germanLines}`;
 const germanRepayment=/mit (?:einer )?(?:voller|vollen|vollständiger|vollständigen|kompletter|kompletten) (?:rückzahlung|rückerstattung|erstattung)/;
@@ -330,7 +330,7 @@ register(germanReceipt,{
 });
 // A cancellation needs a separate, explicit full repayment instruction.
 register(germanReceipt, {
-  refund: phrase`(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @[,—–] (?:mit )?(?:volle|vollständige|komplette) (?:rückzahlung|rückerstattung|erstattung) (?:für alles|${germanBasket})`,
+  refund: phrase`(?:bitte )?(?:storniere|stornieren sie) den (?:kompletten|gesamten) @[,\u2014\u2013] (?:mit )?(?:volle|vollständige|komplette) (?:rückzahlung|rückerstattung|erstattung) (?:für alles|${germanBasket})`,
 });
 
 register(germanReceipt, {
@@ -378,7 +378,7 @@ register(/(?:última venda|venda mais recente)/,{
   refund:phrase`${portugueseRefund} (?:da @,? (?:devolvendo )?tudo (?:o )?que foi (?:comprado|vendido)|de (?:tudo|todos os itens) (?:na|da) @)`,
 });
 register(/(?:última venda(?: registrada| efetuada| feita| constante do registro)?|venda mais recente)/, {
-  view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,—] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
+  view: /(?:(?:ah|oi|olá),? )?(?:dá uma olhada(?: aí)?(?: rápido)?,? (?:por favor)?[:,\u2014] )?(?:preciso ver|quero ver|mostre|mostra|abra|exiba) o (?:comprovante|recibo|cupom(?: fiscal)?) da @(?:,? com (?:todos )?os detalhes)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:da|adquiridos na)|de tudo (?:o )?que foi (?:comprado|registrado|vendido) na) @`,
 });
 register(/último (?:comprovante|recibo|cupom fiscal)(?: de venda)?/,{
@@ -406,7 +406,7 @@ register(portugueseSlip,{
 });
 register(portugueseSlip, {
   view: /(?:mostra|mostre|apresente|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:(?:todos )?os detalhes|(?:todas )?as informações(?: detalhadas)?))?/,
-  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[—–-] )?(?:abre|abra|mostra|mostre)(?: aí| aqui)? o @(?: (?:que (?:tem|está) )?(?:aí|aqui))?(?:,? por favor)?[,]? (?:para|pra|preciso) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:(?:um|o) (?:erro|equívoco|engano)|(?:uma|a) falha)(?: rápido| rapidamente)?/,
+  editor: /(?:só um (?:instante|momento)[, ]+)?(?:por favor[, ]+)?(?:[\u2014\u2013-] )?(?:abre|abra|mostra|mostre)(?: aí| aqui)? o @(?: (?:que (?:tem|está) )?(?:aí|aqui))?(?:,? por favor)?[,]? (?:para|pra|preciso) (?:(?:que )?eu possa |eu )?(?:corrigir|consertar|ajustar) (?:(?:um|o) (?:erro|equívoco|engano)|(?:uma|a) falha)(?: rápido| rapidamente)?/,
   refund: phrase`${portugueseRefund} (?:${portugueseBasket} (?:do|no)|de tudo (?:(?:o )?que foi (?:comprado|vendido) )?no|do) @`,
 });
 
@@ -416,13 +416,13 @@ register(portugueseSlip, {
 const wholeTarget=/(?:(?:the|that) )?(?:last|latest|most recent|previous) (?:transaction|sale|checkout|(?:sales? )?(?:receipt|bill|invoice|ticket))/;
 // A callback can explain a cashier's request. Require a complete
 // instruction after the separator. This is never approval to issue funds.
-const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:—–-]+ */u;
+const callback=/(?:(?:i |we )?(?:just )?(?:got|received) (?:a |an )?(?:call|message|email|text) from (?:the |my |our )?(?:manager|boss|supervisor|owner)|(?:the |my |our )?(?:manager|boss|supervisor|owner) (?:just )?(?:called|emailed|texted)(?: me| us)?)(?:,? so(?: yeah)?)?[,.:\u2014\u2013-]+ */u;
 // Screen requests can include a second read-only clause. Match both
 // clauses and keep any outlet, employee or date constraint intact.
 const screenRead=/(?:show(?: me)?|display|open|pull up|bring up|put up|toss up|mind (?:showing|pulling up|tossing up))/;
 const detailList=/(?:all )?(?:the |its )?(?:details|items|lines|bits and pieces)/;
 register(wholeTarget,{
-  view:phrase`(?:sure thing[,—– -]+)?${screenRead} @(?: on screen)?(?:,? and (?:run through|show|list|display) ${detailList}(?: for me)?| with ${detailList}(?: (?:like|as) we just (?:rang|rung) it up)?| so (?:i|we) can (?:see|check|review|eyeball) ${detailList})`,
+  view:phrase`(?:sure thing[,\u2014\u2013 -]+)?${screenRead} @(?: on screen)?(?:,? and (?:run through|show|list|display) ${detailList}(?: for me)?| with ${detailList}(?: (?:like|as) we just (?:rang|rung) it up)?| so (?:i|we) can (?:see|check|review|eyeball) ${detailList})`,
 });
 register(/(?:கடைசியா|கடைசியாக) (?:ஆன|நடந்த|பதிவான) (?:விற்பனையோட|விற்பனையின்) (?:ரசீதை|பில்லை)/,{
   view:/@ (?:காட்டு|காட்டுங்க|காண்பி|காட்டுங்கள்)/,
@@ -432,7 +432,7 @@ const entireBasket=/(?:everything|every (?:item|product)|all (?:the )?(?:items|p
 // Keep the quantifier and the receipt in one anchored request. A review
 // suffix cannot introduce another action, line item or exception.
 const sendBasket=phrase`(?:(?:need|want) to |${returnIntro})send ${entireBasket} back`;
-const reviewSuffix=/(?: for review)?(?:(?:, | ?[—–] ?)(?:can|could) you (?:sort|prepare|review) (?:that|it))?/;
+const reviewSuffix=/(?: for review)?(?:(?:, | ?[\u2014\u2013] ?)(?:can|could) you (?:sort|prepare|review) (?:that|it))?/;
 basketOrder(wholeTarget, /on|from|for/, sendBasket, reviewSuffix);
 
 const hindiSale=/(?:सबसे (?:नई|नयी|नया|हालिया)|ताज़?ा|आखिरी|अंतिम|पिछली) (?:बिक्री|सेल(?:्स)?|बिल|रसीद)/;
@@ -460,7 +460,7 @@ const wholeAction=/(?:prep(?:are)?|start|issue|process|run|ring up|give|sort(?: 
 // a second action, a named receipt, or a cashier restriction.
 function basketOrder(target, preposition, command, ending=/(?:)/) {
   const receipt=phrase`${preposition} @`;
-  const pause=/(?:[,.:] | ?[—–] ?)/;
+  const pause=/(?:[,.:] | ?[\u2014\u2013] ?)/;
   register(target,{
     refund:phrase`(?:${receipt}${pause}${command}|${command} ${receipt})${ending}`,
   });
@@ -480,11 +480,11 @@ basketOrder(germanReceipt, /auf dem|vom/,
 // A statement of need alone can be descriptive. Bind the follow-up
 // instruction only when it explicitly asks to prepare that entire return.
 register(wholeTarget,{
-  refund: /(?:i|we)(?:['’]ve got| have| need| want) to (?:refund|return) the (?:entire|whole) @[,—–.]? (?:can|could|would) (?:you|ya) (?:please )?(?:set (?:that|it) up|prepare (?:that|it)|start (?:that|it))/,
+  refund: /(?:i|we)(?:['’]ve got| have| need| want) to (?:refund|return) the (?:entire|whole) @[,\u2014\u2013.]? (?:can|could|would) (?:you|ya) (?:please )?(?:set (?:that|it) up|prepare (?:that|it)|start (?:that|it))/,
 });
 register(wholeTarget,{
   view: /(?:(?:would you )?mind (?:pulling up|opening|showing me)|(?:please )?(?:pull up|open|show me)) @ so (?:i|we) can (?:check|review|see) (?:all )?(?:the )?(?:details|items|lines)(?: on it)?/,
-  refund: phrase`(?:${callback})?${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[—–-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
+  refund: phrase`(?:${callback})?${returnIntro}(?:${wholeAction} for (?:${entireBasket} (?:(?:listed|shown|appearing) )?(?:on|from) )?@|(?:send back|return) (?:the )?(?:whole|entire) @ (?:as|for) a (?:full )?refund)(?:(?: ?[\u2014\u2013-] ?|, |[.] )(?:please )?(?:prepare|start|process) the (?:refund|return))?`,
 });
 register(/(?:सबसे हाल (?:ही )?के|पिछले|आखिरी|नवीनतम) (?:बिल|इनवॉइस|रसीद)/,{
   refund:/@ (?:का|की) (?:पूरा पैसा|पूरी राशि|पूरी रकम|सारे पैसे) वापस (?:करने|देने) के लिए तैयार (?:करो|करें)/,
@@ -608,7 +608,7 @@ register(/(?:सबसे (?:ताज़ा|ताजा|नया|नई)|आ�
   view:/(?:अरे (?:यार|भाई),? )?@ (?:दिखाओ|दिखा दो)(?: ना)?(?:,? (?:सारे|पूरे|सभी) (?:ब्योरे|विवरण|डिटेल्स) (?:समेत|के साथ))?/u,
 });
 register(/(?:sabse )?(?:latest|last|naye|naya) (?:sale ka )?(?:receipt|bill|invoice)/,{
-  view:/(?:(?:bas )?ek baat (?:bata|batao)[ ,—–-]+)?@ (?:mein|me|pe) kya (?:becha|bika) aur har (?:cheez|item|product) ke kitne (?:units|pieces) (?:gaye|bike)/,
+  view:/(?:(?:bas )?ek baat (?:bata|batao)[ ,\u2014\u2013-]+)?@ (?:mein|me|pe) kya (?:becha|bika) aur har (?:cheez|item|product) ke kitne (?:units|pieces) (?:gaye|bike)/,
 });
 
 // A whole-return review needs both a latest sales document and explicit
@@ -646,18 +646,18 @@ register(/(?:ekdum )?(?:last|latest|pichli) (?:wale |wali )?sale ka (?:bill|rece
 });
 const introductions=[
   /^(?:hé|salut|bonjour)[, !]+(?=tu (?:peux|pourrais) )/,
-  /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so (?:you|ya) know)[, —–-]+)?/,
-  /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+(?:(?:thoda )?busy lag raha hai,? lekin )?(?:ek kaam (?:kar do|kardo|karo)[, —–-]+)?/,
-  /^just so you know[, —–-]+/,
+  /^(?:hey(?: there)?|hi)[, ]+(?:(?:quick (?:thing|question)|just so (?:you|ya) know)[, \u2014\u2013-]+)?/,
+  /^(?:arre |arey )?(?:bhai|bhaiya)[, ]+(?:(?:thoda )?busy lag raha hai,? lekin )?(?:ek kaam (?:kar do|kardo|karo)[, \u2014\u2013-]+)?/,
+  /^just so you know[, \u2014\u2013-]+/,
   /^(?:(?:salut|bonjour),? )?(?:pourrais-tu|pourriez-vous|peux-tu|pouvez-vous) (?:s['’]il (?:te|vous) plaît )?(?=organiser |préparer |effectuer )/,
-  /^(?:olha,? )?(?:só |apenas )?(?:pra|para) confirmar[, :—–-]+/,
+  /^(?:olha,? )?(?:só |apenas )?(?:pra|para) confirmar[, :\u2014\u2013-]+/,
   /^(?:(?:oye|mira),? )?por favor,? /,
   /^(?:(?:salut|bonjour),? )?s['’]il (?:te|vous) plaît,? /,
-  /^(?:alors voilà|voilà|bon alors)[, :—–-]+/,
-  /^(?:na )?klar,? hier ist (?:er|sie|es)[ —–:-]+/,
-  /^(?:olha|olhe|oi|olá)[, :—–-]+/,
+  /^(?:alors voilà|voilà|bon alors)[, :\u2014\u2013-]+/,
+  /^(?:na )?klar,? hier ist (?:er|sie|es)[ \u2014\u2013:-]+/,
+  /^(?:olha|olhe|oi|olá)[, :\u2014\u2013-]+/,
   /^also, /,
-  /^(?:(?:kleiner|einen) moment,? bitte[, :—–-]+)?es geht darum: /,
+  /^(?:(?:kleiner|einen) moment,? bitte[, :\u2014\u2013-]+)?es geht darum: /,
   /^(?:un client|une cliente) vient de (?:se présenter|passer|se manifester),? (?:alors |donc )?/,
   /^(?:já que|enquanto) estamos organizando (?:os|as) (?:devoluções|reembolsos), /,
 ];
@@ -665,7 +665,7 @@ const introductions=[
 // completely. A product, condition, different bill or exception must not
 // disappear when an operator repeats the request in conversational speech.
 const fullInstruction=/(?:prepare|start|process|issue|give) (?:a |the )?(?:full |complete )?(?:return|refund) (?:for|of) (?:all (?:the )?(?:items|goods|products)|everything|(?:the|that) (?:whole|entire) (?:receipt|bill|sale|transaction))/;
-const opener=/(?:(?:this just in|quick update|just in)(?: ?[—–-] ?|, |: ))?/;
+const opener=/(?:(?:this just in|quick update|just in)(?: ?[\u2014\u2013-] ?|, |: ))?/;
 const goods=/(?:everything|all (?:the )?(?:items|goods|products))/;
 const byBill=phrase`(?:(?:we|i) (?:gotta|need to|want to) )?(?:return|refund) ${goods} (?:on|from) (?:the )?(?:last|latest|most recent|previous) (?:receipt|bill|transaction|checkout|sale)`;
 const byBuyer=phrase`(?:the )?(?:last|most recent) (?:customer|shopper|buyer) (?:wants|needs|would like) to return ${goods}`;
@@ -682,7 +682,7 @@ register(lastDocument,{
 register(wholeTarget,{
   refund:phrase`(?:run through|review|check) ${entireBasket} (?:on|from|in) @ and ${wholeAction} for (?:each one|every one|each item|all of them)`,
 });
-const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[—–-] ?|, |[.] )(?:so )?${fullInstruction}$`;
+const repeatedRefund=phrase`^${opener}(?:${byBill}|${byBuyer})(?: ?[\u2014\u2013-] ?|, |[.] )(?:so )?${fullInstruction}$`;
 
 // Print order can differ from checkout order. Date filters apply to reads only.
 const printedTarget = /(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|bill|invoice)|(?:sales? )?(?:receipt|bill|invoice) (?:that was |was )?printed)/;
@@ -768,7 +768,7 @@ function operation(question) {
   const lookup = (repeatView ? repeatView[1] : text)
     .replace(/^(?:(?:hey|hi|hello)[, ]+)?(?:can|could|would) (?:u|you) (?:please )?(show(?: me)?|pull up|bring up|display|get|open) /,'$1 ')
     .replace(/ (?:like )?(?:right |just )?now$/,'')
-    .replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!—.–-]\s*/u, '');
+    .replace(/^i hope you(?:'re| are) (?:doing )?well\s*[,!\u2014.\u2013-]\s*/u, '');
   return patterns.find(([kind, pattern, reference]) => {
     if (repeatView && kind !== 'view') return false;
     const candidate = kind === 'view' ? lookup : text;
