@@ -6,6 +6,8 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const large=process.argv.includes('--large');
+        if(large)await require('./catalogue.cjs').seed(fixture.db);
         browser=await puppeteer.launch({headless:true});
         page=await browser.newPage();
         page.setDefaultTimeout(60000);
@@ -32,8 +34,15 @@ async function run(){
             console.log('Restricted cashier denied');
             return;
         }
-        const {catalog}=await first.json();
-        assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
+        const session=await first.json();
+        if(large && !process.argv.includes('--minute')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./catalogue.cjs').exercise(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        const {catalog}=session;
+        if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         if(process.argv.includes('--no-customers')){

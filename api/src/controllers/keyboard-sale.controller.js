@@ -10,6 +10,9 @@ const { policy } = require('../utils/currency');
 const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
+const { searchPattern } = require('../utils/safe-search');
+const { conditions, exactNumericCodes } = require('../helpers/sales-search-fields');
+const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
 
@@ -69,6 +72,36 @@ module.exports = async function keyboardSale(req, res, next) {
       available_for_sale: { $ne: false },
     };
     if (req.method === 'GET') {
+      // Older clients have no pager. Never let them mistake one page for the full shop.
+      const paged = req.query.paged === 'true';
+      const { offset = '0', query = '', kind = 'tiles' } = req.query;
+      if (
+        typeof offset !== 'string' ||
+        !/^(0|[1-9]\d{0,8})$/.test(offset) ||
+        typeof query !== 'string' ||
+        query.length > 80 ||
+        !['tiles', 'search', 'barcode'].includes(kind) ||
+        (kind !== 'tiles' && (!paged || !query.trim() || offset !== '0'))
+      )
+        return res.status(422).json({ message: 'Check the product search.' });
+      const start = paged ? Number(offset) : 0;
+      const size = !paged ? 500 : kind === 'tiles' ? 24 : 48;
+      if (kind === 'barcode') {
+        filter.$or = exactNumericCodes(query.trim(), ['sku', 'barcode']);
+      } else if (kind === 'search') {
+        const preferences = await new SettingsRepository().resolveGroup('preferences', scope);
+        if (!preferences.status) throw new Error('Could not load sales search preferences');
+        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } =
+          preferences.data.values;
+        const term = query.trim();
+        const pattern = new RegExp(searchPattern(term), 'i');
+        const numeric = exact === true && /^\d+$/.test(term);
+        const matches = numeric
+          ? exactNumericCodes(term, fields)
+          : conditions(fields, term, pattern);
+        if (!numeric && (!fields || fields.includes('name'))) matches.push({ item_name: pattern });
+        filter.$or = matches.length ? matches : [{ _id: { $in: [] } }];
+      }
       const rows = await db
         .collection('items')
         .find(filter, {
@@ -82,9 +115,12 @@ module.exports = async function keyboardSale(req, res, next) {
           },
         })
         .sort({ name: 1, _id: 1 })
-        .limit(501)
+        .skip(start)
+        .limit(size + 1)
         .toArray();
-      if (rows.length > 500)
+      if (paged && kind === 'barcode' && rows.length > size)
+        return res.status(409).json({ message: 'Too many matching products. Search by name.' });
+      if (!paged && rows.length > size)
         return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
       return res.json({
         branch: String(branchId),
@@ -97,7 +133,15 @@ module.exports = async function keyboardSale(req, res, next) {
         digits: money.currencyDigits,
         registerName: register?.register_name,
         registerId: register?._id,
-        catalog: rows.map((item) => ({
+        ...(paged
+          ? {
+              offset: start,
+              previous: Math.max(0, start - size),
+              next: kind === 'tiles' && rows.length > size ? start + size : null,
+              truncated: kind === 'search' && rows.length > size,
+            }
+          : {}),
+        catalog: rows.slice(0, size).map((item) => ({
           id: String(item._id),
           name: String(item.item_name || item.name),
           price: Number(item.selling_price),
