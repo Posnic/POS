@@ -20969,6 +20969,58 @@ test('refund preview rechecks cashier rights during '+scenario,async t=>{
   assert.match(evidence.cache,/no-store/);
 });
 
+for(const action of ['confirm','status'])
+test('refund review expires during '+action+' before the outcome',async t=>{
+  await preserveCheckoutBranch(t);
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const {sku,snapshot,before}=await prepareRefundTask('DEADLINE');
+  const sales=db.collection('sales'),reviews=db.collection('assist_refund_reviews');
+  const sale=await sales.findOne({...scope,billing_transaction_id:'review-steps-DEADLINE'});
+  const prefix='receipts/'+sale._id+'/refund-';
+  const preview=()=>post(prefix+'preview',{selection:[{key:String(sku),quantity:3}],expected_return_count:0});
+  const draft=await preview();
+  assert.equal(draft.return_amount,50);
+  const body={review_id:draft.review_id};
+  assert.equal((await post(prefix+'status',body)).state,'ready');
+  const deadline=new Date(Date.now()+1500);
+  await reviews.updateOne({_id:new ObjectId(draft.review_id)},{$set:{expires:deadline}});
+  const proto=Object.getPrototypeOf(sales),method=action==='confirm'?'updateOne':'findOne',original=proto[method];
+  let waited=false;
+  const hook=t.mock.method(proto,method,async function(...args){
+    if(!waited && this.collectionName==='sales' && String(args[0]?._id)===String(sale._id) &&
+        (action==='status'||args[1]?.$set?.return_refund_lock)){
+      waited=true;
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,+deadline-Date.now())+30));
+    }
+    return original.apply(this,args);
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+prefix+action,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(body)});
+  }finally{hook.mock.restore();}
+  const reply=await response.json(),after=await snapshot();
+  const locked=!!(await sales.findOne({_id:sale._id})).return_refund_lock;
+  const evidence={action,waited,locked,status:response.status,returned:reply.data!=null,before,after};
+  const save=()=>{if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,action+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.ok(waited);
+  assert.equal(response.status,409);
+  assert.equal(evidence.returned,false);
+  assert.equal(locked,false);
+  assert.deepEqual(after,before);
+  await post(prefix+'confirm',body,{status:409});
+  const fresh={review_id:(await preview()).review_id};
+  const paid=await post(prefix+'confirm',fresh);
+  const replay=await post(prefix+'confirm',fresh);
+  assert.ok(replay.duplicate);
+  assert.equal(replay.return_id,paid.return_id);
+  evidence.final=await snapshot();
+  assert.deepEqual(evidence.final,{paid:50,refunded:50,returns:1,payments:1,stock:8,audit:[50]});
+  save();
+});
+
 test('cashier damaged refund rechecks shop and user permissions through status, approval and recovery',async()=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
   const {sku,snapshot,before}=await prepareRefundTask('RECHECK');

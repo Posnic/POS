@@ -4818,7 +4818,7 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId, preview = false, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund, conflictRetries = 0 } = {}) {
+  async returnSalesOrder(payload = {}, { SaleModel, deviceId, preview = false, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund, reviewExpires, conflictRetries = 0 } = {}) {
     let returnLockContext = null;
     let refundSession;
     const incompleteRefund = 'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
@@ -4982,6 +4982,9 @@ class SalesRepository {
           {
             _id: saleObjectId,
             ...licenseFilter,
+            // Do not start a refund after the reviewed deadline, including on
+            // transaction retries. A successful lock can finish its settlement.
+            ...(reviewExpires ? { $expr: { $gt: [reviewExpires, '$$NOW'] } } : {}),
             payment_correction_pending: { $exists: false },
             refund_reconciliation_pending: { $exists: false },
             $and: [
@@ -5014,7 +5017,9 @@ class SalesRepository {
             status: false,
             statusCode: 409,
             data: null,
-            message: 'Refund is already processing or already completed for this sale',
+            message: reviewExpires && reviewExpires <= new Date()
+              ? 'This review expired. Check Sales History before retrying.'
+              : 'Refund is already processing or already completed for this sale',
           };
         }
 
@@ -5521,7 +5526,7 @@ class SalesRepository {
             const delay = Math.min(250, 10 * 2 ** conflictRetries);
             await new Promise(resolve => setTimeout(resolve, delay + Math.floor(Math.random() * delay)));
             return this.returnSalesOrder(payload, { SaleModel, deviceId, preview, expectedRefund, expectedVersion,
-              recordRefundAudit, beforeRefund, conflictRetries: conflictRetries + 1 });
+              recordRefundAudit, beforeRefund, reviewExpires, conflictRetries: conflictRetries + 1 });
           }
         }
         console.error('Error updating stock for return sale:', e);

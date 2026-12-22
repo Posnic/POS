@@ -579,6 +579,8 @@ async function resolveRefund(req,res,readOnly) {
   // Recheck the same permissions before disclosing either outcome.
   const outcome = async data => {
     await verify();
+    if (review.expires <= new Date())
+      return res.status(409).json({message:'This review expired. Check Sales History before retrying.'});
     return res.json({type:'success',data});
   };
   // Both status and confirmation must still satisfy the original preview policy.
@@ -640,6 +642,7 @@ async function resolveRefund(req,res,readOnly) {
   req.body={sales_id:String(saleId),items_return:review.lines,expected_return_count:review.count,
     round_off_check:review.rounded,return_register_id:register,reason:hasDamage?'Damaged goods excluded from resale':'Confirmed in AI Assist'};
   req.assistRefundReviewId=review._id;
+  req.assistRefundExpires=review.expires;
   req.assistExpectedRefund=review.amount;
   req.assistRefundVersion=review.receiptVersion;
   return require('../controllers/sales.controller').returnSales(req,res);

@@ -6206,7 +6206,7 @@ class SalesController extends BaseController {
       };
       const result = await salesService.returnSalesOrder(data, {
         expectedRefund: req.assistExpectedRefund, expectedVersion:req.assistRefundVersion,
-        beforeRefund: req.verifyAssistRefund,
+        beforeRefund: req.verifyAssistRefund, reviewExpires: req.assistRefundExpires,
         SaleModel, deviceId: getRequestDeviceId(req),
         recordRefundAudit: (refund, transaction) => recordSaleAudit(...refundAuditArgs(refund), transaction),
       });
