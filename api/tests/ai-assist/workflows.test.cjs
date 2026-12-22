@@ -54339,6 +54339,54 @@ if(process.env.ASSIST_SUPPLIER_TASK)for(const width of [320,768,1440])test('supp
     result:report(result),late:report(late),follow:report(follow),summaryCsv,southCsv,lateCsv,allCsv,repeatedCsv,selected},null,2));
 });
 
+for(const mode of ['retry','reversed','pending','foreign','future','deleted','unlabelled']){
+  test('supplier arrival evidence reconciles '+mode+' before ranking and price alerts',async()=>{
+    const moment=require('moment-timezone'),zone='Asia/Kolkata';
+    const today=moment.tz(zone).startOf('day'),at=n=>today.clone().add(n,'days').hour(10).toDate();
+    const stamp=n=>today.clone().add(n,'days').format('YYYY-MM-DD');
+    const supplier_id=new ObjectId(),sku=await item('REV-TEA',{name:'Tea',company_price:14});
+    const runner=require('../../src/services/ask-posnic-runner.service');
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
+    await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+    await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,time_zone:zone}});
+    const prompt='Notify me when supplier prices increase.';
+    const draft=await ask(prompt);
+    const saved=await post('schedules',{...draft.schedule_setup,request_id:crypto.randomUUID(),timezone:zone,destination:'prices@example.invalid'},{status:201});
+    const receipt={...scope,receiving_id:'SHIP-550',date:at(-5),supplier_id,supplier_name:'Metro',receiving_status:'Received',
+      currencyCode:'INR',items:[{item_id:sku,item_name:'Tea',item_quantity:2,qty_received:2,item_price:14,tax_type:'exclusive'}]};
+    const claim=new ObjectId();
+    await db.collection('receivings').insertMany([
+      {...receipt,receiving_id:'BASE-550',date:at(-8),items:[{...receipt.items[0],item_price:10}]},
+      {...receipt,expected_date:new Date(stamp(-2)),...(mode==='pending'&&{stock_movement_pending:{action:'receive',token:claim}})}
+    ]);
+    const add={...scope,reference:receipt.receiving_id,view_item_id:sku,item_name:'Tea',date:at(-3),action:'Add',
+      process:'Receive Purchase',item_quantity:2,count:2,delivery_claim:claim};
+    const original=new ObjectId();
+    await db.collection('stocklogs').insertMany([
+      {...add,_id:original},
+      ...(mode==='pending'?[]:[{...add,date:at(mode==='future'?1:-2),action:'Void',process:'Reverse Purchase Receipt',
+        reversal_of:original,count:-2,...(mode==='unlabelled'&&{reference:''}),...(mode==='foreign'&&{branch_id:otherBranch}),...(mode==='deleted'&&{deleted:true})}]),
+      ...(mode==='retry'?[{...add,date:at(-1),delivery_claim:new ObjectId()}]:[])
+    ]);
+    const question='Generate a supplier performance report';
+    const report=await ask(question);
+    const row=report.presentations[1].rows.find(r=>r[0]==='SHIP-550');
+    const alerts=[];
+    for(const offset of [-5,-3,-1]){
+      const result=await runner.buildReport(saved,at(offset+1),db);
+      alerts.push(...(result.tables[0]?.rows||[]).map(r=>r.slice(3,6)));
+    }
+    const completed=mode==='retry'?-1:['pending','reversed','unlabelled'].includes(mode)?null:-3;
+    const expected=completed===null?[]:[['10','14',stamp(completed)]];
+    const state=completed===null?'Unverified':completed===-1?'Late':'On time';
+    if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/arrival-'+mode+'.json',JSON.stringify({
+      mode,question,prompt,answer:report.answer,row,alerts,expected,state},null,2));
+    assert.equal(row[4],state);
+    if(completed!==null)assert.equal(row[3],stamp(completed));
+    assert.deepEqual(alerts,expected);
+  });
+}
+
 test('supplier delivery performance dates complete orders from scoped stock arrivals',async()=>{
   const moment=require('moment-timezone'),zone='Asia/Kolkata';
   const due=moment.utc().startOf('day').subtract(20,'days');

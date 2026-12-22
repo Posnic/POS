@@ -37,6 +37,7 @@ function assess(order,logs,zone,today,now) {
     if(!add(plan,String(item.item_id),item.qty_ordered)||!quantity(item.qty_ordered))return unknown;
   }
   for(const receipt of order.links) {
+    if(receipt.stock_movement_pending)return unknown;
     if(String(receipt.supplier_id)!==String(order.supplier_id)||!receipt.receiving_id||!Array.isArray(receipt.items))return unknown;
     const arrived=new Map();
     for(const item of receipt.items) {
@@ -94,7 +95,7 @@ async function read(req,question,kind,prior) {
   const dates={$gte:first.toDate(),$lt:moment.utc(last).add(1,'day').toDate()};
   const wall={license:licenseId,branch_id:branchId,is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}};
   const receiving={...wall,...await demo.filter({licenseId,branchId}),receiving_status:{$ne:'Cancelled'}};
-  const projection={supplier_id:1,supplier_name:1,receiving_id:1,expected_date:1,receiving_status:1,closed_short:1,
+  const projection={stock_movement_pending:1,supplier_id:1,supplier_name:1,receiving_id:1,expected_date:1,receiving_status:1,closed_short:1,
     'items.item_id':1,'items.item':1,'items.item_quantity':1,'items.quantity':1,'items.qty_received':1,'items_return.returnArray.returnValue':1};
   const records=await db.collection('purchase_orders').aggregate([
     {$match:{...wall,expected_date:dates,status:{$in:['ordered','partial','closed']}}},
@@ -111,8 +112,8 @@ async function read(req,question,kind,prior) {
   if(records.length>1000)return {answer:'Over 1,000 orders are due in this period. I cannot rank suppliers from a partial sample.'};
   const refs=records.flatMap(o=>o.links.map(r=>r.receiving_id)).filter(v=>typeof v==='string' && v);
   const logs=new Map();
-  if(refs.length)for await(const e of db.collection('stocklogs').find({...wall,reference:{$in:refs},action:'Add',
-    process:{$in:['Add Receiving','Receive Purchase']}},{projection:{reference:1,view_item_id:1,date:1,item_quantity:1},maxTimeMS:15000})) {
+  if(refs.length)for await(const e of await require('./purchase-arrivals').receiptArrivals(db,wall,refs,now)) {
+    if(e.reversed)continue;
     if(!logs.has(e.reference))logs.set(e.reference,[]);
     logs.get(e.reference).push(e);
   }

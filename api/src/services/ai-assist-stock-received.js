@@ -103,22 +103,8 @@ async function movements(db, visibility, date, now) {
   const [result] = await db
     .collection('stocklogs')
     .aggregate([
-      { $match: { ...incoming, date } },
-      { $project: { date: 1, action: 1, delivery_claim: 1, item_quantity: 1, view_item_id: 1, item_name: 1, reference: 1 } },
-      // A reversal can land after the requested period. Match its exact
-      // movement, never the reference shared by a later successful delivery.
-      { $unionWith: { coll: 'stocklogs', pipeline: [
-        { $match: { ...active, action: 'Void', process: 'Reverse Purchase Receipt',
-          reversal_of: { $type: 'objectId' }, date: { ...date, $lte: now } } },
-        { $project: { reversal_of: 1, action: 1 } },
-      ] } },
-      { $group: {
-        _id: { $cond: [{ $eq: ['$action', 'Void'] }, '$reversal_of', '$_id'] },
-        reversed: { $max: { $eq: ['$action', 'Void'] } },
-        movement: { $first: '$$ROOT' },
-      } },
+      ...require('./purchase-arrivals').arrivalStages(incoming, active, now, date),
       { $match: { reversed: false } },
-      { $replaceWith: '$movement' },
       {
         $set: {
           // Never coerce flags or dates to units. Sum in decimal before

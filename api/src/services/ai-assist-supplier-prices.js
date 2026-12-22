@@ -120,21 +120,28 @@ async function datedReceipts(db,scope,purchases,date) {
   const first=new Map();
   const key=(ref,id)=>JSON.stringify([ref,String(id)]);
   if(refs.size){
-    const query={...wall,reference:{$in:[...refs]},action:'Add',process:{$in:['Receive Purchase','Add Receiving']}};
-    const fields={reference:1,view_item_id:1,date:1,item_quantity:1};
+    const arrivals=await require('./purchase-arrivals').receiptArrivals(db,wall,[...refs]);
     let count=0;
-    for await(const e of db.collection('stocklogs').find(query,{projection:fields}).maxTimeMS(15000)){
+    for await(const e of arrivals){
       if(++count>200000)throw limit();
-      if(!(e.date instanceof Date) || !(number(e.item_quantity)>0))continue;
       const id=key(e.reference,e.view_item_id);
-      if(!first.has(id) || e.date<first.get(id))first.set(id,e.date);
+      // A reversed delivery is evidence against using the order date.
+      // A successful retry still supplies the actual first arrival.
+      if(e.reversed){
+        if(!first.has(id))first.set(id,null);
+        continue;
+      }
+      if(!(e.date instanceof Date) || !(number(e.item_quantity)>0))continue;
+      if(!first.get(id) || e.date<first.get(id))first.set(id,e.date);
     }
   }
   const events=[];
   for(const doc of docs){
     const batches=new Map();
     for(const line of Array.isArray(doc.items)?doc.items:[null]){
-      const at=first.get(key(doc.receiving_id,line?.item_id)) || doc.date;
+      const arrival=first.get(key(doc.receiving_id,line?.item_id));
+      if(arrival===null)continue;
+      const at=arrival || doc.date;
       if(at>date.$lte || (date.$gte && at<date.$gte))continue;
       if(!batches.has(+at))batches.set(+at,{...doc,date:at,items:[]});
       batches.get(+at).items.push(line);
