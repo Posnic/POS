@@ -3,10 +3,10 @@ const registry = require('../../../src/services/ai-assist-action-registry');
 const all = registry.manifest();
 const context = {
   enabled: true,
-  actions: ['stock_count', 'sale_checkout', 'sale_draft'],
+  actions: ['campaign','supplier_message','stock_count', 'sale_checkout', 'sale_draft'],
   permissions: () => true,
   checks: Object.fromEntries(
-    ['insights', 'invoices', 'expenses', 'purchasing', 'loyalty', 'coupons', 'financials', 'retail'].map(
+    ['campaignMessaging', 'insights', 'invoices', 'expenses', 'purchasing', 'loyalty', 'coupons', 'financials', 'retail'].map(
       (key) => [key, () => true]
     )
   ),
@@ -18,7 +18,7 @@ test('closed access and omitted checks cannot advertise a gated workflow', () =>
   );
   expect(registry.available({ ...context, permissions: () => false, checks: {} })).toEqual([]);
   expect(registry.toolName('unknown')).toBeUndefined();
-  expect(registry.available(context)).toHaveLength(26);
+  expect(registry.available(context)).toHaveLength(28);
   expect(Object.keys(registry.catalogKinds)).toHaveLength(17);
   expect(registry.catalogKinds.restore_product).toBe('restore');
   expect(registry.available(context)).toContain('restore_product');

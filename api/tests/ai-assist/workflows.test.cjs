@@ -1001,6 +1001,88 @@ test('cashier financial access refreshes report and action contracts in the curr
     JSON.stringify({before,restricted,restored},null,2),{flag:'wx'});
 });
 
+for(const [name,question] of [
+  ['campaign','Help me compose a note for shoppers about our weekend event'],
+  ['supplier_message','Help me write to the vendor about the remaining delivery'],
+])test('message form planner hands off without creating or sending '+name,async t=>{
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const original=await prefs.findOne(key),{access}=await users.findOne({_id:owner});
+  t.after(async()=>{
+    await users.updateOne({_id:owner},{$set:{access}});
+    if(original)await prefs.replaceOne(key,original,{upsert:true});
+    else await prefs.deleteOne(key);
+  });
+  await prefs.updateOne(key,{$set:{allowed_actions:[name]}},{upsert:true});
+  await users.updateOne({_id:owner},{$set:{'access.branch.write':true,'access.receiving.write':true,
+    'access.messaging':{send_bulk:true,send_sms:true}}});
+  let revoke=false;
+  const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>{
+    if(revoke)await prefs.updateOne(key,{$set:{allowed_actions:[]}});
+    return {status:true,data:{text:JSON.stringify({toolUse:{name,input:{}}})}};
+  });
+  const snapshot=()=>Promise.all(['campaigns','supplier_message_drafts','ask_posnic_action_drafts','purchase_orders']
+    .map(c=>db.collection(c).countDocuments()));
+  const before=await snapshot();
+  const result=await ask(question);
+  assert.equal(model.mock.callCount(),1,JSON.stringify(result));
+  const tools=model.mock.calls[0].arguments[0].tools.map(row=>row.toolSpec.name);
+  assert.ok(tools.includes(name),JSON.stringify(tools));
+  assert.equal(result.intent,name+'_action',JSON.stringify(result));
+  assert.equal(result.action.type,name);
+  assert.deepEqual(Object.keys(result.action).sort(),['label','type']);
+  const history=await call(assistant+'history/'+result.conversation_id);
+  assert.deepEqual(history.messages.at(-1).payload.action,result.action);
+  revoke=true;
+  await post('ask',{question},{status:403});
+  assert.equal(model.mock.callCount(),2);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_FORM_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_FORM_PROOF,name+'.json'),
+    JSON.stringify({question,tools,provider:'simulated',reply:{intent:result.intent,answer:result.answer,action:result.action},
+      history:history.messages.at(-1).payload.action,withdrawalStatus:403,
+      collections:['campaigns','supplier_message_drafts','ask_posnic_action_drafts','purchase_orders'],before,after},null,2));
+});
+
+test('message forms follow campaign channel and supplier grants in operator discovery',async t=>{
+  const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const original=await prefs.findOne(key),{access}=await users.findOne({_id:owner});
+  t.after(async()=>{
+    await users.updateOne({_id:owner},{$set:{access}});
+    if(original)await prefs.replaceOne(key,original,{upsert:true});
+    else await prefs.deleteOne(key);
+  });
+  const permit=allowed_actions=>prefs.updateOne(key,{$set:{allowed_actions}},{upsert:true});
+  const both=['campaign','supplier_message'];
+  await permit(both);
+  const grant=async fields=>users.updateOne({_id:owner},{$set:fields});
+  await grant({'access.branch.write':true,'access.receiving.write':true,
+    'access.messaging':{send_bulk:true,send_sms:true,send_whatsapp:false}});
+  const inspect=async expected=>{
+    const result=await call(assistant+'capabilities?version=3&ids=action.campaign,action.supplier_message');
+    assert.deepEqual(result.actions.map(x=>x.name).sort(),expected);
+    for(const row of result.actions){
+      assert.deepEqual(row.parameters.properties,{});
+      assert.equal(row.parameters.additionalProperties,false);
+      assert.equal(row.outputSchema.oneOf[0].properties.action.properties.type.const,row.name);
+    }
+  };
+  await inspect(both);
+  await grant({'access.messaging.send_sms':false});
+  await inspect(['supplier_message']);
+  await grant({'access.messaging.send_whatsapp':true});
+  await inspect(both);
+  for(const field of ['branch.write','messaging.send_bulk','receiving.write']){
+    await grant({['access.'+field]:false});
+    await inspect([field==='receiving.write'?'campaign':'supplier_message']);
+    await grant({['access.'+field]:true});
+  }
+  await permit([]);
+  await inspect([]);
+  await permit(both);
+  await setMode('read');
+  try{await inspect([]);}finally{await setMode('ask');}
+});
+
 test('capability discovery follows the authenticated shop, role and approval mode',async t=>{
   const ai=require('../../src/services/ai.service');
   const inference=t.mock.method(ai,'ask',async()=>{throw Error('Discovery cannot invoke a model');});

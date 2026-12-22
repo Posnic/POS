@@ -213,6 +213,18 @@ function ownerEmailOnly(report) {
     report === 'replenishment' || monitor?.ownerOnly || monitor?.assignedOutlets);
 }
 
+function messageForm(type, period) {
+  const campaign = type === 'campaign';
+  return {
+    intent: type + '_action', period, metrics: [], mode: 'direct',
+    answer: campaign
+      ? 'I can prepare a customer campaign draft. You will review its channel, audience, and message before anything is sent.'
+      : 'Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in AI Assist. You can then copy it into your normal messaging workflow.',
+    action: {type, label: campaign ? 'Prepare campaign draft' : 'Prepare supplier message'},
+    source: campaign ? 'Campaign drafts' : 'Purchase orders',
+  };
+}
+
 function plannerCommands(req, preferences) {
   const {allowed} = require('../services/ai-assist-operator');
   const expenses = require('../services/ai-assist-expenses');
@@ -224,6 +236,7 @@ function plannerCommands(req, preferences) {
       insights: () => platform.capabilityAllowed(preferences, 'insights', req.user),
       invoices: () => require('../services/ai-assist-invoice-list').canReadInvoices(req),
       expenses: () => expenses.permitted(req, preferences),
+      campaignMessaging: () => campaignDraft.allowed(req.user),
       purchasing: () => purchaseOrdersAllowed(req, preferences),
       loyalty: () => require('./loyalty.controller')._customerAccess(req, 'write'),
       coupons: () => require('./coupon.controller')._canWrite(req),
@@ -1612,6 +1625,7 @@ class AskPosnicController {
         const { allowed } = require('../services/ai-assist-operator');
         const actionRegistry = require('../services/ai-assist-action-registry');
         const commands = plannerCommands(req, preferences);
+        const verifyForm = require('../services/ai-assist-verified-read').begin(req,preferences);
         const mode = commands.length
           ? await require('../services/ai-assist-access').get(req)
           : 'read';
@@ -1652,6 +1666,11 @@ class AskPosnicController {
           const name = clarification.receiptReview ? 'receipt_review' : clarification.proposedTool;
           const data = await actionRegistry.dispatch(name, commands, {
             req, question, preferences, review: clarification.receiptReview,
+            openMessageForm: async type => {
+              await verifyForm();
+              await require('../services/ai-assist-access').requireMode(req, 'actions');
+              return messageForm(type,period);
+            },
             command: clarification.suggestions?.[0], catalog, inventoryChat, platform, dashboardController,
             receipts, cashSales, expenses, invoicePayments, requirePurchaseAccess,
           });
@@ -1938,26 +1957,25 @@ class AskPosnicController {
             id: draft.id, type: draft.type, payload: draft.payload, expires_at: draft.expires_at,
           } } });
         }
+        if (['campaign','supplier_message'].includes(actionType)) {
+          const data = {...messageForm(actionType,period), conversation_id: conversationId};
+          await platform.saveMessage(req,conversationId,'assistant',data);
+          return res.json({type:'success',message:'Action available',data});
+        }
         const descriptions = {
           purchase_order:
             'I can prepare purchase-order drafts from low-stock items, grouped by supplier.',
           stock_count: 'I can prepare a stock-count worksheet from the current inventory.',
-          campaign:
-            'I can prepare a customer campaign draft. You will review its channel, audience, and message before anything is sent.',
           sale_draft:
             'I can prepare a sales draft using catalog prices and tax. After your review it is saved as a draft quotation, ready to open and convert in the normal sale workflow. No stock or payment changes at this step.',
           sale_checkout:
             'I can prepare that basket from this outlet’s catalog. Review the items, then choose the payment method in checkout to complete the sale and print its receipt.',
-          supplier_message:
-            'Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in AI Assist. You can then copy it into your normal messaging workflow.',
         };
         const labels = {
           purchase_order: 'Review purchase order drafts',
           stock_count: 'Review stock count draft',
-          campaign: 'Prepare campaign draft',
           sale_draft: 'Prepare sales draft',
           sale_checkout: 'Review sale and checkout',
-          supplier_message: 'Prepare supplier message',
         };
         const data = {
           intent,
@@ -1974,15 +1992,12 @@ class AskPosnicController {
                 ? 'Live inventory'
                 : actionType === 'sale_draft'
                   ? 'Catalog and quotations'
-                  : actionType === 'supplier_message'
-                    ? 'Purchase orders'
-                    : 'Campaign drafts',
+                  : 'Current outlet catalog and checkout',
         };
         if (actionType === 'sale_checkout') {
           data.action.lines_text = require('../services/ask-posnic-sale-request').linesFromQuestion(
             question
           );
-          data.source = 'Current outlet catalog and checkout';
         }
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Action available', data });

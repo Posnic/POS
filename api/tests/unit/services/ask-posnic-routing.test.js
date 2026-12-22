@@ -2,6 +2,37 @@
 // Intent discovery imports report modules. Routing tests must never connect to a shop.
 jest.mock('../../../src/models/base.model', () => function MockBaseModel() {});
 const { clarify, classifyGap } = require('../../../src/services/ask-posnic-routing');
+
+describe('message draft routing',()=>{
+  const context={mode:'ask',commands:['campaign','supplier_message','cash_sale']};
+  const question='Help me write to the vendor about the remaining delivery';
+  const run=(plan,options=context)=>clarify(question,'action',options,async()=>({
+    status:true,data:{text:JSON.stringify(plan)},
+  }));
+  test('offers only the intended form and accepts no transaction arguments',async()=>{
+    expect(classifyGap(question,'unknown')).toBe('action');
+    const valid={command:'supplier_message',arguments:{}};
+    expect(await run(valid)).toMatchObject({proposedTool:'supplier_message'});
+    for(const plan of [{...valid,token:'unexpected'},{...valid,arguments:{send:'yes'}},
+      {...valid,command:'campaign'},{toolUse:{name:'supplier_message',input:{recipient:'all'}}},
+      {command:'cash_sale',arguments:{}}])
+      expect(await run(plan)).not.toHaveProperty('proposedTool');
+    expect(await run(valid,{mode:'read',commands:context.commands})).not.toHaveProperty('proposedTool');
+    expect(await run(valid,{mode:'ask',commands:['campaign']})).not.toHaveProperty('proposedTool');
+  });
+  test('asks about mixed audiences without calling a provider',async()=>{
+    const ask=jest.fn();
+    const reply=await clarify('Write a message to customers and suppliers','action',context,ask);
+    expect(reply.answer).toMatch(/customers or for a supplier/);
+    expect(ask).not.toHaveBeenCalled();
+  });
+  test('keeps instructions and delivery questions separate from composition',async()=>{
+    expect(classifyGap('How do I write a message to customers?','unknown')).toBeNull();
+    const reply=await clarify('When is the next delivery from our vendor?','report',context,
+      async()=>({status:true,data:{text:JSON.stringify({command:'supplier_message',arguments:{}})}}));
+    expect(reply).not.toHaveProperty('proposedTool');
+  });
+});
 test.each([
   ['Add up all our sales yesterday', 'report'],
   ['Please add up the receipts for this week', 'report'],

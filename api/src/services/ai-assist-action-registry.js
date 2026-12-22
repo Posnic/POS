@@ -17,6 +17,28 @@ function definitions(operation, targets, discovery = false) {
   return [
     {
       group: 'commercial',
+      action: 'campaign',
+      permissions: ['branch.write'],
+      checks: ['campaignMessaging'],
+      tool: toolSpec(
+        'campaign',
+        'Open the form to draft a customer marketing message. The operator chooses audience and channel. Never send, schedule or create a coupon.',
+        {}, []
+      ),
+    },
+    {
+      group: 'operations',
+      action: 'supplier_message',
+      permissions: ['receiving.write'],
+      checks: [],
+      tool: toolSpec(
+        'supplier_message',
+        'Open the form to draft an availability or delivery enquiry for an existing purchase order. The operator chooses the order. Never contact the supplier.',
+        {}, []
+      ),
+    },
+    {
+      group: 'commercial',
       permissions: ['setting.read', 'setting.write', 'branch.write'],
       checks: ['coupons'],
       catalogKind: 'coupon_retire',

@@ -11,7 +11,7 @@ function fixture(entry){
  const preferences={};
  const question='my latest sale';
  const op={kind:entry.catalogKind||'customer'};
- const ctx={req,preferences,question,command,review:{field:'return',goods:'one pen'},
+ const ctx={openMessageForm:jest.fn(),req,preferences,question,command,review:{field:'return',goods:'one pen'},
  catalog:{parse:jest.fn(()=>op),propose:jest.fn(),reviewDiscount:jest.fn()},
  receipts:{propose:jest.fn()},invoicePayments:{proposal:jest.fn()},expenses:{propose:jest.fn()},
  cashSales:{parse:jest.fn(()=>[op]),propose:jest.fn()},
@@ -19,6 +19,7 @@ function fixture(entry){
  inventoryChat:{supplierOrder:jest.fn(()=>op),startSupplierOrder:jest.fn()},
  platform:{saveMessage:jest.fn(()=>'thread')}};
  const calls={
+ ...(['campaign','supplier_message'].includes(entry.name)?{[entry.name]:[ctx.openMessageForm,entry.name]}:{}),
  physical_stock:[stock.fromChat.mockReset(),req,command,preferences],
  stock_transfer:[transfer.fromChat.mockReset(),req,command],
  invoice_payment:[ctx.invoicePayments.proposal,req,command,question],
@@ -35,6 +36,8 @@ function fixture(entry){
 const id='a'.repeat(24);
 function valid(entry){
  const replies={
+   campaign:{intent:'campaign_action',action:{type:'campaign',label:'Prepare campaign draft'}},
+   supplier_message:{intent:'supplier_message_action',action:{type:'supplier_message',label:'Prepare supplier message'}},
    supplier_order:{intent:'purchase_line'},
    ...Object.fromEntries(['withdraw_product','restore_product'].map(name=>[name,{
      intent:'catalog_review',catalog_kind:name==='withdraw_product'?'archive':'restore',proposal:id,
@@ -59,7 +62,7 @@ describe.each(entries)('$name',entry=>{
  submit.mockResolvedValue(reply);
  expect(await registry.dispatch(name,[name],ctx)).toBe(reply);
  expect(submit).toHaveBeenCalledWith(...args);
- if(['discount_items','supplier_order'].includes(name))
+ if(['discount_items','supplier_order','campaign','supplier_message'].includes(name))
    expect(ctx.platform.saveMessage).toHaveBeenCalledWith(ctx.req,'thread','assistant',reply);
  expect(services.flatMap(fn=>fn.mock.calls)).toHaveLength(1);
  });
@@ -108,9 +111,10 @@ test('manifest is isolated from live bindings and provider tools',()=>{
 test('unregistered names, mismatched operations and incomplete access are refused',async()=>{
  expect(registry.available()).toEqual([]);
  expect(await registry.dispatch('unknown',['unknown'],{})).toBeNull();
- const {ctx,submit}=fixture(entries[0]);
+ const coupon=entries.find(e=>e.name==='coupon_retire');
+ const {ctx,submit}=fixture(coupon);
  ctx.catalog.parse.mockReturnValue({kind:'category'});
- expect(await registry.dispatch(entries[0].name,[entries[0].name],ctx)).toBeNull();
+ expect(await registry.dispatch(coupon.name,[coupon.name],ctx)).toBeNull();
  expect(submit).not.toHaveBeenCalled();
 });
 test.each([
@@ -121,6 +125,8 @@ test.each([
  ['cash_sale',{cash_review:''}],
  ['cash_sale',{receipt_summary:{}}],
  ['invoice_payment',{collection:{invoice_id:'b'.repeat(24)}}],
+ ['campaign',{action:{type:'supplier_message',label:'Prepare'}}],
+ ['supplier_message',{action:{type:'supplier_message',label:'Prepare',token:'extra'}}],
  ['expense_create',{expense_review:'invalid'}],
  ['add_customer',{intent:'catalog_created',proposal:undefined}],
 ])('%s rejects missing or mismatched business references',async(name,patch)=>{

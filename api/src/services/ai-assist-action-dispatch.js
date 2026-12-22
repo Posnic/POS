@@ -4,6 +4,8 @@ const receiptRequest = require('./ai-assist-receipt-request');
 // Only server code can register executors. Commands are validated by the planner
 // and parsed a second time by the existing POS domain before a review is created.
 const policies = {
+  campaign: ['Marketing','Review channel, audience and message before saving a draft','Campaign form'],
+  supplier_message: ['Purchasing','Choose a purchase order and review the message before saving','Supplier message form'],
   coupon_retire: ['Promotions','Review expired codes at the selected outlet','Coupon review'],
   quantity_coupon: ['Promotions','Validate quantities and the free quantity or percentage','Coupon review'],
   seasonal_coupon: ['Promotions','Validate the promotion window in outlet time','Coupon review'],
@@ -37,7 +39,19 @@ async function catalogReview({catalog,req,question,command},kind){
   if(!operation || operation.kind!==kind || (kind==='customer' && operation.incomplete)) return null;
   return catalog.propose(req,question,operation);
 }
+function messageForm(type){
+  return async ({req,question,platform,openMessageForm},check)=>{
+    const data=await openMessageForm(type);
+    check(data);
+    data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    await platform.saveMessage(req,data.conversation_id,'assistant',data);
+    return data;
+  };
+}
+
 const handlers = {
+  campaign: messageForm('campaign'),
+  supplier_message: messageForm('supplier_message'),
   add_customer: ctx=>catalogReview(ctx,'customer'),
   physical_stock: ({req,command,preferences})=>require('./ai-assist-physical-stock').fromChat(req,command,preferences),
   stock_transfer: ({req,command})=>require('./ai-assist-transfer').fromChat(req,command),
@@ -91,13 +105,14 @@ function bind(entry){
   const [category,validation,component]=policies[name];
   const routine=name==='add_customer';
   const collect=name==='supplier_order';
+  const form=name==='campaign'||name==='supplier_message';
   const contract={
-    category,outputSchema,operations:[collect?'collect order details':'prepare review'],
+    category,outputSchema,operations:[form?'open draft form':collect?'collect order details':'prepare review'],
     subscription:'Cloud',tenantScope:'Signed-in company',
     outletScope:['stock_transfer','branch_share'].includes(name)?'Authorised source and destination':'Current outlet',
     risk:['invoice_payment','expense_create','cash_sale','receipt_review','stock_transfer','physical_stock','discount_items','category_prices'].includes(name)?'high':routine?'routine':'standard',
     access:'write workflow',
-    approval:collect?'No order created at this step':routine?'Operator mode and POS routine approval policy':'Review in POS before committing',
+    approval:form?'Review and confirm to save a draft. No message is sent.':collect?'No order created at this step':routine?'Operator mode and POS routine approval policy':'Review in POS before committing',
     validation:[validation],executionHandler:kind?'catalogReview.'+kind:name,
     verificationHandler:'verifyReply',
     idempotency:routine?'Use existing customer resolution and proposal state. Never retry an uncertain result automatically.':'Prepare only. Never automatically resubmit a confirmation.',

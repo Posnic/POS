@@ -5,7 +5,7 @@
 const text = {type:'string',pattern:'\\S'};
 const id = {type:'string',pattern:'^[0-9a-fA-F]{24}$'};
 const record = {type:'object',minProperties:1};
-const controls = ['cash_review','expense_review','invoice_payment_review','transfer_review','stock_review','proposal','refund_request',
+const controls = ['action','cash_review','expense_review','invoice_payment_review','transfer_review','stock_review','proposal','refund_request',
   'availability_review','invoice_review','kitchen_review','purchase_review','sale_review','setting_review',
   'purchase_return_token','receipt_print','restaurant_enable'];
 const responses = {
@@ -28,6 +28,11 @@ const responses = {
 };
 
 function variants(name, kind) {
+  if (name==='campaign' || name==='supplier_message') {
+    const action={type:'object',required:['type','label'],additionalProperties:false,
+      properties:{type:{const:name},label:text}};
+    return {[name+'_action']:{required:{action}}};
+  }
   if (Object.hasOwn(responses,name)) return responses[name];
   const catalog = kind || ({add_customer:'customer',discount_items:'discount'})[name];
   if (!catalog) throw Error('Missing response contract for '+name);
@@ -44,6 +49,10 @@ function matches(value, rule) {
   if (rule===false) return false;
   if (rule.const!==undefined) return value===rule.const;
   if (rule.type==='string') return typeof value==='string' && new RegExp(rule.pattern).test(value);
+  if (rule.type==='object' && rule.properties)
+    return !!value && typeof value==='object' && !Array.isArray(value) &&
+      rule.required.every(key=>Object.hasOwn(value,key) && matches(value[key],rule.properties[key])) &&
+      Object.keys(value).every(key=>Object.hasOwn(rule.properties,key));
   return rule.type==='object' && !!value && typeof value==='object' &&
     !Array.isArray(value) && Object.keys(value).length>=rule.minProperties;
 }

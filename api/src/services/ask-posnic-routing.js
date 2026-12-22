@@ -159,9 +159,19 @@ function surplusPromotion(text) {
     !/\b(?:apply|set|change|create|launch|activate|schedule|email|weekly|monthly|how to|explain|steps|publish|update)\b|[%₹$]/i.test(text);
 }
 
+// A request to compose correspondence only opens an empty review form.
+// Keep instructional questions and unrelated actions out of this path.
+function messageRequest(question) {
+  return /^(?:please\s+)?(?:help me |can you |could you )?(?:compose|draft|write|prepare)\b/i.test(question.trim()) &&
+    /\b(?:message|note|email|text|sms|whatsapp|write to)\b/i.test(question) &&
+    /\b(?:shoppers?|customers?|clients?|suppliers?|vendors?)\b/i.test(question) &&
+    !/\b(?:how|guide|steps|explain|not|never|instead|cancel|send|schedule|publish)\b/i.test(question);
+}
+
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (intent==='unknown' && messageRequest(question)) return 'action';
   if (['recorded_total','receipt_average','gross_profit'].includes(intent) &&
       require('./ai-assist-report-language').salesHours(question)?.intent===intent) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
@@ -532,6 +542,11 @@ function actionPreview(plan, question) {
       }
     }
   }
+  // Form handoffs accept no model-provided recipients, content or approval.
+  if (['campaign','supplier_message'].includes(plan.command) &&
+      Object.keys(plan).every(key=>['command','arguments'].includes(key)) &&
+      typeof fields==='object' && !Array.isArray(fields) && Object.keys(fields).length===0)
+    command=question;
   if (!command) return null;
   return {
     answer: 'Review this command. Select it to edit or send it.',
@@ -1052,8 +1067,14 @@ async function clarify(question, kind, context, ask = ai.ask) {
   }
   // Never advertise writes on a read-only turn, even with a stale command list.
   const allowCommands = kind !== 'report' && context.mode !== 'read';
-  const commands = !allowCommands || expiryAdvice || promotionTopic || reconcile || shopper || outlook || advisor || allocation ? [] : (Array.isArray(context.commands) ? context.commands : []).filter(
-    (command) => command !== 'receipt_review' || receiptTargets.size > 0
+  const formOnly = kind==='action' && messageRequest(question);
+  const vendor = formOnly && /\b(?:vendors?|suppliers?)\b/i.test(question);
+  const shopperMessage = formOnly && /\b(?:shoppers?|customers?|clients?)\b/i.test(question);
+  if (formOnly && vendor && shopperMessage)
+    return {mode:'clarification',answer:'Is this message for customers or for a supplier?',suggestions:[]};
+  const commands = !allowCommands || (!formOnly && (expiryAdvice || promotionTopic || reconcile || shopper || outlook || advisor || allocation)) ? [] : (Array.isArray(context.commands) ? context.commands : []).filter(
+    (command) => formOnly ? command===(vendor?'supplier_message':'campaign') :
+      command !== 'receipt_review' || receiptTargets.size > 0
   );
   // A directory lookup cannot be answered by composing aggregate sales reports.
   const directoryQuery = /\b(?:contacts?|registrations?|directory|profiles?|email addresses|phone numbers)\b/i.test(question);
@@ -1216,6 +1237,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     toolSpec('report','Read the last completed checkout and its line items.',{report:{type:'string',enum:['latest']}},['report']),
     toolSpec('clarify','Ask for details when the request is ambiguous or needs a filter.',{},[]),
   ] : providerTools(reports, requestedOperation, receiptTargets, profile && customerTopic, enquiries).filter((entry) =>
+    (!formOnly || commands.includes(entry.toolSpec.name) || entry.toolSpec.name==='clarify') &&
     (!earningsOnly || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)) &&
     (!availability || [availability.tool,'clarify'].includes(entry.toolSpec.name)) &&
     (!receiptOnly || ['receipt_review','clarify'].includes(entry.toolSpec.name)) && offered.has(entry.toolSpec.name) && (!valuationTopic || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)));
@@ -1274,6 +1296,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const parsed = result.status && ai.jsonFrom(result.data?.text);
     const plan = parsed?.toolUse ? decodeTool(parsed.toolUse, tools)
       : simpleLookup && parsed?.report === 'latest' ? {period:null,...parsed} : parsed;
+    if (formOnly) {
+      if (!commands.includes(plan?.command) || !tools.some(t=>t.toolSpec.name===plan.command)) return fallback;
+      const preview=actionPreview(plan,question);
+      return preview ? {...preview,proposedTool:plan.command} : fallback;
+    }
     if (earningsOnly && (!Object.hasOwn(reports,plan?.report) ||
         Object.keys(plan).some(key=>!['report','period'].includes(key)))) return fallback;
     if (availability && (plan?.command!==availability.tool || typeof plan.arguments?.product!=='string' ||

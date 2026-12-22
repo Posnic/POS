@@ -45,6 +45,12 @@ module.exports = function discoveryContract(spec) {
           const sample={answer:'Review'};
           for(const key of variant.required){
             const field=variant.properties[key];
+            if(key==='action'){
+              sample[key]={type:entry.name,label:'Open'};
+              for(const invalid of [{type:'other',label:'Open'},{type:entry.name,label:''},{...sample[key],token:'unexpected'}])
+                assert.ok(!check({...sample,action:invalid}));
+              continue;
+            }
             sample[key]=field.const??(field.type==='object'?{value:1}:'a'.repeat(24));
           }
           assert.ok(check(sample),ajv.errorsText(check.errors));
