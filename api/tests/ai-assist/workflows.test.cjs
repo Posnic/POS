@@ -57610,6 +57610,22 @@ test('partial sales months stay separate on '+(mobile?'mobile ':'web ')+width,as
   }
 });
 
+test('sales trends combine Indian rupee labels without guessing ambiguous dollars',async()=>{
+  const moment=require('moment-timezone');
+  const date=moment.tz('Asia/Kolkata').subtract(1,'month').startOf('month').add(8,'days').toDate();
+  const bill=(amount,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date,sales_total:amount,...extra});
+  await db.collection('sales').insertMany([
+    bill(32.15,{currency_code:'₹'}),bill(12.05,{currencyCode:'INR'}),
+    bill(8,{currencyCode:'USD'}),bill(9,{currencyCode:'$'}),bill(1.231,{currencyCode:'KWD'}),
+    bill(999,{currencyCode:'₹',branch_id:otherBranch}),bill(888,{currencyCode:'INR',training:true})
+  ]);
+  const result=await ask('Analyse sales trends for the last six months.');
+  assert.equal(result.intent,'monthly_sales');
+  const amounts=result.presentations.map(view=>[view.currency,...view.rows.at(-1).slice(1,3)]);
+  assert.deepEqual(amounts,[['$',9,1],['INR',44.2,2],['KWD',1.231,1],['USD',8,1]]);
+});
+
+
 test('month-by-month turnover uses complete outlet months and keeps sparse currencies separate',async()=>{
   const moment=require('moment-timezone');
   const end=moment.tz('Asia/Kolkata').startOf('month');
