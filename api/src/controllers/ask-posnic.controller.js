@@ -5663,9 +5663,10 @@ class AskPosnicController {
             },
           };
         }
-        if (message.payload.basket_context) {
+        if (message.payload.basket_context || message.payload.invoice_payment_source) {
           const payload = { ...message.payload };
           delete payload.basket_context;
+          delete payload.invoice_payment_source;
           return { ...message, payload };
         }
         if (
