@@ -3865,11 +3865,7 @@ test('paired mobile identity must match the JWT on reads, checkout and recovery'
   if(process.env.PAIRING_EVIDENCE)fs.writeFileSync(process.env.PAIRING_EVIDENCE,JSON.stringify({question,review,trace,before,refused,after,recovered},null,2));
 });
 
-if(process.env.ASSIST_SCOPE_DIR)test('cash checkout scope survives valid alternate identities before and after settlement',async t=>{
-  const customer=new ObjectId();
-  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
-  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
-  const sku=await item('TEA-25',{name:'Tea',selling_price:25});
+async function alternateReviewIdentities(t){
   const identities=[],outlets=[],users=[];
   t.after(async()=>{
     await db.collection('users').updateOne({_id:owner},{$pull:{branch_access:{branch_id:{$in:outlets}}}});
@@ -3894,6 +3890,115 @@ if(process.env.ASSIST_SCOPE_DIR)test('cash checkout scope survives valid alterna
     await call(assistant+'access',{method:'PUT',body:{mode:'ask'},bearer,outlet});
     identities.push({name,bearer,outlet});
   }
+  return identities;
+}
+
+async function assertReviewIsolation(identities,read,operations,trace,phase){
+  const before=await read();
+  for(const {name,bearer,outlet} of identities){
+    for(const [operation,route,body,status] of operations){
+      const result=await post(route,body,{status,bearer,outlet,envelope:true});
+      assert.ok(!result.data && !result.item_picker);
+      assert.doesNotMatch(JSON.stringify(result),/TEA-25|Walk-in|INV-|assist-cash-|Green tea|Coffee|Harbour|C12/i);
+      assert.deepEqual(await read(),before);
+      trace.push({phase,name,operation,status,unchanged:true});
+    }
+  }
+}
+
+for(const end of ['held','cancelled']){
+  test('cash review isolation through chat and API when '+end,async t=>{
+    const identities=await alternateReviewIdentities(t);
+    const customer=new ObjectId();
+    await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+    const original=await db.collection('branches').findOne({_id:branch});
+    t.after(()=>db.collection('branches').replaceOne({_id:branch},original));
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true,cash_register_enable:false}});
+    const sku=await item('TEA-25',{name:'Tea',selling_price:25});
+    const question='Sell two Tea for cash';
+    const draft=await ask(question),id=draft.cash_review,trace=[];
+    assert.equal(draft.receipt_summary.total,50);
+    const read=async()=>({
+      review:await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(id)}),
+      history:await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(draft.conversation_id)}),
+      stock:await db.collection('items').findOne({_id:sku}),
+      sales:await db.collection('sales').find({}).toArray(),
+      logs:await db.collection('stocklogs').find({}).toArray(),
+      ledger:await db.collection('transaction').find({}).toArray()
+    });
+    const operations=['calculate','preview','status','repair-stock','hold','cancel','confirm'].map(operation=>{
+      const edit=['calculate','preview'].includes(operation);
+      return [operation,'cash-sales/'+(edit?'':id+'/')+operation,{revision:0,...(edit?{review_id:id,lines_text:'3 x '+sku}:{}),
+        ...(operation==='confirm'?{cash_received:'100'}:{})},edit||operation==='cancel'?409:403];
+    });
+    for(const text of ['Change payment to card','Add one Tea to this bill','Apply 10% off']){
+      operations.push([text,'ask',{question:text,cart_review:id+':0'},409]);
+    }
+    const before=await read();
+    assert.ok(before.history && before.review);
+    await assertReviewIsolation(identities,read,operations,trace,'draft');
+    await post('cash-sales/'+id+'/'+(end==='held'?'hold':'cancel'),{revision:0});
+    await assertReviewIsolation(identities,read,operations,trace,end);
+    const after=await read();
+    assert.ok(end==='held'?after.review.held:after.review.cancelled);
+    assert.equal(after.sales.length,end==='held'?1:0);
+    assert.equal(after.stock.available_quantity,end==='held'?8:10);
+    assert.equal(after.logs.length,end==='held'?1:0);
+    assert.equal(after.ledger.length,0);
+    if(end==='held'){
+      const sale=after.sales[0];
+      assert.deepEqual([sale.sale_process,sale.payment_status,sale.sales_total,sale.cash_received],['Hold','Unpaid',50,undefined]);
+    }
+    const summary=x=>({sales:x.sales.length,stock:x.stock.available_quantity,logs:x.logs.length,ledger:x.ledger.length,
+      payment:x.sales[0]?.payment_status,total:x.sales[0]?.sales_total});
+    if(process.env.ASSIST_SCOPE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_SCOPE_DIR,end+'.json'),
+      JSON.stringify({question,trace,before:summary(before),after:summary(after)},null,2));
+  });
+}
+
+for(const [mode,prompt,remaining] of [
+  ['damage','Mark 2 Green tea as damaged',8],['loss','Record loss 1 SKU TEA',9],
+  ['count','Physical count for SKU TEA is 6',6],['transfer',null,8]
+]){
+  if(mode==='transfer'&&process.env.ASSIST_REFUND_REPLICA!=='1')continue;
+  test('inventory review isolation across operators and companies for '+mode,async t=>{
+    const identities=await alternateReviewIdentities(t);
+    const transfer=mode==='transfer'?await transferOutletFixture(t):null;
+    const question=transfer?transfer.question:prompt;
+    const sku=transfer?null:await item('TEA',{name:'Green tea',unit:'packs'});
+    const draft=await ask(question),trace=[];
+    const id=transfer?draft.transfer_review:draft.stock_review;
+    assert.ok(id,draft.answer);
+    const read=transfer?transfer.read:async()=>({
+      items:[await db.collection('items').findOne({_id:sku})],
+      reviews:await db.collection('inventory_operations').find({_id:id}).toArray(),
+      logs:await db.collection('stocklogs').find({view_item_id:sku}).toArray()
+    });
+    const route=(transfer?'transfers/':'physical-stock/')+id+'/';
+    const approval=transfer?{transfer_snapshot:draft.transfer_snapshot}:{stock_snapshot:draft.stock_snapshot};
+    const operations=[['cancel',route+'cancel',{},transfer?409:404],['confirm',route+'confirm',approval,transfer?409:404]];
+    const before=await read();
+    assert.equal(before.reviews.length,1);
+    await assertReviewIsolation(identities,read,operations,trace,'draft');
+    await post(route+'confirm',approval);
+    await assertReviewIsolation(identities,read,operations,trace,'confirmed');
+    const after=await read();
+    await post(route+'confirm',approval);
+    assert.deepEqual(await read(),after);
+    const summary=s=>({balances:s.items.map(i=>i.available_quantity),logs:s.logs.length,transfers:s.records?.length??0});
+    assert.deepEqual(summary(before),{balances:transfer?[11,4]:[10],logs:0,transfers:0});
+    assert.deepEqual(summary(after),{balances:transfer?[remaining,7]:[remaining],logs:transfer?2:1,transfers:transfer?1:0});
+    if(process.env.ASSIST_SCOPE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_SCOPE_DIR,mode+'.json'),
+      JSON.stringify({question,trace,before:summary(before),after:summary(after),replayUnchanged:true},null,2));
+  });
+}
+
+if(process.env.ASSIST_SCOPE_DIR)test('cash checkout scope survives valid alternate identities before and after settlement',async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  const sku=await item('TEA-25',{name:'Tea',selling_price:25});
+  const identities=await alternateReviewIdentities(t);
   const question='Sell two Tea for cash';
   const review=await ask(question);
   const id=review.cash_review;
