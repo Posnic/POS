@@ -6988,6 +6988,107 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
+if(process.env.ASSIST_QUEUE_WEB)for(const stage of ['start','finish','failure'])
+test('simulated dictation handover during '+stage,async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB;
+  const {page}=await openReviewWidget(t,390,dir,null,false);
+  await page.evaluate(()=>{
+    const request=PosnicPro.request;
+    window.voiceStats={started:0,aborted:0,requests:0};
+    PosnicPro.request=(options,ok,fail)=>{
+      if(options.url==='ask-posnic/dictate'){window.voiceStats.requests++;return;}
+      return request(options,response=>{
+        if(options.url==='ask-posnic/access')response.data.voice=true;
+        ok(response);
+      },fail);
+    };
+    window.PosnicAssistCapture=()=>{
+      window.voiceStats.started++;
+      return {
+        result:new Promise((resolve,reject)=>{window.finishAudio=failed=>failed?reject(Error('fixture error')):resolve('fixture');}),
+        abort:()=>{window.voiceStats.aborted++}
+      };
+    };
+  });
+  await page.click('#ai-assist-launch');
+  await page.waitForSelector('#ai-assist-chat [data-do=mic]:enabled');
+  const result=await page.evaluate(async stage=>{
+    const panel=document.querySelector('#ai-assist-chat'),mic=panel.querySelector('[data-do=mic]');
+    const get=PosnicPro.local.get;
+    const switchUser=()=>{PosnicPro.local.get=k=>k==='userid'?'next-cashier':get(k);};
+    if(stage==='start')switchUser();
+    mic.click();
+    if(stage!=='start'){
+      switchUser();
+      window.finishAudio(stage==='failure');
+    }
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return {...window.voiceStats,closed:panel.hidden,pressed:mic.getAttribute('aria-pressed'),error:panel.textContent.includes('fixture error')};
+  },stage);
+  fs.writeFileSync(path.join(dir,'dictation-'+stage+'.json'),JSON.stringify(result));
+  const count=stage==='start'?0:1;
+  assert.deepEqual(result,{started:count,aborted:count,requests:0,closed:true,pressed:'false',error:false});
+});
+
+if(process.env.ASSIST_QUEUE_WEB)for(const stage of ['unchanged','selection','reading','summary','removed'])
+test('local attachment handover during '+stage,async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB;
+  const {page}=await openReviewWidget(t,390,dir,null,false);
+  await page.click('#ai-assist-launch');
+  await page.waitForSelector('#ai-assist-chat [data-do=attach]:enabled');
+  const result=await page.evaluate(async stage=>{
+    const panel=document.querySelector('#ai-assist-chat');
+    const get=PosnicPro.local.get;
+    const switchUser=()=>{PosnicPro.local.get=k=>k==='userid'?'next-cashier':get(k);};
+    const data=new DataTransfer();
+    data.items.add(new File(['Owner fixture stock count 4812'],'stock-check.txt',{type:'text/plain'}));
+    const field=panel.querySelector('input[type=file]');
+    field.files=data.files;
+    let release;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const original=File.prototype.text;
+    let reading=false;
+    File.prototype.text=async function(){
+      if(stage!=='summary')await gate;
+      return original.call(this);
+    };
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    if(stage==='selection')switchUser();
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+    const until=async ready=>{
+      for(let i=0;i<120;i++){
+        if(ready())return;
+        await frame();
+      }
+      throw Error('Attachment did not settle during '+stage);
+    };
+    if(stage==='summary'){
+      await until(()=>panel.querySelector('.assist-local-file pre'));
+      const card=$(panel).find('.assist-local-file');
+      const read=card.data('readContents');
+      card.data('readContents',async()=>{reading=true;await gate;return read();});
+      const editor=panel.querySelector('textarea');
+      editor.value='Summarize this file';
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
+      $(editor.form).trigger('submit');
+      await until(()=>reading);
+    }
+    if(stage==='removed')panel.querySelector('[aria-label="Remove attachment"]').click();
+    if(stage==='reading'||stage==='summary')switchUser();
+    release();
+    await until(()=>panel.hidden||panel.querySelector('.assist-local-file pre')||stage==='removed');
+    await frame();await frame();
+    return {
+      closed:panel.hidden,files:panel.querySelectorAll('.assist-local-file').length,
+      contents:panel.textContent.includes('4812'),queued:panel.querySelector('.assist-queue').childElementCount,
+      calls:window.events.filter(e=>e.route==='ask-posnic/ask'||e.route.startsWith('ask-posnic/files/')).length
+    };
+  },stage);
+  fs.writeFileSync(path.join(dir,'attachment-'+stage+'.json'),JSON.stringify(result));
+  const keep=stage==='unchanged';
+  assert.deepEqual(result,{closed:!keep&&stage!=='removed',files:keep?1:0,contents:keep,queued:0,calls:0});
+});
+
 if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply','late history list','late history detail','late history userid','late history session','reopen'])
 test('same-outlet operator handover isolates '+scenario,async t=>{
   const dir=process.env.ASSIST_QUEUE_WEB;
