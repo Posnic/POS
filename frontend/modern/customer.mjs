@@ -13,7 +13,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
     const add=document.createElement('button');
     add.id='new-customer';
     add.type='button';
-    add.textContent='Add customer';
+    add.textContent=t('lang_new_customer','Add customer');
     add.setAttribute('aria-haspopup','dialog');
     picker.querySelector('#cancel-find').before(add);
     const dialog=document.createElement('dialog');
