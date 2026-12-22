@@ -140,9 +140,12 @@ const printJobSchema = new mongoose.Schema(
    this scales past one shop: branch + status + age. */
 printJobSchema.index({ branch_id: 1, status: 1, created_at: 1 });
 // The last completed bill can be a reprint of an older sale.
-printJobSchema.index({ branch_id: 1, printed_at: -1, _id: -1 }, {
-  partialFilterExpression: { kind: 'bill', status: 'done' },
-});
+printJobSchema.index(
+  { branch_id: 1, printed_at: -1, _id: -1 },
+  {
+    partialFilterExpression: { kind: 'bill', status: 'done' },
+  }
+);
 
 /*
  * One row per ticket, enforced by the database.

@@ -84,7 +84,16 @@ function releaseRuntime(runtime) {
 }
 
 async function ask(
-  { prompt, system, images = [], tools, feature, effort, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
+  {
+    prompt,
+    system,
+    images = [],
+    tools,
+    feature,
+    effort,
+    model = DEFAULT_MODEL,
+    maxOutputTokens = 1000,
+  },
   clientOverride = undefined
 ) {
   // SSO locally; a workload role or dedicated server profile in production.

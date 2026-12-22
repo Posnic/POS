@@ -211,9 +211,14 @@ async function confirm(req, res) {
       { projection: { sales_id: 1, table_number: 1, date: 1 } }
     );
   if (saved) {
-    const window = await require('./ai-assist-recorded-sales').recoveryWindow(req, db, [saved.date]);
+    const window = await require('./ai-assist-recorded-sales').recoveryWindow(req, db, [
+      saved.date,
+    ]);
     if (!window.allowed)
-      catalog.fail('Ticket access changed. Ask a manager to check the order before sending it again.', 403);
+      catalog.fail(
+        'Ticket access changed. Ask a manager to check the order before sending it again.',
+        403
+      );
     await verify();
     return res.json({
       type: 'success',

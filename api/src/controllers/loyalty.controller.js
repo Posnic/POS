@@ -26,8 +26,10 @@ class LoyaltyController extends BaseController {
   }
 
   _customerAccess(req, action) {
-    return req.user?.access?.customer?.[action] !== false &&
-      this.checkPermission('customers', action, req.user);
+    return (
+      req.user?.access?.customer?.[action] !== false &&
+      this.checkPermission('customers', action, req.user)
+    );
   }
 
   /** GET /loyalty/config - the branch's loyalty rules (or defaults). */

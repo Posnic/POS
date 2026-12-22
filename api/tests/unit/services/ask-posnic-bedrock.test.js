@@ -44,22 +44,41 @@ afterAll(() => {
 });
 
 test('managed routing budgets the projected native schema and settles actual usage', async () => {
-  const tools = [{ toolSpec: { name: 'report', description: 'மொத்தம்', inputSchema: { json: { type: 'object' } } } }];
-  const request = { feature: 'assist_report_routing', prompt: 'விற்பனை', system: 'Read only', tools };
+  const tools = [
+    {
+      toolSpec: {
+        name: 'report',
+        description: 'மொத்தம்',
+        inputSchema: { json: { type: 'object' } },
+      },
+    },
+  ];
+  const request = {
+    feature: 'assist_report_routing',
+    prompt: 'விற்பனை',
+    system: 'Read only',
+    tools,
+  };
   expect((await ai.ask(request, context)).status).toBe(true);
   const payload = bedrock.ask.mock.calls[0][0];
   expect(payload.tools).toEqual(tools);
-  const bytes = Buffer.byteLength(request.prompt + request.system +
-    JSON.stringify({ tools, toolChoice: { any: {} } }));
+  const bytes = Buffer.byteLength(
+    request.prompt + request.system + JSON.stringify({ tools, toolChoice: { any: {} } })
+  );
   expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(bytes + 128);
   expect(ledger.reconcile).toHaveBeenCalledTimes(1);
   expect(ledger.reconcile.mock.calls[0][2]).toMatchObject({ tokensIn: 42, tokensOut: 8 });
 });
 
 test('insufficient room for tools stops inference before any provider traffic', async () => {
-  ledger.reserve.mockImplementationOnce(async (_, estimate) => ({ ok: estimate.promptChars / 3 <= 300 }));
-  const request = { feature: 'assist_report_routing', prompt: 'Sales',
-    tools: [{ toolSpec: { name: 'report', description: 'x'.repeat(400) } }] };
+  ledger.reserve.mockImplementationOnce(async (_, estimate) => ({
+    ok: estimate.promptChars / 3 <= 300,
+  }));
+  const request = {
+    feature: 'assist_report_routing',
+    prompt: 'Sales',
+    tools: [{ toolSpec: { name: 'report', description: 'x'.repeat(400) } }],
+  };
   expect((await ai.ask(request, context)).status).toBe(false);
   expect(bedrock.ask).not.toHaveBeenCalled();
   expect(ledger.reconcile).not.toHaveBeenCalled();
@@ -92,10 +111,15 @@ test('managed Bedrock works without a tenant API key and reconciles the reservat
     tokensOut: 8,
   });
 });
-test.each([[undefined, 1000], ['low', 4000], ['medium', 4000]])(
+test.each([
+  [undefined, 1000],
+  ['low', 4000],
+  ['medium', 4000],
+])(
   'Bedrock reservation tracks the actual %p reasoning ceiling',
   async (effort, maxOutputTokens) => {
-    const selection = jest.spyOn(require('../../../src/services/ai-assist-models'), 'selectedEffort')
+    const selection = jest
+      .spyOn(require('../../../src/services/ai-assist-models'), 'selectedEffort')
       .mockReturnValue(effort);
     try {
       expect((await ai.ask({ prompt: 'Question' }, context)).status).toBe(true);
@@ -139,18 +163,32 @@ test('a timeout retains its hold until billing can be reconciled', async () => {
   }
 });
 test.each([
-  [undefined, 3], [0, 3], [-1, 3], [2.5, 3], ['42', 3], [42, undefined],
-  [42, null], [42, -1], [42, 0], [42, Number.MAX_SAFE_INTEGER + 1],
+  [undefined, 3],
+  [0, 3],
+  [-1, 3],
+  [2.5, 3],
+  ['42', 3],
+  [42, undefined],
+  [42, null],
+  [42, -1],
+  [42, 0],
+  [42, Number.MAX_SAFE_INTEGER + 1],
 ])('unverified usage %p / %p retains the reservation', async (tokensIn, tokensOut) => {
   bedrock.ask.mockResolvedValueOnce({ text: 'Paid answer', tokensIn, tokensOut });
   const logger = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    expect(await ai.ask({ prompt: 'Question' }, context)).toMatchObject({ status: false, data: null });
+    expect(await ai.ask({ prompt: 'Question' }, context)).toMatchObject({
+      status: false,
+      data: null,
+    });
     expect(bedrock.ask).toHaveBeenCalledTimes(1);
     expect(ledger.release).not.toHaveBeenCalled();
     expect(ledger.reconcile).not.toHaveBeenCalled();
     expect(require('../../../src/services/ai-budget').record).not.toHaveBeenCalled();
-    expect(ledger.markUncertain).toHaveBeenCalledWith(context, expect.objectContaining({ id: 'hold' }));
+    expect(ledger.markUncertain).toHaveBeenCalledWith(
+      context,
+      expect.objectContaining({ id: 'hold' })
+    );
   } finally {
     logger.mockRestore();
   }
@@ -193,22 +231,36 @@ test('own provider takes precedence over managed model settings', async () => {
   }
 });
 
-test.each([0, -1])('managed planner reserves the exact native message with %i bytes of headroom', async (extra) => {
-  const tools = [{ toolSpec: {
-    name: 'report',
-    inputSchema: { json: { properties: { report: { enum: ['total', 'profit'] } } } },
-  } }];
-  const contextFields = { question: 'विक्रय', lastReport: { intent: 'total' } };
-  const prompt = JSON.stringify({ ...contextFields, otherReportKeys: ['profit'] });
-  const system = 'Read only';
-  const expected = 128 + Buffer.byteLength(JSON.stringify(contextFields) + system +
-    JSON.stringify({ tools, toolChoice: { any: {} } }));
-  ledger.reserve.mockImplementationOnce(async (_, estimate) => ({
-    ok: estimate.promptChars / 3 <= expected + extra, id: 'hold',
-  }));
-  const result = await ai.ask({ feature: 'assist_report_routing', prompt, system, tools }, context);
-  expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(expected);
-  expect(result.status).toBe(extra === 0);
-  expect(bedrock.ask).toHaveBeenCalledTimes(extra === 0 ? 1 : 0);
-  if (!extra) expect(bedrock.ask.mock.calls[0][0].feature).toBe('assist_report_routing');
-});
+test.each([0, -1])(
+  'managed planner reserves the exact native message with %i bytes of headroom',
+  async (extra) => {
+    const tools = [
+      {
+        toolSpec: {
+          name: 'report',
+          inputSchema: { json: { properties: { report: { enum: ['total', 'profit'] } } } },
+        },
+      },
+    ];
+    const contextFields = { question: 'विक्रय', lastReport: { intent: 'total' } };
+    const prompt = JSON.stringify({ ...contextFields, otherReportKeys: ['profit'] });
+    const system = 'Read only';
+    const expected =
+      128 +
+      Buffer.byteLength(
+        JSON.stringify(contextFields) + system + JSON.stringify({ tools, toolChoice: { any: {} } })
+      );
+    ledger.reserve.mockImplementationOnce(async (_, estimate) => ({
+      ok: estimate.promptChars / 3 <= expected + extra,
+      id: 'hold',
+    }));
+    const result = await ai.ask(
+      { feature: 'assist_report_routing', prompt, system, tools },
+      context
+    );
+    expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(expected);
+    expect(result.status).toBe(extra === 0);
+    expect(bedrock.ask).toHaveBeenCalledTimes(extra === 0 ? 1 : 0);
+    if (!extra) expect(bedrock.ask.mock.calls[0][0].feature).toBe('assist_report_routing');
+  }
+);

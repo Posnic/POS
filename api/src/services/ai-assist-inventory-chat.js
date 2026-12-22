@@ -54,8 +54,12 @@ function supplierOrder(text) {
     );
   // Resolve an unspecified vendor before the line parser treats "a" or "one"
   // as a unit count. This never selects the first supplier automatically.
-  if (/^prepare a purchase order (?:for|from|with|to)\s+(?:(?:a|one|the)\s+)?(?:(?:specific|particular|single|chosen|selected)\s+)?(?:supplier|vendor)$/i.test(request))
-    return {chooseSupplier:true,lines:null};
+  if (
+    /^prepare a purchase order (?:for|from|with|to)\s+(?:(?:a|one|the)\s+)?(?:(?:specific|particular|single|chosen|selected)\s+)?(?:supplier|vendor)$/i.test(
+      request
+    )
+  )
+    return { chooseSupplier: true, lines: null };
   const local =
     /^(.+?)\s+(?:ke liye|के लिए)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:purchase order|po|खरीद आदेश)\s+(?:(?:draft|prepare|तैयार)\s+)?(?:karo|banao|करें|करो|बनाओ)$/iu.exec(
       request
@@ -103,15 +107,24 @@ function supplierOrder(text) {
 // Only a short name or explicit vendor reply can continue a supplier prompt.
 // Let independent questions and commands follow their ordinary routes.
 function supplierReply(text) {
-  const value=text.trim();
-  if (/^(?:show|list|find|how|what|when|which|where|why|who|can|could|tell|give|cancel|stop|create|add|edit|delete|return|refund|print|sell|pay|buy|order|prepare|draft|make|check|open|view|review|compare|sales|stock|inventory|purchase|report|help)\b/i.test(value)) return null;
+  const value = text.trim();
+  if (
+    /^(?:show|list|find|how|what|when|which|where|why|who|can|could|tell|give|cancel|stop|create|add|edit|delete|return|refund|print|sell|pay|buy|order|prepare|draft|make|check|open|view|review|compare|sales|stock|inventory|purchase|report|help)\b/i.test(
+      value
+    )
+  )
+    return null;
   // Preserve legal names such as "Supplier One". Only a label with a
   // colon explicitly separates the name from the rest of the reply.
-  const name=value.replace(/^(?:supplier|vendor)\s*:\s*/i,'');
-  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &.'’(),/-]{0,159}$/u.test(name)?name:null;
+  const name = value.replace(/^(?:supplier|vendor)\s*:\s*/i, '');
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &.'’(),/-]{0,159}$/u.test(name) ? name : null;
 }
 
-async function orderSupplier(model, { name, id, chooseSupplier }, {suggest=false,selection}={}) {
+async function orderSupplier(
+  model,
+  { name, id, chooseSupplier },
+  { suggest = false, selection } = {}
+) {
   const { ObjectId } = require('mongodb');
   const { withBranchScope } = require('./branch-scope');
   const branch = await require('./data-sharing').scopeBranch('suppliers', model.branchId, {
@@ -120,59 +133,105 @@ async function orderSupplier(model, { name, id, chooseSupplier }, {suggest=false
   });
   const filter = id ? { _id: new ObjectId(id) } : { $or: [{ name }, { company_name: name }] };
   const suppliers = await model.getCollection('suppliers');
-  const find = criteria => suppliers.find(
-    withBranchScope({...criteria,license:model.licenseId,is_deleted:{$ne:true}},branch),
-    {projection:{name:1,company_name:1}}
-  ).collation({locale:'en',strength:2}).sort({company_name:1,name:1,_id:1}).limit(13).toArray();
+  const find = (criteria) =>
+    suppliers
+      .find(
+        withBranchScope(
+          { ...criteria, license: model.licenseId, is_deleted: { $ne: true } },
+          branch
+        ),
+        { projection: { name: 1, company_name: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .sort({ company_name: 1, name: 1, _id: 1 })
+      .limit(13)
+      .toArray();
   const exact = chooseSupplier ? (suggest ? await find({}) : []) : await find(filter);
-  const choice = row => ({id:String(row._id),name:row.company_name || row.name});
-  if (!chooseSupplier && !selection && exact.length===1) {
-    const current=choice(exact[0]);
-    if (id && current.name!==name)
-      throw Object.assign(Error('The selected supplier changed. Review the supplier before continuing.'),{code:'SUPPLIER_SELECTION'});
+  const choice = (row) => ({ id: String(row._id), name: row.company_name || row.name });
+  if (!chooseSupplier && !selection && exact.length === 1) {
+    const current = choice(exact[0]);
+    if (id && current.name !== name)
+      throw Object.assign(
+        Error('The selected supplier changed. Review the supplier before continuing.'),
+        { code: 'SUPPLIER_SELECTION' }
+      );
     return current;
   }
-  let matches=exact;
+  let matches = exact;
   // Partial names can suggest candidates but never resolve an order automatically.
-  if (!chooseSupplier && !id && !exact.length && suggest && name.length>=3 && name.length<=80) {
-    const prefix=new RegExp('^'+name.replace(/[.*+?^$()|[\]\\]/g,'\\$&'),'i');
-    matches=await find({$or:[{name:prefix},{company_name:prefix}]});
+  if (!chooseSupplier && !id && !exact.length && suggest && name.length >= 3 && name.length <= 80) {
+    const prefix = new RegExp('^' + name.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'i');
+    matches = await find({ $or: [{ name: prefix }, { company_name: prefix }] });
   }
-  const candidates=matches.map(choice);
-  const usable=suggest && !id && candidates.length>0 && candidates.length<=12 &&
-    candidates.every(c=>typeof c.name==='string' && c.name.trim() && c.name.length<=160) &&
-    new Set(candidates.map(c=>c.name.trim().toLowerCase())).size===candidates.length;
-  const code='SUPPLIER_SELECTION';
+  const candidates = matches.map(choice);
+  const usable =
+    suggest &&
+    !id &&
+    candidates.length > 0 &&
+    candidates.length <= 12 &&
+    candidates.every((c) => typeof c.name === 'string' && c.name.trim() && c.name.length <= 160) &&
+    new Set(candidates.map((c) => c.name.trim().toLowerCase())).size === candidates.length;
+  const code = 'SUPPLIER_SELECTION';
   if (selection) {
-    const current=usable && candidates.find(c=>c.id===selection.id && c.name===selection.name);
+    const current =
+      usable && candidates.find((c) => c.id === selection.id && c.name === selection.name);
     if (current) return current;
-    if (usable) throw Object.assign(Error('That supplier selection changed. Choose again from the current matches.'),{
-      code,picker:{version:1,choices:candidates},
-    });
-    throw Object.assign(Error('That supplier selection changed. Start the purchase again to check the supplier.'),{code});
+    if (usable)
+      throw Object.assign(
+        Error('That supplier selection changed. Choose again from the current matches.'),
+        {
+          code,
+          picker: { version: 1, choices: candidates },
+        }
+      );
+    throw Object.assign(
+      Error('That supplier selection changed. Start the purchase again to check the supplier.'),
+      { code }
+    );
   }
   if (chooseSupplier)
-    throw Object.assign(Error(usable?'Which supplier should I use? Choose one or enter the full supplier name.':
-      'Which supplier should I use? Enter the full supplier name for this outlet.'),{
-      code,...(usable?{picker:{version:1,choices:candidates}}:{}),
+    throw Object.assign(
+      Error(
+        usable
+          ? 'Which supplier should I use? Choose one or enter the full supplier name.'
+          : 'Which supplier should I use? Enter the full supplier name for this outlet.'
+      ),
+      {
+        code,
+        ...(usable ? { picker: { version: 1, choices: candidates } } : {}),
+      }
+    );
+  const reason = exact.length
+    ? 'Several suppliers match ' + name + '.'
+    : 'No active supplier matches ' + name + ' in this outlet.';
+  if (usable)
+    throw Object.assign(Error(reason + ' Choose a supplier to continue.'), {
+      code,
+      picker: { version: 1, choices: candidates },
     });
-  const reason=exact.length ? 'Several suppliers match '+name+'.' :
-    'No active supplier matches '+name+' in this outlet.';
-  if (usable) throw Object.assign(Error(reason+' Choose a supplier to continue.'),{
-    code,picker:{version:1,choices:candidates},
-  });
-  throw Object.assign(Error(reason+' Check the full company name on a new purchase order request.'),{code});
+  throw Object.assign(
+    Error(reason + ' Check the full company name on a new purchase order request.'),
+    { code }
+  );
 }
 
 async function pickerSupplier(model, value) {
-  if (!value || typeof value.id!=='string' || !/^[a-f0-9]{24}$/.test(value.id) ||
-      typeof value.name!=='string' || !value.name.trim() || value.name.length>160)
-    throw Object.assign(Error('Choose the supplier again.'),{statusCode:400});
+  if (
+    !value ||
+    typeof value.id !== 'string' ||
+    !/^[a-f0-9]{24}$/.test(value.id) ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    value.name.length > 160
+  )
+    throw Object.assign(Error('Choose the supplier again.'), { statusCode: 400 });
   try {
-    return await orderSupplier(model,{id:value.id,name:value.name});
+    return await orderSupplier(model, { id: value.id, name: value.name });
   } catch (error) {
-    if (error.code!=='SUPPLIER_SELECTION') throw error;
-    throw Object.assign(Error('The supplier changed. Start the purchase again.'),{statusCode:409});
+    if (error.code !== 'SUPPLIER_SELECTION') throw error;
+    throw Object.assign(Error('The supplier changed. Start the purchase again.'), {
+      statusCode: 409,
+    });
   }
 }
 
@@ -180,7 +239,11 @@ async function startSupplierOrder(model, supplier, preferences, options) {
   const data = { intent: 'purchase_line', link: '#/receivings/new' };
   try {
     if (supplier.chooseSupplier && !preferences.store_conversations)
-      return {...data,answer:'Chat history is off. Include the supplier, items, quantities and costs in one message, for example “Buy 2 x SKU @ 10 from Acme”.'};
+      return {
+        ...data,
+        answer:
+          'Chat history is off. Include the supplier, items, quantities and costs in one message, for example “Buy 2 x SKU @ 10 from Acme”.',
+      };
     data.pending_supplier = await orderSupplier(model, supplier, options);
     const name = data.pending_supplier.name;
     data.answer = preferences.store_conversations
@@ -193,8 +256,12 @@ async function startSupplierOrder(model, supplier, preferences, options) {
     return data;
   } catch (error) {
     if (error.code !== 'SUPPLIER_SELECTION') throw error;
-    return { ...data, answer: error.message, ...(error.picker ? {supplier_picker:error.picker} : {}),
-      ...(preferences.store_conversations?{awaiting_supplier:true}:{}) };
+    return {
+      ...data,
+      answer: error.message,
+      ...(error.picker ? { supplier_picker: error.picker } : {}),
+      ...(preferences.store_conversations ? { awaiting_supplier: true } : {}),
+    };
   }
 }
 

@@ -99,7 +99,11 @@ test('the spend endpoint answers with the currency, the limit, the price of a mi
   const fn = SPEND.slice(SPEND.indexOf('  async aiSpend(req, res) {'), SPEND.indexOf('module.exports = new ItemsController();'));
   assert.match(fn, /budget\.monthlySnapshot\(context\)/, 'read the monthly spend for the selected outlet');
   assert.match(fn, /const \{ spend, currency, [^}]+\} = snapshot;/, 'the spend and currency must share one snapshot');
-  const snapshot = BUDGET.slice(BUDGET.indexOf('async function monthlySnapshot(context)'), BUDGET.indexOf('return { spend, currency, month:'));
+  const start = BUDGET.indexOf('async function monthlySnapshot(context)');
+  const end = BUDGET.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start, 'monthly snapshot function is missing');
+  const snapshot = BUDGET.slice(start, end);
+  assert.match(snapshot, /return\s*\{\s*spend,\s*currency,\s*month:/);
   assert.match(snapshot, /await currencyOf\(context, \{ fresh: true \}\)/, 'a cached currency can misstate the limit');
   assert.match(fn, /currency: \{ code: currency\.code, symbol: currency\.symbol \}/);
   assert.match(fn, /cap: settings\.cap \? Number\(settings\.cap\)\.toFixed\(2\) : null/);

@@ -3,8 +3,12 @@
 function identify(question) {
   const device = /\b(print(?:er|ers|ing)?|reprint|receipt|kot|kitchen ticket)\b/i.test(question);
   // "Printed or not" removes a filter from a receipt lookup.
-  if (device && /\bprinted or not\b/i.test(question) &&
-      require('./ai-assist-receipt-language').operation(question) === 'view') return null;
+  if (
+    device &&
+    /\bprinted or not\b/i.test(question) &&
+    require('./ai-assist-receipt-language').operation(question) === 'view'
+  )
+    return null;
   const issue =
     /\b(not|isn.t|won.t|can.t|cannot|unable|fail(?:s|ed|ure)?|problem|issue|troubleshoot|diagnos\w*|offline|stuck|jammed|blank|faded|wrong printer|cut off|cropped|blurry|unreadable|twice|duplicate|sleep|no paper|nothing|test print|test receipt|test printer|printer test|paper out|doesn.t|stopp?ed)\b/i.test(
       question

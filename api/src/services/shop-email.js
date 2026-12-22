@@ -239,7 +239,11 @@ async function raw(branchId) {
   if (row?.email_config) return { db, filter, config: row.email_config };
   // Earlier first saves stored the equality expression itself as the license.
   const legacy = await settings.findOne(
-    { license: { $eq: filter.license }, branch_id: filter.branch_id, email_config: { $exists: true } },
+    {
+      license: { $eq: filter.license },
+      branch_id: filter.branch_id,
+      email_config: { $exists: true },
+    },
     { sort: { updated_date: -1, _id: -1 } }
   );
   return { db, filter, config: legacy?.email_config };

@@ -86,9 +86,10 @@ const STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
 function scope(context, reading = false) {
   const license = String(context?.licenseId || BaseModel.license || '');
   return {
-    license: reading && /^[a-f0-9]{24}$/i.test(license)
-      ? { $in: [license, new ObjectId(license)] }
-      : license,
+    license:
+      reading && /^[a-f0-9]{24}$/i.test(license)
+        ? { $in: [license, new ObjectId(license)] }
+        : license,
     branch_id: String((context && context.branchId) || ''),
   };
 }
@@ -113,7 +114,11 @@ async function open({ model, feature, hold }, context) {
   };
   const out = await db.collection(sessionCollection).insertOne(row);
   db.collection(sessionCollection)
-    .deleteMany({ ...scope(context, true), hold: { $exists: false }, started_at: { $lt: new Date(now.getTime() - STALE_AFTER_MS) } })
+    .deleteMany({
+      ...scope(context, true),
+      hold: { $exists: false },
+      started_at: { $lt: new Date(now.getTime() - STALE_AFTER_MS) },
+    })
     .catch(() => {});
   return String(out.insertedId);
 }
@@ -207,12 +212,17 @@ async function recoverSilent(context) {
   const sessions = db.collection(sessionCollection);
   const cutoff = new Date(Date.now() - SILENT_MS);
   const filter = {
-    ...scope(context, true), hold: { $exists: true }, last_seen_at: { $lt: cutoff },
+    ...scope(context, true),
+    hold: { $exists: true },
+    last_seen_at: { $lt: cutoff },
     $or: [{ ended: false }, { ended_by: 'timeout' }],
   };
-  const candidates = await sessions.find(filter, {
-    projection: { hold: 1, revision: 1, ended: 1 },
-  }).limit(50).toArray();
+  const candidates = await sessions
+    .find(filter, {
+      projection: { hold: 1, revision: 1, ended: 1 },
+    })
+    .limit(50)
+    .toArray();
   for (const row of candidates) {
     const key = { _id: row._id, ...filter, 'hold.token': row.hold.token };
     if (!row.ended) {

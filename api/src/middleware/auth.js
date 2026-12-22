@@ -19,23 +19,59 @@ const authVersion = require('../utils/auth-version');
 
 const denialObserver = Symbol('denialObserver');
 function observeDenials(req, res, user) {
-  const {validated,licenseId,branchId}=req.tenantContext||{};
-  const actor=user._id||user.id;
-  if (!validated || !actor || !licenseId || !branchId || !req.db?.collection ||
-      req[denialObserver] || typeof res.once!=='function') return;
-  req[denialObserver]=true;
+  const { validated, licenseId, branchId } = req.tenantContext || {};
+  const actor = user._id || user.id;
+  if (
+    !validated ||
+    !actor ||
+    !licenseId ||
+    !branchId ||
+    !req.db?.collection ||
+    req[denialObserver] ||
+    typeof res.once !== 'function'
+  )
+    return;
+  req[denialObserver] = true;
   // Capture only an allowlisted module, never a path, query, token or submitted data.
-  const moduleName=(req.baseUrl||'').split('/')[2];
-  const entity=['ask-posnic','sales','users','items','settings','dashboard','receivings',
-    'purchaseorders','invoices','quotes','mobile','registers','shifts','coupons','expenses',
-    'messaging','customers','suppliers','reports','categories','loyalty'].includes(moduleName)?moduleName:'other';
-  const method=['GET','POST','PUT','PATCH','DELETE'].includes(req.method)?req.method:'other';
-  const db=req.db;
-  const {AuditService}=require('../services/audit.service');
-  res.once('finish',()=>{
-    if (res.statusCode!==403) return;
-    void new AuditService(null,db).recordDenial({
-      license:licenseId,branch_id:branchId,actor_user_id:actor,entity,details:{method,status:403}
+  const moduleName = (req.baseUrl || '').split('/')[2];
+  const entity = [
+    'ask-posnic',
+    'sales',
+    'users',
+    'items',
+    'settings',
+    'dashboard',
+    'receivings',
+    'purchaseorders',
+    'invoices',
+    'quotes',
+    'mobile',
+    'registers',
+    'shifts',
+    'coupons',
+    'expenses',
+    'messaging',
+    'customers',
+    'suppliers',
+    'reports',
+    'categories',
+    'loyalty',
+  ].includes(moduleName)
+    ? moduleName
+    : 'other';
+  const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
+    ? req.method
+    : 'other';
+  const db = req.db;
+  const { AuditService } = require('../services/audit.service');
+  res.once('finish', () => {
+    if (res.statusCode !== 403) return;
+    void new AuditService(null, db).recordDenial({
+      license: licenseId,
+      branch_id: branchId,
+      actor_user_id: actor,
+      entity,
+      details: { method, status: 403 },
     });
   });
 }
@@ -84,7 +120,7 @@ const continueWithTenant = async (req, res, next, currentUser) => {
     }
 
     const tenant = req.tenantContext || {};
-    observeDenials(req,res,currentUser);
+    observeDenials(req, res, currentUser);
     return runWithRequestContext(
       {
         currentBranch: tenant.branchId || null,
@@ -380,11 +416,19 @@ const protectedLogins = new WeakMap();
 function operatorLogin(req) {
   const login = protectedLogins.get(req);
   if (!login) return null;
-  if (login.token) return { digest: crypto.createHash('sha256').update(login.token).digest('hex'),
-    expires: login.expires, verifiedToken: true };
+  if (login.token)
+    return {
+      digest: crypto.createHash('sha256').update(login.token).digest('hex'),
+      expires: login.expires,
+      verifiedToken: true,
+    };
   const restored = login.restored;
   if (restored?.user === String(req.user._id) && /^[a-f0-9]{64}$/.test(restored.digest))
-    return { digest: restored.digest, expires: restored.expires, restoredSessionID: login.sessionID };
+    return {
+      digest: restored.digest,
+      expires: restored.expires,
+      restoredSessionID: login.sessionID,
+    };
   return { sessionID: login.sessionID };
 }
 
@@ -392,7 +436,9 @@ async function revalidateOperator(req) {
   const login = protectedLogins.get(req);
   const { licenseId, branchId, validated } = req.tenantContext || {};
   const deny = () => {
-    throw Object.assign(new Error('Access changed. Sign in again to continue.'), { statusCode: 403 });
+    throw Object.assign(new Error('Access changed. Sign in again to continue.'), {
+      statusCode: 403,
+    });
   };
   if (!login || !validated || !licenseId || !branchId) deny();
   let credential;
@@ -408,22 +454,45 @@ async function revalidateOperator(req) {
     if (!credential || String(credential.userId) !== String(req.user._id)) deny();
     // The same user can sign in again on the same browser session while
     // provider I/O is pending. Only the original login can finish that work.
-    if (credential.restoredLogin?.digest !== login.restored?.digest ||
-        credential.restoredLogin?.user !== login.restored?.user) deny();
-    if (login.restored?.expires * 1000 > login.startedAt &&
-        login.restored.expires * 1000 <= Date.now()) deny();
+    if (
+      credential.restoredLogin?.digest !== login.restored?.digest ||
+      credential.restoredLogin?.user !== login.restored?.user
+    )
+      deny();
+    if (
+      login.restored?.expires * 1000 > login.startedAt &&
+      login.restored.expires * 1000 <= Date.now()
+    )
+      deny();
   }
   const fresh = await findUserByIdentifier(String(req.user._id));
-  if (!fresh || String(fresh._id) !== String(req.user._id) ||
-      String(fresh.license) !== String(licenseId) || !authVersion.current(fresh, credential) ||
-      (login.token && fresh.changedPasswordAfter(credential.iat))) deny();
+  if (
+    !fresh ||
+    String(fresh._id) !== String(req.user._id) ||
+    String(fresh.license) !== String(licenseId) ||
+    !authVersion.current(fresh, credential) ||
+    (login.token && fresh.changedPasswordAfter(credential.iat))
+  )
+    deny();
   // Validate membership without changing this request's outlet or session.
-  const context = await attachTenantContext({ headers: { 'x-branch-id': String(branchId) } }, fresh);
-  if (!context?.validated || String(context.branchId) !== String(branchId) ||
-      String(context.licenseId) !== String(licenseId)) deny();
-  if (req.handsetDevice && await handsets.revoked(
-    currentConnection(require('mongoose').connection).db, req.handsetDevice
-  )) deny();
+  const context = await attachTenantContext(
+    { headers: { 'x-branch-id': String(branchId) } },
+    fresh
+  );
+  if (
+    !context?.validated ||
+    String(context.branchId) !== String(branchId) ||
+    String(context.licenseId) !== String(licenseId)
+  )
+    deny();
+  if (
+    req.handsetDevice &&
+    (await handsets.revoked(
+      currentConnection(require('mongoose').connection).db,
+      req.handsetDevice
+    ))
+  )
+    deny();
   if (req.captainSession) await require('../services/captain-access').verifySession(req, fresh);
   return fresh;
 }

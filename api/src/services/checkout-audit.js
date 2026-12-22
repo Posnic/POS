@@ -32,10 +32,16 @@ function finishPosting(key, sale, repaired = false) {
 
 async function deliver(db, scope, bill) {
   const pending = bill?.assist_audit_pending;
-  if (!pending || !(pending.id instanceof ObjectId) || !pending.actor ||
-      !(pending.at instanceof Date) || !Number.isFinite(pending.amount) ||
-      !/^[a-f0-9]{24}$/.test(pending.review) ||
-      bill.billing_transaction_id !== 'assist-cash-' + pending.review) return;
+  if (
+    !pending ||
+    !(pending.id instanceof ObjectId) ||
+    !pending.actor ||
+    !(pending.at instanceof Date) ||
+    !Number.isFinite(pending.amount) ||
+    !/^[a-f0-9]{24}$/.test(pending.review) ||
+    bill.billing_transaction_id !== 'assist-cash-' + pending.review
+  )
+    return;
   const event = {
     _id: pending.id,
     at: pending.at,
@@ -58,12 +64,15 @@ async function deliver(db, scope, bill) {
   } catch (error) {
     // A second worker or a lost acknowledgement can leave the entry in place.
     // An ID collision alone is insufficient proof that it is our event.
-    if (!await log.findOne(event, { projection: { _id: 1 }, readPreference: 'primary' })) throw error;
+    if (!(await log.findOne(event, { projection: { _id: 1 }, readPreference: 'primary' })))
+      throw error;
   }
-  await db.collection('sales').updateOne(
-    { ...scope, _id: bill._id, 'assist_audit_pending.id': pending.id },
-    { $unset: { assist_audit_pending: '' } }
-  );
+  await db
+    .collection('sales')
+    .updateOne(
+      { ...scope, _id: bill._id, 'assist_audit_pending.id': pending.id },
+      { $unset: { assist_audit_pending: '' } }
+    );
   return true;
 }
 
@@ -78,20 +87,28 @@ async function sweep(db, context, limit = 50) {
     filter.license = new ObjectId(context.licenseId);
     filter.branch_id = new ObjectId(context.branchId);
   }
-  const indexed = await ensureIndexOnce(sales, { [due]: 1 }, {
-    name: 'pending_checkout_audit',
-    partialFilterExpression: { [due]: { $exists: true } },
-  });
+  const indexed = await ensureIndexOnce(
+    sales,
+    { [due]: 1 },
+    {
+      name: 'pending_checkout_audit',
+      partialFilterExpression: { [due]: { $exists: true } },
+    }
+  );
   // Do not scan an outlet's entire sales history if the index is unavailable.
   if (!indexed) return;
-  const rows = await sales.find(filter, {
-    hint: 'pending_checkout_audit',
-    projection: { license: 1, branch_id: 1, billing_transaction_id: 1, assist_audit_pending: 1 },
-  }).sort({ [due]: 1 }).limit(limit).toArray();
+  const rows = await sales
+    .find(filter, {
+      hint: 'pending_checkout_audit',
+      projection: { license: 1, branch_id: 1, billing_transaction_id: 1, assist_audit_pending: 1 },
+    })
+    .sort({ [due]: 1 })
+    .limit(limit)
+    .toArray();
   for (const row of rows) {
     const scope = { license: row.license, branch_id: row.branch_id };
     try {
-      if (scope.license && scope.branch_id && await deliver(db, scope, row)) continue;
+      if (scope.license && scope.branch_id && (await deliver(db, scope, row))) continue;
     } catch {
       console.warn('Checkout audit delivery pending. Will retry.');
     }
@@ -106,10 +123,12 @@ async function flush(db, { license, branch_id, _id }, recoverOlder = false) {
   if (!license || !branch_id || !_id) return;
   const scope = { license, branch_id };
   try {
-    const bill = await db.collection('sales').findOne(
-      { ...scope, _id, 'assist_audit_pending.id': { $exists: true } },
-      { projection: { billing_transaction_id: 1, assist_audit_pending: 1 } }
-    );
+    const bill = await db
+      .collection('sales')
+      .findOne(
+        { ...scope, _id, 'assist_audit_pending.id': { $exists: true } },
+        { projection: { billing_transaction_id: 1, assist_audit_pending: 1 } }
+      );
     if (bill) await deliver(db, scope, bill);
     if (recoverOlder) await sweep(db, { licenseId: license, branchId: branch_id }, 3);
   } catch {

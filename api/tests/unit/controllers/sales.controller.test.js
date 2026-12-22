@@ -3,7 +3,7 @@
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 jest.mock('../../../src/services/sale.service');
 jest.mock('../../../src/middleware/auth', () => ({
-  revalidateOperator: jest.fn(async req => req.user),
+  revalidateOperator: jest.fn(async (req) => req.user),
 }));
 jest.mock('../../../src/services/spoilage', () => ({
   ...jest.requireActual('../../../src/services/spoilage'),
@@ -445,15 +445,22 @@ describe('SalesController', () => {
 
     test.each([undefined, '507f1f77bcf86cd799439013'])(
       'rejects a billing replay with missing or unrelated branch %s',
-      async branch_id => {
+      async (branch_id) => {
         Sale.findOne.mockReturnValue({
           lean: jest.fn().mockResolvedValue({ _id: VALID_ID, branch_id, sales_id: 'PRIVATE-123' }),
         });
         const res = mockRes();
-        await ctrl.create(mockReq({
-          tenantContext: { branchId: VALID_BRANCH },
-          body: { billing_transaction_id: 'other-branch', items: [{ item_id: VALID_ID, item_quantity: 1 }] },
-        }), res, mockNext());
+        await ctrl.create(
+          mockReq({
+            tenantContext: { branchId: VALID_BRANCH },
+            body: {
+              billing_transaction_id: 'other-branch',
+              items: [{ item_id: VALID_ID, item_quantity: 1 }],
+            },
+          }),
+          res,
+          mockNext()
+        );
         expect(res.status).toHaveBeenCalledWith(409);
         expect(JSON.stringify(res.json.mock.calls)).not.toContain('PRIVATE-123');
         expect(salesService.processSale).not.toHaveBeenCalled();

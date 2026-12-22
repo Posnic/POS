@@ -49,7 +49,12 @@ async function list(req, now = new Date(), report = false, full = false, pricing
   const monthOffset = { last_month: -1, this_month: 0, next_month: 1 };
   const weekOffset = { last_week: -1, week: 0, next_week: 1 };
   const dayOffset = { yesterday: -1, today: 0, tomorrow: 1 };
-  if (!['window', 'past_days', 'dates', 'all'].includes(period) && !Object.hasOwn(dayOffset, period) && !Object.hasOwn(weekOffset, period) && !Object.hasOwn(monthOffset, period))
+  if (
+    !['window', 'past_days', 'dates', 'all'].includes(period) &&
+    !Object.hasOwn(dayOffset, period) &&
+    !Object.hasOwn(weekOffset, period) &&
+    !Object.hasOwn(monthOffset, period)
+  )
     fail('Invalid expiry period.');
   const sort = report ? req.query?.sort || 'asc' : 'asc';
   if (!['all', 'expired', 'upcoming'].includes(status) || !['asc', 'desc'].includes(sort))
@@ -60,12 +65,16 @@ async function list(req, now = new Date(), report = false, full = false, pricing
   if (period === 'dates') {
     range.from = req.query.from || null;
     range.through = req.query.through;
-    const valid = value => typeof value === 'string' && moment.utc(value, 'YYYY-MM-DD', true).isValid();
+    const valid = (value) =>
+      typeof value === 'string' && moment.utc(value, 'YYYY-MM-DD', true).isValid();
     if (!valid(range.through) || (range.from && (!valid(range.from) || range.from > range.through)))
       fail('Choose a valid expiry date range.');
   }
   if (Object.hasOwn(dayOffset, period)) {
-    range.from = range.through = moment.utc(range.today).add(dayOffset[period], 'days').format('YYYY-MM-DD');
+    range.from = range.through = moment
+      .utc(range.today)
+      .add(dayOffset[period], 'days')
+      .format('YYYY-MM-DD');
   }
   if (period === 'past_days') {
     range.from = moment.utc(range.today).subtract(days, 'days').format('YYYY-MM-DD');
@@ -97,9 +106,16 @@ async function list(req, now = new Date(), report = false, full = false, pricing
         license: { $in: [c.license, String(c.license)] },
         ...require('../utils/item-barcodes').branchScope({ $in: [c.branchId, String(c.branchId)] }),
         item_status: { $ne: 'instant' },
-        ...(pricing ? {...require('./ask-posnic-catalog').activeCatalog(),
-          ...await require('./demo-data').filter({branchId:c.branchId,licenseId:c.license}),
-          track_inventory:{$in:[true,'true']}} : {}),
+        ...(pricing
+          ? {
+              ...require('./ask-posnic-catalog').activeCatalog(),
+              ...(await require('./demo-data').filter({
+                branchId: c.branchId,
+                licenseId: c.license,
+              })),
+              track_inventory: { $in: [true, 'true'] },
+            }
+          : {}),
         ...(search
           ? { name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }
           : {}),
@@ -108,7 +124,9 @@ async function list(req, now = new Date(), report = false, full = false, pricing
     // Item expiry is a calendar date; never shift it to the browser timezone.
     {
       $set: {
-        available_quantity: { $convert: { input: '$available_quantity', to: 'double', onError: null, onNull: null } },
+        available_quantity: {
+          $convert: { input: '$available_quantity', to: 'double', onError: null, onNull: null },
+        },
         sku: { $ifNull: ['$sku', '$itemid'] },
         expiryDay: {
           $substrCP: [
@@ -125,7 +143,9 @@ async function list(req, now = new Date(), report = false, full = false, pricing
         expiryDay: {
           $regex: '^\\d{4}-\\d{2}-\\d{2}$',
           ...(period === 'today' ? { $eq: range.today } : {}),
-          ...(range.from || period === 'window' || period === 'dates' ? { $lte: range.through } : {}),
+          ...(range.from || period === 'window' || period === 'dates'
+            ? { $lte: range.through }
+            : {}),
           ...(range.from ? { $gte: range.from } : {}),
           ...(status === 'expired'
             ? { $lt: range.today }
@@ -159,29 +179,58 @@ async function list(req, now = new Date(), report = false, full = false, pricing
   // separate inventory aggregation for every 25 products.
   if (full) {
     pipeline.push({ $project: { name: 1, sku: 1, available_quantity: 1, expiryDay: 1 } });
-  } else pipeline.push({
+  } else
+    pipeline.push({
       $facet: {
         count: [{ $count: 'total' }],
         rows: [
           { $skip: (page - 1) * 25 },
           { $limit: pricing ? 500 : 25 },
-          { $project: { name: 1, sku: 1, available_quantity: 1, expiryDay: 1,
-            ...(pricing?{pricing:{company_price:'$company_price',cost_price:'$cost_price',purchase_price:'$purchase_price',
-              selling_price:'$selling_price',currencyCode:'$currencyCode',currency_code:'$currency_code',
-              open_price:'$open_price',tax:'$tax',tax_type:'$tax_type',tax_id:'$tax_id',tax_group_id:'$tax_group_id',
-              tax_name:'$tax_name',tax_fields:'$tax_fields',taxes:'$taxes',discount_percentage:'$discount_percentage',discount_amount:'$discount_amount',
-              selling_price_hold_until:'$selling_price_hold_until'}}:{}) } },
+          {
+            $project: {
+              name: 1,
+              sku: 1,
+              available_quantity: 1,
+              expiryDay: 1,
+              ...(pricing
+                ? {
+                    pricing: {
+                      company_price: '$company_price',
+                      cost_price: '$cost_price',
+                      purchase_price: '$purchase_price',
+                      selling_price: '$selling_price',
+                      currencyCode: '$currencyCode',
+                      currency_code: '$currency_code',
+                      open_price: '$open_price',
+                      tax: '$tax',
+                      tax_type: '$tax_type',
+                      tax_id: '$tax_id',
+                      tax_group_id: '$tax_group_id',
+                      tax_name: '$tax_name',
+                      tax_fields: '$tax_fields',
+                      taxes: '$taxes',
+                      discount_percentage: '$discount_percentage',
+                      discount_amount: '$discount_amount',
+                      selling_price_hold_until: '$selling_price_hold_until',
+                    },
+                  }
+                : {}),
+            },
+          },
         ],
       },
-  });
-  const records = await req.db.collection('items').aggregate(pipeline, { maxTimeMS: 5000 }).toArray();
+    });
+  const records = await req.db
+    .collection('items')
+    .aggregate(pipeline, { maxTimeMS: 5000 })
+    .toArray();
   const result = full ? { count: [{ total: records.length }], rows: records } : records[0];
   return {
     ...settings,
     ...range,
     canManage: ['owner', 'super_admin', 'admin'].includes(req.user.usertype),
     page,
-    ...(pricing ? {currency:require('../utils/currency').policy(c.branch)} : {}),
+    ...(pricing ? { currency: require('../utils/currency').policy(c.branch) } : {}),
     total: result?.count[0]?.total || 0,
     rows: (result?.rows || []).map((row) => ({
       id: String(row._id),
@@ -189,7 +238,7 @@ async function list(req, now = new Date(), report = false, full = false, pricing
       sku: row.sku || '',
       quantity: row.available_quantity,
       expiryDate: row.expiryDay,
-      ...(pricing ? {pricing:row.pricing} : {}),
+      ...(pricing ? { pricing: row.pricing } : {}),
       daysRemaining: moment.utc(row.expiryDay).diff(moment.utc(range.today), 'days'),
     })),
   };

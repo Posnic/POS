@@ -162,7 +162,9 @@ class StockLogsRepository extends BaseModel {
    */
   async createStockLog(logData, transaction) {
     try {
-      const collection = transaction ? transaction.db.collection(this.collectionName) : await this.getCollection(this.collectionName);
+      const collection = transaction
+        ? transaction.db.collection(this.collectionName)
+        : await this.getCollection(this.collectionName);
 
       // PHP uses passed stocklog status (true/false), not hardcoded true
       const stockLogStatus = logData.stocklog !== undefined ? logData.stocklog : true;
@@ -183,7 +185,9 @@ class StockLogsRepository extends BaseModel {
         item_name: logData.item_name,
         item_quantity: logData.item_quantity,
         process: logData.process,
-        ...(['add','set','subtract'].includes(logData.adjustment_mode) ? {adjustment_mode:logData.adjustment_mode} : {}),
+        ...(['add', 'set', 'subtract'].includes(logData.adjustment_mode)
+          ? { adjustment_mode: logData.adjustment_mode }
+          : {}),
         reference: logData.reference,
         // Optional free-text reason (e.g. from a bulk stock update). Empty for
         // the many callers that do not set one, so the field is always present.
@@ -224,7 +228,11 @@ class StockLogsRepository extends BaseModel {
       // A stable operation id records its stock audit exactly once.
       if (logData.operationId && ObjectId.isValid(logData.operationId)) {
         const stableId = new ObjectId(logData.operationId);
-        await collection.updateOne({ _id: stableId }, { $setOnInsert: newLog }, { upsert: true, session:transaction?.session });
+        await collection.updateOne(
+          { _id: stableId },
+          { $setOnInsert: newLog },
+          { upsert: true, session: transaction?.session }
+        );
         return {
           status: true,
           data: { _id: stableId, ...newLog },
@@ -242,12 +250,26 @@ class StockLogsRepository extends BaseModel {
             if (result.acknowledged) break;
             throw new Error('Unacknowledged stock movement');
           } catch (error) {
-            const found = await collection.findOne({
-              _id: newLog._id, license: newLog.license, branch_id: newLog.branch_id,
-              view_item_id: newLog.view_item_id, reference: newLog.reference,
-              count: newLog.count, opening_balance: openingBalance, closing_balance: closingBalance,
-              action: newLog.action, process: newLog.process, changed_by_userid: newLog.changed_by_userid,
-            }, { readPreference: 'primary', readConcern: { level: 'majority' }, projection: { _id: 1 } });
+            const found = await collection.findOne(
+              {
+                _id: newLog._id,
+                license: newLog.license,
+                branch_id: newLog.branch_id,
+                view_item_id: newLog.view_item_id,
+                reference: newLog.reference,
+                count: newLog.count,
+                opening_balance: openingBalance,
+                closing_balance: closingBalance,
+                action: newLog.action,
+                process: newLog.process,
+                changed_by_userid: newLog.changed_by_userid,
+              },
+              {
+                readPreference: 'primary',
+                readConcern: { level: 'majority' },
+                projection: { _id: 1 },
+              }
+            );
             if (found) {
               result = { insertedId: found._id };
               break;

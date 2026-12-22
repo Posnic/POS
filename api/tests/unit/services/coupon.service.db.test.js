@@ -163,7 +163,10 @@ describe('CouponService.validate (DB)', () => {
     expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
     expect(sales.createIndex).toHaveBeenCalledWith(
       { license: 1, single_use_coupon: 1 },
-      expect.objectContaining({ unique: true, partialFilterExpression: { single_use_coupon: { $type: 'string' } } })
+      expect.objectContaining({
+        unique: true,
+        partialFilterExpression: { single_use_coupon: { $type: 'string' } },
+      })
     );
   });
 

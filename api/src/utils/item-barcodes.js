@@ -34,15 +34,22 @@ const branchScope = (branchId) => ({
 const conflictMessage = (barcode, item) =>
   `Barcode "${display(barcode)}" is already used by item "${display(label(item))}". Use a different barcode for each item or variant in this branch.`;
 
-async function findConflict(collection, candidateCodes, { branchId, licenseId, selfId, session } = {}) {
+async function findConflict(
+  collection,
+  candidateCodes,
+  { branchId, licenseId, selfId, session } = {}
+) {
   if (!candidateCodes.length) return null;
-  const item = await collection.findOne({
-    license: licenseId,
-    del_status: { $nin: [1, '1', true] },
-    ...(selfId ? { _id: { $ne: selfId } } : {}),
-    $and: [branchScope(branchId)],
-    $or: [{ barcode_id: { $in: candidateCodes } }, { barcodes: { $in: candidateCodes } }],
-  }, { session });
+  const item = await collection.findOne(
+    {
+      license: licenseId,
+      del_status: { $nin: [1, '1', true] },
+      ...(selfId ? { _id: { $ne: selfId } } : {}),
+      $and: [branchScope(branchId)],
+      $or: [{ barcode_id: { $in: candidateCodes } }, { barcodes: { $in: candidateCodes } }],
+    },
+    { session }
+  );
   if (!item) return null;
   const barcode = codes(item).find((code) => candidateCodes.includes(code)) || candidateCodes[0];
   return { barcode, item, message: conflictMessage(barcode, item) };

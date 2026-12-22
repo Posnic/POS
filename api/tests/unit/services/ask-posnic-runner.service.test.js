@@ -90,10 +90,19 @@ test('profit comparison uses profit and explains a zero baseline', () => {
   expect(result.answer).toContain('previous total was zero');
 });
 
-test.each([[-30,90,'+120.000'],[90,-30,'-120.000']])('profit crossing zero from %s to %s reports a monetary change',(before,after,value)=>{
-  const report=assistant.answerComparison({profit:{net_profit:after}},{profit:{net_profit:before}},'profit',false,3);
-  expect(report.metrics[2]).toEqual({label:'Profit change',value});
-  expect(report.presentations[0].stats).toEqual([['Profit change',value]]);
+test.each([
+  [-30, 90, '+120.000'],
+  [90, -30, '-120.000'],
+])('profit crossing zero from %s to %s reports a monetary change', (before, after, value) => {
+  const report = assistant.answerComparison(
+    { profit: { net_profit: after } },
+    { profit: { net_profit: before } },
+    'profit',
+    false,
+    3
+  );
+  expect(report.metrics[2]).toEqual({ label: 'Profit change', value });
+  expect(report.presentations[0].stats).toEqual([['Profit change', value]]);
   expect(report.answer).not.toContain('%');
 });
 
@@ -234,7 +243,11 @@ test('messaging reports still require an active owner with outlet access', async
   const db = { collection: () => ({ findOne: lookup }) };
   await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
   for (const status of ['pending', 'inactive', 'suspended', 'deleted']) {
-    lookup.mockResolvedValueOnce({ role: 'super_admin', status, branch_access: [{ branch_id: 'outlet' }] });
+    lookup.mockResolvedValueOnce({
+      role: 'super_admin',
+      status,
+      branch_access: [{ branch_id: 'outlet' }],
+    });
     await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
   }
   lookup.mockResolvedValue({ role: 'super_admin', branch_access: [{ branch_id: 'other' }] });

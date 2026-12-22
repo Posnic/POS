@@ -1,4 +1,11 @@
-const { reportPaymentEntries, postedSales, reportSaleValue, reportSaleTotal, reportSaleTax, reportStockUnits } = require('../helpers/reportable-sales');
+const {
+  reportPaymentEntries,
+  postedSales,
+  reportSaleValue,
+  reportSaleTotal,
+  reportSaleTax,
+  reportStockUnits,
+} = require('../helpers/reportable-sales');
 const BaseModel = require('./base.model');
 const { ObjectId } = require('mongodb');
 const path = require('path');
@@ -81,11 +88,13 @@ class DashboardModel extends BaseModel {
           { $match: condition },
           { $project: { payment_entries: reportPaymentEntries() } },
           { $unwind: '$payment_entries' },
-          { $group: {
-            _id: '$payment_entries.k',
-            count: { $sum: 1 },
-            total_amount: { $sum: { $toDouble: '$payment_entries.v' } },
-          } },
+          {
+            $group: {
+              _id: '$payment_entries.k',
+              count: { $sum: 1 },
+              total_amount: { $sum: { $toDouble: '$payment_entries.v' } },
+            },
+          },
         ])
         .toArray();
       const paymodeData = [];
@@ -303,24 +312,44 @@ class DashboardModel extends BaseModel {
     const { branch_id: outlet, ...context } = this.getContextMatch({ date: dateRange });
     // Use the saved branch_id when present. Older Node receipts used branch.
     const { $and, ...flags } = postedSales();
-    const predicates = [{
-      $or: [
-        { $and },
-        { branch: { $ne: null }, created_by: { $ne: null }, total: { $ne: null },
-          sale_process: { $exists: false }, payment_status: { $ne: 'Cancelled' } },
-      ],
-    }];
-    if (outlet) predicates.push({ $or: [{ branch_id: outlet }, { branch_id: null, branch: outlet }] });
+    const predicates = [
+      {
+        $or: [
+          { $and },
+          {
+            branch: { $ne: null },
+            created_by: { $ne: null },
+            total: { $ne: null },
+            sale_process: { $exists: false },
+            payment_status: { $ne: 'Cancelled' },
+          },
+        ],
+      },
+    ];
+    if (outlet)
+      predicates.push({ $or: [{ branch_id: outlet }, { branch_id: null, branch: outlet }] });
     // Narrow before converting IDs. The canonical seller check downstream still
     // applies, and the creator only owns receipts without an explicit seller.
     if (sellerId && ObjectId.isValid(String(sellerId))) {
       const ids = [String(sellerId), new ObjectId(String(sellerId))];
-      predicates.push({ $or: [{ user_id: { $in: ids } }, { user_id: null, created_by: { $in: ids } }] });
+      predicates.push({
+        $or: [{ user_id: { $in: ids } }, { user_id: null, created_by: { $in: ids } }],
+      });
     }
     return [
       { $match: { ...context, ...flags, $and: predicates } },
-      { $set: { seller: { $convert: { input: { $ifNull: ['$user_id', '$created_by'] },
-        to: 'string', onError: null, onNull: null } } } },
+      {
+        $set: {
+          seller: {
+            $convert: {
+              input: { $ifNull: ['$user_id', '$created_by'] },
+              to: 'string',
+              onError: null,
+              onNull: null,
+            },
+          },
+        },
+      },
       { $match: { seller: { $nin: [null, ''] } } },
     ];
   }
@@ -328,7 +357,13 @@ class DashboardModel extends BaseModel {
   employeeSalesStages(dateRange) {
     return [
       ...this.employeeReceiptStages(dateRange),
-      { $set: { amount: { $convert: { input: reportSaleValue(), to: 'double', onError: null, onNull: null } } } },
+      {
+        $set: {
+          amount: {
+            $convert: { input: reportSaleValue(), to: 'double', onError: null, onNull: null },
+          },
+        },
+      },
       { $match: { amount: { $gte: 0, $lte: Number.MAX_VALUE } } },
     ];
   }
@@ -351,13 +386,17 @@ class DashboardModel extends BaseModel {
         $lte: new Date(toTimestamp || Date.now()),
       };
 
-      const {license} = this.getContextMatch();
-      const topPerformer = await salesCollection.aggregate([
-        ...this.employeeSalesStages(dateRange),
-        { $group: { _id: '$seller', sales_amount: { $sum: '$amount' }, sales_count: { $sum: 1 } } },
-        { $sort: { sales_amount: -1, sales_count: -1, _id: 1 } },
-        { $limit: 1 },
-      ]).toArray();
+      const { license } = this.getContextMatch();
+      const topPerformer = await salesCollection
+        .aggregate([
+          ...this.employeeSalesStages(dateRange),
+          {
+            $group: { _id: '$seller', sales_amount: { $sum: '$amount' }, sales_count: { $sum: 1 } },
+          },
+          { $sort: { sales_amount: -1, sales_count: -1, _id: 1 } },
+          { $limit: 1 },
+        ])
+        .toArray();
 
       if (topPerformer.length === 0) {
         return {
@@ -423,8 +462,12 @@ class DashboardModel extends BaseModel {
   async getDashboardBestSellingProductsModel(data, fullRanking = false, category) {
     try {
       const salesCollection = await this.getCollection('sales');
-      const fromTimestamp = fullRanking ? data.starting_date : BaseModel.startingDate(data.starting_date, this.timeZone);
-      const toTimestamp = fullRanking ? data.ending_date : BaseModel.endingDate(data.ending_date, this.timeZone);
+      const fromTimestamp = fullRanking
+        ? data.starting_date
+        : BaseModel.startingDate(data.starting_date, this.timeZone);
+      const toTimestamp = fullRanking
+        ? data.ending_date
+        : BaseModel.endingDate(data.ending_date, this.timeZone);
       const match = this.getContextMatch({
         date: {
           $gte: new Date(fromTimestamp || 0),
@@ -437,30 +480,60 @@ class DashboardModel extends BaseModel {
         { $match: match },
         { $unwind: '$items' },
         // Only the recorded receipt label counts, even after a catalogue move.
-        ...(category ? [{ $match: { 'items.category_name': new RegExp(
-          '^'+category.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')+'$', 'i') } }] : []),
-        { $set: {
-          productId: { $convert: { input: { $ifNull: ['$items.item_id', '$items.item'] }, to: 'string', onError: '', onNull: '' } },
-          name: { $ifNull: ['$items.item_name', '$items.name'] },
-          sku: { $ifNull: ['$items.item_sku', ''] },
-        } },
-        { $group: {
-          _id: { $switch: { branches: [
-            { case: { $ne: ['$productId', ''] }, then: { id: '$productId' } },
-            { case: { $ne: ['$sku', ''] }, then: { sku: '$sku' } },
-          ], default: { name: '$name' } } },
-          name: { $max: '$name' }, sku: { $max: '$sku' },
-          total_qty: { $sum: reportStockUnits() },
-          total_amount: { $sum: { $ifNull: ['$items.total_amount','$items.total'] } },
-        } },
+        ...(category
+          ? [
+              {
+                $match: {
+                  'items.category_name': new RegExp(
+                    '^' + category.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$',
+                    'i'
+                  ),
+                },
+              },
+            ]
+          : []),
+        {
+          $set: {
+            productId: {
+              $convert: {
+                input: { $ifNull: ['$items.item_id', '$items.item'] },
+                to: 'string',
+                onError: '',
+                onNull: '',
+              },
+            },
+            name: { $ifNull: ['$items.item_name', '$items.name'] },
+            sku: { $ifNull: ['$items.item_sku', ''] },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $switch: {
+                branches: [
+                  { case: { $ne: ['$productId', ''] }, then: { id: '$productId' } },
+                  { case: { $ne: ['$sku', ''] }, then: { sku: '$sku' } },
+                ],
+                default: { name: '$name' },
+              },
+            },
+            name: { $max: '$name' },
+            sku: { $max: '$sku' },
+            total_qty: { $sum: reportStockUnits() },
+            total_amount: { $sum: { $ifNull: ['$items.total_amount', '$items.total'] } },
+          },
+        },
         { $match: { total_qty: { $gt: 0 } } },
         { $sort: { total_qty: -1, name: 1, _id: 1 } },
         ...(fullRanking ? [] : [{ $limit: 5 }]),
       ];
 
-      const result = await salesCollection.aggregate(pipeline, {allowDiskUse:true,maxTimeMS:15000}).toArray();
+      const result = await salesCollection
+        .aggregate(pipeline, { allowDiskUse: true, maxTimeMS: 15000 })
+        .toArray();
       const bestSellingProducts = result.map((item) => ({
-        item_name: item.name || item.sku || (typeof item._id === 'string' ? item._id : 'Unnamed item'),
+        item_name:
+          item.name || item.sku || (typeof item._id === 'string' ? item._id : 'Unnamed item'),
         ...(item._id?.id ? { item_id: item._id.id } : {}),
         ...(item.sku ? { item_sku: item.sku } : {}),
         total_qty: Number((item.total_qty || 0).toFixed(9)),
@@ -563,7 +636,10 @@ class DashboardModel extends BaseModel {
            Goods are IN unless the status says they never arrived. */
         receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
       });
-      const expenseMatch = this.getContextMatch({ ...inRange, ...require('../utils/cash-book-debits')() });
+      const expenseMatch = this.getContextMatch({
+        ...inRange,
+        ...require('../utils/cash-book-debits')(),
+      });
 
       const salesCol = await this.getCollection('sales');
       const [revenue, cogs, returns, purchases, expenses, damage] = await Promise.all([
@@ -575,12 +651,14 @@ class DashboardModel extends BaseModel {
         require('../helpers/return-loss')(this, inRange.date),
       ]);
       if (damage[0]?.bad) throw new Error('Check damaged return costs and refund reconciliation.');
-      const {toMinor,fromMinor} = require('../utils/currency');
-      const damageLoss = fromMinor(toMinor(String(damage[0]?.loss || 0), {currencyDigits}), {currencyDigits});
+      const { toMinor, fromMinor } = require('../utils/currency');
+      const damageLoss = fromMinor(toMinor(String(damage[0]?.loss || 0), { currencyDigits }), {
+        currencyDigits,
+      });
       const salesCount = await salesCol.countDocuments(salesMatch);
 
       const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
-      const roundAmount = value => Number(value.toFixed(currencyDigits));
+      const roundAmount = (value) => Number(value.toFixed(currencyDigits));
       const grossProfit = revenue - cogs;
 
       /*
@@ -679,7 +757,11 @@ class DashboardModel extends BaseModel {
     if (!result.status) throw new Error('Could not read low-stock items.');
     return {
       count: result.data.total,
-      items: result.data.list.map(item => ({ name: item.name, qty: Number(item.available_quantity), unit: item.unit || '' })),
+      items: result.data.list.map((item) => ({
+        name: item.name,
+        qty: Number(item.available_quantity),
+        unit: item.unit || '',
+      })),
     };
   }
 
@@ -708,8 +790,12 @@ class DashboardModel extends BaseModel {
     // resolving does not mean every requested section was read successfully.
     const sections = [totalsR, paymentR, topR];
     if (financials) sections.push(profitR);
-    if (sections.some(section => !section?.status || !section.data)) {
-      return { status: false, data: null, message: 'The dashboard could not load all requested reports.' };
+    if (sections.some((section) => !section?.status || !section.data)) {
+      return {
+        status: false,
+        data: null,
+        message: 'The dashboard could not load all requested reports.',
+      };
     }
     const totals = totalsR.data;
     const payment = paymentR.data;
@@ -718,7 +804,8 @@ class DashboardModel extends BaseModel {
     const totalData = totals.total_data || {};
     const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
-    const roundAmount = value => Number((Number(value) || 0).toFixed(options.currencyDigits ?? 2));
+    const roundAmount = (value) =>
+      Number((Number(value) || 0).toFixed(options.currencyDigits ?? 2));
     // Payment mix: percentages for everyone; rupee amounts only for financials.
     const paymentMix = (payment.pay_mode_series || []).map((mode, i) => {
       const row = { mode, pct: round((payment.percentage_series || [])[i] || 0) };
@@ -729,7 +816,9 @@ class DashboardModel extends BaseModel {
     });
 
     const salesAmounts = (list.sales_y_axis || []).map(Number);
-    const salesTotal = Number(salesAmounts.reduce((a,b)=>a+b,0).toFixed(options.currencyDigits ?? 2));
+    const salesTotal = Number(
+      salesAmounts.reduce((a, b) => a + b, 0).toFixed(options.currencyDigits ?? 2)
+    );
 
     /*
      * The six headline totals a manager flicks between periods to read: sales,
@@ -803,7 +892,8 @@ class DashboardModel extends BaseModel {
       const itemsCollection = await this.getCollection('items');
 
       const { license, branch_id } = this.getContextMatch();
-      if (!license || !branch_id) throw new Error('An outlet and shop are required for the expiry report.');
+      if (!license || !branch_id)
+        throw new Error('An outlet and shop are required for the expiry report.');
       const match = {
         license,
         ...require('../utils/item-barcodes').branchScope(branch_id),
@@ -911,11 +1001,14 @@ class DashboardModel extends BaseModel {
 
       // Keep one graph point per persisted receipt, including legacy documents
       // without an external receipt number. Identical amounts are distinct sales.
-      const receiptSeries = (collection, match, amount) => collection.aggregate([
-        { $match: match },
-        { $project: { datetime: groupDate, amount: { $sum: amount } } },
-        { $sort: { datetime: 1, _id: 1 } },
-      ]).toArray();
+      const receiptSeries = (collection, match, amount) =>
+        collection
+          .aggregate([
+            { $match: match },
+            { $project: { datetime: groupDate, amount: { $sum: amount } } },
+            { $sort: { datetime: 1, _id: 1 } },
+          ])
+          .toArray();
       const [salesList, purchaseList, returnList, returnPurchaseList] = await Promise.all([
         receiptSeries(salesCollection, condition, reportSaleTotal()),
         receiptSeries(purchaseCollection, purchasecondition, '$items_total'),
@@ -929,14 +1022,25 @@ class DashboardModel extends BaseModel {
         list.forEach(({ datetime, amount }) => {
           // MongoDB has already converted the receipt date to the outlet calendar.
           const day = new Date(datetime + 'T00:00:00Z');
-          const format = options => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+          const format = (options) =>
+            day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
           let label;
           if (filter === 'year') label = format({ month: 'short', year: 'numeric' });
           else if (filter === 'week') label = format({ weekday: 'long' });
-          else if (filter === 'day') label = format({
-            day: '2-digit', month: 'short', year: 'numeric', weekday: 'short',
-          }).replace(/,/g, '');
-          else label = format({ month: 'short' }) + '-' + datetime.slice(-2) + ' ' + format({ weekday: 'short' });
+          else if (filter === 'day')
+            label = format({
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              weekday: 'short',
+            }).replace(/,/g, '');
+          else
+            label =
+              format({ month: 'short' }) +
+              '-' +
+              datetime.slice(-2) +
+              ' ' +
+              format({ weekday: 'short' });
           x_axis.push(label);
           y_axis.push(parseFloat(amount.toFixed(currencyDigits)));
         });

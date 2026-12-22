@@ -10,8 +10,12 @@ async function validateInventory(type, payload, model) {
     const { orderCents } = require('../utils/purchase-order-amount');
     for (const order of payload.orders || []) {
       // A pre-upgrade review may still be open. Its displayed amount must agree.
-      const reviewed = order.order_total_cents ?? order.items.reduce(
-        (sum, item) => sum + Math.round(item.qty_ordered * item.unit_cost * 100), 0);
+      const reviewed =
+        order.order_total_cents ??
+        order.items.reduce(
+          (sum, item) => sum + Math.round(item.qty_ordered * item.unit_cost * 100),
+          0
+        );
       if (reviewed !== orderCents(order.items))
         throw new Error('Purchase totals changed. Prepare a fresh draft before saving.');
     }
@@ -57,8 +61,9 @@ async function validateInventory(type, payload, model) {
         'Inventory changed since this draft was prepared. Prepare a new draft to review the changes.'
       );
     if (type === 'purchase_order') {
-      const raw=item.reorder_point;
-      const target=raw != null && String(raw).trim() && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
+      const raw = item.reorder_point;
+      const target =
+        raw != null && String(raw).trim() && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
       if (target !== (line.target_quantity ?? 10))
         throw new Error('The reorder level changed. Prepare a new draft before ordering.');
     }

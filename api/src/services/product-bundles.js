@@ -11,7 +11,10 @@ function fail(message, statusCode = 400) {
 }
 
 function scope(req) {
-  return { license: new ObjectId(req.tenantContext.licenseId), branch_id: new ObjectId(req.tenantContext.branchId) };
+  return {
+    license: new ObjectId(req.tenantContext.licenseId),
+    branch_id: new ObjectId(req.tenantContext.branchId),
+  };
 }
 
 function key(name) {
@@ -34,28 +37,34 @@ async function review(req, name, text) {
   return matches.map(({ item, qty }) => ({ id: String(item._id), name: item.name, qty }));
 }
 
-async function save(req, name, components, proposal, discountPercent, {recover = false} = {}) {
+async function save(req, name, components, proposal, discountPercent, { recover = false } = {}) {
   const catalog = req.db.collection('product_bundles');
   const identity = { ...scope(req), _id: proposal };
   // A committed bundle needs verification only, even if an item has since changed.
-  if (recover && await catalog.findOne(identity, {projection:{_id:1}})) return;
-  const lines = components.map(row => row.qty + ' x @item:' + row.id).join('\n');
+  if (recover && (await catalog.findOne(identity, { projection: { _id: 1 } }))) return;
+  const lines = components.map((row) => row.qty + ' x @item:' + row.id).join('\n');
   const current = await review(req, name, lines);
   if (JSON.stringify(current) !== JSON.stringify(components))
     fail('A bundle component changed. Review the products again.', 409);
   await catalog.createIndex({ license: 1, branch_id: 1, key: 1 }, { unique: true });
   try {
-    const definition = { key: key(name), name, components, ...(discountPercent ? {discountPercent} : {}),
-      created_by: req.user._id, created_at: new Date() };
+    const definition = {
+      key: key(name),
+      name,
+      components,
+      ...(discountPercent ? { discountPercent } : {}),
+      created_by: req.user._id,
+      created_at: new Date(),
+    };
     if (recover) {
       // A retry may overlap the original writer. Never overwrite a winning definition.
-      await catalog.updateOne(identity, {$setOnInsert:definition}, {upsert:true});
+      await catalog.updateOne(identity, { $setOnInsert: definition }, { upsert: true });
     } else {
       await catalog.insertOne({ ...identity, ...definition });
     }
   } catch (error) {
     if (error.code === 11000) {
-      if (await catalog.findOne(identity, {projection:{_id:1}})) return;
+      if (await catalog.findOne(identity, { projection: { _id: 1 } })) return;
       fail('This outlet already has a bundle with that name.', 409);
     }
     throw error;
@@ -66,40 +75,69 @@ async function save(req, name, components, proposal, discountPercent, {recover =
 // recover a lost acknowledgement or accept another operator's matching name.
 async function verifySaved(req, proposal, name, components, discountPercent) {
   const row = await req.db.collection('product_bundles').findOne({
-    ...scope(req), _id: proposal, created_by: req.user._id,
+    ...scope(req),
+    _id: proposal,
+    created_by: req.user._id,
   });
-  if (!row || row.name !== name || row.key !== key(name) ||
-      row.discountPercent !== (discountPercent || undefined) ||
-      !require('node:util').isDeepStrictEqual(row.components, components))
-    fail('The saved bundle could not be verified. Check the product bundles before trying again.',409);
+  if (
+    !row ||
+    row.name !== name ||
+    row.key !== key(name) ||
+    row.discountPercent !== (discountPercent || undefined) ||
+    !require('node:util').isDeepStrictEqual(row.components, components)
+  )
+    fail(
+      'The saved bundle could not be verified. Check the product bundles before trying again.',
+      409
+    );
 }
 
 async function saleLines(req, text) {
-  const match = /^(?:(\d+|one|two|three|four|five|six|seven|eight|nine)\s+(?:x\s+)?)?bundles?\s+(.+)$/i.exec(text.trim());
+  const match =
+    /^(?:(\d+|one|two|three|four|five|six|seven|eight|nine)\s+(?:x\s+)?)?bundles?\s+(.+)$/i.exec(
+      text.trim()
+    );
   if (!match) return null;
-  const bundle = await req.db.collection('product_bundles').findOne({ ...scope(req), key: key(match[2]) });
+  const bundle = await req.db
+    .collection('product_bundles')
+    .findOne({ ...scope(req), key: key(match[2]) });
   if (!bundle) return null;
-  const count = match[1] ? spokenNumber(match[1]) ?? Number(match[1]) : 1;
+  const count = match[1] ? (spokenNumber(match[1]) ?? Number(match[1])) : 1;
   if (!Number.isSafeInteger(count) || count <= 0) fail('Choose a positive bundle quantity.');
-  const lines = bundle.components.map(row => {
-    const qty = Math.round(row.qty * 1000) * count / 1000;
-    if (!Number.isFinite(qty) || qty > 100000) fail('The requested component quantity is too large.');
-    return qty + ' x @item:' + row.id;
-  }).join('\n');
+  const lines = bundle.components
+    .map((row) => {
+      const qty = (Math.round(row.qty * 1000) * count) / 1000;
+      if (!Number.isFinite(qty) || qty > 100000)
+        fail('The requested component quantity is too large.');
+      return qty + ' x @item:' + row.id;
+    })
+    .join('\n');
   if (bundle.discountPercent == null) return { lines };
-  if (!Number.isFinite(bundle.discountPercent) || bundle.discountPercent <= 0 || bundle.discountPercent >= 100)
-    fail('Check the saved bundle discount before checkout.',409);
-  return { lines, offer: { text, id:String(bundle._id), rate:bundle.discountPercent, name:bundle.name, count } };
+  if (
+    !Number.isFinite(bundle.discountPercent) ||
+    bundle.discountPercent <= 0 ||
+    bundle.discountPercent >= 100
+  )
+    fail('Check the saved bundle discount before checkout.', 409);
+  return {
+    lines,
+    offer: { text, id: String(bundle._id), rate: bundle.discountPercent, name: bundle.name, count },
+  };
 }
 
 async function verifyOffer(req, offer, lines, bill) {
   if (!offer) return;
   const current = await saleLines(req, offer.text);
-  if (current?.offer?.id !== offer.id || current.offer.rate !== offer.rate ||
-      current.lines !== lines || bill.discountPercent !== offer.rate ||
-      (offer.name !== undefined && (current.offer.name !== offer.name || current.offer.count !== offer.count)))
-    fail('Bundle contents or discount changed. Start a new bundle sale.',409);
-  if (bill.lines.some(line => Number(line.discount_percentage) || Number(line.discount_amount)))
+  if (
+    current?.offer?.id !== offer.id ||
+    current.offer.rate !== offer.rate ||
+    current.lines !== lines ||
+    bill.discountPercent !== offer.rate ||
+    (offer.name !== undefined &&
+      (current.offer.name !== offer.name || current.offer.count !== offer.count))
+  )
+    fail('Bundle contents or discount changed. Start a new bundle sale.', 409);
+  if (bill.lines.some((line) => Number(line.discount_percentage) || Number(line.discount_amount)))
     fail('Bundle offers cannot be combined with product discounts.');
 }
 

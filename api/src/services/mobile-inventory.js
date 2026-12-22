@@ -245,11 +245,17 @@ function result(doc) {
 async function needsApproval(req, c, mode, assistReview) {
   const original = permissions(req, c).approvalActions.includes(mode);
   if (!assistReview) return original;
-  const branch = await req.db.collection('branches').findOne(
-    { _id: c.branchId, license: c.license },
-    { projection: { inventory_policy: 1, isActive: 1, status: 1 } }
-  );
-  if (!branch || branch.isActive === false || ['inactive', 'deleted', 'suspended'].includes(branch.status))
+  const branch = await req.db
+    .collection('branches')
+    .findOne(
+      { _id: c.branchId, license: c.license },
+      { projection: { inventory_policy: 1, isActive: 1, status: 1 } }
+    );
+  if (
+    !branch ||
+    branch.isActive === false ||
+    ['inactive', 'deleted', 'suspended'].includes(branch.status)
+  )
     mobile.fail('Current branch unavailable.', 403);
   return original || permissions(req, { branch }).approvalActions.includes(mode);
 }
@@ -301,14 +307,27 @@ async function prepare(req, deps = {}) {
       mobile.fail('Stock changed. Refresh and recount this item.', 409);
     if (![true, 'true', 1, '1'].includes(row.item_weight_machine_based) && line.quantity % 1000)
       mobile.fail('This item requires a whole quantity.', 400);
-    if (deps.review && await operations.findOne({...wall(c),state:'applying','lines.itemId':line.itemId},
-      {projection:{_id:1}}))
-      mobile.fail('A stock change is unfinished. Resume it in Stock Counts before starting another.',409);
-    if (deps.review && (deps.review.revision !== revision(row) || deps.review.itemId !== line.itemId))
+    if (
+      deps.review &&
+      (await operations.findOne(
+        { ...wall(c), state: 'applying', 'lines.itemId': line.itemId },
+        { projection: { _id: 1 } }
+      ))
+    )
+      mobile.fail(
+        'A stock change is unfinished. Resume it in Stock Counts before starting another.',
+        409
+      );
+    if (
+      deps.review &&
+      (deps.review.revision !== revision(row) || deps.review.itemId !== line.itemId)
+    )
       mobile.fail('Inventory changed. Review the new balance.', 409);
     lines.push({
       ...line,
-      ...(deps.review ? {sku:row.itemid,unit:row.unit,branchAccess:row.branch_access ?? null} : {}),
+      ...(deps.review
+        ? { sku: row.itemid, unit: row.unit, branchAccess: row.branch_access ?? null }
+        : {}),
       name: String(row.name || ''),
       expected,
       original: row.available_quantity ?? 0,
@@ -334,7 +353,9 @@ async function prepare(req, deps = {}) {
     createdAt: new Date(),
     lines,
     approvalRequired: deps.requireApproval === true || approval,
-    ...(deps.review ? {assistReview:{session:deps.review.session,expires:new Date(Date.now()+600000)}} : {}),
+    ...(deps.review
+      ? { assistReview: { session: deps.review.session, expires: new Date(Date.now() + 600000) } }
+      : {}),
     ...(deps.spoilageReference ? { spoilageReference: deps.spoilageReference } : {}),
     state: 'prepared',
     applied: [],
@@ -495,14 +516,19 @@ async function confirm(req, deps = {}) {
     await deps.verifyAccess?.();
     return result(doc);
   }
-  if (doc.assistReview && !['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase()) &&
-      String(doc.userId)!==String(c.userId))
-    mobile.fail('Only the operator or an administrator can confirm this review.',403);
-  if (doc.assistReview && doc.state==='conflict')
-    mobile.fail('Inventory changed. Prepare a new review.',409);
+  if (
+    doc.assistReview &&
+    !['owner', 'admin', 'super_admin'].includes(
+      String(req.user.usertype || req.user.role).toLowerCase()
+    ) &&
+    String(doc.userId) !== String(c.userId)
+  )
+    mobile.fail('Only the operator or an administrator can confirm this review.', 403);
+  if (doc.assistReview && doc.state === 'conflict')
+    mobile.fail('Inventory changed. Prepare a new review.', 409);
   await deps.verifyAccess?.();
-  if (doc.assistReview && doc.state==='prepared' && doc.assistReview.expires <= new Date())
-    mobile.fail('This inventory review expired. Request a fresh balance.',409);
+  if (doc.assistReview && doc.state === 'prepared' && doc.assistReview.expires <= new Date())
+    mobile.fail('This inventory review expired. Request a fresh balance.', 409);
   const requiresApproval = await needsApproval(req, c, doc.mode, doc.assistReview);
   if (
     (doc.approvalRequired || requiresApproval) &&
@@ -518,11 +544,16 @@ async function confirm(req, deps = {}) {
   // Check expiry at the database claim itself. An interrupted operation may
   // already have changed stock and must still be able to finish its journal.
   const eligible = doc.assistReview
-    ? { $or: [
-        { state: 'applying' },
-        { state: 'prepared', 'assistReview.expires': { $type: 'date' },
-          $expr: { $gt: ['$assistReview.expires', '$$NOW'] } },
-      ] }
+    ? {
+        $or: [
+          { state: 'applying' },
+          {
+            state: 'prepared',
+            'assistReview.expires': { $type: 'date' },
+            $expr: { $gt: ['$assistReview.expires', '$$NOW'] },
+          },
+        ],
+      }
     : { state: { $in: ['prepared', 'applying', 'conflict'] } };
   const claimed = await operations.updateOne(
     { _id: doc._id, ...wall(c), ...eligible },
@@ -545,10 +576,15 @@ async function confirm(req, deps = {}) {
       del_status: { $nin: [1, '1', true] },
       [marker]: { $exists: false },
     };
-    if (doc.assistReview) Object.assign(filter, {
-      ...require('./ask-posnic-catalog').activeCatalog(),name:line.name,itemid:line.sku,unit:line.unit,
-      branch_access:line.branchAccess,demo_pack:{$exists:false},
-    });
+    if (doc.assistReview)
+      Object.assign(filter, {
+        ...require('./ask-posnic-catalog').activeCatalog(),
+        name: line.name,
+        itemid: line.sku,
+        unit: line.unit,
+        branch_access: line.branchAccess,
+        demo_pack: { $exists: false },
+      });
     if (doc.mode === 'count' || doc.assistReview)
       Object.assign(filter, {
         available_quantity: line.originalMissing ? { $exists: false } : line.original,

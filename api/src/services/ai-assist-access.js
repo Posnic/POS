@@ -9,8 +9,7 @@ function loginCredential(req) {
   // A browser can retain its session cookie through sign-out and sign-in.
   // Bind outstanding reviews to the verified login that populated it.
   const login = require('../middleware/auth').operatorLogin(req);
-  if (login?.restoredSessionID)
-    return ['browser', login.restoredSessionID, login.digest];
+  if (login?.restoredSessionID) return ['browser', login.restoredSessionID, login.digest];
   if (login?.sessionID) return login.sessionID;
   const bearer = req.headers.authorization;
   return (bearer?.startsWith('Bearer ') && bearer) || req.cookies?.jwt || req.sessionID;
@@ -53,7 +52,12 @@ function modeKeys(req) {
   }
   const sessionKey = req.sessionID && session(req, req.sessionID);
   if (sessionKey) legacy.push(sessionKey);
-  return { current, legacy, sessionKey, expires: login ? login.expires : require('jsonwebtoken').decode(token)?.exp };
+  return {
+    current,
+    legacy,
+    sessionKey,
+    expires: login ? login.expires : require('jsonwebtoken').decode(token)?.exp,
+  };
 }
 
 async function get(req) {
@@ -73,15 +77,17 @@ async function get(req) {
   const prior = keys.legacy.length ? await rows.find({ _id: { $in: keys.legacy } }).toArray() : [];
   // A former browser-only preference can restrict this login, but it
   // cannot silently grant auto approval to a newly issued credential.
-  const restricted = prior.some(record => effective(record.mode) === 'read');
+  const restricted = prior.some((record) => effective(record.mode) === 'read');
   if (restricted) {
     const value = { mode: 'read' };
     if (Number.isFinite(keys.expires)) value.expires = new Date(keys.expires * 1000);
     await rows.updateOne({ _id: keys.current }, { $setOnInsert: value }, { upsert: true });
     return 'read';
   }
-  const previous = prior.filter(record => record._id !== keys.sessionKey);
-  return previous.length && previous.every(record => effective(record.mode) === 'auto') ? 'auto' : 'ask';
+  const previous = prior.filter((record) => record._id !== keys.sessionKey);
+  return previous.length && previous.every((record) => effective(record.mode) === 'auto')
+    ? 'auto'
+    : 'ask';
 }
 
 async function set(req, res) {

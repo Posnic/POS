@@ -107,7 +107,7 @@ async function embed(db, text, context, preferences, dependencies = {}) {
   if (!room.ok) throw new Error('The overall AI spending limit has been reached.');
   let hold, currency;
   try {
-    currency = room.hold?.currency || await meter.currencyOf(context);
+    currency = room.hold?.currency || (await meter.currencyOf(context));
     hold = await reserve(
       db,
       context,

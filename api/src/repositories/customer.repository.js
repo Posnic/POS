@@ -218,7 +218,7 @@ class CustomerRepository extends BaseModel {
 
     const result = await collection.findOneAndUpdate(
       {
-        ...(reviewedContact ? {$and:[reviewedContact]} : {}),
+        ...(reviewedContact ? { $and: [reviewedContact] } : {}),
         _id: new ObjectId(id),
         license: BaseModel.license,
         is_deleted: { $ne: true },

@@ -168,7 +168,7 @@ async function recoverAction(db, context, value, options = {}) {
       },
       { projection: identity.outputProjection(draft.type) }
     );
-    if (record && identity.matchesApprovedRows(draft,record))
+    if (record && identity.matchesApprovedRows(draft, record))
       saved.push({
         id: String(record._id),
         step: ref.step,
@@ -499,18 +499,25 @@ async function recoverSchedule(db, context, value, input, options = {}) {
       running_at: row.running_at || { $exists: false },
     },
     {
-      $push: { activity: { $each: [{status:'reviewed',at:new Date()}], $slice:-50 } },
+      $push: { activity: { $each: [{ status: 'reviewed', at: new Date() }], $slice: -50 } },
       $set: {
         enabled: false,
         last_status: 'reviewed',
         // A receipt covers the prepared page only, never movements up to review time.
-        ...(row.report==='stockout_alert' && proof.outcome==='completed' ?
-          require('./ask-posnic-schedule.service').committedStockPage(row) : {}),
+        ...(row.report === 'stockout_alert' && proof.outcome === 'completed'
+          ? require('./ask-posnic-schedule.service').committedStockPage(row)
+          : {}),
         last_error: null,
         next_run_at: next,
         recovery: proof,
       },
-      $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', pending_stock_checkpoint:'' },
+      $unset: {
+        running_at: '',
+        running_claim: '',
+        run_phase: '',
+        delivering_at: '',
+        pending_stock_checkpoint: '',
+      },
     }
   );
   if (changed.modifiedCount !== 1)

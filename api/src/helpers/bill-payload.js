@@ -111,12 +111,22 @@ function receiptBranch(sale, branch) {
   const code = sale?.currencyCode || sale?.currency_code;
   const digits = sale?.currencyDigits ?? sale?.currency_digits;
   const explicit = Number.isInteger(digits) && digits >= 0 && digits <= 4;
-  if (!/^[A-Z]{3}$/.test(code || '')) return explicit ? { ...branch, currencyDigits: digits } : branch;
+  if (!/^[A-Z]{3}$/.test(code || ''))
+    return explicit ? { ...branch, currencyDigits: digits } : branch;
   const saved = Money.policy({ currencyCode: code, currencyDigits: digits });
   const current = Money.policy(branch || {});
-  const symbol = sale.currencySymbol || sale.currency_symbol ||
-    (code === current.currencyCode && branch?.currency) || code;
-  return { ...branch, currencyCode: code, currencyDigits: saved.currencyDigits, currency: symbol, currencySymbol: symbol };
+  const symbol =
+    sale.currencySymbol ||
+    sale.currency_symbol ||
+    (code === current.currencyCode && branch?.currency) ||
+    code;
+  return {
+    ...branch,
+    currencyCode: code,
+    currencyDigits: saved.currencyDigits,
+    currency: symbol,
+    currencySymbol: symbol,
+  };
 }
 
 function itemLines(sale, branch, allocation = null, combine = true) {

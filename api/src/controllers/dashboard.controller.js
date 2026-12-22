@@ -681,7 +681,9 @@ class DashboardController extends BaseController {
   async getDashboardExpiredProducts(req, res) {
     try {
       if (!moduleAccessAllowed(req.user, 'item', 'read'))
-        return res.status(403).json({ type: 'error', message: 'Item read permission is required.', data: null });
+        return res
+          .status(403)
+          .json({ type: 'error', message: 'Item read permission is required.', data: null });
       await this.ensureContext(req);
 
       const filter = req.query.filter || 'day';

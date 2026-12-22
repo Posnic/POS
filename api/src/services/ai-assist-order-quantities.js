@@ -14,7 +14,9 @@ function orderQuantity(shortage) {
 function pendingLine() {
   const quantity = (field, onNull) => ({
     $cond: [
-      { $in: [{ $type: field }, ['int', 'long', 'decimal', 'double', 'string', 'null', 'missing']] },
+      {
+        $in: [{ $type: field }, ['int', 'long', 'decimal', 'double', 'string', 'null', 'missing']],
+      },
       { $convert: { input: field, to: 'double', onError: null, onNull } },
       null,
     ],

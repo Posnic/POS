@@ -189,7 +189,7 @@ async function answer(question, sources, preferences, context, dependencies = {}
   }
   // The UI numbers references by position. Keep original source indices
   // for publication rechecks, then display only cited sources in first-use order.
-  const cited = [...new Set(draft.statements.flatMap(row => row.evidence.map(e => e.source)))];
+  const cited = [...new Set(draft.statements.flatMap((row) => row.evidence.map((e) => e.source)))];
   return {
     cited: Object.freeze(cited),
     text: draft.statements
@@ -242,7 +242,11 @@ async function answerWithCache(question, sources, preferences, context, policy, 
     const result = await work;
     if (result.mode === 'rag' && result.reason === 'checked_claims') {
       if (verifiedAnswers.size >= 512) verifiedAnswers.delete(verifiedAnswers.keys().next().value);
-      verifiedAnswers.set(key, { text: result.text, cited: result.cited, until: Date.now() + 3600000 });
+      verifiedAnswers.set(key, {
+        text: result.text,
+        cited: result.cited,
+        until: Date.now() + 3600000,
+      });
     }
     return result;
   } finally {

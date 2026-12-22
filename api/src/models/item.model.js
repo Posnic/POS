@@ -231,9 +231,12 @@ itemSchema.index({ license: 1, branch_id: 1, name: 1 });
 // Separate equality indexes let MongoDB union code matches across legacy
 // catalog formats. Never assume a code is unique, even within one outlet.
 for (const field of require('../helpers/sales-search-fields').pickerCodeFields) {
-  itemSchema.index({ [field]: 1, license: 1, branch_id: 1 }, {
-    partialFilterExpression: { [field]: { $exists: true } },
-  });
+  itemSchema.index(
+    { [field]: 1, license: 1, branch_id: 1 },
+    {
+      partialFilterExpression: { [field]: { $exists: true } },
+    }
+  );
 }
 
 const Item = defineModel('Item', itemSchema);

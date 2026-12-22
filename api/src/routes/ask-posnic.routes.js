@@ -17,17 +17,22 @@ router.use(
     legacyHeaders: false,
     handler: (req, res) => {
       const seconds = Math.max(1, Number(res.get('Retry-After')) || 60);
-      res.set('Retry-After', String(seconds)).status(429).json({
-        type: 'error',
-        code: 'ASSIST_RATE_LIMIT',
-        retry_after_seconds: seconds,
-        message: `AI Assist reached its request limit. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}. This request did not run.`,
-      });
+      res
+        .set('Retry-After', String(seconds))
+        .status(429)
+        .json({
+          type: 'error',
+          code: 'ASSIST_RATE_LIMIT',
+          retry_after_seconds: seconds,
+          message: `AI Assist reached its request limit. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}. This request did not run.`,
+        });
     },
     keyGenerator: (req) => {
       // Editing a cart must not exhaust the same operator's confirmation quota.
-      const bucket = req.method === 'POST' && /^\/cash-sales\/calculate\/?$/i.test(req.path)
-        ? 'draft-pricing' : 'assist';
+      const bucket =
+        req.method === 'POST' && /^\/cash-sales\/calculate\/?$/i.test(req.path)
+          ? 'draft-pricing'
+          : 'assist';
       return `${bucket}:${String(req.tenantContext?.licenseId || req.user?.license || '')}:${String(req.user?._id || req.user?.id || '')}`;
     },
   })
@@ -45,26 +50,60 @@ const modePolicy = express.Router();
 const continueToHandler = (_req, _res, next) => next('router');
 modePolicy.put('/access', continueToHandler);
 modePolicy.delete(['/history', '/history/:id'], continueToHandler);
-modePolicy.post([
-  // Chat, support, and personal feedback.
-  '/ask', '/dictate', '/support', '/feedback', '/exchanges/:id/rating',
-  // Lookups, previews and recovery. Services can require stricter access.
-  '/cash-sales/search', '/cash-sales/calculate', '/cash-sales/preview',
-  '/cash-sales/:id/status', '/cash-sales/:id/cancel',
-  '/receipts/:id/refund-status', '/receipts/:id/refund-preview',
-  '/restaurant/tickets/preview', '/restaurant/review-lines', '/restaurant/cart-line',
-  '/purchases/search', '/physical-stock/search', '/reviews/:id/cancel', '/files/preview',
-  '/deliveries/review', '/deliveries/status', '/supplier-payments/review', '/supplier-payments/status',
-  // Report verification and export. Do not grant a wildcard under /reports.
-  '/reports/purchase-review', '/reports/expenses', '/reports/accounts', '/reports/tax',
-  '/reports/cash-flow', '/reports/registers', '/reports/earnings', '/reports/business-health',
-  '/reports/customer-profile', '/reports/payment-reminders/verify', '/reports/supplier-balances',
-  '/reports/supplier-prices', '/reports/purchase-orders', '/reports/settlements',
-  '/reports/stock-movements/verify', '/reports/stock-planning', '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
-], continueToHandler);
+modePolicy.post(
+  [
+    // Chat, support, and personal feedback.
+    '/ask',
+    '/dictate',
+    '/support',
+    '/feedback',
+    '/exchanges/:id/rating',
+    // Lookups, previews and recovery. Services can require stricter access.
+    '/cash-sales/search',
+    '/cash-sales/calculate',
+    '/cash-sales/preview',
+    '/cash-sales/:id/status',
+    '/cash-sales/:id/cancel',
+    '/receipts/:id/refund-status',
+    '/receipts/:id/refund-preview',
+    '/restaurant/tickets/preview',
+    '/restaurant/review-lines',
+    '/restaurant/cart-line',
+    '/purchases/search',
+    '/physical-stock/search',
+    '/reviews/:id/cancel',
+    '/files/preview',
+    '/deliveries/review',
+    '/deliveries/status',
+    '/supplier-payments/review',
+    '/supplier-payments/status',
+    // Report verification and export. Do not grant a wildcard under /reports.
+    '/reports/purchase-review',
+    '/reports/expenses',
+    '/reports/accounts',
+    '/reports/tax',
+    '/reports/cash-flow',
+    '/reports/registers',
+    '/reports/earnings',
+    '/reports/business-health',
+    '/reports/customer-profile',
+    '/reports/payment-reminders/verify',
+    '/reports/supplier-balances',
+    '/reports/supplier-prices',
+    '/reports/purchase-orders',
+    '/reports/settlements',
+    '/reports/stock-movements/verify',
+    '/reports/stock-planning',
+    '/reports/product-ranking',
+    '/reports/catalog',
+    '/reports/sales',
+    '/reports/item-options',
+  ],
+  continueToHandler
+);
 const settingsGuard = access.guard('settings');
 modePolicy.use(['/schedules', '/shop-models'], (req, res, next) =>
-  settingsGuard(req, res, error => error ? next(error) : next('router'))
+  settingsGuard(req, res, (error) => (error ? next(error) : next('router')))
 );
 modePolicy.use(access.guard('write'));
 router.use((req, res, next) => {
@@ -78,13 +117,20 @@ const verifiedRead = require('../services/ai-assist-verified-read');
 const readEndpoint = (fn, options) => endpoint(verifiedRead(fn, options));
 // All item pickers are read-only, even when the next step edits a transaction.
 // Older clients omit report_branch. Never use a supplied ID to select a tenant.
-const itemSearch = (fn, { requireWriteMode = true } = {}) => readEndpoint((req, res) => {
-  const outlet = req.body?.report_branch;
-  if (outlet !== undefined && outlet !== String(req.tenantContext.branchId))
-    return res.status(403).json({ type: 'error', message: 'The outlet changed. Search again in the current outlet.' });
-  return fn(req, res);
-}, { requireWriteMode });
-const reportItemSearch = fn => itemSearch(fn, { requireWriteMode: false });
+const itemSearch = (fn, { requireWriteMode = true } = {}) =>
+  readEndpoint(
+    (req, res) => {
+      const outlet = req.body?.report_branch;
+      if (outlet !== undefined && outlet !== String(req.tenantContext.branchId))
+        return res.status(403).json({
+          type: 'error',
+          message: 'The outlet changed. Search again in the current outlet.',
+        });
+      return fn(req, res);
+    },
+    { requireWriteMode }
+  );
+const reportItemSearch = (fn) => itemSearch(fn, { requireWriteMode: false });
 const shopModels = require('../services/ai-assist-shop-models');
 router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
@@ -118,8 +164,9 @@ router.post(
       { level: 'branch' }
     );
     if (!saved.status) catalog.fail(saved.message);
-    const state = await beta.featureState(branch,platform.scope(req).license);
-    if (!state.restaurant) catalog.fail('Check Restaurant in Features. The change could not be verified.',409);
+    const state = await beta.featureState(branch, platform.scope(req).license);
+    if (!state.restaurant)
+      catalog.fail('Check Restaurant in Features. The change could not be verified.', 409);
     const data = {
       enabled_outlet: branch,
       intent: 'help',
@@ -151,48 +198,67 @@ router.post(
     return res.json({ type: 'success', data: { permitted: true } });
   })
 );
-router.post('/receipts/:id/refund-status', endpoint(require('../services/ai-assist-receipts').refundStatus));
-router.post('/receipts/:id/refund-confirm', endpoint(require('../services/ai-assist-receipts').confirmRefund));
-router.post('/receipts/:id/refund-preview', endpoint(require('../services/ai-assist-receipts').previewRefund));
+router.post(
+  '/receipts/:id/refund-status',
+  endpoint(require('../services/ai-assist-receipts').refundStatus)
+);
+router.post(
+  '/receipts/:id/refund-confirm',
+  endpoint(require('../services/ai-assist-receipts').confirmRefund)
+);
+router.post(
+  '/receipts/:id/refund-preview',
+  endpoint(require('../services/ai-assist-receipts').previewRefund)
+);
 router.post('/receipts/:id/print', endpoint(require('../services/ai-assist-receipts').dispatch));
 router.get(
   '/receipts/:id/print/:requestId',
   readEndpoint(require('../services/ai-assist-receipts').printStatus)
 );
-const reviewRestaurantLines = forCart => readEndpoint(async (req, res) => {
-  await kitchen.authorize(req, forCart);
-  if (forCart) {
-    if (
-      typeof req.body?.item_id !== 'string' ||
-      !/^[a-f\d]{24}$/i.test(req.body.item_id) ||
-      typeof req.body.qty !== 'number' ||
-      !Number.isFinite(req.body.qty)
-    )
-      catalog.fail('Review the item and quantity again.');
-  }
-  const model = await require('../controllers/dashboard.controller').ensureContext(req);
-  let lines;
-  const linesText = forCart ? req.body.qty + ' x ' + req.body.item_id : req.body?.lines_text;
-  try {
-    ({ lines } = await require('../services/ask-posnic-sale-draft.service').prepare(model, {
-      lines_text: linesText,
-    }));
-  } catch (error) {
-    catalog.fail(error.message);
-  }
-  if (forCart && lines[0]?.item_id !== req.body.item_id)
-    catalog.fail('This item changed. Review the document again.');
-  return res.json({
-    type: 'success',
-    data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
-  });
-}, { requireWriteMode: forCart });
+const reviewRestaurantLines = (forCart) =>
+  readEndpoint(
+    async (req, res) => {
+      await kitchen.authorize(req, forCart);
+      if (forCart) {
+        if (
+          typeof req.body?.item_id !== 'string' ||
+          !/^[a-f\d]{24}$/i.test(req.body.item_id) ||
+          typeof req.body.qty !== 'number' ||
+          !Number.isFinite(req.body.qty)
+        )
+          catalog.fail('Review the item and quantity again.');
+      }
+      const model = await require('../controllers/dashboard.controller').ensureContext(req);
+      let lines;
+      const linesText = forCart ? req.body.qty + ' x ' + req.body.item_id : req.body?.lines_text;
+      try {
+        ({ lines } = await require('../services/ask-posnic-sale-draft.service').prepare(model, {
+          lines_text: linesText,
+        }));
+      } catch (error) {
+        catalog.fail(error.message);
+      }
+      if (forCart && lines[0]?.item_id !== req.body.item_id)
+        catalog.fail('This item changed. Review the document again.');
+      return res.json({
+        type: 'success',
+        data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
+      });
+    },
+    { requireWriteMode: forCart }
+  );
 router.post('/restaurant/review-lines', reviewRestaurantLines(false));
 router.post('/restaurant/cart-line', reviewRestaurantLines(true));
 router.post('/purchases/search', itemSearch(controller.purchaseSearch));
 router.post('/cash-sales/search', itemSearch(require('../services/ai-assist-cash-sales').search));
-router.post('/cash-sales/:id/repair-stock', endpoint(require('../services/ai-assist-cash-sales').repairStock));
-router.post('/cash-sales/:id/status', endpoint(require('../services/ai-assist-cash-sales').checkoutStatus));
+router.post(
+  '/cash-sales/:id/repair-stock',
+  endpoint(require('../services/ai-assist-cash-sales').repairStock)
+);
+router.post(
+  '/cash-sales/:id/status',
+  endpoint(require('../services/ai-assist-cash-sales').checkoutStatus)
+);
 router.post('/cash-sales/:id/cancel', endpoint(require('../services/ai-assist-cash-sales').cancel));
 router.post('/cash-sales/:id/hold', (req, res, next) =>
   require('../services/ai-assist-cash-sales').confirm(req, res, next, true).catch(next)
@@ -218,23 +284,74 @@ router.post(
   })
 );
 router.post('/reports/stock-planning', readEndpoint(controller.stockPlanningExport));
-router.post('/reports/purchase-review', readEndpoint(require('../services/ai-assist-order-check').checkExport));
-router.post('/reports/expenses', readEndpoint(require('../services/ai-assist-spending').checkExport));
-router.post('/reports/accounts', readEndpoint(require('../services/ai-assist-open-accounts').checkExport));
-router.post('/reports/tax', readEndpoint(require('../services/ai-assist-tax-statement').checkExport));
-router.post('/reports/cash-flow', readEndpoint(require('../services/ai-assist-cash-flow').checkExport));
-router.post('/reports/registers', readEndpoint(require('../services/ai-assist-registers').checkExport));
-router.post('/reports/earnings', readEndpoint(require('../services/ai-assist-earnings').checkExport));
-router.post('/reports/business-health', readEndpoint(require('../services/ai-assist-business-health').checkExport));
-router.post('/reports/customer-profile', readEndpoint(require('../services/ai-assist-customer-purchases').checkExport));
-router.post('/reports/payment-reminders/verify', readEndpoint(require('../services/ai-assist-receivables').verifyDraft));
-router.post('/reports/supplier-balances', readEndpoint(require('../services/ai-assist-supplier-balances').exportRows));
-router.post('/reports/supplier-prices', readEndpoint(require('../services/ai-assist-supplier-prices').exportRows));
-router.post('/reports/purchase-orders', readEndpoint(require('../services/ai-assist-outstanding-orders').exportRows));
-router.post('/reports/settlements', readEndpoint(require('../services/ai-assist-settlements').compare));
-router.post('/reports/product-ranking', readEndpoint(require('../services/ai-assist-product-ranking').exportRows));
-router.post('/reports/catalog', readEndpoint(require('../services/ai-assist-catalog-review').exportRows));
-router.post('/reports/item-options', reportItemSearch(require('../services/ai-assist-price-estimate').search));
+router.post(
+  '/reports/purchase-review',
+  readEndpoint(require('../services/ai-assist-order-check').checkExport)
+);
+router.post(
+  '/reports/expenses',
+  readEndpoint(require('../services/ai-assist-spending').checkExport)
+);
+router.post(
+  '/reports/accounts',
+  readEndpoint(require('../services/ai-assist-open-accounts').checkExport)
+);
+router.post(
+  '/reports/tax',
+  readEndpoint(require('../services/ai-assist-tax-statement').checkExport)
+);
+router.post(
+  '/reports/cash-flow',
+  readEndpoint(require('../services/ai-assist-cash-flow').checkExport)
+);
+router.post(
+  '/reports/registers',
+  readEndpoint(require('../services/ai-assist-registers').checkExport)
+);
+router.post(
+  '/reports/earnings',
+  readEndpoint(require('../services/ai-assist-earnings').checkExport)
+);
+router.post(
+  '/reports/business-health',
+  readEndpoint(require('../services/ai-assist-business-health').checkExport)
+);
+router.post(
+  '/reports/customer-profile',
+  readEndpoint(require('../services/ai-assist-customer-purchases').checkExport)
+);
+router.post(
+  '/reports/payment-reminders/verify',
+  readEndpoint(require('../services/ai-assist-receivables').verifyDraft)
+);
+router.post(
+  '/reports/supplier-balances',
+  readEndpoint(require('../services/ai-assist-supplier-balances').exportRows)
+);
+router.post(
+  '/reports/supplier-prices',
+  readEndpoint(require('../services/ai-assist-supplier-prices').exportRows)
+);
+router.post(
+  '/reports/purchase-orders',
+  readEndpoint(require('../services/ai-assist-outstanding-orders').exportRows)
+);
+router.post(
+  '/reports/settlements',
+  readEndpoint(require('../services/ai-assist-settlements').compare)
+);
+router.post(
+  '/reports/product-ranking',
+  readEndpoint(require('../services/ai-assist-product-ranking').exportRows)
+);
+router.post(
+  '/reports/catalog',
+  readEndpoint(require('../services/ai-assist-catalog-review').exportRows)
+);
+router.post(
+  '/reports/item-options',
+  reportItemSearch(require('../services/ai-assist-price-estimate').search)
+);
 router.post(
   '/reports/sales',
   readEndpoint(async (req, res) => {
@@ -252,7 +369,8 @@ router.post(
       typeof to !== 'string' ||
       !Number.isFinite(+end) ||
       (start && start > end) ||
-      (latest !== undefined && (!Number.isInteger(latest) || latest < 1 || latest > 100 || after != null)) ||
+      (latest !== undefined &&
+        (!Number.isInteger(latest) || latest < 1 || latest > 100 || after != null)) ||
       (after != null && (typeof after !== 'string' || !/^[a-f\d]{24}$/i.test(after))) ||
       (tender != null && !['cash', 'card', 'credit card', 'debit card', 'upi'].includes(tender))
     )
@@ -272,7 +390,12 @@ router.post(
       latest ? { count: latest } : undefined
     );
     if (latest) {
-      const rows = data.recent_sales.entries.map(({ id, receipt, date, amount }) => ({ id, receipt, date, amount }));
+      const rows = data.recent_sales.entries.map(({ id, receipt, date, amount }) => ({
+        id,
+        receipt,
+        date,
+        amount,
+      }));
       return res.json({ type: 'success', data: { scope: data.scope, rows } });
     }
     return res.json({ type: 'success', data });
@@ -290,8 +413,14 @@ router.get(
 router.post('/files/preview', endpoint(files.preview));
 router.get('/files/:id/recovery', readEndpoint(files.recover));
 router.post('/files/:id/confirm', endpoint(files.confirm));
-router.post('/physical-stock/search', itemSearch(require('../services/ai-assist-physical-stock').search));
-router.post('/physical-stock/:id/:action', endpoint(require('../services/ai-assist-physical-stock').decide));
+router.post(
+  '/physical-stock/search',
+  itemSearch(require('../services/ai-assist-physical-stock').search)
+);
+router.post(
+  '/physical-stock/:id/:action',
+  endpoint(require('../services/ai-assist-physical-stock').decide)
+);
 router.post('/transfers/:id/:action', endpoint(require('../services/ai-assist-transfer').decide));
 router.post('/reviews/:id/confirm', endpoint(catalog.confirm));
 router.post('/reviews/:id/cancel', endpoint(catalog.cancel));
@@ -320,29 +449,54 @@ router.patch(
 // A change detector for already-rendered data. This never grants access.
 function operatorRevision(req, prefsForAccess) {
   const platform = require('../services/ask-posnic-platform.service');
-  return require('node:crypto').createHash('sha256').update(JSON.stringify([
-    require('../services/ai-assist-operator').operatorScope(req),
-    req.user.role, req.user.usertype, req.user.access,
-    req.assistAccess.cloud, req.assistAccess.restaurant,
-    ...['help', 'insights', 'actions'].map(name => platform.capabilityAllowed(prefsForAccess, name, req.user))
-  ])).digest('hex');
+  return require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        require('../services/ai-assist-operator').operatorScope(req),
+        req.user.role,
+        req.user.usertype,
+        req.user.access,
+        req.assistAccess.cloud,
+        req.assistAccess.restaurant,
+        ...['help', 'insights', 'actions'].map((name) =>
+          platform.capabilityAllowed(prefsForAccess, name, req.user)
+        ),
+      ])
+    )
+    .digest('hex');
 }
 
 async function verifyStockMovementExport(req, res) {
   const platform = require('../services/ask-posnic-platform.service');
   const prefs = await platform.getPreferences(req);
   const { branch_id } = platform.scope(req);
-  res.set('Cache-Control','no-store');
+  res.set('Cache-Control', 'no-store');
   const verify = verifiedRead.begin(req, prefs);
-  if (!branch_id || branch_id !== req.body?.report_branch || !req.assistAccess?.cloud ||
-      !platform.capabilityAllowed(prefs, 'insights', req.user) ||
-      !require('../services/ai-assist-stock-movements').canRead(req) ||
-      !await require('../services/ai-assist-stock-outliers').visibleActors(req, req.body))
-    return res.status(403).json({ type: 'error', message: 'Run the stock report again with your current access.' });
-  const ledger = req.body.ledger_export === undefined ? {} :
-    await require('../services/ai-assist-stock-movements').exportLedger(req, prefs, req.body.ledger_export);
+  if (
+    !branch_id ||
+    branch_id !== req.body?.report_branch ||
+    !req.assistAccess?.cloud ||
+    !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+    !require('../services/ai-assist-stock-movements').canRead(req) ||
+    !(await require('../services/ai-assist-stock-outliers').visibleActors(req, req.body))
+  )
+    return res
+      .status(403)
+      .json({ type: 'error', message: 'Run the stock report again with your current access.' });
+  const ledger =
+    req.body.ledger_export === undefined
+      ? {}
+      : await require('../services/ai-assist-stock-movements').exportLedger(
+          req,
+          prefs,
+          req.body.ledger_export
+        );
   await verify();
-  return res.json({ type: 'success', data: { branch_id, accessRevision: operatorRevision(req, prefs), ...ledger } });
+  return res.json({
+    type: 'success',
+    data: { branch_id, accessRevision: operatorRevision(req, prefs), ...ledger },
+  });
 }
 router.post('/reports/stock-movements/verify', endpoint(verifyStockMovementExport));
 
@@ -352,14 +506,20 @@ router.get(
     const platform = require('../services/ask-posnic-platform.service');
     const prefsForAccess = await platform.getPreferences(req);
     const accessRevision = operatorRevision(req, prefsForAccess);
-    res.set('Cache-Control','no-store');
-    if (req.query.check === 'revision') return res.json({type:'success', data:{accessRevision}});
+    res.set('Cache-Control', 'no-store');
+    if (req.query.check === 'revision')
+      return res.json({ type: 'success', data: { accessRevision } });
     if (req.query.check === 'campaign') return controller.campaignAccess(req, res, prefsForAccess);
     if (req.query.check === 'stock-ageing') {
       const { branch_id } = platform.scope(req);
-      if (!branch_id || req.query.branch !== branch_id ||
-          !require('../services/ai-assist-stock-ageing').canRead(req, prefsForAccess))
-        return res.status(403).json({ type: 'error', message: 'Inventory ageing access is required for this outlet.' });
+      if (
+        !branch_id ||
+        req.query.branch !== branch_id ||
+        !require('../services/ai-assist-stock-ageing').canRead(req, prefsForAccess)
+      )
+        return res
+          .status(403)
+          .json({ type: 'error', message: 'Inventory ageing access is required for this outlet.' });
       await verifiedRead.begin(req, prefsForAccess)();
       return res.json({ type: 'success', data: { accessRevision, branch_id } });
     }
@@ -374,7 +534,7 @@ router.get(
       data: {
         ...req.assistAccess,
         accessRevision,
-        ...await files.recoverySummary(req),
+        ...(await files.recoverySummary(req)),
         scheduleOwner: controller.scheduleOwner(req),
         reviewOperator: String(req.user._id),
         models: {
@@ -424,9 +584,10 @@ router.post('/documents', controller.addDocument.bind(controller));
 router.post(
   '/documents/upload',
   // Authorize before buffering an upload or inspecting its content type.
-  (req, res, next) => require('../utils/access-resolver').isShopAdmin(req.user)
-    ? next()
-    : res.status(403).json({ type: 'error', message: 'Owner access is required.', data: null }),
+  (req, res, next) =>
+    require('../utils/access-resolver').isShopAdmin(req.user)
+      ? next()
+      : res.status(403).json({ type: 'error', message: 'Owner access is required.', data: null }),
   knowledgeUpload.single('file'),
   controller.uploadDocument.bind(controller)
 );
@@ -455,11 +616,23 @@ router.post('/actions/draft', controller.createDraft.bind(controller));
 router.post('/deliveries/review', endpoint(require('../services/ai-assist-delivery').review));
 router.post('/deliveries/status', endpoint(require('../services/ai-assist-delivery').status));
 router.post('/deliveries/confirm', endpoint(require('../services/ai-assist-delivery').confirm));
-router.post('/supplier-payments/review', endpoint(require('../services/ai-assist-supplier-balances').review));
-router.post('/supplier-payments/status', endpoint(require('../services/ai-assist-supplier-balances').status));
-router.post('/supplier-payments/confirm', endpoint(require('../services/ai-assist-supplier-balances').confirm));
+router.post(
+  '/supplier-payments/review',
+  endpoint(require('../services/ai-assist-supplier-balances').review)
+);
+router.post(
+  '/supplier-payments/status',
+  endpoint(require('../services/ai-assist-supplier-balances').status)
+);
+router.post(
+  '/supplier-payments/confirm',
+  endpoint(require('../services/ai-assist-supplier-balances').confirm)
+);
 router.post('/expenses/decision', endpoint(require('../services/ai-assist-expenses').decide));
-router.post('/invoices/payment', endpoint(require('../services/ai-assist-invoice-payment').confirm));
+router.post(
+  '/invoices/payment',
+  endpoint(require('../services/ai-assist-invoice-payment').confirm)
+);
 router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-invoice').confirm));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
 router.get('/actions', readEndpoint(controller.actionHistory.bind(controller)));
@@ -480,9 +653,12 @@ router.use((error, req, res, next) => {
   return res.status(error.statusCode || 500).json({
     type: 'error',
     message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
-    ...(['/cash-sales/calculate','/cash-sales/preview'].includes(req.path) &&
-      Number.isInteger(error.unavailableLine) && error.unavailableLine>=1 && error.unavailableLine<=30
-      ? {unavailable_line:error.unavailableLine} : {}),
+    ...(['/cash-sales/calculate', '/cash-sales/preview'].includes(req.path) &&
+    Number.isInteger(error.unavailableLine) &&
+    error.unavailableLine >= 1 &&
+    error.unavailableLine <= 30
+      ? { unavailable_line: error.unavailableLine }
+      : {}),
   });
 });
 module.exports = router;

@@ -39,19 +39,26 @@ async function incoming(model, ids) {
 
 async function outletReorderLevel(model) {
   requireScope(model);
-  const id = value => ObjectId.isValid(String(value)) ? new ObjectId(String(value)) : value;
-  const branch=await (await model.getCollection('branches')).findOne(
+  const id = (value) => (ObjectId.isValid(String(value)) ? new ObjectId(String(value)) : value);
+  const branch = await (
+    await model.getCollection('branches')
+  ).findOne(
     { _id: id(model.branchId), license: id(model.licenseId) },
     { projection: { notification_range: 1 } }
   );
   const raw = branch?.notification_range;
-  return raw != null && String(raw).trim() && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : 10;
+  return raw != null && String(raw).trim() && Number.isFinite(Number(raw)) && Number(raw) >= 0
+    ? Number(raw)
+    : 10;
 }
 
 async function* itemsWithIncoming(model, cursor) {
   async function attach(batch) {
-    const quantities = await incoming(model, batch.map(item => item._id));
-    return batch.map(item => ({ item, onOrder: quantities.get(String(item._id)) || 0 }));
+    const quantities = await incoming(
+      model,
+      batch.map((item) => item._id)
+    );
+    return batch.map((item) => ({ item, onOrder: quantities.get(String(item._id)) || 0 }));
   }
   let batch = [];
   try {
@@ -68,26 +75,34 @@ async function* itemsWithIncoming(model, cursor) {
   }
 }
 
-async function lowStock(model,{allowEmpty=false}={}) {
+async function lowStock(model, { allowEmpty = false } = {}) {
   requireScope(model);
   const items = await model.getCollection('items');
   const fallback = await outletReorderLevel(model);
-  const target = { $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback } };
+  const target = {
+    $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback },
+  };
   const cursor = items
-    .find(model.getContextMatch({ ...activeCatalog(true), $expr: { $lt: [number('$available_quantity'), target] } }), {
-      projection: {
-        name: 1,
-        itemid: 1,
-        available_quantity: 1,
-        supplier_id: 1,
-        supplier_name: 1,
-        target_quantity: target,
-        company_price: 1,
-        cost_price: 1,
-        purchase_price: 1,
-        unit: 1,
-      },
-    })
+    .find(
+      model.getContextMatch({
+        ...activeCatalog(true),
+        $expr: { $lt: [number('$available_quantity'), target] },
+      }),
+      {
+        projection: {
+          name: 1,
+          itemid: 1,
+          available_quantity: 1,
+          supplier_id: 1,
+          supplier_name: 1,
+          target_quantity: target,
+          company_price: 1,
+          cost_price: 1,
+          purchase_price: 1,
+          unit: 1,
+        },
+      }
+    )
     .sort({ available_quantity: 1, _id: 1 })
     .batchSize(100);
   const grouped = new Map(),
@@ -134,7 +149,7 @@ async function lowStock(model,{allowEmpty=false}={}) {
     );
   return {
     source: 'low_stock',
-    orders: [...grouped.values()].flatMap(order => {
+    orders: [...grouped.values()].flatMap((order) => {
       const batches = [];
       for (let start = 0; start < order.items.length; start += 500) {
         batches.push({ ...order, items: order.items.slice(start, start + 500) });
@@ -158,7 +173,10 @@ async function stockCount(model) {
     .sort({ name: 1, _id: 1 })
     .limit(1001)
     .toArray();
-  if (rows.length>1000) throw new Error('More than 1,000 tracked products. Use Stock Counts to count in smaller groups.');
+  if (rows.length > 1000)
+    throw new Error(
+      'More than 1,000 tracked products. Use Stock Counts to count in smaller groups.'
+    );
   if (!rows.length) throw new Error('There are no tracked inventory items to count.');
   const items = rows.map((item) => {
     const expected = Number(item.available_quantity || 0);

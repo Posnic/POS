@@ -110,30 +110,40 @@ async function listDocuments(req, includeDrafts = false, page) {
   if (page) {
     filter.origin = page.library === 'shared' ? 'posnic-intranet' : { $ne: 'posnic-intranet' };
     if (page.before) filter._id = { $lt: new ObjectId(page.before) };
-    if (page.search) filter.title = new RegExp(page.search.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'i');
+    if (page.search)
+      filter.title = new RegExp(page.search.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'i');
   }
   return (await collection('ask_posnic_documents'))
     .find(filter, {
       // Staff need published source labels, never indexing or operator metadata.
-      projection: includeDrafts ? {
-        review_generation: 0,
-        last_review: 0,
-        content: 0,
-        chunks: 0,
-        page_map: 0,
-        'semantic.keys': 0,
-        'semantic.claim': 0,
-        'semantic.previous': 0,
-        'semantic.chunk_hashes': 0,
-        'semantic.execution_owner': 0,
-        'semantic.operation': 0,
-        'own_semantic.keys': 0,
-        'own_semantic.claim': 0,
-        'own_semantic.execution_owner': 0,
-        'own_semantic.operation': 0,
-      } : {
-        title: 1, kind: 1, revision: 1, status: 1, visibility: 1, origin: 1, updated_at: 1, published_at: 1,
-      },
+      projection: includeDrafts
+        ? {
+            review_generation: 0,
+            last_review: 0,
+            content: 0,
+            chunks: 0,
+            page_map: 0,
+            'semantic.keys': 0,
+            'semantic.claim': 0,
+            'semantic.previous': 0,
+            'semantic.chunk_hashes': 0,
+            'semantic.execution_owner': 0,
+            'semantic.operation': 0,
+            'own_semantic.keys': 0,
+            'own_semantic.claim': 0,
+            'own_semantic.execution_owner': 0,
+            'own_semantic.operation': 0,
+          }
+        : {
+            title: 1,
+            kind: 1,
+            revision: 1,
+            status: 1,
+            visibility: 1,
+            origin: 1,
+            updated_at: 1,
+            published_at: 1,
+          },
     })
     .sort(page ? { _id: -1 } : { updated_at: -1, _id: -1 })
     .limit(page ? page.size + 1 : 200)
@@ -141,16 +151,28 @@ async function listDocuments(req, includeDrafts = false, page) {
 }
 
 // Imports can replace text without changing the source's revision label.
-const reviewFields = ['title', 'revision', 'content', 'kind', 'page_map', 'status', 'visibility', 'updated_at', 'review_generation'];
+const reviewFields = [
+  'title',
+  'revision',
+  'content',
+  'kind',
+  'page_map',
+  'status',
+  'visibility',
+  'updated_at',
+  'review_generation',
+];
 function documentReviewVersion(doc) {
-  return crypto.createHash('sha256')
-    .update(JSON.stringify([doc._id, ...reviewFields.map(field => doc[field])]))
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([doc._id, ...reviewFields.map((field) => doc[field])]))
     .digest('hex');
 }
 
 // A shared guide can be replaced without changing its public revision label.
 function sourceVersion(doc) {
-  return crypto.createHash('sha256')
+  return crypto
+    .createHash('sha256')
     .update(JSON.stringify([doc._id, doc.title, doc.revision, doc.content, doc.page_map]))
     .digest('hex');
 }
@@ -165,8 +187,17 @@ async function getDocument(req, id, options = {}) {
       license: scope(req).license,
       ...(options.review === true ? {} : { status: 'published', visibility: 'customer' }),
     },
-    { projection: { title: 1, revision: 1, content: 1, kind: 1, page_map: 1, status: 1,
-      ...(options.review === true ? { visibility: 1, updated_at: 1, review_generation: 1 } : {}) } }
+    {
+      projection: {
+        title: 1,
+        revision: 1,
+        content: 1,
+        kind: 1,
+        page_map: 1,
+        status: 1,
+        ...(options.review === true ? { visibility: 1, updated_at: 1, review_generation: 1 } : {}),
+      },
+    }
   );
   if (!doc || (options.revision !== undefined && String(options.revision) !== String(doc.revision)))
     return null;
@@ -186,7 +217,8 @@ async function getDocument(req, id, options = {}) {
   }
   if (!options.review) {
     doc.source_version = sourceVersion(doc);
-    if (options.sourceVersion !== undefined && options.sourceVersion !== doc.source_version) return null;
+    if (options.sourceVersion !== undefined && options.sourceVersion !== doc.source_version)
+      return null;
   }
   return { ...doc, ...(sections.length ? { pages, sections } : {}) };
 }
@@ -195,15 +227,18 @@ async function setDocumentStatus(req, id, status, reviewVersion, beforeWrite) {
   if (!['draft', 'published', 'retired'].includes(status))
     throw new Error('Invalid document status.');
   if (reviewVersion === undefined)
-    throw Object.assign(new Error('Open the source for review before saving.'), { statusCode: 428 });
+    throw Object.assign(new Error('Open the source for review before saving.'), {
+      statusCode: 428,
+    });
   if (typeof reviewVersion !== 'string' || !/^[a-f0-9]{64}$/.test(reviewVersion))
     throw new Error('Invalid source review version.');
   const s = scope(req);
   const docs = await collection('ask_posnic_documents');
   const filter = { _id: new ObjectId(id), license: s.license };
-  const changed = () => Object.assign(new Error('Source changed. Review it again before saving.'), { statusCode: 409 });
+  const changed = () =>
+    Object.assign(new Error('Source changed. Review it again before saving.'), { statusCode: 409 });
   const reviewed = await docs.findOne(filter, {
-    projection: Object.fromEntries(reviewFields.map(field => [field, 1])),
+    projection: Object.fromEntries(reviewFields.map((field) => [field, 1])),
   });
   if (!reviewed || documentReviewVersion(reviewed) !== reviewVersion) throw changed();
   for (const field of reviewFields)
@@ -212,10 +247,17 @@ async function setDocumentStatus(req, id, status, reviewVersion, beforeWrite) {
   // Keep the source decision and both indexing queues in a single write.
   // A new generation consumes this review even if two decisions share a timestamp.
   const fields = {
-    status, updated_at: '$$NOW', published_at: status === 'published' ? '$$NOW' : null,
+    status,
+    updated_at: '$$NOW',
+    published_at: status === 'published' ? '$$NOW' : null,
     review_generation: new ObjectId(),
-    last_review: { user_id: { $literal: s.user_id }, branch_id: { $literal: s.branch_id },
-      from: '$status', to: status, at: '$$NOW' },
+    last_review: {
+      user_id: { $literal: s.user_id },
+      branch_id: { $literal: s.branch_id },
+      from: '$status',
+      to: status,
+      at: '$$NOW',
+    },
   };
   if (status === 'published') {
     for (const index of ['semantic', 'own_semantic']) {
@@ -297,8 +339,10 @@ async function applyBundle(req, bundle, central, beforeWrite) {
       } catch (error) {
         if (!imported) throw error;
         await audit(req, 'knowledge_bundle_interrupted', { origin, imported });
-        throw Object.assign(new Error('Import stopped. Sources already saved in this shop: ' + imported + '.'),
-          { statusCode: error.statusCode, imported });
+        throw Object.assign(
+          new Error('Import stopped. Sources already saved in this shop: ' + imported + '.'),
+          { statusCode: error.statusCode, imported }
+        );
       }
     }
     await docs.updateOne(
@@ -348,7 +392,8 @@ async function applyBundle(req, bundle, central, beforeWrite) {
       { $set: { status: 'retired', updated_at: now() } }
     );
   await audit(req, 'knowledge_bundle_imported', {
-    origin, imported,
+    origin,
+    imported,
     exported_at: clean(bundle.exportedAt, 80),
   });
   return { imported };
@@ -357,9 +402,10 @@ async function applyBundle(req, bundle, central, beforeWrite) {
 // Resolve conflicting exact answers independently of cursor order and batch size.
 function preferFaq(candidate, current) {
   if (!current) return true;
-  const local = doc => doc.origin !== 'posnic-intranet';
+  const local = (doc) => doc.origin !== 'posnic-intranet';
   if (local(candidate) !== local(current)) return local(candidate);
-  const published = doc => new Date(doc.published_at ?? doc.updated_at ?? doc.created_at).getTime() || 0;
+  const published = (doc) =>
+    new Date(doc.published_at ?? doc.updated_at ?? doc.created_at).getTime() || 0;
   const difference = published(candidate) - published(current);
   return difference ? difference > 0 : String(candidate._id) > String(current._id);
 }
@@ -388,7 +434,8 @@ async function retrieve(req, question, limit = 3) {
   const normalized = normalizeQuestion(question);
   for await (const doc of cursor) {
     if (doc.kind === 'faq' && normalizeQuestion(doc.title) === normalized) {
-      if (typeof doc.content !== 'string' || !doc.content.trim() || !preferFaq(doc, faq?.source)) continue;
+      if (typeof doc.content !== 'string' || !doc.content.trim() || !preferFaq(doc, faq?.source))
+        continue;
       const [match] = rank([doc], question, 1);
       if (match?.exact) faq = { source: doc, match };
     }
@@ -396,8 +443,8 @@ async function retrieve(req, question, limit = 3) {
     batch.push(doc);
     if (++added < 500) continue;
     rankBatch();
-    const keep = new Set(lexical.map(match => match.document_id));
-    batch = batch.filter(source => keep.has(String(source._id)));
+    const keep = new Set(lexical.map((match) => match.document_id));
+    batch = batch.filter((source) => keep.has(String(source._id)));
     added = 0;
   }
   if (faq) return [faq.match];
@@ -408,14 +455,18 @@ async function retrieve(req, question, limit = 3) {
   // Preserve the existing order within each tier and cite each chunk once.
   function prioritize(matches) {
     if (!concepts) return matches;
-    const seen = new Set(), ranked = [];
+    const seen = new Set(),
+      ranked = [];
     for (const match of matches) {
       const key = match.document_id + ':' + match.chunk;
       if (seen.has(key)) continue;
       seen.add(key);
       ranked.push({ match, score: concepts.score(match.text) });
     }
-    return ranked.sort((a, b) => b.score - a.score).slice(0, maxRelated).map(row => row.match);
+    return ranked
+      .sort((a, b) => b.score - a.score)
+      .slice(0, maxRelated)
+      .map((row) => row.match);
   }
   lexical = prioritize([...lexical, ...related]);
   try {
@@ -436,15 +487,29 @@ async function retrieve(req, question, limit = 3) {
 
 async function saveMessage(req, conversationId, role, payload, session) {
   // Apply the same report boundary even when the shop disables history.
-  if (role==='assistant' && (payload?.presentation!==undefined ||
-      payload?.presentations!==undefined || payload?.breakdown!==undefined))
+  if (
+    role === 'assistant' &&
+    (payload?.presentation !== undefined ||
+      payload?.presentations !== undefined ||
+      payload?.breakdown !== undefined)
+  )
     require('./ai-assist-capability-contract').checkReportViews(payload);
   const s = scope(req);
   const preferences = await getPreferences(req);
   // Revalidate before exposing a completed report, including history-free chats.
-  if (role === 'assistant' && req.verifyAssistReport && !session &&
-      (require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
-       ['comparison', 'commerce_review', 'stock_movements', 'inventory_health', 'receivables'].includes(payload?.intent))) {
+  if (
+    role === 'assistant' &&
+    req.verifyAssistReport &&
+    !session &&
+    (require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
+      [
+        'comparison',
+        'commerce_review',
+        'stock_movements',
+        'inventory_health',
+        'receivables',
+      ].includes(payload?.intent))
+  ) {
     await req.verifyAssistReport(preferences);
   }
   if (preferences.store_conversations === false) return String(conversationId || '');
@@ -485,7 +550,8 @@ async function currentMatches(req, matches) {
     )
       continue;
     if (match.manual) {
-      if (manualAnswer(doc) === match.text) kept.push({ ...match, source_version: sourceVersion(doc) });
+      if (manualAnswer(doc) === match.text)
+        kept.push({ ...match, source_version: sourceVersion(doc) });
       continue;
     }
     const text = match.exact ? doc.content : (doc.chunks || chunks(doc.content))[match.chunk];
@@ -494,7 +560,11 @@ async function currentMatches(req, matches) {
       text.includes(match.text) &&
       (!match.context || contextForChunk(doc, match.chunk) === match.context)
     )
-      kept.push({ ...match, source_version: sourceVersion(doc), pages: pageMap.forChunk(doc, match.chunk) });
+      kept.push({
+        ...match,
+        source_version: sourceVersion(doc),
+        pages: pageMap.forChunk(doc, match.chunk),
+      });
   }
   return kept;
 }
@@ -558,37 +628,62 @@ function normalizeRoles(input) {
 
 // Partial updates must not reset other preferences or trigger retention changes.
 async function setResponseLanguage(req, language) {
-  const {license, user_id} = scope(req);
+  const { license, user_id } = scope(req);
   const preferences = await preferenceStore();
-  const result = await preferences.updateOne({license}, {
-    $set: {response_language:language, updated_at:now(), updated_by:user_id},
-  }, {upsert:true});
+  const result = await preferences.updateOne(
+    { license },
+    {
+      $set: { response_language: language, updated_at: now(), updated_by: user_id },
+    },
+    { upsert: true }
+  );
   if (!result.acknowledged) return null;
-  const stored = await preferences.findOne({license}, {projection:{response_language:1}});
+  const stored = await preferences.findOne({ license }, { projection: { response_language: 1 } });
   return stored?.response_language;
 }
 
 // The version belongs to this operator and outlet. It is a concurrency check,
 // never a substitute for current authorization.
 function preferenceVersion(req, values) {
-  return crypto.createHash('sha256').update(JSON.stringify([scope(req), values])).digest('hex');
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([scope(req), values]))
+    .digest('hex');
 }
 
 async function preferenceStore() {
   const store = await collection('ask_posnic_preferences');
   // Concurrent first saves must not create two conflicting shop policies.
-  await store.createIndex({ license: 1 }, { unique: true, partialFilterExpression: { license: { $type: 'string' } } });
+  await store.createIndex(
+    { license: 1 },
+    { unique: true, partialFilterExpression: { license: { $type: 'string' } } }
+  );
   return store;
 }
 
 const configurableActions = new Set([
-  'purchase_order', 'stock_count', 'campaign', 'sale_draft', 'supplier_message', 'sale_checkout',
-  'sale_refund', 'purchase_return', 'supplier_payment', 'purchase_receive', 'expense_create',
+  'purchase_order',
+  'stock_count',
+  'campaign',
+  'sale_draft',
+  'supplier_message',
+  'sale_checkout',
+  'sale_refund',
+  'purchase_return',
+  'supplier_payment',
+  'purchase_receive',
+  'expense_create',
 ]);
 
 function preferenceChanges(input) {
   const changes = {};
-  for (const key of ['help_enabled', 'insights_enabled', 'actions_enabled', 'store_conversations', 'own_key_semantic']) {
+  for (const key of [
+    'help_enabled',
+    'insights_enabled',
+    'actions_enabled',
+    'store_conversations',
+    'own_key_semantic',
+  ]) {
     if (!Object.hasOwn(input, key)) continue;
     if (typeof input[key] !== 'boolean') throw new Error('Choose an on or off setting.');
     changes[key] = input[key];
@@ -600,30 +695,53 @@ function preferenceChanges(input) {
   }
   if (Object.hasOwn(input, 'own_key_semantic_budget')) {
     const budget = Number(input.own_key_semantic_budget);
-    if (!['number', 'string'].includes(typeof input.own_key_semantic_budget) ||
-        !Number.isFinite(budget) || budget < 0.01 || budget > 10000)
-      throw new Error('Choose a monthly knowledge-search budget between 0.01 and 10,000 in the outlet currency.');
+    if (
+      !['number', 'string'].includes(typeof input.own_key_semantic_budget) ||
+      !Number.isFinite(budget) ||
+      budget < 0.01 ||
+      budget > 10000
+    )
+      throw new Error(
+        'Choose a monthly knowledge-search budget between 0.01 and 10,000 in the outlet currency.'
+      );
     changes.own_key_semantic_budget = budget;
   }
   if (Object.hasOwn(input, 'default_period')) {
     if (!PERIOD_VALUE(input.default_period)) throw new Error('Choose a valid report period.');
     changes.default_period = input.default_period;
   }
-  for (const [key, limit] of [['response_language', 20], ['help_instructions', 2000]]) {
+  for (const [key, limit] of [
+    ['response_language', 20],
+    ['help_instructions', 2000],
+  ]) {
     if (!Object.hasOwn(input, key)) continue;
-    if (typeof input[key] !== 'string' || input[key].length > limit) throw new Error('Invalid assistant setting.');
+    if (typeof input[key] !== 'string' || input[key].length > limit)
+      throw new Error('Invalid assistant setting.');
     changes[key] = clean(input[key], limit) || (key === 'response_language' ? 'auto' : '');
   }
   if (Object.hasOwn(input, 'roles')) {
     const roles = input.roles;
-    if (!roles || typeof roles !== 'object' || Array.isArray(roles) ||
-        Object.entries(roles).some(([key, list]) => !CAPABILITIES.includes(key) || !Array.isArray(list) ||
-          list.some(role => typeof role !== 'string' || !ROLES.includes(role.trim().toLowerCase()))))
+    if (
+      !roles ||
+      typeof roles !== 'object' ||
+      Array.isArray(roles) ||
+      Object.entries(roles).some(
+        ([key, list]) =>
+          !CAPABILITIES.includes(key) ||
+          !Array.isArray(list) ||
+          list.some(
+            (role) => typeof role !== 'string' || !ROLES.includes(role.trim().toLowerCase())
+          )
+      )
+    )
       throw new Error('Choose valid roles for each capability.');
     for (const [key, list] of Object.entries(normalizeRoles(roles))) changes['roles.' + key] = list;
   }
   if (Object.hasOwn(input, 'allowed_actions')) {
-    if (!Array.isArray(input.allowed_actions) || input.allowed_actions.some(action => !configurableActions.has(action)))
+    if (
+      !Array.isArray(input.allowed_actions) ||
+      input.allowed_actions.some((action) => !configurableActions.has(action))
+    )
       throw new Error('Choose valid AI Assist actions.');
     changes.allowed_actions = [...new Set(input.allowed_actions)];
   }
@@ -634,11 +752,19 @@ function preferenceChanges(input) {
 async function savePreferences(req, input, beforeWrite) {
   const { license, user_id } = scope(req);
   const reviewed = Object.hasOwn(input, 'preference_version');
-  if (reviewed && (typeof input.preference_version !== 'string' || !/^[a-f0-9]{64}$/.test(input.preference_version)))
+  if (
+    reviewed &&
+    (typeof input.preference_version !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(input.preference_version))
+  )
     throw new Error('Invalid settings version.');
   const changes = preferenceChanges(input);
   const store = await preferenceStore();
-  const conflict = () => Object.assign(new Error('Settings changed. Reload and review the latest values before saving.'), { statusCode: 409 });
+  const conflict = () =>
+    Object.assign(
+      new Error('Settings changed. Reload and review the latest values before saving.'),
+      { statusCode: 409 }
+    );
   const filter = { license };
   let insert = true;
   if (reviewed) {
@@ -657,10 +783,14 @@ async function savePreferences(req, input, beforeWrite) {
   if (beforeWrite) await beforeWrite(req);
   let saved;
   try {
-    saved = await store.findOneAndUpdate(filter, {
-      $set: { ...changes, updated_at: now(), updated_by: user_id },
-      $setOnInsert: { created_at: now() },
-    }, { upsert: insert, returnDocument: 'after', includeResultMetadata: false });
+    saved = await store.findOneAndUpdate(
+      filter,
+      {
+        $set: { ...changes, updated_at: now(), updated_by: user_id },
+        $setOnInsert: { created_at: now() },
+      },
+      { upsert: insert, returnDocument: 'after', includeResultMetadata: false }
+    );
   } catch (error) {
     if (error.code === 11000) throw conflict();
     throw error;
@@ -683,16 +813,16 @@ function historyCursor(value) {
   if (value === undefined) return {};
   const cursor = typeof value === 'string' && /^([a-f0-9]{24}):(\d{1,15})?$/i.exec(value);
   if (!cursor) return null;
-  return {before:cursor[1],updated:cursor[2] ? new Date(Number(cursor[2])) : null};
+  return { before: cursor[1], updated: cursor[2] ? new Date(Number(cursor[2])) : null };
 }
 function nextHistoryCursor(rows) {
   if (rows.length <= 20) return null;
-  const row=rows[19];
+  const row = rows[19];
   return String(row._id) + ':' + (row.updated_at instanceof Date ? row.updated_at.getTime() : '');
 }
 function applyHistoryCursor(filter, page) {
   if (!page?.before) return;
-  const {updated,before}=page;
+  const { updated, before } = page;
   filter.$or = [
     ...(updated ? [{ updated_at: { $lt: updated } }, { updated_at: null }] : []),
     { updated_at: updated, _id: { $lt: new ObjectId(before) } },
@@ -700,7 +830,7 @@ function applyHistoryCursor(filter, page) {
 }
 async function history(req, conversationId, page) {
   const s = scope(req);
-  applyHistoryCursor(s,page);
+  applyHistoryCursor(s, page);
   const cutoff = retention.cutoffFor(await getPreferences(req));
   const rows = await (
     await collection('ask_posnic_conversations')
@@ -774,25 +904,36 @@ async function checkoutHistory(req, rows, detail) {
       if (!detail) continue;
       if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key)) {
         // Reconstruct completion from the scoped sales record on every read.
-        for (const field of ['receipt_context','sale_number','parked_sale','cash_received','change_due']) delete payload[field];
-        if (payload.checkout_status==='cancelled') continue;
-        const earlier=answers.get(key);
-        if(earlier){
-          earlier.checkout_status='superseded';
+        for (const field of [
+          'receipt_context',
+          'sale_number',
+          'parked_sale',
+          'cash_received',
+          'change_due',
+        ])
+          delete payload[field];
+        if (payload.checkout_status === 'cancelled') continue;
+        const earlier = answers.get(key);
+        if (earlier) {
+          earlier.checkout_status = 'superseded';
         }
-        payload.checkout_status=payload.receipt_summary?.split_draft?'payment_required':'unverified';
+        payload.checkout_status = payload.receipt_summary?.split_draft
+          ? 'payment_required'
+          : 'unverified';
         cash.push(key);
-      }
-      else if (payload.intent === 'kitchen_action' && /^assist-kot-[a-f\d]{24}$/.test(key))
+      } else if (payload.intent === 'kitchen_action' && /^assist-kot-[a-f\d]{24}$/.test(key))
         kitchen.push(key);
       else continue;
       answers.set(key, payload);
     }
   if (!answers.size) return;
   const clauses = [];
-  if (cash.length) clauses.push({ billing_transaction_id: {
-    $in: [...cash, ...cash.map(key => key.replace('assist-cash-', 'assist-hold-'))]
-  } });
+  if (cash.length)
+    clauses.push({
+      billing_transaction_id: {
+        $in: [...cash, ...cash.map((key) => key.replace('assist-cash-', 'assist-hold-'))],
+      },
+    });
   if (kitchen.length) clauses.push({ idempotency_key: { $in: kitchen } });
   const { branchId, licenseId } = req.tenantContext;
   const filter = { license: licenseId, branch_id: branchId, $or: clauses };
@@ -804,17 +945,27 @@ async function checkoutHistory(req, rows, detail) {
     await collection('sales')
   )
     .find(filter, {
-      projection: { billing_transaction_id: 1, idempotency_key: 1, ...require('./ai-assist-checkout-record').projection },
+      projection: {
+        billing_transaction_id: 1,
+        idempotency_key: 1,
+        ...require('./ai-assist-checkout-record').projection,
+      },
     })
     .toArray();
   for (const sale of sales) {
     if (!sale.sales_id) continue;
     if (sale.billing_transaction_id?.startsWith('assist-hold-')) {
       const held = answers.get(sale.billing_transaction_id.replace('assist-hold-', 'assist-cash-'));
-      if (held && require('./ai-assist-checkout-record').matches(
-        sale, held.receipt_summary, scope(req).user_id, true
-      )) {
-        held.checkout_status='held';
+      if (
+        held &&
+        require('./ai-assist-checkout-record').matches(
+          sale,
+          held.receipt_summary,
+          scope(req).user_id,
+          true
+        )
+      ) {
+        held.checkout_status = 'held';
         held.parked_sale = { id: String(sale._id), number: sale.sales_id };
         held.answer = 'Sale on hold · ' + sale.sales_id + '. No payment taken.';
       }
@@ -822,10 +973,15 @@ async function checkoutHistory(req, rows, detail) {
     }
     const cashAnswer = answers.get(sale.billing_transaction_id),
       kotAnswer = answers.get(sale.idempotency_key);
-    if (cashAnswer && require('./ai-assist-checkout-record').matches(
-      sale, cashAnswer.receipt_summary, scope(req).user_id
-    )) {
-      cashAnswer.checkout_status='recorded';
+    if (
+      cashAnswer &&
+      require('./ai-assist-checkout-record').matches(
+        sale,
+        cashAnswer.receipt_summary,
+        scope(req).user_id
+      )
+    ) {
+      cashAnswer.checkout_status = 'recorded';
       cashAnswer.answer = recordedAnswer(cashAnswer, prompts.get(cashAnswer), sale.sales_id);
       cashAnswer.receipt_context = String(sale._id);
       cashAnswer.sale_number = sale.sales_id;
@@ -867,9 +1023,9 @@ async function historyPage(req, res) {
   filter.messages = { $elemMatch: visibleMessage };
   const recent = req.query.order === 'updated';
   if (recent) {
-    const cursor=historyCursor(before);
+    const cursor = historyCursor(before);
     if (!cursor) return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
-    applyHistoryCursor(filter,cursor);
+    applyHistoryCursor(filter, cursor);
   } else if (before !== undefined) {
     if (typeof before !== 'string' || !/^[a-f\d]{24}$/i.test(before))
       return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
@@ -881,11 +1037,12 @@ async function historyPage(req, res) {
     { license: 1, branch_id: 1, user_id: 1, _id: -1 },
     { name: 'assist_operator_history' }
   );
-  if (recent) await ensureIndexOnce(
-    conversations,
-    { license: 1, branch_id: 1, user_id: 1, updated_at: -1, _id: -1 },
-    { name: 'assist_operator_recent' }
-  );
+  if (recent)
+    await ensureIndexOnce(
+      conversations,
+      { license: 1, branch_id: 1, user_id: 1, updated_at: -1, _id: -1 },
+      { name: 'assist_operator_recent' }
+    );
   const rows = await conversations
     .find(filter, {
       projection: {
@@ -903,7 +1060,10 @@ async function historyPage(req, res) {
   }));
   return res.json({
     type: 'success',
-    data: { chats, next: recent ? nextHistoryCursor(rows) : rows.length > 20 ? chats[19].id : null },
+    data: {
+      chats,
+      next: recent ? nextHistoryCursor(rows) : rows.length > 20 ? chats[19].id : null,
+    },
   });
 }
 
@@ -923,7 +1083,9 @@ async function clarificationQuestion(req, conversationId, kind) {
   const prefs = await getPreferences(req);
   if (!prefs.store_conversations) return null;
   const s = scope(req);
-  const row = await (await collection('ask_posnic_conversations')).findOne(
+  const row = await (
+    await collection('ask_posnic_conversations')
+  ).findOne(
     { _id: new ObjectId(conversationId), ...s },
     { projection: { messages: { $slice: -20 } } }
   );
@@ -931,19 +1093,30 @@ async function clarificationQuestion(req, conversationId, kind) {
   const cutoff = retention.cutoffFor(prefs);
   const start = Date.now() - 600000;
   for (let i = messages.length - 1; i > 0; i -= 2) {
-    const reply = messages[i], request = messages[i - 1];
+    const reply = messages[i],
+      request = messages[i - 1];
     const p = reply.payload;
-    if (reply.role !== 'assistant' || request.role !== 'user' ||
-        p?.catalog_branch !== s.branch_id || p.catalog_kind !== kind ||
-        !retention.isCurrent(request, cutoff) || !retention.isCurrent(reply, cutoff) ||
-        !(new Date(request.at).getTime() >= start)) return null;
+    if (
+      reply.role !== 'assistant' ||
+      request.role !== 'user' ||
+      p?.catalog_branch !== s.branch_id ||
+      p.catalog_kind !== kind ||
+      !retention.isCurrent(request, cutoff) ||
+      !retention.isCurrent(reply, cutoff) ||
+      !(new Date(request.at).getTime() >= start)
+    )
+      return null;
     if (p.clarification === 'start') return request.payload?.question;
     if (p.clarification !== 'retry') return null;
   }
   return null;
 }
 
-async function previousAnswer(req, conversationId, { receiptTopic = false, requireLastMessage = false } = {}) {
+async function previousAnswer(
+  req,
+  conversationId,
+  { receiptTopic = false, requireLastMessage = false } = {}
+) {
   if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return null;
   const preferences = await getPreferences(req);
   if (!preferences.store_conversations) return null;
@@ -959,12 +1132,27 @@ async function previousAnswer(req, conversationId, { receiptTopic = false, requi
     if (last?.role !== 'assistant' || !retention.isCurrent(last, cutoff)) return null;
   }
   const answers = (row?.messages || [])
-    .filter(message => message.role === 'assistant' && retention.isCurrent(message, cutoff))
-    .map(message => message.payload);
+    .filter((message) => message.role === 'assistant' && retention.isCurrent(message, cutoff))
+    .map((message) => message.payload);
   if (!receiptTopic) return answers.at(-1) || null;
   // A failed receipt lookup or a list supersedes an older single bill.
-  return answers.findLast(answer => answer && (answer.receipt_context || answer.recent_sales ||
-    ['receipt_help', 'sale_return', 'sale_editor', 'recent_sales', 'largest_bill', 'top_bills', 'cash_sale_action'].includes(answer.intent))) || null;
+  return (
+    answers.findLast(
+      (answer) =>
+        answer &&
+        (answer.receipt_context ||
+          answer.recent_sales ||
+          [
+            'receipt_help',
+            'sale_return',
+            'sale_editor',
+            'recent_sales',
+            'largest_bill',
+            'top_bills',
+            'cash_sale_action',
+          ].includes(answer.intent))
+    ) || null
+  );
 }
 
 function signingKey() {
@@ -981,18 +1169,22 @@ async function createDraft(req, type, payload) {
   if (!ACTION_TYPES.has(type)) throw new Error('That action is not supported.');
   if (type === 'purchase_order') {
     const { orderCents, lineCents } = require('../utils/purchase-order-amount');
-    payload = { ...payload, orders: payload.orders.map(order => ({
-      ...order, order_total_cents: orderCents(order.items),
-      line_totals_cents: order.items.map(item => lineCents(item.qty_ordered, item.unit_cost)),
-    })) };
+    payload = {
+      ...payload,
+      orders: payload.orders.map((order) => ({
+        ...order,
+        order_total_cents: orderCents(order.items),
+        line_totals_cents: order.items.map((item) => lineCents(item.qty_ordered, item.unit_cost)),
+      })),
+    };
   }
   const s = scope(req);
   const nonce = crypto.randomBytes(16).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000;
   const draftId = new ObjectId();
-  const body = Buffer.from(JSON.stringify({ ...s, draft_id: String(draftId), type, payload, nonce, expires })).toString(
-    'base64url'
-  );
+  const body = Buffer.from(
+    JSON.stringify({ ...s, draft_id: String(draftId), type, payload, nonce, expires })
+  ).toString('base64url');
   const token = `${body}.${sign(body)}`;
   if (token.length > MAX_ACTION_TOKEN) throw new Error('Split this action into smaller drafts.');
   const result = await (
@@ -1047,28 +1239,50 @@ function verifyDraftToken(req, token) {
     decoded.user_id !== s.user_id
   )
     throw new Error('This action belongs to a different account or outlet.');
-  return {decoded,s};
+  return { decoded, s };
 }
 
 // Only the approval shown to this operator can be withdrawn. Reopening
 // rotates the nonce. Recovery attempts may already have written records.
 async function cancelDraft(req, id, token, permitted, verifyWrite) {
   let review;
-  try { review = verifyDraftToken(req, token); } catch { return null; }
-  const {decoded,s} = review;
-  if (!/^[a-f0-9]{24}$/.test(id) || decoded.draft_id !== id ||
-      !['sale_draft','purchase_order'].includes(decoded.type) || !permitted(decoded.type)) return null;
+  try {
+    review = verifyDraftToken(req, token);
+  } catch {
+    return null;
+  }
+  const { decoded, s } = review;
+  if (
+    !/^[a-f0-9]{24}$/.test(id) ||
+    decoded.draft_id !== id ||
+    !['sale_draft', 'purchase_order'].includes(decoded.type) ||
+    !permitted(decoded.type)
+  )
+    return null;
   const drafts = await collection('ask_posnic_action_drafts');
-  const match = {_id:new ObjectId(id), ...s, type:decoded.type, nonce:decoded.nonce,
-    resume_steps:{$exists:false}, confirmed_at:{$exists:false}};
+  const match = {
+    _id: new ObjectId(id),
+    ...s,
+    type: decoded.type,
+    nonce: decoded.nonce,
+    resume_steps: { $exists: false },
+    confirmed_at: { $exists: false },
+  };
   await verifyWrite();
-  const cancelled = await drafts.updateOne({...match, status:'pending', expires_at:{$gt:now()},
-    ...pendingDeadline(decoded.expires)},
-    {$set:{status:'cancelled',cancelled_at:now()}});
+  const cancelled = await drafts.updateOne(
+    {
+      ...match,
+      status: 'pending',
+      expires_at: { $gt: now() },
+      ...pendingDeadline(decoded.expires),
+    },
+    { $set: { status: 'cancelled', cancelled_at: now() } }
+  );
   if (cancelled.modifiedCount === 1)
-    await audit(req,'action_cancelled',{draft_id:id,type:decoded.type}).catch(()=>{});
-  else if (!await drafts.findOne({...match,status:'cancelled'},{projection:{_id:1}})) return null;
-  return {id,type:decoded.type,status:'cancelled'};
+    await audit(req, 'action_cancelled', { draft_id: id, type: decoded.type }).catch(() => {});
+  else if (!(await drafts.findOne({ ...match, status: 'cancelled' }, { projection: { _id: 1 } })))
+    return null;
+  return { id, type: decoded.type, status: 'cancelled' };
 }
 
 // A queued write can reach MongoDB after the request passed validation.
@@ -1076,15 +1290,12 @@ async function cancelDraft(req, id, token, permitted, verifyWrite) {
 // executing, finish the accepted work without splitting a supplier batch.
 function pendingDeadline(expires) {
   return {
-    $expr: { $and: [
-      { $gt: ['$expires_at', '$$NOW'] },
-      { $gt: [new Date(expires), '$$NOW'] },
-    ] },
+    $expr: { $and: [{ $gt: ['$expires_at', '$$NOW'] }, { $gt: [new Date(expires), '$$NOW'] }] },
   };
 }
 
 async function confirmDraft(req, token, execute) {
-  const {decoded,s} = verifyDraftToken(req, token);
+  const { decoded, s } = verifyDraftToken(req, token);
   const drafts = await collection('ask_posnic_action_drafts');
   const result = await drafts.findOneAndUpdate(
     {
@@ -1124,28 +1335,37 @@ async function confirmDraft(req, token, execute) {
       if (result.type === 'purchase_order')
         payload = { ...payload, orders: result.resume_steps.map((step) => payload.orders[step]) };
     }
-    if (!require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)),decoded.payload))
+    if (
+      !require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)), decoded.payload)
+    )
       throw new Error('The draft changed since approval. Review a new draft before saving.');
     // A draft can be deleted in Purchase Orders between attempts. Preserve
     // successful steps so a missing row cannot become a fresh instruction.
     async function recordPurchaseStep(step) {
       const write = await drafts.updateOne(
-        { _id: result._id, ...s, status:'executing', type:'purchase_order' },
-        { $addToSet:{ saved_purchase_steps:step } }
+        { _id: result._id, ...s, status: 'executing', type: 'purchase_order' },
+        { $addToSet: { saved_purchase_steps: step } }
       );
       if (!write.matchedCount) throw new Error('Check purchase order progress before continuing.');
     }
-    const output = typeof execute === 'function'
-      ? await execute(result.type, payload, result, recordPurchaseStep) : null;
+    const output =
+      typeof execute === 'function'
+        ? await execute(result.type, payload, result, recordPurchaseStep)
+        : null;
     await verifyActionOutput(result, s, payload, output);
     const completed = await drafts.updateOne(
       { _id: result._id, ...s, status: 'executing' },
       { $set: { status: 'completed', completed_at: now(), output } }
     );
     // A concurrent status check may already have recovered this exact action.
-    if (completed.matchedCount !== 1 && !(await drafts.findOne(
-      { _id:result._id, ...s, status:'completed' }, { projection:{_id:1} }
-    ))) throw new Error('Check the action status before continuing.');
+    if (
+      completed.matchedCount !== 1 &&
+      !(await drafts.findOne(
+        { _id: result._id, ...s, status: 'completed' },
+        { projection: { _id: 1 } }
+      ))
+    )
+      throw new Error('Check the action status before continuing.');
     // The durable action row remains authoritative if the audit projection fails.
     await projectCompletedAction(req, result, output).catch(() => {});
     return { id: String(result._id), type: result.type, status: 'completed', payload, output };
@@ -1168,11 +1388,17 @@ async function confirmDraft(req, token, execute) {
 // A successful repository response alone cannot prove a business write.
 // Verify the exact records in this shop and outlet before projecting completion.
 async function verifyActionOutput(draft, s, payload, output) {
-  const mismatch = () => { throw new Error('The saved record could not be verified. Check the action before continuing.'); };
+  const mismatch = () => {
+    throw new Error('The saved record could not be verified. Check the action before continuing.');
+  };
   if (draft.type === 'purchase_return') {
-    if (output?.purchase_id !== payload.id || typeof output.return_id !== 'string' ||
-        !/^[a-f0-9]{24}$/.test(output.return_id)) mismatch();
-    const saved = await savedSupplierReturn(draft,s);
+    if (
+      output?.purchase_id !== payload.id ||
+      typeof output.return_id !== 'string' ||
+      !/^[a-f0-9]{24}$/.test(output.return_id)
+    )
+      mismatch();
+    const saved = await savedSupplierReturn(draft, s);
     if (!saved || saved.return_id !== output.return_id) mismatch();
     return;
   }
@@ -1181,20 +1407,24 @@ async function verifyActionOutput(draft, s, payload, output) {
   const refs = require('./ask-posnic-action-identity').records(draft);
   if (saved.length !== refs.length) mismatch();
   // Resumed purchase batches return only the steps covered by this approval.
-  const steps = draft.resume_steps || refs.map(ref => ref.step);
-  const results = draft.type === 'purchase_order' ? output?.purchase_orders :
-    [output?.[draft.type === 'sale_draft' ? 'quotation' : draft.type]];
+  const steps = draft.resume_steps || refs.map((ref) => ref.step);
+  const results =
+    draft.type === 'purchase_order'
+      ? output?.purchase_orders
+      : [output?.[draft.type === 'sale_draft' ? 'quotation' : draft.type]];
   if (!Array.isArray(results) || !results.length || results.length !== steps.length) mismatch();
   for (const [index, step] of steps.entries()) {
-    const row = saved[step], result = results[index];
+    const row = saved[step],
+      result = results[index];
     if (!row || row.step !== step || String(result?.id ?? result?._id) !== row.id) mismatch();
     if (draft.type === 'purchase_order' && (!row.po_id || result.po_id !== row.po_id)) mismatch();
-    if (draft.type === 'sale_draft' && (!row.quote_id || result.quote_id !== row.quote_id)) mismatch();
+    if (draft.type === 'sale_draft' && (!row.quote_id || result.quote_id !== row.quote_id))
+      mismatch();
     if (draft.type === 'stock_count' && result.item_count !== payload.items.length) mismatch();
   }
 }
 
-async function savedActionRecords(draft, s, conflicts=[]) {
+async function savedActionRecords(draft, s, conflicts = []) {
   const identity = require('./ask-posnic-action-identity');
   const refs = identity.records(draft);
   const wall = {
@@ -1210,10 +1440,11 @@ async function savedActionRecords(draft, s, conflicts=[]) {
       { _id: ref.id, ...wall, ask_posnic_step: ref.step },
       { projection: identity.outputProjection(draft.type) }
     );
-    const previouslySaved = draft.type==='purchase_order' &&
+    const previouslySaved =
+      draft.type === 'purchase_order' &&
       (draft.saved_purchase_steps?.includes(ref.step) ||
-       (draft.resume_steps && !draft.resume_steps.includes(ref.step)));
-    if (row ? !identity.matchesApprovedRows(draft,row) : previouslySaved) {
+        (draft.resume_steps && !draft.resume_steps.includes(ref.step)));
+    if (row ? !identity.matchesApprovedRows(draft, row) : previouslySaved) {
       conflicts.push(ref.step);
       continue;
     }
@@ -1223,7 +1454,7 @@ async function savedActionRecords(draft, s, conflicts=[]) {
         step: ref.step,
         ...(row.po_id ? { po_id: row.po_id } : {}),
         ...(row.quote_id ? { quote_id: row.quote_id } : {}),
-        ...(draft.type==='stock_count' && {item_count:row.items.length}),
+        ...(draft.type === 'stock_count' && { item_count: row.items.length }),
       });
   }
   return saved;
@@ -1232,46 +1463,74 @@ async function savedActionRecords(draft, s, conflicts=[]) {
 // Only unsubmitted drafts can replace a lost review. Keep the original deadline
 // and rotate the nonce atomically so another open tab cannot confirm it too.
 function pendingReview(draft) {
-  return draft.status==='pending' && !draft.resume_steps && !draft.confirmed_at &&
-    ['stock_count','sale_draft','purchase_order'].includes(draft.type) &&
-    draft.expires_at instanceof Date && Number.isFinite(draft.expires_at.getTime());
+  return (
+    draft.status === 'pending' &&
+    !draft.resume_steps &&
+    !draft.confirmed_at &&
+    ['stock_count', 'sale_draft', 'purchase_order'].includes(draft.type) &&
+    draft.expires_at instanceof Date &&
+    Number.isFinite(draft.expires_at.getTime())
+  );
 }
 
 function canReopen(draft) {
-  return pendingReview(draft) && draft.expires_at.getTime()>Date.now();
+  return pendingReview(draft) && draft.expires_at.getTime() > Date.now();
 }
 
-async function resumeDraft(req, id, validate, reopen=false, permitted) {
+async function resumeDraft(req, id, validate, reopen = false, permitted) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) throw new Error('Action not found.');
   const s = scope(req),
     drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
-  if (draft && permitted && !permitted(draft.type,draft.payload))
-    throw Object.assign(new Error('Your role cannot recover this action type.'), {statusCode:403});
+  if (draft && permitted && !permitted(draft.type, draft.payload))
+    throw Object.assign(new Error('Your role cannot recover this action type.'), {
+      statusCode: 403,
+    });
   if (reopen) {
     if (!draft || !canReopen(draft)) throw new Error('This pending review is no longer available.');
-    const {payload,type,expires_at}=draft;
-    const remaining=require('./ask-posnic-action-identity').records(draft).length;
-    const conflicts=[];
-    if((await savedActionRecords(draft,s,conflicts)).length || conflicts.length)
+    const { payload, type, expires_at } = draft;
+    const remaining = require('./ask-posnic-action-identity').records(draft).length;
+    const conflicts = [];
+    if ((await savedActionRecords(draft, s, conflicts)).length || conflicts.length)
       throw new Error('A saved record exists. Check the action status before continuing.');
-    await validate(payload,type);
-    const nonce=crypto.randomBytes(16).toString('hex');
-    const body=Buffer.from(JSON.stringify({...s,draft_id:String(draft._id),type,payload,nonce,expires:expires_at.getTime()})).toString('base64url');
-    const token=body+'.'+sign(body);
-    if(token.length>MAX_ACTION_TOKEN)throw new Error('Split this action into smaller drafts.');
-    const updated=await drafts.updateOne({_id:draft._id,...s,type,status:'pending',nonce:draft.nonce,
-      ...pendingDeadline(expires_at.getTime()),
-      expires_at:{$eq:expires_at,$gt:now()},resume_steps:{$exists:false},confirmed_at:{$exists:false}},
-      {$set:{nonce,reviewed_at:now()}});
-    if(updated.modifiedCount!==1)throw new Error('The review changed or expired. Refresh recent actions.');
-    await audit(req,'action_reopened',{draft_id:id,type}).catch(()=>{});
-    return {id,type,payload,token,expires_at,recovery:{saved:[],remaining}};
+    await validate(payload, type);
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const body = Buffer.from(
+      JSON.stringify({
+        ...s,
+        draft_id: String(draft._id),
+        type,
+        payload,
+        nonce,
+        expires: expires_at.getTime(),
+      })
+    ).toString('base64url');
+    const token = body + '.' + sign(body);
+    if (token.length > MAX_ACTION_TOKEN) throw new Error('Split this action into smaller drafts.');
+    const updated = await drafts.updateOne(
+      {
+        _id: draft._id,
+        ...s,
+        type,
+        status: 'pending',
+        nonce: draft.nonce,
+        ...pendingDeadline(expires_at.getTime()),
+        expires_at: { $eq: expires_at, $gt: now() },
+        resume_steps: { $exists: false },
+        confirmed_at: { $exists: false },
+      },
+      { $set: { nonce, reviewed_at: now() } }
+    );
+    if (updated.modifiedCount !== 1)
+      throw new Error('The review changed or expired. Refresh recent actions.');
+    await audit(req, 'action_reopened', { draft_id: id, type }).catch(() => {});
+    return { id, type, payload, token, expires_at, recovery: { saved: [], remaining } };
   }
   // Executing workers may still write. Elapsed time alone cannot prove they
   // stopped, so only a recorded failure can release a batch for another review.
   if (
-    !draft || draft.type === 'purchase_return' ||
+    !draft ||
+    draft.type === 'purchase_return' ||
     !(draft.status === 'needs_review' || (draft.status === 'pending' && draft.resume_steps))
   )
     throw new Error('This action is not available for recovery review.');
@@ -1292,7 +1551,15 @@ async function resumeDraft(req, id, validate, reopen=false, permitted) {
   const nonce = crypto.randomBytes(16).toString('hex'),
     expires = Date.now() + 10 * 60 * 1000;
   const body = Buffer.from(
-    JSON.stringify({ ...s, draft_id: String(draft._id), type: draft.type, payload, resume_steps: remaining, nonce, expires })
+    JSON.stringify({
+      ...s,
+      draft_id: String(draft._id),
+      type: draft.type,
+      payload,
+      resume_steps: remaining,
+      nonce,
+      expires,
+    })
   ).toString('base64url');
   const token = `${body}.${sign(body)}`;
   if (token.length > MAX_ACTION_TOKEN) throw new Error('Split this action into smaller drafts.');
@@ -1325,59 +1592,118 @@ async function savedSupplierReturn(draft, s) {
   const payload = draft.payload;
   if (!payload?.expected || !ObjectId.isValid(payload.id)) return null;
   const returns = require('../models/receiving-return.model');
-  const receipt = await (await collection('receivings')).findOne({
-    ...await purchaseScope({ branchId: s.branch_id, licenseId: s.license }),
-    _id:new ObjectId(payload.id), 'items_return.returnArray.assist_action_id':String(draft._id),
-  },{projection:{...returns.currencyProjection,items_return:1}});
-  const events = receipt?.items_return?.filter(r=>r.returnArray?.assist_action_id===String(draft._id));
+  const receipt = await (
+    await collection('receivings')
+  ).findOne(
+    {
+      ...(await purchaseScope({ branchId: s.branch_id, licenseId: s.license })),
+      _id: new ObjectId(payload.id),
+      'items_return.returnArray.assist_action_id': String(draft._id),
+    },
+    { projection: { ...returns.currencyProjection, items_return: 1 } }
+  );
+  const events = receipt?.items_return?.filter(
+    (r) => r.returnArray?.assist_action_id === String(draft._id)
+  );
   if (events?.length !== 1) return null;
   const returnId = String(events[0].returnArray.returnObjId);
-  if (!/^[a-f0-9]{24}$/.test(returnId) ||
-      !returns.matchesReview(receipt,returnId,payload)) return null;
-  return {purchase_id:payload.id,return_id:returnId};
+  if (!/^[a-f0-9]{24}$/.test(returnId) || !returns.matchesReview(receipt, returnId, payload))
+    return null;
+  return { purchase_id: payload.id, return_id: returnId };
 }
 
 async function supplierReturnOutcome(req, draft, s, drafts, readOnly, verify) {
-  const id=String(draft._id);
-  const result={id,type:draft.type,expected:1,remaining:1,saved:[],resumable:false,status:draft.status};
-  if (!['executing','needs_review','completed'].includes(draft.status)) return result;
-  const output=await savedSupplierReturn(draft,s);
-  if (!output || (draft.output && (draft.output.purchase_id!==output.purchase_id ||
-      draft.output.return_id!==output.return_id))) {
-    if (draft.status!=='executing' || Date.now()-new Date(draft.confirmed_at).getTime()>120000)
-      result.status='needs_review';
+  const id = String(draft._id);
+  const result = {
+    id,
+    type: draft.type,
+    expected: 1,
+    remaining: 1,
+    saved: [],
+    resumable: false,
+    status: draft.status,
+  };
+  if (!['executing', 'needs_review', 'completed'].includes(draft.status)) return result;
+  const output = await savedSupplierReturn(draft, s);
+  if (
+    !output ||
+    (draft.output &&
+      (draft.output.purchase_id !== output.purchase_id ||
+        draft.output.return_id !== output.return_id))
+  ) {
+    if (
+      draft.status !== 'executing' ||
+      Date.now() - new Date(draft.confirmed_at).getTime() > 120000
+    )
+      result.status = 'needs_review';
     return result;
   }
   await verify?.();
-  if (!readOnly && draft.status!=='completed') {
-    const recovered=await drafts.updateOne({_id:draft._id,...s,status:draft.status},
-      {$set:{status:'completed',completed_at:now(),output}});
-    if (recovered.matchedCount!==1) return result;
-    await audit(req,'action_recovered',{draft_id:id,type:draft.type,output}).catch(()=>{});
+  if (!readOnly && draft.status !== 'completed') {
+    const recovered = await drafts.updateOne(
+      { _id: draft._id, ...s, status: draft.status },
+      { $set: { status: 'completed', completed_at: now(), output } }
+    );
+    if (recovered.matchedCount !== 1) return result;
+    await audit(req, 'action_recovered', { draft_id: id, type: draft.type, output }).catch(
+      () => {}
+    );
   }
   // A verified return must be audited even when the user can only view it.
-  await projectCompletedAction(req,draft,output).catch(()=>{});
-  return {...result,status:'completed',remaining:0,saved:[{step:0,...output}]};
+  await projectCompletedAction(req, draft, output).catch(() => {});
+  return { ...result, status: 'completed', remaining: 0, saved: [{ step: 0, ...output }] };
 }
 
 // This is a directory of action attempts, never proof of a business write.
 // Return no saved tokens, draft payloads, customer details or failure text.
-async function actionHistory(req,types,{before,unfinished}={}) {
-  if (before!==undefined && (typeof before!=='string' || !/^[a-f0-9]{24}$/.test(before)))
-    throw Object.assign(new Error('Invalid action cursor.'),{statusCode:400});
-  const wall=scope(req);
-  const filter={...wall,type:{$in:types},...(before && {_id:{$lt:new ObjectId(before)}})};
-  if (unfinished) filter.$or=[{status:{$in:['needs_review','executing']}},
-    {status:'pending',expires_at:{$gt:new Date()}},{status:'pending',resume_steps:{$exists:true}}];
-  const drafts=await collection('ask_posnic_action_drafts');
-  const rows=await drafts.find(filter,{projection:{type:1,status:1,created_at:1,expires_at:1,
-    attempted:{$ne:[{$type:'$resume_steps'},'missing']}}}).sort({_id:-1}).limit(6).toArray();
-  const entries=rows.slice(0,5).map(row=>({
-    id:String(row._id),type:row.type,created_at:row.created_at,
-    status:row.status==='pending' ? row.attempted?'needs_review':
-      row.expires_at>new Date()?'pending':'expired' : row.status
+async function actionHistory(req, types, { before, unfinished } = {}) {
+  if (before !== undefined && (typeof before !== 'string' || !/^[a-f0-9]{24}$/.test(before)))
+    throw Object.assign(new Error('Invalid action cursor.'), { statusCode: 400 });
+  const wall = scope(req);
+  const filter = {
+    ...wall,
+    type: { $in: types },
+    ...(before && { _id: { $lt: new ObjectId(before) } }),
+  };
+  if (unfinished)
+    filter.$or = [
+      { status: { $in: ['needs_review', 'executing'] } },
+      { status: 'pending', expires_at: { $gt: new Date() } },
+      { status: 'pending', resume_steps: { $exists: true } },
+    ];
+  const drafts = await collection('ask_posnic_action_drafts');
+  const rows = await drafts
+    .find(filter, {
+      projection: {
+        type: 1,
+        status: 1,
+        created_at: 1,
+        expires_at: 1,
+        attempted: { $ne: [{ $type: '$resume_steps' }, 'missing'] },
+      },
+    })
+    .sort({ _id: -1 })
+    .limit(6)
+    .toArray();
+  const entries = rows.slice(0, 5).map((row) => ({
+    id: String(row._id),
+    type: row.type,
+    created_at: row.created_at,
+    status:
+      row.status === 'pending'
+        ? row.attempted
+          ? 'needs_review'
+          : row.expires_at > new Date()
+            ? 'pending'
+            : 'expired'
+        : row.status,
   }));
-  return {version:1,branch_id:wall.branch_id,entries,next:rows.length>5?entries[4].id:null};
+  return {
+    version: 1,
+    branch_id: wall.branch_id,
+    entries,
+    next: rows.length > 5 ? entries[4].id : null,
+  };
 }
 
 async function actionOutcome(req, id, permitted, { readOnly = false, verify } = {}) {
@@ -1386,13 +1712,22 @@ async function actionOutcome(req, id, permitted, { readOnly = false, verify } = 
   const drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
   if (!draft) return null;
-  if (permitted && !permitted(draft.type,draft.payload)) return {type:draft.type,denied:true};
-  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts,readOnly,verify);
+  if (permitted && !permitted(draft.type, draft.payload)) return { type: draft.type, denied: true };
+  if (draft.type === 'purchase_return')
+    return supplierReturnOutcome(req, draft, s, drafts, readOnly, verify);
   const refs = require('./ask-posnic-action-identity').records(draft);
   const conflicts = [];
   const saved = await savedActionRecords(draft, s, conflicts);
-  if (conflicts.length) return {id,type:draft.type,status:'needs_review',saved,expected:refs.length,
-    remaining:refs.length-saved.length,resumable:false};
+  if (conflicts.length)
+    return {
+      id,
+      type: draft.type,
+      status: 'needs_review',
+      saved,
+      expected: refs.length,
+      remaining: refs.length - saved.length,
+      resumable: false,
+    };
   // Revalidate after loading the underlying records, before any recovery write.
   if (saved.length === refs.length || draft.status === 'completed') await verify?.();
   const allSaved = saved.length === refs.length;
@@ -1410,7 +1745,9 @@ async function actionOutcome(req, id, permitted, { readOnly = false, verify } = 
         { $set: { status, completed_at: now(), recovered_records: saved } }
       );
       if (recovered.modifiedCount === 1)
-        await audit(req, 'action_recovered', { draft_id: id, type: draft.type, saved }).catch(() => {});
+        await audit(req, 'action_recovered', { draft_id: id, type: draft.type, saved }).catch(
+          () => {}
+        );
     }
   } else if (saved.length && !allSaved && status !== 'pending') status = 'partial';
   else if (status === 'executing' && Date.now() - new Date(draft.confirmed_at).getTime() > 120000)
@@ -1432,9 +1769,10 @@ async function actionOutcome(req, id, permitted, { readOnly = false, verify } = 
     expected: refs.length,
     remaining: refs.length - saved.length,
     resumable: !readOnly && recoverable,
-    ...(!readOnly && pending && !expired && {reopenable:true}),
-    ...(expired ? {review_blocked:'expired'} :
-      readOnly && (pending || recoverable) && {review_blocked:'read_only'}),
+    ...(!readOnly && pending && !expired && { reopenable: true }),
+    ...(expired
+      ? { review_blocked: 'expired' }
+      : readOnly && (pending || recoverable) && { review_blocked: 'read_only' }),
   };
 }
 
@@ -1467,14 +1805,16 @@ async function projectCompletedAction(req, draft, output) {
 async function auditFileImport(req, review) {
   const detail = { kind: 'import', review: String(review) };
   const key = { _id: review, ...scope(req), event: 'assist_file_applied', detail };
-  await (await collection('ask_posnic_audit')).updateOne(
-    key, { $setOnInsert: { at: now() } }, { upsert: true }
-  );
+  await (
+    await collection('ask_posnic_audit')
+  ).updateOne(key, { $setOnInsert: { at: now() } }, { upsert: true });
 }
 
 async function audit(req, event, detail, session) {
   const s = scope(req);
-  await (await collection('ask_posnic_audit')).insertOne({ ...s, event, detail, at: now() }, {session});
+  await (
+    await collection('ask_posnic_audit')
+  ).insertOne({ ...s, event, detail, at: now() }, { session });
   const counter =
     event === 'answer_feedback' && ['helpful', 'not_helpful'].includes(detail?.rating)
       ? detail.rating

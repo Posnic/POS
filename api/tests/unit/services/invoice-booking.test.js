@@ -32,8 +32,12 @@ jest.mock('../../../src/repositories/item.repository', () => {
 const mockGetInvoice = jest.fn();
 jest.mock('../../../src/repositories/invoice.repository', () => {
   return class MockInvoiceRepository {
-    async bookedSales() { return []; }
-    async beginIssue() { return 'test-attempt'; }
+    async bookedSales() {
+      return [];
+    }
+    async beginIssue() {
+      return 'test-attempt';
+    }
     async releaseIssue() {}
     getInvoice(...a) {
       return mockGetInvoice(...a);
@@ -46,7 +50,9 @@ jest.mock('../../../src/services/invoice-sync', () => ({
   syncSale: (...a) => mockSync(...a),
 }));
 
-jest.mock('../../../src/services/data-sharing', () => ({scopeBranch: async (_entity,branch) => branch}));
+jest.mock('../../../src/services/data-sharing', () => ({
+  scopeBranch: async (_entity, branch) => branch,
+}));
 const collections = {};
 jest.mock('../../../src/models/base.model', () => ({
   getDb: async () => ({ collection: (name) => collections[name] }),
@@ -115,7 +121,10 @@ const invoice = (extra = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  collections.sales = {findOne:async()=>null,find: () => ({limit: () => ({toArray: async () => []})})};
+  collections.sales = {
+    findOne: async () => null,
+    find: () => ({ limit: () => ({ toArray: async () => [] }) }),
+  };
   collections.customers = {
     findOne: jest.fn().mockImplementation(async (q) => ({
       _id: q._id,
@@ -314,8 +323,17 @@ test('booking checks customer visibility before creating any instant items', asy
   const result = await booking.issueInvoice(INVOICE, ctx);
   expect(result.status).toBe(false);
   expect(collections.customers.findOne).toHaveBeenCalledWith({
-    _id:new ObjectId(CUSTOMER), license:new ObjectId(LICENSE), is_deleted:{$ne:true},
-    $and:[{$or:[{'branch_access.branch_id':new ObjectId(BRANCH)},{branch_id:new ObjectId(BRANCH)}]}]
+    _id: new ObjectId(CUSTOMER),
+    license: new ObjectId(LICENSE),
+    is_deleted: { $ne: true },
+    $and: [
+      {
+        $or: [
+          { 'branch_access.branch_id': new ObjectId(BRANCH) },
+          { branch_id: new ObjectId(BRANCH) },
+        ],
+      },
+    ],
   });
   expect(mockCreateInstant).not.toHaveBeenCalled();
   expect(mockProcessSale).not.toHaveBeenCalled();

@@ -1136,7 +1136,10 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
-saleSchema.index({ source_invoice_id: 1, license: 1, branch_id: 1 }, { partialFilterExpression: { source_invoice_id: { $exists: true } } });
+saleSchema.index(
+  { source_invoice_id: 1, license: 1, branch_id: 1 },
+  { partialFilterExpression: { source_invoice_id: { $exists: true } } }
+);
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });

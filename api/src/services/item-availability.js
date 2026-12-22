@@ -61,17 +61,23 @@ async function change(req, command = req.body, reviewedProduct) {
       const result = await items.updateOne(
         {
           ...scope,
-          ...(reviewedProduct ? {
-            ...require('./ask-posnic-catalog').activeCatalog(),
-            name: { $eq: reviewedProduct.name },
-            itemid: { $eq: reviewedProduct.sku },
-            available_for_sale: x.available ? false : { $ne: false },
-            merged_into: null,
-            ...await require('./demo-data').filter(req.tenantContext),
-            branch_access: { $not: { $elemMatch: {
-              branch_id: { $nin: [c.branchId, String(c.branchId)] },
-            } } },
-          } : {}),
+          ...(reviewedProduct
+            ? {
+                ...require('./ask-posnic-catalog').activeCatalog(),
+                name: { $eq: reviewedProduct.name },
+                itemid: { $eq: reviewedProduct.sku },
+                available_for_sale: x.available ? false : { $ne: false },
+                merged_into: null,
+                ...(await require('./demo-data').filter(req.tenantContext)),
+                branch_access: {
+                  $not: {
+                    $elemMatch: {
+                      branch_id: { $nin: [c.branchId, String(c.branchId)] },
+                    },
+                  },
+                },
+              }
+            : {}),
           ...(x.revision
             ? { availability_revision: x.revision }
             : {

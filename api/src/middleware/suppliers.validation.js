@@ -1,11 +1,19 @@
 const { body, query, param } = require('express-validator');
-const { FIELD_LIMITS, VALIDATION_PATTERNS, PAYMENT_TERMS } = require('../constants/suppliers.constants');
+const {
+  FIELD_LIMITS,
+  VALIDATION_PATTERNS,
+  PAYMENT_TERMS,
+} = require('../constants/suppliers.constants');
 
 /**
  * Validation middleware for creating a supplier
  */
-const paymentTerms = () => body('payment_terms').optional().isString().isIn(Object.values(PAYMENT_TERMS))
-  .withMessage('Choose immediate payment or a supported net term.');
+const paymentTerms = () =>
+  body('payment_terms')
+    .optional()
+    .isString()
+    .isIn(Object.values(PAYMENT_TERMS))
+    .withMessage('Choose immediate payment or a supported net term.');
 
 const validateCreateSupplier = [
   paymentTerms(),

@@ -92,14 +92,21 @@ test('shutdown waits for a delayed denial even if another write fails', async ()
   const model = makeModel();
   const audit = new AuditService(model);
   let release;
-  model._insertOne.mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+  model._insertOne
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      })
+    )
     .mockRejectedValueOnce(new Error('write failed'));
   const log = jest.spyOn(console, 'error').mockImplementation(() => {});
   try {
     const slow = audit.recordDenial({});
     const failed = audit.recordDenial({});
     let finished = false;
-    const drain = AuditService.drainDenials().then(() => { finished = true; });
+    const drain = AuditService.drainDenials().then(() => {
+      finished = true;
+    });
     expect((await failed).status).toBe(false);
     expect(finished).toBe(false);
     release({ insertedId: 'ack' });

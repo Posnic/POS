@@ -14,15 +14,19 @@ function nativeReportPrompt(prompt, tools) {
   const specs = new Map(tools.map(({ toolSpec }) => [toolSpec?.name, toolSpec]));
   const properties = (name) => specs.get(name)?.inputSchema?.json?.properties;
   const covered = (values, options) =>
-    Array.isArray(values) && Array.isArray(options) &&
+    Array.isArray(values) &&
+    Array.isArray(options) &&
     values.every((value) => typeof value === 'string' && options.includes(value));
   const report = properties('report');
   if (covered(body.otherReportKeys, report?.report?.enum)) delete body.otherReportKeys;
   if (covered(body.periods, report?.period?.enum)) delete body.periods;
   if (covered(body.availableActionTools, [...specs.keys()])) delete body.availableActionTools;
   const expiry = body.expiryReport;
-  if (expiry && typeof expiry.description === 'string' &&
-      expiry.description === specs.get('stock_expiry')?.description) {
+  if (
+    expiry &&
+    typeof expiry.description === 'string' &&
+    expiry.description === specs.get('stock_expiry')?.description
+  ) {
     delete expiry.description;
     if (covered(expiry.periods, properties('stock_expiry')?.period?.enum)) delete expiry.periods;
   }
@@ -34,8 +38,12 @@ function nativeReportPrompt(prompt, tools) {
 function managedInputAllowance({ prompt, system, tools, feature }) {
   const text = feature === 'assist_report_routing' ? nativeReportPrompt(prompt, tools) : prompt;
   const schema = tools?.length ? JSON.stringify({ tools, toolChoice: { any: {} } }) : '';
-  return 128 + Buffer.byteLength(text) + Buffer.byteLength(String(system || '')) +
-    Buffer.byteLength(schema);
+  return (
+    128 +
+    Buffer.byteLength(text) +
+    Buffer.byteLength(String(system || '')) +
+    Buffer.byteLength(schema)
+  );
 }
 
 module.exports = { managedInputAllowance, nativeReportPrompt };

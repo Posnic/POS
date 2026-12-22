@@ -3,27 +3,40 @@
 // A stock cost can be an input to an earnings calculation. "Goods left on
 // the shelf at cost" alone still refers to inventory, not retained income.
 function incomeAfterCosts(text) {
-  const costs=/\b(?:overheads?|expenses?|cogs|costs?|kharch\w*)\b|खर्च|लागत|செலவு/iu;
-  const earnings=/\b(?:earnings?|earned|profit|income|takings|turnover|revenue|margin|munafa)\b|मुनाफ|कमाई|லாபம்/iu;
-  const remainder=/\b(?:left|keep|kept|remain\w*|bacha)\b|बच/iu;
-  const operating=/\b(?:overheads?|expenses?|(?:operating|running|shop|store|business) costs?|kharch\w*)\b|खर्च/iu;
-  return costs.test(text) && (earnings.test(text) || (remainder.test(text) && operating.test(text)));
+  const costs = /\b(?:overheads?|expenses?|cogs|costs?|kharch\w*)\b|खर्च|लागत|செலவு/iu;
+  const earnings =
+    /\b(?:earnings?|earned|profit|income|takings|turnover|revenue|margin|munafa)\b|मुनाफ|कमाई|லாபம்/iu;
+  const remainder = /\b(?:left|keep|kept|remain\w*|bacha)\b|बच/iu;
+  const operating =
+    /\b(?:overheads?|expenses?|(?:operating|running|shop|store|business) costs?|kharch\w*)\b|खर्च/iu;
+  return (
+    costs.test(text) && (earnings.test(text) || (remainder.test(text) && operating.test(text)))
+  );
 }
 // Bind the requested measure to its operating-cost qualifier. A margin
 // is a ratio even when the operator introduces it with "how much".
-const spanishEarnings=/^¿?(?:(?:cuánto|cuál) (?:fue|es) |muestra )?(?:el margen de (?:beneficio|ganancia)|el beneficio|la ganancia)(?: (?:que dejaron|de) las ventas)? de (?:hoy|ayer),? (antes|después) de (?:deducir|restar|descontar) (?:los )?(?:costos|costes|gastos) (?:de funcionamiento|operativos|de operación)[?.!]*$/u;
+const spanishEarnings =
+  /^¿?(?:(?:cuánto|cuál) (?:fue|es) |muestra )?(?:el margen de (?:beneficio|ganancia)|el beneficio|la ganancia)(?: (?:que dejaron|de) las ventas)? de (?:hoy|ayer),? (antes|después) de (?:deducir|restar|descontar) (?:los )?(?:costos|costes|gastos) (?:de funcionamiento|operativos|de operación)[?.!]*$/u;
 function earningsRatio(text) {
   if (/\bmargen de (?:beneficio|ganancia)\b/iu.test(text)) return true;
-  return /\b(?:margins?|(?:percentage|percent|proportion|share|fraction|ratio) of (?:our |the |my )?(?:revenue|takings|sales|turnover|each sale)|profit (?:percentage|percent|ratio))\b|प्रतिशत|சதவீத/iu.test(text);
+  return /\b(?:margins?|(?:percentage|percent|proportion|share|fraction|ratio) of (?:our |the |my )?(?:revenue|takings|sales|turnover|each sale)|profit (?:percentage|percent|ratio))\b|प्रतिशत|சதவீத/iu.test(
+    text
+  );
 }
 // Keep the modifier bound to its cost type. A request can mention both
 // "after product costs" and "before overheads" in either order.
-const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine|other)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
+const expenseQualifier =
+  /\b(before|after|ahead of)\s+(?:(?:paying|covering|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:(?:usual |regular |routine )?(?:operating|business|shop|store|running|day to day|cash book|cashbook)|usual|regular|routine|other)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 const revenue = '(?:(?:our|the) )?(?:sales revenue|sales|revenue|turnover)';
 const goods = '(?:the )?(?:cogs|product costs?)';
-const expenses = '(?:the )?(?:(?:operating|business|running|shop|store) (?:costs?|expenses?|overheads?)|expenses?|overheads?)';
-const directDeduction = new RegExp('^'+revenue+' (?:minus|less) '+goods+'(?:,? (minus|less|and|before) '+expenses+')?$');
-const reverseDeduction = new RegExp('^(?:subtract|deduct) '+goods+'(?: (and) '+expenses+')? from '+revenue+'$');
+const expenses =
+  '(?:the )?(?:(?:operating|business|running|shop|store) (?:costs?|expenses?|overheads?)|expenses?|overheads?)';
+const directDeduction = new RegExp(
+  '^' + revenue + ' (?:minus|less) ' + goods + '(?:,? (minus|less|and|before) ' + expenses + ')?$'
+);
+const reverseDeduction = new RegExp(
+  '^(?:subtract|deduct) ' + goods + '(?: (and) ' + expenses + ')? from ' + revenue + '$'
+);
 
 // Parse a complete outlet expression in either direction. The report
 // service owns the date range and arithmetic. Only one period may modify
@@ -31,59 +44,135 @@ const reverseDeduction = new RegExp('^(?:subtract|deduct) '+goods+'(?: (and) '+e
 function salesDeductions(text) {
   if (!/\b(?:minus|less|subtract|deduct)\b/.test(text)) return;
   let periods = 0;
-  const expression = text.replace(/\b(?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year))(?:'s)?,?(?=\s|[.?!]*$)/g,()=>{
-    periods++;
-    return '';
-  }).replace(/[.?!]+$/,'').trim().replace(/ +/g,' ')
-    .replace(/^(?:what(?:'s| is| was)|show(?: me)?|calculate) /,'');
+  const expression = text
+    .replace(
+      /\b(?:for )?(?:today|yesterday|(?:this|last) (?:week|month|year))(?:'s)?,?(?=\s|[.?!]*$)/g,
+      () => {
+        periods++;
+        return '';
+      }
+    )
+    .replace(/[.?!]+$/, '')
+    .trim()
+    .replace(/ +/g, ' ')
+    .replace(/^(?:what(?:'s| is| was)|show(?: me)?|calculate) /, '');
   if (periods > 1) return;
   const match = directDeduction.exec(expression) || reverseDeduction.exec(expression);
   if (match) return match[1] && match[1] !== 'before' ? 'profit' : 'gross_profit';
 }
 
 function expenseBasis(question) {
-  const salesProfit=/^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
-  if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu,' '))) return 'gross_profit';
+  const salesProfit =
+    /^(?:कोई |सभी )?(?:ऑपरेटिंग |परिचालन |दुकान के )?खर्च(?:े|ों)? (?:घटाए|निकाले|काटे) बिना,? (?:आज|कल) (?:की )?(?:सेल्स|बिक्री) (?:पर|में) (?:कुल )?(?:मुनाफ़?ा|लाभ) कितना (?:रहा|हुआ|है)[?!.।]*$/u;
+  if (salesProfit.test(question.normalize('NFC').trim().replace(/\s+/gu, ' ')))
+    return 'gross_profit';
   // Spoken Tamil can place the date on either side of the deduction.
   // Bind only an unfiltered outlet amount with a single day.
-  const tamil=/^(?:(இன்று|இன்றைக்கு|நேற்று) )?(?:மொத்த விற்பனையிலிருந்து )?(?:ஓவர்ஹெட்|(?:இயக்கச் )?செலவுகளை) (கழிப்பதற்கு முன்(?:பு)?|கழித்த பிறகு|கழிச்சுட்டு),? (?:(இன்று|இன்றைக்கு|நேற்று) )?(?:நாம சம்பாதிச்ச )?(?:லாபம்|இலாபம்) எவ்வளவு[?!.]*$/u.exec(question.normalize('NFC').trim().replace(/\s+/gu,' '));
-  if (tamil && Boolean(tamil[1])!==Boolean(tamil[3]))
-    return tamil[2].startsWith('கழிப்பதற்கு')?'gross_profit':'profit';
-  const qualifier=spanishEarnings.exec(question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' '));
-  if (qualifier) return qualifier[1]==='antes'?'gross_profit':'profit';
-  const french=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/gu,' ').trim();
-  if (/^(?:alors,? )?(?:dis-moi,? )?quel bénéfice brut (?:on a fait|avons-nous réalisé) (?:aujourd'hui|hier) sur les ventes(?:,? (?:une fois les frais d'exploitation mis de côté|avant les frais d'exploitation))?[ ?.]*$/u.test(french))
+  const tamil =
+    /^(?:(இன்று|இன்றைக்கு|நேற்று) )?(?:மொத்த விற்பனையிலிருந்து )?(?:ஓவர்ஹெட்|(?:இயக்கச் )?செலவுகளை) (கழிப்பதற்கு முன்(?:பு)?|கழித்த பிறகு|கழிச்சுட்டு),? (?:(இன்று|இன்றைக்கு|நேற்று) )?(?:நாம சம்பாதிச்ச )?(?:லாபம்|இலாபம்) எவ்வளவு[?!.]*$/u.exec(
+      question.normalize('NFC').trim().replace(/\s+/gu, ' ')
+    );
+  if (tamil && Boolean(tamil[1]) !== Boolean(tamil[3]))
+    return tamil[2].startsWith('கழிப்பதற்கு') ? 'gross_profit' : 'profit';
+  const qualifier = spanishEarnings.exec(
+    question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ')
+  );
+  if (qualifier) return qualifier[1] === 'antes' ? 'gross_profit' : 'profit';
+  const french = question
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (
+    /^(?:alors,? )?(?:dis-moi,? )?quel bénéfice brut (?:on a fait|avons-nous réalisé) (?:aujourd'hui|hier) sur les ventes(?:,? (?:une fois les frais d'exploitation mis de côté|avant les frais d'exploitation))?[ ?.]*$/u.test(
+      french
+    )
+  )
     return 'gross_profit';
-  const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").replace(/[-\s]+/gu,' ')
+  const text = question
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[-\s]+/gu, ' ')
     // Only normalize exclusions of overheads. Product costs, tax and
     // specific expense categories cannot be substituted for all overheads.
-    .replace(/\b(?:not counting|excluding|without deducting|before subtracting) (?=(?:the |our )?(?:expenses|overheads|(?:operating|running|shop|store) (?:costs|expenses))(?=[?!.]*$))/,'before ')
+    .replace(
+      /\b(?:not counting|excluding|without deducting|before subtracting) (?=(?:the |our )?(?:expenses|overheads|(?:operating|running|shop|store) (?:costs|expenses))(?=[?!.]*$))/,
+      'before '
+    )
     // Bare plural bills at the end of an expense qualifier refer to
     // overheads. Leave numbered bills and customer bills to receipt lookup.
-    .replace(/\b(?:before(?: paying| covering)?|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,'before expenses')
+    .replace(
+      /\b(?:before(?: paying| covering)?|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,
+      'before expenses'
+    )
     // Keep the direction and the cost noun together for spoken clauses.
-    .replace(/\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,'$1 ')
-    .replace(/\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,'cogs');
+    .replace(
+      /\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,
+      '$1 '
+    )
+    .replace(
+      /\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,
+      'cogs'
+    );
   // A trailing request for a ratio changes the unit, not the accounting
   // basis. Do not infer gross earnings for a net or filtered measure.
-  if (/^(?:(?:what(?:'s| is| was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?gross profit(?: from all sales)?(?:,? (?:not counting|before|excluding) (?:any |the )?(?:operating |running )?(?:costs|expenses|overheads))?,? (?:just |only |as )?(?:the |a )?(?:margin|profit margin)[.?!]*$/.test(text)) return 'gross_profit';
-  const formula=salesDeductions(text);
+  if (
+    /^(?:(?:what(?:'s| is| was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?gross profit(?: from all sales)?(?:,? (?:not counting|before|excluding) (?:any |the )?(?:operating |running )?(?:costs|expenses|overheads))?,? (?:just |only |as )?(?:the |a )?(?:margin|profit margin)[.?!]*$/.test(
+      text
+    )
+  )
+    return 'gross_profit';
+  const formula = salesDeductions(text);
   if (formula) return formula;
-  if (!/\b(?:earn(?:ed|ings)?|made|how much did (?:we|i|the shop) make|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(text) &&
-      !earningsRatio(text))return;
+  if (
+    !/\b(?:earn(?:ed|ings)?|made|how much did (?:we|i|the shop) make|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(
+      text
+    ) &&
+    !earningsRatio(text)
+  )
+    return;
   // A combined amount across every item is an outlet measure, not a product ranking.
-  if (/^(?:batao,? )?(?:aaj|kal) (?:ke|ki) sales (?:pe|par) (?:chhote bade )?(?:sab|sabhi|saare) (?:items|products) (?:mein|me) (?:mila kar|milakar|mila ke) (?:operating )?kharch[ae] se p[ae]hle kitna (?:gross profit|munafa) (?:hua|hai)[?.!]*$/.test(text))return 'gross_profit';
+  if (
+    /^(?:batao,? )?(?:aaj|kal) (?:ke|ki) sales (?:pe|par) (?:chhote bade )?(?:sab|sabhi|saare) (?:items|products) (?:mein|me) (?:mila kar|milakar|mila ke) (?:operating )?kharch[ae] se p[ae]hle kitna (?:gross profit|munafa) (?:hua|hai)[?.!]*$/.test(
+      text
+    )
+  )
+    return 'gross_profit';
   // A shop total cannot answer a filtered, hypothetical or scheduled request.
-  if (/\b(?:net|gross|why|forecasts?|predict|next|tomorrow|employees?|cashiers?|customers?|suppliers?|categor(?:y|ies)|branch(?:es)?|items?|sku|by|excluding|without|products|product wise|stock|units|inventory|per|send|schedule|email|weekly|monthly|daily|how to|what if|would|could have|rent|wages|tax(?:es)?|except|only)\b|[%₹$]/u.test(text))return;
-  const qualifiers=new Set(Array.from(text.matchAll(expenseQualifier),match=>match[1]));
-  const before=qualifiers.has('before') || qualifiers.has('ahead of') ||
-    /\b(?:expenses?|overheads?|kharch[ae])\s+se\s+p[ae]hle\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?से पहले|செலவு(?:களு)?க்கு முன்/u.test(text);
-  const after=qualifiers.has('after') ||
-    /\b(?:expenses?|overheads?|kharch[ae])\s+ke\s+baad\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?के बाद|செலவு(?:களு)?க்குப்? பிறகு/u.test(text);
-  if ((before && after) || /\b(?:before and after|after and before) (?:operating |shop )?(?:expenses?|overheads?)\b/.test(text))return 'financial_summary';
-  if (before)return 'gross_profit';
-  if (after)return 'profit';
-  if (earningsRatio(text) && /\bafter (?:the )?cogs\b/.test(text) &&
-      !/\b(?:expenses?|overheads?|costs?|and|plus|minus|less)\b/.test(text))return 'gross_profit';
+  if (
+    /\b(?:net|gross|why|forecasts?|predict|next|tomorrow|employees?|cashiers?|customers?|suppliers?|categor(?:y|ies)|branch(?:es)?|items?|sku|by|excluding|without|products|product wise|stock|units|inventory|per|send|schedule|email|weekly|monthly|daily|how to|what if|would|could have|rent|wages|tax(?:es)?|except|only)\b|[%₹$]/u.test(
+      text
+    )
+  )
+    return;
+  const qualifiers = new Set(Array.from(text.matchAll(expenseQualifier), (match) => match[1]));
+  const before =
+    qualifiers.has('before') ||
+    qualifiers.has('ahead of') ||
+    /\b(?:expenses?|overheads?|kharch[ae])\s+se\s+p[ae]hle\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?से पहले|செலவு(?:களு)?க்கு முன்/u.test(
+      text
+    );
+  const after =
+    qualifiers.has('after') ||
+    /\b(?:expenses?|overheads?|kharch[ae])\s+ke\s+baad\b|खर्च(?:ों|े|ा)? (?:निकालने |घटाने |काटने )?के बाद|செலவு(?:களு)?க்குப்? பிறகு/u.test(
+      text
+    );
+  if (
+    (before && after) ||
+    /\b(?:before and after|after and before) (?:operating |shop )?(?:expenses?|overheads?)\b/.test(
+      text
+    )
+  )
+    return 'financial_summary';
+  if (before) return 'gross_profit';
+  if (after) return 'profit';
+  if (
+    earningsRatio(text) &&
+    /\bafter (?:the )?cogs\b/.test(text) &&
+    !/\b(?:expenses?|overheads?|costs?|and|plus|minus|less)\b/.test(text)
+  )
+    return 'gross_profit';
 }
-module.exports={incomeAfterCosts,earningsRatio,expenseBasis};
+module.exports = { incomeAfterCosts, earningsRatio, expenseBasis };

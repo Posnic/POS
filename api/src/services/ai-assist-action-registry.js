@@ -23,7 +23,8 @@ function definitions(operation, targets, discovery = false) {
       tool: toolSpec(
         'campaign',
         'Open the form to draft a customer marketing message. The operator chooses audience and channel. Never send, schedule or create a coupon.',
-        {}, []
+        {},
+        []
       ),
     },
     {
@@ -34,7 +35,8 @@ function definitions(operation, targets, discovery = false) {
       tool: toolSpec(
         'supplier_message',
         'Open the form to draft an availability or delivery enquiry for an existing purchase order. The operator chooses the order. Never contact the supplier.',
-        {}, []
+        {},
+        []
       ),
     },
     {
@@ -320,7 +322,15 @@ function definitions(operation, targets, discovery = false) {
       tool: toolSpec(
         'invoice_payment',
         'Review a payment received from a customer against a specific outstanding invoice. Copy its invoice number and received amount. Include method only when explicitly stated. Omit it otherwise so the cashier can choose. Ask for clarification when the instruction has other amounts, adjustments or conditions.',
-        { invoice: literal, amount: literal, method: { type: 'string', description: 'Required whenever cash, card, UPI, cheque or bank transfer is mentioned. Copy that payment method verbatim. Otherwise omit.' } },
+        {
+          invoice: literal,
+          amount: literal,
+          method: {
+            type: 'string',
+            description:
+              'Required whenever cash, card, UPI, cheque or bank transfer is mentioned. Copy that payment method verbatim. Otherwise omit.',
+          },
+        },
         ['invoice', 'amount']
       ),
     },
@@ -376,12 +386,13 @@ const catalogKinds = Object.freeze(
 );
 
 const dispatcher = require('./ai-assist-action-dispatch');
-const bound = new Map(entries.map(entry => [entry.tool.toolSpec.name, dispatcher.bind(entry)]));
+const bound = new Map(entries.map((entry) => [entry.tool.toolSpec.name, dispatcher.bind(entry)]));
 
 async function dispatch(name, offered, ctx) {
   const action = bound.get(name);
   if (!action || !Array.isArray(offered) || !offered.includes(name)) return null;
-  if (name !== 'receipt_review' && (typeof ctx.command !== 'string' || !ctx.command.trim())) return null;
+  if (name !== 'receipt_review' && (typeof ctx.command !== 'string' || !ctx.command.trim()))
+    return null;
   return (await action.execute(ctx)) ?? null;
 }
 
@@ -392,7 +403,12 @@ function available({ enabled, actions, permissions, checks } = {}) {
       (entry) =>
         (!entry.action || (Array.isArray(actions) && actions.includes(entry.action))) &&
         entry.permissions.every((key) => permissions(...key.split('.')) === true) &&
-        entry.checks.every((key) => Object.hasOwn(checks, key) && typeof checks[key] === 'function' && checks[key]() === true)
+        entry.checks.every(
+          (key) =>
+            Object.hasOwn(checks, key) &&
+            typeof checks[key] === 'function' &&
+            checks[key]() === true
+        )
     )
     .map((entry) => entry.tool.toolSpec.name);
 }
@@ -406,7 +422,8 @@ function tools(operation, targets) {
 function decode({ name, input }, schema) {
   const entry = byName.get(name);
   if (!entry || !schema || !input || typeof input !== 'object' || Array.isArray(input)) return null;
-  if (name === 'receipt_review' && input.operation !== 'return' && Object.hasOwn(input, 'goods')) return null;
+  if (name === 'receipt_review' && input.operation !== 'return' && Object.hasOwn(input, 'goods'))
+    return null;
   if (schema.required.some((key) => !Object.hasOwn(input, key))) return null;
   for (const [key, value] of Object.entries(input)) {
     const field = schema.properties[key];

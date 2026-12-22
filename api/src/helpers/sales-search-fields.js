@@ -58,4 +58,13 @@ function exactNumericCodes(query, fields) {
     (codeColumns[field] || []).map((column) => ({ [column]: { $in: values } }))
   );
 }
-module.exports = { pickerCodeFields, SEARCH, DISPLAY, DEFAULT_SEARCH, validate, conditions, exactCodeValues, exactNumericCodes };
+module.exports = {
+  pickerCodeFields,
+  SEARCH,
+  DISPLAY,
+  DEFAULT_SEARCH,
+  validate,
+  conditions,
+  exactCodeValues,
+  exactNumericCodes,
+};

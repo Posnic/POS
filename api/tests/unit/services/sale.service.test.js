@@ -202,7 +202,7 @@ describe('SalesService', () => {
     });
     salesRepository.createSaleUnique.mockImplementation((data) => salesRepository.create(data));
     salesRepository.save.mockResolvedValue({ _id: 'savedId' });
-    mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance:0 });
+    mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance: 0 });
     mockItemRepositoryInstance.updateStock.mockResolvedValue({});
     mockItemRepositoryInstance.deductStockIfAvailable.mockImplementation(
       async (itemId, quantity) => ({

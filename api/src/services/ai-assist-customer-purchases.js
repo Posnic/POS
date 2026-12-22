@@ -38,7 +38,8 @@ function parse(input, previous) {
   if (/^(?:create|edit|remove|send|add|make|sell|delete|email)\b/i.test(text)) return;
   if (
     previous?.awaiting_product_customer &&
-    accountName.test(text) && /\p{L}/u.test(text) &&
+    accountName.test(text) &&
+    /\p{L}/u.test(text) &&
     !/\b(?:show|cancel|today|sales|last|yesterday|report|list|help|what|where|how|when|why|stop|no|yes|open|history|suggest|recommend)\b/i.test(
       text
     )
@@ -159,7 +160,14 @@ async function read({ model, match, mode, customerName, id, range, start, end, t
                   pipeline: [
                     // MongoDB can convert booleans and dates to positive
                     // doubles. Only accept actual quantities and legacy numeric text.
-                    { $match: { ...catalog, available_quantity: { $type: ['double','decimal','int','long','string'] } } },
+                    {
+                      $match: {
+                        ...catalog,
+                        available_quantity: {
+                          $type: ['double', 'decimal', 'int', 'long', 'string'],
+                        },
+                      },
+                    },
                     {
                       $project: {
                         name: 1,

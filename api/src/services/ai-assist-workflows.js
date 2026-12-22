@@ -334,7 +334,11 @@ const discountScopes = {
   'item defaults': 'items',
 };
 async function discountRequest(req, question, prefs) {
-  const {text,rate:requestedRate,scope:requestedScope}=require('./ai-assist-discount-scope').scopeOfDiscount(question);
+  const {
+    text,
+    rate: requestedRate,
+    scope: requestedScope,
+  } = require('./ai-assist-discount-scope').scopeOfDiscount(question);
   const command =
     /^(?:(?:please|can you|could you)\s+)*(?:add|apply|give|set|take)\b/.test(text) &&
     /\b(?:discount|off)\b/.test(text) &&
@@ -360,7 +364,12 @@ async function discountRequest(req, question, prefs) {
           'This request includes a restriction. The bulk item discount supports all eligible items at this outlet. For a limited offer, configure the eligible items or validity before saving.',
       };
     // A menu-wide offer may mean one bill, a coupon or future item prices.
-    if (!scope && !/\b(?:all|every|each)\b/.test(text) && !/\boff (?:the |our )?(?:entire |whole )?menu$/.test(text)) return null;
+    if (
+      !scope &&
+      !/\b(?:all|every|each)\b/.test(text) &&
+      !/\boff (?:the |our )?(?:entire |whole )?menu$/.test(text)
+    )
+      return null;
   } else {
     if (!Object.hasOwn(discountScopes, text)) return null;
     const previous = await platform.previousAnswer(req, req.body.conversation_id);
@@ -372,16 +381,40 @@ async function discountRequest(req, question, prefs) {
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help' };
   if (scope === 'guide') {
-    catalog.right(req,'item','read');
-    data.page='items';
-    data.answer='Open Items to check current discounts. To set '+rate+'% for future sales, ask “Apply a '+rate+
+    catalog.right(req, 'item', 'read');
+    data.page = 'items';
+    data.answer =
+      'Open Items to check current discounts. To set ' +
+      rate +
+      '% for future sales, ask “Apply a ' +
+      rate +
       '% discount to all items”. Review the eligible items at this outlet before approving. Items with existing discounts are excluded. For a temporary offer, use a coupon instead.';
-    const language = prefs.response_language && prefs.response_language!=='auto' ? prefs.response_language :
-      /[\u0900-\u097f]/u.test(question) ? 'hi' : /[\u0b80-\u0bff]/u.test(question) ? 'ta' : 'en';
-    if(language==='hi')data.answer='Items खोलकर मौजूदा छूट देखें। भविष्य की बिक्री के लिए “पूरी दुकान पर '+rate+'% छूट लगाएं” लिखें। मंज़ूरी से पहले इस दुकान के पात्र आइटम देखें। जिन पर पहले से छूट है वे नहीं बदलेंगे। सीमित समय के लिए कूपन इस्तेमाल करें।';
-    if(language==='ta')data.answer='Items பக்கத்தில் தற்போதைய தள்ளுபடிகளைப் பார்க்கவும். இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் '+rate+'% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள். ஒப்புதல் அளிக்கும் முன் இந்தக் கிளையில் தகுதியான பொருட்களைச் சரிபார்க்கவும். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது. குறிப்பிட்ட காலத்திற்கு மட்டும் கூப்பனைப் பயன்படுத்தவும்.';
-    if(req.assistAccess.cloud)data.suggestions=[language==='hi'?'पूरी दुकान पर '+rate+'% छूट लगाएं':
-      language==='ta'?'அனைத்து பொருட்களுக்கும் '+rate+'% தள்ளுபடி அமைக்கவும்':'Apply a '+rate+'% discount to all items'];
+    const language =
+      prefs.response_language && prefs.response_language !== 'auto'
+        ? prefs.response_language
+        : /[\u0900-\u097f]/u.test(question)
+          ? 'hi'
+          : /[\u0b80-\u0bff]/u.test(question)
+            ? 'ta'
+            : 'en';
+    if (language === 'hi')
+      data.answer =
+        'Items खोलकर मौजूदा छूट देखें। भविष्य की बिक्री के लिए “पूरी दुकान पर ' +
+        rate +
+        '% छूट लगाएं” लिखें। मंज़ूरी से पहले इस दुकान के पात्र आइटम देखें। जिन पर पहले से छूट है वे नहीं बदलेंगे। सीमित समय के लिए कूपन इस्तेमाल करें।';
+    if (language === 'ta')
+      data.answer =
+        'Items பக்கத்தில் தற்போதைய தள்ளுபடிகளைப் பார்க்கவும். இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் ' +
+        rate +
+        '% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள். ஒப்புதல் அளிக்கும் முன் இந்தக் கிளையில் தகுதியான பொருட்களைச் சரிபார்க்கவும். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது. குறிப்பிட்ட காலத்திற்கு மட்டும் கூப்பனைப் பயன்படுத்தவும்.';
+    if (req.assistAccess.cloud)
+      data.suggestions = [
+        language === 'hi'
+          ? 'पूरी दुकान पर ' + rate + '% छूट लगाएं'
+          : language === 'ta'
+            ? 'அனைத்து பொருட்களுக்கும் ' + rate + '% தள்ளுபடி அமைக்கவும்'
+            : 'Apply a ' + rate + '% discount to all items',
+      ];
   } else if (!req.assistAccess.cloud) {
     Object.assign(data, cloudPrompt(req.assistAccess.state, 'open discount workflows from chat'));
     data.answer =
@@ -457,7 +490,11 @@ async function answer(req, question, prefs) {
   const detected = languages.salesLanguage(q);
   const saleHelp = detected || asksForCheckoutSteps(q);
   const page = pages.find(([pattern]) => pattern.test(q));
-  const navigation = page && /\b(open(?!\s+(?:balances?|receivables?|payables?)\b)|navigate|take me|go to|show me the .*page)\b/.test(q);
+  const navigation =
+    page &&
+    /\b(open(?!\s+(?:balances?|receivables?|payables?)\b)|navigate|take me|go to|show me the .*page)\b/.test(
+      q
+    );
   const lookup =
     !/purchase order/.test(q) &&
     /\b(orders?|queue)\b/.test(q) &&
@@ -470,7 +507,10 @@ async function answer(req, question, prefs) {
     /\b(?:scanned|scan|photos?|images?|pdfs?)\b/.test(q) &&
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
-  const supplierItems = /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(q);
+  const supplierItems =
+    /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(
+      q
+    );
   const file =
     supplierItems ||
     chooseFile ||

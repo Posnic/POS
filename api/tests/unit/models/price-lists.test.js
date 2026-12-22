@@ -53,16 +53,23 @@ describe('normalizePriceList', () => {
 describe('personal pricing scope', () => {
   const customer_id = '65aa00000000000000000001';
   test('rejects ambiguous category and individual lists', () => {
-    expect(norm({customer_id, customer_category_id:'VIP', percent_off:10}).error).toBeTruthy();
-    expect(norm({customer_id, percent_off:10}).value).toEqual({customer_id,percent_off:10,item_overrides:[]});
+    expect(norm({ customer_id, customer_category_id: 'VIP', percent_off: 10 }).error).toBeTruthy();
+    expect(norm({ customer_id, percent_off: 10 }).value).toEqual({
+      customer_id,
+      percent_off: 10,
+      item_overrides: [],
+    });
   });
-  test.each([{licenseId:customer_id}, {branchId:customer_id}])('fails closed with incomplete scope %j', async context => {
-    const model = new SettingModel();
-    model.setContext(context);
-    model.getCollection = jest.fn();
-    expect((await model.getPriceListsModel()).status).toBe(false);
-    expect((await model.savePriceListModel({customer_id,percent_off:10})).status).toBe(false);
-    expect((await model.deletePriceListModel(customer_id)).status).toBe(false);
-    expect(model.getCollection).not.toHaveBeenCalled();
-  });
+  test.each([{ licenseId: customer_id }, { branchId: customer_id }])(
+    'fails closed with incomplete scope %j',
+    async (context) => {
+      const model = new SettingModel();
+      model.setContext(context);
+      model.getCollection = jest.fn();
+      expect((await model.getPriceListsModel()).status).toBe(false);
+      expect((await model.savePriceListModel({ customer_id, percent_off: 10 })).status).toBe(false);
+      expect((await model.deletePriceListModel(customer_id)).status).toBe(false);
+      expect(model.getCollection).not.toHaveBeenCalled();
+    }
+  );
 });

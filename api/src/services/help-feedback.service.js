@@ -84,8 +84,12 @@ async function ticketResult(response) {
   if (response.status === 429) {
     return { status: 429, message: 'Please wait a minute before sending another message.' };
   }
-  if (!response.ok || result?.ok !== true || typeof result.reference !== 'string' ||
-      !/^[A-Z0-9-]{1,32}$/i.test(result.reference)) {
+  if (
+    !response.ok ||
+    result?.ok !== true ||
+    typeof result.reference !== 'string' ||
+    !/^[A-Z0-9-]{1,32}$/i.test(result.reference)
+  ) {
     return {
       status: 502,
       message: 'Could not send your message. Your comment is kept; please retry.',

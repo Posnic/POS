@@ -108,38 +108,69 @@ describe('computeLineTax - the six branches, hand-computed', () => {
   });
 
   test('exclusive tax uses exact unit multiplication while preserving raw tax for the basket', () => {
-    const input = {sellingPrice:19.95,itemAmount:19.95*3,itemQuantity:3,itemTax:10,taxType:'exclusive'};
+    const input = {
+      sellingPrice: 19.95,
+      itemAmount: 19.95 * 3,
+      itemQuantity: 3,
+      itemTax: 10,
+      taxType: 'exclusive',
+    };
     const r = computeLineTax(input);
     expect(r.total).toBe(65.835);
     expect(r.tax).toBe(5.985);
     expect(r.taxForItem).toBe(5.99);
-    expect(computeLineTax({...input,itemAmount:50}).total).toBe(55);
-    expect(computeLineTax({...input,currencyFactor:1000}).taxForItem).toBe(5.985);
+    expect(computeLineTax({ ...input, itemAmount: 50 }).total).toBe(55);
+    expect(computeLineTax({ ...input, currencyFactor: 1000 }).taxForItem).toBe(5.985);
   });
 
-  test.each([1, 100, 1000, 10000])('discounted weighed goods reconcile at currency factor %i', factor => {
-    // 0.75 × 54.80 less 1.00 at 20% exclusive tax.
-    const base = { currencyFactor: factor, sellingPrice: 5480 / factor,
-      itemAmount: (5480 / factor) * 0.75, itemQuantity: 0.75, itemTax: 20 };
-    const fixed = computeLineTax({...base, taxType:'exclusive', discountAmount:100 / factor, discountPercentage:25});
-    expect(fixed.total).toBe(4842 / factor);
-    expect(fixed.taxForItem).toBe(807 / factor);
-    expect(fixed.discount).toBe(75 / factor);
-    // A tax-inclusive unit of 120 contains 20 tax. Reducing the net
-    // price by 10 per unit should give the same result as 10 percent.
-    const inclusive = {...base, sellingPrice:12000 / factor, itemAmount:(12000 / factor) * 0.75, taxType:'inclusive'};
-    for (const args of [{discountPercentage:10}, {discountAmount:1000 / factor}]) {
-      const priced = computeLineTax({...inclusive,...args});
-      expect(priced.total).toBe(8100 / factor);
-      expect(priced.taxForItem).toBe(1350 / factor);
-      expect(priced.subtotal).toBe(7500 / factor);
-      expect(priced.discount).toBe(750 / factor);
+  test.each([1, 100, 1000, 10000])(
+    'discounted weighed goods reconcile at currency factor %i',
+    (factor) => {
+      // 0.75 × 54.80 less 1.00 at 20% exclusive tax.
+      const base = {
+        currencyFactor: factor,
+        sellingPrice: 5480 / factor,
+        itemAmount: (5480 / factor) * 0.75,
+        itemQuantity: 0.75,
+        itemTax: 20,
+      };
+      const fixed = computeLineTax({
+        ...base,
+        taxType: 'exclusive',
+        discountAmount: 100 / factor,
+        discountPercentage: 25,
+      });
+      expect(fixed.total).toBe(4842 / factor);
+      expect(fixed.taxForItem).toBe(807 / factor);
+      expect(fixed.discount).toBe(75 / factor);
+      // A tax-inclusive unit of 120 contains 20 tax. Reducing the net
+      // price by 10 per unit should give the same result as 10 percent.
+      const inclusive = {
+        ...base,
+        sellingPrice: 12000 / factor,
+        itemAmount: (12000 / factor) * 0.75,
+        taxType: 'inclusive',
+      };
+      for (const args of [{ discountPercentage: 10 }, { discountAmount: 1000 / factor }]) {
+        const priced = computeLineTax({ ...inclusive, ...args });
+        expect(priced.total).toBe(8100 / factor);
+        expect(priced.taxForItem).toBe(1350 / factor);
+        expect(priced.subtotal).toBe(7500 / factor);
+        expect(priced.discount).toBe(750 / factor);
+      }
+      const half = computeLineTax({
+        ...base,
+        sellingPrice: 1800 / factor,
+        itemQuantity: 0.5,
+        itemAmount: 900 / factor,
+        itemTax: 5,
+        taxType: 'exclusive',
+        discountPercentage: 10,
+      });
+      expect(half.taxForItem).toBe(41 / factor);
+      expect(half.total).toBe(850.5 / factor);
     }
-    const half = computeLineTax({...base, sellingPrice:1800 / factor, itemQuantity:0.5,
-      itemAmount:900 / factor, itemTax:5, taxType:'exclusive', discountPercentage:10});
-    expect(half.taxForItem).toBe(41 / factor);
-    expect(half.total).toBe(850.5 / factor);
-  });
+  );
 
   test('weighed prices retain precision through inclusive and exclusive line tax', () => {
     let checked = 0;
@@ -148,15 +179,24 @@ describe('computeLineTax - the six branches, hand-computed', () => {
         for (const grams of [1, 125, 375, 500, 750, 999, 1250, 2500]) {
           for (const bp of [500, 750, 1000, 1200, 1800, 2000]) {
             for (const taxType of ['inclusive', 'exclusive']) {
-              const sellingPrice = price / factor, itemQuantity = grams / 1000;
-              const result = computeLineTax({ currencyFactor: factor, sellingPrice, itemQuantity,
-                itemAmount: sellingPrice * itemQuantity, itemTax: bp / 100, taxType });
+              const sellingPrice = price / factor,
+                itemQuantity = grams / 1000;
+              const result = computeLineTax({
+                currencyFactor: factor,
+                sellingPrice,
+                itemQuantity,
+                itemAmount: sellingPrice * itemQuantity,
+                itemTax: bp / 100,
+                taxType,
+              });
               const base = BigInt(price * grams);
               const rate = BigInt(bp);
               const divisor = 1000n * (taxType === 'inclusive' ? 10000n + rate : 10000n);
               const rounded = (base * rate + divisor / 2n) / divisor;
               expect(result.taxForItem).toBe(Number(rounded) / factor);
-              expect(result.total).toBe(Number(base * (10000n + rate)) / Number(divisor * BigInt(factor)));
+              expect(result.total).toBe(
+                Number(base * (10000n + rate)) / Number(divisor * BigInt(factor))
+              );
               checked++;
             }
           }
@@ -167,35 +207,58 @@ describe('computeLineTax - the six branches, hand-computed', () => {
   });
 
   test('exclusive lines, payable and whole-unit rounding agree with an independent integer calculation', () => {
-    const {calculateSaleHeader, sumSaleLines} = require('../../../src/services/sale-header');
-    const halfUp = (value, divisor) => Math.floor((value + divisor/2)/divisor);
+    const { calculateSaleHeader, sumSaleLines } = require('../../../src/services/sale-header');
+    const halfUp = (value, divisor) => Math.floor((value + divisor / 2) / divisor);
     let count = 0;
     const errors = [];
-    for (const currencyDigits of [0,2,3,4]) {
-      const factor = 10**currencyDigits;
-      const settings = {currencyDigits};
-      for (const cents of [1,5,15,25,35,99,105,145,1995,3105,9999,10005,11015,99055,99999,123456]) {
-        for (const itemQuantity of [1,2,3,7,13]) {
-          for (const bp of [100,250,500,750,1000,1250,1800,2800]) {
-            const sellingPrice = cents/factor;
-            const line = computeLineTax({sellingPrice,itemQuantity,itemTax:bp/100,taxType:'exclusive',
-              currencyFactor:factor,itemAmount:sellingPrice*itemQuantity});
-            const taxUnits = cents*itemQuantity*bp;
-            const amount = sumSaleLines([line,{total:525/factor}], 'total');
-            const gross = (cents*itemQuantity+525)*10000+taxUnits;
-            for (const discount of [0,500,1000,2500]) {
-              const due = halfUp(gross*(10000-discount),100000000);
-              for (const roundOff of [false,true]) {
-                const bill = calculateSaleHeader({extra_discount_type:'percent',extra_discount:discount/100},
-                  amount,{branchSettings:settings,roundOff});
-                const expected = roundOff ? halfUp(due,factor)*factor : due;
+    for (const currencyDigits of [0, 2, 3, 4]) {
+      const factor = 10 ** currencyDigits;
+      const settings = { currencyDigits };
+      for (const cents of [
+        1, 5, 15, 25, 35, 99, 105, 145, 1995, 3105, 9999, 10005, 11015, 99055, 99999, 123456,
+      ]) {
+        for (const itemQuantity of [1, 2, 3, 7, 13]) {
+          for (const bp of [100, 250, 500, 750, 1000, 1250, 1800, 2800]) {
+            const sellingPrice = cents / factor;
+            const line = computeLineTax({
+              sellingPrice,
+              itemQuantity,
+              itemTax: bp / 100,
+              taxType: 'exclusive',
+              currencyFactor: factor,
+              itemAmount: sellingPrice * itemQuantity,
+            });
+            const taxUnits = cents * itemQuantity * bp;
+            const amount = sumSaleLines([line, { total: 525 / factor }], 'total');
+            const gross = (cents * itemQuantity + 525) * 10000 + taxUnits;
+            for (const discount of [0, 500, 1000, 2500]) {
+              const due = halfUp(gross * (10000 - discount), 100000000);
+              for (const roundOff of [false, true]) {
+                const bill = calculateSaleHeader(
+                  { extra_discount_type: 'percent', extra_discount: discount / 100 },
+                  amount,
+                  { branchSettings: settings, roundOff }
+                );
+                const expected = roundOff ? halfUp(due, factor) * factor : due;
                 count++;
-                if (line.taxForItem!==halfUp(taxUnits,10000)/factor ||
-                    bill.salesTotalForDoc!==expected/factor ||
-                    bill.roundOffForDoc!==(expected-due)/factor ||
-                    bill.beforeManualDiscountForDoc!==halfUp(gross,10000)/factor) {
-                  errors.push({currencyDigits,cents,itemQuantity,bp,discount,roundOff,amount,expected,
-                    actual:bill.salesTotalForDoc,rounding:bill.roundOffForDoc});
+                if (
+                  line.taxForItem !== halfUp(taxUnits, 10000) / factor ||
+                  bill.salesTotalForDoc !== expected / factor ||
+                  bill.roundOffForDoc !== (expected - due) / factor ||
+                  bill.beforeManualDiscountForDoc !== halfUp(gross, 10000) / factor
+                ) {
+                  errors.push({
+                    currencyDigits,
+                    cents,
+                    itemQuantity,
+                    bp,
+                    discount,
+                    roundOff,
+                    amount,
+                    expected,
+                    actual: bill.salesTotalForDoc,
+                    rounding: bill.roundOffForDoc,
+                  });
                 }
               }
             }
@@ -204,7 +267,7 @@ describe('computeLineTax - the six branches, hand-computed', () => {
       }
     }
     expect(count).toBe(20480);
-    expect(errors.slice(0,5)).toEqual([]);
+    expect(errors.slice(0, 5)).toEqual([]);
   });
 
   test('the deliberate asymmetry: stored line tax rounds, raw tax does not', () => {

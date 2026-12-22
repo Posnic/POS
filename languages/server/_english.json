@@ -61,6 +61,9 @@
   "AI Assist audit history": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "AI Assist could not complete the request.": [
+    "src/routes/ask-posnic.routes.js"
+  ],
   "AI Assist could not load the answer.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -523,6 +526,9 @@
   "Check outlet stock tracking before receiving.": [
     "src/models/receiving.model.js"
   ],
+  "Check stock history and retry the same request.": [
+    "src/routes/inventory-counts.routes.js"
+  ],
   "Check the linked purchase order, supplier and items.": [
     "src/models/receiving.model.js"
   ],
@@ -717,6 +723,9 @@
   "Could not complete the sign-in": [
     "src/controllers/users.controller.js"
   ],
+  "Could not confirm payment. Retry the same request.": [
+    "src/routes/sales.routes.js"
+  ],
   "Could not confirm your support request. Check your connection before retrying.": [
     "src/services/ai-assist-beta.js"
   ],
@@ -729,6 +738,9 @@
   "Could not email the report": [
     "app.js"
   ],
+  "Could not finish the correction. Reopen this payment to recover it safely.": [
+    "src/routes/sales.routes.js"
+  ],
   "Could not identify the item lines reliably. Enter them from the PDF.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -740,6 +752,12 @@
   ],
   "Could not list webhooks": [
     "app.js"
+  ],
+  "Could not load branch payments.": [
+    "src/routes/branch-payments.routes.js"
+  ],
+  "Could not load or save wording profiles": [
+    "src/routes/wording.routes.js"
   ],
   "Could not mark the bill printed": [
     "src/repositories/sale.repository.js"
@@ -785,6 +803,9 @@
   ],
   "Could not revoke token": [
     "app.js"
+  ],
+  "Could not save branch payments.": [
+    "src/routes/branch-payments.routes.js"
   ],
   "Could not search stock.": [
     "src/services/ai-assist-physical-stock.js"
@@ -1619,6 +1640,12 @@
   "Kiosk settings updated successfully": [
     "src/models/setting.model.js"
   ],
+  "Kitchen access unavailable.": [
+    "src/routes/kitchen-board.routes.js"
+  ],
+  "Kitchen is unavailable. Please retry.": [
+    "src/routes/kitchen-board.routes.js"
+  ],
   "Knowledge document saved": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2264,6 +2291,9 @@
   ],
   "Please provide a valid email address": [
     "src/models/user.model.js"
+  ],
+  "Please retry.": [
+    "src/routes/captain-access.routes.js"
   ],
   "Please sign in again.": [
     "src/routes/auth-utils.routes.js"
@@ -3186,6 +3216,9 @@
   "The live voice service did not answer": [
     "src/services/ai.service.js"
   ],
+  "The operation needs recovery. Do not submit another payment.": [
+    "src/routes/extensions.routes.js"
+  ],
   "The order stands": [
     "src/repositories/sale.repository.js"
   ],
@@ -3245,6 +3278,9 @@
   ],
   "The selected purchase is no longer available in this outlet.": [
     "src/services/ai-assist-purchase-return.js"
+  ],
+  "The server could not complete this action. Please retry.": [
+    "src/routes/mobile-pos.routes.js"
   ],
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"

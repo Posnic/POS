@@ -20,9 +20,12 @@ module.exports = async function purchaseHistory(db, context, params) {
     expected: asDate('$expected_date'),
   };
   const outstanding = params.status === 'outstanding';
-  const lineQuantity = field => ({ $toDouble: { $ifNull: ['$$line.' + field, 0] } });
-  const sumLines = expression => ({ $sum: { $map: { input: '$items', as: 'line', in: expression } } });
-  const ordered = lineQuantity('qty_ordered'), received = lineQuantity('qty_received');
+  const lineQuantity = (field) => ({ $toDouble: { $ifNull: ['$$line.' + field, 0] } });
+  const sumLines = (expression) => ({
+    $sum: { $map: { input: '$items', as: 'line', in: expression } },
+  });
+  const ordered = lineQuantity('qty_ordered'),
+    received = lineQuantity('qty_received');
   const remaining = sumLines({ $max: [0, { $subtract: [ordered, received] }] });
   const order = {
     ...common,
@@ -100,15 +103,21 @@ module.exports = async function purchaseHistory(db, context, params) {
     .aggregate([
       { $match: outstanding ? { ...wall, status: { $in: ['ordered', 'partial'] } } : wall },
       { $project: order },
-      ...(outstanding ? [] : [{
-        $unionWith: {
-          coll: 'receivings',
-          pipeline: [
-            { $match: { ...wall, ...(await demo.filter(context)), is_deleted: { $ne: true } } },
-            { $project: receiving },
-          ],
-        },
-      }]),
+      ...(outstanding
+        ? []
+        : [
+            {
+              $unionWith: {
+                coll: 'receivings',
+                pipeline: [
+                  {
+                    $match: { ...wall, ...(await demo.filter(context)), is_deleted: { $ne: true } },
+                  },
+                  { $project: receiving },
+                ],
+              },
+            },
+          ]),
       { $match: match },
       { $set: { missingExpected: { $eq: ['$expected', null] } } },
       {

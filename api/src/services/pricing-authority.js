@@ -241,12 +241,21 @@ function calculate(pricing, quantity, branch = {}, discountAmount = 0, discountP
   };
 }
 async function customerPriceList(db, scope, customer) {
-  if ((!customer?._id && !customer?.category_id) || customer.is_deleted === true || customer.is_active === false ||
-      [true,1,'1'].includes(customer.del_status) || ['inactive','deleted','disabled'].includes(customer.status)) return null;
+  if (
+    (!customer?._id && !customer?.category_id) ||
+    customer.is_deleted === true ||
+    customer.is_active === false ||
+    [true, 1, '1'].includes(customer.del_status) ||
+    ['inactive', 'deleted', 'disabled'].includes(customer.status)
+  )
+    return null;
   const lists = db.collection('price_lists');
-  const personal = customer._id && await lists.findOne({ ...scope, customer_id: String(customer._id) });
+  const personal =
+    customer._id && (await lists.findOne({ ...scope, customer_id: String(customer._id) }));
   if (personal) return personal;
-  return customer.category_id ? lists.findOne({ ...scope, customer_category_id: String(customer.category_id) }) : null;
+  return customer.category_id
+    ? lists.findOne({ ...scope, customer_category_id: String(customer.category_id) })
+    : null;
 }
 
 async function loadContext(db, order) {

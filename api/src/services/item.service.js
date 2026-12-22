@@ -502,7 +502,13 @@ class ItemService {
         variant_parent_name: parentName,
       };
 
-      const result = await this.addItem({ data: payload, branchId, licenseId, user, familyTransaction });
+      const result = await this.addItem({
+        data: payload,
+        branchId,
+        licenseId,
+        user,
+        familyTransaction,
+      });
       const newId =
         result &&
         result.status === true &&
@@ -510,9 +516,10 @@ class ItemService {
         (result.data._id || result.data.id || result.data);
       if (!result || result.status !== true || !newId) {
         // A family in a transaction is rolled back by the caller on failure.
-        if (!familyTransaction) await this.repository
-          .hardDeleteItems(created, { licenseId })
-          .catch((e) => console.error('Family rollback failed:', e.message));
+        if (!familyTransaction)
+          await this.repository
+            .hardDeleteItems(created, { licenseId })
+            .catch((e) => console.error('Family rollback failed:', e.message));
         return {
           status: false,
           data: { failed_variant: payload.variant_value, rolled_back: created.length },
@@ -540,7 +547,9 @@ class ItemService {
       const context = {
         branchId,
         licenseId,
-        ...(typeof data?.expected_item_name === 'string' ? { expectedName: data.expected_item_name } : {}),
+        ...(typeof data?.expected_item_name === 'string'
+          ? { expectedName: data.expected_item_name }
+          : {}),
         loggedUserId: user?._id || user?.userId || null,
         loggedUserName: user?.name || user?.username || user?.email || 'System',
       };
@@ -888,21 +897,43 @@ class ItemService {
   }
 
   async quickPatch(id, fields, context, conditions, session, revision, reviewTime) {
-    const writtenAt=revision ? reviewTime ?? new Date() : undefined;
+    const writtenAt = revision ? (reviewTime ?? new Date()) : undefined;
     try {
-      return await this.repository.quickPatch(id, fields || {}, context, conditions, session, revision,writtenAt);
+      return await this.repository.quickPatch(
+        id,
+        fields || {},
+        context,
+        conditions,
+        session,
+        revision,
+        writtenAt
+      );
     } catch (error) {
       if (session) throw error;
-      if(revision && conditions){
+      if (revision && conditions) {
         // A driver error does not prove the database rejected the write.
-        try{
+        try {
           const field = fields.selling_price === undefined ? 'company_price' : 'selling_price';
-          const found=await this.repository.reviewedPriceVersion(id,context,revision,fields[field],writtenAt,field);
-          if(found)return {status:true,reconciled:true,writtenAt:found.updated_date};
-        }catch{ /* Leave the outcome unresolved if the read also failed. */ }
+          const found = await this.repository.reviewedPriceVersion(
+            id,
+            context,
+            revision,
+            fields[field],
+            writtenAt,
+            field
+          );
+          if (found) return { status: true, reconciled: true, writtenAt: found.updated_date };
+        } catch {
+          /* Leave the outcome unresolved if the read also failed. */
+        }
       }
       console.error('Error in ItemService.quickPatch:', error);
-      return { status: false, data: null, message: error.message, ...(revision ? {unconfirmed:true} : {}) };
+      return {
+        status: false,
+        data: null,
+        message: error.message,
+        ...(revision ? { unconfirmed: true } : {}),
+      };
     }
   }
 

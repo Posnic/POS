@@ -128,11 +128,22 @@ async function destinationItem(items, licenseId, branchId, source) {
     ? String(target.catalogue_source_id) !== root
     : target && target.name !== source.name;
   if (matches.length > 1 || conflictingIdentity)
-    throw Object.assign(new Error('Product code conflict; review the product identity.'), { statusCode: 409 });
+    throw Object.assign(new Error('Product code conflict; review the product identity.'), {
+      statusCode: 409,
+    });
   return target;
 }
 function destinationVersion(item) {
-  return item ? [item._id, item.catalogue_source_id, fingerprint(item), item.unit_id, item.category_id, item.tax_id].join(':') : null;
+  return item
+    ? [
+        item._id,
+        item.catalogue_source_id,
+        fingerprint(item),
+        item.unit_id,
+        item.category_id,
+        item.tax_id,
+      ].join(':')
+    : null;
 }
 async function distribute(req, ids, requested = 'all', expectedSource, expectedDestination) {
   const c = await context(req),
@@ -152,7 +163,10 @@ async function distribute(req, ids, requested = 'all', expectedSource, expectedD
     });
     if (!source) throw new Error('A product is unavailable in the selected branch.');
     if (expectedSource && fingerprint(source) !== expectedSource)
-      throw Object.assign(new Error('The product changed after review. Review it again before sharing.'), { statusCode: 409 });
+      throw Object.assign(
+        new Error('The product changed after review. Review it again before sharing.'),
+        { statusCode: 409 }
+      );
     const root = String(source.catalogue_source_id || source._id);
     const outcomes = [];
     await items.updateOne(
@@ -171,7 +185,9 @@ async function distribute(req, ids, requested = 'all', expectedSource, expectedD
       try {
         const target = await destinationItem(items, c.licenseId, branchId, source);
         if (expectedDestination !== undefined && destinationVersion(target) !== expectedDestination)
-          throw new Error('The destination product changed after review. Review the current details again.');
+          throw new Error(
+            'The destination product changed after review. Review the current details again.'
+          );
         if (holds.active(target, source.selling_price)) throw new Error(holds.message);
         const codes = require('../utils/item-barcodes');
         const collision = await codes.findConflict(items, codes.codes(source), {
@@ -313,8 +329,11 @@ async function distribute(req, ids, requested = 'all', expectedSource, expectedD
             license: oid(c.licenseId),
             ...(target ? { updated_date: target.updated_date ?? null } : {}),
             ...(expectedDestination !== undefined && target
-              ? Object.fromEntries([...fields, 'catalogue_source_id', 'category_id', 'unit_id', 'tax_id']
-                  .map(key => [key, { $eq: target[key] ?? null }]))
+              ? Object.fromEntries(
+                  [...fields, 'catalogue_source_id', 'category_id', 'unit_id', 'tax_id'].map(
+                    (key) => [key, { $eq: target[key] ?? null }]
+                  )
+                )
               : {}),
             ...(expectedDestination === null ? { branch_id: { $exists: false } } : {}),
             ...holds.writable(source.selling_price),
@@ -502,4 +521,15 @@ function start({ tenants }) {
     clearInterval(timer);
   };
 }
-module.exports = { destinationItem, destinationVersion, policy, distribute, automatic, context, fields, fingerprint, drain, start };
+module.exports = {
+  destinationItem,
+  destinationVersion,
+  policy,
+  distribute,
+  automatic,
+  context,
+  fields,
+  fingerprint,
+  drain,
+  start,
+};

@@ -30,10 +30,22 @@ function discountedCatalogLine(price, quantity, tax, type, amount, percent, fact
   const rate = Math.round(tax * 100);
   const fixed = Math.round(amount * factor);
   const bp = Math.round(percent * 100);
-  if (![factor, unit, weight, rate, fixed, bp].every(Number.isSafeInteger) ||
-      factor <= 0 || unit <= 0 || weight <= 0 || rate < 0 || fixed < 0 || bp < 0 || bp > 10000 ||
-      unit / factor !== price || weight / 1000 !== quantity || rate / 100 !== tax ||
-      fixed / factor !== amount || bp / 100 !== percent) return;
+  if (
+    ![factor, unit, weight, rate, fixed, bp].every(Number.isSafeInteger) ||
+    factor <= 0 ||
+    unit <= 0 ||
+    weight <= 0 ||
+    rate < 0 ||
+    fixed < 0 ||
+    bp < 0 ||
+    bp > 10000 ||
+    unit / factor !== price ||
+    weight / 1000 !== quantity ||
+    rate / 100 !== tax ||
+    fixed / factor !== amount ||
+    bp / 100 !== percent
+  )
+    return;
 
   const full = 10000n;
   const taxRate = BigInt(rate);
@@ -52,7 +64,8 @@ function discountedCatalogLine(price, quantity, tax, type, amount, percent, fact
   const value = (n, d) => {
     const den = d * currency;
     // Cancel common factors before converting large intermediates to Number.
-    let a = n, b = den;
+    let a = n,
+      b = den;
     while (b) [a, b] = [b, a % b];
     return Number(n / a) / Number(den / a);
   };
@@ -101,7 +114,8 @@ function computeLineTax(line) {
     itemAmount = sellingPrice * itemQuantity;
   }
 
-  const roundTax = amount => Math.round((amount + Number.EPSILON) * currencyFactor) / currencyFactor;
+  const roundTax = (amount) =>
+    Math.round((amount + Number.EPSILON) * currencyFactor) / currencyFactor;
   let total;
   let tax;
   let taxForItem;
@@ -110,10 +124,21 @@ function computeLineTax(line) {
   let effectiveTax = itemTax;
   let effectiveTaxType = taxType;
 
-  if ((discountAmount > 0 || discountPercentage > 0) && !line.roundGrossUnit &&
-      itemAmount === sellingPrice * itemQuantity && !(gstAmount > 0 && itemTax <= 0)) {
-    const priced = discountedCatalogLine(sellingPrice, itemQuantity, itemTax, taxType,
-      discountAmount, discountPercentage, currencyFactor);
+  if (
+    (discountAmount > 0 || discountPercentage > 0) &&
+    !line.roundGrossUnit &&
+    itemAmount === sellingPrice * itemQuantity &&
+    !(gstAmount > 0 && itemTax <= 0)
+  ) {
+    const priced = discountedCatalogLine(
+      sellingPrice,
+      itemQuantity,
+      itemTax,
+      taxType,
+      discountAmount,
+      discountPercentage,
+      currencyFactor
+    );
     if (priced) return priced;
   }
 
@@ -171,10 +196,18 @@ function computeLineTax(line) {
     const taxNumerator = base * rate;
     const gross = base * (10000 + rate);
     const denominator = currencyFactor * divisor;
-    if (!line.roundGrossUnit && sellingPrice > 0 && quantity > 0 &&
-        priceMinor / currencyFactor === sellingPrice && rate / 100 === itemTax &&
-        quantity / scale === itemQuantity && itemAmount === sellingPrice * itemQuantity &&
-        [priceMinor, rate, quantity, base, taxNumerator, denominator, gross].every(Number.isSafeInteger)) {
+    if (
+      !line.roundGrossUnit &&
+      sellingPrice > 0 &&
+      quantity > 0 &&
+      priceMinor / currencyFactor === sellingPrice &&
+      rate / 100 === itemTax &&
+      quantity / scale === itemQuantity &&
+      itemAmount === sellingPrice * itemQuantity &&
+      [priceMinor, rate, quantity, base, taxNumerator, denominator, gross].every(
+        Number.isSafeInteger
+      )
+    ) {
       tax = taxNumerator / denominator;
       total = gross / denominator;
       taxForItem = Math.round(taxNumerator / divisor) / currencyFactor;

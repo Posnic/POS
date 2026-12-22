@@ -185,7 +185,8 @@ const roundQty = (value) => Math.round(toNumberSafe(value, 0) * 1000) / 1000;
 function recordedReturnLineTotal(line) {
   const value = line.total_amount ?? line.total ?? line.items_total;
   return value != null && String(value).trim() !== '' && Number.isFinite(Number(value))
-    ? Number(value) : toNumberSafe(line.item_quantity) * toNumberSafe(line.item_price);
+    ? Number(value)
+    : toNumberSafe(line.item_quantity) * toNumberSafe(line.item_price);
 }
 
 const normalizeReturnItemKey = (item = {}) =>
@@ -297,16 +298,33 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const sales = db.collection('sales');
     const filter = {
-      ...scope, _id:sale._id, sales_id:sale.sales_id, created_by_id:sale.created_by_id,
-      sales_total:sale.sales_total, payment_status:sale.payment_status, sale_process:sale.sale_process,
-      items_return_total:sale.items_return_total ?? null, refund_reconciliation_pending:{$ne:true},
-      payment_correction_pending:{$ne:true}, is_deleted:{$nin:[true,1,'1']},
+      ...scope,
+      _id: sale._id,
+      sales_id: sale.sales_id,
+      created_by_id: sale.created_by_id,
+      sales_total: sale.sales_total,
+      payment_status: sale.payment_status,
+      sale_process: sale.sale_process,
+      items_return_total: sale.items_return_total ?? null,
+      refund_reconciliation_pending: { $ne: true },
+      payment_correction_pending: { $ne: true },
+      is_deleted: { $nin: [true, 1, '1'] },
     };
-    const result = await sales.updateOne({...filter,assist_posting_pending:true},
-      require('../services/checkout-audit').finishPosting(filter, sale, true));
+    const result = await sales.updateOne(
+      { ...filter, assist_posting_pending: true },
+      require('../services/checkout-audit').finishPosting(filter, sale, true)
+    );
     if (result.modifiedCount === 1) return true;
-    return Boolean(await sales.findOne({...filter,assist_posting_pending:{$exists:false},
-      assist_stock_repaired_at:{$exists:true}}, {projection:{_id:1}}));
+    return Boolean(
+      await sales.findOne(
+        {
+          ...filter,
+          assist_posting_pending: { $exists: false },
+          assist_stock_repaired_at: { $exists: true },
+        },
+        { projection: { _id: 1 } }
+      )
+    );
   }
 
   async create(data, { SaleModel } = {}) {
@@ -317,23 +335,44 @@ class SalesRepository {
     } catch (error) {
       // Only reconcile a fresh checkout attempt. A competing receipt with the
       // same transaction key must never run this attempt's stock posting.
-      if (data._id || !doc._id || !doc.license || !doc.branch_id ||
-          !/^assist-(cash|hold)-[a-f0-9]{24}$/.test(doc.billing_transaction_id || '') ||
-          error.code === 11000 || error instanceof mongoose.Error.ValidationError) throw error;
+      if (
+        data._id ||
+        !doc._id ||
+        !doc.license ||
+        !doc.branch_id ||
+        !/^assist-(cash|hold)-[a-f0-9]{24}$/.test(doc.billing_transaction_id || '') ||
+        error.code === 11000 ||
+        error instanceof mongoose.Error.ValidationError
+      )
+        throw error;
       let saved;
       try {
-        saved = await Model.collection.findOne({
-          _id: doc._id, license: doc.license, branch_id: doc.branch_id,
-          billing_transaction_id: doc.billing_transaction_id,
-          sales_id: doc.sales_id, sales_total: doc.sales_total,
-          payment_status: doc.payment_status,
-        }, { readPreference: 'primary', readConcern: { level: 'majority' } });
+        saved = await Model.collection.findOne(
+          {
+            _id: doc._id,
+            license: doc.license,
+            branch_id: doc.branch_id,
+            billing_transaction_id: doc.billing_transaction_id,
+            sales_id: doc.sales_id,
+            sales_total: doc.sales_total,
+            payment_status: doc.payment_status,
+          },
+          { readPreference: 'primary', readConcern: { level: 'majority' } }
+        );
       } catch (lookupError) {
-        throw Object.assign(new Error('Checkout verification unavailable', { cause: lookupError }), { checkoutUncertain: true });
+        throw Object.assign(
+          new Error('Checkout verification unavailable', { cause: lookupError }),
+          { checkoutUncertain: true }
+        );
       }
       if (saved) return Model.hydrate(saved);
-      if (/Network|Timeout|WriteConcern/.test(error.name) || error.hasErrorLabel?.('RetryableWriteError'))
-        throw Object.assign(new Error('Checkout outcome unknown', { cause: error }), { checkoutUncertain: true });
+      if (
+        /Network|Timeout|WriteConcern/.test(error.name) ||
+        error.hasErrorLabel?.('RetryableWriteError')
+      )
+        throw Object.assign(new Error('Checkout outcome unknown', { cause: error }), {
+          checkoutUncertain: true,
+        });
       throw error;
     }
     return doc;
@@ -365,8 +404,15 @@ class SalesRepository {
 
       if (sessionDates) filter.date = sessionDates;
       let saleDoc = snapshot || (await salesCollection.findOne(filter));
-      if (sessionDates && (!saleDoc || !(saleDoc.date instanceof Date &&
-          saleDoc.date >= sessionDates.$gte && saleDoc.date <= sessionDates.$lte))) {
+      if (
+        sessionDates &&
+        (!saleDoc ||
+          !(
+            saleDoc.date instanceof Date &&
+            saleDoc.date >= sessionDates.$gte &&
+            saleDoc.date <= sessionDates.$lte
+          ))
+      ) {
         return { status: false, data: null, message: 'Sale not found' };
       }
 
@@ -2047,10 +2093,17 @@ class SalesRepository {
             // lookup can become stale while another receipt changes the SKU.
             const itemDoc = await itemsCollection.findOneAndUpdate(
               { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
-              [{ $set: {
-                available_quantity: stockBalanceExpression({ $ifNull: ['$available_quantity', 0] }, itemQty),
-                updated_date: now,
-              } }],
+              [
+                {
+                  $set: {
+                    available_quantity: stockBalanceExpression(
+                      { $ifNull: ['$available_quantity', 0] },
+                      itemQty
+                    ),
+                    updated_date: now,
+                  },
+                },
+              ],
               { returnDocument: 'before', includeResultMetadata: false }
             );
             if (!itemDoc) continue;
@@ -4818,10 +4871,24 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId, preview = false, expectedRefund, expectedVersion, recordRefundAudit, beforeRefund, reviewExpires, conflictRetries = 0 } = {}) {
+  async returnSalesOrder(
+    payload = {},
+    {
+      SaleModel,
+      deviceId,
+      preview = false,
+      expectedRefund,
+      expectedVersion,
+      recordRefundAudit,
+      beforeRefund,
+      reviewExpires,
+      conflictRetries = 0,
+    } = {}
+  ) {
     let returnLockContext = null;
     let refundSession;
-    const incompleteRefund = 'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
+    const incompleteRefund =
+      'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
       const { salesCollection, saleObjectId, licenseFilter, signature, token } = returnLockContext;
@@ -4898,7 +4965,7 @@ class SalesRepository {
       }
 
       if (saleDocument.refund_reconciliation_pending) {
-        return {status:false, statusCode:409, data:null, message:incompleteRefund};
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
       }
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
@@ -4951,14 +5018,24 @@ class SalesRepository {
       // Older tills retain content-based duplicate detection.
       const expectedCount = payload.expected_return_count;
       const versioned = expectedCount !== undefined;
-      const priorCount = Array.isArray(saleDocument.items_return) ? saleDocument.items_return.length : 0;
-      if (versioned && (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount !== priorCount)) {
+      const priorCount = Array.isArray(saleDocument.items_return)
+        ? saleDocument.items_return.length
+        : 0;
+      if (
+        versioned &&
+        (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount !== priorCount)
+      ) {
         return {
-          status: false, statusCode: 409, data: null,
+          status: false,
+          statusCode: 409,
+          data: null,
           message: 'Return history changed. Reopen the receipt and review the remaining items.',
         };
       }
-      if (!versioned && existingReturnTransactions.some((entry) => entry?.signature === returnSignature)) {
+      if (
+        !versioned &&
+        existingReturnTransactions.some((entry) => entry?.signature === returnSignature)
+      ) {
         return {
           status: false,
           statusCode: 409,
@@ -4996,7 +5073,11 @@ class SalesRepository {
               },
               versioned
                 ? { [`items_return.${expectedCount}`]: { $exists: false } }
-                : { return_refund_transactions: { $not: { $elemMatch: { signature: returnSignature } } } },
+                : {
+                    return_refund_transactions: {
+                      $not: { $elemMatch: { signature: returnSignature } },
+                    },
+                  },
             ],
           },
           {
@@ -5017,9 +5098,10 @@ class SalesRepository {
             status: false,
             statusCode: 409,
             data: null,
-            message: reviewExpires && reviewExpires <= new Date()
-              ? 'This review expired. Check Sales History before retrying.'
-              : 'Refund is already processing or already completed for this sale',
+            message:
+              reviewExpires && reviewExpires <= new Date()
+                ? 'This review expired. Check Sales History before retrying.'
+                : 'Refund is already processing or already completed for this sale',
           };
         }
 
@@ -5116,7 +5198,7 @@ class SalesRepository {
           if (line?.[key] == null) continue;
           const value = toNumberSafe(line[key]);
           const precision = key === 'tax_amount' ? currencyDigits : 4;
-          const share = round(value * quantity / Number(line.item_quantity), precision);
+          const share = round((value * quantity) / Number(line.item_quantity), precision);
           result[key] = remaining ? round(value - share, precision) : share;
         }
         return result;
@@ -5131,15 +5213,18 @@ class SalesRepository {
         const remainingQty = roundQty(originalQty - returnedQty);
         if (remainingQty <= 0) continue;
         const gross = recordedReturnLineTotal(line);
-        const returnedGross = round(gross * returnedQty / originalQty, currencyDigits);
+        const returnedGross = round((gross * returnedQty) / originalQty, currencyDigits);
         itemsSale.push({
           ...line,
           item_quantity: remainingQty,
           ...allocatedTax(line, returnedQty, true),
           total_amount: round(gross - returnedGross, currencyDigits),
-          ...(line.company_price_total != null ? {
-            company_price_total: toNumberSafe(line.company_price_total) * remainingQty / originalQty,
-          } : {}),
+          ...(line.company_price_total != null
+            ? {
+                company_price_total:
+                  (toNumberSafe(line.company_price_total) * remainingQty) / originalQty,
+              }
+            : {}),
         });
       }
 
@@ -5169,16 +5254,38 @@ class SalesRepository {
         };
 
         // Validate every returned line before persisting the receipt or restocking any SKU.
-        const [itemDoc] = await itemsCollection.aggregate([
-          { $match: itemFilter },
-          { $set: { returnOpeningBalance: { $convert: { input: balanceInput, to: 'double', onError: null } } } },
-        ]).toArray();
+        const [itemDoc] = await itemsCollection
+          .aggregate([
+            { $match: itemFilter },
+            {
+              $set: {
+                returnOpeningBalance: {
+                  $convert: { input: balanceInput, to: 'double', onError: null },
+                },
+              },
+            },
+          ])
+          .toArray();
         if (!itemDoc) {
-          throw Object.assign(new Error('A returned item is missing from the catalog. Review the receipt before retrying.'), { status: 409 });
+          throw Object.assign(
+            new Error(
+              'A returned item is missing from the catalog. Review the receipt before retrying.'
+            ),
+            { status: 409 }
+          );
         }
-        if ((itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') &&
-            !Number.isFinite(itemDoc.returnOpeningBalance)) {
-          throw Object.assign(new Error('Correct the stock balance for ' + (itemDoc.name || rawItemId) + ' before retrying this return.'), { status: 409 });
+        if (
+          (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') &&
+          !Number.isFinite(itemDoc.returnOpeningBalance)
+        ) {
+          throw Object.assign(
+            new Error(
+              'Correct the stock balance for ' +
+                (itemDoc.name || rawItemId) +
+                ' before retrying this return.'
+            ),
+            { status: 409 }
+          );
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
@@ -5197,9 +5304,10 @@ class SalesRepository {
         const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
         // Paid line totals include line-level discounts and tax. Allocate the
         // remaining recorded value in proportion to the quantity coming back.
-        const totalAmount = originalQty > 0
-          ? round(recordedReturnLineTotal(originalLine) * qty / originalQty, currencyDigits)
-          : toNumberSafe(item.total_amount ?? qty * price);
+        const totalAmount =
+          originalQty > 0
+            ? round((recordedReturnLineTotal(originalLine) * qty) / originalQty, currencyDigits)
+            : toNumberSafe(item.total_amount ?? qty * price);
         const companyPrice =
           originalQty > 0 && Number.isFinite(Number(originalLine?.company_price_total))
             ? (qty * Number(originalLine.company_price_total)) / originalQty
@@ -5215,26 +5323,43 @@ class SalesRepository {
         const discountPercentage = discountAmountRaw === 0 ? discountPercentageRaw : 0;
 
         const storedTaxType = originalLine?.tax_type ?? item.tax_type;
-        const taxType = ['exc', 'exclusive'].includes(String(storedTaxType).toLowerCase()) ? 'exclusive' : 'inclusive';
-        const taxSource = originalLine?.tax ?? originalLine?.tax_rate ?? originalLine?.item_tax_rate;
+        const taxType = ['exc', 'exclusive'].includes(String(storedTaxType).toLowerCase())
+          ? 'exclusive'
+          : 'inclusive';
+        const taxSource =
+          originalLine?.tax ?? originalLine?.tax_rate ?? originalLine?.item_tax_rate;
         const components = allocatedTax(originalLine, qty);
-        const igst = components.igst_tax || 0, cgst = components.cgst_tax || 0, sgst = components.sgst_tax || 0;
+        const igst = components.igst_tax || 0,
+          cgst = components.cgst_tax || 0,
+          sgst = components.sgst_tax || 0;
         const taxAmount = components.tax_amount ?? (igst || cgst + sgst);
         const taxValue = toNumberSafe(taxSource, 0);
 
         // Only a server-held Assist review can change the native restock policy.
-        const damaged = (preview || expectedRefund !== undefined) && item.refund_condition === 'damaged';
+        const damaged =
+          (preview || expectedRefund !== undefined) && item.refund_condition === 'damaged';
         const tracked = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
-        const restock = tracked && !damaged
-          ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty) : 0;
-        effects.push({key:normalizeReturnItemKey(item), tracked, restock, damaged});
+        const restock =
+          tracked && !damaged
+            ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
+            : 0;
+        effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
         const returnPrefixId = `${returnId}-${itemsReturn.length + 1}`;
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
           item_status: process,
-          ...(damaged ? {refund_condition:'damaged', restocked_quantity:0,
-            ...(!(originalQty>0 && Number(originalLine?.company_price_total)>0 && Number.isFinite(Number(originalLine.company_price_total))) && {cost_unverified:true})} : {}),
+          ...(damaged
+            ? {
+                refund_condition: 'damaged',
+                restocked_quantity: 0,
+                ...(!(
+                  originalQty > 0 &&
+                  Number(originalLine?.company_price_total) > 0 &&
+                  Number.isFinite(Number(originalLine.company_price_total))
+                ) && { cost_unverified: true }),
+              }
+            : {}),
           return: returnFlag,
           item_name: originalLine?.item_name || item.item_name,
           item_sku:
@@ -5271,15 +5396,22 @@ class SalesRepository {
         itemsTotalAmount += totalAmount;
       }
 
-      const invoiceDiscountType = String(saleDocument.extra_discount_type || '').trim().toLowerCase();
+      const invoiceDiscountType = String(saleDocument.extra_discount_type || '')
+        .trim()
+        .toLowerCase();
       const invoicePercentage = ['percent', 'percentage'].includes(invoiceDiscountType);
       const invoiceAmount = ['amount', 'flat', 'price', 'fixed'].includes(invoiceDiscountType);
-      const returnDiscountType = invoicePercentage ? 'percent' : invoiceAmount ? 'amount' : payload.extra_discount_type;
-      const discountValue = toNumberSafe(invoicePercentage || invoiceAmount
-        ? saleDocument.extra_discount : payload.extra_discount, 0);
-      let extraDiscount = returnDiscountType === 'percent'
-        ? (itemsTotalAmount * discountValue) / 100
-        : discountValue;
+      const returnDiscountType = invoicePercentage
+        ? 'percent'
+        : invoiceAmount
+          ? 'amount'
+          : payload.extra_discount_type;
+      const discountValue = toNumberSafe(
+        invoicePercentage || invoiceAmount ? saleDocument.extra_discount : payload.extra_discount,
+        0
+      );
+      let extraDiscount =
+        returnDiscountType === 'percent' ? (itemsTotalAmount * discountValue) / 100 : discountValue;
       let originalBillDiscount;
       if ((invoiceAmount || invoicePercentage) && discountValue > 0) {
         const lineTotal = (sum, line) => sum + recordedReturnLineTotal(line);
@@ -5291,91 +5423,167 @@ class SalesRepository {
           allocatedDiscount += toNumberSafe(history?.extraDiscount, 0);
         }
         const originalTotal = previouslyReturned + saleDocument.items.reduce(lineTotal, 0);
-        const percentageDiscountAt = gross => {
+        const percentageDiscountAt = (gross) => {
           // Checkout rounds the payable amount. At a half cent, rounding the discount differs.
-          const net = require('../services/sale-header').round2(gross - gross * (discountValue / 100), currencyDigits);
+          const net = require('../services/sale-header').round2(
+            gross - gross * (discountValue / 100),
+            currencyDigits
+          );
           return round(gross - net, currencyDigits);
         };
-        originalBillDiscount = invoicePercentage ? percentageDiscountAt(originalTotal) : discountValue;
+        originalBillDiscount = invoicePercentage
+          ? percentageDiscountAt(originalTotal)
+          : discountValue;
         // Allocate against cumulative gross value, then carry the remaining cents on the receipt.
         const returnedGross = previouslyReturned + itemsTotalAmount;
         const cumulativeDiscount = invoicePercentage
           ? percentageDiscountAt(returnedGross)
-          : originalTotal > 0 ? round(discountValue * returnedGross / originalTotal, currencyDigits) : 0;
-        extraDiscount = Math.max(0, Math.min(itemsTotalAmount, round(cumulativeDiscount - allocatedDiscount, currencyDigits)));
+          : originalTotal > 0
+            ? round((discountValue * returnedGross) / originalTotal, currencyDigits)
+            : 0;
+        extraDiscount = Math.max(
+          0,
+          Math.min(itemsTotalAmount, round(cumulativeDiscount - allocatedDiscount, currencyDigits))
+        );
       }
       const itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
-      const promotionValue = toNumberSafe(saleDocument.coupon_discount_value, 0) +
+      const promotionValue =
+        toNumberSafe(saleDocument.coupon_discount_value, 0) +
         toNumberSafe(saleDocument.loyalty_redeem_value, 0);
       let remainingPaidTotal;
       const roundOffCheck = payload.round_off_check === true;
       let returnItemsTotalAmount = roundOffCheck
-        ? round(itemsTotMinusExtraDisc) : itemsTotMinusExtraDisc;
-      const sumLines = lines => lines.reduce((sum, line) => sum + recordedReturnLineTotal(line), 0);
-      const history = (saleDocument.items_return || []).map(block => block?.returnArray);
-      const priorGross = history.reduce((sum, entry) => sum + sumLines(entry?.returnValue || []), 0);
+        ? round(itemsTotMinusExtraDisc)
+        : itemsTotMinusExtraDisc;
+      const sumLines = (lines) =>
+        lines.reduce((sum, line) => sum + recordedReturnLineTotal(line), 0);
+      const history = (saleDocument.items_return || []).map((block) => block?.returnArray);
+      const priorGross = history.reduce(
+        (sum, entry) => sum + sumLines(entry?.returnValue || []),
+        0
+      );
       const originalGross = priorGross + sumLines(originalSaleItems);
-      const netMerchandise = round(originalGross - (originalBillDiscount || 0) - promotionValue +
-        toNumberSafe(saleDocument.sales_round_off, 0), currencyDigits);
+      const netMerchandise = round(
+        originalGross -
+          (originalBillDiscount || 0) -
+          promotionValue +
+          toNumberSafe(saleDocument.sales_round_off, 0),
+        currencyDigits
+      );
       const recordedTotal = toNumberSafe(saleDocument.sales_total, 0);
       // Older checkouts omitted promotional fields. When the saved tender
       // independently confirms a lower total, honour that payment on returns.
       const tender = saleDocument.multi_payment;
-      const hasTender = tender && !Array.isArray(tender) && typeof tender === 'object' &&
+      const hasTender =
+        tender &&
+        !Array.isArray(tender) &&
+        typeof tender === 'object' &&
         Object.keys(tender).length > 0;
-      const tenderTotal = hasTender && round(Object.values(tender).reduce(
-        (sum, amount) => sum + toNumberSafe(amount, 0), 0), currencyDigits);
-      const hasVerifiedLowerPayment = saleDocument.sales_total != null && hasTender &&
-        tenderTotal === recordedTotal && recordedTotal < netMerchandise;
+      const tenderTotal =
+        hasTender &&
+        round(
+          Object.values(tender).reduce((sum, amount) => sum + toNumberSafe(amount, 0), 0),
+          currencyDigits
+        );
+      const hasVerifiedLowerPayment =
+        saleDocument.sales_total != null &&
+        hasTender &&
+        tenderTotal === recordedTotal &&
+        recordedTotal < netMerchandise;
       // A rounded checkout can be above or below the sum of its lines.
       // Allocate that difference across returns using the original receipt.
       // Weighed lines retain fractions of a minor unit. Reconstructing a
       // percentage discount from rounded return lines can differ by one unit.
-      const cashMatches = Number.isFinite(saleDocument.cash_received) && Number.isFinite(saleDocument.change_due) &&
-        round(saleDocument.cash_received - saleDocument.change_due, currencyDigits) === recordedTotal;
+      const cashMatches =
+        Number.isFinite(saleDocument.cash_received) &&
+        Number.isFinite(saleDocument.change_due) &&
+        round(saleDocument.cash_received - saleDocument.change_due, currencyDigits) ===
+          recordedTotal;
       const roundingDelta = round(Math.abs(recordedTotal - netMerchandise), currencyDigits);
-      const reconciledCash = cashMatches && roundingDelta <= 1 / (10 ** currencyDigits) &&
-        !saleDocument.delivery_fee && !saleDocument.charges?.length && !promotionValue;
+      const reconciledCash =
+        cashMatches &&
+        roundingDelta <= 1 / 10 ** currencyDigits &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !promotionValue;
       const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
-      const roundedReceipt = saleDocument.sales_total != null &&
+      const roundedReceipt =
+        saleDocument.sales_total != null &&
         ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
           (reconciledCash && (roundingDelta > 0 || receiptRounding !== 0)));
       if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
         // Split the paid merchandise amount cumulatively so that separate
         // visits cannot create extra cash or lose a cent.
-        const priorPaid = history.reduce((sum, entry) => sum + toNumberSafe(entry?.itemsTotalAmount, 0), 0);
-        const paid = Math.max(0, reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal));
-        const share = originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
-        returnItemsTotalAmount = Math.max(0, round(round(paid * share, currencyDigits) - priorPaid, currencyDigits));
-        remainingPaidTotal = Math.max(0, round(paid - priorPaid - returnItemsTotalAmount, currencyDigits));
+        const priorPaid = history.reduce(
+          (sum, entry) => sum + toNumberSafe(entry?.itemsTotalAmount, 0),
+          0
+        );
+        const paid = Math.max(
+          0,
+          reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal)
+        );
+        const share =
+          originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
+        returnItemsTotalAmount = Math.max(
+          0,
+          round(round(paid * share, currencyDigits) - priorPaid, currencyDigits)
+        );
+        remainingPaidTotal = Math.max(
+          0,
+          round(paid - priorPaid - returnItemsTotalAmount, currencyDigits)
+        );
       }
-      const roundOffValue = promotionValue > 0 || hasVerifiedLowerPayment ? 0
-        : round(returnItemsTotalAmount - itemsTotMinusExtraDisc, currencyDigits);
+      const roundOffValue =
+        promotionValue > 0 || hasVerifiedLowerPayment
+          ? 0
+          : round(returnItemsTotalAmount - itemsTotMinusExtraDisc, currencyDigits);
 
-      const receiptVersion = preview || expectedVersion
-        ? require('../utils/refund-version').version(saleDocument)
-        : undefined;
-      const changedStock = expectedRefund !== undefined && returnItems.some((line,i) =>
-        line.reviewed_restock !== undefined && (line.reviewed_restock !== effects[i]?.restock ||
-          line.reviewed_tracking !== effects[i]?.tracked));
-      if (expectedRefund !== undefined && (changedStock || round(returnItemsTotalAmount, currencyDigits) !== expectedRefund || receiptVersion !== expectedVersion ||
-          !['paid','completed'].includes(String(saleDocument.payment_status).toLowerCase()))) {
+      const receiptVersion =
+        preview || expectedVersion
+          ? require('../utils/refund-version').version(saleDocument)
+          : undefined;
+      const changedStock =
+        expectedRefund !== undefined &&
+        returnItems.some(
+          (line, i) =>
+            line.reviewed_restock !== undefined &&
+            (line.reviewed_restock !== effects[i]?.restock ||
+              line.reviewed_tracking !== effects[i]?.tracked)
+        );
+      if (
+        expectedRefund !== undefined &&
+        (changedStock ||
+          round(returnItemsTotalAmount, currencyDigits) !== expectedRefund ||
+          receiptVersion !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase()))
+      ) {
         await releaseReturnLock();
-        return {status:false,statusCode:409,message:'The refund changed. Preview it again before confirming.'};
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'The refund changed. Preview it again before confirming.',
+        };
       }
       if (preview) {
-        return { status: true, data: {
-          currencyDigits,
-          return_amount: round(returnItemsTotalAmount, currencyDigits),
-          expected_return_count: priorCount, receipt_version:receiptVersion,
-          // Use the same line identity and precision as the over-return check.
-          stock_effects: effects,
-          line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
-            const returned = previouslyReturnedQtyByItem.get(key) || 0;
-            return { key, remaining, returned, purchased: roundQty(remaining + returned) };
-          }),
-          items: itemsReturn.map(line => ({ name: line.item_name, quantity: line.item_quantity })),
-        } };
+        return {
+          status: true,
+          data: {
+            currencyDigits,
+            return_amount: round(returnItemsTotalAmount, currencyDigits),
+            expected_return_count: priorCount,
+            receipt_version: receiptVersion,
+            // Use the same line identity and precision as the over-return check.
+            stock_effects: effects,
+            line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
+              const returned = previouslyReturnedQtyByItem.get(key) || 0;
+              return { key, remaining, returned, purchased: roundQty(remaining + returned) };
+            }),
+            items: itemsReturn.map((line) => ({
+              name: line.item_name,
+              quantity: line.item_quantity,
+            })),
+          },
+        };
       }
 
       const returnRegisterId =
@@ -5403,11 +5611,14 @@ class SalesRepository {
       };
 
       const topology = db.client?.topology?.description;
-      if (topology?.type === 'Sharded' || [...(topology?.servers?.values() || [])].some(server=>server.type==='RSPrimary')) {
+      if (
+        topology?.type === 'Sharded' ||
+        [...(topology?.servers?.values() || [])].some((server) => server.type === 'RSPrimary')
+      ) {
         refundSession = db.client.startSession();
-        refundSession.startTransaction({writeConcern:{w:'majority'}});
+        refundSession.startTransaction({ writeConcern: { w: 'majority' } });
       }
-      const refundOptions = refundSession ? {session:refundSession} : {};
+      const refundOptions = refundSession ? { session: refundSession } : {};
       let fullLoyaltyReturn = false;
       const pushReturnResult = await salesCollection.updateOne(
         {
@@ -5418,7 +5629,12 @@ class SalesRepository {
         require('../services/business-item-origin').withOriginalItemFacts(
           saleDocument,
           {
-            $set: {refund_reconciliation_pending: {return_id:itemsReturnData.returnArray.returnId, started_at:now}},
+            $set: {
+              refund_reconciliation_pending: {
+                return_id: itemsReturnData.returnArray.returnId,
+                started_at: now,
+              },
+            },
             $push: {
               items_return: itemsReturnData,
               return_refund_transactions: {
@@ -5435,7 +5651,8 @@ class SalesRepository {
             },
           },
           now
-        ), refundOptions
+        ),
+        refundOptions
       );
 
       if (!pushReturnResult.modifiedCount) {
@@ -5509,7 +5726,11 @@ class SalesRepository {
           };
           // An acknowledgement can be lost after the stock log is inserted.
           // Retry only the idempotent log upsert. The item balance already changed.
-          const writeLog = () => stockLogsRepository.createStockLog(stockLog, refundSession && {db,session:refundSession});
+          const writeLog = () =>
+            stockLogsRepository.createStockLog(
+              stockLog,
+              refundSession && { db, session: refundSession }
+            );
           const logged = await writeLog();
           if (!logged.status && (refundSession || !(await writeLog()).status))
             throw new Error('Refund stock movement could not be recorded');
@@ -5524,18 +5745,30 @@ class SalesRepository {
             await refundSession.endSession();
             refundSession = null;
             const delay = Math.min(250, 10 * 2 ** conflictRetries);
-            await new Promise(resolve => setTimeout(resolve, delay + Math.floor(Math.random() * delay)));
-            return this.returnSalesOrder(payload, { SaleModel, deviceId, preview, expectedRefund, expectedVersion,
-              recordRefundAudit, beforeRefund, reviewExpires, conflictRetries: conflictRetries + 1 });
+            await new Promise((resolve) =>
+              setTimeout(resolve, delay + Math.floor(Math.random() * delay))
+            );
+            return this.returnSalesOrder(payload, {
+              SaleModel,
+              deviceId,
+              preview,
+              expectedRefund,
+              expectedVersion,
+              recordRefundAudit,
+              beforeRefund,
+              reviewExpires,
+              conflictRetries: conflictRetries + 1,
+            });
           }
         }
         console.error('Error updating stock for return sale:', e);
-        throw Object.assign(new Error(incompleteRefund), {status:409});
+        throw Object.assign(new Error(incompleteRefund), { status: 409 });
       }
 
       try {
         saleDocument =
-          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter }, refundOptions)) || saleDocument;
+          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter }, refundOptions)) ||
+          saleDocument;
 
         const extra_discount = Number(saleDocument.extra_discount || 0);
         let return_extra_discount = 0;
@@ -5716,9 +5949,20 @@ class SalesRepository {
           );
         }
 
-        const sale_subtotal_amount = Math.max(base_sale_subtotal - (return_sale_subtotal_amount - toNumberSafe(saleDocument.items_return_subtotal)), 0);
-        const sale_discount_amount = Math.max(base_sale_discount - (return_sale_discount_amount - toNumberSafe(saleDocument.return_discount)), 0);
-        const sale_tax_amount = Math.max(base_sale_tax - (return_sale_tax_amount - toNumberSafe(saleDocument.return_tax)), 0);
+        const sale_subtotal_amount = Math.max(
+          base_sale_subtotal -
+            (return_sale_subtotal_amount - toNumberSafe(saleDocument.items_return_subtotal)),
+          0
+        );
+        const sale_discount_amount = Math.max(
+          base_sale_discount -
+            (return_sale_discount_amount - toNumberSafe(saleDocument.return_discount)),
+          0
+        );
+        const sale_tax_amount = Math.max(
+          base_sale_tax - (return_sale_tax_amount - toNumberSafe(saleDocument.return_tax)),
+          0
+        );
 
         let sale_company_amount = itemsArray.reduce((sum, row) => {
           if (!row || typeof row !== 'object') return sum;
@@ -5730,16 +5974,22 @@ class SalesRepository {
           sale_company_amount = 0;
         }
 
-        const updatedRoundOffValue = roundedReceipt && promotionValue === 0
-          ? receiptRounding - return_round_off
-          : roundOffCheck ? round(sale_total_amount) - sale_total_amount : 0;
+        const updatedRoundOffValue =
+          roundedReceipt && promotionValue === 0
+            ? receiptRounding - return_round_off
+            : roundOffCheck
+              ? round(sale_total_amount) - sale_total_amount
+              : 0;
         const updatedItemsTotalAmount = roundOffCheck
           ? round(sale_total_amount)
           : sale_total_amount;
 
         let extraDiscSubReturnExtradisc = extra_discount - return_extra_discount;
         if (originalBillDiscount !== undefined) {
-          extraDiscSubReturnExtradisc = Math.max(0, round(originalBillDiscount - return_extra_discount, currencyDigits));
+          extraDiscSubReturnExtradisc = Math.max(
+            0,
+            round(originalBillDiscount - return_extra_discount, currencyDigits)
+          );
         } else if (returnDiscountType === 'percent') {
           extraDiscSubReturnExtradisc = sale_total_amount * (extra_discount / 100);
         }
@@ -5758,8 +6008,9 @@ class SalesRepository {
         }
 
         // A complimentary or fully discounted line can still be returned to stock.
-        const updatedSaleProcess = itemsArray.some(row => toNumberSafe(row?.item_quantity) > 0)
-          ? 'PartialReturn' : 'FullReturn';
+        const updatedSaleProcess = itemsArray.some((row) => toNumberSafe(row?.item_quantity) > 0)
+          ? 'PartialReturn'
+          : 'FullReturn';
 
         fullLoyaltyReturn = updatedSaleProcess === 'FullReturn';
         const finalItemsArray = updatedSaleProcess === 'FullReturn' ? [] : itemsArray;
@@ -5781,7 +6032,9 @@ class SalesRepository {
           number_of_items: finalNumberOfItems,
           tax: round(sale_tax_amount, currencyDigits),
           discount: round(sale_discount_amount, currencyDigits),
-          items_total: remainingPaidTotal ?? round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
+          items_total:
+            remainingPaidTotal ??
+            round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, currencyDigits),
           return_discount: round(return_sale_discount_amount, currencyDigits),
@@ -5826,14 +6079,17 @@ class SalesRepository {
           },
           {
             $set: updateData,
-          }, refundOptions
+          },
+          refundOptions
         );
         if (!updatedSale.matchedCount) throw new Error('Refund lock lost while updating totals');
 
         try {
           const cashregisterCollection = db.collection('cashregister');
           const net = require('../services/register-return-balance').registerReturnBalance(
-            saleDocument, updateData, currencyDigits
+            saleDocument,
+            updateData,
+            currencyDigits
           );
           await cashregisterCollection.updateOne(
             {
@@ -5845,9 +6101,12 @@ class SalesRepository {
                 'register_sales.$.sale_process': updatedSaleProcess,
                 'register_sales.$.register_amount': net.register_amount,
                 'register_sales.$.registerItems_return_total': net.registerItems_return_total,
-                ...(net.multi_payment ? { 'register_sales.$.multi_payment': net.multi_payment } : {}),
+                ...(net.multi_payment
+                  ? { 'register_sales.$.multi_payment': net.multi_payment }
+                  : {}),
               },
-            }, refundOptions
+            },
+            refundOptions
           );
         } catch (err) {
           console.error('Error updating cashregister for return sale:', err);
@@ -5855,15 +6114,29 @@ class SalesRepository {
         }
       } catch (aggErr) {
         console.error('Error updating sale aggregates for return:', aggErr);
-        throw Object.assign(new Error(incompleteRefund), {status:409});
+        throw Object.assign(new Error(incompleteRefund), { status: 409 });
       }
       if (saleDocument.customer_id) {
         const LoyaltyService = require('../services/loyalty.service');
-        const returnedShare = fullLoyaltyReturn ? 1 : originalGross > 0 ? (priorGross + itemsTotalAmount) / originalGross : 0;
+        const returnedShare = fullLoyaltyReturn
+          ? 1
+          : originalGross > 0
+            ? (priorGross + itemsTotalAmount) / originalGross
+            : 0;
         const loyalty = new LoyaltyService();
-        const reconcile = () => loyalty.reverse(saleObjectId, {
-          userId:BaseModel.loggedUser, userName:BaseModel.loggedUserName
-        }, { returnedShare, returnId:itemsReturnData.returnArray.returnId, session:refundSession });
+        const reconcile = () =>
+          loyalty.reverse(
+            saleObjectId,
+            {
+              userId: BaseModel.loggedUser,
+              userName: BaseModel.loggedUserName,
+            },
+            {
+              returnedShare,
+              returnId: itemsReturnData.returnArray.returnId,
+              session: refundSession,
+            }
+          );
         try {
           await reconcile();
         } catch (error) {
@@ -5872,11 +6145,16 @@ class SalesRepository {
         }
       }
       const settled = await salesCollection.updateOne(
-        {_id:saleObjectId, ...licenseFilter, 'return_refund_lock.token':lockToken,
-          'refund_reconciliation_pending.return_id':itemsReturnData.returnArray.returnId},
-        {$unset:{refund_reconciliation_pending:''}}, refundOptions
+        {
+          _id: saleObjectId,
+          ...licenseFilter,
+          'return_refund_lock.token': lockToken,
+          'refund_reconciliation_pending.return_id': itemsReturnData.returnArray.returnId,
+        },
+        { $unset: { refund_reconciliation_pending: '' } },
+        refundOptions
       );
-      if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), {status:409});
+      if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), { status: 409 });
 
       const printFlag =
         payload.print === 'on' ||
@@ -5885,27 +6163,29 @@ class SalesRepository {
         (branchSettings && branchSettings.printall === true);
 
       const refundData = {
-          print: printFlag,
-          sale_id: String(returnObjId || saleObjectId),
-          return_id: itemsReturnData.returnArray.returnId,
-          currencyDigits,
-          return_amount: round(returnItemsTotalAmount, currencyDigits),
-          returned_items: itemsReturn.map((item) => ({
-            ...(item.refund_condition ? {condition:item.refund_condition, restocked_quantity:0} : {}),
-            item_id: item.item_id,
-            item_name: item.item_name,
-            quantity: item.item_quantity,
-            total_amount: item.total_amount,
-          })),
-          refund_reason:
-            salesDescriptionFromPayload ||
-            paymentDescriptionFromPayload ||
-            discountDescriptionFromPayload ||
-            payload.reason ||
-            '',
-        };
+        print: printFlag,
+        sale_id: String(returnObjId || saleObjectId),
+        return_id: itemsReturnData.returnArray.returnId,
+        currencyDigits,
+        return_amount: round(returnItemsTotalAmount, currencyDigits),
+        returned_items: itemsReturn.map((item) => ({
+          ...(item.refund_condition
+            ? { condition: item.refund_condition, restocked_quantity: 0 }
+            : {}),
+          item_id: item.item_id,
+          item_name: item.item_name,
+          quantity: item.item_quantity,
+          total_amount: item.total_amount,
+        })),
+        refund_reason:
+          salesDescriptionFromPayload ||
+          paymentDescriptionFromPayload ||
+          discountDescriptionFromPayload ||
+          payload.reason ||
+          '',
+      };
       if (refundSession) {
-        if (recordRefundAudit) await recordRefundAudit(refundData, {db,session:refundSession});
+        if (recordRefundAudit) await recordRefundAudit(refundData, { db, session: refundSession });
         await refundSession.commitTransaction();
       }
 
@@ -5927,7 +6207,7 @@ class SalesRepository {
 
       return {
         status: true,
-        auditCommitted:Boolean(refundSession && recordRefundAudit),
+        auditCommitted: Boolean(refundSession && recordRefundAudit),
         data: refundData,
         message: 'success',
       };
@@ -5937,10 +6217,12 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : refundSession ? {statusCode:503} : {}),
+        ...(error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
         data: null,
-        message: refundSession && error.message===incompleteRefund
-          ? 'The refund could not be completed. Refresh the receipt and try again.' : error.message,
+        message:
+          refundSession && error.message === incompleteRefund
+            ? 'The refund could not be completed. Refresh the receipt and try again.'
+            : error.message,
       };
     } finally {
       if (refundSession) await refundSession.endSession();
@@ -6658,10 +6940,12 @@ class SalesRepository {
       const salesCollection = currentConnection(mongoose.connection).collection('sales');
       const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
 
-      const branch = await currentConnection(mongoose.connection).collection('branches').findOne(
-        { _id: new ObjectId(branch_id), license: new ObjectId(license) },
-        { projection: { time_zone: 1, currency: 1 } }
-      );
+      const branch = await currentConnection(mongoose.connection)
+        .collection('branches')
+        .findOne(
+          { _id: new ObjectId(branch_id), license: new ObjectId(license) },
+          { projection: { time_zone: 1, currency: 1 } }
+        );
       const timezone = branch?.time_zone || data.timeZone || process.env.DEFAULT_TIMEZONE || 'UTC';
       const localDate = { date: '$date', timezone };
       const monthKey = { year: { $year: localDate }, month: { $month: localDate } };
@@ -6677,16 +6961,23 @@ class SalesRepository {
       const scope = {
         branch_id: new ObjectId(branch_id),
         license: new ObjectId(license),
-        is_deleted: { $ne: true }, deleted: { $ne: true },
-        training: { $ne: true }, is_training: { $ne: true },
+        is_deleted: { $ne: true },
+        deleted: { $ne: true },
+        training: { $ne: true },
+        is_training: { $ne: true },
         date: { $gte: FromDate, $lte: ToDate },
       };
 
       const [salesRows, purchaseRows] = await Promise.all([
         salesCollection
           .aggregate([
-            { $match: { ...scope, payment_status: { $ne: 'Cancelled' },
-              sale_process: { $nin: ['FullReturn', 'Cancelled', 'Void'] } } },
+            {
+              $match: {
+                ...scope,
+                payment_status: { $ne: 'Cancelled' },
+                sale_process: { $nin: ['FullReturn', 'Cancelled', 'Void'] },
+              },
+            },
             { $unwind: '$items' },
             { $group: { _id: monthKey, ...headSums } },
           ])
@@ -6718,12 +7009,24 @@ class SalesRepository {
           }
         }
       } catch {
-        return { status: false, code: 'INVALID_TAX_VALUE', data: null,
-          message: 'Review invalid tax totals on sales and purchases before running this report.' };
+        return {
+          status: false,
+          code: 'INVALID_TAX_VALUE',
+          data: null,
+          message: 'Review invalid tax totals on sales and purchases before running this report.',
+        };
       }
-      const codes = new Set([code, ...salesRows.concat(purchaseRows).flatMap(row => row.currencies)].filter(Boolean));
-      if (codes.size > 1) return { status: false, code: 'TAX_CURRENCY_MISMATCH', data: null,
-        message: 'Tax Payable requires a single outlet currency. Check the currency on sales and purchases.' };
+      const codes = new Set(
+        [code, ...salesRows.concat(purchaseRows).flatMap((row) => row.currencies)].filter(Boolean)
+      );
+      if (codes.size > 1)
+        return {
+          status: false,
+          code: 'TAX_CURRENCY_MISMATCH',
+          data: null,
+          message:
+            'Tax Payable requires a single outlet currency. Check the currency on sales and purchases.',
+        };
       const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
       const months = new Map();
       const bucket = (id) => {
@@ -6765,8 +7068,12 @@ class SalesRepository {
       return { status: true, data: { months: rows }, message: 'success' };
     } catch (error) {
       if (error.codeName === 'ConversionFailure')
-        return { status: false, code: 'INVALID_TAX_VALUE', data: null,
-          message: 'Review invalid tax amounts on sales and purchases before running this report.' };
+        return {
+          status: false,
+          code: 'INVALID_TAX_VALUE',
+          data: null,
+          message: 'Review invalid tax amounts on sales and purchases before running this report.',
+        };
       console.error('Error in taxPayablePage:', error);
       return { status: false, data: null, message: error.message };
     }
@@ -7349,48 +7656,80 @@ class SalesRepository {
         if (!saleDetails) throw new Error('Sale unavailable in this outlet.');
         await require('../services/captain-payment-guard').mutable(db, saleDetails);
 
-        if (data.id && String(saleDetails.customer_id) !== String(data.id)) throw new Error('order_changed');
+        if (data.id && String(saleDetails.customer_id) !== String(data.id))
+          throw new Error('order_changed');
         const money = require('../utils/currency');
         const currency = money.snapshot(saleDetails);
         const amount = Number(saleData.amount);
-        if (!Number.isFinite(amount) || amount <= 0 || money.fromMinor(money.toMinor(amount,currency),currency) !== amount)
+        if (
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          money.fromMinor(money.toMinor(amount, currency), currency) !== amount
+        )
           throw new Error('Enter a valid settlement amount.');
         let settlement = saleDetails.wallet_settlement;
-        const status = String(saleDetails.payment_status || '').trim().toLowerCase();
-        if (!['paid','completed'].includes(status)) {
-          if (!['unpaid','pending','partial','partialy paid','partially paid'].includes(status) ||
-              !['Add','Edit','PartialReturn'].includes(saleDetails.sale_process))
+        const status = String(saleDetails.payment_status || '')
+          .trim()
+          .toLowerCase();
+        if (!['paid', 'completed'].includes(status)) {
+          if (
+            !['unpaid', 'pending', 'partial', 'partialy paid', 'partially paid'].includes(status) ||
+            !['Add', 'Edit', 'PartialReturn'].includes(saleDetails.sale_process)
+          )
             throw new Error('order_changed');
-          const paid = money.toMinor(saleDetails.partial_balance ?? saleDetails.paid_amount ?? 0,currency);
-          const due = saleDetails.payment_pending == null
-            ? money.toMinor(saleDetails.sales_total ?? saleDetails.total ?? saleDetails.items_total,currency) - paid
-            : money.toMinor(saleDetails.payment_pending,currency);
+          const paid = money.toMinor(
+            saleDetails.partial_balance ?? saleDetails.paid_amount ?? 0,
+            currency
+          );
+          const due =
+            saleDetails.payment_pending == null
+              ? money.toMinor(
+                  saleDetails.sales_total ?? saleDetails.total ?? saleDetails.items_total,
+                  currency
+                ) - paid
+              : money.toMinor(saleDetails.payment_pending, currency);
           // Legacy credit receipts may have incorrectly copied the entire
           // total into partial_balance. Never add a second payment to them.
-          if (status === 'unpaid' && paid !== 0)
+          if (status === 'unpaid' && paid !== 0) throw new Error('order_changed');
+          if (
+            money.toMinor(amount, currency) !== due ||
+            money.toMinor(saleData.paidamount ?? 0, currency) !== paid
+          )
             throw new Error('order_changed');
-          if (money.toMinor(amount,currency) !== due || money.toMinor(saleData.paidamount ?? 0,currency) !== paid)
-            throw new Error('order_changed');
-          settlement = {amount, at:new Date()};
-          const wallet = money.toMinor(saleDetails.wallet_amount ?? 0,currency);
-          const changed = await saleCollection.updateOne({
-            ...saleQuery, captain_payment_plan:{$exists:false},
-            payment_status:saleDetails.payment_status ?? null, payment_pending:saleDetails.payment_pending ?? null,
-            partial_balance:saleDetails.partial_balance ?? null, paid_amount:saleDetails.paid_amount ?? null,
-            wallet_amount:saleDetails.wallet_amount ?? null
-          },{$set:{
-            partial_balance:money.fromMinor(paid+due,currency), payment_pending:0, payment_status:'Paid',
-            wallet_amount:money.fromMinor(wallet+due,currency), wallet_settlement:settlement,
-            floor_lifecycle:saleDetails.floor_lifecycle === true || saleDetails.sale_process === 'KOT',
-            kitchen_required:saleDetails.kitchen_required === true || saleDetails.sale_process === 'KOT',
-            updated_date:settlement.at,updated_by:loggedUserName,
-            updated_by_id:loggedUserId ? new ObjectId(loggedUserId) : undefined
-          }});
+          settlement = { amount, at: new Date() };
+          const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
+          const changed = await saleCollection.updateOne(
+            {
+              ...saleQuery,
+              captain_payment_plan: { $exists: false },
+              payment_status: saleDetails.payment_status ?? null,
+              payment_pending: saleDetails.payment_pending ?? null,
+              partial_balance: saleDetails.partial_balance ?? null,
+              paid_amount: saleDetails.paid_amount ?? null,
+              wallet_amount: saleDetails.wallet_amount ?? null,
+            },
+            {
+              $set: {
+                partial_balance: money.fromMinor(paid + due, currency),
+                payment_pending: 0,
+                payment_status: 'Paid',
+                wallet_amount: money.fromMinor(wallet + due, currency),
+                wallet_settlement: settlement,
+                floor_lifecycle:
+                  saleDetails.floor_lifecycle === true || saleDetails.sale_process === 'KOT',
+                kitchen_required:
+                  saleDetails.kitchen_required === true || saleDetails.sale_process === 'KOT',
+                updated_date: settlement.at,
+                updated_by: loggedUserName,
+                updated_by_id: loggedUserId ? new ObjectId(loggedUserId) : undefined,
+              },
+            }
+          );
           if (!changed.matchedCount) {
-            const current=await saleCollection.findOne(saleQuery);
+            const current = await saleCollection.findOne(saleQuery);
             if (current?.payment_status !== 'Paid' || current.wallet_settlement?.amount !== amount)
               throw new Error('order_changed');
-            settlement=current.wallet_settlement;
+            settlement = current.wallet_settlement;
           }
         } else if (!settlement) {
           continue;
@@ -7399,20 +7738,40 @@ class SalesRepository {
 
         // Unpaid sales can have no debit row yet. Repairs of the same settlement
         // use one stable row identity even when two clients retry concurrently.
-        const transactionFilter = {sale_id:saleDetails._id,license,branch_id:saleDetails.branch_id};
-        const own = await transactionCollection.findOne(transactionFilter,{projection:{_id:1}});
-        const debitKey = {...transactionFilter,_id:own?._id ?? saleDetails._id};
-        const debit = {description:'Edit sale',amount:settlement.amount,type:'out',pending:0,updated_date:settlement.at};
+        const transactionFilter = {
+          sale_id: saleDetails._id,
+          license,
+          branch_id: saleDetails.branch_id,
+        };
+        const own = await transactionCollection.findOne(transactionFilter, {
+          projection: { _id: 1 },
+        });
+        const debitKey = { ...transactionFilter, _id: own?._id ?? saleDetails._id };
+        const debit = {
+          description: 'Edit sale',
+          amount: settlement.amount,
+          type: 'out',
+          pending: 0,
+          updated_date: settlement.at,
+        };
         const insertDebit = {
-          customer_id:saleDetails.customer_id && ObjectId.isValid(String(saleDetails.customer_id))
-            ? new ObjectId(String(saleDetails.customer_id)) : saleDetails.customer_id,
-          customer_name:saleDetails.customer_name,date:settlement.at,created_date:settlement.at
+          customer_id:
+            saleDetails.customer_id && ObjectId.isValid(String(saleDetails.customer_id))
+              ? new ObjectId(String(saleDetails.customer_id))
+              : saleDetails.customer_id,
+          customer_name: saleDetails.customer_name,
+          date: settlement.at,
+          created_date: settlement.at,
         };
         try {
-          await transactionCollection.updateOne(debitKey,{$set:debit,$setOnInsert:insertDebit},{upsert:true});
+          await transactionCollection.updateOne(
+            debitKey,
+            { $set: debit, $setOnInsert: insertDebit },
+            { upsert: true }
+          );
         } catch (error) {
           if (error.code !== 11000) throw error;
-          const repaired = await transactionCollection.updateOne(debitKey,{$set:debit});
+          const repaired = await transactionCollection.updateOne(debitKey, { $set: debit });
           if (!repaired.matchedCount) throw error;
         }
 
@@ -9466,7 +9825,7 @@ class SalesRepository {
          */
         coupon_code: couponUsed ? String(couponUsed.code || '') : '',
         coupon_id: couponUsed ? couponUsed.couponId : null,
-        ...(couponUsed?.singleUseCoupon ? {single_use_coupon:couponUsed.singleUseCoupon} : {}),
+        ...(couponUsed?.singleUseCoupon ? { single_use_coupon: couponUsed.singleUseCoupon } : {}),
         coupon_discount: couponDiscount,
         extra_discount_type: 'price',
         discount_description: kiosk_discount_description || '',
@@ -14864,7 +15223,10 @@ class SalesRepository {
     // Cross this boundary once, even if assigning a unique bill number retries.
     if (beforeInsert) {
       const owned = await beforeInsert().catch(() => false);
-      if (!owned) throw Object.assign(new Error('Credit reservation unavailable'), { reservationInterrupted: true });
+      if (!owned)
+        throw Object.assign(new Error('Credit reservation unavailable'), {
+          reservationInterrupted: true,
+        });
     }
     for (let i = 0; ; i++) {
       try {

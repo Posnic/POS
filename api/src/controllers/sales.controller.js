@@ -238,7 +238,14 @@ const SALE_AUDIT_EVENT = {
   price_change: AUDIT_EVENTS.PRICE_OVERRIDE,
 };
 
-const writeSaleAudit = async (req, action, entityId, description, changes, auditCommitted = false) => {
+const writeSaleAudit = async (
+  req,
+  action,
+  entityId,
+  description,
+  changes,
+  auditCommitted = false
+) => {
   const user = req.user || {};
   await createActivityLog({
     user: user._id,
@@ -265,18 +272,22 @@ const recordSaleAudit = async (req, action, entityId, description, changes, tran
   const user = req.user || {};
   const event = SALE_AUDIT_EVENT[action];
   if (event) {
-    const outcome = await new AuditService().record(event, {
-      entity: 'sale',
-      entity_id: entityId,
-      actor_user_id: user._id,
-      actor_name: user.username || user.name || user.email || null,
-      license: user.license || user.licenseId || BaseModel.license,
-      branch_id: resolveBranchId(user, req.session) || BaseModel.currentBranch,
-      amount: action === 'refund' ? changes?.amount : changes?.total,
-      reason: description,
-      details: changes && typeof changes === 'object' ? changes : undefined,
-    }, transaction);
-    if (transaction && !outcome.status) throw new Error("Refund audit could not be saved");
+    const outcome = await new AuditService().record(
+      event,
+      {
+        entity: 'sale',
+        entity_id: entityId,
+        actor_user_id: user._id,
+        actor_name: user.username || user.name || user.email || null,
+        license: user.license || user.licenseId || BaseModel.license,
+        branch_id: resolveBranchId(user, req.session) || BaseModel.currentBranch,
+        amount: action === 'refund' ? changes?.amount : changes?.total,
+        reason: description,
+        details: changes && typeof changes === 'object' ? changes : undefined,
+      },
+      transaction
+    );
+    if (transaction && !outcome.status) throw new Error('Refund audit could not be saved');
   }
 };
 
@@ -299,9 +310,14 @@ const duplicateSaleData = (sale) => ({
 // Only a verified Assist review can recover an Assist receipt. A conflict
 // during native submission must never expose a different outlet's bill.
 function canReplayBilling(req, sale) {
-  const branch = req.tenantContext?.branchId || req.session?.selectedBranchId ||
-    req.session?.branch_id || req.user?.branch_id;
-  return !req.assistCheckoutKey && branch && sale.branch_id && String(sale.branch_id) === String(branch);
+  const branch =
+    req.tenantContext?.branchId ||
+    req.session?.selectedBranchId ||
+    req.session?.branch_id ||
+    req.user?.branch_id;
+  return (
+    !req.assistCheckoutKey && branch && sale.branch_id && String(sale.branch_id) === String(branch)
+  );
 }
 
 const findSaleByBillingTransaction = async (license, transactionId) => {
@@ -315,7 +331,8 @@ const findSaleByBillingTransaction = async (license, transactionId) => {
 // Match the settled receipts shown in chat. Prefer branch_id when both
 // names exist, and preserve the older branch alias for historical bills.
 function dailySalesMatch(req, branchDoc, branchId, dates) {
-  const license = req.tenantContext?.licenseId || req.user.license || req.user.license_id || branchDoc.license;
+  const license =
+    req.tenantContext?.licenseId || req.user.license || req.user.license_id || branchDoc.license;
   return {
     ...(license && { license: new mongoose.Types.ObjectId(String(license)) }),
     $and: [
@@ -337,7 +354,10 @@ const reportUnicodeBoldFontPath = windowsFontDir ? path.join(windowsFontDir, 'se
 async function receiptWindow(req) {
   if (req.user?.access?.sales?.session_filter !== true) return undefined;
   if (!req.tenantContext?.licenseId || !req.tenantContext?.branchId) return null;
-  return require('../services/ai-assist-recorded-sales').receiptSessionDates(req, await BaseModel.getDb());
+  return require('../services/ai-assist-recorded-sales').receiptSessionDates(
+    req,
+    await BaseModel.getDb()
+  );
 }
 
 // A view and a PDF can take several reads to prepare. Recheck the signed-in
@@ -353,8 +373,11 @@ async function receiptStillAllowed(req, initialWindow, controller) {
     if (error.statusCode === 403) return false;
     throw error;
   }
-  if (!require('../services/ai-assist-operator').activeOperator(current) ||
-      !controller.checkPermission('sales', 'read', current)) return false;
+  if (
+    !require('../services/ai-assist-operator').activeOperator(current) ||
+    !controller.checkPermission('sales', 'read', current)
+  )
+    return false;
   if (current.access?.sales?.session_filter !== true) return true;
   if (!initialWindow) return false;
   const latest = await receiptWindow(req);
@@ -565,26 +588,27 @@ class SalesController extends BaseController {
       const billBasis = Number(payload.loyalty_bill_total || payload.sales_total || 0);
       // A quantity offer is valued after the authoritative cart lines are priced.
       const r = await couponService.validate(code, {
-        billTotal: billBasis, deferQuantity:true,
+        billTotal: billBasis,
+        deferQuantity: true,
         customerId: payload.customer_id || null,
         branchId: ctx.branchId,
       });
       const coupon = r.deferred;
       if (coupon?.quantity_rule) {
-        const expected=Number(payload.coupon_quote);
-        if (!Number.isFinite(expected) || expected<=0)
-          return {error:'Apply the quantity coupon to the current cart before checkout.'};
-        payload.coupon_code=coupon.code;
-        return {quantityCoupon:{code:coupon.code,id:String(coupon._id),expected}};
+        const expected = Number(payload.coupon_quote);
+        if (!Number.isFinite(expected) || expected <= 0)
+          return { error: 'Apply the quantity coupon to the current cart before checkout.' };
+        payload.coupon_code = coupon.code;
+        return { quantityCoupon: { code: coupon.code, id: String(coupon._id), expected } };
       }
       if (!r.valid || !r.data) {
-        return {error:r.message || 'Review the coupon before completing the sale.'};
+        return { error: r.message || 'Review the coupon before completing the sale.' };
       }
       payload.coupon_code = r.data.code;
       payload.coupon_discount_value = r.data.discount;
-      return {singleUseCoupon:r.data.singleUseCoupon};
+      return { singleUseCoupon: r.data.singleUseCoupon };
     } catch (e) {
-      return {error:'The coupon could not be verified. Review the sale and retry.'};
+      return { error: 'The coupon could not be verified. Review the sale and retry.' };
     }
   }
 
@@ -606,8 +630,8 @@ class SalesController extends BaseController {
       }
       if (creditAmount <= 0) return { blocked: false };
       const CustomerRepository = require('../repositories/customer.repository');
-      if (!customerId || !await new CustomerRepository().findById(customerId))
-        return { blocked:true,error:'Choose a customer available in this outlet.' };
+      if (!customerId || !(await new CustomerRepository().findById(customerId)))
+        return { blocked: true, error: 'Choose a customer available in this outlet.' };
       const ctx = this.buildLoyaltyCtx(req);
       const r = await creditService.checkCreditLimit(customerId, creditAmount, ctx.branchId);
       if (r && !r.allowed) {
@@ -620,7 +644,11 @@ class SalesController extends BaseController {
       return { blocked: false };
     } catch (e) {
       console.error('[credit] limit check unavailable:', e && e.message);
-      return { blocked: true, statusCode: 503, error: 'The customer credit balance could not be verified. Retry the credit sale.' };
+      return {
+        blocked: true,
+        statusCode: 503,
+        error: 'The customer credit balance could not be verified. Retry the credit sale.',
+      };
     }
   }
 
@@ -863,7 +891,10 @@ class SalesController extends BaseController {
       const billingTransactionId = String(payload.billing_transaction_id || '').trim();
       if (billingTransactionId) {
         payload.billing_transaction_id = billingTransactionId.slice(0, 128);
-        if (/^assist-(?:cash|hold)-/i.test(billingTransactionId) && req.assistCheckoutKey !== billingTransactionId)
+        if (
+          /^assist-(?:cash|hold)-/i.test(billingTransactionId) &&
+          req.assistCheckoutKey !== billingTransactionId
+        )
           return this.error(res, 'Use the reviewed checkout to submit this sale.', 409);
         const existingSale = await findSaleByBillingTransaction(
           BaseModel.license || user.license || user.license_id,
@@ -884,8 +915,13 @@ class SalesController extends BaseController {
       // Build Context for Service
       const context = await this.buildSaleContext(req);
       if (req.cashReceivedMinor !== undefined) {
-        if (req.cashReceivedDigits !== require('../utils/currency').policy(context.branchSettings).currencyDigits)
-          return res.status(409).json({type:'error',message:'Outlet currency changed. Review the sale again.'});
+        if (
+          req.cashReceivedDigits !==
+          require('../utils/currency').policy(context.branchSettings).currencyDigits
+        )
+          return res
+            .status(409)
+            .json({ type: 'error', message: 'Outlet currency changed. Review the sale again.' });
         context.cashReceivedMinor = req.cashReceivedMinor;
       }
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
@@ -917,36 +953,69 @@ class SalesController extends BaseController {
       if (processValue !== 'Hold') {
         await this.prepareLoyaltyRedemption(req, payload);
         const coupon = await this.prepareCouponRedemption(req, payload);
-        if (coupon?.error) return this.error(res,coupon.error,409);
-        if (coupon?.quantityCoupon) context.quantityCoupon=coupon.quantityCoupon;
-        if (coupon?.singleUseCoupon) context.singleUseCoupon=coupon.singleUseCoupon;
+        if (coupon?.error) return this.error(res, coupon.error, 409);
+        if (coupon?.quantityCoupon) context.quantityCoupon = coupon.quantityCoupon;
+        if (coupon?.singleUseCoupon) context.singleUseCoupon = coupon.singleUseCoupon;
         let creditCheck;
-        if (payload.customer_id && (String(payload.unpaid) === 'true' || String(payload.partial_check) === 'true')) {
+        if (
+          payload.customer_id &&
+          (String(payload.unpaid) === 'true' || String(payload.partial_check) === 'true')
+        ) {
           try {
             creditClaim = await creditService.claimCheckout(
-              payload.customer_id, context.branchId, req.assistCheckoutKey, req.assistCreditStarted
+              payload.customer_id,
+              context.branchId,
+              req.assistCheckoutKey,
+              req.assistCreditStarted
             );
-            if (!creditClaim) creditCheck = { blocked: true, statusCode: 409,
-              error: 'Another credit checkout is pending for this customer. Check Sales History before retrying.' };
+            if (!creditClaim)
+              creditCheck = {
+                blocked: true,
+                statusCode: 409,
+                error:
+                  'Another credit checkout is pending for this customer. Check Sales History before retrying.',
+              };
           } catch {
-            creditCheck = { blocked: true, statusCode: 503, error: 'Customer credit is unavailable. Retry the sale.' };
+            creditCheck = {
+              blocked: true,
+              statusCode: 503,
+              error: 'Customer credit is unavailable. Retry the sale.',
+            };
           }
         }
         creditCheck ??= await this.checkCustomerCreditLimit(req, payload);
         if (creditClaim && !creditCheck.blocked) {
           try {
-            if (!await creditClaim.beginPosting()) creditCheck = { blocked: true, statusCode: 409,
-              error: 'Customer credit changed during checkout. Review the balance before retrying.' };
+            if (!(await creditClaim.beginPosting()))
+              creditCheck = {
+                blocked: true,
+                statusCode: 409,
+                error:
+                  'Customer credit changed during checkout. Review the balance before retrying.',
+              };
           } catch {
-            creditCheck = { blocked: true, statusCode: 503, error: 'Customer credit could not be verified. Retry the sale.' };
+            creditCheck = {
+              blocked: true,
+              statusCode: 503,
+              error: 'Customer credit could not be verified. Retry the sale.',
+            };
           }
         }
         if (creditCheck.blocked) {
           if (creditClaim) await finishCredit();
           // No stock or sale was attempted. Allow a fresh check on the same review.
-          if (req.assistCheckoutKey && req.releaseRejectedStock && !(await req.releaseRejectedStock()))
+          if (
+            req.assistCheckoutKey &&
+            req.releaseRejectedStock &&
+            !(await req.releaseRejectedStock())
+          )
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
-          return this.error(res, creditCheck.error, creditCheck.statusCode || 400, creditCheck.data);
+          return this.error(
+            res,
+            creditCheck.error,
+            creditCheck.statusCode || 400,
+            creditCheck.data
+          );
         }
       }
 
@@ -987,12 +1056,24 @@ class SalesController extends BaseController {
         if (result.stockUncertain) {
           if (req.assistCheckoutKey && req.markStockUncertain) {
             await req.markStockUncertain(result.savedNumber, result.repair);
-            return res.status(503).json({type:'error',code:'CHECKOUT_VERIFY_STOCK',message:result.message,
-              review_number:result.savedNumber, can_repair_stock:!!result.repair});
+            return res.status(503).json({
+              type: 'error',
+              code: 'CHECKOUT_VERIFY_STOCK',
+              message: result.message,
+              review_number: result.savedNumber,
+              can_repair_stock: !!result.repair,
+            });
           }
           return this.error(res, result.message, 503);
         }
-        if ((result.stockRejected || result.billRejected || result.accessRejected || result.creditRejected) && req.assistCheckoutKey && req.releaseRejectedStock) {
+        if (
+          (result.stockRejected ||
+            result.billRejected ||
+            result.accessRejected ||
+            result.creditRejected) &&
+          req.assistCheckoutKey &&
+          req.releaseRejectedStock
+        ) {
           if (!(await req.releaseRejectedStock()))
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
           if (result.creditRejected) {
@@ -1001,11 +1082,18 @@ class SalesController extends BaseController {
           }
           if (result.accessRejected) return this.error(res, result.message, 403);
           if (result.billRejected)
-            return res.status(400).json({type:'error',code:'CHECKOUT_NOT_SAVED',message:result.message});
-          const affected = payload.items?.find(line => String(line.item_id) === result.data?.[0]?.item_id);
+            return res
+              .status(400)
+              .json({ type: 'error', code: 'CHECKOUT_NOT_SAVED', message: result.message });
+          const affected = payload.items?.find(
+            (line) => String(line.item_id) === result.data?.[0]?.item_id
+          );
           return res.status(400).json({
-            type: 'error', code: 'CHECKOUT_CATALOG_BLOCKED',
-            message: affected?.item_name ? 'Stock changed for ' + affected.item_name + '.' : 'Stock changed during checkout.',
+            type: 'error',
+            code: 'CHECKOUT_CATALOG_BLOCKED',
+            message: affected?.item_name
+              ? 'Stock changed for ' + affected.item_name + '.'
+              : 'Stock changed during checkout.',
           });
         }
         if (decisionOptions && result.decisionError) {
@@ -1154,9 +1242,16 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.SALES_DETAILS_NOT_FOUND, 404);
       }
 
-      if (existingSale.single_use_coupon?.includes(':') ||
-          (payload.coupon_code && (await couponService.getByCode(payload.coupon_code))?.discount_budget))
-        return this.error(res,'Budgeted promotions require a new checkout. Use a return for an existing campaign sale.',409);
+      if (
+        existingSale.single_use_coupon?.includes(':') ||
+        (payload.coupon_code &&
+          (await couponService.getByCode(payload.coupon_code))?.discount_budget)
+      )
+        return this.error(
+          res,
+          'Budgeted promotions require a new checkout. Use a return for an existing campaign sale.',
+          409
+        );
       const auditChanges = await collectSaleAuditChanges(payload, existingSale);
 
       if (this.discountNeedsApproval(req, payload, auditChanges)) {
@@ -1375,9 +1470,10 @@ class SalesController extends BaseController {
 
       const SaleModel = this.model || Sale;
       const sessionDates = await receiptWindow(req);
-      if (sessionDates === null) return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+      if (sessionDates === null)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
       const result = await salesService.getLegacySaleDetails(id, { SaleModel, sessionDates });
-      if (!await receiptStillAllowed(req, sessionDates, this))
+      if (!(await receiptStillAllowed(req, sessionDates, this)))
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
 
       if (
@@ -1807,7 +1903,10 @@ class SalesController extends BaseController {
 
       // Use the same posted-sale rule as the dashboard and report exports.
       const match = dailySalesMatch(
-        req, branchDoc, branchObjectId, period.match('date', filteredDateRange.start_date)
+        req,
+        branchDoc,
+        branchObjectId,
+        period.match('date', filteredDateRange.start_date)
       );
 
       // Separate filters without sale_process restriction to catch ALL cancelled items
@@ -2212,13 +2311,29 @@ class SalesController extends BaseController {
       const SaleModel = this.model || Sale;
       const branchObjectId = new mongoose.Types.ObjectId(branch);
       const match = dailySalesMatch(
-        req, branchDoc, branchObjectId, period.match('date', filteredDateRange.start_date)
+        req,
+        branchDoc,
+        branchObjectId,
+        period.match('date', filteredDateRange.start_date)
       );
 
-      const { productAgg, paymentAgg, taxAgg, extraDiscountSummary, denomination, mixedCurrencies } =
-        await salesService.getDailyReportPdfAggregates({ match, currency: branchDoc.currency }, { SaleModel });
+      const {
+        productAgg,
+        paymentAgg,
+        taxAgg,
+        extraDiscountSummary,
+        denomination,
+        mixedCurrencies,
+      } = await salesService.getDailyReportPdfAggregates(
+        { match, currency: branchDoc.currency },
+        { SaleModel }
+      );
       if (mixedCurrencies) {
-        return this.error(res, 'This period contains different currencies or precisions. Download the sales CSV to review each receipt.', 409);
+        return this.error(
+          res,
+          'This period contains different currencies or precisions. Download the sales CSV to review each receipt.',
+          409
+        );
       }
       const closingBalances = await require('../services/report-closing-stock').closingStock(
         await BaseModel.getDb(),
@@ -2263,7 +2378,8 @@ class SalesController extends BaseController {
       }
 
       const currency = code || (/^[A-Za-z$]{1,5}$/.test(symbol) ? symbol : '');
-      const formatMoney = (value) => [currency, (Number(value) || 0).toFixed(digits)].filter(Boolean).join(' ');
+      const formatMoney = (value) =>
+        [currency, (Number(value) || 0).toFixed(digits)].filter(Boolean).join(' ');
       const writeMoney = (value, x, y, options = {}, isBold = false) => {
         // The items table labels the currency once. PDFKit can still wrap
         // a value when given a width, even when lineBreak is disabled.
@@ -2273,7 +2389,9 @@ class SalesController extends BaseController {
         doc.font(isBold ? currencyBoldFont : currencyFont).fontSize(size);
         const measured = doc.widthOfString?.(text) || options.width;
         const scale = Math.min(1, options.width / measured);
-        doc.fontSize(size * scale).text(text, x + options.width - measured * scale, y, { lineBreak: false });
+        doc
+          .fontSize(size * scale)
+          .text(text, x + options.width - measured * scale, y, { lineBreak: false });
         doc.fontSize(size);
       };
 
@@ -2338,15 +2456,28 @@ class SalesController extends BaseController {
         const rightX = middleX + middleWidth;
 
         // Only print contact details supplied by this outlet.
-        doc.fontSize(14).font(currencyBoldFont).text(branchDoc.branch_name, leftX, 50, {
-          width: leftWidth - 8, height: 20, ellipsis: true,
-        });
-        const contacts = [branchDoc.store_address, branchDoc.store_telephone, branchDoc.store_email]
-          .filter(Boolean);
-        contacts.forEach((value, index) => {
-          doc.fontSize(9).font(currencyFont).text(String(value).replace(/\s+/g, ' '), leftX, 72 + index * 13, {
-            width: leftWidth - 8, height: 13, ellipsis: true,
+        doc
+          .fontSize(14)
+          .font(currencyBoldFont)
+          .text(branchDoc.branch_name, leftX, 50, {
+            width: leftWidth - 8,
+            height: 20,
+            ellipsis: true,
           });
+        const contacts = [
+          branchDoc.store_address,
+          branchDoc.store_telephone,
+          branchDoc.store_email,
+        ].filter(Boolean);
+        contacts.forEach((value, index) => {
+          doc
+            .fontSize(9)
+            .font(currencyFont)
+            .text(String(value).replace(/\s+/g, ' '), leftX, 72 + index * 13, {
+              width: leftWidth - 8,
+              height: 13,
+              ellipsis: true,
+            });
         });
 
         // Date range in the middle column (center-aligned)
@@ -2526,7 +2657,9 @@ class SalesController extends BaseController {
           .fontSize(12)
           .font('Helvetica-Bold')
           .fillColor('#1f2937')
-          .text(['Items sold', currency].filter(Boolean).join(' · '), tableLeft, tableTop - 24, { width: tableWidth });
+          .text(['Items sold', currency].filter(Boolean).join(' · '), tableLeft, tableTop - 24, {
+            width: tableWidth,
+          });
 
         const columns = [
           ['#', 'center'],
@@ -2719,7 +2852,8 @@ class SalesController extends BaseController {
       }
 
       // Keep the payments on the same sheet for short reports.
-      const summaryHeight = (totalSaleExtraDiscount > 0 ? 120 : 0) +
+      const summaryHeight =
+        (totalSaleExtraDiscount > 0 ? 120 : 0) +
         (hasTenderRows ? 60 + 20 * paymentAgg.length : 0) +
         (hasTaxRows ? 90 + 20 * taxAgg.length : 0);
       yPos += rowHeight + 28;
@@ -2772,7 +2906,13 @@ class SalesController extends BaseController {
           width: 360,
           lineBreak: false,
         });
-        writeMoney(totalSaleExtraDiscount, tableLeft + tableWidth - 140, yPos + 5, { width: 130 }, true);
+        writeMoney(
+          totalSaleExtraDiscount,
+          tableLeft + tableWidth - 140,
+          yPos + 5,
+          { width: 130 },
+          true
+        );
 
         yPos += 40; // space before Tender Type section
       }
@@ -5835,7 +5975,8 @@ class SalesController extends BaseController {
       if (typeof id !== 'string') return this.error(res, ERROR_MESSAGES.SALE_ID_IS_REQUIRED, 400);
       await this.ensureContext(req);
       const sessionDates = await receiptWindow(req);
-      if (sessionDates === null) return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
+      if (sessionDates === null)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
       const { generateInvoicePDF } = require('../utils/pdfGenerator');
 
       const SaleModel = this.model || Sale;
@@ -5843,8 +5984,15 @@ class SalesController extends BaseController {
       // Get sale details via service helper
       const sale = await salesService.getSaleForPdf(id, { SaleModel });
 
-      if (!sale || (sessionDates && !(sale.date instanceof Date &&
-          sale.date >= sessionDates.$gte && sale.date <= sessionDates.$lte))) {
+      if (
+        !sale ||
+        (sessionDates &&
+          !(
+            sale.date instanceof Date &&
+            sale.date >= sessionDates.$gte &&
+            sale.date <= sessionDates.$lte
+          ))
+      ) {
         return this.error(res, ERROR_MESSAGES.SALE_NOT_FOUND, 404);
       }
 
@@ -5858,7 +6006,7 @@ class SalesController extends BaseController {
         licenseId: sale.license,
         locale: 'en',
       });
-      if (!await receiptStillAllowed(req, sessionDates, this))
+      if (!(await receiptStillAllowed(req, sessionDates, this)))
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED_VIEW_SALES, 403);
       generateInvoicePDF({
         data: sale,
@@ -6168,9 +6316,7 @@ class SalesController extends BaseController {
       const data = req.body;
       const SaleModel = this.model || Sale;
       const refundAuditArgs = (refund) => {
-        const returnedItems = Array.isArray(refund?.returned_items)
-          ? refund.returned_items
-          : [];
+        const returnedItems = Array.isArray(refund?.returned_items) ? refund.returned_items : [];
         const refundAmount = auditNumber(refund?.return_amount);
         const refundReason =
           refund?.refund_reason ||
@@ -6193,22 +6339,27 @@ class SalesController extends BaseController {
           `Refund processed${refund?.return_id ? ` (${refund.return_id})` : ''}`,
           {
             return_id: refund?.return_id || '',
-            ...(req.assistRefundReviewId ? {
-              assist_review_id: String(req.assistRefundReviewId),
-              refund_print_id: refund.sale_id,
-            } : {}),
+            ...(req.assistRefundReviewId
+              ? {
+                  assist_review_id: String(req.assistRefundReviewId),
+                  refund_print_id: refund.sale_id,
+                }
+              : {}),
             amount: refundAmount,
             reason: refundReason,
             items: returnedItems,
-          }
+          },
         ];
-
       };
       const result = await salesService.returnSalesOrder(data, {
-        expectedRefund: req.assistExpectedRefund, expectedVersion:req.assistRefundVersion,
-        beforeRefund: req.verifyAssistRefund, reviewExpires: req.assistRefundExpires,
-        SaleModel, deviceId: getRequestDeviceId(req),
-        recordRefundAudit: (refund, transaction) => recordSaleAudit(...refundAuditArgs(refund), transaction),
+        expectedRefund: req.assistExpectedRefund,
+        expectedVersion: req.assistRefundVersion,
+        beforeRefund: req.verifyAssistRefund,
+        reviewExpires: req.assistRefundExpires,
+        SaleModel,
+        deviceId: getRequestDeviceId(req),
+        recordRefundAudit: (refund, transaction) =>
+          recordSaleAudit(...refundAuditArgs(refund), transaction),
       });
 
       if (result.status === true) {
@@ -6220,8 +6371,15 @@ class SalesController extends BaseController {
           const db = await BaseModel.getDb();
           await db.collection('assist_refund_reviews').updateOne(
             { _id: req.assistRefundReviewId },
-            { $set: { result: { sale_id: result.data.sale_id, return_id: result.data.return_id,
-              return_amount: result.data.return_amount } } }
+            {
+              $set: {
+                result: {
+                  sale_id: result.data.sale_id,
+                  return_id: result.data.return_id,
+                  return_amount: result.data.return_amount,
+                },
+              },
+            }
           );
         }
         return this.success(res, result.data, SUCCESS_MESSAGES.RETURN_SALES_UPDATED_SUCCESSFULLY);

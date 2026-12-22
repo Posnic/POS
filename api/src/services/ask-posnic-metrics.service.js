@@ -18,8 +18,10 @@ function scheduledRun(license) {
   const usage = { license: String(license), calls: 0, settled: 0, cost: 0 };
   let handoff;
   return {
-    run: work => scheduled.run(usage, work),
-    delivering() { handoff = performance.now(); },
+    run: (work) => scheduled.run(usage, work),
+    delivering() {
+      handoff = performance.now();
+    },
     snapshot() {
       const end = performance.now();
       const duration = Math.round(end - start);
@@ -35,8 +37,18 @@ function scheduledRun(license) {
   };
 }
 
-const domains = new Set(['Sales','Inventory','Products','Customers','Finance','Purchasing',
-  'Employees','Promotions','Unclassified','OutsideChat']);
+const domains = new Set([
+  'Sales',
+  'Inventory',
+  'Products',
+  'Customers',
+  'Finance',
+  'Purchasing',
+  'Employees',
+  'Promotions',
+  'Unclassified',
+  'OutsideChat',
+]);
 const FIELDS = {
   request: ['requests', 'answered', 'unanswered', 'rejected', 'failed', 'duration_ms'],
   provider: ['calls', 'succeeded', 'failed', 'duration_ms'],
@@ -46,13 +58,15 @@ const FIELDS = {
 
 // One bounded histogram per existing daily counter. Old rows without
 // buckets are excluded from the sample size, never treated as zero latency.
-const LIMITS_MS = [10,25,50,75,100,150,200,250,300,400,500,750,1000,1500,2000,
-  2500,3000,4000,5000,7500,10000,15000,20000,30000,45000,60000,90000,120000];
+const LIMITS_MS = [
+  10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000,
+  7500, 10000, 15000, 20000, 30000, 45000, 60000, 90000, 120000,
+];
 const buckets = [...LIMITS_MS, 'overflow'];
 
 function latencySummary(rows, kind, domain) {
   if (domain !== undefined && !domains.has(domain)) throw new Error('Invalid latency domain');
-  if (!['provider','request'].includes(kind)) throw new Error('Invalid latency dimension');
+  if (!['provider', 'request'].includes(kind)) throw new Error('Invalid latency dimension');
   const counts = buckets.map(() => 0);
   let total = 0;
   for (const row of rows) {
@@ -62,17 +76,22 @@ function latencySummary(rows, kind, domain) {
     if (!source) continue;
     const observations = source[kind === 'provider' ? 'calls' : 'requests'];
     if (!Number.isSafeInteger(observations) || observations < 0) continue;
-    const samples = buckets.map(limit => source.latency_ms?.[limit] ?? 0);
+    const samples = buckets.map((limit) => source.latency_ms?.[limit] ?? 0);
     total += observations;
-    if (!samples.every(n => Number.isSafeInteger(n) && n >= 0) ||
-        samples.reduce((sum,n) => sum+n,0) > observations) continue;
-    samples.forEach((n,index) => { counts[index] += n; });
+    if (
+      !samples.every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      samples.reduce((sum, n) => sum + n, 0) > observations
+    )
+      continue;
+    samples.forEach((n, index) => {
+      counts[index] += n;
+    });
   }
-  const sampled = counts.reduce((sum,n) => sum+n,0);
-  const upperMs = [50,95,99].map(q => {
+  const sampled = counts.reduce((sum, n) => sum + n, 0);
+  const upperMs = [50, 95, 99].map((q) => {
     if (!sampled) return null;
-    let remaining = Math.ceil(sampled*q/100);
-    return buckets[counts.findIndex(n => (remaining -= n) <= 0)];
+    let remaining = Math.ceil((sampled * q) / 100);
+    return buckets[counts.findIndex((n) => (remaining -= n) <= 0)];
   });
   return { total, sampled, upperMs };
 }
@@ -85,10 +104,12 @@ async function write(db, context, kind, values, dimensions = {}, at = new Date()
     if (Number.isFinite(values[key]) && values[key] >= 0) counters[key] = values[key];
   }
   if (!Object.keys(counters).length) return;
-  if (counters.duration_ms !== undefined &&
-      ((kind === 'request' && counters.requests === 1) ||
-       (kind === 'provider' && counters.calls === 1))) {
-    const limit = LIMITS_MS.find(ms => counters.duration_ms <= ms) || 'overflow';
+  if (
+    counters.duration_ms !== undefined &&
+    ((kind === 'request' && counters.requests === 1) ||
+      (kind === 'provider' && counters.calls === 1))
+  ) {
+    const limit = LIMITS_MS.find((ms) => counters.duration_ms <= ms) || 'overflow';
     counters['latency_ms.' + limit] = 1;
   }
   const currency =
@@ -148,11 +169,15 @@ async function record(context, kind, values, dimensions) {
     if (kind === 'cost') {
       const job = scheduled.getStore();
       if (job) {
-        if (job.license !== String(context.licenseId) ||
-            !Number.isSafeInteger(values.calls) || values.calls <= 0 ||
-            !Number.isSafeInteger(values.cost_microminor) || values.cost_microminor < 0 ||
-            !/^[A-Z]{3}$/.test(dimensions?.currency || '') ||
-            (job.currency && job.currency !== dimensions.currency)) {
+        if (
+          job.license !== String(context.licenseId) ||
+          !Number.isSafeInteger(values.calls) ||
+          values.calls <= 0 ||
+          !Number.isSafeInteger(values.cost_microminor) ||
+          values.cost_microminor < 0 ||
+          !/^[A-Z]{3}$/.test(dimensions?.currency || '') ||
+          (job.currency && job.currency !== dimensions.currency)
+        ) {
           job.invalid = true;
         } else {
           job.currency = dimensions.currency;
@@ -165,8 +190,10 @@ async function record(context, kind, values, dimensions) {
       // Budget settlement runs independently. Only its best-effort telemetry
       // waits for the final POS response, including calls that finish late.
       const current = exchange.getStore();
-      const domain = current && current.license === String(context.licenseId)
-        ? await current.domain : 'OutsideChat';
+      const domain =
+        current && current.license === String(context.licenseId)
+          ? await current.domain
+          : 'OutsideChat';
       dimensions = { ...dimensions, domain };
     }
     await write(await BaseModel.getDb(), context, kind, values, dimensions, at);
@@ -181,7 +208,9 @@ function observe(req, res, next) {
     licenseId: req.tenantContext?.licenseId || req.user?.license || req.user?.license_id,
   };
   let resolve;
-  const domain = new Promise(done => { resolve = done; });
+  const domain = new Promise((done) => {
+    resolve = done;
+  });
   const json = res.json;
   let settled = false;
   let outcome = 'failed';
@@ -194,11 +223,16 @@ function observe(req, res, next) {
     res.off?.('close', closed);
     res.off?.('finish', finished);
     resolve(group);
-    void record(context, 'request', {
-      requests: 1,
-      [result]: 1,
-      duration_ms: Math.max(0, Math.round(performance.now() - start)),
-    }, { domain: group });
+    void record(
+      context,
+      'request',
+      {
+        requests: 1,
+        [result]: 1,
+        duration_ms: Math.max(0, Math.round(performance.now() - start)),
+      },
+      { domain: group }
+    );
   }
   function closed() {
     settle('failed', 'Unclassified');
@@ -212,8 +246,12 @@ function observe(req, res, next) {
   res.once?.('finish', finished);
   res.json = function (body) {
     if (!settled) {
-      outcome = body?.type !== 'success' ? 'failed'
-        : body?.data?.verified === false ? 'unanswered' : 'answered';
+      outcome =
+        body?.type !== 'success'
+          ? 'failed'
+          : body?.data?.verified === false
+            ? 'unanswered'
+            : 'answered';
       category = 'Unclassified';
       if (outcome === 'answered' && res.statusCode < 400) {
         try {
@@ -240,7 +278,9 @@ async function providerCall(feature, context, run) {
   let succeeded = false;
   try {
     const result = await run();
-    succeeded = Boolean(result) && result.status !== false &&
+    succeeded =
+      Boolean(result) &&
+      result.status !== false &&
       (typeof result.text !== 'string' || result.text.trim().length > 0);
     return result;
   } finally {
@@ -252,4 +292,13 @@ async function providerCall(feature, context, run) {
   }
 }
 
-module.exports = { COLLECTION, FIELDS, write, record, observe, providerCall, latencySummary, scheduledRun };
+module.exports = {
+  COLLECTION,
+  FIELDS,
+  write,
+  record,
+  observe,
+  providerCall,
+  latencySummary,
+  scheduledRun,
+};

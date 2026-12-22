@@ -44,6 +44,8 @@ const FORMS = [
   /\bmessage:\s*[\w.]+\s*\?\s*'([^'\n]+)'\s*:/g,
   /\bmessage:\s*[\w.]+\s*\?\s*'[^'\n]+'\s*:\s*'([^'\n]+)'/g,
   /\b(?:message|answer|label):\s*[^?;{}+,\r\n]{1,180}\s*\?\s*'([^'\r\n]+)'\s*:\s*'([^'\r\n]+)'(?=\s*[,}])/g,
+  // A forwarded error may fall back to a literal, including on wrapped lines.
+  /\bmessage:\s*[\w.]+\s*\?\s*[\w.]+\.message\s*:\s*'([^'\r\n]+)'/g,
   // Repository transitions forward their second argument as the response message.
   /\btransitionIfCurrent\(\s*\{[^{}]*\},\s*'([^'\n]+)'/g,
   // Invoice validation passes the error prefix through to the caller.

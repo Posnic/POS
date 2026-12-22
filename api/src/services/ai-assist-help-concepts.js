@@ -60,15 +60,26 @@ function conceptSearch(question) {
   if (rest.split(/\s+/).some((word) => word && !queryWords.has(word) && !allowed.includes(word)))
     return null;
   // Rank a passage as one topic only when its concepts occur together.
-  const terms = new Set(query.split(/\s+/).filter(word =>
-    !queryWords.has(word) || /^(?:change|manage|configure|view|check|add|update|edit|assign|enable|find|show|list)$/.test(word)
-  ));
+  const terms = new Set(
+    query
+      .split(/\s+/)
+      .filter(
+        (word) =>
+          !queryWords.has(word) ||
+          /^(?:change|manage|configure|view|check|add|update|edit|assign|enable|find|show|list)$/.test(
+            word
+          )
+      )
+  );
   const score = (text) => {
     let best = 0;
-    for (const part of String(text).normalize('NFKC').toLowerCase().split(/\n\s*\n/)) {
-      if (!keys.every(key => concepts[key].test(part))) continue;
+    for (const part of String(text)
+      .normalize('NFKC')
+      .toLowerCase()
+      .split(/\n\s*\n/)) {
+      if (!keys.every((key) => concepts[key].test(part))) continue;
       const words = new Set(normalizeQuestion(part).split(/\s+/));
-      best = Math.max(best, 1 + [...terms].filter(word => words.has(word)).length);
+      best = Math.max(best, 1 + [...terms].filter((word) => words.has(word)).length);
     }
     return best;
   };
@@ -77,7 +88,8 @@ function conceptSearch(question) {
     const cap = Math.max(1, Math.min(10, limit));
     for (const doc of documents) {
       const parts = doc.chunks || chunks(doc.content);
-      let best = 0, chunk;
+      let best = 0,
+        chunk;
       for (const [index, text] of parts.entries()) {
         const value = score(text);
         if (value > best) {
@@ -87,7 +99,7 @@ function conceptSearch(question) {
       }
       if (!best || (candidates.length === cap && candidates[cap - 1].best >= best)) continue;
       candidates.push({ best, doc, chunk, text: parts[chunk] });
-      candidates.sort((a,b) => b.best - a.best);
+      candidates.sort((a, b) => b.best - a.best);
       if (candidates.length > cap) candidates.pop();
     }
     return candidates.map(({ doc, chunk, text }) => ({
@@ -110,10 +122,10 @@ function relatedTerms(question, passages) {
   const query = normalizeQuestion(question);
   const hints = new Set();
   for (const keys of groups) {
-    if (!keys.every(key => concepts[key].test(query))) continue;
+    if (!keys.every((key) => concepts[key].test(query))) continue;
     for (const text of passages) {
       const passage = String(text).normalize('NFKC').toLowerCase();
-      if (!keys.every(key => concepts[key].test(passage))) continue;
+      if (!keys.every((key) => concepts[key].test(passage))) continue;
       for (const key of keys) {
         const left = query.match(concepts[key])[0];
         const right = passage.match(concepts[key])[0];

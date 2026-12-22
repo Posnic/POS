@@ -24,7 +24,8 @@ async function catalogMatches(cursor, limit, channel, timeZone, eligible) {
   const rows = [];
   try {
     for await (const item of cursor.batchSize(32).maxTimeMS(2000)) {
-      if (availableOn(item, channel, minutes).available && (!eligible || eligible(item))) rows.push(item);
+      if (availableOn(item, channel, minutes).available && (!eligible || eligible(item)))
+        rows.push(item);
       if (rows.length === limit) break;
     }
   } finally {

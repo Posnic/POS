@@ -636,9 +636,12 @@ class BranchesController extends BaseController {
         message: 'Get store details successfully',
         data: redactBranchSecrets({
           ...result.data,
-          ...(req.tenantContext?.licenseId ? await require('../services/assist-feature-settings').effective({
-            branchId: resolvedId, licenseId: req.tenantContext.licenseId,
-          }) : {}),
+          ...(req.tenantContext?.licenseId
+            ? await require('../services/assist-feature-settings').effective({
+                branchId: resolvedId,
+                licenseId: req.tenantContext.licenseId,
+              })
+            : {}),
         }),
       });
     } catch (error) {

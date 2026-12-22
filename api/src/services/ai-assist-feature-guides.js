@@ -286,8 +286,10 @@ async function direct(req, question, prefs) {
     const permitted = allowed(req.user, 'branch', 'write') && allowed(req.user, 'setting', 'write');
     const enabled = isOn(features.restaurant, req.assistFeatureValues);
     const canReview =
-      permitted && req.assistAccess.cloud && platform.capabilityAllowed(prefs, 'actions', req.user) &&
-      await require('./ai-assist-access').get(req) !== 'read';
+      permitted &&
+      req.assistAccess.cloud &&
+      platform.capabilityAllowed(prefs, 'actions', req.user) &&
+      (await require('./ai-assist-access').get(req)) !== 'read';
     const data = { intent: 'help', mode: 'feature_guide', feature: id, conversation_id };
     if (enabled) {
       data.answer =
@@ -309,8 +311,12 @@ async function direct(req, question, prefs) {
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     if (data.restaurant_enable) {
       const restaurant_review = await require('./ai-assist-feature-review').issue(
-        req, 'restaurant', conversation_id, prefs.store_conversations!==false);
-      return {...data, restaurant_review};
+        req,
+        'restaurant',
+        conversation_id,
+        prefs.store_conversations !== false
+      );
+      return { ...data, restaurant_review };
     }
     return data;
   }

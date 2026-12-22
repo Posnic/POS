@@ -85,10 +85,14 @@ class InvoiceRepository extends BaseModel {
     try {
       const branches = await this.getCollection('branches');
       const b = await branches.findOne(
-        { _id: wall.branch_id, ...(wall.license ? {license:wall.license} : {}) },
+        { _id: wall.branch_id, ...(wall.license ? { license: wall.license } : {}) },
         {
           projection: {
-            currency: 1, currencyCode: 1, currencyDigits: 1, currency_code: 1, currency_digits: 1,
+            currency: 1,
+            currencyCode: 1,
+            currencyDigits: 1,
+            currency_code: 1,
+            currency_digits: 1,
             invoice_prefix: 1,
             invoice_due_days: 1,
             invoice_terms: 1,
@@ -132,21 +136,25 @@ class InvoiceRepository extends BaseModel {
     }
     // Reserve a number across simultaneous draft, quote and booked-order saves.
     // A failed save can leave a gap, but must never cause a number to be reused.
-    const counters=await this.getCollection('counters');
-    const counter={_id:'invoice-number:'+String(wall.branch_id)};
-    if(quoteClaim){
+    const counters = await this.getCollection('counters');
+    const counter = { _id: 'invoice-number:' + String(wall.branch_id) };
+    if (quoteClaim) {
       // MongoDB disallows $expr in upsert filters. Initialize without
       // allocating a number, then claim it against the database clock.
-      await counters.updateOne(counter,{$setOnInsert:{seq:0}},{upsert:true});
+      await counters.updateOne(counter, { $setOnInsert: { seq: 0 } }, { upsert: true });
       await quoteClaim.verify();
     }
-    const reservation=await counters.findOneAndUpdate(
-      {...counter,...quoteClaim?.filter},
-      [{$set:{seq:{$add:[{$max:[{$ifNull:['$seq',0]},max]},1]}}}],
-      {upsert:!quoteClaim,returnDocument:'after',includeResultMetadata:false}
+    const reservation = await counters.findOneAndUpdate(
+      { ...counter, ...quoteClaim?.filter },
+      [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, max] }, 1] } } }],
+      { upsert: !quoteClaim, returnDocument: 'after', includeResultMetadata: false }
     );
-    if(!reservation)throw Object.assign(new Error('Review the quotation again before creating the invoice.'),{statusCode:409});
-    if(!Number.isSafeInteger(reservation.seq))throw new Error('Check the invoice number sequence.');
+    if (!reservation)
+      throw Object.assign(new Error('Review the quotation again before creating the invoice.'), {
+        statusCode: 409,
+      });
+    if (!Number.isSafeInteger(reservation.seq))
+      throw new Error('Check the invoice number sequence.');
     return prefix + String(reservation.seq).padStart(6, '0');
   }
 
@@ -180,62 +188,141 @@ class InvoiceRepository extends BaseModel {
   static _decorate(doc, now = new Date()) {
     if (!doc) return doc;
     const { issue_attempts, ...invoice } = doc;
-    return { ...invoice, issue_pending: doc.status === 'draft' && Boolean(issue_attempts?.length),
-      is_overdue: InvoiceRepository.isOverdue(doc, now) };
+    return {
+      ...invoice,
+      issue_pending: doc.status === 'draft' && Boolean(issue_attempts?.length),
+      is_overdue: InvoiceRepository.isOverdue(doc, now),
+    };
   }
 
   // Link an already booked order. Never call issueInvoice or book a second sale.
   async invoiceBookedOrder(sale, context, options) {
-    const wall=this._wall(context);
-    if(!wall?.license || !options.session)throw Object.assign(new Error('A transaction-enabled outlet is required.'),{statusCode:409});
-    const sales=await this.getCollection('sales');
-    const invoices=await this.getCollection('invoices');
-    const snapshot=require('../services/invoice-sync').snapshotFromSale(sale);
-    const data=InvoiceRepository.orderDocument(sale);
-    const invoiceId=new ObjectId();
+    const wall = this._wall(context);
+    if (!wall?.license || !options.session)
+      throw Object.assign(new Error('A transaction-enabled outlet is required.'), {
+        statusCode: 409,
+      });
+    const sales = await this.getCollection('sales');
+    const invoices = await this.getCollection('invoices');
+    const snapshot = require('../services/invoice-sync').snapshotFromSale(sale);
+    const data = InvoiceRepository.orderDocument(sale);
+    const invoiceId = new ObjectId();
     // Linking the sale starts this transaction. Finish its invoice once linked,
     // even if the approval expires while the number is being reserved.
     await context.conversionClaim?.verify();
-    const link=await sales.updateOne({...context.conversionClaim?.filter,...wall,_id:sale._id,source_invoice_id:null},
-      {$set:{source_invoice_id:String(invoiceId),updated_date:new Date()}},options);
-    if(!link.modifiedCount)throw Object.assign(new Error('Review this order again.'),{statusCode:409});
-    const now=new Date();
-    const result=await this.upsertInvoice(data,'',context,null,{options,fields:{
-      _id:invoiceId,...wall,sale_id:sale._id,sale_number:sale.sales_id,sale_total:snapshot.total,
-      payment_revision:snapshot.payment_revision,sale_payment_status:snapshot.payment_status,
-      status:snapshot.balance?'unpaid':'paid',paid_amount:snapshot.paid_amount,balance:snapshot.balance,
-      issued_date:now,synced_date:now,...(!snapshot.balance?{paid_date:sale.date||now}:{})
-    }});
-    const saved=await invoices.findOne({...wall,_id:invoiceId,sale_id:sale._id,total:snapshot.total,
-      tax_total:data.tax_total,balance:snapshot.balance,paid_amount:snapshot.paid_amount},options);
-    if(!saved || !result.status)throw Object.assign(new Error('Could not verify the order invoice.'),{statusCode:409});
+    const link = await sales.updateOne(
+      { ...context.conversionClaim?.filter, ...wall, _id: sale._id, source_invoice_id: null },
+      { $set: { source_invoice_id: String(invoiceId), updated_date: new Date() } },
+      options
+    );
+    if (!link.modifiedCount)
+      throw Object.assign(new Error('Review this order again.'), { statusCode: 409 });
+    const now = new Date();
+    const result = await this.upsertInvoice(data, '', context, null, {
+      options,
+      fields: {
+        _id: invoiceId,
+        ...wall,
+        sale_id: sale._id,
+        sale_number: sale.sales_id,
+        sale_total: snapshot.total,
+        payment_revision: snapshot.payment_revision,
+        sale_payment_status: snapshot.payment_status,
+        status: snapshot.balance ? 'unpaid' : 'paid',
+        paid_amount: snapshot.paid_amount,
+        balance: snapshot.balance,
+        issued_date: now,
+        synced_date: now,
+        ...(!snapshot.balance ? { paid_date: sale.date || now } : {}),
+      },
+    });
+    const saved = await invoices.findOne(
+      {
+        ...wall,
+        _id: invoiceId,
+        sale_id: sale._id,
+        total: snapshot.total,
+        tax_total: data.tax_total,
+        balance: snapshot.balance,
+        paid_amount: snapshot.paid_amount,
+      },
+      options
+    );
+    if (!saved || !result.status)
+      throw Object.assign(new Error('Could not verify the order invoice.'), { statusCode: 409 });
     return result.data;
   }
 
   static orderDocument(sale) {
-    function check(valid){
-      if(!valid)throw Object.assign(new Error('Open Sales History to review this order. Only completed paid or unpaid orders with matching line totals and tax can be invoiced here.'),{statusCode:409});
+    function check(valid) {
+      if (!valid)
+        throw Object.assign(
+          new Error(
+            'Open Sales History to review this order. Only completed paid or unpaid orders with matching line totals and tax can be invoiced here.'
+          ),
+          { statusCode: 409 }
+        );
     }
-    check(['Add','Edit'].includes(sale.sale_process) && ['Paid','Unpaid'].includes(sale.payment_status) &&
-      sale.sales_id && Array.isArray(sale.items) && sale.items.length && !sale.charges?.length &&
-      Number(sale.extra_discount||0)===0 && Number(sale.items_return_total||0)===0 &&
-      (sale.payment_status==='Paid' || ObjectId.isValid(String(sale.customer_id))));
-    const lines=sale.items.map(line=>{
-      const price=Number(line.item_price??line.sale_inline_item_price);
-      const tax=Number(line.tax||0);
-      check(line.item_name && Number.isFinite(price) && price>=0 && Number(line.item_quantity)>0 &&
-        Number.isFinite(tax) && tax>=0 && tax<=100 && (!tax || /^(inclusive|exclusive)$/i.test(line.tax_type)) &&
-        ![line.item_discount,line.item_discount_percentage,line.sale_inline_discount_value,line.sale_inline_discount_pervalue].some(x=>Number(x||0)!==0));
-      return {item_id:line.item_id,item_name:line.item_name,qty:line.item_quantity,unit_price:price,
-        tax_value:tax,tax_type:line.tax_type,description:line.item_description};
+    check(
+      ['Add', 'Edit'].includes(sale.sale_process) &&
+        ['Paid', 'Unpaid'].includes(sale.payment_status) &&
+        sale.sales_id &&
+        Array.isArray(sale.items) &&
+        sale.items.length &&
+        !sale.charges?.length &&
+        Number(sale.extra_discount || 0) === 0 &&
+        Number(sale.items_return_total || 0) === 0 &&
+        (sale.payment_status === 'Paid' || ObjectId.isValid(String(sale.customer_id)))
+    );
+    const lines = sale.items.map((line) => {
+      const price = Number(line.item_price ?? line.sale_inline_item_price);
+      const tax = Number(line.tax || 0);
+      check(
+        line.item_name &&
+          Number.isFinite(price) &&
+          price >= 0 &&
+          Number(line.item_quantity) > 0 &&
+          Number.isFinite(tax) &&
+          tax >= 0 &&
+          tax <= 100 &&
+          (!tax || /^(inclusive|exclusive)$/i.test(line.tax_type)) &&
+          ![
+            line.item_discount,
+            line.item_discount_percentage,
+            line.sale_inline_discount_value,
+            line.sale_inline_discount_pervalue,
+          ].some((x) => Number(x || 0) !== 0)
+      );
+      return {
+        item_id: line.item_id,
+        item_name: line.item_name,
+        qty: line.item_quantity,
+        unit_price: price,
+        tax_value: tax,
+        tax_type: line.tax_type,
+        description: line.item_description,
+      };
     });
-    const parsed=docMath.normalizeLines(lines,'invoice');
-    check(parsed.lines?.length===lines.length);
-    const money=docMath.computeTotals({lines:parsed.lines,charges:[]});
-    check(money.total>0 && money.total===Number(sale.sales_total) && money.tax_total===Number(sale.tax||0));
-    return {lines,customer_id:sale.customer_id,customer_name:sale.customer_name,customer_phone:sale.customer_phone,
-      customer_address:sale.customer_address,customer_gstin:sale.customer_gstin,reference:sale.sales_id,
-      payment_method:sale.payment_mode,total:money.total,tax_total:money.tax_total};
+    const parsed = docMath.normalizeLines(lines, 'invoice');
+    check(parsed.lines?.length === lines.length);
+    const money = docMath.computeTotals({ lines: parsed.lines, charges: [] });
+    check(
+      money.total > 0 &&
+        money.total === Number(sale.sales_total) &&
+        money.tax_total === Number(sale.tax || 0)
+    );
+    return {
+      lines,
+      customer_id: sale.customer_id,
+      customer_name: sale.customer_name,
+      customer_phone: sale.customer_phone,
+      customer_address: sale.customer_address,
+      customer_gstin: sale.customer_gstin,
+      reference: sale.sales_id,
+      payment_method: sale.payment_mode,
+      total: money.total,
+      tax_total: money.tax_total,
+    };
   }
 
   /* Create (id empty) or update - draft/sent only; a booked invoice's numbers
@@ -314,14 +401,23 @@ class InvoiceRepository extends BaseModel {
           return { status: false, data: null, message: 'Invalid invoice id' };
         }
         if ((await this.bookedSales(id, context)).length) {
-          return { status: false, data: null, message: 'A sale already exists for this invoice. Use Issue to refresh its status.' };
+          return {
+            status: false,
+            data: null,
+            message: 'A sale already exists for this invoice. Use Issue to refresh its status.',
+          };
         }
         /* An edit keeps the balance honest: nothing is owed on a draft, so
            the balance IS the total until a sale says otherwise. */
         doc.balance = money.total;
         doc.paid_amount = 0;
         const result = await collection.updateOne(
-          { _id: new ObjectId(String(id)), ...wall, 'issue_attempts.0': { $exists: false }, status: { $in: EDITABLE } },
+          {
+            _id: new ObjectId(String(id)),
+            ...wall,
+            'issue_attempts.0': { $exists: false },
+            status: { $in: EDITABLE },
+          },
           { $set: doc }
         );
         if (!result.matchedCount) {
@@ -391,18 +487,27 @@ class InvoiceRepository extends BaseModel {
       }
       let inserted;
       try {
-        if (booking) Object.assign(doc,booking.fields);
-        inserted = await collection.insertOne(doc,booking?.options || {});
+        if (booking) Object.assign(doc, booking.fields);
+        inserted = await collection.insertOne(doc, booking?.options || {});
       } catch (error) {
         if (!conversionId || error.code !== 11000) throw error;
         const invoice = await collection.findOne(
-          {_id: conversionId, ...wall, source_quote_id: doc.source_quote_id},
-          {projection: {invoice_id: 1,source_quote_version: 1}}
+          { _id: conversionId, ...wall, source_quote_id: doc.source_quote_id },
+          { projection: { invoice_id: 1, source_quote_version: 1 } }
         );
         if (!invoice) throw error;
         if (invoice.source_quote_version !== doc.source_quote_version)
-          return {status:false,data:null,message:'The quotation changed while its invoice was being prepared. Review the existing draft invoice.'};
-        return {status:true, data:{id:String(invoice._id),invoice_id:invoice.invoice_id}, message:'Invoice saved'};
+          return {
+            status: false,
+            data: null,
+            message:
+              'The quotation changed while its invoice was being prepared. Review the existing draft invoice.',
+          };
+        return {
+          status: true,
+          data: { id: String(invoice._id), invoice_id: invoice.invoice_id },
+          message: 'Invoice saved',
+        };
       }
       return {
         status: true,
@@ -410,7 +515,7 @@ class InvoiceRepository extends BaseModel {
         message: 'Invoice saved',
       };
     } catch (error) {
-      if (booking || (conversionId && [403,409].includes(error.statusCode))) throw error;
+      if (booking || (conversionId && [403, 409].includes(error.statusCode))) throw error;
       console.error('Error in InvoiceRepository.upsertInvoice:', error);
       return { status: false, data: null, message: error.message };
     }
@@ -466,9 +571,11 @@ class InvoiceRepository extends BaseModel {
       source_quote_version: quote.updated_date ? new Date(quote.updated_date).toISOString() : '',
       source_quote_number: quote.quote_id || '',
     };
-    const hash = require('node:crypto').createHash('sha256')
-      .update('posnic:invoice-from-quote:' + quote._id).digest('hex');
-    return this.upsertInvoice(payload, '', context, new ObjectId(hash.slice(0,24)));
+    const hash = require('node:crypto')
+      .createHash('sha256')
+      .update('posnic:invoice-from-quote:' + quote._id)
+      .digest('hex');
+    return this.upsertInvoice(payload, '', context, new ObjectId(hash.slice(0, 24)));
   }
 
   async listInvoices(params = {}, context = {}) {
@@ -495,7 +602,10 @@ class InvoiceRepository extends BaseModel {
       }
 
       if (status === 'cancelled' && params.cancelledRange) {
-        filter.cancelled_date = {$gte:params.cancelledRange.start_date,$lte:params.cancelledRange.end_date};
+        filter.cancelled_date = {
+          $gte: params.cancelledRange.start_date,
+          $lte: params.cancelledRange.end_date,
+        };
       }
       const term = String(params.search || '')
         .trim()
@@ -655,9 +765,17 @@ class InvoiceRepository extends BaseModel {
     const wall = this._wall(context);
     if (!wall?.license) throw new Error('Shop and outlet are required for invoice booking');
     const sales = await this.getCollection('sales');
-    return sales.find({
-      ...wall, source_invoice_id: { $in: [new ObjectId(String(id)), String(id)] }, sale_process: { $ne: 'Hold' }
-    }, { projection: { sales_id: 1 } }).limit(2).toArray();
+    return sales
+      .find(
+        {
+          ...wall,
+          source_invoice_id: { $in: [new ObjectId(String(id)), String(id)] },
+          sale_process: { $ne: 'Hold' },
+        },
+        { projection: { sales_id: 1 } }
+      )
+      .limit(2)
+      .toArray();
   }
 
   async beginIssue(invoice, context) {
@@ -665,9 +783,16 @@ class InvoiceRepository extends BaseModel {
     if (!wall?.license) return null;
     const collection = await this.getCollection(this.collectionName);
     const attempt = new ObjectId();
-    const result = await collection.updateOne({
-      ...wall, _id: invoice._id, status: 'draft', sale_id: null, updated_date: invoice.updated_date || null
-    }, { $push: { issue_attempts: attempt } });
+    const result = await collection.updateOne(
+      {
+        ...wall,
+        _id: invoice._id,
+        status: 'draft',
+        sale_id: null,
+        updated_date: invoice.updated_date || null,
+      },
+      { $push: { issue_attempts: attempt } }
+    );
     return result.matchedCount ? attempt : null;
   }
 
@@ -677,9 +802,16 @@ class InvoiceRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
     // A declined submission releases only its own attempt. Other tills may still be booking.
     const remaining = { $setDifference: ['$issue_attempts', [attempt]] };
-    await collection.updateOne({ ...wall, _id: invoice._id, status: 'draft', issue_attempts: attempt }, [
-      { $set: { issue_attempts: { $cond: [{ $gt: [{ $size: remaining }, 0] }, remaining, '$$REMOVE'] } } }
-    ]);
+    await collection.updateOne(
+      { ...wall, _id: invoice._id, status: 'draft', issue_attempts: attempt },
+      [
+        {
+          $set: {
+            issue_attempts: { $cond: [{ $gt: [{ $size: remaining }, 0] }, remaining, '$$REMOVE'] },
+          },
+        },
+      ]
+    );
   }
 
   /*
@@ -751,16 +883,39 @@ class InvoiceRepository extends BaseModel {
       if (status === 'paid' && !doc.paid_date) set.paid_date = now;
       if (status !== 'paid' && doc.paid_date) set.paid_date = null;
       const result = await collection.updateOne(
-        { _id: doc._id, ...wall, status: { $ne: 'cancelled' }, sale_id: doc.sale_id || null,
-          $or: [{ payment_revision: null }, { payment_revision: { $lte: set.payment_revision } }] },
+        {
+          _id: doc._id,
+          ...wall,
+          status: { $ne: 'cancelled' },
+          sale_id: doc.sale_id || null,
+          $or: [{ payment_revision: null }, { payment_revision: { $lte: set.payment_revision } }],
+        },
         { $set: set, $unset: { issue_attempts: '' } }
       );
       if (!result.matchedCount) {
-        const newer = await collection.findOne({ _id: doc._id, ...wall, sale_id: saleId,
-          status: { $ne: 'cancelled' }, payment_revision: { $gt: set.payment_revision } });
-        if (newer) return { status: true, message: 'Invoice already reflects a newer payment',
-          data: { id: String(newer._id), status: newer.status, paid_amount: newer.paid_amount, balance: newer.balance } };
-        return { status: false, data: null, message: 'Invoice changed before its sale could be synchronized' };
+        const newer = await collection.findOne({
+          _id: doc._id,
+          ...wall,
+          sale_id: saleId,
+          status: { $ne: 'cancelled' },
+          payment_revision: { $gt: set.payment_revision },
+        });
+        if (newer)
+          return {
+            status: true,
+            message: 'Invoice already reflects a newer payment',
+            data: {
+              id: String(newer._id),
+              status: newer.status,
+              paid_amount: newer.paid_amount,
+              balance: newer.balance,
+            },
+          };
+        return {
+          status: false,
+          data: null,
+          message: 'Invoice changed before its sale could be synchronized',
+        };
       }
       return {
         status: true,
@@ -792,7 +947,11 @@ class InvoiceRepository extends BaseModel {
 
       if (action === 'cancel') {
         if (doc.issue_attempts?.length) {
-          return { status: false, data: null, message: 'This invoice is being issued. Refresh to see the sale before making changes.' };
+          return {
+            status: false,
+            data: null,
+            message: 'This invoice is being issued. Refresh to see the sale before making changes.',
+          };
         }
         if (doc.status === 'cancelled') {
           return { status: false, data: null, message: 'This invoice is already cancelled' };
@@ -808,10 +967,20 @@ class InvoiceRepository extends BaseModel {
           };
         }
         if ((await this.bookedSales(id, context)).length) {
-          return { status: false, data: null, message: 'A sale already exists for this invoice. Use Issue to refresh its status.' };
+          return {
+            status: false,
+            data: null,
+            message: 'A sale already exists for this invoice. Use Issue to refresh its status.',
+          };
         }
         const result = await collection.updateOne(
-          { _id: doc._id, ...wall, status: 'draft', sale_id: null, 'issue_attempts.0': { $exists: false } },
+          {
+            _id: doc._id,
+            ...wall,
+            status: 'draft',
+            sale_id: null,
+            'issue_attempts.0': { $exists: false },
+          },
           {
             $set: {
               status: 'cancelled',
@@ -825,7 +994,11 @@ class InvoiceRepository extends BaseModel {
           }
         );
         if (!result.matchedCount) {
-          return { status: false, data: null, message: 'The invoice changed. Refresh to see its current status.' };
+          return {
+            status: false,
+            data: null,
+            message: 'The invoice changed. Refresh to see its current status.',
+          };
         }
         return { status: true, data: { id: String(doc._id) }, message: 'Invoice cancelled' };
       }
@@ -855,7 +1028,11 @@ class InvoiceRepository extends BaseModel {
       }
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall, ...(entry.request_id ? { 'payments.request_id': { $ne: entry.request_id } } : {}) },
+        {
+          _id: new ObjectId(String(id)),
+          ...wall,
+          ...(entry.request_id ? { 'payments.request_id': { $ne: entry.request_id } } : {}),
+        },
         {
           $push: {
             payments: {
@@ -871,9 +1048,15 @@ class InvoiceRepository extends BaseModel {
           $set: { updated_date: new Date() },
         }
       );
-      if (!result.matchedCount && entry.request_id && await collection.findOne(
-        { _id: new ObjectId(String(id)), ...wall, 'payments.request_id': entry.request_id }, { projection: { _id: 1 } }
-      )) return { status: true, message: 'Payment already noted' };
+      if (
+        !result.matchedCount &&
+        entry.request_id &&
+        (await collection.findOne(
+          { _id: new ObjectId(String(id)), ...wall, 'payments.request_id': entry.request_id },
+          { projection: { _id: 1 } }
+        ))
+      )
+        return { status: true, message: 'Payment already noted' };
       if (!result.matchedCount) return { status: false, data: null, message: 'Invoice not found' };
       return { status: true, data: { id: String(id) }, message: 'Payment noted' };
     } catch (error) {
@@ -930,7 +1113,11 @@ class InvoiceRepository extends BaseModel {
       }
       const collection = await this.getCollection(this.collectionName);
       if ((await this.bookedSales(id, context)).length) {
-        return { status: false, data: null, message: 'A sale already exists for this invoice. Use Issue to refresh its status.' };
+        return {
+          status: false,
+          data: null,
+          message: 'A sale already exists for this invoice. Use Issue to refresh its status.',
+        };
       }
       const result = await collection.deleteOne({
         _id: new ObjectId(String(id)),
