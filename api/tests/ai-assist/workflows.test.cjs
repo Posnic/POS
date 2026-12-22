@@ -15770,6 +15770,112 @@ test('branch count uses current outlet assignments and excludes inactive and for
   assert.match((await ask('How many outlets do we have?')).answer,/2 active branches/);
   cloud=false;assert.equal((await ask(prompt)).cloud_offer,'signup');
 });
+const directoryPrompts=[
+  'Can you list all employees at this outlet?',
+  'इस आउटलेट पर सभी कर्मचारियों की सूची दें?',
+  'இந்த அங்காடியில் உள்ள அனைத்து ஊழியர்களின் பட்டியலை கொடுக்க முடியுமா?',
+  'Pode listar todos os funcionários desta loja?',
+  '¿Puedes listar a todos los empleados de esta sucursal?'
+];
+async function directoryFixture(){
+  const users=db.collection('users');
+  await users.updateOne({_id:cashier},{$set:{'access.user.read':true}});
+  const {insertedId}=await users.insertOne({license,branch_access:[{branch_id:branch}],username:'Sam Example',email:'hidden@example.invalid'});
+  await users.insertMany([
+    {license,branch_access:[{branch_id:otherBranch}],username:'Other outlet'},
+    {license:new ObjectId(),branch_access:[{branch_id:branch}],username:'Other shop'}
+  ]);
+  return {users,insertedId};
+}
+
+test('five languages read one unchanged employee roster in a single conversation',async()=>{
+  const {users}=await directoryFixture(),auth={bearer:staffToken};
+  const snapshot=()=>users.find({license,'branch_access.branch_id':branch}).sort({username:1}).toArray();
+  const initial=await snapshot();
+  assert.deepEqual(initial.map(u=>u.username),['Sam Example','admin','cashier']);
+  const trace=[];
+  let conversation_id;
+  for(const question of directoryPrompts){
+    const reply=await post('ask',{question,conversation_id},auth);
+    conversation_id??=reply.conversation_id;
+    assert.equal(reply.conversation_id,conversation_id);
+    assert.equal(reply.intent,'employee_list',question);
+    assert.equal(reply.answer,'3 employees in this outlet.\n\n• Sam Example\n• admin\n• cashier');
+    assert.doesNotMatch(JSON.stringify(reply),/hidden@example|Other shop|Other outlet/);
+    assert.deepEqual(await snapshot(),initial);
+    trace.push({question,intent:reply.intent,answer:reply.answer});
+  }
+  if(process.env.ASSIST_DIRECTORY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_DIRECTORY_WEB,'roster.json'),
+    JSON.stringify({before:initial.map(u=>u.username),trace,after:(await snapshot()).map(u=>u.username)},null,2));
+});
+
+if(process.env.ASSIST_DIRECTORY_WEB)for(const mode of ['revoke','transfer','unchanged','help','denied','unavailable'])
+test('visible employee list reflects '+mode,async t=>{
+  const dir=process.env.ASSIST_DIRECTORY_WEB,base=path.join(dir,'Directory-'+mode);
+  const {users,insertedId}=await directoryFixture(),auth={bearer:staffToken};
+  const question=directoryPrompts[0],width=mode==='transfer'?1200:320;
+  const initial=await post('ask',{question},auth);
+  assert.equal(initial.intent,'employee_list');
+  const {page,panel}=await openReviewWidget(t,width,dir,null,false,800,null,null,staffToken);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  const open='button[data-chat="'+initial.conversation_id+'"]';
+  await page.waitForSelector(open,{visible:true});
+  await page.click(open);
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('Sam Example'),{timeout:10000});
+  const read=()=>page.evaluate(()=>{
+    const feed=document.querySelector('.assist-feed');
+    return {sam:feed.textContent.includes('Sam Example'),unchanged:feed.textContent.includes('3 employees in this outlet.'),
+      links:[...feed.querySelectorAll('a')].filter(a=>a.hash==='#/users').length,
+      notices:feed.querySelectorAll('[role=alert]').length,focused:document.activeElement===document.querySelector('#ai-assist-chat textarea')};
+  });
+  const before=await read();
+  assert.equal(before.links,1);
+  await panel.screenshot({path:base+'-before.png'});
+  const revoked=mode==='revoke'||mode==='denied',moved=mode==='transfer'||mode==='help';
+  if(revoked)await users.updateOne({_id:cashier},{$set:{'access.user.read':false}});
+  if(moved)await users.updateOne({_id:insertedId},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  const history=await call(assistant+'history/'+initial.conversation_id,auth);
+  const saved=history.messages.at(-1).payload;
+  assert.equal(saved.intent,revoked?'restricted':'employee_list');
+  assert.equal(saved.answer.includes('Sam Example'),!revoked&&!moved);
+  await page.evaluate(unavailable=>{
+    window.historyReads=0;
+    const request=PosnicPro.request;
+    PosnicPro.request=(o,ok,fail)=>{
+      if(o.url.startsWith('ask-posnic/history/')){
+        window.historyReads++;
+        if(unavailable)return fail({status:503});
+      }
+      return request(o,ok,fail);
+    };
+  },mode==='unavailable');
+  const next=mode==='transfer'||mode==='denied'?directoryPrompts[3]:'How do I record a cash sale?';
+  await page.type('#ai-assist-chat textarea',next);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((q,status)=>window.events.some(e=>e.question===q&&e.status===status&&e.response?.answer&&
+    document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},next,mode==='denied'?403:200);
+  const after=await read();
+  const reads=await page.evaluate(()=>window.historyReads);
+  assert.equal(reads,mode==='transfer'?0:1);
+  if(moved)assert.ok(await page.$eval('.assist-feed',el=>el.textContent.includes('2 employees in this outlet.')));
+  await page.evaluate(()=>document.querySelector('.assist-feed').scrollTop=0);
+  await panel.screenshot({path:base+'-after.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({question,next,width,before,after,reads,saved:saved.answer},null,2));
+  const hidden=revoked||mode==='unavailable';
+  assert.deepEqual(after,{sam:mode==='unchanged',unchanged:mode==='unchanged',links:hidden?0:mode==='transfer'?2:1,
+    notices:hidden?1:0,focused:true});
+  if(hidden){
+    const followup='How do I import items?';
+    await page.type('#ai-assist-chat textarea',followup);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+      document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},followup);
+    assert.equal(await page.evaluate(()=>window.historyReads),reads);
+    assert.deepEqual(await read(),after);
+  }
+});
+
 test('list employees reads the outlet directory, hides private fields and checks role and edition',async()=>{
   const staff=db.collection('users');
   await staff.insertMany([
