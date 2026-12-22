@@ -127,6 +127,7 @@ module.exports = async function keyboardSale(req, res, next) {
         user: String(scope.userId),
         shop: branch.branch_name,
         currency: currencyCode,
+        currencySymbol: money.currencySymbol,
         canFind,
         canCreate: canFind && sales.checkPermission('customer', 'write', req.user),
         canPreview: sales.checkPermission('sales', 'read', req.user),

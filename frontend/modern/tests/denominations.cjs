@@ -1,0 +1,72 @@
+const assert=require('node:assert/strict');
+
+module.exports=async function count(page,db){
+    const branch=await db.collection('branches').findOne();
+    const values=[0.1,0.2,0.5,1,2,5,10,20,50,100,200,500];
+    const own={branch_id:String(branch._id),license:branch.license};
+    const press=key=>page.keyboard.press(key);
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:8000});
+    const tab=async selector=>{
+        for(let i=0;i<32;i++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector))return;
+            await press('Tab');
+        }
+        throw Error('Missing keyboard destination '+selector);
+    };
+    await page.setViewport({width:1024,height:768});
+    await press('F2');await page.keyboard.type('Cro',{delay:35});await press('Enter');
+    await wait('#kb-save:enabled');
+    await press('F9');await tab('#cash-count summary');
+    await press('Enter');
+    await wait('#cash-count input');
+    assert.deepEqual(await page.$$eval('#cash-count input',inputs=>inputs.map(i=>Number(i.dataset.minor)/100)),
+        [500,200,100,50,20,10,5,2,1]);
+    assert.equal(await db.collection('denomination').countDocuments(),0);
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await db.collection('denomination').insertMany([
+        ...values.map(denom_value=>({...own,denom_value})),
+        {...own,branch_id:'other',denom_value:999},
+        {...own,license:branch._id,denom_value:777}
+    ]);
+    await press('F9');await tab('#cash-count summary');
+    let requests=0;
+    await page.setRequestInterception(true);
+    page.on('request',request=>{
+        if(!request.url().includes('getDenomAll'))return request.continue();
+        requests++;
+        if(requests===1)return request.respond({status:503,contentType:'application/json',body:'{}'});
+        setTimeout(()=>request.continue(),700);
+    });
+    await press('Enter');
+    await wait('#cash-count button');
+    await tab('#cash-count button');
+    await press('Enter');
+    await page.waitForFunction(()=>document.activeElement.matches('#cash-count input'),{timeout:5000});
+    assert.equal(requests,2);
+    assert.deepEqual(await page.$$eval('#cash-count input',inputs=>inputs.map(i=>Number(i.dataset.minor)/100)),values.reverse());
+    // Reopen after manually replacing a count. A fast Tab must not skip to Cancel.
+    await press('1');
+    await page.keyboard.down('Shift');
+    await press('Tab');await press('Tab');
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'cash-given');
+    await press('4');await press('0');
+    await tab('#cash-count summary');await press('Enter');await press('Tab');
+    await page.waitForFunction(()=>document.activeElement.matches('#cash-count input'),{timeout:5000});
+    assert.equal(requests,3);
+    await press('1');
+    assert.equal(await page.$eval('#cash-given',e=>e.value),'500.00');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/460/);
+    if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'count-fixed.png')});
+    await press('x');
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),true);
+    await press('Backspace');await press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    await press('Enter');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query'&&!document.querySelector('.lines').childElementCount);
+    assert.equal(await db.collection('sales').countDocuments(),1);
+    assert.equal(Number((await db.collection('sales').findOne()).multi_payment.Cash),40);
+    console.log('12 denominations, scope, retry, delayed focus, invalid count and committed cash passed');
+};

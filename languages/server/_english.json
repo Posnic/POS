@@ -351,6 +351,7 @@
     "src/models/category.model.js"
   ],
   "Branch context is required": [
+    "src/models/setting.model.js",
     "src/repositories/item.repository.js",
     "src/repositories/settings.repository.js"
   ],
