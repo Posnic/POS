@@ -256,6 +256,8 @@ class ReceivingsController extends BaseController {
         if (existing.paid !== paid) return this.error(res, 'This reference already records another amount', 409);
         return this.success(res, { paid: existing.paid, due: existing.due }, 'Payment already recorded');
       }
+      if (invoice.stock_movement_pending)
+        return this.error(res, 'Check the unfinished stock movement before recording a payment.', 409);
       if (review && review.verify(invoice) !== review.fingerprint)
         return this.error(res, 'Purchase changed. Review the supplier payment again.', 409);
       // A credited purchase needs an approved snapshot of the return ledger.
@@ -297,6 +299,7 @@ class ReceivingsController extends BaseController {
         currencyCode: invoice.currencyCode ?? null, currency_code: invoice.currency_code ?? null,
         items_return: invoice.items_return ?? null,
         ...(review && review.approvalFilter(invoice)),
+        stock_movement_pending: { $exists: false },
         updated_date: invoice.updated_date ?? null, paid_amount: invoice.paid_amount ?? null,
         payment_history: invoice.payment_history ?? null,
       }, {

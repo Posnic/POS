@@ -38036,6 +38036,42 @@ test('concurrent returns on different purchase receipts preserve stock and journ
     receipts:requests.length,stock,balances},null,2));
 });
 
+if(process.env.ASSIST_REFUND_REPLICA==='0')for(const phase of ['history','totals']){
+  test('supplier return interruption before '+phase+' blocks a second stock move and payment',async()=>{
+    await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+    const sku=await item('RETURN-STOP-'+phase,{available_quantity:7});
+    const receipts=db.collection('receivings');
+    const {insertedId:_id}=await receipts.insertOne({...scope,items:[{item_id:sku,item_price:5,item_quantity:3,total_amount:15,tax:0}],
+      receiving_id:'STOP-'+phase,supplier_name:'Test',payment_status:'pending',date:new Date(),
+      receiving_status:'Received',items_total:15,total_amount:15,paid_amount:0,due_amount:15,balance:15});
+    const send=(remaining,status)=>call('/api/receivings/returnReceiving',{method:'POST',status,body:{id:String(_id),
+      items_return:[{item_id:String(sku),return_quantity:1,item_quantity:remaining,item_tax:0,total_amount:5,return_total_amount:5}]}});
+    const validator=phase==='history'?{items_return:{$exists:false}}:{receiving_status:{$ne:'PartialReturn'}};
+    await db.command({collMod:'receivings',validator});
+    try{await send(2,400);}
+    finally{await db.command({collMod:'receivings',validator:{}});}
+    const snapshot=async()=>{
+      const doc=await receipts.findOne({_id});
+      return {pending:doc.stock_movement_pending?.action||null,units:doc.items[0].item_quantity,
+        stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+        logs:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku}),
+        credits:doc.items_return?.length||0,due:doc.due_amount,paid:doc.paid_amount};
+    };
+    const interrupted=await snapshot();
+    const record=after=>{if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/stop-'+phase+'.json',JSON.stringify({phase,interrupted,after},null,2));};
+    record();
+    assert.deepEqual(interrupted,{pending:'return',units:2,stock:6,logs:1,credits:phase==='history'?0:1,due:phase==='history'?15:10,paid:0});
+    const report=await ask('Show pending supplier payments');
+    assert.ok(!report.presentation.rows.some(row=>row[0]==='STOP-'+phase));
+    assert.ok(report.presentations.some(view=>view.rows.some(row=>row[0]==='STOP-'+phase && row.includes('Unfinished stock movement'))));
+    await send(1,400);
+    await call('/api/receivings/'+_id+'/paid-total',{method:'POST',status:409,body:{paid:1,reference:'paused',revision:0}});
+    const after=await snapshot();
+    record(after);
+    assert.deepEqual(after,interrupted);
+  });
+}
+
 if(process.env.ASSIST_REFUND_REPLICA==='1')test('supplier return rolls back stock, tax and history if final receipt totals cannot persist',async()=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
   const sku=await item('RETURN-ROLLBACK',{available_quantity:7});

@@ -37,6 +37,7 @@ function lineGross(line) {
  * @returns {Promise<Object>}
  */
 async function returnReceivingOrder(data, reviewedRevision, actionId) {
+  const progress = {};
   try {
     if (!data || !data.id) {
       return {
@@ -46,13 +47,15 @@ async function returnReceivingOrder(data, reviewedRevision, actionId) {
       };
     }
 
-    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision, actionId));
+    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision, actionId, progress));
   } catch (error) {
     console.error('Error in returnReceivingOrder:', error);
     return {
       status: false,
       data: null,
-      message: error.message || 'Failed to process return receiving',
+      message: progress.pending
+        ? 'Purchase return interrupted. Check the receipt, stock log and supplier credit before retrying.'
+        : error.message || 'Failed to process return receiving',
     };
   }
 }
@@ -96,7 +99,7 @@ function productScope(license, branch) {
   };
 }
 
-async function applyReturn(data, options, reviewedRevision, actionId) {
+async function applyReturn(data, options, reviewedRevision, actionId, progress) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
   const itemsCollection = await baseModel.getCollection('items');
@@ -118,7 +121,9 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
   if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
     throw new Error('This purchase changed after review. Review the latest quantities and amounts again.');
-  if (receipt.stock_movement_pending || !['Received','Partial','PartialReturn'].includes(receipt.receiving_status))
+  if (receipt.stock_movement_pending)
+    throw new Error('This purchase has an unfinished stock movement. Check the receipt, stock log and supplier credit.');
+  if (!['Received','Partial','PartialReturn'].includes(receipt.receiving_status))
     throw new Error('Only goods on a received or partially received purchase can be returned.');
   const originals = new Map();
   for (const line of receipt.items || []) {
@@ -198,7 +203,10 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   if (await itemsCollection.countDocuments({ ...outlet, _id: { $in: selected } }) !== selected.length)
     throw new Error('Product access changed. Check the outlet before returning stock.');
 
-  // Process each return item
+  // Claim the receipt with the first line change. On standalone MongoDB a
+  // later failure leaves this claim in place for manual reconciliation.
+  const returnObjId = new ObjectId();
+  const movement = { token: returnObjId, action: 'return', at: new Date() };
   for (const item of returnItems) {
     const original = originals.get(String(item.item_id));
     const amount = amounts.get(String(item.item_id));
@@ -212,20 +220,15 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     const taxRate = Number(original.tax ?? 0);
 
     // Update or remove item from receiving based on remaining quantity
+    const first = item === returnItems[0];
     const lineFilter = {
       ...receiptFilter,
-      stock_movement_pending: { $exists: false },
       receiving_status: receipt.receiving_status,
-      items: { $elemMatch: { item_id: original.item_id, item_quantity: original.item_quantity, qty_received: original.qty_received ?? null } },
+      items: { $elemMatch: original },
     };
-    if (reviewedRevision) {
-      // The first write must still see the whole receipt the operator reviewed.
-      // Later lines retain their original line-level compare-and-set guards.
-      if (item === returnItems[0]) {
-        lineFilter.$and = Object.keys(reviewProjection).map(field => ({ [field]: receipt[field] ?? null }));
-      } else {
-        lineFilter.items = { $elemMatch: original };
-      }
+    if (first) {
+      lineFilter.stock_movement_pending = { $exists: false };
+      lineFilter.$and = [...Object.keys(reviewProjection), 'items_return'].map(field => ({ [field]: receipt[field] ?? null }));
     }
     let changed;
     if (parseFloat(item.item_quantity) > 0) {
@@ -233,6 +236,7 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
         lineFilter,
         {
           $set: {
+            ...(first && { stock_movement_pending: movement }),
             'items.$.item_quantity': parseFloat(item.item_quantity),
             ...(original.qty_received != null && {
               'items.$.qty_received': (quantity(original.qty_received) - quantity(item.return_quantity)) / 1000,
@@ -247,12 +251,17 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
     } else {
       changed = await collection.updateOne(
         lineFilter,
-        { $pull: { items: { item_id: original.item_id } } }, options
+        { ...(first && { $set: { stock_movement_pending: movement } }), $pull: { items: { item_id: original.item_id } } }, options
       );
     }
 
     if (changed.modifiedCount !== 1)
       throw new Error('This purchase receipt changed during the return. Reopen it to review the current quantities.');
+
+    if (first) {
+      receiptFilter['stock_movement_pending.token'] = returnObjId;
+      progress.pending = !options.session;
+    }
 
     // Update inventory - reduce quantity
     const returnQuantity = parseFloat(item.return_quantity || 0);
@@ -372,7 +381,6 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   }
 
   // Create return record
-  const returnObjId = new ObjectId();
   const itemsReturnData = {
     returnArray: {
       returnObjId: returnObjId,
@@ -411,6 +419,7 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
   // Recalculate totals
   const receivingDoc = await collection.findOne(receiptFilter,options);
 
+  if (!receivingDoc) throw new Error('Could not verify the pending return.');
   const updateData = {
     receiving_status: (receivingDoc.items || []).some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
     ...returnTotals(receivingDoc.items || [], receivingDoc.items_return || [], currency),
@@ -419,14 +428,12 @@ async function applyReturn(data, options, reviewedRevision, actionId) {
 
   // Mark the exact event only with the final totals write. A similar manual
   // return or an interrupted calculation cannot prove an Assist approval.
-  if (actionId) {
-    const final = await collection.updateOne(
-      {...receiptFilter, 'items_return.returnArray.returnObjId':returnObjId},
-      {$set:{...updateData, 'items_return.$.returnArray.assist_action_id':String(actionId)}},options);
-    if (final.matchedCount!==1) throw new Error('Could not verify the return event.');
-  } else {
-    await collection.updateOne(receiptFilter, { $set: updateData },options);
-  }
+  if (actionId) updateData['items_return.$.returnArray.assist_action_id'] = String(actionId);
+  const final = await collection.updateOne(
+    { ...receiptFilter, 'items_return.returnArray.returnObjId': returnObjId },
+    { $set: updateData, $unset: { stock_movement_pending: '' } }, options);
+  if (final.matchedCount !== 1) throw new Error('Could not verify the return event.');
+  progress.pending = false;
 
   return {
     status: true,

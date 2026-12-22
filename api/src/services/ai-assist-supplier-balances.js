@@ -103,6 +103,7 @@ function paymentRequest(question, allowPosition = false) {
 
 // An absent settlement is unknown. A payment method by itself never proves payment.
 function reconcile(doc, currency) {
+  if (doc.stock_movement_pending) return null;
   const minor = (value) => {
     if (value == null) return null;
     if (
@@ -269,7 +270,7 @@ async function read(req, prefs, ageSummary = false) {
     if (!value) {
       unknown.push([
         ...info,
-        doc.invoice_total_mismatch ? 'Invoice mismatch' : 'Check payment or credit',
+        doc.stock_movement_pending ? 'Unfinished stock movement' : doc.invoice_total_mismatch ? 'Invoice mismatch' : 'Check payment or credit',
       ]);
       reviewIds.push(id);
       continue;
@@ -554,6 +555,7 @@ function creditedTotal(doc, policy) {
 }
 
 function canSettle(doc, policy) {
+  if (doc.stock_movement_pending) return false;
   if (doc.receiving_status === 'PartialReturn') return creditedTotal(doc, policy) !== null;
   return (
     ['Open', 'Received', 'Partial'].includes(doc.receiving_status) &&
