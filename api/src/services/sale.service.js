@@ -1695,24 +1695,39 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
-    // Inventory Verification BEFORE Insert (PHP lines 653-690)
+    // Re-read after pricing, then check and group the same stock snapshot.
+    // The conditional deduction below remains the authority for concurrent tills.
+    const stockRequests = new Map();
     if (id === '' && !extensionStock) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
-        if (doc && doc.track_inventory && !doc.negative_stock) {
-          const requiredStock = require('../helpers/selling-units').stockQuantity(
-            itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
-            item.item_quantity
-          );
-          if (doc.available_quantity < requiredStock) {
-            insufficientItems.push({
-              item_id: String(doc._id),
-              item_quantity: doc.available_quantity,
-            });
-          }
+        if (!doc)
+          return {
+            status: false,
+            stockRejected: true,
+            data: null,
+            message: ERROR_MESSAGES.ITEM_REMOVED,
+          };
+        const qty = require('../helpers/selling-units').stockQuantity(
+          itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
+          item.item_quantity
+        );
+        if (doc.track_inventory && !doc.negative_stock && doc.available_quantity < qty) {
+          insufficientItems.push({
+            item_id: String(doc._id),
+            item_quantity: doc.available_quantity,
+          });
         }
+        const isTracked = doc.track_inventory === true || doc.track_inventory === 'true';
+        if (!isTracked || doc.negative_stock === true) continue;
+        const key = String(doc._id);
+        const request = stockRequests.get(key) || { itemId: doc._id, quantity: 0, itemName: '' };
+        request.quantity = stockBalance(request.quantity, qty);
+        request.itemName = request.itemName || item.item_name || doc.name || '';
+        stockRequests.set(key, request);
       }
+
       if (insufficientItems.length > 0) {
         return {
           status: false,
@@ -1749,28 +1764,12 @@ const processSale = async (
       return complete;
     };
     if (id === '' && !extensionStock) {
-      const stockRequests = new Map();
-      for (const item of items) {
-        const doc = await itemRepository.findItemById(item.item_id);
-        const qty = require('../helpers/selling-units').stockQuantity(
-          itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
-          item.item_quantity
-        );
-        const isTracked = doc && (doc.track_inventory === true || doc.track_inventory === 'true');
-        if (!isTracked || doc.negative_stock === true) continue;
-        const key = String(doc._id);
-        const request = stockRequests.get(key) || { doc, quantity: 0, itemName: '' };
-        request.quantity = stockBalance(request.quantity, qty);
-        request.itemName = request.itemName || item.item_name || doc.name || '';
-        stockRequests.set(key, request);
-      }
-
       for (const request of stockRequests.values()) {
         let reserved;
         let uncertain = false;
         try {
           reserved = await itemRepository.deductStockIfAvailable(
-            request.doc._id,
+            request.itemId,
             request.quantity,
             ...(assistPosting
               ? [
@@ -1785,7 +1784,7 @@ const processSale = async (
         } catch (error) {
           // Only earlier deductions are known to have succeeded.
           uncertain = true;
-          console.error('Stock reservation failed', request.doc._id, error);
+          console.error('Stock reservation failed', request.itemId, error);
         }
         if (!reserved) {
           if (!(await releaseReservations())) uncertain = true;
@@ -1796,13 +1795,13 @@ const processSale = async (
               message:
                 'Stock reservation could not be verified. Check inventory and Sales History before retrying.',
             };
-          const latest = await itemRepository.findItemById(request.doc._id);
+          const latest = await itemRepository.findItemById(request.itemId);
           return {
             status: false,
             stockRejected: true,
             data: [
               {
-                item_id: String(request.doc._id),
+                item_id: String(request.itemId),
                 item_name: request.itemName,
                 requested_quantity: request.quantity,
                 item_quantity: Number(latest?.available_quantity || 0),
@@ -1812,8 +1811,8 @@ const processSale = async (
               'Stock changed at another billing counter. Please refresh the item and try again.',
           };
         }
-        stockReservations.set(String(request.doc._id), {
-          itemId: request.doc._id,
+        stockReservations.set(String(request.itemId), {
+          itemId: request.itemId,
           quantity: request.quantity,
           opening: stockBalance(reserved.available_quantity, request.quantity),
           closing: Number(reserved.available_quantity),

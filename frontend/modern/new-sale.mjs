@@ -225,7 +225,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
-    const shortages=new Set();
+    const shortages=new Map();
     let charges=[];
     const renderCharges = chargesEnabled ? mountCharges(root,{
         t,on,signal:life.signal,money,locale,currency,digits,
@@ -880,8 +880,8 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     }
     let discountTimer, selectedPercent=false;
     function stockCorrection() {
-        for(const id of shortages) {
-            const correction=stockAdjustment(cart,id);
+        for(const [id,available] of shortages) {
+            const correction=stockAdjustment(cart,id,available);
             if(!correction) {
                 shortages.delete(id);
                 continue;
@@ -890,7 +890,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             const {item}=line;
             const quantity=value=>number(value)+(item.baseUnit?' '+item.baseUnit:'');
             const message=[item.name,t('lang_modern_cart','Cart')+' '+quantity(required)];
-            if(showStock(item))message.push(t('lang_available','Available')+' '+quantity(item.available));
+            if(showStock(item) && available===undefined)message.push(t('lang_available','Available')+' '+quantity(item.available));
             message.push(t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.'));
             const notice=get('#stock-notice'),text=message.join(' · ');
             if(notice.textContent!==text)notice.textContent=text;
@@ -1445,7 +1445,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             }
             if (declined && error.stockRefused && !quote.fromQuotation) {
                 dialog.close();
-                for(const row of refusal.shortages) shortages.add(row.item_id);
+                for(const row of refusal.shortages) shortages.set(row.item_id,row.item_quantity);
                 quote=null;
                 controls();
                 const action=stockCorrection();
