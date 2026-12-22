@@ -103,6 +103,11 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
   const code = {
     $cond: [{ $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currency_code', '$currencyCode'],
   };
+  // Legacy receipts may use the Indian rupee sign instead of INR. Group
+  // before summing so one period has one total. Leave ambiguous symbols alone.
+  const receiptCurrency = {
+    $cond: [{ $eq: [{ $ifNull: ['$code', ''] }, ''] }, { $literal: outletCurrency }, '$code'],
+  };
   const rows = await sales
     .aggregate(
       [
@@ -121,11 +126,10 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
           $group: {
             _id: {
               currency: {
-                $cond: [
-                  { $eq: [{ $ifNull: ['$code', ''] }, ''] },
-                  { $literal: outletCurrency },
-                  '$code',
-                ],
+                $let: {
+                  vars: { label: receiptCurrency },
+                  in: { $cond: [{ $eq: ['$$label', '₹'] }, 'INR', '$$label'] },
+                },
               },
               tick: '$tick',
             },
@@ -150,7 +154,7 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
     const digits =
       Number.isInteger(row.digits) && row.digits >= 0 && row.digits <= 4
         ? row.digits
-        : outlet && currency === outletCurrency
+        : outlet && currency === (outletCurrency === '₹' ? 'INR' : outletCurrency)
           ? outlet.currencyDigits
           : currencyFractionDigits(currency);
     let amount;
