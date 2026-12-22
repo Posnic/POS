@@ -583,7 +583,7 @@ PosnicPro.salesTeam = (function () {
     const el = panel();
     sequence++;
     const notice = state.managedInCloud && tab !== "report"
-      ? '<p class="alert alert-info" role="note">This till syncs Sales Team settings. To make changes, open your shop in a browser and go to <strong><lang class="lang_manage_sales_team">Manage &rarr; Sales Team</lang></strong>.</p>'
+      ? '<p class="alert alert-info" role="note">This till syncs Sales Team settings. To make changes, open your shop in a browser and go to <strong><lang class="lang_manage_title">Manage</lang> &rarr; <lang class="lang_module_salesteam">Sales Team</lang></strong>.</p>'
       : "";
     el.innerHTML = notice + { people, plans, rules, report: reports }[tab](value);
     document

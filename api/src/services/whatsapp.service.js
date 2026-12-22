@@ -455,6 +455,12 @@ class WhatsAppService extends EventEmitter {
     }
   }
 
+  // A preview may check for a saved link, but must never start a browser or QR flow.
+  canResume(deviceId, branchId) {
+    const key = this._clientKey(deviceId, branchId);
+    return !this.clients.has(key) && fs.existsSync(path.join(this.sessionPath, `session-${key}`));
+  }
+
   getConnectionStatus(deviceId, branchId) {
     const clientKey = this._clientKey(deviceId, branchId);
     return this.connectionStatus.get(clientKey) || 'not_initialized';
