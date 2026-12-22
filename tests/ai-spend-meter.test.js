@@ -97,7 +97,10 @@ test('the meter is painted from theme variables, like the key badge above it', (
 
 test('the spend endpoint answers with the currency, the limit, the price of a minute, and the calls and seconds per feature', () => {
   const fn = SPEND.slice(SPEND.indexOf('  async aiSpend(req, res) {'), SPEND.indexOf('module.exports = new ItemsController();'));
-  assert.match(fn, /budget\.currencyOf\(context\)/, 'the currency is not read');
+  assert.match(fn, /budget\.monthlySnapshot\(context\)/, 'read the monthly spend for the selected outlet');
+  assert.match(fn, /const \{ spend, currency, [^}]+\} = snapshot;/, 'the spend and currency must share one snapshot');
+  const snapshot = BUDGET.slice(BUDGET.indexOf('async function monthlySnapshot(context)'), BUDGET.indexOf('return { spend, currency, month:'));
+  assert.match(snapshot, /await currencyOf\(context, \{ fresh: true \}\)/, 'a cached currency can misstate the limit');
   assert.match(fn, /currency: \{ code: currency\.code, symbol: currency\.symbol \}/);
   assert.match(fn, /cap: settings\.cap \? Number\(settings\.cap\)\.toFixed\(2\) : null/);
   assert.match(fn, /per_minute: \(budget\.voiceMinuteMinor\(settings\.model, currency\.rate\) \/ 100\)\.toFixed\(2\)/);
@@ -115,7 +118,7 @@ test('the server clocks the line itself, prices it against the limit, and never 
   assert.match(METER, /message: 'cap'/, 'past the limit the line is not told to close');
   assert.match(BUDGET, /'gpt-realtime': \{ in: 32, out: 64 \}/, 'the live model is not priced');
   assert.match(BUDGET, /const AUDIO_TOKENS_PER_SECOND = \{ in: 10, out: 8 \};/, 'a second of line has no price');
-  assert.match(BUDGET, /USD_RATES\[parsed\.code\]/, 'the shop currency is not read from the branch');
+  assert.match(BUDGET, /Object\.hasOwn\(USD_RATES, code\)[\s\S]*?rate: USD_RATES\[code\]/, 'the shop currency is not read from the branch');
 });
 
 test('the page keeps the meter wound, hangs up when told, and does not run on when the server is unreachable', () => {

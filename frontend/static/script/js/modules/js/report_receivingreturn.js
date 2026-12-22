@@ -35,7 +35,8 @@ function loadReceivingCredits(product, type, render) {
         var table = $('#view_' + name);
         var button = $('#' + name + '_exportbtn');
         var current_page = exporting ? 1 : table.data('current_page');
-        var per_page = exporting ? table.data('total') : parseInt($('#view_' + name + '_per_page option:selected').text());
+        var pageSelector = product ? '#view_returnreceivingproductreport_per_page' : '#view_returnreceivingreport_per_page';
+        var per_page = exporting ? table.data('total') : parseInt($(pageSelector + ' option:selected').text(), 10);
         if (exporting && (!per_page || PosnicPro.local.get('userplan') === 'free')) {
             spinner.remove();
             return;
