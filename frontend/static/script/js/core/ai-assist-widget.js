@@ -460,7 +460,7 @@ $(function () {
             },
             xhr => {
                 if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
-                const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
+                const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker,paymentChoices:xhr?.responseJSON?.payment_choices});
                 if(error.status===403 &&
                     ['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'].includes(error.code)){
                     // Invalidate the current turn before a failed approval can offer
@@ -9181,6 +9181,27 @@ $(function () {
             revealReceiptAction(actions[0]);
             onFinish?.(false);
         }
+        function paymentChanged(message, available){
+            stale=true;
+            prompt.add(tools).add(cashControls).hide();
+            choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
+            choices.attr('aria-label','Payment method changed').removeAttr('data-t-aria-label');
+            const methods=['Cash','Card','Upi'].filter(name=>Array.isArray(available)&&available.includes(name));
+            paymentStatus.empty().addClass('assist-price-update').prop('hidden',false).attr('tabindex','-1');
+            $('<strong>').text(message).appendTo(paymentStatus);
+            $('<span>').text('Sale not recorded. Check any payment already received before continuing.').appendTo(paymentStatus);
+            if(methods.length){
+                $('<span>').text(bill.allocation?'Replace the split and review the full amount.':'Review the full amount with another method.').appendTo(paymentStatus);
+                for(const name of methods){
+                    $('<button type="button" class="assist-inline-action">').attr('data-review-method',name)
+                        .text('Review with '+paymentLabel(name)).appendTo(paymentStatus)
+                        .on('click',()=>reviseReview({payment_method:name,...(bill.allocation?{replace_split:true}:{})},'payment'));
+                }
+            }else $('<span>').text('Cancel this checkout and review payment options in New Sale.').appendTo(paymentStatus);
+            paymentStatus.trigger('focus');
+            const fits=choices[0].getBoundingClientRect().bottom-paymentStatus[0].getBoundingClientRect().top+16<=feed[0].clientHeight;
+            revealReceiptAction(fits?choices[0]:paymentStatus[0]);
+        }
         function blockedCatalog(message, rejectedBill=false){
             stale=true;
             parking=false;
@@ -9232,7 +9253,10 @@ $(function () {
             }
             const checking=answer==='status' && uncertain && !parking;
             if(((processing||needsStatus)&&!checking)||selecting||busy||editor||revision!==turn||!choices[0].isConnected||(uncertain && !checking && answer!==(parking?'hold':'yes')))return;
-            if(stale && answer!=='cancel'){paymentStatus.find('button').add(choices.find('[data-recheck-items]')).first().trigger('focus');return;}
+            if(stale && answer!=='cancel'){
+                paymentStatus.find('button').add(choices.find('[data-recheck-items],[data-cancel-sale]')).filter(':visible:enabled').first().trigger('focus');
+                return;
+            }
             if(answer==='park' && bill?.can_hold){chooseHold(true);return;}
             if(parking && answer==='back'){chooseHold(false);return;}
             if(parking && answer!=='hold'){
@@ -9378,6 +9402,9 @@ $(function () {
                     if(fromControls||document.activeElement===document.body)
                         (checking||needsStatus?choices.find('[data-check-receipt]'):retry).trigger('focus');
                     revealReceiptAction(retry[0]);
+                }else if(error.status===400 && error.code==='CHECKOUT_PAYMENT_CHANGED' && !uncertain && !parking){
+                    onFinish?.(false);
+                    paymentChanged(error.message,error.paymentChoices);
                 }else if(error.status===400 && ['CHECKOUT_CATALOG_BLOCKED','CHECKOUT_NOT_SAVED'].includes(error.code) && !uncertain){
                     onFinish?.(false);
                     blockedCatalog(error.message,error.code==='CHECKOUT_NOT_SAVED');
@@ -9530,7 +9557,7 @@ $(function () {
                     // with unchanged currency and total. Confirmation stays manual.
                     if(refreshing==='rejected' && received.val() && amount(bill)===amount(next))
                         updatedCard.find('.assist-cash-tender input').val(received.val()).trigger('input');
-                    $('<strong>').text(refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
+                    $('<strong>').text(refreshing==='payment'?'Payment method changed':refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
                     $('<span>').text(amount(bill)===amount(next)?'Total unchanged at '+amount(next):amount(bill)+' → '+amount(next)).appendTo(notice);
                     $('<span>').text(i18n.t('lang_review_the_changes_before_confirming', 'Review the changes before confirming.')).appendTo(notice);
                     notice.trigger('focus');
@@ -9538,7 +9565,7 @@ $(function () {
                     const fits=approve && approve.getBoundingClientRect().bottom-notice[0].getBoundingClientRect().top+16<=feed[0].clientHeight;
                     revealReceiptAction(fits?approve:notice[0]);
                 }
-                if(changes.payment_method){
+                if(changes.payment_method && !refreshing){
                     const selected=updatedCard?.find('[data-tender][aria-pressed=true]').trigger('focus')[0];
                     const actions=host.find('.assist-cash-choices').last()[0];
                     if(selected && actions && actions.getBoundingClientRect().bottom-selected.getBoundingClientRect().top+16<=feed[0].clientHeight)
@@ -9547,6 +9574,13 @@ $(function () {
             } catch (error) {
                 if(revision!==turn || !card[0].isConnected)return;
                 busy = false;
+                if(refreshing==='payment'){
+                    choices.find('[data-cancel-sale]').prop('disabled',false);
+                    // A failed preview may have advanced the revision. Never retry a payment here.
+                    paymentStatus.empty().text('Could not verify the new payment method. '+error.message).trigger('focus');
+                    revealReceiptAction(paymentStatus[0]);
+                    return;
+                }
                 if(refreshing==='catalog')return blockedCatalog(error.message);
                 if(refreshing){
                     choices.find('[data-cancel-sale]').prop('disabled',false);
