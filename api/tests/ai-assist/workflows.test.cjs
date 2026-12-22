@@ -9585,6 +9585,85 @@ if(process.env.ASSIST_RECEIPT_LOAD)test('indexed receipt filters under concurren
   assert.deepEqual(log.accounting,{requests:84,answered:84,providerCalls:0});
 });
 
+if(process.env.DAY_PDF_UI)for(const stage of ['before PDF','before receipt','pending PDF','pending screenshot','closed screenshot','current screenshot','before CSV'])
+test('report download handover '+stage,async t=>{
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').toDate();
+  await db.collection('sales').insertOne({...scope,date,sales_id:'HANDOVER',sale_process:'Add',payment_status:'Paid',
+    payment_mode:'Cash',sales_total:25,items_total:25,items:[{item_name:'Tea',item_quantity:2,item_price:12.5,total_amount:25}]});
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:768,height:920},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  await page.type('#ai-assist-chat textarea','give today sales report');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assist-day-pdf',{visible:true});
+  if(stage.endsWith('screenshot'))await page.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js/html2canvas.min.js')});
+  const result=await page.evaluate(async stage=>{
+    const panel=document.querySelector('#ai-assist-chat');
+    const get=PosnicPro.local.get;
+    const change=()=>{PosnicPro.local.get=k=>k==='userid'?'next-cashier':get(k);};
+    const output={files:[],pdfRequests:0,errors:0};
+    PosnicPro.alert=()=>output.errors++;
+    PosnicPro.reportExport={_download:(blob,name)=>output.files.push(name)};
+    document.addEventListener('click',e=>{
+      if(e.target.download){
+        e.preventDefault();
+        output.files.push(e.target.download);
+        if(stage==='current screenshot')window.chatImageUrl=e.target.href;
+      }
+    },true);
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    if(stage.endsWith('screenshot')){
+      PosnicPro.lazy={load:async()=>{}};
+      const render=window.html2canvas;
+      window.html2canvas=async(...args)=>{
+        const canvas=await render(...args).catch(error=>{output.renderError=error.message;throw error;});
+        if(stage==='closed screenshot')panel.querySelector('[data-do=close]').click();
+        if(stage==='pending screenshot')change();
+        return canvas;
+      };
+      panel.querySelector('[data-do=expand]').click();
+      const capture=panel.querySelector('[data-do=capture]');
+      capture.click();
+      for(let i=0;i<300&&capture.disabled;i++)await frame();
+      if(capture.disabled)throw Error('Chat capture did not settle');
+    }else{
+      const request=PosnicPro.get;
+      PosnicPro.get=(params,ok,fail)=>{
+        output.pdfRequests++;
+        return request(params,blob=>{
+          if(stage==='pending PDF')change();
+          ok(blob);
+        },fail);
+      };
+      if(stage.startsWith('before'))change();
+      const actions=panel.querySelector('.assist-sales-downloads');
+      const button=stage==='before receipt'?panel.querySelector('.assist-record-actions button.assist-inline-action'):
+        stage==='before CSV'?[...actions.querySelectorAll('button')].find(b=>b.innerText==='Download full CSV'):actions.querySelector('.assist-day-pdf');
+      button.click();
+      for(let i=0;i<300&&actions.getAttribute('aria-busy')==='true';i++)await frame();
+      if(actions.getAttribute('aria-busy')==='true')throw Error('Report download did not settle');
+    }
+    await frame();
+    return {...output,closed:panel.hidden};
+  },stage);
+  fs.writeFileSync(process.env.DAY_PDF_UI+'-'+stage.replace(' ','-')+'.json',JSON.stringify({result,errors}));
+  assert.deepEqual(errors,[]);
+  const keep=stage==='current screenshot';
+  if(keep){
+    const png=Buffer.from(await page.evaluate(async()=>{
+      const blob=await (await fetch(window.chatImageUrl)).blob();
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }));
+    fs.writeFileSync(process.env.DAY_PDF_UI+'-chat.png',png);
+    const image=require('pngjs').PNG.sync.read(png);
+    assert.ok(image.width>=700&&image.height>=200);
+  }
+  assert.deepEqual(result,{files:keep?['ai-assist-chat.png']:[],pdfRequests:stage==='pending PDF'?1:0,errors:0,closed:!keep});
+});
+
 test('receipt parity across sales history, summaries, comparisons and scheduled reports',async t=>{
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const records=[{}, {sale_process:'KOT'}, {sale_process:'Edit'}, ...['deleted','is_deleted','training','is_training'].map(k=>({[k]:true})),
