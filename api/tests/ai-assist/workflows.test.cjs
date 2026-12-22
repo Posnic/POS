@@ -20931,6 +20931,13 @@ test('remainder tender rejects ambiguous or exhausted balances and freezes amoun
   assert.deepEqual(draft.receipt_summary.allocation,{Cash:15,Card:30});
   const stored=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(draft.cash_review)});
   assert.deepEqual(stored.tender.split,[{method:'Cash',amount:'15.00'},{method:'Card',amount:'30.00'}]);
+  for(const question of ['Pay 1,23 cash and the rest by UPI','Split 12,3 cash and 33 card',
+    'Pay 1,00 cash and 44 card','Split 40 cash and 5.00001 card']){
+    await post('ask',{conversation_id:draft.conversation_id,question},{status:400});
+    assert.deepEqual(await db.collection('assist_cash_reviews').findOne({_id:stored._id}),stored);
+    assert.equal(await db.collection('sales').countDocuments(scope),0);
+    assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,10);
+  }
   const changed=await post('ask',{conversation_id:draft.conversation_id,question:'Add 1 TEA to this bill'});
   assert.deepEqual(changed.receipt_summary.split_draft,{Cash:15,Card:30});
   assert.equal(changed.receipt_summary.total,90);
@@ -20944,6 +20951,10 @@ for(const [currency,digits,total,prompt,expected] of [
   ['KWD',3,15439,'Sell 1 TEA split the balance on card and 10.005 cash',{Cash:10.005,Card:5.434}],
   ['JPY',0,701,'Sell 1 TEA split cash 700 and remaining by debit card',{Cash:700,Card:1}],
   ['INR',2,50001,'Pay 500 cash and the remainder by UPI',{Cash:500,Upi:0.01}],
+  ['INR',2,10000125,'Sell 1 TEA split INR 1,00,000.50 cash and the rest via UPI',{Cash:100000.5,Upi:0.75}],
+  ['KWD',3,1234699,'Pay cash 1,234.567 and the balance by card',{Cash:1234.567,Card:0.132}],
+  ['JPY',0,1701,'Sell 1 TEA pay 1,200 cash,500 card, and the rest via UPI',{Cash:1200,Card:500,Upi:1}],
+  ['INR',2,170050,'Pay 1,200 cash and 500.50 by card',{Cash:1200,Card:500.50}],
 ])test('remainder tender reconciles '+currency+' '+total,async t=>{
   await preserveCheckoutBranch(t);
   const customer=new ObjectId(),price=total/10**digits;
@@ -28083,6 +28094,44 @@ if(process.env.RECEIPT_STATE_PROOF)for(const width of [320,390,768,1440])test('r
   await db.collection('sales').updateOne(key,{$unset:{payment_correction_pending:''}});
   assert.deepEqual(await snapshot(),after);
   fs.writeFileSync(require('path').join(dir,'ReceiptState-'+width+'.json'),JSON.stringify({width,fault,before,events,pending,after,refused,draft,recorded,unresolved},null,2));
+});
+
+if(process.env.ASSIST_GROUPED_TENDER)for(const width of [320,768,1440])test('grouped tender checkout reviews exact allocations at '+width,async t=>{
+  await preserveCheckoutBranch(t);
+  const dir=process.env.ASSIST_GROUPED_TENDER,customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:1700.5});
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,multi_payment:1,payment_status:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1}}).toArray()
+  });
+  const before=await snapshot(),prompt='Sell 1 TEA split INR 1,200 cash and the rest by card';
+  const {page}=await openReviewWidget(t,width,dir,prompt,false);
+  const confirm='button[aria-label="Confirm split payments"]';
+  await page.waitForSelector(confirm,{visible:true});
+  const capture=stage=>page.screenshot({path:require('path').join(dir,'Grouped-'+width+'-'+stage+'.png')});
+  const text=await page.evaluate(()=>document.body.innerText);
+  assert.match(text,/1,?200\.00/);
+  assert.match(text,/500\.50/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.deepEqual(await snapshot(),before);
+  await capture('review');
+  await page.click(confirm);
+  await page.waitForFunction(()=>window.events.some(e=>e.route.endsWith('/confirm')&&e.status===200));
+  await page.waitForFunction(()=>document.body.innerText.includes('recorded'));
+  await capture('saved');
+  const after=await snapshot(),events=await page.evaluate(()=>window.events);
+  assert.equal(events.filter(e=>e.route.endsWith('/confirm')).length,1);
+  assert.equal(after.sales.length,1);
+  assert.deepEqual(after.sales[0].multi_payment,{Cash:1200,Card:500.5});
+  assert.equal(after.sales[0].sales_total,1700.5);
+  assert.equal(after.sales[0].payment_status,'Paid');
+  assert.equal(after.stock,before.stock-1);
+  assert.deepEqual(after.movements.map(m=>[m.opening_balance,m.closing_balance]),[[before.stock,after.stock]]);
+  fs.writeFileSync(require('path').join(dir,'Grouped-'+width+'.json'),JSON.stringify({prompt,text,before,after,events},null,2));
 });
 
 if(process.env.REBALANCE_WEB_PROOF)for(const width of [320,390,768,1440])test('discounted split switches to a single tender against a persisted bill at '+width,async t=>{
