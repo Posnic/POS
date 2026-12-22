@@ -537,6 +537,7 @@ router.get(
         ...(await files.recoverySummary(req)),
         scheduleOwner: controller.scheduleOwner(req),
         reviewOperator: String(req.user._id),
+        operatorScope: require('../services/ai-assist-operator').operatorScope(req),
         models: {
           ...models.options(req),
           shop: visible,

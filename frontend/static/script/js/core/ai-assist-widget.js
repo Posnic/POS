@@ -155,6 +155,7 @@ $(function () {
     });
     let branch = PosnicPro.local.get('branch_id_set'), conversation = null, access = {}, turn = 0, capture = null, sending = false;
     let orderWatch=null;
+    let chatUser=PosnicPro.local.get('username'), chatScope=null;
     const fileUrls=new Set();
     let receiptContext=null, pendingCash=null, pendingRefund=null, salePicker=null;
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
@@ -421,10 +422,14 @@ $(function () {
             await changingAccess;
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
-        if(url==='ask' && !currentChatOutlet())throw Error('The active outlet changed.');
+        if(!currentChatSession())throw Error('The active sign-in or outlet changed.');
         const issuedScope=scopeRevision;
         const itemSearch=['cash-sales/search','physical-stock/search','reports/item-options','purchases/search'].includes(url);
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({
+            url:'ask-posnic/'+url,
+            ...(chatScope?{assistScope:chatScope}:{}),
+            quietForbiddenCodes:['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'],
+            method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -4179,6 +4184,8 @@ $(function () {
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             if(displayedAccess && data.accessRevision!==displayedAccess)return discardChangedAccess();
+            if(!currentChatSession())return;
+            chatScope=data.operatorScope||null;
             displayedAccess=data.accessRevision||null;
             feed.css('visibility','');
             watchAccess();
@@ -4217,6 +4224,8 @@ $(function () {
     }
     let featureEnabled=true;
     function clearSession(){
+        chatUser=PosnicPro.local.get('username');
+        chatScope=null;
         displayedAccess=null;
         feed.css('visibility','');
         scopeRevision++;
@@ -4230,13 +4239,13 @@ $(function () {
     }
     // A storage update can arrive before the dashboard's change event.
     // Invalidate the entire old turn, including queued questions, on a switch.
-    function currentChatOutlet(){
-        if(branch===PosnicPro.local.get('branch_id_set'))return true;
+    function currentChatSession(){
+        if(branch===PosnicPro.local.get('branch_id_set') && chatUser===PosnicPro.local.get('username'))return true;
         visible();
         return false;
     }
     function visible(){
-        const active=PosnicPro.local.get('branch_id_set');if(active!==branch){
+        const active=PosnicPro.local.get('branch_id_set');if(active!==branch || chatUser!==PosnicPro.local.get('username')){
             branch=active;clearSession();
         }
         let prefs={};try { prefs=JSON.parse(PosnicPro.local.get('general_settings')||'{}')||{}; }catch{}
@@ -10413,7 +10422,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatOutlet())return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -11018,7 +11027,7 @@ $(function () {
                     const current=()=>{
                         if(id!==sequence || revision!==turn || opened!==accessRevision ||
                             panel.prop('hidden') || !status[0].isConnected || (timer && orderWatch!==timer))return false;
-                        return currentChatOutlet();
+                        return currentChatSession();
                     };
                     try{
                         if(changingAccess)await changingAccess;
@@ -11585,7 +11594,7 @@ $(function () {
                 }
             }
         }catch(err){
-            if(revision===turn && currentChatOutlet()){
+            if(revision===turn && currentChatSession()){
                 queuePaused=queue.length>0;
                 const notice=line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
                 if(selection && salePicker===selection){

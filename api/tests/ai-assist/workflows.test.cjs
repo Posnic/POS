@@ -6988,6 +6988,71 @@ for(const change of ['role','insights','private'])test('live order answers reche
   assert.match(restored.answer,kind==='floor'?/Table Garden/:/Awaiting acceptance: 1/);
 });
 
+if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['watch','chat','late reply'])
+test('same-outlet operator handover isolates '+scenario,async t=>{
+  const dir=process.env.ASSIST_QUEUE_WEB;
+  const {page,waitText}=await openReviewWidget(t,390,dir,'Check pending orders',false);
+  await waitText('[data-order-status]','Awaiting acceptance: 0');
+  const root=path.resolve(__dirname,'../../../frontend/static');
+  await page.evaluate(({ownerToken,staff})=>{
+    window.API_URL='/api/';
+    window.handoverAlerts=[];
+    PosnicPro.alert=(type,message)=>window.handoverAlerts.push({type,message});
+    $.ajaxPrefilter((params,original,xhr)=>xhr.setRequestHeader('authorization','Bearer '+(window.staff?staff:ownerToken)));
+  },{ownerToken:token,staff:staffToken});
+  await page.addScriptTag({path:path.join(root,'script/js/core/ajax.js')});
+  const expected=[require('../../src/utils/mobile-shop-id')(license),branch,owner].join('.');
+  const trace=[];
+  page.on('response',response=>{
+    const path=new URL(response.url()).pathname;
+    if(path===assistant+'ask'||path===assistant+'orders/status')
+      trace.push({path,status:response.status(),paired:response.request().headers()['x-posnic-assist-scope']===expected});
+  });
+  if(scenario==='late reply'){
+    await page.evaluate(()=>{
+      const send=PosnicPro.request;
+      PosnicPro.request=(options,ok,fail)=>send(options,json=>{
+        if(options.url==='ask-posnic/ask')window.releaseOwner=()=>ok(json);
+        else ok(json);
+      },fail);
+    });
+  }else await page.evaluate(()=>{window.staff=true;});
+  const submit=async text=>{
+    await page.type('#ai-assist-chat textarea',text);
+    await page.keyboard.press('Enter');
+  };
+  if(scenario==='watch')await page.click('[data-watch]');
+  else await submit('Check pending orders');
+  if(scenario==='late reply'){
+    await page.waitForFunction(()=>!!window.releaseOwner);
+    await submit('Check new orders');
+    await page.waitForSelector('#ai-assist-chat .assist-queue:not([hidden])');
+    await page.evaluate(()=>{
+      const get=PosnicPro.local.get;
+      PosnicPro.local.get=key=>key==='username'?'next cashier':get(key);
+      window.staff=true;
+      window.releaseOwner();
+    });
+  }
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').hidden ||
+    document.querySelectorAll('[data-order-status]').length>1 || document.querySelector('[data-order-status]')?.innerText.includes('Checked'));
+  const state=await page.evaluate(()=>({
+    closed:document.querySelector('#ai-assist-chat').hidden,
+    queued:document.querySelector('.assist-queue').childElementCount,
+    counts:document.querySelectorAll('[data-order-status]').length
+  }));
+  const alerts=await page.evaluate(()=>window.handoverAlerts);
+  const staffChats=await db.collection('ask_posnic_conversations').countDocuments({user_id:String(cashier)});
+  fs.writeFileSync(path.join(dir,'handover-'+scenario.replace(' ','-')+'.json'),JSON.stringify({state,trace,staffChats,alerts}));
+  assert.deepEqual(state,{closed:true,queued:0,counts:0});
+  assert.equal(staffChats,0);
+  if(scenario!=='late reply'){
+    assert.equal(alerts.length,1);
+    assert.match(alerts[0].message,/Reconnect and check pending transactions/);
+  }
+  assert.deepEqual(trace,[{path:assistant+(scenario==='watch'?'orders/status':'ask'),status:scenario==='late reply'?200:403,paired:true}]);
+});
+
 if(process.env.ASSIST_QUEUE_WEB)for(const scenario of ['before send','queued','failed reply'])
 test('order question stays in the original outlet after '+scenario,async t=>{
   const dir=process.env.ASSIST_QUEUE_WEB;
