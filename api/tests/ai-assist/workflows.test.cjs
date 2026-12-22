@@ -678,7 +678,7 @@ test('registered report visibility and saved answers follow current operator gra
 // Each case starts from a fresh signed-in fixture and follows that same login
 // through one permission change and restoration, across all catalog versions.
 for(const role of ['cashier','admin']){
-  for(const change of [...reportChanges,...(role==='admin'?['demoted']:[])]){
+  for(const change of [...reportChanges,'invoices',...(role==='admin'?['demoted']:[])]){
     test('report catalog projections and saved answers · '+role+' · '+change,
       t=>checkReportGrants(t,role,change));
   }
@@ -699,11 +699,15 @@ async function checkReportGrants(t,role,target){
   t.after(()=>db.collection('sales').deleteOne({_id:sale}));
   const outlets=[branch,other].map(id=>({branch_id:String(id)}));
   const catalog=require('../../src/services/ai-assist-catalog-review').reportIntents;
+  const tea=await item('INBOUND-GRANT',{name:'Grant tea'});
+  const {insertedId:arrival}=await db.collection('stocklogs').insertOne({...scope,date:new Date(),action:'Add',
+    process:'Receive Purchase',view_item_id:tea,item_name:'Grant tea',item_quantity:3,reference:'GRANT-1'});
   const messages=names.map(name=>{
     const {intent,profile,sections}=reportCapabilities[name];
     return {role:'assistant',at:new Date(),payload:{intent,answer:'Sample '+name,scope:{branch_id:String(branch),
       ...(['branch_stock','transfer_advice','outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent)?{outlets}:{})},
       ...(catalog.includes(intent)?{catalog_branch:String(branch)}:{}),
+      ...(intent==='stock_received'?{arrival_sources:[String(arrival)],presentation:{rows:[['Grant tea',3]]}}:{}),
       ...(intent==='supplier_balances'?{presentation:{rows:[],orderIds:[]}}:{}),
       ...(employeeReportIntents.includes(intent)?{employee_ids:[String(owner)]}:{}),
       ...(intent==='employee_sales'?{employee_id:String(owner)}:{}),
@@ -723,6 +727,7 @@ async function checkReportGrants(t,role,target){
   // Independent examples from module access rules. Directory consistency alone
   // would miss a grant that was accidentally omitted from both paths.
   const required={
+    invoices:['cancelledInvoices','cancellationPatterns','reversalReview','quoteFunnel','customerBalances','paymentReminders','receivableAgeing','overdueCustomers'],
     sales:['bill','cancelledInvoices','cashierComparison','teamSales','customer','grossProfit','grossMargin','netProfit','netMargin','financialSummary'],
     receiving:['inboundDeliveries','outstandingOrders','orderMatch','supplierPrices','alternativeSuppliers','cheapestSupplier','purchaseIncreases','supplierBalances','supplierTerms'],
     customer:['customer','customerPurchases','customerRanking','loyaltyPoints'],
@@ -767,8 +772,14 @@ async function checkReportGrants(t,role,target){
   const preferences=db.collection('ask_posnic_preferences');
   // Exercise the same authenticated operator across a role change, including
   // older user records whose legacy role still says admin after demotion.
+  const flags=db.collection('branch_features');
+  if(target==='invoices'){
+    const previous=await flags.findOne(scope);
+    t.after(()=>previous?flags.replaceOne(scope,previous):flags.deleteOne(scope));
+  }
   const changes=['initial',...(target?[target]:reportChanges),'restored'];
   for(const change of changes){
+    if(target==='invoices')await flags.updateOne(scope,{$set:{invoices_enable:change!=='invoices'}},{upsert:true});
     const current=structuredClone(access);
     if(modules.includes(change))current[change].read=false;
     if(change==='branchWrite')current.branch.write=false;
@@ -840,6 +851,10 @@ async function checkReportGrants(t,role,target){
     }
     if(change!=='insights')for(const key of names)if(!visible.includes(key))covered.add(key);
     assert.deepEqual(readable.filter(key=>!visible.includes(key)),[],change);
+    if(change==='invoices')for(const key of ['bill','latest','refundPatterns']){
+      assert.ok(visible.includes(key),key);
+      assert.ok(readable.includes(key),key);
+    }
     if(change==='supplier')assert.ok(visible.includes('supplierPrices'));
     if(change==='item')assert.ok(visible.includes('customer'));
     if(change==='insights')assert.deepEqual(visible,[]);
@@ -2474,6 +2489,97 @@ for(const [description,change] of [
   const denied=await call(assistant+'audit',{status:403,envelope:true});
   assert.ok(inspected);
   assert.equal(denied.data,undefined);
+});
+
+test('capability responses recheck approval mode during discovery for API and chat',async t=>{
+  const access=require('../../src/services/ai-assist-access'),original=access.get;
+  const set=mode=>call(assistant+'access',{method:'PUT',body:{mode}});
+  const records=[];
+  let revoke=false;
+  t.mock.method(access,'get',async function(...args){
+    const mode=await original.apply(this,args);
+    if(revoke){
+      revoke=false;
+      assert.equal(mode,'ask');
+      await set('read');
+    }
+    return mode;
+  });
+  for(const route of ['capabilities','capabilities?version=2','capabilities?version=3','ask']){
+    await set('ask');
+    const before=await call(assistant+'capabilities?version=3');
+    assert.ok(before.actions.length>0);
+    revoke=true;
+    const response=await call(assistant+route,{status:403,envelope:true,...(route==='ask'?{
+      method:'POST',body:{question:'What reports are available to me?'}}:{})});
+    assert.equal(revoke,false);
+    assert.match(response.message,/access changed/i);
+    assert.equal(response.data??null,null);
+    const after=await call(assistant+'capabilities?version=3');
+    assert.equal(after.mode,'read');
+    assert.deepEqual(after.actions,[]);
+    records.push({route,before:before.actions.map(a=>a.name),after:after.actions,mode:after.mode,message:response.message});
+  }
+  await set('ask');
+  if(process.env.DISCOVERY_CHANGE_PROOF)fs.writeFileSync(process.env.DISCOVERY_CHANGE_PROOF,JSON.stringify(records,null,2),{flag:'wx'});
+});
+
+test('invoice switch changes stop pending Assist responses before saving or releasing them',async t=>{
+  const flags=db.collection('branch_features'),chats=db.collection('ask_posnic_conversations');
+  const previous=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
+  t.after(()=>previous?flags.replaceOne(scope,previous):flags.deleteOne(scope));
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const invoices=db.collection('invoices');
+  const doc={...scope,status:'cancelled',cancelled_date:new Date(),created_date:new Date(),invoice_id:'VOID-TEST',total:75};
+  await invoices.insertMany([doc,{...doc,invoice_id:'VOID-OTHER'},{...doc,status:'unpaid',invoice_id:'OPEN-TEST'}]);
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  let phase,flips=0;
+  const change=async key=>{
+    if(phase!==key)return;
+    phase=null;
+    assert.equal((await flags.updateOne(scope,{$set:{invoices_enable:false}})).modifiedCount,1);
+    flips++;
+  };
+  for(const [method,key] of [['getPreferences','discovery'],['checkoutHistory','history'],['saveMessage','report']]){
+    const original=platform[method];
+    t.mock.method(platform,method,async function(...args){
+      if(key==='report'&&args[2]==='assistant')await change(key);
+      const result=await original.apply(this,args);
+      if(key!=='report')await change(key);
+      return result;
+    });
+  }
+  const access=require('../../src/services/ai-assist-access');
+  const getMode=access.get;
+  t.mock.method(access,'get',async function(...args){
+    const mode=await getMode.apply(this,args);
+    await change('directory');
+    return mode;
+  });
+  const question='Show all cancelled invoices';
+  const control=await ask(question);
+  assert.equal(control.invoice_list.total,2);
+  const path='history/'+control.conversation_id;
+  const records=async()=>chats.countDocuments({user_id:String(owner),'messages.role':'assistant'});
+  const checks=[];
+  for(const [key,route,prompt] of [['history',path],['discovery','capabilities?version=3&ids=report.cancelledInvoices'],
+    ['report','ask',question],['report','ask','Show invoice receivables'],
+    ['report','ask','Identify repeated invoice cancellations today'],['report','ask','Show quote conversion funnel today'],
+    ['directory','ask','What reports are available to me?']]){
+    const before=await records();
+    phase=key;
+    const response=await nativeFetch(new URL(assistant+route,url),{method:prompt?'POST':'GET',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:prompt?JSON.stringify({question:prompt}):undefined});
+    const reply=await response.json();
+    assert.equal(phase,null,JSON.stringify({prompt,key,status:response.status,message:reply.message}));
+    checks.push({route,prompt,status:response.status,reply,before,after:await records()});
+    await flags.updateOne(scope,{$set:{invoices_enable:true}});
+  }
+  const restored=await call(assistant+path);
+  assert.equal(restored.messages.at(-1).payload.invoice_list.total,2);
+  if(process.env.PENDING_REPORT_PROOF)fs.writeFileSync(process.env.PENDING_REPORT_PROOF,JSON.stringify({checks,flips,control,restored},null,2),{flag:'wx'});
+  assert.deepEqual(checks.filter(c=>c.status!==403||c.reply.data!=null||c.before!==c.after).map(c=>c.prompt||c.route),[]);
 });
 
 test('check role access before releasing a saved chat after reading its messages',async t=>{

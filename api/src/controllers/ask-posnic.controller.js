@@ -343,7 +343,9 @@ async function directoryResponse(req,res,preferences,conversationId,query){
 }
 
 async function discovery(req, preferences, version=1, ids) {
-    const mode = await require('../services/ai-assist-access').get(req);
+    const access = require('../services/ai-assist-access');
+    const verify = require('../services/ai-assist-verified-read').begin(req,preferences);
+    const mode = await access.get(req);
     const cloud = req.assistAccess.cloud === true;
     const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
     const offered = cloud && mode !== 'read' ? plannerCommands(req,preferences) : [];
@@ -354,6 +356,10 @@ async function discovery(req, preferences, version=1, ids) {
     // Describe the planner's vocabulary only. A manifest is never an execution grant.
     const allowedActions = registry.manifest().filter(entry=>offered.includes(entry.name));
     const basket = require('../services/ai-assist-basket-catalog');
+    // The API and conversational directory share the same final check.
+    await verify();
+    if (await access.get(req) !== mode)
+      throw Object.assign(new Error('Access changed. Refresh and try again.'),{statusCode:403});
     if (version===3) {
       const contract = require('../services/ai-assist-capability-contract');
       // Intersect with the current operator's catalog before materialising schemas.

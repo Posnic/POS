@@ -3,6 +3,7 @@
 const { isDeepStrictEqual } = require('node:util');
 const { effectiveType, resolveAccess } = require('../utils/access-resolver');
 const { activeOperator } = require('./ai-assist-operator');
+const { invoicesEnabled } = require('./ai-assist-invoice-access');
 const platform = require('./ask-posnic-platform.service');
 
 // Compare persisted values, excluding Mongoose document state and object identity.
@@ -20,6 +21,9 @@ function begin(req, preferences, featureAllowed) {
   // Switching between counter sales and kitchen tickets changes which
   // operations the outlet accepts, independently of user permissions.
   const restaurant = req.assistAccess?.restaurant;
+  // A role can remain unchanged while the outlet withdraws invoice access.
+  // Compare effective values so legacy spellings of the same switch agree.
+  const invoices = invoicesEnabled(req.assistFeatureValues);
   const { branch_id: branchId, license: licenseId } = platform.scope(req);
   return async function verify(currentPreferences) {
     const [current, features, user] = await Promise.all([
@@ -28,6 +32,7 @@ function begin(req, preferences, featureAllowed) {
       require('../middleware/auth').revalidateOperator(req),
     ]);
     if (!features.enabled || (typeof restaurant === 'boolean' && features.restaurant !== restaurant) ||
+        invoicesEnabled(features.values) !== invoices ||
         (featureAllowed && !featureAllowed(features.values)) ||
         !activeOperator(user) || !isDeepStrictEqual(original, grants(user)) ||
         !isDeepStrictEqual(preferences, current)) {

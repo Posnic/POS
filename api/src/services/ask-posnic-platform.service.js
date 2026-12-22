@@ -444,7 +444,7 @@ async function saveMessage(req, conversationId, role, payload, session) {
   // Revalidate before exposing a completed report, including history-free chats.
   if (role === 'assistant' && req.verifyAssistReport && !session &&
       (require('./ai-assist-capability-contract').reportDomain(payload?.intent) ||
-       ['comparison', 'commerce_review', 'stock_movements', 'inventory_health'].includes(payload?.intent))) {
+       ['comparison', 'commerce_review', 'stock_movements', 'inventory_health', 'receivables'].includes(payload?.intent))) {
     await req.verifyAssistReport(preferences);
   }
   if (preferences.store_conversations === false) return String(conversationId || '');
