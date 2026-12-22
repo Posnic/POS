@@ -1,6 +1,7 @@
 jest.mock('../../../src/models/base.model', () => class {});
 jest.mock('../../../src/services/messaging.service', () => jest.fn());
 jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  COLLECTION: 'ask_posnic_schedules',
   list: jest.fn(),
   save: jest.fn(),
 }));
@@ -65,22 +66,36 @@ test('invalid channel and time zone are rejected before writing', async () => {
 test('report test checks scope and does not enable or save a schedule', async () => {
   const request = req();
   request.params = { id: 'test' };
-  schedules.list.mockResolvedValue([
-    {
-      _id: 'test',
-      user_id: 'owner',
-      report: 'sales',
-      source: 'messaging',
-      channel: 'email',
-      enabled: false,
-    },
-  ]);
-  require('../../../src/models/base.model').getDb = jest.fn().mockResolvedValue({});
+  const saved = {
+    _id: 'test',
+    user_id: 'owner',
+    report: 'sales',
+    source: 'messaging',
+    channel: 'email',
+    enabled: false,
+    destination: 'owner@example.com',
+    updated_at: new Date(100),
+  };
+  schedules.list.mockResolvedValue([saved]);
+  const findOne = jest.fn().mockResolvedValue({ ...saved, updated_at: new Date(100) });
+  const collection = jest.fn(() => ({ findOne }));
+  require('../../../src/models/base.model').getDb = jest.fn().mockResolvedValue({ collection });
   const runner = require('../../../src/services/ask-posnic-runner.service');
   runner.buildReport.mockResolvedValue({ answer: 'Sales summary' });
   runner.deliver.mockResolvedValue({ status: 'sent' });
   await controller.testReport(request, {});
   expect(runner.authorize).toHaveBeenCalledTimes(1);
+  expect(collection).toHaveBeenCalledWith('ask_posnic_schedules');
+  expect(findOne).toHaveBeenCalledWith(
+    { _id: 'test', license: 'shop', branch_id: 'branch', source: 'messaging' },
+    expect.any(Object)
+  );
+  expect(findOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+    runner.authorize.mock.invocationCallOrder[0]
+  );
+  expect(findOne.mock.invocationCallOrder[0]).toBeLessThan(
+    runner.deliver.mock.invocationCallOrder[0]
+  );
   expect(runner.authorize.mock.invocationCallOrder[0]).toBeLessThan(
     runner.deliver.mock.invocationCallOrder[0]
   );
@@ -131,3 +146,37 @@ test.each(['creator', 'requester'])(
     expect(schedules.save).not.toHaveBeenCalled();
   }
 );
+
+test.each([
+  ['deleted', null],
+  ['recipient', { destination: 'changed@example.com' }],
+  ['channel', { channel: 'sms' }],
+  ['report', { report: 'profit' }],
+  ['owner', { user_id: 'another' }],
+  ['revision', { updated_at: new Date(200) }],
+  ['missing revision', { updated_at: undefined }],
+  ['enabled', { enabled: true }],
+])('a %s change during report preparation cancels the test delivery', async (_, change) => {
+  const request = req();
+  request.params = { id: 'test' };
+  const row = {
+    _id: 'test',
+    source: 'messaging',
+    user_id: 'owner',
+    report: 'sales',
+    channel: 'email',
+    destination: 'owner@example.com',
+    enabled: false,
+    updated_at: new Date(100),
+  };
+  schedules.list.mockResolvedValue([row]);
+  const findOne = jest.fn().mockResolvedValue(change && { ...row, ...change });
+  require('../../../src/models/base.model').getDb = jest.fn().mockResolvedValue({
+    collection: () => ({ findOne }),
+  });
+  const runner = require('../../../src/services/ask-posnic-runner.service');
+  runner.buildReport.mockResolvedValue({ answer: 'Prepared' });
+  expect((await controller.testReport(request, {})).status).toBe(409);
+  expect(runner.deliver).not.toHaveBeenCalled();
+  expect(schedules.save).not.toHaveBeenCalled();
+});

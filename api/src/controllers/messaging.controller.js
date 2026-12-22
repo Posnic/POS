@@ -309,9 +309,9 @@ class MessagingController extends BaseController {
   async testReport(req, res) {
     if (!messagingAccess.allowed(req.user, 'manage_reports')) return this._denied(res);
     try {
-      const rows = await require('../services/ask-posnic-schedule.service').list(
-        this._reportContext(req)
-      );
+      const schedules = require('../services/ask-posnic-schedule.service');
+      const context = this._reportContext(req);
+      const rows = await schedules.list(context);
       const row = rows.find(
         (r) => String(r._id) === String(req.params.id) && r.source === 'messaging'
       );
@@ -326,6 +326,38 @@ class MessagingController extends BaseController {
       await runner.authorize(db, row, report);
       if (String(row.user_id) !== String(req.user._id))
         await runner.authorize(db, { ...row, user_id: String(req.user._id) }, report);
+      // Preparation may outlive an edit or deletion. Never retarget a prepared report.
+      const current = await db.collection(schedules.COLLECTION).findOne(
+        {
+          _id: row._id,
+          license: String(context.licenseId),
+          branch_id: String(context.branchId),
+          source: 'messaging',
+        },
+        {
+          projection: {
+            updated_at: 1,
+            destination: 1,
+            user_id: 1,
+            channel: 1,
+            report: 1,
+            enabled: 1,
+          },
+        }
+      );
+      if (
+        !current ||
+        !(row.updated_at instanceof Date && current.updated_at instanceof Date) ||
+        +current.updated_at !== +row.updated_at ||
+        ['destination', 'channel', 'report', 'user_id', 'enabled'].some(
+          (field) => current[field] !== row[field]
+        )
+      )
+        return this.error(
+          res,
+          'Report delivery changed. Refresh and check the recipient before testing again.',
+          409
+        );
       report.answer = 'POSNIC TEST - report delivery check.\n' + report.answer;
       const result = await runner.deliver({ ...row, test: true }, report);
       return this.success(
