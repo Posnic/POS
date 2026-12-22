@@ -125,6 +125,29 @@ async function run(){
             }
             assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
             assert.deepEqual(errors,[]);
+            // The branch may reassign a label while this till stays open.
+            const items=fixture.db.collection('items');
+            const code='8123000001199';
+            await items.updateOne({name:'Croissant'},{$set:{barcodes:[]}});
+            await items.updateOne({name:'Sourdough'},{$set:{barcodes:[code]}});
+            const scan=async()=>{
+                await page.focus('#product-query');
+                await page.keyboard.sendCharacter(code);
+                await page.keyboard.press('Enter');
+            };
+            await scan();
+            await page.waitForSelector('#kb-save:enabled',{timeout:5000});
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Sourdough/);
+            await items.updateOne({name:'Croissant'},{$set:{barcodes:[code]}});
+            await scan();
+            await page.waitForSelector('#barcode-picker[open]',{timeout:5000});
+            assert.equal((await page.$$('#barcode-options button')).length,2);
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(()=>document.activeElement.id==='product-query');
+            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Reassigned label and duplicate chooser passed without submitting a sale');
             console.log('Small catalogue alternate barcode and short code search passed');
             return;
         }
