@@ -62593,12 +62593,12 @@ test('daily employee review scopes signals, checks current recipient and permiss
 // Each viewport gets a fresh operator and ledgers from beforeEach so the
 // permission matrix and follow-ups stay inside the normal request budget.
 const healthScreens=[];
-const healthWidths=[...new Set([
-  ...(process.env.HEALTH_HANDSET?[320,390,768,1024]:[]),
-  ...(process.env.HEALTH_WEB?[320,390,768,1440]:[])
-])];
-for(const healthWidth of healthWidths.length?healthWidths:[null])
-test('business health combines completed months and current stock and accounts privately'+(healthWidth?' at '+healthWidth:''),async t=>{
+const healthCases=[];
+if(process.env.HEALTH_HANDSET)for(const width of [320,390,768,1024])healthCases.push(['mobile',width]);
+if(process.env.HEALTH_WEB)for(const width of [320,390,768,1440])healthCases.push(['web',width]);
+if(!healthCases.length)healthCases.push(['api',null]);
+for(const [surface,healthWidth] of healthCases)
+test('business health combines completed months and current stock and accounts privately'+(healthWidth?' at '+healthWidth+' '+surface:''),async t=>{
  const zone='Asia/Kolkata',email='health-review@example.invalid',users=db.collection('users');
  const col=db.collection('ask_posnic_schedules');
  const day=require('moment-timezone').tz(zone).startOf('month');
@@ -62658,7 +62658,7 @@ test('business health combines completed months and current stock and accounts p
    assert.deepEqual(await call(accessPath),allowedHealth);
  }
 
- if(process.env.HEALTH_HANDSET && healthWidth!==1440){
+ if(surface==='mobile'){
    const width=healthWidth;
    const base=path.join(process.env.HEALTH_HANDSET,'mobile-'+width);
    const shop=require('../../src/utils/mobile-shop-id')(license),trace=[],downloads=[],errors=[];
@@ -62713,13 +62713,26 @@ test('business health combines completed months and current stock and accounts p
          await permission(false);
        }
        await save.click();
-       const notice=panel.getByText(message,{exact:false});
-       await notice.scrollIntoViewIfNeeded();
+       if(status===403){
+         await page.getByTestId('assist-report').first().waitFor({state:'detached'});
+         assert.equal(await page.getByTestId('report-export').count(),0);
+         assert.equal(await page.getByText(direct,{exact:true}).count(),2);
+         const notices=page.getByText(message,{exact:true});
+         assert.equal(await notices.count(),2);
+         await notices.first().scrollIntoViewIfNeeded();
+         await page.screenshot({path:base+'-403.png'});
+       }else{
+         await panel.getByText(message,{exact:false}).scrollIntoViewIfNeeded();
+         await capture(status);
+       }
        assert.equal(trace.at(-1).status,status);
-       await capture(status);
      }
      assert.deepEqual(trace.filter(r=>r.pathname.endsWith('/reports/business-health')).map(r=>r.status),[200,409,403]);
      await permission(true);
+     await btn('New chat').click();
+     await btn('Chat history').click();
+     await page.getByRole('button',{name:/Generate a complete business health/}).first().click();
+     await page.getByTestId('assist-report').nth(1).waitFor();
      await db.collection('sales').updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
      await page.getByTestId('assist-question').fill(direct);
      await btn('Send').click();
@@ -62746,7 +62759,7 @@ test('business health combines completed months and current stock and accounts p
      await changeBalance(25);await permission(true);await page.close();
    }
  }
- if(process.env.HEALTH_WEB && healthWidth!==1024)await require('./health-web.cjs')({url,token,branch,direct,report,db,purchase,owner,width:healthWidth,screens:healthScreens});
+ if(surface==='web')await require('./health-web.cjs')({url,token,branch,direct,report,db,purchase,owner,width:healthWidth,screens:healthScreens});
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:50}});
  await verify(exportBody,409);
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:25}});
