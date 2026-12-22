@@ -10009,7 +10009,7 @@ $(function () {
             const command=picker.cart_review?'Add '+lines.join('\n')+' to this bill'+suffix:'Sell '+lines.join('\n')+suffix+discount+payment;
             enqueue({priority:true,text:command,label:picker.quantity+' × '+item.name,cashReview:picker.cart_review,keyboardChoice,selection:state});
             queuePaused=false;renderQueue();drain();
-        },'cash-sales/search',{cart,quote:picker.quoted});
+        },'cash-sales/search',{cart,quote:picker.quoted,currency:picker.currency,digits:picker.currencyDigits});
         $('<button type="button" class="assist-inline-action assist-picker-return">')
             .text(cart?i18n.t('lang_back_to_checkout','Back to checkout'):i18n.t('lang_cancel_title','Cancel'))
             .appendTo(host).on('click',()=>{
@@ -10095,7 +10095,9 @@ $(function () {
                 $('<strong>').text(item.name).appendTo(option);
                 if(item.code || item.unit)$('<small>').text([item.code,item.unit].filter(Boolean).join(' · ')).appendTo(option);
                 if(pricing && Number.isFinite(item.selling_price)){
-                    const amount=pricing.cart?.currency?pricing.cart.currency+' '+item.selling_price.toFixed(pricing.cart.digits):String(item.selling_price);
+                    const {currency,digits}=pricing.cart?.currency?pricing.cart:pricing;
+                    const amount=currency && Number.isInteger(digits) && digits>=0 && digits<=100
+                        ?currency+' '+item.selling_price.toFixed(digits):String(item.selling_price);
                     const mismatch=pricing.quote!=null && Number(pricing.quote)!==item.selling_price;
                     $('<span class="assist-shelf-price">').text((mismatch?'≠ ':'')+amount)
                         .attr('title',i18n.t('lang_selling_price','Selling Price'))

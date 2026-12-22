@@ -251,7 +251,7 @@ async function authorize(req, checkout = false) {
     fail('Checkout is disabled in AI Assist settings. Ask a shop administrator to enable it.', 403);
   return prefs;
 }
-function priceBasket(branch, lines, discountPercent = 0) {
+function outletCurrency(branch) {
   const currency = money.policy(branch);
   // Pricing, the customer-facing label and the posted sale must agree. This
   // runs both when preparing the basket and when repricing it at confirmation.
@@ -261,13 +261,18 @@ function priceBasket(branch, lines, discountPercent = 0) {
   if (codes.some(code => code !== currency.currencyCode)) {
     fail('Outlet currency settings conflict. Check the currency before making a sale.');
   }
+  // A symbol such as $ cannot distinguish CAD from USD. Bind reviews to
+  // the declared code so a same-precision change still requires new approval.
+  const label = labelCode ? branch.currency : currency.currencyCode || branch.currency || '';
+  return {currency, label};
+}
+
+function priceBasket(branch, lines, discountPercent = 0) {
+  const {currency, label} = outletCurrency(branch);
   const { amount, tax, rows } = pricedLines(currency, lines);
   const header = require('./sale-header').calculateSaleHeader(
     { extra_discount_type: 'percent', extra_discount: discountPercent }, amount, { roundOff: branch.roundOff, branchSettings:branch }
   );
-  // A symbol such as $ cannot distinguish CAD from USD. Bind reviews to
-  // the declared code so a same-precision change still requires new approval.
-  const label = labelCode ? branch.currency : currency.currencyCode || branch.currency || '';
   return {currency, label, amount, tax, header, rows};
 }
 
@@ -407,6 +412,11 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
       customerPricing: {branch, priceList, discountOnly}
     });
   } catch (error) {
+    if (error.picker) {
+      const {currency, label} = outletCurrency(branch);
+      error.picker.currency = label;
+      error.picker.currencyDigits = currency.currencyDigits;
+    }
     throw Object.assign(error, { statusCode: error.statusCode || 400 });
   }
   for (const line of draft.lines) {

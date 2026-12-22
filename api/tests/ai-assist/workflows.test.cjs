@@ -7804,6 +7804,50 @@ for(const [key,question] of [['single','Sell 2 Box of Tea for cash'],['cart','Ne
       'resolved-'+key+'.json'),JSON.stringify(resolved,null,2));
   });
 }
+if(process.env.PACKAGE_BROWSER_DIR)for(const width of [320,390,768,1440])for(const currency of ['INR','KWD']){
+  test('checkout package picker uses outlet currency '+currency+' at '+width,async t=>{
+    const dir=process.env.PACKAGE_BROWSER_DIR,base=path.join(dir,currency+'-'+width);
+    const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+    const original=await db.collection('branches').findOne({_id:branch});
+    t.after(()=>db.collection('branches').replaceOne({_id:branch},original));
+    const digits=currency==='KWD'?3:2;
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency,
+      currencyCode:currency,currencyDigits:digits,cash_register_enable:false}});
+    await item('LITERAL',{name:'Box of Tea',unit:'piece',selling_price:90});
+    await item('BULK',{name:'Tea',unit:'boxes',selling_price:60.25});
+    await item('OTHER',{name:'Tea',unit:'box',branch_id:otherBranch});
+    await item('WATER',{name:'Water',selling_price:15});
+    const question='New sale: 2 Box of Tea, 1 Water, cash.';
+    const {page}=await openReviewWidget(t,width,dir,question,false,width<400?680:900);
+    const selector='.assist-item-choice .assist-item-options button';
+    await page.waitForFunction(s=>document.querySelectorAll(s).length===2,{timeout:8000},selector);
+    await page.waitForFunction(()=>document.activeElement.type==='search',{timeout:4000});
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    const target=currency==='KWD'?'BULK':'LITERAL';
+    if(!await page.evaluate(code=>document.activeElement.innerText.includes(code),target))await page.keyboard.press('ArrowDown');
+    const picker=await page.evaluate(s=>({
+      choices:[...document.querySelectorAll(s)].map(b=>({text:b.innerText,price:b.querySelector('.assist-shelf-price')?.innerText,
+        overflow:b.scrollWidth-b.clientWidth})),focus:document.activeElement.innerText,
+      asks:window.events.filter(e=>e.question).length
+    }),selector);
+    await page.screenshot({path:base+'-choices.png'});
+    fs.writeFileSync(base+'.json',JSON.stringify({width,currency,question,picker},null,2));
+    assert.match(picker.focus,new RegExp(target));
+    assert.equal(picker.asks,1);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[aria-label="Confirm cash received"]',{visible:true,timeout:8000});
+    const result=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response.receipt_summary);
+    await page.screenshot({path:base+'-review.png'});
+    const outcome={total:result.total,lines:result.lines.map(l=>[l.item_name,l.qty]),
+      posted:await db.collection('sales').countDocuments(scope)};
+    fs.writeFileSync(base+'.json',JSON.stringify({width,currency,question,picker,outcome},null,2));
+    assert.deepEqual(outcome,{total:currency==='KWD'?135.5:195,lines:[[target==='BULK'?'Tea':'Box of Tea',2],['Water',1]],posted:0});
+    assert.deepEqual(picker.choices.map(c=>c.price).sort(),[60.25,90].map(p=>currency+' '+p.toFixed(digits)));
+    assert.ok(picker.choices.every(c=>c.overflow<=1));
+  });
+}
+
 test('spoken measures keep exact product names and require compatible outlet units',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',cash_register_enable:false}});
