@@ -106,16 +106,29 @@ class CreditService {
 
   // ============================ outstanding ============================
 
-  // Fence the old writer before allowing the same reviewed sale to be
-  // submitted again. Only one of this transition and beginPosting can win.
-  static async retireCheck(db, { license, branchId, customerId, checkout, reviewStarted }) {
-    if (!(reviewStarted instanceof Date) || !/^assist-cash-[a-f0-9]{24}$/.test(checkout)) return false;
-    const retired = await db.collection('credit_checkout_claims').updateOne({
+  static expiredCheck({ license, branchId, customerId, checkout, reviewStarted }) {
+    if (!(reviewStarted instanceof Date) || !/^assist-cash-[a-f0-9]{24}$/.test(checkout)) return null;
+    return {
       _id: { license: String(license), customer: String(oid(customerId)) },
       license, branch_id: oid(branchId), checkout, reviewStarted,
       phase: { $in: ['checking', 'retired'] },
       started: { $type: 'date', $lte: new Date(Date.now() - CHECK_TIMEOUT_MS) },
-    }, { $set: { phase: 'retired' } });
+    };
+  }
+
+  static async canRetryCheck(db, attempt) {
+    const filter = this.expiredCheck(attempt);
+    return Boolean(filter && await db.collection('credit_checkout_claims').findOne(filter, {
+      projection: { _id: 1 }, readPreference: 'primary',
+    }));
+  }
+
+  // Fence the old writer before allowing the same reviewed sale to be
+  // submitted again. Only one of this transition and beginPosting can win.
+  static async retireCheck(db, attempt) {
+    const filter = this.expiredCheck(attempt);
+    if (!filter) return false;
+    const retired = await db.collection('credit_checkout_claims').updateOne(filter, { $set: { phase: 'retired' } });
     return retired.matchedCount === 1;
   }
 

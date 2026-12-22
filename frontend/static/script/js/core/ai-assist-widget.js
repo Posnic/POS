@@ -9227,16 +9227,19 @@ $(function () {
                     if(result?.state==='ready' || result?.state==='processing'){
                         busy=false;
                         needsStatus=false;
-                        if(result.state==='ready'&&!processing)
-                            choices.find('[data-pending-change]').removeAttr('data-checkout-processing');
-                        // A claimed checkout can only be reconciled, never resubmitted.
-                        if(result.state==='processing'){
-                            processing=true;
+                        // A credit retry must match this review. Confirm checks ownership again.
+                        const retryCredit=result.state==='processing' && result.credit_retry===true && bill?.credit &&
+                            result.receipt_summary?.total===bill.total && result.receipt_summary?.currency===bill.currency;
+                        if(retryCredit)processing=false;
+                        else if(result.state==='processing')processing=true;
+                        if(processing)
                             choices.find('[data-pending-change]:visible').attr('data-checkout-processing','').prop('disabled',true);
-                        }
-                        paymentStatus.text(processing
-                            ? 'Sale submitted. Check the receipt again or review Sales History before taking another payment.'
-                            : 'No receipt found yet. Retry this checkout only if payment was received.');
+                        else choices.find('[data-pending-change]').removeAttr('data-checkout-processing');
+                        paymentStatus.text(retryCredit
+                            ? 'The credit check timed out before stock changed. Retry this checkout to check the balance again.'
+                            : processing
+                                ? 'Sale submitted. Check the receipt again or review Sales History before taking another payment.'
+                                : 'No receipt found yet. Retry this checkout only if payment was received.');
                         choices.find('[data-check-receipt]').prop('disabled',false).trigger('focus');
                         refreshApprovalButtons();
                         return;

@@ -1291,9 +1291,15 @@ async function repairStock(req,res) {
 // This endpoint never claims a review or invokes checkout. A missing receipt
 // after the claim may still be in flight and is never a reason to start over.
 async function checkoutStatus(req,res){
-  const {receipt,review}=await lookupCheckout(req,false,{statusOnly:true});
+  const {receipt,review,pending,transaction}=await lookupCheckout(req,false,{statusOnly:true});
+  const retryCredit = !receipt && !pending && !review.verifyStock && review.started &&
+    review.tender?.creditCustomer && review.bill.credit &&
+    await require('./credit.service').canRetryCheck(await Base.getDb(), {
+      license: req.tenantContext.licenseId, branchId: req.tenantContext.branchId,
+      customerId: review.bill.customerId, checkout: transaction, reviewStarted: review.started,
+    });
   const state=receipt?'recorded':review.verifyStock?'verify_stock':review.started?'processing':review.bill.split_draft?'payment_required':'ready';
-  return res.json({type:'success',data:{state,...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
+  return res.json({type:'success',data:{state,...(retryCredit ? {credit_retry:true}:{}),...(review.repair ? {can_repair_stock:true}:{}),...(review.verifyStock && review.reviewNumber ? { review_number:review.reviewNumber } : {}),receipt_summary:checkoutSummary(review.bill,review.offer),...(receipt?{receipt}:{})}});
 }
 async function confirm(req, res, next, hold = false) {
   const {receipt,reviews,key,review,transaction,pending,beforeWrite}=await lookupCheckout(req,hold);

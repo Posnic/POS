@@ -35061,6 +35061,83 @@ test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   save();
 });
 
+if(process.env.CREDIT_UI_DIR)for(const width of [320,390,768,1440])
+test('credit review retries only a verified interrupted check at '+width,async t=>{
+  const dir=process.env.CREDIT_UI_DIR;
+  const {customer,question,lines,inspect}=await creditCheckoutPair(t,'parallel');
+  const {page,audit}=await openReviewWidget(t,width,dir,null,false);
+  await page.evaluate(id=>history.replaceState({},'', '#/customers/'+id),String(customer));
+  await page.click('#ai-assist-launch');
+  const send=async(text,n)=>{
+    await page.type('#ai-assist-chat textarea',text);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(count=>window.events.filter(e=>e.route==='ask-posnic/ask').length>=count,{},n);
+  };
+  await send(question,1);
+  await send(lines,2);
+  const confirm='[aria-label="Record credit sale"]',check='[data-check-receipt]',retry='[aria-label="Retry checkout"]';
+  await page.waitForSelector(confirm,{visible:true});
+  const before=await inspect();
+  const claims=db.collection('credit_checkout_claims'),key={'_id.customer':String(customer),license};
+  let resume,paused=false;
+  const wait=new Promise(resolve=>{resume=resolve;});
+  const credit=require('../../src/services/credit.service').prototype,claim=credit.claimCheckout;
+  t.mock.method(credit,'claimCheckout',async function(...args){
+    const lock=await claim.apply(this,args);
+    if(!paused && lock){paused=true;await wait;}
+    return lock;
+  });
+  await page.evaluate(()=>{
+    const request=PosnicPro.request;
+    let lost=false;
+    PosnicPro.request=(options,ok,fail)=>{
+      if(lost || !options.url.endsWith('/confirm'))return request(options,ok,fail);
+      lost=true;
+      request(options,()=>{},()=>{});
+      fail({status:504});
+    };
+  });
+  const read=async n=>{
+    await page.click(check);
+    await page.waitForFunction(count=>window.events.filter(e=>e.route.endsWith('/status')).length===count,{},n);
+    await page.waitForSelector(check+':enabled',{visible:true});
+    return page.$eval(retry,b=>({disabled:b.disabled,text:document.querySelector('.assist-checkout-notice').innerText,
+      overflow:document.documentElement.scrollWidth>innerWidth+1}));
+  };
+  try{
+    await page.click(confirm);
+    await page.waitForSelector(check,{visible:true});
+    for(let i=0;i<100&&!paused;i++)await new Promise(resolve=>setTimeout(resolve,40));
+    assert.ok(paused);
+    const active=await read(1);
+    assert.equal(active.disabled,true);
+    await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
+    const ready=await read(2);
+    assert.deepEqual(await inspect(),before);
+    assert.equal(ready.disabled,false,ready.text);
+    assert.match(ready.text,/credit check/i);
+    assert.equal(ready.overflow,false);
+    await audit('credit-retry');
+    await page.screenshot({path:path.join(dir,'retry-'+width+'.png')});
+    await page.click(retry);
+    await page.waitForFunction(()=>window.events.some(e=>e.route.endsWith('/confirm')&&e.status===200));
+    resume();
+    await page.waitForFunction(()=>window.events.filter(e=>e.route.endsWith('/confirm')).length===2);
+    const after=await inspect();
+    assert.deepEqual([after.stock,after.logs,after.receipts.length,after.receipts[0].payment_pending],[8,1,1,100]);
+    assert.equal(await claims.findOne(key),null);
+    const calls=await page.evaluate(()=>window.events.filter(e=>/\/(status|confirm)$/.test(e.route)).map(e=>({
+      action:e.route.split('/').pop(),status:e.status,state:e.response?.state,retry:e.response?.credit_retry
+    })));
+    // The displaced request cannot clear the newer review. The controller
+    // directs it to Sales History rather than claiming a successful rollback.
+    assert.deepEqual(calls.map(c=>c.status),[200,200,200,503]);
+    assert.equal(calls[0].retry,undefined);
+    assert.equal(calls[1].retry,true);
+    fs.writeFileSync(path.join(dir,'retry-'+width+'.json'),JSON.stringify({width,question,lines,active,ready,calls,before,after},null,2));
+  }finally{resume();}
+});
+
 test('credit checkout counts partial payments once alongside unpaid receipts and independent ledger balances',async t=>{
   const product=await item('PARTTAB',{negative_stock:false});
   const customers=db.collection('customers');
