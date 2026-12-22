@@ -23722,6 +23722,56 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   }catch(e){console.log(JSON.stringify({errors,calls,text:(await page.locator('body').innerText()).slice(-390)}));throw e}
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const [width,code,digits] of [[320,'JPY',0],[390,'KWD',3],[667,'INR',2],[768,'CLF',4]]){
+  test('mobile invoice precision after supplier return '+code+' at '+width,async t=>{
+    const {read,question,amount,paid,due}=await supplierPrecisionFixture(code,digits,10);
+    const before=await read(),calls=[];
+    const {page,btn,login,dir}=await handsetFixture(t,width,async(route,request,pathname)=>{
+      const res=await nativeFetch(url+pathname+new URL(request.url()).search,{method:request.method(),
+        body:request.postData()||undefined,headers:{authorization:'Bearer '+token,
+          'x-branch-id':String(branch),'content-type':'application/json'}});
+      const json=await res.json();
+      calls.push({pathname,status:res.status});
+      return route.fulfill({status:res.status,json});
+    },String(branch));
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const latest=page.getByTestId('assist-latest-turn'),form=latest.getByTestId('supplier-payment');
+    const control=id=>latest.getByTestId('supplier-'+id);
+    const base=path.join(dir,'phone-'+code);
+    await form.waitFor();
+    assert.equal(await control('amount').inputValue(),amount);
+    assert.equal(await control('reference').inputValue(),'BANK-12');
+    await control('review').click();
+    await control('confirm').waitFor();
+    const review=await form.innerText();
+    for(const text of ['Return credit',code+' '+(10).toFixed(digits),paid,due,amount])assert.ok(review.includes(text),review);
+    assert.deepEqual(await read(),before);
+    assert.ok(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+    const credit=form.getByText('Return credit',{exact:true});
+    await credit.evaluate(el=>el.scrollIntoView({block:'center'}));
+    assert.ok(await credit.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }));
+    await page.screenshot({path:base+'-credit.png'});
+    await control('confirm').scrollIntoViewIfNeeded();
+    await page.screenshot({path:base+'-review.png'});
+    await control('confirm').click();
+    await control('result').waitFor();
+    const result=await form.innerText();
+    assert.match(result,/Payment recorded/);
+    assert.ok(result.includes(due));
+    await page.screenshot({path:base+'-result.png'});
+    const after=await read();
+    assert.deepEqual([after.paid_amount,after.balance,after.payment_history.length],[Number(paid),Number(due),1]);
+    assert.equal(calls.filter(c=>c.pathname.endsWith('/confirm')).length,1);
+    fs.writeFileSync(base+'.json',JSON.stringify({width,code,question,review,result,calls,
+      before:[before.paid_amount,before.balance],after:[after.paid_amount,after.balance]},null,2));
+  });
+}
+
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mobile supplier payment selects the right invoice and verifies a single approved increment at '+width,async t=>{
  const invoices=db.collection('receivings');
  await invoices.deleteMany(scope);
