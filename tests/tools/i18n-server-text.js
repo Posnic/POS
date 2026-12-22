@@ -39,9 +39,11 @@ const B = String.fromCharCode(92);
 const NL = B + 'n';                 // a message never spans a line: a match that
                                         // does has run off the end of the literal
 const FORMS = [
-  // Both outcomes of a conditional response, including compact expressions.
+  // Include both replies when an outlet, permission or review condition
+  // selects the message. Assist also returns an answer and an action label.
   /\bmessage:\s*[\w.]+\s*\?\s*'([^'\n]+)'\s*:/g,
   /\bmessage:\s*[\w.]+\s*\?\s*'[^'\n]+'\s*:\s*'([^'\n]+)'/g,
+  /\b(?:message|answer|label):\s*[^?;{}+,\r\n]{1,180}\s*\?\s*'([^'\r\n]+)'\s*:\s*'([^'\r\n]+)'(?=\s*[,}])/g,
   // Repository transitions forward their second argument as the response message.
   /\btransitionIfCurrent\(\s*\{[^{}]*\},\s*'([^'\n]+)'/g,
   // Invoice validation passes the error prefix through to the caller.
@@ -73,10 +75,12 @@ function collect() {
     const src = fs.readFileSync(file, 'utf8');
     for (const form of FORMS) {
       for (const m of src.matchAll(form)) {
-        if (!isWords(m[1])) continue;
-        const rel = path.relative(API, file).replace(/\\/g, '/');
-        if (!found.has(m[1])) found.set(m[1], new Set());
-        found.get(m[1]).add(rel);
+        for (const text of m.slice(1)) {
+          if (!isWords(text)) continue;
+          const rel = path.relative(API, file).replace(/\\/g, '/');
+          if (!found.has(text)) found.set(text, new Set());
+          found.get(text).add(rel);
+        }
       }
     }
   }

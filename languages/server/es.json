@@ -850,7 +850,6 @@
   "Posnic capabilities": "Posniccapacidades",
   "Prepare supplier message": "Preparar el mensaje del proveedor",
   "Pricing settings could not be loaded. Try again before placing the order.": "No se pudo cargar la configuración de precios. Vuelve a intentarlo antes de realizar el pedido.",
-  "Published knowledge imported.": "Se importó el conocimiento publicado.",
   "Queued": "En cola",
   "Request body is too complex or invalid": "El cuerpo de la solicitud es demasiado complejo o no es válido",
   "Review the basket before checkout.": "Revisa la cesta antes de pagar.",
@@ -1016,7 +1015,6 @@
   "AI Assist help is disabled for your role.": "AI Assistla ayuda está deshabilitada para su función.",
   "AI Assist insights are disabled for your role.": "AI Assistla información está desactivada para su función.",
   "AI Assist is available": "AI Assistestá disponible",
-  "AI Assist is off": "AI Assistestá desactivado",
   "AI Assist requires an active employee account. Contact your shop administrator.": "AI Assistrequiere una cuenta de empleado activa. Ponte en contacto con el administrador de tu tienda.",
   "Added, and the rest requested": "Se agregó y se solicitó el resto",
   "An earlier payment was submitted. Refresh the invoice and review the remaining balance.": "Se envió un pago anterior. Actualiza la factura y revisa el saldo restante.",
@@ -1225,7 +1223,6 @@
   "Unsupported reasoning effort for this model.": "Esfuerzo de razonamiento sin fundamento para este modelo.",
   "Use a current app or the web with item write permission for damaged goods.": "Usa una aplicación actual o la web con permiso de escritura para artículos dañados.",
   "Use the latest return request in this chat.": "Utiliza la última solicitud de devolución en este chat.",
-  "Use version 3 with 1 to 12 distinct, comma-separated report or action IDs.": "Usa la versión 3 con de 1 a 12 identificadores de informe o acción distintos y separados por comas.",
   "Webhook removed": "Webhook eliminado",
   "You do not have access to these AI Assist actions.": "No tienes acceso a estas AI Assist acciones.",
   "Your account cannot record refunds through AI Assist.": "Tu cuenta no puede registrar los reembolsos a través de ellaAI Assist.",
@@ -1233,5 +1230,10 @@
   "Your current session does not cover both comparison periods.": "Tu sesión actual no cubre los dos períodos de comparación.",
   "Your role needs sales and receipt reprint permission.": "Su puesto necesita un permiso de venta y reimpresión de recibos.",
   "AI Assist access changed.": "Ha cambiado el acceso a AI Assist.",
-  "Invalid knowledge page.": "Página de conocimientos no válida."
+  "Invalid knowledge page.": "Página de conocimientos no válida.",
+  "Published sources imported into the shop library.": "Se importaron las fuentes publicadas a la biblioteca de la tienda.",
+  "Use version 3 with 1 to 12 distinct, comma-separated report, action or basket IDs.": "Usa la versión 3 con entre 1 y 12 identificadores distintos de informes, acciones o carritos, separados por comas.",
+  "Prepare campaign draft": "Preparar borrador de campaña",
+  "I can prepare a customer campaign draft. You will review its channel, audience, and message before anything is sent.": "Puedo preparar un borrador de campaña para clientes. Podrás revisar el canal, el público y el mensaje antes de enviar nada.",
+  "This review expired. Check Sales History before retrying.": "La revisión ha caducado. Consulta el historial de ventas antes de volver a intentarlo."
 }

@@ -7504,7 +7504,7 @@ $(function () {
         const label=button.text(),ready=Date.now()+seconds*1000;
         button.addClass('assist-approval-paused');
         const message=$('<div class="assist-approval-wait" role="status" tabindex="-1">')
-            .text('Request limit reached. No changes made. Confirm again when the timer ends.').insertAfter(button);
+            .text(i18n.t('lang_request_limit_reached_no_changes_made_conf', 'Request limit reached. No changes made. Confirm again when the timer ends.')).insertAfter(button);
         if(document.activeElement===document.body)message.trigger('focus');
         requestAnimationFrame(()=>{
             if(active() && message[0].isConnected)message[0].scrollIntoView({block:'nearest',behavior:'instant'});
@@ -7574,7 +7574,7 @@ $(function () {
         const actions=$('<div class="assist-record-actions">').appendTo(box);
         if(recovery){
             const label=i18n.t('lang_check_status','Check status');
-            message.text('The record may already exist. Checking its status will not submit it again.');
+            message.text(i18n.t('lang_the_record_may_already_exist_checking_its', 'The record may already exist. Checking its status will not submit it again.'));
             const check=$('<button type="button" class="assist-inline-action" data-check-draft>').text(label).appendTo(actions);
             check.on('click',async()=>{
                 if(check.attr('aria-disabled')==='true')return;
@@ -8281,7 +8281,7 @@ $(function () {
                         i18n.t('lang_partial', 'Partial'):workflowStates[latest]));
                     if(latest!=='completed' && (latest==='partial' || Object.hasOwn(workflowStates,latest)))updateState();
                     if(expired){
-                        details.text('This approval expired. Start a new request.');
+                        details.text(i18n.t('lang_this_approval_expired_start_a_new_request', 'This approval expired. Start a new request.'));
                         return;
                     }
                     if(outcome.review_blocked==='read_only'){
@@ -8290,7 +8290,7 @@ $(function () {
                         return;
                     }
                     if(outcome.status==='cancelled' && !outcome.saved.length && outcome.resumable===false){
-                        details.text('Review cancelled. No save requested.');
+                        details.text(i18n.t('lang_review_cancelled_no_save_requested', 'Review cancelled. No save requested.'));
                         return;
                     }
                     const reopen=outcome.reopenable===true && outcome.status==='pending' && !outcome.saved.length;
@@ -10209,7 +10209,7 @@ $(function () {
             return control.attr({required:true,autocomplete:'off',...attrs}).appendTo(wrapper);
         };
         const pct=()=>field('Discount (%)',{type:'number',min:0.01,max:99.99,step:0.01,inputmode:'decimal'});
-        const code=()=>field('Coupon code',{pattern:'[A-Za-z0-9_\\-]{2,32}',maxlength:32,title:'Use 2 to 32 letters, digits, underscores or hyphens'});
+        const code=()=>field('Coupon code',{pattern:'[A-Za-z0-9_\\-]{2,32}',maxlength:32,title:i18n.t('lang_use_2_to_32_letters_digits_underscores_or', 'Use 2 to 32 letters, digits, underscores or hyphens')});
         const amount=label=>field(label+' ('+report.currency+')',{type:'number',min:0.01,max:999999999.99,step:0.01,inputmode:'decimal'});
         let command;
         if(kind==='group_pricing'){
@@ -10218,7 +10218,7 @@ $(function () {
                 'Give '+group.val().trim()+' customers '+Number(rate.val())+'% off':null;
         }else if(kind==='customer_contact'){
             const customer=field('Current name or phone',{maxlength:100});
-            const type=field('Change',{},$('<select><option value="phone">Phone</option><option value="email">Email</option></select>'));
+            const type=field('Change',{},$('<select><option value="phone" data-t="lang_phone_title">Phone</option><option value="email" data-t="lang_email_title">Email</option></select>'));
             const value=field('New contact',{type:'tel',maxlength:20,pattern:'[+0-9 ()\\-]{7,20}'});
             type.on('change',()=>value.val('').attr(type.val()==='email'?
                 {type:'email',maxlength:150,pattern:null}:{type:'tel',maxlength:20,pattern:'[+0-9 ()\\-]{7,20}'}));
@@ -10247,7 +10247,7 @@ $(function () {
             event.preventDefault();
             if(sending||changingAccess||access.mode==='read'||outlet!==scopeRevision||revision!==turn||
                 conversation!==report.conversation_id||report.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))
-                return status.text('Check your access and start a new review in this outlet.');
+                return status.text(i18n.t('lang_check_your_access_and_start_a_new_review_i', 'Check your access and start a new review in this outlet.'));
             const question=command();
             if(!question)return status.text(kind==='budget_coupon'?'The discount per bill cannot exceed the budget.':'Check the name or phone number.');
             form.remove();
@@ -10546,8 +10546,8 @@ $(function () {
                         $('<th scope="row" colspan="2">').text(label).appendTo(row);
                         $('<td>').text(summary.currency+' '+value.toFixed(digits)).appendTo(row);
                     };
-                    amount(i18n.t('lang_tax','Tax'),summary.tax);
-                    if(summary.rounding)amount(i18n.t('lang_round_off','Rounding'),summary.rounding);
+                    amount(i18n.t('lang_module_tax','Tax'),summary.tax);
+                    if(summary.rounding)amount(i18n.t('lang_rounding','Rounding'),summary.rounding);
                     amount(i18n.t('lang_total','Total'),summary.total);
                 }
                 const actions=$('<div class="assist-record-actions">').appendTo(card);
@@ -10705,7 +10705,7 @@ $(function () {
                         search.on('input',()=>name.val('').trigger('input'));
                         name.on('input',()=>selected.empty());
                     }
-                    target=field('Destination outlet',$('<select>').append($('<option value="">').text('Choose an outlet')));
+                    target=field('Destination outlet',$('<select>').append($('<option value="">').text(i18n.t('lang_choose_an_outlet', 'Choose an outlet'))));
                     for(const branch of r.branches){
                         const label=branch.name+(branch.code?' · '+branch.code:'');
                         target.append($('<option>').val(branch.code||branch.name).text(label));
@@ -10742,7 +10742,7 @@ $(function () {
                 const form=$('<div class="assist-new-price assist-invoice-search">').appendTo(host);
                 const choice=$('<select>');
                 if(!order){
-                    choice.appendTo($('<label>').text('Search by').appendTo(form));
+                    choice.appendTo($('<label>').text(i18n.t('lang_search_by', 'Search by')).appendTo(form));
                     for(const [field,[name]] of Object.entries(options))choice.append($('<option>').val(field).text(name));
                     choice.val(r.field || 'number');
                 }
@@ -10777,7 +10777,7 @@ $(function () {
                 const form=$('<div class="assist-new-price">');
                 const label=$('<label>').text((cost?'Purchase cost':'Selling price')+' ('+r.currency+')').appendTo(form);
                 const amount=$('<input type="text" inputmode="decimal" autocomplete="off">').appendTo(label);
-                const review=$('<button type="button" class="assist-inline-action">').text('Review change').appendTo(form);
+                const review=$('<button type="button" class="assist-inline-action">').text(i18n.t('lang_review_change', 'Review change')).appendTo(form);
                 let sku=r.sku;
                 const valid=()=>/^[\w-]{1,64}$/.test(sku||'') && /^\d{1,8}(?:\.\d{1,2})?$/.test(amount.val().trim());
                 const update=()=>review.prop('disabled',!valid());
@@ -10798,7 +10798,7 @@ $(function () {
                     search=searchItems(lookup,'',[],revision,item=>{
                         sku=item.code;
                         if(!/^[\w-]{1,64}$/.test(sku||'')){
-                            selected.text('Choose a product with a valid SKU, or edit it in Items.');
+                            selected.text(i18n.t('lang_choose_a_product_with_a_valid_sku_or_edit', 'Choose a product with a valid SKU, or edit it in Items.'));
                             form.hide();return;
                         }
                         selected.text(item.name+' · SKU '+sku);

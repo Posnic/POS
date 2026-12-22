@@ -663,11 +663,11 @@ PosnicPro.askposnic = {
         else if (draft.type === 'supplier_message') html = '<h6>' + self.esc(payload.subject) + '</h6><p>Supplier: ' + self.esc(payload.supplier_name) + '</p><p style="white-space:pre-wrap">' + self.esc(payload.body) + '</p><p class="text-muted"><lang class="lang_confirmation_saves_this_draft_for_copying">Confirmation saves this draft for copying from AI Assist.</lang></p>';
         else if (draft.type === 'campaign') {
             var audience = self.campaignAudience(payload);
-            if (!audience) return PosnicPro.alert('error', 'Review the campaign audience again.');
+            if (!audience) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_review_the_campaign_audience_again', 'Review the campaign audience again.'));
             html = '<div style="overflow-wrap:anywhere"><h6>' + self.esc(payload.name) + '</h6><p><strong>' +
-                self.esc(payload.channel === 'sms' ? 'SMS' : 'WhatsApp') + '</strong></p><p>Audience · ' + self.esc(audience) +
+                self.esc(payload.channel === 'sms' ? PosnicPro.i18n.t('lang_sms', 'SMS') : PosnicPro.i18n.t('lang_whatsapp', 'WhatsApp')) + '</strong></p><p>' + self.esc(PosnicPro.i18n.t('lang_audience', 'Audience')) + ' · ' + self.esc(audience) +
                 '</p><p style="white-space:pre-wrap">' + self.esc(payload.message) +
-                '</p><p class="text-muted">Draft only. No message will be scheduled or sent.</p></div>';
+                '</p><p class="text-muted"><lang class="lang_draft_only_no_message_will_be_scheduled_or">Draft only. No message will be scheduled or sent.</lang></p></div>';
         }
         $('#ask_draft_content').html(html);
         $('#ask_draft_modal .modal-body > p, #ask_draft_modal .modal-footer, #ask_draft_title lang').show();
@@ -698,8 +698,8 @@ PosnicPro.askposnic = {
     confirmCampaign: function (draft) {
         var self = this, modal = $('#ask_draft_modal');
         modal.find('.modal-body > p, .modal-footer, #ask_draft_title lang').hide();
-        $('<span id="ask_campaign_result_title">').text('Campaign draft').appendTo('#ask_draft_title');
-        var status = $('<div role="status" tabindex="-1">').text('Saving campaign draft…')
+        $('<span id="ask_campaign_result_title">').text(PosnicPro.i18n.t('lang_campaign_draft', 'Campaign draft')).appendTo('#ask_draft_title');
+        var status = $('<div role="status" tabindex="-1">').text(PosnicPro.i18n.t('lang_saving_campaign_draft', 'Saving campaign draft…'))
             .appendTo($('#ask_draft_content').empty()).trigger('focus');
         function completed(response) {
             var result = response && response.type === 'success' && response.data;
@@ -709,22 +709,22 @@ PosnicPro.askposnic = {
             // An earlier response must never replace a later review.
             if (!status[0].isConnected || !modal.hasClass('show')) return;
             status.empty();
-            $('<h6>').text(saved ? 'Campaign draft saved' : 'Campaign status unknown').appendTo(status);
+            $('<h6>').text(saved ? PosnicPro.i18n.t('lang_campaign_draft_saved', 'Campaign draft saved') : PosnicPro.i18n.t('lang_campaign_status_unknown', 'Campaign status unknown')).appendTo(status);
             var entry = $('#manage_li_messagingmodule'), pill = $('#v-pills-messagingmodule-tab');
             var canList = entry.length && pill.length && entry.css('display') !== 'none' && pill.css('display') !== 'none' &&
                 PosnicPro.messaging && PosnicPro.messaging.can('read') && PosnicPro.messaging.can('view_history') &&
                 PosnicPro.messageCentre && PosnicPro.messageCentre.canOpen('campaigns');
-            var next = canList ? 'Open Messaging and choose Customer messages to check the draft.' :
-                'Ask a manager with messaging history access to check the draft.';
-            $('<p>').text(saved ? 'Nothing was sent or scheduled. ' + next :
-                'Check the original draft before creating another one. ' + next).appendTo(status);
-            if (canList) $('<a class="btn btn-link px-0">').attr('href', self.actionLink('campaign')).text('Open Messaging')
+            var next = canList ? PosnicPro.i18n.t('lang_campaign_open_history', 'Open Messaging and choose Customer messages to check the draft.') :
+                PosnicPro.i18n.t('lang_campaign_ask_manager', 'Ask a manager with messaging history access to check the draft.');
+            $('<p>').text(saved ? PosnicPro.i18n.t('lang_campaign_nothing_sent', 'Nothing was sent or scheduled.') + ' ' + next :
+                PosnicPro.i18n.t('lang_campaign_check_original', 'Check the original draft before creating another one.') + ' ' + next).appendTo(status);
+            if (canList) $('<a class="btn btn-link px-0">').attr('href', self.actionLink('campaign')).text(PosnicPro.i18n.t('lang_open_messaging', 'Open Messaging'))
                 .on('click', function () { modal.modal('hide'); }).appendTo(status);
-            $('<button type="button" class="btn btn-primary float-right" data-dismiss="modal">').text('Close').appendTo(status);
+            $('<button type="button" class="btn btn-primary float-right" data-dismiss="modal">').text(PosnicPro.i18n.t('lang_close_title', 'Close')).appendTo(status);
             status.attr('id','ask_campaign_outcome').trigger('focus');
         }
         function recover() {
-            status.text('Checking campaign status…');
+            status.text(PosnicPro.i18n.t('lang_checking_campaign_status', 'Checking campaign status…'));
             PosnicPro.request({url:'ask-posnic/actions/' + encodeURIComponent(draft.id),method:'GET'},
                 function (response) { finish(completed(response)); }, function () { finish(false); });
         }
@@ -752,13 +752,13 @@ PosnicPro.askposnic = {
     campaignAudience: function (payload) {
         var segment = payload.segment || {};
         switch (segment.type) {
-        case 'all': return 'All customers in this outlet';
-        case 'tier': return 'Loyalty tier · ' + segment.tier;
-        case 'min_points': return 'At least ' + segment.min_points + ' loyalty points';
-        case 'lapsed': return 'No purchase in the last ' + segment.lapsed_days + ' days, including customers who have never purchased';
+        case 'all': return PosnicPro.i18n.t('lang_all_customers_in_this_outlet', 'All customers in this outlet');
+        case 'tier': return PosnicPro.i18n.t('lang_loyalty_tier', 'Loyalty tier') + ' · ' + segment.tier;
+        case 'min_points': return PosnicPro.i18n.t('lang_campaign_min_points', 'At least {points} loyalty points').replace('{points}', function () { return segment.min_points; });
+        case 'lapsed': return PosnicPro.i18n.t('lang_campaign_lapsed', 'No purchase in the last {days} days, including customers who have never purchased').replace('{days}', function () { return segment.lapsed_days; });
         case 'customers':
         case 'category':
-            return (segment.type === 'category' ? 'Categories' : 'Customers') + ' (' +
+            return (segment.type === 'category' ? PosnicPro.i18n.t('lang_itemcategory_title', 'Categories') : PosnicPro.i18n.t('lang_customer_title', 'Customers')) + ' (' +
                 payload.audience_names.length + ') · ' + payload.audience_names.map(function (name, index) {
                     var ids = segment.customer_ids || segment.category_ids;
                     return name + ' · #' + ids[index].slice(-6);
@@ -775,12 +775,11 @@ PosnicPro.askposnic = {
         var audience = $('#ask_campaign_audience'), value = $('#ask_campaign_value');
         var matches = $('#ask_campaign_matches'), search = $('#ask_campaign_search');
         var error = $('#ask_campaign_error'), selected = new Map(), version = 0, requestId = 0, timer;
-        var labels = { tier: 'Loyalty tier name', min_points: 'Minimum points', lapsed: 'Days without a purchase' };
         function showSelected() {
             var list = $('#ask_campaign_selected').empty();
             selected.forEach(function (name, id) {
                 $('<button type="button" class="btn btn-sm btn-outline-secondary mr-1 mb-1">')
-                    .text(name + ' ×').attr('aria-label', 'Remove ' + name).appendTo(list).on('click', function () {
+                    .text(name + ' ×').attr('aria-label', PosnicPro.i18n.t('lang_campaign_remove_name', 'Remove {name}').replace('{name}', function () { return name; })).appendTo(list).on('click', function () {
                         selected.delete(id);
                         showSelected();
                         search.trigger('focus');
@@ -799,7 +798,7 @@ PosnicPro.askposnic = {
                     if (current !== version) return;
                     matches.empty();
                     if (!response || response.type !== 'success' || !Array.isArray(response.data)) {
-                        matches.text('Could not load this audience. Check access and try again.');
+                        matches.text(PosnicPro.i18n.t('lang_could_not_load_this_audience_check_access', 'Could not load this audience. Check access and try again.'));
                         return;
                     }
                     response.data.forEach(function (row) {
@@ -815,16 +814,22 @@ PosnicPro.askposnic = {
                             });
                         $('<span>').text(displayName).appendTo(label);
                     });
-                    if (!matches.children().length) matches.text('No matches in this outlet.');
+                    if (!matches.children().length) matches.text(PosnicPro.i18n.t('lang_no_matches_in_this_outlet', 'No matches in this outlet.'));
                 });
             }, 220);
         }
         audience.on('change', function () {
-            var kind = audience.val(), criterion = !!labels[kind], picker = kind === 'customers' || kind === 'category';
+            var labels = {
+                tier: ['lang_loyalty_tier_name', PosnicPro.i18n.t('lang_loyalty_tier_name', 'Loyalty tier name')],
+                min_points: ['lang_minimum_points', PosnicPro.i18n.t('lang_minimum_points', 'Minimum points')],
+                lapsed: ['lang_days_without_a_purchase', PosnicPro.i18n.t('lang_days_without_a_purchase', 'Days without a purchase')]
+            };
+            var kind = audience.val(), label = labels[kind], criterion = !!label, picker = kind === 'customers' || kind === 'category';
             error.empty();
             selected.clear();
             showSelected();
-            $('#ask_campaign_label').text(labels[kind] || '');
+            $('#ask_campaign_label').attr('data-t', label ? label[0] : null)
+                .text(label ? label[1] : '');
             $('#ask_campaign_criteria').prop('hidden', !criterion);
             value.val('').attr('type', kind === 'tier' ? 'text' : 'number').attr({min:1,step:1})
                 .prop('disabled', !criterion).prop('required', criterion);
@@ -844,12 +849,12 @@ PosnicPro.askposnic = {
             var loading = ++requestId;
             resetAccess();
             form.find(':submit').show();
-            access.removeClass('text-danger').text('Checking campaign access…');
+            access.removeClass('text-danger').text(PosnicPro.i18n.t('lang_checking_campaign_access', 'Checking campaign access…'));
             fields.prop('hidden', true);
             function unavailable(message) {
                 if (requestId !== loading) return;
                 form.find(':submit').hide();
-                access.addClass('text-danger').text(message || 'Campaign access could not be verified. Close and reopen this form.');
+                access.addClass('text-danger').text(message || PosnicPro.i18n.t('lang_check_campaign_access_again', 'Campaign access could not be verified. Close and reopen this form.'));
             }
             PosnicPro.request({url:'ask-posnic/access?check=campaign',method:'GET',quietStatuses:[403]}, function (response) {
                 if (requestId !== loading) return;
@@ -859,9 +864,9 @@ PosnicPro.askposnic = {
                 permittedChannels = ['sms','whatsapp'].filter(function (name) { return data.channels.indexOf(name) >= 0; });
                 if (!permittedChannels.length) return unavailable();
                 campaignScope = data.scope;
-                if (permittedChannels.length > 1) $('<option>').val('').text('Choose a channel').appendTo(channel);
+                if (permittedChannels.length > 1) $('<option data-t="lang_choose_a_channel">').val('').text(PosnicPro.i18n.t('lang_choose_a_channel', 'Choose a channel')).appendTo(channel);
                 permittedChannels.forEach(function (name) {
-                    $('<option>').val(name).text(name === 'sms' ? 'SMS' : 'WhatsApp').appendTo(channel);
+                    $('<option>').val(name).attr('data-t', name === 'sms' ? 'lang_sms' : 'lang_whatsapp').text(name === 'sms' ? PosnicPro.i18n.t('lang_sms', 'SMS') : PosnicPro.i18n.t('lang_whatsapp', 'WhatsApp')).appendTo(channel);
                 });
                 access.empty();
                 channel.prop('disabled', false);
@@ -888,7 +893,7 @@ PosnicPro.askposnic = {
             if (kind === 'lapsed') segment.lapsed_days = Number(value.val());
             if (kind === 'customers' || kind === 'category') {
                 if (!selected.size) {
-                    error.text('Select at least one match.');
+                    error.text(PosnicPro.i18n.t('lang_select_at_least_one_match', 'Select at least one match.'));
                     search.trigger('focus');
                     return;
                 }
@@ -1312,7 +1317,7 @@ PosnicPro.askposnic = {
             function savePreferences() {
                 if (self.preferenceSaving || scope !== self.scope || version !== self.preferenceVersion) return;
                 if (Object.keys(payload).length === 1) {
-                    PosnicPro.alert('success', tab === 'usage' ? 'AI settings saved.' : 'No changes to save.');
+                    PosnicPro.alert('success', tab === 'usage' ? PosnicPro.i18n.t('lang_ai_settings_saved', 'AI settings saved.') : PosnicPro.i18n.t('lang_no_changes_to_save', 'No changes to save.'));
                     return;
                 }
                 self.preferenceSaving = true;

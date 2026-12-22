@@ -385,7 +385,7 @@ PosnicPro.registers = {
                                 'aria-label': PosnicPro.i18n.t('lang_counted', 'Counted') + ' ' + method,
                                 inputmode: digits ? 'decimal' : 'numeric'
                             }).css('width', '10em');
-                            editor.find('.editable-submit').text(PosnicPro.i18n.t('lang_save', 'Save'));
+                            editor.find('.editable-submit').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
                             editor.find('.editable-cancel').text(PosnicPro.i18n.t('lang_cancel_title', 'Cancel'));
                             editor.find('.editable-error-block').attr('role', 'alert').css({
                                 'white-space': 'normal', 'max-width': '15em'

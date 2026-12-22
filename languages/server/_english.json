@@ -76,9 +76,6 @@
   "AI Assist is disabled in Features.": [
     "src/services/ai-assist-beta.js"
   ],
-  "AI Assist is off": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
   "AI Assist is off. An owner can enable it in Settings → Features → AI Assist.": [
     "src/services/ask-posnic-feature.js"
   ],
@@ -112,6 +109,9 @@
   "Action not found.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Actions are disabled.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Active branch does not belong to the current license": [
     "src/repositories/item.repository.js"
   ],
@@ -139,6 +139,9 @@
   ],
   "All customers are already imported": [
     "src/services/customer.service.js"
+  ],
+  "All recorded stock history requires access beyond the current session.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "All suppliers are already imported": [
     "src/models/supplier-legacy.model.js",
@@ -277,6 +280,9 @@
   "Available": [
     "src/repositories/sale.repository.js"
   ],
+  "Back on the menu": [
+    "src/repositories/item.repository.js"
+  ],
   "Backup Details Not found": [
     "src/controllers/settings.controller.js"
   ],
@@ -401,6 +407,9 @@
   "Calling": [
     "src/repositories/sale.repository.js"
   ],
+  "Campaign drafts are unavailable with your current permissions.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Campaigns": [
     "src/services/campaign.service.js"
   ],
@@ -496,6 +505,9 @@
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
+    "src/services/ask-posnic-routing.js"
+  ],
   "Check financial, inventory and account access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -505,7 +517,13 @@
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Check outlet sales and invoice access.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Check outlet stock tracking before receiving.": [
+    "src/models/receiving.model.js"
+  ],
+  "Check the linked purchase order, supplier and items.": [
     "src/models/receiving.model.js"
   ],
   "Check the parked payment and refresh the register totals before closing.": [
@@ -520,6 +538,9 @@
   "Check the selected customer.": [
     "src/models/setting.model.js"
   ],
+  "Check the selected support attachment.": [
+    "src/services/ai-assist-beta.js"
+  ],
   "Check the stock log before retrying this transfer.": [
     "src/services/ai-assist-transfer.js"
   ],
@@ -528,6 +549,9 @@
   ],
   "Check your assigned outlets and inventory access.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Checkout access could not be verified. Review customer credit access before retrying.": [
+    "src/services/sale.service.js"
   ],
   "Checkout could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
@@ -692,6 +716,9 @@
   ],
   "Could not complete the sign-in": [
     "src/controllers/users.controller.js"
+  ],
+  "Could not confirm your support request. Check your connection before retrying.": [
+    "src/services/ai-assist-beta.js"
   ],
   "Could not create \"": [
     "src/services/item.service.js"
@@ -943,6 +970,9 @@
   "Denomination not found or you do not have permission to delete it": [
     "src/models/setting.model.js"
   ],
+  "Der Wiederverkaufswert ist ein Preis. Mit welchem Wert möchten Sie ihn vergleichen?": [
+    "src/services/ask-posnic-routing.js"
+  ],
   "Device ID and Branch ID are required": [
     "src/controllers/whatsapp.controller.js"
   ],
@@ -976,6 +1006,9 @@
   "Draft deleted": [
     "src/repositories/purchase-order.repository.js"
   ],
+  "Draft saved": [
+    "src/repositories/purchase-order.repository.js"
+  ],
   "Dry run complete": [
     "src/services/campaign.service.js"
   ],
@@ -987,6 +1020,9 @@
   ],
   "Earnings changed. Run the report again before downloading.": [
     "src/services/ai-assist-earnings.js"
+  ],
+  "El historial está desactivado. Incluye la hora local de apertura en la pregunta. Por ejemplo, “¿Qué productos en stock no se vendieron hoy desde las 08:00?”": [
+    "src/services/ask-posnic-routing.js"
   ],
   "Email is not configured on this server - the PDF was generated but not sent": [
     "app.js"
@@ -1014,6 +1050,9 @@
   ],
   "Enter a code": [
     "src/controllers/online-ordering.controller.js"
+  ],
+  "Enter a non-negative count in the register currency.": [
+    "src/repositories/register.repository.js"
   ],
   "Enter a non-negative delivery quantity with up to three decimal places.": [
     "src/models/receiving.model.js"
@@ -1050,11 +1089,20 @@
   "Enter must correct order id": [
     "src/repositories/sale.repository.js"
   ],
+  "Enter one total budget in ": [
+    "src/services/ai-assist-purchase-budget.js"
+  ],
   "Enter the amount received": [
     "src/services/invoice-sync.js"
   ],
+  "Enter the customer receipt number to review the refund.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Enter the number of guests.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Enter the supplier invoice number to review the return.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Enter up to 1,000 characters for the QR code.": [
     "src/controllers/settings.controller.js"
@@ -1263,11 +1311,26 @@
   "Help is not enabled for your role.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Highest daily sales": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
+  "Highest hourly sales": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "Hourly rate must be a non-negative number": [
     "src/services/shift.service.js"
   ],
   "Hourly rate saved": [
     "src/services/shift.service.js"
+  ],
+  "I can help with Posnic and your shop’s operations. Which POS task or screen are you asking about?": [
+    "src/services/ask-posnic-conversation.js"
+  ],
+  "I can prepare a customer campaign draft. You will review its channel, audience, and message before anything is sent.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "I can’t verify a pending return here. Open the receipt in Sales History to check recorded returns. No new return was started.": [
+    "src/services/ask-posnic-conversation.js"
   ],
   "I could not verify the POS result. Check the record in POS before trying again.": [
     "src/controllers/ask-posnic.controller.js"
@@ -1460,6 +1523,9 @@
   "Invalid user ID format. ID must be a 24 character hex string.": [
     "src/routes/users.routes.js"
   ],
+  "Inventory ageing access is required for this outlet.": [
+    "src/routes/ask-posnic.routes.js"
+  ],
   "Invoice ": [
     "src/repositories/invoice.repository.js"
   ],
@@ -1607,8 +1673,14 @@
   "Manager PIN set": [
     "src/services/authorization.service.js"
   ],
+  "Manager approval required in Stock Counts.": [
+    "src/services/ai-assist-physical-stock.js"
+  ],
   "Mark the damaged items before previewing, or start a new return.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Marked as run out for today": [
+    "src/repositories/item.repository.js"
   ],
   "Message has been sent": [
     "src/services/sms.service.js"
@@ -1634,6 +1706,9 @@
   ],
   "Module is required": [
     "src/services/base.service.js"
+  ],
+  "More than 5,000 products match. No partial CSV was saved.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Multiple sales reference this invoice. Review its sales before issuing.": [
     "src/services/invoice-booking.js"
@@ -1698,6 +1773,9 @@
   "No changes made or item not found": [
     "src/repositories/item.repository.js"
   ],
+  "No customer matches that phone number in this outlet.": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "No data to import": [
     "src/controllers/customer-categories.controller.js"
   ],
@@ -1706,6 +1784,9 @@
   ],
   "No documents found for restoration": [
     "src/models/setting.model.js"
+  ],
+  "No downloadable ranking was saved. Run the report again.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "No expense IDs provided": [
     "src/services/expense.service.js"
@@ -1755,6 +1836,12 @@
   "No points earned": [
     "src/services/loyalty.service.js"
   ],
+  "No qualifying bills for this employee in the selected period.": [
+    "src/services/ai-assist-team-metrics.js"
+  ],
+  "No recorded sale is visible in this outlet.": [
+    "src/services/ai-assist-receipts.js"
+  ],
   "No records found": [
     "src/repositories/sale.repository.js"
   ],
@@ -1763,6 +1850,12 @@
   ],
   "No referrer": [
     "src/services/loyalty.service.js"
+  ],
+  "No registers closed in the selected period.": [
+    "src/services/ai-assist-registers.js"
+  ],
+  "No registers found": [
+    "src/controllers/users.controller.js"
   ],
   "No return items provided": [
     "src/repositories/sale.repository.js"
@@ -1860,6 +1953,9 @@
   "No valid sale IDs to mark as printed.": [
     "src/repositories/sale.repository.js"
   ],
+  "No verified receipts for this employee. Check incomplete amounts.": [
+    "src/services/ai-assist-team-metrics.js"
+  ],
   "No webhook data found for this QR code": [
     "src/models/sale.model.js"
   ],
@@ -1887,6 +1983,9 @@
   ],
   "Not valid Input": [
     "src/controllers/customer-categories.controller.js"
+  ],
+  "Nothing is open on that table": [
+    "src/repositories/sale.repository.js"
   ],
   "Nothing left to cancel on this order": [
     "src/repositories/purchase-order.repository.js"
@@ -1972,8 +2071,17 @@
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
   ],
+  "Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.": [
+    "src/services/ai-assist-workflows.js"
+  ],
+  "Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.": [
+    "src/services/ai-assist-workflows.js"
+  ],
   "Open a register before taking payment for this parked sale.": [
     "src/services/sale.service.js"
+  ],
+  "Open a stock planning report in the current outlet.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Open an outlet session to view this report.": [
     "src/controllers/ask-posnic.controller.js"
@@ -1986,6 +2094,9 @@
   ],
   "Option \"": [
     "src/models/setting.model.js"
+  ],
+  "Order accepted": [
+    "src/repositories/sale.repository.js"
   ],
   "Order cancelled": [
     "src/repositories/sale.repository.js"
@@ -2003,6 +2114,9 @@
     "src/repositories/sale.repository.js"
   ],
   "Order placed successfully": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Order rejected": [
     "src/repositories/sale.repository.js"
   ],
   "Order updated": [
@@ -2164,6 +2278,9 @@
   "Preferences updated successfully": [
     "src/services/customer.service.js"
   ],
+  "Prepare campaign draft": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Prepare supplier message": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2197,14 +2314,23 @@
   "Print setting updated successfully": [
     "src/repositories/user.repository.js"
   ],
+  "Product ranking changed. Run the report again.": [
+    "src/services/ai-assist-product-ranking.js"
+  ],
   "Products were saved. Finish the audit without importing them again.": [
     "src/services/ai-assist-files.js"
   ],
-  "Published knowledge imported.": [
+  "Published sources imported into the shop library.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Purchase not found": [
     "src/models/receiving.model.js"
+  ],
+  "Purchase order cancelled": [
+    "src/repositories/purchase-order.repository.js"
+  ],
+  "Purchase order created": [
+    "src/repositories/purchase-order.repository.js"
   ],
   "Purchase order not found": [
     "src/repositories/purchase-order.repository.js"
@@ -2217,6 +2343,9 @@
   ],
   "Purchase records or report dates changed. Run the report again before downloading.": [
     "src/services/ai-assist-order-check.js"
+  ],
+  "Purchase return interrupted. Check the receipt, stock log and supplier credit before retrying.": [
+    "src/models/receiving-return.model.js"
   ],
   "Purchase voided - stock reversed, record kept": [
     "src/models/receiving.model.js"
@@ -2308,6 +2437,9 @@
   "Receivings exported successfully": [
     "src/models/receiving.model.js"
   ],
+  "Recent AI Assist actions in this outlet": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Recent cashback": [
     "src/services/cashback.service.js"
   ],
@@ -2329,8 +2461,14 @@
   "Register and financial report access at the original outlet is required.": [
     "src/services/ai-assist-registers.js"
   ],
+  "Register changed. Refresh before counting again.": [
+    "src/repositories/register.repository.js"
+  ],
   "Register figures changed. Run the report again before downloading.": [
     "src/services/ai-assist-registers.js"
+  ],
+  "Remaining items cancelled - order closed": [
+    "src/repositories/purchase-order.repository.js"
   ],
   "Reminder dry run complete": [
     "src/services/credit.service.js"
@@ -2356,6 +2494,9 @@
   "Report PDF missing or too large": [
     "app.js"
   ],
+  "Report access is required at the original outlet.": [
+    "src/services/ai-assist-product-ranking.js"
+  ],
   "Report access is required to view tax payable.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -2367,6 +2508,9 @@
   ],
   "Report failed": [
     "app.js"
+  ],
+  "Report figures changed. Run the report again.": [
+    "src/services/ai-assist-product-ranking.js"
   ],
   "Request a fresh balance report.": [
     "src/services/ai-assist-open-accounts.js"
@@ -2395,6 +2539,9 @@
   "Request body is too complex or invalid": [
     "src/middleware/no-mongo-operators.js"
   ],
+  "Resale value is a price. What should I compare it with?": [
+    "src/services/ask-posnic-routing.js"
+  ],
   "Resume your register before recording this refund.": [
     "src/services/ai-assist-receipts.js"
   ],
@@ -2422,6 +2569,9 @@
   "Return to the original outlet to download this report.": [
     "src/services/ai-assist-order-check.js"
   ],
+  "Review cancelled.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Review invalid tax amounts on sales and purchases before running this report.": [
     "src/repositories/sale.repository.js"
   ],
@@ -2437,11 +2587,17 @@
   "Review the customer group before setting prices.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the inventory change. Stock has not changed.": [
+    "src/services/ai-assist-physical-stock.js"
+  ],
   "Review the item identities in Sales History.": [
     "src/services/ai-assist-receipts.js"
   ],
   "Review the latest return selection before changing quantities.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Review the original changes. Resume to verify saved rows and finish the import.": [
+    "src/services/ai-assist-files.js"
   ],
   "Review the original purchase in AI Assist first.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2467,6 +2623,9 @@
   "Role not found": [
     "src/repositories/role.repository.js"
   ],
+  "Role updated": [
+    "src/repositories/role.repository.js"
+  ],
   "Room settings could not be loaded. Try again.": [
     "src/repositories/sale.repository.js"
   ],
@@ -2479,7 +2638,16 @@
   "Run the customer report again before downloading.": [
     "src/services/ai-assist-customer-purchases.js"
   ],
+  "Run the report again in the original outlet.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Run the report again.": [
+    "src/services/ai-assist-product-ranking.js"
+  ],
   "Run the sales report again for this outlet.": [
+    "src/routes/ask-posnic.routes.js"
+  ],
+  "Run the stock report again with your current access.": [
     "src/routes/ask-posnic.routes.js"
   ],
   "SSO authentication successful": [
@@ -2655,6 +2823,9 @@
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
+  "Several customers share that phone number. Search by customer name to choose the right receipts.": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "Share recorded": [
     "src/repositories/invoice.repository.js",
     "src/repositories/quote.repository.js"
@@ -2700,6 +2871,12 @@
   ],
   "Stock counts": [
     "src/repositories/inventory-count.repository.js"
+  ],
+  "Stock planning changed. Run the report again before exporting.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Stock planning requires Cloud access.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Stock release could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
@@ -2958,11 +3135,17 @@
   "The audio could not be read": [
     "src/services/transcribe.service.js"
   ],
+  "The available tools exceed the planning limit. Ask for one task at a time.": [
+    "src/services/ai.service.js"
+  ],
   "The bill PDF could not be prepared. Nothing was sent.": [
     "src/services/whatsapp.service.js"
   ],
   "The bill failed validation. No sale was saved. Review the items and payment before trying again.": [
     "src/services/sale.service.js"
+  ],
+  "The bill is on its way to the counter": [
+    "src/repositories/sale.repository.js"
   ],
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": [
     "src/services/coupon.service.js"
@@ -2978,6 +3161,9 @@
   ],
   "The customer report changed. Run it again before downloading.": [
     "src/services/ai-assist-customer-purchases.js"
+  ],
+  "The dashboard could not load all requested reports.": [
+    "src/models/dashboard.model.js"
   ],
   "The family needs a product name.": [
     "src/services/item.service.js"
@@ -2999,6 +3185,9 @@
   ],
   "The order stands": [
     "src/repositories/sale.repository.js"
+  ],
+  "The outlet changed. Search again in the current outlet.": [
+    "src/routes/ask-posnic.routes.js"
   ],
   "The outlet or operator changed. Request a new schedule preview.": [
     "src/controllers/ask-posnic.controller.js"
@@ -3039,6 +3228,9 @@
   "The refund changed. Preview it again before confirming.": [
     "src/repositories/sale.repository.js"
   ],
+  "The reporting period changed. Run the report again.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "The sale behind this invoice was not found": [
     "src/services/invoice-sync.js"
   ],
@@ -3048,11 +3240,17 @@
   "The saved product changed.": [
     "src/repositories/item.repository.js"
   ],
+  "The selected purchase is no longer available in this outlet.": [
+    "src/services/ai-assist-purchase-return.js"
+  ],
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"
   ],
   "The signed-in shop, outlet or employee has changed. Reconnect before using AI Assist.": [
     "src/services/ai-assist-operator.js"
+  ],
+  "The sources I found do not answer this specific question. Tell me the Posnic screen, the step you are trying, and any error message so I can narrow the search.": [
+    "src/services/ask-posnic-conversation.js"
   ],
   "The user belonging to this token no longer exists.": [
     "src/controllers/auth.controller.js"
@@ -3076,11 +3274,20 @@
   "Theme settings updated successfully": [
     "src/models/setting.model.js"
   ],
+  "There are no open tills at this outlet.": [
+    "src/services/ai-assist-registers.js"
+  ],
+  "There are no purchase receipts in this outlet.": [
+    "src/services/ai-assist-purchase-return.js"
+  ],
   "There was not deleted": [
     "src/controllers/settings.controller.js"
   ],
   "These keys do not belong to ": [
     "src/repositories/settings.repository.js"
+  ],
+  "These reports need one shared date range. Which period should I use?": [
+    "src/services/ask-posnic-routing.js"
   ],
   "This API key has been deactivated.": [
     "src/middleware/api-key.js"
@@ -3241,6 +3448,10 @@
   "This returned purchase has no outstanding delivery.": [
     "src/models/receiving.model.js"
   ],
+  "This review expired. Check Sales History before retrying.": [
+    "src/repositories/sale.repository.js",
+    "src/services/ai-assist-receipts.js"
+  ],
   "This schedule changed, is paused or already due. Refresh its status.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -3249,6 +3460,9 @@
   ],
   "This shop has not set up an AI provider": [
     "src/services/ai.service.js"
+  ],
+  "This shop has not switched on live voice": [
+    "src/controllers/online-ordering.controller.js"
   ],
   "This shop has not switched on the ordering assistant": [
     "src/controllers/online-ordering.controller.js"
@@ -3373,6 +3587,9 @@
   "UID is missing": [
     "src/controllers/customer-categories.controller.js"
   ],
+  "Unable to cancel this review. Check its status.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Unable to load backup records": [
     "src/controllers/settings.controller.js"
   ],
@@ -3410,6 +3627,9 @@
   ],
   "Unauthorized access": [
     "src/controllers/inventory-counts.controller.js"
+  ],
+  "Unfinished AI Assist actions in this outlet": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Unit Added Successfully": [
     "src/models/setting.model.js"
@@ -3470,7 +3690,7 @@
   "Use the paired Cloud handset to check this print request.": [
     "src/services/ai-assist-receipts.js"
   ],
-  "Use version 3 with 1 to 12 distinct, comma-separated report or action IDs.": [
+  "Use version 3 with 1 to 12 distinct, comma-separated report, action or basket IDs.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "User Data Exported": [
@@ -3577,6 +3797,12 @@
   "Welcome to the Posnic API v2": [
     "app.js"
   ],
+  "What is the maximum total you can spend in ": [
+    "src/services/ai-assist-purchase-budget.js"
+  ],
+  "What time did this outlet open today? Enter the local start time (for example, 08:00) or choose today for the full day.": [
+    "src/services/ask-posnic-routing.js"
+  ],
   "WhatsApp connection lost. Please reconnect from Settings → WhatsApp Connection.": [
     "src/services/whatsapp.service.js"
   ],
@@ -3597,6 +3823,15 @@
   ],
   "Which dishes?": [
     "src/repositories/item.repository.js"
+  ],
+  "Which item should I remove?": [
+    "src/services/ai-assist-cash-sales.js"
+  ],
+  "Which period should I use for this report? Choose today, yesterday, or a current or previous week, month or year.": [
+    "src/services/ask-posnic-routing.js"
+  ],
+  "Which product should I add?": [
+    "src/services/ai-assist-cash-sales.js"
   ],
   "Wish and quotes retrieved successfully": [
     "src/models/dashboard.model.js"
@@ -3688,6 +3923,9 @@
   "Your role cannot view supplier-message drafts.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Your role cannot view tax totals.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Your role cannot view that action.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -3705,6 +3943,9 @@
   ],
   "Your session security token is missing or expired. Refresh and try again.": [
     "src/middleware/csrf.js"
+  ],
+  "Your shop, outlet or account changed. Reopen the campaign form.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Your token has expired! Please log in again.": [
     "src/controllers/auth.controller.js"
@@ -3870,5 +4111,8 @@
   ],
   "valid": [
     "src/controllers/users.controller.js"
+  ],
+  "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
+    "src/services/ask-posnic-routing.js"
   ]
 }
