@@ -11840,6 +11840,30 @@ test('auto print for sales reviews the branch preference and enforces permission
   cloud=false;assert.equal((await ask(q)).cloud_offer,'signup');await apply({enabled:true},{status:403});
 });
 
+test('expired legacy approvals and invalid stored dates require a fresh operator choice',async()=>{
+  const access=require('../../src/services/ai-assist-access');
+  const context={user:{_id:owner},tenantContext:{licenseId:license,branchId:branch}};
+  const rows=db.collection('assist_access');
+  const former='jwt:'+access.session(context,token);
+  await rows.insertOne({_id:former,mode:'auto',expires:new Date(0)});
+  const mode=async()=>(await call(assistant+'access')).mode;
+  assert.equal(await mode(),'read');
+  const current=await rows.findOne({_id:{$ne:former}});
+  assert.equal(current.mode,'read');
+  await setMode('auto');
+  assert.equal(await mode(),'auto');
+  for(const expires of [null,0,'unavailable',new Date(Date.now()+60000).toISOString()]){
+    await rows.updateOne({_id:current._id},{$set:{expires}});
+    assert.equal(await mode(),'read');
+    const denied=await call(assistant+'printer/sample',{method:'POST',body:{},status:403,envelope:true});
+    assert.match(denied.message,/Read only/);
+  }
+  await setMode('ask');
+  assert.equal(await mode(),'ask');
+  const saved=await rows.findOne({_id:current._id});
+  assert.ok(saved.expires instanceof Date && saved.expires.getTime()>Date.now());
+});
+
 test('the operator mode follows the same JWT between bearer and cookie transports', async () => {
   const access=require('../../src/services/ai-assist-access');
   const req={headers:{},cookies:{jwt:token},user:{_id:owner},tenantContext:{licenseId:license,branchId:branch},assistAccess:{cloud:true}};

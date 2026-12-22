@@ -66,18 +66,23 @@ async function get(req) {
   const rows = db.collection('assist_access');
   const keys = modeKeys(req);
   const row = await rows.findOne({ _id: keys.current });
-  function effective(value) {
+  function effective(record) {
+    // MongoDB TTL cleanup is asynchronous. A stored expiry must be a valid,
+    // future BSON date, including when migrating an older preference.
+    if (
+      Object.hasOwn(record, 'expires') &&
+      (!(record.expires instanceof Date) || !(record.expires.getTime() > Date.now()))
+    )
+      return 'read';
+    const value = record.mode;
     return value === 'full' ? 'ask' : modes.includes(value) ? value : 'read';
   }
-  if (row) {
-    if (row.expires && +row.expires <= Date.now()) return 'read';
-    return effective(row.mode);
-  }
+  if (row) return effective(row);
   if (keys.defaultMode) return keys.defaultMode;
   const prior = keys.legacy.length ? await rows.find({ _id: { $in: keys.legacy } }).toArray() : [];
   // A former browser-only preference can restrict this login, but it
   // cannot silently grant auto approval to a newly issued credential.
-  const restricted = prior.some((record) => effective(record.mode) === 'read');
+  const restricted = prior.some((record) => effective(record) === 'read');
   if (restricted) {
     const value = { mode: 'read' };
     if (Number.isFinite(keys.expires)) value.expires = new Date(keys.expires * 1000);
@@ -85,7 +90,7 @@ async function get(req) {
     return 'read';
   }
   const previous = prior.filter((record) => record._id !== keys.sessionKey);
-  return previous.length && previous.every((record) => effective(record.mode) === 'auto')
+  return previous.length && previous.every((record) => effective(record) === 'auto')
     ? 'auto'
     : 'ask';
 }
