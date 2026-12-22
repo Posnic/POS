@@ -25826,7 +25826,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
         const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
         const transferDecision=o.method==='POST' && /^ask-posnic\/transfers\/[a-f0-9]{24}\/(?:confirm|cancel)$/.test(o.url);
-        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!stockDecision && !transferDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/supplier-payments/') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/physical-stock/search','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/reports/stock-planning','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/reports/purchase-orders','ask-posnic/reports/supplier-balances','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/support','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -42371,6 +42371,112 @@ test('pending supplier balances reconcile paid totals, credits and unknown purch
     returned:{balance:returned.balance,paid:returned.paid_amount,credit:returned.items_return[0].returnArray.applied_to_balance}
   },null,2));
 });
+
+async function supplierPrecisionFixture(code,digits,credit){
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['supplier_payment']}},{upsert:true});
+  const factor=10**digits,delta=2*factor+1;
+  const fixed=n=>(n/factor).toFixed(digits);
+  const amount=fixed(delta),paid=fixed(20*factor+delta),due=fixed((80-credit)*factor-delta);
+  const invoices=db.collection('receivings');
+  const {insertedId}=await invoices.insertOne({...scope,receiving_id:'P-33',supplier_id:new ObjectId(),supplier_name:'Fresh Supply',
+    receiving_status:credit?'PartialReturn':'Received',date:new Date(),currency_code:code,currency_digits:digits,
+    total_amount:100,items_total:100-credit,paid_amount:20,balance:80-credit,due_amount:80-credit,payment_status:'partial',
+    ...(credit?{items_return_total:credit,items_return:[{returnArray:{returnObjId:new ObjectId(),excess_credit:0,
+      applied_to_balance:credit,returnValue:[{total_amount:credit}]}}]}:{})});
+  return {id:String(insertedId),read:()=>invoices.findOne({_id:insertedId}),amount,paid,due,
+    question:'I paid '+code+' '+amount+' against supplier invoice #P-33, reference BANK-12'};
+}
+
+for(const [code,digits] of [['JPY',0],['INR',2],['KWD',3],['CLF',4]])for(const credit of [0,10]){
+  test('supplier settlement preserves invoice precision '+code+' credit '+credit,async()=>{
+    const {id,read,question,amount,paid,due}=await supplierPrecisionFixture(code,digits,credit);
+    const before=await read(),preview=await ask(question);
+    const result={question,code,digits,credit,answer:preview.answer,offered:!!preview.presentation?.openPayment,
+      before:[before.total_amount,before.paid_amount,before.balance],expected:[paid,due]};
+    const save=()=>{if(process.env.SUPPLIER_PRECISION_DIR)fs.writeFileSync(path.join(process.env.SUPPLIER_PRECISION_DIR,
+      code+'-'+credit+'.json'),JSON.stringify(result,null,2));};
+    save();
+    assert.ok(result.offered,preview.answer);
+    const body={id,signature:preview.scope.signature,amount,reference:'BANK-12'};
+    const review='supplier-payments/review',confirm='supplier-payments/confirm';
+    await post(review,{...body,amount:amount+(digits?'1':'.1')},{status:400});
+    if(digits===4)await post(review,{...body,amount:'9999999999999.9999'},{status:400});
+    const {token:approval,...proposal}=await post(review,body);
+    assert.deepEqual([proposal.amount,proposal.paid,proposal.due],[amount,paid,due]);
+    assert.deepEqual(await read(),before);
+    const payload={token:approval};
+    const key={_id:new ObjectId(id)};
+    await db.collection('receivings').updateOne(key,{$set:{currency_digits:digits===2?3:2}});
+    await post(confirm,payload,{status:409});
+    await db.collection('receivings').updateOne(key,{$set:{currency_digits:digits}});
+    assert.deepEqual(await read(),before);
+    await post(confirm,payload);
+    const after=await read();
+    assert.deepEqual([after.paid_amount,after.balance,after.due_amount],[Number(paid),Number(due),Number(due)]);
+    assert.deepEqual(after.items_return,before.items_return);
+    assert.equal(after.payment_history.length,1);
+    const status=await post('supplier-payments/status',payload);
+    assert.deepEqual(status,{verified:true,paid:Number(paid),due:Number(due)});
+    await post(confirm,payload);
+    assert.deepEqual(await read(),after);
+    Object.assign(result,{proposal,status,after:[after.total_amount,after.paid_amount,after.balance],events:after.payment_history.length,replayUnchanged:true});
+    save();
+  });
+}
+
+if(process.env.SUPPLIER_PRECISION_DIR)for(const [width,code,digits] of [[320,'JPY',0],[390,'INR',2],[768,'KWD',3],[1440,'CLF',4]]){
+  test('supplier credited payment in browser '+code+' at '+width,async t=>{
+    const dir=process.env.SUPPLIER_PRECISION_DIR,base=path.join(dir,'browser-'+code);
+    const {read,question,due,paid}=await supplierPrecisionFixture(code,digits,10);
+    const before=await read();
+    const {page}=await openReviewWidget(t,width,dir,question,false);
+    const form='.assist-supplier-payment';
+    await page.waitForSelector(form+' button[type=submit]',{visible:true,timeout:6000});
+    await page.click(form+' button[type=submit]');
+    await page.waitForFunction(s=>document.querySelector(s+' [data-pending-change]')||
+      document.querySelector(s+' [role=status]')?.innerText.includes('does not match'),{timeout:6000},form);
+    const review=await page.$eval(form,el=>({text:el.innerText,overflow:el.scrollWidth-el.clientWidth}));
+    await page.screenshot({path:base+'-review.png'});
+    const record={question,code,width,review};
+    const save=()=>fs.writeFileSync(base+'.json',JSON.stringify(record,null,2));
+    save();
+    assert.deepEqual(await read(),before);
+    assert.ok(review.text.includes('Return credit'));
+    assert.ok(review.text.includes(code+' '+due),review.text);
+    assert.ok(review.text.includes(code+' '+paid));
+    assert.ok(review.overflow<=1);
+    await page.click(form+' [data-pending-change]');
+    await page.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Payment recorded on'),{timeout:7000},form);
+    const after=await read();
+    assert.deepEqual([after.paid_amount,after.balance,after.payment_history.length],[Number(paid),Number(due),1]);
+    record.receipt=await page.$eval(form,el=>el.innerText);
+    assert.ok(record.receipt.includes(code+' '+due));
+    await page.screenshot({path:base+'-result.png'});
+    save();
+  });
+}
+
+for(const [name,digits,valid,invalid,due] of [
+  ['legacy',null,20.01,20.001,79.99],['zero',0,21,20.1,79],['three',3,20.001,20.0001,79.999],
+  ['four',4,20.0001,20.00001,79.9999]
+]){
+  test('native supplier paid total uses stored precision '+name,async()=>{
+    const {id,read}=await supplierPrecisionFixture('KWD',digits??2,0);
+    if(digits==null)await db.collection('receivings').updateOne({_id:new ObjectId(id)},{$unset:{currency_digits:1}});
+    const before=await read();
+    const send=(paid,status=200)=>call('/api/receivings/'+id+'/paid-total',{method:'POST',status,
+      body:{paid,revision:0,reference:'BANK-TEST'}});
+    await send(invalid,400);
+    assert.deepEqual(await read(),before);
+    await send(valid);
+    const after=await read();
+    assert.deepEqual([after.paid_amount,after.balance,after.payment_history.length],[valid,due,1]);
+    await send(valid);
+    assert.deepEqual(await read(),after);
+    if(process.env.SUPPLIER_PRECISION_DIR)fs.writeFileSync(path.join(process.env.SUPPLIER_PRECISION_DIR,
+      'native-'+name+'.json'),JSON.stringify({digits,valid,invalid,expected:due,balance:after.balance,replayUnchanged:true},null,2));
+  });
+}
 
 if(process.env.INVOICE_BINDING) test('supplier payment checks the original purchase and prior ledger after posting',async()=>{
   const invoices=db.collection('receivings');

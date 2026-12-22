@@ -518,8 +518,7 @@ function mayRecord(req, prefs) {
 // Require the posted return lines, balance split and merchandise total to agree.
 function creditedTotal(doc, policy) {
   if (doc.receiving_status !== 'PartialReturn' || doc.stock_movement_pending ||
-      !Array.isArray(doc.items_return) || !doc.items_return.length ||
-      policy.currencyDigits > 2) return null;
+      !Array.isArray(doc.items_return) || !doc.items_return.length) return null;
   const minor = (value) => {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
     const units = money.toMinor(value, policy);
@@ -556,13 +555,10 @@ function creditedTotal(doc, policy) {
 
 function canSettle(doc, policy) {
   if (doc.receiving_status === 'PartialReturn') return creditedTotal(doc, policy) !== null;
-  // The existing paid-total endpoint accepts amounts in hundredths at most.
   return (
     ['Open', 'Received', 'Partial'].includes(doc.receiving_status) &&
     !doc.items_return?.length &&
-    typeof doc.total_amount === 'number' &&
-    Number.isSafeInteger(Math.round(doc.total_amount * 100)) &&
-    policy.currencyDigits <= 2
+    typeof doc.total_amount === 'number'
   );
 }
 
@@ -623,7 +619,7 @@ async function review(req, res) {
     typeof id !== 'string' ||
     !/^[a-f0-9]{24}$/i.test(id) ||
     typeof amount !== 'string' ||
-    !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) ||
+    !/^\d{1,13}(?:\.\d{1,4})?$/.test(amount) ||
     typeof reference !== 'string' ||
     !reference.trim() ||
     reference.length > 120 ||
@@ -650,7 +646,12 @@ async function review(req, res) {
     value = reconcile(doc, policy);
   if ((amount.split('.')[1] || '').length > policy.currencyDigits)
     fail('Check the currency precision.');
-  const delta = money.toMinor(amount, policy);
+  let delta;
+  try {
+    delta = money.toMinor(amount, policy);
+  } catch {
+    fail('Enter an amount within the supported invoice precision.');
+  }
   if (
     !value ||
     delta <= 0 ||
@@ -662,6 +663,10 @@ async function review(req, res) {
   if (history.some((entry) => entry.reference === reference.trim()))
     fail('That payment reference is already recorded.', 409);
   const paid = money.fromMinor(value.paid + delta, policy);
+  const due = money.fromMinor(value.remaining - delta, policy);
+  if (money.toMinor(paid, policy) !== value.paid + delta ||
+      money.toMinor(due, policy) !== value.remaining - delta)
+    fail('Check the payment and balance precision before recording this amount.');
   const token = jwt.sign(
     {
       ...platform.scope(req),
@@ -670,7 +675,7 @@ async function review(req, res) {
       reference: reference.trim(),
       revision: history.length,
       jti: crypto.randomUUID(),
-      due: money.fromMinor(value.remaining - delta, policy),
+      due,
       previous: doc.paid_amount ?? null,
       currency: current.rows[index][2],
       digits: policy.currencyDigits,

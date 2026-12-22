@@ -519,16 +519,16 @@ $(function () {
             data.invoice!==row[0] || data.supplier!==row[1] || data.currency!==row[2] ||
             data.previous!==row[4] || data.reference!==reference || !reference)return false;
         const digits=String(row[4]).split('.')[1]?.length||0;
-        if(digits>2)return false;
+        if(digits>4)return false;
         function minor(value){
-            if(typeof value!=='string' || !/^\d{1,14}(\.\d{1,2})?$/.test(value))return NaN;
+            if(typeof value!=='string' || !/^\d{1,16}(\.\d{1,4})?$/.test(value))return NaN;
             const [units,fraction='']=value.split('.');
             const n=Number(units+fraction.padEnd(digits,'0'));
             return fraction.length<=digits && Number.isSafeInteger(n)?n:NaN;
         }
         const change=minor(amount),paid=minor(data.paid),due=minor(data.due);
         return change>0 && change===minor(data.amount) && minor(row[4])+change===paid &&
-            minor(row[6])-change===due && minor(row[5])===0 && paid+due===minor(row[3]);
+            minor(row[6])-change===due && paid+due+minor(row[5])===minor(row[3]);
     }
 
     function supplierPayment(cell,id,scope,card,view){
@@ -548,7 +548,7 @@ $(function () {
             $('<strong>').text('Balance due · '+selected[2]+' '+selected[6]).appendTo(form);
             $('<small>').text(i18n.t('lang_enter_only_the_new_payment_this_records_mo', 'Enter only the new payment. This records money already paid and does not transfer funds.')).appendTo(form);
             const field=(label,attrs)=>$('<input required>').attr(attrs).appendTo($('<label>').text(label).appendTo(form));
-            const amount=field('Amount paid now',{inputmode:'decimal',maxlength:16,autocomplete:'off'});
+            const amount=field('Amount paid now',{inputmode:'decimal',maxlength:18,autocomplete:'off'});
             const reference=field('Payment reference',{maxlength:120,autocomplete:'off'});
             const status=$('<div role="status">').appendTo(form);
             const actions=$('<div class="assist-record-actions">').appendTo(form);
@@ -574,6 +574,7 @@ $(function () {
                     $('<strong>').text(data.invoice+' · '+data.supplier).appendTo(status);
                     const totals=$('<dl class="assist-payment-review">').appendTo(status);
                     for(const [label,value] of [['Reference',data.reference],['Previously paid',data.previous],
+                        ...(Number(selected[5])>0?[['Return credit',selected[5]]]:[]),
                         ['Payment',data.amount],['New paid total',data.paid],['Balance due',data.due]]){
                         const row=$('<div>').appendTo(totals);
                         $('<dt>').text(label).appendTo(row);

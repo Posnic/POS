@@ -1,3 +1,4 @@
+const money = require('../utils/currency');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/receivings_controller.js
 const mongoose = require('mongoose');
@@ -236,8 +237,7 @@ class ReceivingsController extends BaseController {
     if (!branchId || !licenseId) return this.error(res, 'Choose an available outlet', 403);
     if (!ObjectId.isValid(req.params.id)) return this.error(res, 'Invalid purchase ID', 400);
     const { paid, reference, revision } = req.body || {};
-    if (typeof paid !== 'number' || !/^\d+(?:\.\d{1,2})?$/.test(String(paid)) ||
-        !Number.isSafeInteger(Math.round(paid * 100)) ||
+    if (typeof paid !== 'number' || !/^\d+(?:\.\d{1,4})?$/.test(String(paid)) ||
         typeof reference !== 'string' || !reference.trim() || reference.trim().length > 120 ||
         !Number.isSafeInteger(revision) || revision < 0)
       return this.error(res, 'Enter the total paid and a payment reference', 400);
@@ -271,7 +271,21 @@ class ReceivingsController extends BaseController {
           typeof total !== 'number' || !Number.isFinite(total) || invoice.invoice_total_mismatch ||
           paid > total || prior.length !== revision)
         return this.error(res, 'Refresh and verify the invoice total and payment history', 409);
-      const due = (Math.round(total * 100) - Math.round(paid * 100)) / 100;
+      // Use the recorded precision, including the two-digit legacy default.
+      const currency = money.snapshot(invoice);
+      let due;
+      try {
+        const gross = money.toMinor(total, currency);
+        const settled = money.toMinor(paid, currency);
+        if (money.fromMinor(gross, currency) !== total || money.fromMinor(settled, currency) !== paid)
+          return this.error(res, 'Check the invoice and payment precision', 400);
+        const remaining = gross - settled;
+        due = money.fromMinor(remaining, currency);
+        if (money.toMinor(due, currency) !== remaining)
+          return this.error(res, 'Check the outstanding balance precision', 409);
+      } catch {
+        return this.error(res, 'Check the invoice and payment precision', 400);
+      }
       if (review && due !== review.expectedDue)
         return this.error(res, 'The amount due changed. Review the supplier payment again.', 409);
       const at = new Date();
@@ -279,6 +293,8 @@ class ReceivingsController extends BaseController {
         ...(review ? {assist_payment:review.eventId} : {}), previous_paid: invoice.paid_amount ?? null };
       const result = await invoices.updateOne({
         ...filter, receiving_status: invoice.receiving_status, total_amount: invoice.total_amount,
+        currencyDigits: invoice.currencyDigits ?? null, currency_digits: invoice.currency_digits ?? null,
+        currencyCode: invoice.currencyCode ?? null, currency_code: invoice.currency_code ?? null,
         items_return: invoice.items_return ?? null,
         ...(review && review.approvalFilter(invoice)),
         updated_date: invoice.updated_date ?? null, paid_amount: invoice.paid_amount ?? null,
