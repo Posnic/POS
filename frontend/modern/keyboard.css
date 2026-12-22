@@ -240,16 +240,44 @@
         outline-offset: -2px;
     }
 }
-.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
+/* Keep catalogue navigation beside the product strip without reducing basket height. */
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products:has(#pages:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(30%);
+    column-gap: 10px;
+    align-items: center;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products > :is(.search, #product-feedback) {
+    grid-column: 1 / -1;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #pages:not([hidden]) {
     display: flex;
+    justify-content: center;
+    min-width: 0;
+}
+.modern-sale[data-view=modern].keyboard-sale #products #pages button {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
+    display: grid;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(calc((100% - (var(--shelf-count) - 1) * 10px) / var(--shelf-count)), 1fr);
+    --shelf-count: 4;
     overflow: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
     gap: 10px;
     padding: 4px;
+    margin-block-start: 6px;
     scrollbar-width: thin;
 }
 .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button {
     display: grid;
-    flex: 1 0 182px;
+    scroll-snap-align: start;
+    min-width: 0;
+    overflow-wrap: anywhere;
     grid-template-columns: minmax(0,1fr);
     gap: 3px 9px;
     padding: 6px;
@@ -274,6 +302,12 @@
     margin: 0;
     font-size: inherit;
     font-weight: 500;
+}
+@media (min-width: 1200px) {
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results { --shelf-count: 6; }
+}
+@media (min-width: 1600px) {
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results { --shelf-count: 8; }
 }
 .modern-sale[data-view=modern] #products { padding-top: 10px; }
 .modern-sale[data-view=modern] #product-query { min-height: 48px; padding-block: 8px; font-size: 1.15em; }

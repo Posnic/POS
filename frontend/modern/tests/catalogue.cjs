@@ -37,6 +37,8 @@ exports.exercise=async(page,db,session)=>{
     await page.click('#next-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
     assert.equal(await page.$$('.shelf button').then(rows=>rows.length),24);
+    await page.select('.layout-choice','modern');
+    await wait('#next-products');
     await page.click('#next-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='49–72');
     await page.click('#previous-products');
