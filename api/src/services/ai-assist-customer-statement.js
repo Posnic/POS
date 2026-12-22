@@ -85,8 +85,7 @@ async function read({req,model,match,customerName,id,range,start,end,timezone,wh
   for (const bill of bills) {
     const invoice=bill.invoices[0];
     if (receivables.reconciling(bill) || (bill.source_invoice_id!=null &&
-        (!invoice || String(invoice.sale_id)!==String(bill._id) || (invoice.customer_id && String(invoice.customer_id)!==id) ||
-         /^(?:cancelled|canceled|draft|voided|void)$/i.test(invoice.status)))) { uncertain++;continue; }
+        !receivables.linkedInvoiceMatches(invoice,bill._id,id))) { uncertain++;continue; }
     const settings=receivables.accountPolicy(bill,home);
     if(!settings){uncertain++;continue;}
     const {currency,setting:policy}=settings;

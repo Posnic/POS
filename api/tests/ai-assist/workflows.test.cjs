@@ -9168,8 +9168,10 @@ if(process.env.CSV_REVIEW) test('sales CSV verifies both pages against the origi
     const result=await page.evaluate(()=>window.evidenceResult.json.data);
     const states=[];
     const last={_id:rows.at(-1)._id};
-    for(const [stage,value] of [['stale',1.002],['invalid',null],['retry',1.001]]){
-      await store.updateOne(last,{$set:{sales_total:value}});
+    for(const [stage,value] of [['stale',1.002],['invalid',null],['refund',1.001],['retry',1.001]]){
+      await store.updateOne(last,stage==='refund'
+        ? {$set:{sales_total:value,refund_reconciliation_pending:{return_id:'R1',started_at:new Date()}}}
+        : {$set:{sales_total:value},$unset:{refund_reconciliation_pending:''}});
       await button.focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(()=>!document.querySelector('.assist-sales-downloads[aria-busy=true]')&&
@@ -9203,7 +9205,7 @@ if(process.env.CSV_REVIEW) test('sales CSV verifies both pages against the origi
         fs.writeFileSync(prefix+'.csv',contents);
       }
     }
-    assert.deepEqual(trace,[200,200,200,409,200,200]);
+    assert.deepEqual(trace,[200,200,200,409,200,409,200,200]);
     assert.deepEqual(errors,[]);
     await page.close();
   }
@@ -33782,6 +33784,63 @@ test('cancelled invoices list all scoped cancellations in stable pages with docu
   assert.equal(yesterday.invoice_list.page,1);
   assert.ok(yesterday.invoice_list.entries.every(row=>row.number!=='VOID-NATIVE'));
   if(process.env.CANCELLED_REPORT)fs.writeFileSync(process.env.CANCELLED_REPORT,JSON.stringify({first:list,second:second.invoice_list,today:today.invoice_list,yesterday:yesterday.invoice_list},null,2));
+});
+
+test('unpaid invoice searches reconcile returns and wait for verified payments',async()=>{
+  const sales=db.collection('sales'),date=new Date();
+  const base={...scope,date,sale_process:'PartialReturn',payment_status:'Partial',payment_mode:'Credit',
+    sales_total:100,items_total:60,partial_balance:20,items_return_total:40};
+  const {insertedId:_id}=await sales.insertOne({...base,sales_id:'OPEN'});
+  await sales.insertMany([{...base,sales_id:'SETTLED',partial_balance:60},
+    {...base,sales_id:'FOREIGN',branch_id:otherBranch,refund_reconciliation_pending:true},
+    {...base,sales_id:'HIDDEN',license:new ObjectId(),payment_correction_pending:true},
+    {...base,sales_id:'KWD',currency_code:'KWD',currency_digits:3,items_total:'60.125',items_return_total:'39.875'}]);
+  const question='Find unpaid sales invoices';
+  const first=await ask(question);
+  const checks=[];
+  for(const fields of [{refund_reconciliation_pending:{return_id:'R'}},{payment_correction_pending:true},
+      {invoice_payment_pending:true},{payment_pending:80},{paid_amount:22},{partial_balance:20.001},
+      {items_total:null},{currency_code:'KWD',currencyCode:'INR'},{source_invoice_id:new ObjectId()}]){
+    await sales.updateOne({_id},{$set:fields});
+    const before=await sales.findOne({_id});
+    const response=await nativeFetch(new URL(assistant+'ask',url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question})});
+    const {data,message}=await response.json();
+    checks.push({fields,status:response.status,message,entries:data?.recent_sales?.entries});
+    assert.deepEqual(await sales.findOne({_id}),before);
+    await sales.replaceOne({_id},{...base,sales_id:'OPEN'});
+  }
+  await sales.updateOne({_id},{$set:{payment_pending:40}});
+  // The first page contains only fully covered balances with stale statuses.
+  await sales.insertMany(Array.from({length:54},(_,i)=>({...base,sales_id:'ZERO-'+i,partial_balance:60})));
+  const restored=await post('ask',{question:'What about today?',conversation_id:first.conversation_id});
+  if(process.env.INVOICE_REVIEW)fs.writeFileSync(process.env.INVOICE_REVIEW,JSON.stringify({question,base,first,checks,restored},null,2),{flag:'wx'});
+  for(const result of [first,restored])assert.deepEqual(result.recent_sales.entries.map(r=>[r.receipt,r.amount,r.balance]).sort(),
+    [['KWD','KWD 60.125','KWD 40.125'],['OPEN','INR 60.00','INR 40.00']]);
+  assert.deepEqual(checks.filter(c=>c.status!==409 || !/invoice balances/i.test(c.message) || c.entries),[]);
+});
+
+test('unpaid invoice searches verify linked invoice ownership and cancellation before showing debt',async()=>{
+  const source=new ObjectId(),customer=new ObjectId(),sale=new ObjectId();
+  await db.collection('sales').insertOne({...scope,_id:sale,date:new Date(),customer_id:customer,
+    source_invoice_id:String(source),sales_id:'LINKED',sale_process:'Add',payment_status:'Unpaid',sales_total:15});
+  const invoices=db.collection('invoices');
+  const original={...scope,_id:source,sale_id:String(sale),customer_id:String(customer),status:'unpaid'};
+  await invoices.insertOne(original);
+  const question='Find unpaid sales invoices';
+  const check=async()=>assert.deepEqual((await ask(question)).recent_sales.entries.map(r=>[r.receipt,r.balance]),
+    [['LINKED','INR 15.00']]);
+  await check();
+  for(const change of [{branch_id:otherBranch},{license:new ObjectId()},{customer_id:new ObjectId()},
+      {sale_id:new ObjectId()},{status:'Void'},{status:'Cancelled'},{status:'draft'}]){
+    await invoices.replaceOne({_id:source},{...original,...change});
+    const reply=await post('ask',{question},{status:409,envelope:true});
+    assert.match(reply.message,/invoice balances/i);
+    assert.equal(reply.data?.recent_sales,undefined);
+  }
+  await invoices.replaceOne({_id:source},original);
+  await check();
 });
 
 test('unpaid sales invoice lookup reconciles outstanding balances after settlement',async t=>{

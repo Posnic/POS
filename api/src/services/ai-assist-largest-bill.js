@@ -806,17 +806,6 @@ async function read(
       : [{ $match: match }, ...invoiceAmounts({grossCollections:collections})]),
     ...(tender ? receiptsByTender(tender, collections, net) : []),
   ];
-  if (unpaid) {
-    const numeric = input => ({$convert:{input,to:'double',onError:null,onNull:null}});
-    const paid = numeric({$ifNull:['$partial_balance','$paid_amount']});
-    pipeline.push(
-      {$set:{recordedStatus:{$toLower:'$payment_status'}}},
-      {$match:{recordedStatus:{$in:['unpaid','pending','partial','partially paid','partialy paid']}}},
-      {$set:{balance:numeric({$ifNull:['$payment_pending',
-        {$subtract:['$amount',{$cond:[{$eq:['$recordedStatus','unpaid']},0,paid]}]}]})}},
-      {$match:{$expr:{$and:[{$gt:['$balance',0]},{$lte:['$balance','$amount']}]}}}
-    );
-  }
   if (intent === 'export_sales') {
     if (sharedRange.after) match._id = { $gt: new ObjectId(sharedRange.after) };
     const rows = await sales
@@ -854,7 +843,6 @@ async function read(
   pipeline.push({
     $project: {
       sales_id: 1,
-      ...(unpaid ? {balance:1} : {}),
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
       ...(collections && { uncertain: 1 }),
       currencyCode: 1,
@@ -883,7 +871,10 @@ async function read(
       : verifyReceipts && !tender ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
       : [pipeline[0], sort, ...pipeline.slice(1), limit];
     let rows;
-    if (list.printed) {
+    if (unpaid) {
+      rows = await require('./ai-assist-receivables').outstandingRows(
+        sales, match, {license:licenseId,branch_id:branchId}, branch, count + (list.periodList ? 1 : 0));
+    } else if (list.printed) {
       // The queue is branch-scoped. Join only posted sales visible to this
       // license and outlet using the same amount checks as a receipt lookup.
       // Never read amounts, line items or customer data from printer payloads.

@@ -64,6 +64,10 @@ function reconciling(sale) {
 }
 
 function balance(sale,setting) {
+  return reconciledAmounts(sale,setting)?.due ?? null;
+}
+
+function reconciledAmounts(sale,setting) {
   if(reconciling(sale))return null;
   const present=x=>x!=null && String(x).trim()!=='';
   const minor=x=>exactMinor(x,setting);
@@ -76,9 +80,56 @@ function balance(sale,setting) {
   const settled=present(paid)?minor(paid):sale.payment_status.toLowerCase()==='unpaid'?0:null;
   if (present(sale.partial_balance) && present(sale.paid_amount) && minor(sale.paid_amount)!==settled) return null;
   if (net<0 || net>gross || (settled!==null && (settled<0 || settled>net))) return null;
-  if (pending===null) return settled===null ? null : net-settled;
+  if (pending===null) return settled===null ? null : {net,due:net-settled};
   if (pending<0 || pending>net || (settled!==null && pending+settled!==net)) return null;
-  return pending;
+  return {net,due:pending};
+}
+
+function linkedInvoiceMatches(invoice,saleId,customerId) {
+  return invoice && String(invoice.sale_id)===String(saleId) &&
+    (!invoice.customer_id || String(invoice.customer_id)===String(customerId)) &&
+    !/^(?:draft|cancelled|canceled|voided|void)$/i.test(invoice.status);
+}
+
+// Apply the display limit only after reconciling each candidate. A stale
+// partial-payment status with zero debt must not displace an older open bill.
+async function outstandingRows(sales,match,wall,branch,limit) {
+  const home=money.policy(branch);
+  const rows=[];
+  const invalid=()=>Object.assign(new Error('Check invoice balances and finish pending payments or returns before searching again.'),{statusCode:409});
+  let filter=match;
+  while(rows.length<limit){
+    const page=await sales.aggregate([
+      {$match:filter},{$sort:{date:-1,_id:-1}},
+      {$match:{payment_status:/^(?:unpaid|pending|partial|partial[l]?y paid)$/i}},
+      {$limit:limit},
+      {$project:{sales_id:1,date:1,customer_name:1,customer_id:1,payment_mode:1,payment_status:1,
+        sales_total:1,total:1,items_total:1,sale_process:1,partial_balance:1,paid_amount:1,payment_pending:1,
+        currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,invoice_payment_pending:1,
+        payment_correction_pending:1,refund_reconciliation_pending:1,source_invoice_id:1,
+        source:{$convert:{input:'$source_invoice_id',to:'objectId',onError:null,onNull:null}}}},
+      {$lookup:{from:'invoices',localField:'source',foreignField:'_id',pipeline:[
+        {$match:wall},{$project:{sale_id:1,customer_id:1,status:1}}],as:'invoice'}}
+    ],{maxTimeMS:10000}).toArray();
+    for(const sale of page){
+      const account=accountPolicy(sale,home);
+      if(!account || (sale.source_invoice_id!=null &&
+          !linkedInvoiceMatches(sale.invoice[0],sale._id,sale.customer_id))) throw invalid();
+      const {currency,setting}=account;
+      let amounts;
+      try { amounts=reconciledAmounts(sale,setting); } catch { throw invalid(); }
+      if(!amounts) throw invalid();
+      const {net,due}=amounts;
+      if(!due) continue;
+      rows.push({...sale,currencyCode:currency,currencyDigits:setting.currencyDigits,
+        amount:money.fromMinor(net,setting),balance:money.fromMinor(due,setting)});
+      if(rows.length===limit) break;
+    }
+    if(page.length<limit) break;
+    const last=page.at(-1);
+    filter={$and:[match,{$or:[{date:{$lt:last.date}},{date:last.date,_id:{$lt:last._id}}]}]};
+  }
+  return rows;
 }
 
 async function read(req,model,intent,question,ageSummary=false,asOf=new Date(),billMode) {
@@ -120,9 +171,7 @@ async function read(req,model,intent,question,ageSummary=false,asOf=new Date(),b
     const id=String(sale.person);
     if (reconciling(sale)) {uncertain++;unverified.add(id);continue;}
     const invoice=sale.invoice[0];
-    if (sale.linked && (!invoice || String(invoice.sale_id)!==String(sale._id) ||
-        (invoice.customer_id && String(invoice.customer_id)!==String(sale.person)) ||
-        /^(?:draft|cancelled|canceled|voided|void)$/i.test(invoice.status))) {uncertain++;unverified.add(id);continue;}
+    if (sale.linked && !linkedInvoiceMatches(invoice,sale._id,sale.person)) {uncertain++;unverified.add(id);continue;}
     const policy=accountPolicy(sale,home);
     if(!policy){uncertain++;unverified.add(id);continue;}
     const {currency,setting}=policy;
@@ -213,4 +262,4 @@ async function verifyDraft(req,res){
   if(i<0)throw Object.assign(new Error('The reminder has changed. Refresh overdue balances before copying.'),{statusCode:409});
   return res.json({type:'success',data:{signature,customerId:view.customerIds[i],row:view.rows[i]}});
 }
-module.exports={accountPolicy,exactMinor,reconciling,bands,isOverdueBand,intentFrom,canRead,read,balance,bucket,verifyDraft};
+module.exports={outstandingRows,linkedInvoiceMatches,accountPolicy,exactMinor,reconciling,bands,isOverdueBand,intentFrom,canRead,read,balance,bucket,verifyDraft};
