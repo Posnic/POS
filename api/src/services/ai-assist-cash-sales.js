@@ -40,12 +40,30 @@ function tenderMinor(value, settings) {
     fail('Enter a valid cash amount.');
   }
 }
-function splitParts(text) {
-  return text
-    .trim()
-    .replace(/[.!?]$/, '')
-    .split(/\s*,\s*(?:and\s+)?|\s+and\s+/i);
+function ungroupAmount(amount) {
+  const whole = amount.split('.')[0];
+  if (whole.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(whole))
+    return null;
+  return amount.replace(/,/g, '');
 }
+
+function splitParts(text) {
+  return (
+    text
+      .trim()
+      .replace(/[.!?]$/, '')
+      // A comma between digits belongs to an amount, subject to grouping validation.
+      .split(/(?:(?<!\d),|,(?!\d))\s*(?:and\s+)?|\s+and\s+/i)
+      .map((part) => part.trim())
+  );
+}
+function allocationClause(text) {
+  return (
+    /\b(?:rest|remainder|remaining|balance|equally|evenly)\b/i.test(text) ||
+    (/\d/.test(text) && splitParts(text).length > 1)
+  );
+}
+
 function splitTender(text) {
   const raw = text.trim().replace(/[.!?]$/, '');
   const equal =
@@ -72,11 +90,16 @@ function splitTender(text) {
     }
     let amount, method, currency;
     const first =
-      /^(₹|INR|Rs\.?)?\s*(\d+(?:\.\d{1,4})?)\s+(?:by\s+|in\s+)?([\p{L}][\p{L} -]*)$/iu.exec(part);
-    const last = /^([\p{L}][\p{L} -]*?)\s+(?:(₹|INR|Rs\.?)\s*)?(\d+(?:\.\d{1,4})?)$/iu.exec(part);
+      /^(₹|INR|Rs\.?)?\s*(\d+(?:,\d+)*(?:\.\d{1,4})?)\s+(?:by\s+|in\s+)?([\p{L}][\p{L} -]*)$/iu.exec(
+        part
+      );
+    const last =
+      /^([\p{L}][\p{L} -]*?)\s+(?:(₹|INR|Rs\.?)\s*)?(\d+(?:,\d+)*(?:\.\d{1,4})?)$/iu.exec(part);
     if (first) [, currency, amount, method] = first;
     else if (last) [, method, currency, amount] = last;
     else return null;
+    amount = ungroupAmount(amount);
+    if (amount === null) return null;
     split.push({ amount, method, rupees: Boolean(currency) });
   }
   // Resolve the balance only after all explicitly entered amounts.
@@ -259,10 +282,9 @@ function cashClause(text) {
     if (tender) return { basket, tender };
     return;
   }
-  const whole = amount[2].split('.')[0];
-  if (whole.includes(',') && !/^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(whole))
-    return;
-  return { basket, tender: { amount: amount[2].replace(/,/g, ''), rupees: Boolean(amount[1]) } };
+  const normalized = ungroupAmount(amount[2]);
+  if (normalized === null) return;
+  return { basket, tender: { amount: normalized, rupees: Boolean(amount[1]) } };
 }
 
 function parse(question) {
@@ -274,6 +296,8 @@ function parse(question) {
     );
   let tender = split ? splitTender(split[1]) || undefined : undefined,
     suffix;
+  // A failed allocation must not turn the last method into payment for the entire sale.
+  if (split && !tender && allocationClause(split[1])) return null;
   // Require an explicit method marker so "sell one gift card" stays an item.
   const electronic =
     !tender &&
@@ -293,7 +317,7 @@ function parse(question) {
   // first by reviseFromChat. Never interpret stock movements as a checkout.
   const countedSale = question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
   const spokenSale = countedSale && spokenNumber(countedSale[1]);
-  if (!method && (spokenSale || /^(?:please )?add\s/i.test(question))) {
+  if (!method && !tender && (spokenSale || /^(?:please )?add\s/i.test(question))) {
     const line = cartEdit(spokenSale ? 'add ' + countedSale[1] + ' ' + countedSale[2] : question);
     if (
       line?.adding &&
@@ -1585,14 +1609,12 @@ async function reviseFromChat(req, question) {
     : priced?.addToCart
       ? { adding: true, text: priced.product, quote: priced.quote }
       : !discount && !itemDeal && !priced && cartEdit(question);
+  const pay = !plan && /^(?:please\s+)?pay(?:ing)?\s+(.+)$/iu.exec(question);
   const split = plan
     ? null
     : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(
         question
-      ) ||
-      /^(?:please\s+)?pay(?:ing)?\s+((?=.*\b(?:rest|remainder|balance|remaining)\b).+)$/iu.exec(
-        question
-      );
+      ) || (pay && allocationClause(pay[1]) ? pay : null);
   const switchMethod = plan
     ? null
     : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(
