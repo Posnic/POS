@@ -17810,6 +17810,8 @@ test('explicit tender pair after a sales total keeps the requested methods and m
   assert.equal(result.intent,'payment_mix');
   assert.equal(result.period,'month');
   assert.match(result.answer,/Cash \+ Card combined · INR 42\.20\. All methods · INR 44\.20 across 2 bills/);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question:'Total cash and card sales this month?',conversation_id:first.conversation_id},{status:403});
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
