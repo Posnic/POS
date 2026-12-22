@@ -931,6 +931,16 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      // Apply current permissions to earlier cards even when this turn is
+      // unrelated. Keep the restriction outside the saved answer and archive.
+      const restriction = require('../services/ai-assist-catalog-review').catalogRestriction(
+        req,
+        preferences
+      );
+      if (restriction) {
+        const send = res.json.bind(res);
+        res.json = (payload) => send({ ...payload, catalog_restriction: restriction });
+      }
       req.verifyAssistReport = require('../services/ai-assist-verified-read').begin(
         req,
         preferences
