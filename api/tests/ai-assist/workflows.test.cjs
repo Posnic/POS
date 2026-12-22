@@ -20415,7 +20415,7 @@ if(process.env.ADJUSTMENT_WEB)test('partial receipt breakdown displays original,
   }
 });
 
-test('parallel outlet checkouts and partial refunds keep independent ledgers and current cashier permissions',async t=>{
+async function checkoutOutlets(t){
   const company=new ObjectId();
   const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
   const stores=[];
@@ -20488,6 +20488,107 @@ test('parallel outlet checkouts and partial refunds keep independent ledgers and
     }
     return states;
   }
+  return {stores,all,capture,proof,verify};
+}
+
+for(const group of ['outlets','identities'])
+test('checkout and refund handlers isolate live reviews across three tills and two companies · '+group,async t=>{
+  const {stores,all,capture,proof,verify}=await checkoutOutlets(t);
+  // Keep the original JWT when the first cashier changes assigned outlets.
+  // Also exercise a different cashier in the same outlet with identical grants.
+  const [first,second]=stores;
+  let observers=[];
+  if(group==='identities'){
+    const users=db.collection('users'),peer=new ObjectId();
+    const template=await users.findOne({_id:first.user});
+    await users.insertOne({...template,_id:peer,username:'same-shop-peer'});
+    t.after(()=>users.deleteOne({_id:peer}));
+    await users.updateOne({_id:first.user},{$push:{branch_access:{branch_id:second.outlet}}});
+    observers=[
+      {...second,index:'switched',auth:{...first.auth,outlet:second.outlet}},
+      {...first,index:'peer',auth:{outlet:first.outlet,bearer:jwt.sign({id:String(peer)},secret,{expiresIn:'1h'})}}
+    ];
+    for(const observer of observers){
+      const found=await post('cash-sales/search',{query:'JASMINE'},observer.auth);
+      assert.deepEqual(found.choices.map(c=>c.id),[String(observer.sku)]);
+    }
+  }
+  const checks=[];
+  const snapshot=async()=>({
+    ledgers:await capture(),
+    cash:await db.collection('assist_cash_reviews').find().sort({_id:1}).toArray(),
+    refunds:await db.collection('assist_refund_reviews').find().sort({_id:1}).toArray()
+  });
+  async function isolate(stage,requests){
+    const before=await snapshot();
+    for(const source of (group==='outlets'?stores:observers))for(const target of (group==='outlets'?stores:[first])){
+      if(source===target)continue;
+      for(const [operation,route,body,status] of requests(source,target)){
+        // Peers may view receipts, but cannot use another cashier's review.
+        if(source.index==='peer' && (operation==='refund-preview'||operation.startsWith('mixed-')))continue;
+        const response=await post(route,body,{...source.auth,status,envelope:true});
+        assert.ok(response.data==null,operation);
+        const text=JSON.stringify(response);
+        for(const id of [target.sku,target.till,target.review,target.sale?.sales_id,target.refundId].filter(Boolean))
+          assert.ok(!text.includes(String(id)),operation);
+        checks.push({stage,source:source.index,target:target.index,operation,status,returnedData:false});
+      }
+    }
+    assert.deepEqual(await snapshot(),before,stage);
+  }
+  const cart=(s,d)=>{
+    const base='cash-sales/'+d.review+'/';
+    const edit={review_id:d.review,revision:0,lines_text:'2 x '+s.sku,line_pricing_version:1};
+    return [
+      ['calculate','cash-sales/calculate',edit,409],['preview','cash-sales/preview',edit,409],
+      ...['status','confirm','cancel','hold','repair-stock'].map(op=>[op,base+op,{revision:0},op==='cancel'?409:403])
+    ];
+  };
+  const refund=(s,d)=>{
+    const base='receipts/'+d.sale.sales_id+'/refund-';
+    const own='receipts/'+s.sale.sales_id+'/refund-';
+    const body={review_id:d.refundId,return_register_id:String(d.till)};
+    return [
+      ['refund-preview',base+'preview',{expected_return_count:0,selection:[{key:String(d.sku),quantity:1}]},404],
+      ['refund-status',base+'status',body,409],['refund-confirm',base+'confirm',body,409],
+      ['mixed-status',own+'status',{review_id:d.refundId},409],
+      ['mixed-confirm',own+'confirm',{review_id:d.refundId,return_register_id:String(s.till)},409]
+    ];
+  };
+  await verify('opening');
+  await all(async s=>{
+    const draft=await s.send('ask',{question:'Sell '+s.qty+' JASMINE for cash'});
+    assert.equal(draft.receipt_summary.total,s.qty*s.price);
+    s.review=draft.cash_review;
+    s.path='cash-sales/'+s.review+'/';
+    assert.equal((await s.send(s.path+'status',{revision:0})).state,'ready');
+  });
+  await isolate('open cart',cart);
+  await all(async s=>{s.sale=await s.send(s.path+'confirm',{revision:0});});
+  await verify('paid');
+  await isolate('paid cart',cart);
+  await all(async s=>{
+    s.receipt='receipts/'+s.sale.sales_id+'/refund-';
+    const preview=await s.send(s.receipt+'preview',{expected_return_count:0,selection:[{key:String(s.sku),quantity:1}]});
+    assert.equal(preview.return_amount,s.price);
+    assert.ok(preview.review_id);
+    s.refundId=preview.review_id;
+    s.body={review_id:s.refundId,return_register_id:String(s.till)};
+    assert.equal((await s.send(s.receipt+'status',s.body)).state,'ready');
+  });
+  for(const observer of observers)observer.sale=observer.index==='peer'?first.sale:second.sale;
+  await isolate('pending refund',refund);
+  await all(async s=>assert.equal((await s.send(s.receipt+'confirm',s.body)).return_amount,s.price));
+  await verify('partial refund');
+  await isolate('recorded refund',refund);
+  await all(async s=>assert.equal((await s.send(s.receipt+'status',s.body)).state,'recorded'));
+  assert.equal(checks.length,group==='outlets'?144:42);
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,group+'.json'),
+    JSON.stringify({checks,proof,unchanged:true},null,2));
+});
+
+test('parallel outlet checkouts and partial refunds keep independent ledgers and current cashier permissions',async t=>{
+  const {stores,all,capture,proof,verify}=await checkoutOutlets(t);
   async function reconcileReports(stage,returned){
     await all(async s=>{
       const answer=await s.send('ask',{question:'Show total sales today'});
