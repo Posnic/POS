@@ -102,3 +102,26 @@ test('demo previews never submit, including on Enter', async t => {
     await Promise.resolve();
     assert.equal(posts.length,0);
 });
+test('direct save offers the saved bill until another item replaces the empty cart', t => {
+    const {w, $, requests, respond, posts} = setup(t);
+    const cell = $('#sales_new_items_tbody .sales_new_tablerow_content_area td');
+    const saved = {sales_id: 'one', sale_number: 'S-101'};
+    w.PosnicPro.local = {get: () => 'true'};
+    w.PosnicPro.sales.showSavedReceipt(saved);
+    assert.equal(cell.find('button').length, 0);
+    w.PosnicPro.local.get = () => 'false';
+    $('.sale-done-send').prop('hidden', true);
+    w.PosnicPro.sales.showSavedReceipt(saved);
+    assert.equal(cell.find('button').length, 0);
+    $('.sale-done-send').prop('hidden', false);
+    w.PosnicPro.sales.showSavedReceipt(saved);
+    assert.equal(cell.find('strong').text(), 'Receipt S-101');
+    assert.deepEqual(Array.from(cell.find('button'), b => b.dataset.receiptChannel), ['whatsapp','sms','email']);
+    assert.equal(cell.find('.printSalesReceipt').data('sale-id'), 'one');
+    cell.find('[data-receipt-channel=whatsapp]').trigger('click');
+    assert.equal(requests[0][0].url,'messaging/receipts/one/whatsapp');
+    cell.closest('tr').remove();
+    respond('+12025550123');
+    assert.equal($('#customer_sms_id').val(), '');
+    assert.equal(posts.length,0);
+});
