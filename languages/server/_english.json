@@ -450,6 +450,9 @@
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Check customer availability.": [
+    "src/controllers/keyboard-sale.controller.js"
+  ],
   "Check item availability.": [
     "src/controllers/keyboard-sale.controller.js"
   ],

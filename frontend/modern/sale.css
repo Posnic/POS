@@ -1567,3 +1567,20 @@
         & .checkout-actions #review {min-height:54px;font-size:1em;font-weight:700}
     }
 }
+
+.modern-sale .sandbox-preview { margin-inline-start: .75rem; min-height: 32px; }
+.modern-sale .sandbox-receipt { inline-size: min(28rem, 92vw); overflow-wrap: anywhere; }
+.modern-sale .sandbox-receipt dl { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:.6rem; }
+.modern-sale .sandbox-receipt dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+.modern-sale .sandbox-receipt footer { display:flex; justify-content:flex-end; gap:.65rem; margin-block-start:1.2rem; }
+@media print {
+    body:has(.sandbox-receipt[open]) > :not(.modern-sale),
+    .modern-sale:has(.sandbox-receipt[open]) > :not(.sandbox-receipt),
+    .modern-sale .sandbox-receipt footer { display:none !important; }
+    .modern-sale:has(.sandbox-receipt[open]), .modern-sale .sandbox-receipt[open] {
+        display:block; position:static; height:auto; max-height:none; overflow:visible;
+        color:black; background:white; border:0; box-shadow:none; width:auto; padding:0; margin:0;
+    }
+    .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; }
+    .modern-sale .sandbox-receipt::backdrop { background:none; }
+}
