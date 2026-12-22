@@ -22,10 +22,24 @@ function discoveryGates({ intent, sections }) {
 
 // The live report, saved transcript and CSV share one entitlement. Recheck
 // the current operator on every request, including composite dashboards.
-function canRead(user, intent, components) {
+function rankingAccess(user) {
   const { canSeeFinancials, moduleAccessAllowed: allowed } = require('../utils/access-resolver');
-  if (!canSeeFinancials(user) || !allowed(user, 'sales', 'read')) return false;
-  return !requiresItems(intent, components) || allowed(user, 'item', 'read');
+  if (!canSeeFinancials(user) || !allowed(user, 'sales', 'read')) return 'none';
+  return allowed(user, 'item', 'read') ? 'all' : 'receipts';
+}
+
+function canRead(user, intent, components) {
+  const access = rankingAccess(user);
+  return access === 'all' || (access === 'receipts' && !requiresItems(intent, components));
+}
+
+// Only send a restriction when a previously visible ranking might have
+// become unavailable. The widget never uses this list to grant access.
+function visibleRankings(user, insights) {
+  const access = insights ? rankingAccess(user) : 'none';
+  if (access === 'none') return [];
+  if (access === 'all') return undefined;
+  return [...intents, ...breakdowns].filter((intent) => !requiresItems(intent));
 }
 
 function covers(intent) {
@@ -181,13 +195,15 @@ async function verifiedExport(req, { intent, from, to, report_branch, check, cat
     status: 403,
     message: 'Report access is required at the original outlet.',
   });
-  if (
-    !req.assistAccess?.cloud ||
-    report_branch !== String(req.tenantContext.branchId) ||
-    !canRead(req.user, intent) ||
-    !platform.capabilityAllowed(await platform.getPreferences(req), 'insights', req.user)
-  )
+  if (!req.assistAccess?.cloud || report_branch !== String(req.tenantContext.branchId))
     return denied();
+  const insights = platform.capabilityAllowed(
+    await platform.getPreferences(req),
+    'insights',
+    req.user
+  );
+  if (!insights || !canRead(req.user, intent))
+    return { ...denied(), visible: visibleRankings(req.user, insights) };
   const valid = (s) =>
     typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
   const history = require('./ask-posnic-commerce-insights.service').recordedHistory(
@@ -249,13 +265,14 @@ async function verifiedExport(req, { intent, from, to, report_branch, check, cat
 }
 
 async function exportRows(req, res) {
-  const { status, message, data } = await verifiedExport(req, req.body || {});
-  if (status) return res.status(status).json({ type: 'error', message });
+  const { status, message, data, visible } = await verifiedExport(req, req.body || {});
+  if (status) return res.status(status).json({ type: 'error', message, visible_rankings: visible });
   res.set('Cache-Control', 'private, no-store');
-  return res.json({ type: 'success', data });
+  return res.json({ type: 'success', data, visible_rankings: visibleRankings(req.user, true) });
 }
 
 module.exports = {
+  visibleRankings,
   discoveryGates,
   canRead,
   covers,

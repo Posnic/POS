@@ -67692,6 +67692,84 @@ const rankingAccessCases={
   profit:['productProfit','product_profit'],loss:['productLoss','product_loss'],
   payments:['salesByTender','payment_mix'],categories:['categories','category_performance']
 };
+if(process.env.ASSIST_RANK_VISIBLE)for(const mode of ['items','sales','financials','download','permitted','unchanged'])
+test('visible rankings respect current permissions on '+mode,async t=>{
+  const dir=process.env.ASSIST_RANK_VISIBLE,base=path.join(dir,'Rank-'+mode);
+  const width=['items','financials'].includes(mode)?320:1200;
+  const key={_id:cashier},users=db.collection('users'),prior=await users.findOne(key),auth={bearer:staffToken};
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await users.updateOne(key,{$set:{'access.dashboard.financials':true,'access.report.read':true,
+    'access.sales.read':true,'access.item.read':true}});
+  await call(assistant+'access',{method:'PUT',body:{mode:'read'},...auth});
+  await rankedFixture('profit');
+  const prompts=['What are my best-selling products?','Which products generate the highest profit?','What are my worst-selling products?'];
+  const reports=[];
+  for(const question of prompts){
+    const reply=await post('ask',{question,conversation_id:reports[0]?.conversation_id},auth);
+    reports.push(reply);
+  }
+  const ids=['items','productProfit','slow'];
+  assert.deepEqual(reports.map(r=>r.intent),['top_items','product_profit','slow_items']);
+  const discover=async()=> (await call(assistant+'capabilities?version=3',auth)).reports.filter(r=>ids.includes(r.name));
+  const entries=await discover();
+  assert.equal(entries.length,3);
+  const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?680:880,null,null,staffToken);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  const button='button[data-chat="'+reports[0].conversation_id+'"]';
+  await page.waitForSelector(button,{visible:true});
+  await page.click(button);
+  await page.waitForFunction(()=>document.querySelectorAll('.assist-ranking-download button').length===3,{timeout:12000});
+  const read=()=>page.evaluate(answers=>{
+    const feed=document.querySelector('.assist-feed');
+    return {visible:answers.map(a=>feed.textContent.includes(a)),cards:feed.querySelectorAll('.assist-business-report').length,
+      downloads:feed.querySelectorAll('.assist-ranking-download button').length,
+      links:[...feed.querySelectorAll('.assist-ranking-download a')].map(a=>a.hash),
+      draft:document.querySelector('#ai-assist-chat textarea').value,focused:document.activeElement.getAttribute('role')||
+        (document.activeElement===document.querySelector('#ai-assist-chat textarea')?'composer':'other'),
+      csv:!!window.exported,alerts:feed.querySelectorAll('[role=alert]').length};
+  },reports.map(r=>r.answer.slice(0,30)));
+  const before=await read();
+  assert.deepEqual(before.visible,[true,true,true]);
+  await panel.screenshot({path:base+'-before.png'});
+  const field={items:'item.read',permitted:'item.read',sales:'sales.read',financials:'dashboard.financials',download:'sales.read'}[mode];
+  if(field)await users.updateOne(key,{$set:{['access.'+field]:false}});
+  const allowed=(await discover()).map(r=>r.name).sort();
+  assert.deepEqual(allowed,field==='item.read'?['items']:field?[]:[...ids].sort());
+  const permitted=mode==='permitted';
+  const draft=mode==='download'||permitted?'Check supplier orders':'';
+  if(draft){
+    await page.type('#ai-assist-chat textarea',draft);
+    await page.evaluate(first=>[...document.querySelectorAll('.assist-ranking-download button')].at(first?0:-1).focus(),permitted);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(ok=>ok?!!window.exported:window.events.some(e=>e.route==='ask-posnic/reports/product-ranking'&&e.status===403),{timeout:10000},permitted);
+    if(permitted){
+      const csv=await page.evaluate(()=>window.exported);
+      assert.match(csv,/Product 13/);
+      assert.doesNotMatch(csv,/cost|profit|margin|Product 14/i);
+      assert.ok(await page.evaluate(()=>document.activeElement.matches('.assist-ranking-download button')));
+    }
+  }else{
+    const help='How do I record a cash sale?';
+    await page.type('#ai-assist-chat textarea',help);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+      document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},help);
+  }
+  const after=await read();
+  await panel.screenshot({path:base+'-after.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({prompts,width,before,after,allowed,field,
+    reports:reports.map((r,i)=>({intent:r.intent,id:'report.'+ids[i],answer:r.answer,link:r.link}))},null,2));
+  assert.deepEqual(after.visible,ids.map(id=>allowed.includes(id)));
+  assert.equal(after.cards,allowed.length);
+  assert.equal(after.downloads,allowed.length);
+  assert.deepEqual(after.links,reports.filter((r,i)=>allowed.includes(ids[i])&&r.link).map(r=>r.link));
+  assert.equal(after.focused,permitted?'other':draft?'alert':'composer');
+  assert.equal(after.draft,draft);
+  assert.equal(after.csv,permitted);
+  assert.equal(after.alerts,field?1:0);
+});
+
 test('ranking permission cases cover every registered ranking and breakdown',()=>{
   const {intents,breakdowns}=require('../../src/services/ai-assist-product-ranking');
   assert.deepEqual(Object.values(rankingAccessCases).map(([,intent])=>intent).sort(),[...intents,...breakdowns].sort());
@@ -67714,6 +67792,15 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
     const discover=async expectedAccess=>{
       const filtered=await call(assistant+'capabilities?version=3&ids=report.'+name,auth);
       assert.deepEqual(filtered.reports.map(r=>r.name),expectedAccess?[name]:[],kind);
+      if(expectedAccess){
+        const entry=filtered.reports[0],views=report.presentations||[report.presentation];
+        assert.equal(entry.intent,intent);
+        assert.ok(entry.components.includes('Table')&&views.every(v=>v.rows.length));
+        assert.equal(entry.components.includes('Metrics'),views.some(v=>v.stats?.length>0));
+        assert.equal(entry.components.includes('Chart'),views.some(v=>Number.isInteger(v.chartColumn)));
+        assert.equal(entry.userActions.includes('View report'),!!report.link);
+        assert.ok(entry.userActions.includes('Download full CSV'));
+      }
     };
     const verify=async()=>{
       await discover(true);
@@ -67730,7 +67817,10 @@ for(const [kind,[name,intent]] of Object.entries(rankingAccessCases)){
     assert.deepEqual((await post('reports/product-ranking',{intent:retried.intent,report_branch:retried.scope.branch_id,
       from:retried.scope.from,to:retried.scope.to,check:retried.ranking_export.check},auth)).rows,expected);
     assert.deepEqual(again.presentations||again.presentation,report.presentations||report.presentation);
-    const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
+    const views=report.presentations||[report.presentation];
+    const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[],
+      id:'report.'+name,link:report.link,metrics:views.some(v=>v.stats?.length>0),
+      chart:views.some(v=>Number.isInteger(v.chartColumn)),tables:views.map(v=>v.columns)};
     for(const key of ['dashboard.financials','sales.read',...(['worst','unsold','margin','revenue','profit','loss'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
       await discover(false);
