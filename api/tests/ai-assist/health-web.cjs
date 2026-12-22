@@ -19,14 +19,8 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
       URL.createObjectURL=blob=>{window.exports.push(blob);return 'blob:fixture'};
       HTMLAnchorElement.prototype.click=()=>{};
     });
-    await page.type('textarea[aria-label="Message AI Assist"]',direct);
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===4);
-    const response=await page.evaluate(()=>window.evidenceResult.json.data);
-    assert.deepEqual(response.presentations.map(v=>v.rows),report.presentations.map(v=>v.rows));
-    const summaries=await page.$$eval('.assist-business-report',cards=>cards.map(c=>c.querySelector('small').innerText));
-    assert.deepEqual(summaries.map(s=>s.includes('Snapshot')), [false,false,true,true]);
-    const cards=await page.$$('.assist-business-report');
+    const users=db.collection('users');
+    let summaries=[];
     const capture=async(stage,el)=>{
       const layout=await el.evaluate(async node=>{
         node.scrollIntoView({block:'start',behavior:'instant'});
@@ -41,6 +35,48 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
       assert.deepEqual(layout.violations,[]);
       assert.ok(layout.overflow<=1);
     };
+    const verifyDownloads=async cases=>{
+      for(const [kind,question,expected] of cases){
+        const count=await page.evaluate(()=>window.exports.length);
+        await page.type('textarea[aria-label="Message AI Assist"]',question);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>[...document.querySelectorAll('#ai-assist-chat button')].some(n=>n.innerText==='Download full CSV'));
+        if(kind==='monthly')assert.equal(await page.$$eval('.assist-business-report',nodes=>nodes.length),2);
+        const review=await page.evaluateHandle(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(n=>n.innerText==='Download full CSV'));
+        await review.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>window.exports.length===n+1,{},count);
+        assert.match(await page.evaluate(()=>window.exports.at(-1).text()),expected);
+        try{
+          await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+          await review.focus();
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(n=>window.exports.length>n+1 || !document.querySelector('.assist-business-report'),{},count);
+          assert.equal(await page.evaluate(()=>window.exports.length),count+1,'Restricted '+kind+' report must not download');
+          assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'alert');
+          await capture(kind+'-denied',await page.$('.assist-feed'));
+        }finally{
+          await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+        }
+      }
+    };
+    if(!direct){
+      await verifyDownloads([
+        ['monthly-sales','Analyse sales trends for the last six months.',/Month.*Sales.*Bills/],
+        ['weekly-sales','Show weekly sales for the last three weeks',/Week starting.*Sales.*Bills/],
+      ]);
+      assert.deepEqual(errors,[]);
+      await page.close();
+      return;
+    }
+    await page.type('textarea[aria-label="Message AI Assist"]',direct);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===4);
+    const response=await page.evaluate(()=>window.evidenceResult.json.data);
+    assert.deepEqual(response.presentations.map(v=>v.rows),report.presentations.map(v=>v.rows));
+    summaries=await page.$$eval('.assist-business-report',cards=>cards.map(c=>c.querySelector('small').innerText));
+    assert.deepEqual(summaries.map(s=>s.includes('Snapshot')), [false,false,true,true]);
+    const cards=await page.$$('.assist-business-report');
     await capture('performance',cards[0]);
     await capture('stock',cards[2]);
     await capture('balances',cards[3]);
@@ -103,7 +139,6 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
       await capture('inconsistent-'+section,(await page.$$('.assist-answer')).at(-1));
     }
     await page.evaluate(()=>{window.badSection=null;});
-    const users=db.collection('users');
     try{
       await users.updateOne({_id:owner},{$set:{'access.item.read':false}});
       await page.type('textarea[aria-label="Message AI Assist"]','How do I record a cash sale?');
@@ -147,33 +182,11 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
     }finally{
       await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
     }
-    for(const [kind,question,expected] of [
+    await verifyDownloads([
       ['profit','Explain why my revenue increased but profit decreased last month.',/Previous start UTC/],
       ['monthly','Generate a monthly business performance report.',/Net profit/],
       ['quotes','Show quote conversion funnel today',/Quotes created/],
-    ]){
-      const count=await page.evaluate(()=>window.exports.length);
-      await page.type('textarea[aria-label="Message AI Assist"]',question);
-      await page.keyboard.press('Enter');
-      await page.waitForFunction(()=>[...document.querySelectorAll('#ai-assist-chat button')].some(n=>n.innerText==='Download full CSV'));
-      if(kind==='monthly')assert.equal(await page.$$eval('.assist-business-report',nodes=>nodes.length),2);
-      const review=await page.evaluateHandle(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(n=>n.innerText==='Download full CSV'));
-      await review.focus();
-      await page.keyboard.press('Enter');
-      await page.waitForFunction(n=>window.exports.length===n+1,{},count);
-      assert.match(await page.evaluate(()=>window.exports.at(-1).text()),expected);
-      try{
-        await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
-        await review.focus();
-        await page.keyboard.press('Enter');
-        await page.waitForFunction(n=>window.exports.length>n+1 || !document.querySelector('.assist-business-report'),{},count);
-        assert.equal(await page.evaluate(()=>window.exports.length),count+1,'Restricted '+kind+' report must not download');
-        assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'alert');
-        await capture(kind+'-denied',await page.$('.assist-feed'));
-      }finally{
-        await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
-      }
-    }
+    ]);
     assert.deepEqual(errors,[]);
     await page.close();
   }finally{
