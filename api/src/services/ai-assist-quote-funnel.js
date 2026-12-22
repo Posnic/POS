@@ -33,13 +33,22 @@ function supported(q) {
     q
   );
 }
+function restriction(req, prefs, previous) {
+  if (
+    !req.assistAccess?.cloud ||
+    req.user.access?.sales?.session_filter === true ||
+    (previous && previous.scope?.branch_id !== String(req.tenantContext.branchId)) ||
+    !require('./ai-assist-invoice-list').canRead(req) ||
+    !require('./ask-posnic-platform.service').capabilityAllowed(prefs, 'insights', req.user)
+  )
+    return 'This report requires outlet-wide sales, financial and insights access in the original outlet.';
+  // Only explain the outlet setting to an operator who can otherwise read the report.
+  if (!require('./ai-assist-invoice-access').invoicesEnabled(req.assistFeatureValues))
+    return 'The Invoices feature is turned off for this outlet. Quote conversion requires Invoices in Settings > Features.';
+  return null;
+}
 function canRead(req, prefs) {
-  return (
-    !!req.assistAccess?.cloud &&
-    req.user.access?.sales?.session_filter !== true &&
-    require('./ai-assist-invoice-list').canReadInvoices(req) &&
-    require('./ask-posnic-platform.service').capabilityAllowed(prefs, 'insights', req.user)
-  );
+  return !restriction(req, prefs);
 }
 function ids(keys) {
   return [...new Set(keys.filter((k) => /^[0-9a-f]{24}$/i.test(String(k))).map(String))].flatMap(
@@ -95,13 +104,8 @@ function settled(sale, invoice, branch) {
 }
 async function answer(req, question, prefs, previous) {
   const { branchId, licenseId } = req.tenantContext;
-  if (!canRead(req, prefs) || (previous && previous.scope?.branch_id !== String(branchId)))
-    throw Object.assign(
-      new Error(
-        'This report requires outlet-wide sales, financial and insights access in the original outlet.'
-      ),
-      { statusCode: 403 }
-    );
+  const denied = restriction(req, prefs, previous);
+  if (denied) throw Object.assign(new Error(denied), { statusCode: 403 });
   if (!supported(question))
     return {
       intent: 'clarification',

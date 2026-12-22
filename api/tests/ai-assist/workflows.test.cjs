@@ -51079,7 +51079,23 @@ test('invoice report access follows outlet changes across chat, history and sche
       checks.push({operation:'list '+index+' '+result.intent,restricted:shown.intent==='restricted',report:/VOID-|Test customer/.test(JSON.stringify(shown))});
     }
   }
-  await request('ask',{question:'Show quote conversion funnel today'});
+  const funnelQuestion='Show quote conversion funnel today';
+  await request('ask',{question:funnelQuestion});
+  assert.equal(checks.at(-1).status,403);
+  assert.match(checks.at(-1).message,/Invoices feature is turned off for this outlet.*Settings > Features/);
+  const users=db.collection('users');
+  const before=await users.findOneAndUpdate({_id:owner},{$set:{'access.sales.session_filter':true}});
+  try{
+    await request('ask',{question:funnelQuestion});
+    assert.equal(checks.at(-1).status,403);
+    assert.match(checks.at(-1).message,/outlet-wide sales/);
+    assert.doesNotMatch(checks.at(-1).message,/turned off/);
+  }finally{
+    const field='access.sales.session_filter';
+    const sales=before.access?.sales;
+    await users.updateOne({_id:owner},sales && Object.hasOwn(sales,'session_filter')
+      ?{$set:{[field]:sales.session_filter}}:{$unset:{[field]:1}});
+  }
   const catalog=require('../../src/services/ai-assist-report-capabilities');
   const tools=invoiceModuleAllowed=>Object.keys(catalog.availableReports({invoiceModuleAllowed,employeeReportAllowed:true,
     reportAllowed:true,invoiceReportAllowed:true})).filter(k=>['refundPatterns','reversalReview','cancellationPatterns','cancelledInvoices','latest','bill'].includes(k)).sort();
