@@ -35132,7 +35132,7 @@ test('invoice actions use the same outlet switch for current and legacy settings
     assert.equal(invoicesEnabled({invoices_enable:value}),false,String(value));
 });
 
-test('invoice conversion checks current access before linking quotes and booked orders',async t=>{
+async function invoiceConversionSources(t){
   const users=db.collection('users'),prefs=db.collection('ask_posnic_preferences');
   const flags=db.collection('branch_features');
   const old=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,invoices_enable:true}},{upsert:true});
@@ -35157,6 +35157,119 @@ test('invoice conversion checks current access before linking quotes and booked 
         item_quantity:2,item_price:50,tax:5,tax_type:'exclusive'}]});
     sources.push(['order','Convert sales order ORD-250 to invoice',105]);
   }
+  const records=()=>Promise.all(['quotes','sales','invoices','items','transaction','stocklogs'].map(
+    name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
+  return {sources,records,users,permit,invoiceFeature,platform,original};
+}
+
+const conversionSources=process.env.ASSIST_REFUND_REPLICA==='1'?['quote','order']:['quote'];
+for(const source of conversionSources)
+for(const phase of ['before','after'])
+test('invoice conversion approval expires '+phase+' '+source+' claim',async t=>{
+  const {sources,records}=await invoiceConversionSources(t);
+  const [,question,total]=sources.find(([kind])=>kind===source);
+  const sign=jwt.sign;
+  const short=t.mock.method(jwt,'sign',function(payload,key,options,...rest){
+    if(options?.audience==='posnic-assist-quote-invoice')options={...options,expiresIn:4};
+    return sign.call(this,payload,key,options,...rest);
+  });
+  let review=await ask(question);
+  short.mock.restore();
+  assert.ok(review.invoice_review,review.answer);
+  const deadline=jwt.decode(review.invoice_review).exp*1000;
+  const counterId='invoice-number:'+String(branch);
+  const sequence=async()=> (await db.collection('counters').findOne({_id:counterId}))?.seq||0;
+  const before=await records(),seq=await sequence();
+  const method=source==='quote'?'findOneAndUpdate':'updateOne';
+  const proto=Object.getPrototypeOf(db.collection('sales')),original=proto[method];
+  let delayed=false;
+  const hook=t.mock.method(proto,method,async function(filter,update,...rest){
+    const claim=source==='quote'?this.collectionName==='counters' && filter._id===counterId:
+      this.collectionName==='sales' && update?.$set?.source_invoice_id;
+    if(delayed||!claim)return original.call(this,filter,update,...rest);
+    delayed=true;
+    const result=phase==='after'?await original.call(this,filter,update,...rest):null;
+    assert.ok(deadline>Date.now() && deadline<=Date.now()+4000);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now())+60));
+    return phase==='after'?result:original.call(this,filter,update,...rest);
+  });
+  const statuses=[],evidence={source,phase,question,answer:review.answer,statuses};
+  const act=status=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},
+    {status,onStatus:code=>statuses.push(code)});
+  const save=()=>{if(process.env.ASSIST_CONVERSION_RECHECK)fs.writeFileSync(
+    process.env.ASSIST_CONVERSION_RECHECK+'.'+source+'-'+phase+'.json',JSON.stringify(evidence,null,2));};
+  let invoice;
+  try{
+    invoice=await act(phase==='before'?409:200);
+  }finally{
+    hook.mock.restore();
+    const current=await records();
+    Object.assign(evidence,{delayed,unchanged:require('node:util').isDeepStrictEqual(before,current),
+      added:current[2].length-before[2].length,numbers:await sequence()-seq});
+    save();
+  }
+  assert.ok(delayed);
+  if(phase==='before'){
+    assert.deepEqual(await records(),before);
+    assert.equal(await sequence(),seq);
+    review=await ask(question);
+    invoice=await act(200);
+    assert.equal((await act(200)).id,invoice.id);
+  }else await act(400);
+  const after=await records();
+  assert.deepEqual(after.slice(3),before.slice(3));
+  assert.equal(after[2].length,before[2].length+1);
+  const doc=after[2].find(row=>String(row._id)===invoice.id);
+  assert.equal(doc.total,total);
+  assert.equal(doc.balance,source==='quote'?100:0);
+  const linked=source==='quote'?after[0].filter(row=>String(row.invoice_id)===invoice.id):
+    after[1].filter(row=>String(row.source_invoice_id)===invoice.id);
+  assert.equal(linked.length,1);
+  Object.assign(evidence,{total:doc.total,balance:doc.balance,links:linked.length,finalAdded:after[2].length-before[2].length});
+  save();
+});
+
+for(const source of conversionSources)
+test('invoice conversion rechecks shop approval after loading '+source+' collections',async t=>{
+  const {sources,records,permit}=await invoiceConversionSources(t);
+  const [,question]=sources.find(([kind])=>kind===source);
+  const review=await ask(question);
+  assert.ok(review.invoice_review,review.answer);
+  const before=await records();
+  const repo=require('../../src/repositories/invoice.repository').prototype;
+  const get=repo.getCollection;
+  let changed=false;
+  const hook=t.mock.method(repo,'getCollection',async function(name,...rest){
+    const collection=await get.call(this,name,...rest);
+    if(!changed && name===(source==='quote'?'counters':'sales')){
+      changed=true;
+      await permit(false);
+    }
+    return collection;
+  });
+  let http;
+  const act=status=>post('quotes/invoice',{token:review.invoice_review,conversion:review.conversion},
+    {status,onStatus:code=>{http=code;}});
+  try{
+    await act(403);
+    assert.ok(changed);
+    assert.deepEqual(await records(),before);
+  }finally{
+    hook.mock.restore();
+    await permit(true);
+    const current=await records();
+    if(process.env.ASSIST_CONVERSION_RECHECK)fs.writeFileSync(
+      process.env.ASSIST_CONVERSION_RECHECK+'.'+source+'-withdrawn.json',
+      JSON.stringify({source,question,changed,http,added:current[2].length-before[2].length,
+        unchanged:require('node:util').isDeepStrictEqual(before,current)},null,2));
+  }
+  const invoice=await act(200);
+  assert.equal((await act(200)).id,invoice.id);
+  assert.equal((await records())[2].length,before[2].length+1);
+});
+
+test('invoice conversion checks current access before linking quotes and booked orders',async t=>{
+  const {sources,records,users,permit,invoiceFeature,platform,original}=await invoiceConversionSources(t);
   let change;
   t.mock.method(platform,'getPreferences',async function(req,...rest){
     const active=await original.call(this,req,...rest);
@@ -35167,8 +35280,6 @@ test('invoice conversion checks current access before linking quotes and booked 
     }
     return active;
   });
-  const records=()=>Promise.all(['quotes','sales','invoices','items','transaction','stocklogs'].map(
-    name=>db.collection(name).find(scope).sort({_id:1}).toArray()));
   const results=[];
   for(const [source,question,total] of sources){
     const review=await ask(question);

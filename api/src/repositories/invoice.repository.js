@@ -120,7 +120,7 @@ class InvoiceRepository extends BaseModel {
    * text sits before them, so renaming INV- to BILL- continues the sequence
    * rather than restarting it at 1 beside the old numbers.
    */
-  async _nextInvoiceId(collection, wall, prefix) {
+  async _nextInvoiceId(collection, wall, prefix, quoteClaim) {
     const rows = await collection
       .find({ branch_id: wall.branch_id }, { projection: { invoice_id: 1 } })
       .toArray();
@@ -133,11 +133,19 @@ class InvoiceRepository extends BaseModel {
     // Reserve a number across simultaneous draft, quote and booked-order saves.
     // A failed save can leave a gap, but must never cause a number to be reused.
     const counters=await this.getCollection('counters');
+    const counter={_id:'invoice-number:'+String(wall.branch_id)};
+    if(quoteClaim){
+      // MongoDB disallows $expr in upsert filters. Initialize without
+      // allocating a number, then claim it against the database clock.
+      await counters.updateOne(counter,{$setOnInsert:{seq:0}},{upsert:true});
+      await quoteClaim.verify();
+    }
     const reservation=await counters.findOneAndUpdate(
-      {_id:'invoice-number:'+String(wall.branch_id)},
+      {...counter,...quoteClaim?.filter},
       [{$set:{seq:{$add:[{$max:[{$ifNull:['$seq',0]},max]},1]}}}],
-      {upsert:true,returnDocument:'after',includeResultMetadata:false}
+      {upsert:!quoteClaim,returnDocument:'after',includeResultMetadata:false}
     );
+    if(!reservation)throw Object.assign(new Error('Review the quotation again before creating the invoice.'),{statusCode:409});
     if(!Number.isSafeInteger(reservation.seq))throw new Error('Check the invoice number sequence.');
     return prefix + String(reservation.seq).padStart(6, '0');
   }
@@ -185,7 +193,10 @@ class InvoiceRepository extends BaseModel {
     const snapshot=require('../services/invoice-sync').snapshotFromSale(sale);
     const data=InvoiceRepository.orderDocument(sale);
     const invoiceId=new ObjectId();
-    const link=await sales.updateOne({...wall,_id:sale._id,source_invoice_id:null},
+    // Linking the sale starts this transaction. Finish its invoice once linked,
+    // even if the approval expires while the number is being reserved.
+    await context.conversionClaim?.verify();
+    const link=await sales.updateOne({...context.conversionClaim?.filter,...wall,_id:sale._id,source_invoice_id:null},
       {$set:{source_invoice_id:String(invoiceId),updated_date:new Date()}},options);
     if(!link.modifiedCount)throw Object.assign(new Error('Review this order again.'),{statusCode:409});
     const now=new Date();
@@ -353,7 +364,8 @@ class InvoiceRepository extends BaseModel {
       doc.invoice_id = await this._nextInvoiceId(
         collection,
         wall,
-        InvoiceRepository._prefixOf(defaults)
+        InvoiceRepository._prefixOf(defaults),
+        conversionId ? context.conversionClaim : null
       );
       doc.status = 'draft';
       doc.issue_date = now;
@@ -398,7 +410,7 @@ class InvoiceRepository extends BaseModel {
         message: 'Invoice saved',
       };
     } catch (error) {
-      if (booking) throw error;
+      if (booking || (conversionId && [403,409].includes(error.statusCode))) throw error;
       console.error('Error in InvoiceRepository.upsertInvoice:', error);
       return { status: false, data: null, message: error.message };
     }

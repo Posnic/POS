@@ -1,6 +1,7 @@
 'use strict';
 
 const jwt = require('jsonwebtoken');
+const approvalDeadline = require('./ai-assist-approval-deadline');
 const { invoicesEnabled } = require('./ai-assist-invoice-access');
 const { ObjectId } = require('mongodb');
 const platform = require('./ask-posnic-platform.service');
@@ -65,13 +66,20 @@ async function prepare(req, match) {
 
 async function confirm(req,res) {
   const prefs=await authorize(req);
-  req.verifyAssistConversion=require('./ai-assist-verified-read').beforeWrite(req,prefs,invoicesEnabled);
+  const verify=require('./ai-assist-verified-read').beforeWrite(req,prefs,invoicesEnabled);
   let review;
   try {
     review=jwt.verify(req.body.token,secret(),{algorithms:['HS256'],audience});
   } catch {
     reject('Review the source document again before creating the invoice.',400);
   }
+  req.assistConversionClaim={
+    filter:approvalDeadline.filter(review),
+    async verify(){
+      await verify();
+      if(!approvalDeadline.current(review))reject('Review the source document again before creating the invoice.',409);
+    }
+  };
   const scope=platform.scope(req);
   if (Object.entries(scope).some(([key,value])=>review[key]!==value)) reject('This review belongs to another operator or outlet.',403);
   if(Object.hasOwn(req.body,'conversion')){

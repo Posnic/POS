@@ -80,7 +80,7 @@ module.exports = {
       const q = await quotes.getQuote(req.params.quoteId, ctx);
       if (!q.status) return fail(res, q.message, 404);
       const quote = q.data;
-      await req.verifyAssistConversion?.();
+      await req.assistConversionClaim?.verify();
       if (quote.status === 'invoiced' && quote.invoice_id) {
         return ok(
           res,
@@ -96,7 +96,9 @@ module.exports = {
         return fail(res, 'The quotation changed. Review the updated quotation before converting.', 409);
       if (req.assistQuoteDigest && require('../services/ai-assist-invoice-conversion').sourceDigest(quote) !== req.assistQuoteDigest)
         return fail(res, 'The quotation changed. Review the updated quotation before converting.', 409);
-      const created = await repository.createFromQuote(quote, ctx);
+      const created = await repository.createFromQuote(quote, {
+        ...ctx, conversionClaim:req.assistConversionClaim
+      });
       if (!created.status) return fail(res, created.message);
       const stamped = await quotes.transition(
         String(quote._id),

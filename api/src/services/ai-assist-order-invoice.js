@@ -63,10 +63,12 @@ async function confirm(req,review){
     // A shift can end while the order or its existing invoice is loading.
     const window=await require('./ai-assist-recorded-sales').recoveryWindow(req,db,[sale.date]);
     if(!window.allowed)fail('This order is outside your current outlet session.',403);
-    await req.verifyAssistConversion();
+    await req.assistConversionClaim.verify();
     if(prior)return prior;
     if(version(sale)!==review.version)fail('The order changed. Review it again.');
-    const invoice=await new Invoice().invoiceBookedOrder(sale,{...req.tenantContext,userName:req.user.username},options);
+    const invoice=await new Invoice().invoiceBookedOrder(sale,{
+      ...req.tenantContext,userName:req.user.username,conversionClaim:req.assistConversionClaim
+    },options);
     await platform.audit(req,'assist_action_completed',{kind:'order_invoice',sale:review.order,invoice:invoice.id},options.session);
     return invoice;
   });
