@@ -1,9 +1,9 @@
 'use strict';
-const test = require('node:test');
+const runTest = globalThis.test || require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const configure = require('../src/utils/configure-ingress');
-test('only the sandbox loopback ingress supplies HTTPS outside production', () => {
+runTest('only the sandbox loopback ingress supplies HTTPS outside production', () => {
   function secure(ip, sandbox, header = 'https') {
     const app = express();
     configure(app, false, sandbox);
