@@ -46166,7 +46166,7 @@ test('invoice receivables separate currencies and use outlet due days for saved 
   const first=await ask(question);
   const history=await call(assistant+'history/'+first.conversation_id);
   const saved=history.messages.at(-1).payload;
-  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF,JSON.stringify({question,rows,first,saved},null,2),{flag:'wx'});
+  if(process.env.INVOICE_SUMMARY_PROOF)fs.writeFileSync(process.env.INVOICE_SUMMARY_PROOF,JSON.stringify({question,rows,first,saved},null,2),{flag:'wx'});
   assert.equal(first.intent,'receivables',first.answer);
   assert.deepEqual(first.presentation.rows,[['INR',3,'21.10',1,'6.00'],['KWD',1,'1.235',1,'1.235']]);
   assert.deepEqual(saved.presentation,first.presentation);
@@ -46208,7 +46208,7 @@ test('invoice receivables verify sale links, amounts and outlet access before sh
   assert.deepEqual(restored.presentation.rows,original.presentation.rows);
   assert.deepEqual(await sales.findOne({_id:sale._id}),sale);
   assert.deepEqual(await invoices.findOne({_id:bill._id}),bill);
-  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF+'.links.json',JSON.stringify({question,empty,bill,sale,original,faults,hidden,restored},null,2),{flag:'wx'});
+  if(process.env.INVOICE_SUMMARY_PROOF)fs.writeFileSync(process.env.INVOICE_SUMMARY_PROOF+'.links.json',JSON.stringify({question,empty,bill,sale,original,faults,hidden,restored},null,2),{flag:'wx'});
 });
 
 test('invoice receivables preserve exact large totals and retire earlier mixed-currency replies',async()=>{
@@ -46233,7 +46233,7 @@ test('invoice receivables preserve exact large totals and retire earlier mixed-c
   await post('ask',{question},{status:403});
   const hidden=await call(assistant+'history/'+report.conversation_id);
   assert.equal(hidden.messages.at(-1).payload.intent,'restricted');
-  if(process.env.DEBT_PROOF)fs.writeFileSync(process.env.DEBT_PROOF+'.history.json',JSON.stringify({report,legacy,shown,hidden},null,2),{flag:'wx'});
+  if(process.env.INVOICE_SUMMARY_PROOF)fs.writeFileSync(process.env.INVOICE_SUMMARY_PROOF+'.history.json',JSON.stringify({report,legacy,shown,hidden},null,2),{flag:'wx'});
 });
 
 test('customer debt reconciles open bills and local ageing buckets',async t=>{
