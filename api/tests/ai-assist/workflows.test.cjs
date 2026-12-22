@@ -6680,6 +6680,15 @@ test('Community sale requests offer signup, expired shops get renewal, unverifie
     assert.equal(orders.cloud_offer,offer);
     assert.match(orders.answer,/Open Online orders/);
     assert.equal(orders.refresh,undefined);
+    for (const question of ['How much did I earn today?', 'Show our earnings last month', 'How much did we make yesterday?']) {
+      const earnings=await ask(question);
+      assert.equal(earnings.intent,'help');
+      assert.equal(earnings.cloud_offer,offer);
+      assert.match(earnings.answer,/total sales.*net profit/i);
+      assert.match(earnings.answer,state==='unknown'?/connection/i:state==='expired'?/renew/i:/try Cloud/i);
+      assert.equal(earnings.metrics,undefined);
+      assert.equal(earnings.action,undefined);
+    }
     for (const question of ['What was my profit today?', 'Prepare a stock count']) {
       const gated=await ask(question);
       assert.equal(gated.intent,'help');

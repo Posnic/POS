@@ -1172,7 +1172,8 @@ class AskPosnicController {
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
-      if (req.assistAccess.cloud && conversation.earningsQuestion(question)) {
+      const earningsRequest = conversation.earningsQuestion(question);
+      if (req.assistAccess.cloud && earningsRequest) {
         if (!platform.capabilityAllowed(preferences, 'insights', req.user))
           return res
             .status(403)
@@ -2310,6 +2311,7 @@ class AskPosnicController {
           peakDay ||
           peakHour ||
           rankedBills ||
+          earningsRequest ||
           recordedTotal)
       ) {
         const state = req.assistAccess.state;
@@ -2347,6 +2349,10 @@ class AskPosnicController {
           task = 'turn PDF line items into a sales quotation or purchase order';
           offer =
             'With Posnic Cloud, you can read a PDF on this device, match its items to your catalog, and review a sales quotation or purchase order before saving.';
+        } else if (earningsRequest) {
+          task = 'check earnings in chat';
+          offer =
+            'With Posnic Cloud, AI Assist can check earnings within your reporting permissions.';
         } else if (recordedTotal && assistant.allTime.test(question)) {
           task = 'see all-time sales for your outlet';
           offer = 'With Posnic Cloud, AI Assist can total all recorded sales for your outlet.';
@@ -2373,6 +2379,10 @@ class AskPosnicController {
           answer = 'Your shop’s Cloud subscription has expired. Renew it to ' + task + '.';
         if (state === 'community')
           answer = offer + ' Would you like to try Cloud with your current shop?';
+        if (earningsRequest)
+          answer =
+            'For total sales, check Sales Reports for the period. Net profit accounts for costs and requires financial access. ' +
+            answer;
         if (largestBill || rankedBills)
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
