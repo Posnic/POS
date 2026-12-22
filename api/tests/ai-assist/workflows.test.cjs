@@ -38060,7 +38060,7 @@ if(process.env.ASSIST_REFUND_REPLICA==='0')for(const phase of ['history','totals
     const interrupted=await snapshot();
     const record=after=>{if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/stop-'+phase+'.json',JSON.stringify({phase,interrupted,after},null,2));};
     record();
-    assert.deepEqual(interrupted,{pending:'return',units:2,stock:6,logs:1,credits:phase==='history'?0:1,due:phase==='history'?15:10,paid:0});
+    assert.deepEqual(interrupted,{pending:'return',units:2,stock:6,logs:1,credits:0,due:15,paid:0});
     const report=await ask('Show pending supplier payments');
     assert.ok(!report.presentation.rows.some(row=>row[0]==='STOP-'+phase));
     assert.ok(report.presentations.some(view=>view.rows.some(row=>row[0]==='STOP-'+phase && row.includes('Unfinished stock movement'))));

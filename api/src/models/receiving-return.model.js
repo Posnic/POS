@@ -383,7 +383,8 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   // Create return record
   const itemsReturnData = {
     returnArray: {
-      returnObjId: returnObjId,
+      returnObjId,
+      ...(actionId && { assist_action_id: String(actionId) }),
       returnId:
         'RFP' +
         new Date().toISOString().slice(0, 10).replace(/-/g, '') +
@@ -393,6 +394,19 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     },
   };
 
+  // The journal, balance split, approval and totals must become visible
+  // together, including when the database has no transaction support.
+  const current = await collection.findOne(receiptFilter, { projection: { items: 1 }, ...options });
+  if (!current) throw new Error('Could not verify the pending return.');
+  const history = [...(receipt.items_return || []), itemsReturnData];
+  const update = {
+    receiving_status: current.items.some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
+    ...returnTotals(current.items, history, currency),
+    updated_date: new Date(),
+    stock_movement_pending: '$$REMOVE',
+  };
+  let event = { $literal: itemsReturnData.returnArray };
+
   // Reduce outstanding amounts when the receipt explicitly tracks them. Keep
   // payment history intact even when the goods returned exceed the amount due.
   const dueFields = trackedDues(receipt);
@@ -401,37 +415,20 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     const credit = itemsReturn.reduce((sum, line) => sum + money.toMinor(line.total_amount, currency), 0) / currency.factor;
     const due = dueFields.length ? { $max: [0, { $toDouble: '$'+dueFields[0] }] } : 0;
     const applied = { $min: [credit, due] };
-    const event = { $mergeObjects: [
-      { $literal: itemsReturnData.returnArray },
+    event = { $mergeObjects: [
+      event,
       { applied_to_balance: applied, excess_credit: { $round: [{ $subtract: [credit, applied] }, currency.currencyDigits] } },
     ] };
-    const update = { items_return: { $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]] } };
     for (const field of dueFields) {
       const outstanding = { $toDouble: '$'+field };
       const deduction = { $min: [credit, { $max: [0, outstanding] }] };
       update[field] = { $round: [{ $subtract: [outstanding, deduction] }, currency.currencyDigits] };
     }
-    await collection.updateOne(receiptFilter, [{ $set: update }], options);
-  } else {
-    await collection.updateOne(receiptFilter, { $push: { items_return: itemsReturnData } }, options);
   }
-
-  // Recalculate totals
-  const receivingDoc = await collection.findOne(receiptFilter,options);
-
-  if (!receivingDoc) throw new Error('Could not verify the pending return.');
-  const updateData = {
-    receiving_status: (receivingDoc.items || []).some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
-    ...returnTotals(receivingDoc.items || [], receivingDoc.items_return || [], currency),
-    updated_date: new Date(),
-  };
-
-  // Mark the exact event only with the final totals write. A similar manual
-  // return or an interrupted calculation cannot prove an Assist approval.
-  if (actionId) updateData['items_return.$.returnArray.assist_action_id'] = String(actionId);
+  update.items_return = { $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]] };
   const final = await collection.updateOne(
-    { ...receiptFilter, 'items_return.returnArray.returnObjId': returnObjId },
-    { $set: updateData, $unset: { stock_movement_pending: '' } }, options);
+    { ...receiptFilter, items: current.items, items_return: receipt.items_return ?? null },
+    [{ $set: update }], options);
   if (final.matchedCount !== 1) throw new Error('Could not verify the return event.');
   progress.pending = false;
 
