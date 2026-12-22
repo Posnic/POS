@@ -57883,7 +57883,7 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
   fs.writeFileSync(path.join(dir,'OrderMatch-'+width+'.json'),JSON.stringify({width,before,after,runs},null,2));
 });
 
-for(const kind of ['order_match','supplier_performance'])for(const change of ['order','legacy','pending','split']){
+for(const kind of ['order_match','supplier_performance'])for(const change of ['order','legacy','pending','split',kind==='order_match'?'quantity':'reversal']){
   test('supplier review visibility for '+kind+' after '+change,async t=>{
     const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
     const previous=await features.findOne(scope);
@@ -57922,7 +57922,25 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
     const initial=await ask(question);
     assert.equal(view(initial).length,2);
     assert.ok(!JSON.stringify(initial).includes('purchase_sources'));
-    if(change==='pending')await receipts.updateOne({_id:targets[1]},{$set:{stock_movement_pending:{action:'receive',token:new ObjectId()}}});
+    const empty=change==='quantity'?await ask('Show purchase order discrepancies for the last 7 days'):null;
+    if(empty){
+      assert.equal(empty.intent,'order_exceptions');
+      assert.equal(empty.presentation,undefined);
+      assert.match(empty.answer,/0 need review/);
+      const kept=(await call(assistant+'history/'+empty.conversation_id)).messages.at(-1).payload;
+      assert.equal(kept.answer,empty.answer);
+      assert.equal(kept.purchase_sources,undefined);
+    }
+    const archive=db.collection('ask_posnic_conversations');
+    const savedId=new ObjectId(initial.conversation_id);
+    const original=await archive.findOne({_id:savedId});
+    assert.ok(original);
+    if(change==='quantity')await receipts.updateOne({_id:targets[1]},{$set:{'items.0.item_quantity':1}});
+    else if(change==='reversal'){
+      const entry=await logs.findOne({...scope,reference:'BILL-CHECK'});
+      await logs.insertOne({...scope,action:'Void',process:'Reverse Purchase Receipt',reversal_of:entry._id,date:new Date()});
+    }
+    else if(change==='pending')await receipts.updateOne({_id:targets[1]},{$set:{stock_movement_pending:{action:'receive',token:new ObjectId()}}});
     else await show(false);
     const fresh=await ask(question);
     const history=async id=>(await call(assistant+'history/'+id)).messages.at(-1).payload;
@@ -57934,12 +57952,27 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
       if(change==='order')assert.equal(current,undefined);
       else if(kind==='supplier_performance')assert.equal(current[4],'Unverified');
       else if(change==='pending')assert.match(current[3],/unfinished/i);
+      else if(change==='quantity')assert.match(current[3],/closed short/i);
       else{
         assert.doesNotMatch(JSON.stringify(current),/R-DEMO|HIDDEN-PART|Matched|Closed short|Outstanding/);
         assert.match(current[3],/unverified/i);
         assert.equal(current[4],'—');
       }
-      if(change!=='pending')assert.equal(saved.intent,'restricted');
+      for(const list of [await call(assistant+'history'),(await call(assistant+'history?page=1')).chats]){
+        const entry=list.find(chat=>chat._id===initial.conversation_id);
+        assert.ok(entry);
+        assert.doesNotMatch(JSON.stringify(entry),/BILL-CHECK|On time|Matched|purchase_export/);
+      }
+      assert.equal(saved.intent,'restricted');
+      if(['pending','quantity','reversal'].includes(change))assert.match(saved.answer,/run the report again/i);
+      assert.equal(saved.purchase_export,undefined);
+      assert.deepEqual(await archive.findOne({_id:savedId}),original);
+      if(empty){
+        const changed=await history(empty.conversation_id);
+        assert.equal(changed.intent,'restricted');
+        assert.match(changed.answer,/run the report again/i);
+        assert.doesNotMatch(changed.answer,/0 need review/);
+      }
       const reopened=await history(fresh.conversation_id);
       assert.deepEqual(view(reopened),view(fresh));
       assert.ok(!JSON.stringify(reopened).includes('purchase_sources'));

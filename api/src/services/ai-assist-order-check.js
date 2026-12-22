@@ -374,6 +374,10 @@ async function read(req, question, preferences, kind, prior) {
       )
       .digest('hex');
     data.purchase_export = { window, repeat, check };
+  } else if (data.purchase_sources) {
+    // Even an empty result can become inaccurate when a delivery is posted.
+    // Keep the period with private source IDs, without offering an empty CSV.
+    data.purchase_sources.window = requested?.toLowerCase() || '';
   }
   return data;
 }
@@ -408,11 +412,11 @@ async function checkExport(req, res) {
 
 // Keep source IDs in the saved message only. A later change to one
 // purchase must not disclose that purchase through a previous summary.
-async function savedAccess(req, preferences, chats) {
+async function savedAccess(req, preferences, chats, stale = new Set()) {
   const reports = new Map(),
     orderIds = new Set(),
     receiptIds = new Set(),
-    legacy = new Map();
+    windows = new Map();
   if (!req.assistAccess?.cloud || !canRead(req, preferences)) return () => false;
   for (const chat of chats)
     for (const { role, payload } of chat.messages || []) {
@@ -424,14 +428,8 @@ async function savedAccess(req, preferences, chats) {
         continue;
       const refs = payload.purchase_sources;
       if (!refs) {
-        if (!payload.presentation && !payload.presentations)
+        if ((!payload.presentation && !payload.presentations) || payload.purchase_export?.check)
           reports.set(payload, { orders: [], receipts: [] });
-        else if (payload.purchase_export?.check) {
-          const { window, repeat } = payload.purchase_export;
-          const key = JSON.stringify([payload.intent, window, repeat]);
-          if (!legacy.has(key)) legacy.set(key, []);
-          legacy.get(key).push(payload);
-        }
         continue;
       }
       if (
@@ -446,17 +444,6 @@ async function savedAccess(req, preferences, chats) {
       for (const id of refs.orders) orderIds.add(id);
       for (const id of refs.receipts) receiptIds.add(id);
     }
-  // Old and very large snapshots can only be checked by reproducing the report.
-  for (const snapshots of legacy.values()) {
-    const {
-      intent,
-      purchase_export: { window, repeat },
-    } = snapshots[0];
-    const current = await read(req, window, preferences, intent, { repeat_late: repeat });
-    for (const payload of snapshots)
-      if (current.purchase_export?.check === payload.purchase_export.check)
-        reports.set(payload, { orders: [], receipts: [] });
-  }
   const orders = new Set(),
     receipts = new Set();
   if (orderIds.size || receiptIds.size) {
@@ -476,14 +463,49 @@ async function savedAccess(req, preferences, chats) {
       for await (const doc of cursor) visible.add(String(doc._id));
     }
   }
-  return (payload) => {
-    const refs = reports.get(payload);
-    return (
-      !!refs &&
-      refs.orders.every((id) => orders.has(id)) &&
-      refs.receipts.every((id) => receipts.has(id))
-    );
-  };
+  // A receipt can remain visible while its quantity changes or an arrival
+  // is reversed. Rebuild each distinct report once across the whole page.
+  const visible = new Set();
+  for (const [payload, refs] of reports) {
+    if (
+      !refs.orders.every((id) => orders.has(id)) ||
+      !refs.receipts.every((id) => receipts.has(id))
+    )
+      continue;
+    const table = payload.presentation || payload.presentations;
+    if (!table && refs.window === undefined) {
+      visible.add(payload);
+      continue;
+    }
+    const window = table ? payload.purchase_export?.window : refs.window;
+    const repeat = table ? payload.purchase_export?.repeat : payload.repeat_late === true;
+    if (
+      typeof window !== 'string' ||
+      (window && window.match(performance.calendar)?.[0] !== window) ||
+      typeof repeat !== 'boolean' ||
+      (table && !/^[a-f0-9]{64}$/.test(payload.purchase_export?.check))
+    )
+      continue;
+    const key = JSON.stringify([payload.intent, window, repeat]);
+    if (!windows.has(key)) windows.set(key, []);
+    windows.get(key).push(payload);
+  }
+  for (const [key, snapshots] of windows) {
+    const [intent, window, repeat] = JSON.parse(key);
+    const current = await read(req, window, preferences, intent, { repeat_late: repeat });
+    for (const payload of snapshots) {
+      if (
+        current.purchase_export?.check === payload.purchase_export?.check &&
+        current.answer === payload.answer &&
+        current.period === payload.period &&
+        JSON.stringify(current.presentation || current.presentations) ===
+          JSON.stringify(payload.presentation || payload.presentations)
+      )
+        visible.add(payload);
+      else stale.add(payload);
+    }
+  }
+  return (payload) => visible.has(payload);
 }
 
 async function fromChat(req, question, preferences, kind, prior) {
