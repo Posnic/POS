@@ -12,6 +12,7 @@ const areas = {
   Employees: ['employees','employee','staff','team','cashiers'],
   Finance: ['finance','financial','accounting','profit','profitability'],
   Payments: ['payments','payment','tenders','registers','tills'],
+  Marketing: ['marketing','campaigns','campaign','customer messages'],
   Promotions: ['promotions','promotion','coupons','discounts','offers'],
   Pricing: ['prices','pricing'],
   Loyalty: ['loyalty','rewards'],

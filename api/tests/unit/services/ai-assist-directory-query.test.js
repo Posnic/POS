@@ -5,13 +5,22 @@ const actions=require('../../../src/services/ai-assist-action-registry').manifes
 
 test('directory includes each registered operation under at least one business area',()=>{
   const seen=new Set();
-  for(const area of ['Sales','Inventory','Customers','Products','Purchasing','Employees','Finance','Payments','Promotions','Pricing','Loyalty','Cash Book','Business']){
+  for(const area of ['Sales','Inventory','Customers','Products','Purchasing','Employees','Finance','Payments','Marketing','Promotions','Pricing','Loyalty','Cash Book','Business']){
     const query=directory.request('What can you do with '+area+'?');
     expect(query.area).toBe(area);
     const result=directory.filter({reports,actions},query,reportCapabilities);
     for(const entry of [...result.actions,...result.reports])seen.add(entry);
   }
   expect([...actions,...reports].filter(r=>!seen.has(r))).toEqual([]);
+});
+test('marketing topics narrow the authorized campaign list without adding permissions',()=>{
+  for(const topic of ['marketing','campaigns','customer messages']){
+    const query=directory.request('Which '+topic+' actions can I use?');
+    expect(query).toEqual({area:'Marketing',kind:'actions'});
+    expect(directory.filter({reports,actions},query,reportCapabilities).actions.map(a=>a.name)).toEqual(['campaign']);
+    const restricted=actions.filter(a=>a.name!=='campaign');
+    expect(directory.filter({reports,actions:restricted},query,reportCapabilities).actions).toEqual([]);
+  }
 });
 test('a new report can opt into multiple areas and still requires a catalog grant',()=>{
   const report={name:'regionalDemand'};
