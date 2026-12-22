@@ -316,19 +316,16 @@ function receiptsByTender(tender, collections, net) {
       modes,
     ],
   });
-  const stages = [
-    {
-      $match: {
-        payment_status: { $in: [null, /^paid$/i] },
-        $or: [
-          { multi_payment: { $type: 'object' } },
-          { multi_payment: null },
-          { multi_payment: { $type: 'array' } },
-        ],
-      },
+  const paidReceipt = {
+    $match: {
+      payment_status: { $in: [null, /^paid$/i] },
+      $or: [
+        { multi_payment: { $type: 'object' } },
+        { multi_payment: null },
+        { multi_payment: { $type: 'array' } },
+      ],
     },
-    { $set: { tenders: entries } },
-  ];
+  };
   if (collections) {
     const portion = { $convert: { input: '$$this.v', to: 'decimal', onError: 0, onNull: 0 } };
     const portionSum = input => ({
@@ -341,7 +338,8 @@ function receiptsByTender(tender, collections, net) {
       },
     });
     return [
-      ...stages,
+      paidReceipt,
+      { $set: { tenders: entries } },
       { $set: {
         originalPortion: { $cond: [
           { $eq: [{ $size: '$tenders' }, 0] },
@@ -371,13 +369,15 @@ function receiptsByTender(tender, collections, net) {
       { $match: { $or: [{ amount: { $gt: 0 } }, { uncertain: true }] } },
     ];
   }
+  // Keep single-tender filtering in the indexed query. Materializing a
+  // tenders field first can fetch thousands of receipts before the limit.
   return [
-    ...stages,
+    paidReceipt,
     {
       $match: {
-        $expr: {
+        $expr: { $let: { vars: { tenders: entries }, in: {
           $cond: [
-            { $eq: [{ $size: '$tenders' }, 0] },
+            { $eq: [{ $size: '$$tenders' }, 0] },
             matchesMode('$payment_mode'),
             {
               $and: [
@@ -385,7 +385,7 @@ function receiptsByTender(tender, collections, net) {
                   $anyElementTrue: [
                     {
                       $map: {
-                        input: '$tenders',
+                        input: '$$tenders',
                         as: 't',
                         in: {
                           $and: [
@@ -413,7 +413,7 @@ function receiptsByTender(tender, collections, net) {
                   $allElementsTrue: [
                     {
                       $map: {
-                        input: '$tenders',
+                        input: '$$tenders',
                         as: 't',
                         in: {
                           $or: [
@@ -440,7 +440,7 @@ function receiptsByTender(tender, collections, net) {
               ],
             },
           ],
-        },
+        } } },
       },
     },
   ];
@@ -798,13 +798,14 @@ async function read(
       delete row.receiptAmount;
     }
   }
+  const tenderStages = tender ? receiptsByTender(tender, collections, net) : [];
   const pipeline = [
     ...(resolvedEmployeeId
       ? [...model.employeeReceiptStages(match.date,resolvedEmployeeId), { $match: {seller: resolvedEmployeeId} },
         ...require('./ai-assist-employee-amounts').employeeAmounts(branch)]
       : verifyReceipts || net ? [{ $match: match }, ...validatedStages]
       : [{ $match: match }, ...invoiceAmounts({grossCollections:collections})]),
-    ...(tender ? receiptsByTender(tender, collections, net) : []),
+    ...tenderStages,
   ];
   if (intent === 'export_sales') {
     if (sharedRange.after) match._id = { $gt: new ObjectId(sharedRange.after) };
@@ -840,7 +841,7 @@ async function read(
       currency: currencyCode(branch.currency) || currencySymbol(branch.currency),
     };
   }
-  pipeline.push({
+  const receiptProjection = {
     $project: {
       sales_id: 1,
       ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
@@ -855,7 +856,8 @@ async function read(
       ...(recent?.single ? { lines: receiptLines(), sale_process: 1, sales_total: 1, items_return_total: 1 } : {}),
       ...(recent?.printed ? { confirmedPrint: 1 } : {}),
     },
-  });
+  };
+  pipeline.push(receiptProjection);
   if (intent === 'recent_sales' || (intent === 'customer_revenue' && (recent?.customerInvoices || invoiceSelector))) {
     const list = recent || recentRequest(question) || { periodList: true };
     const count = list.periodList ? 50 : reportQuantity(list.count);
@@ -863,12 +865,10 @@ async function read(
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
     const sort = { $sort: { date: -1, _id: -1 } };
     const limit = { $limit: count + (list.periodList ? 1 : 0) };
-    // Sort the scoped match directly from the receipt index. Only move the
-    // limit ahead of amount calculations when no remaining stage filters rows.
-    // Tender and debt checks are row-local and preserve the date index order.
-    // Keep the cap after those checks so nonmatches never consume a slot.
+    // Match stored payment fields before the cap so nonmatches never
+    // consume a slot. Validate only the selected receipts and lookahead.
     const recentPipeline = resolvedEmployeeId ? [...pipeline, sort, limit]
-      : verifyReceipts && !tender ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
+      : verifyReceipts ? [pipeline[0], sort, ...tenderStages, limit, ...validatedStages, receiptProjection]
       : [pipeline[0], sort, ...pipeline.slice(1), limit];
     let rows;
     if (unpaid) {
