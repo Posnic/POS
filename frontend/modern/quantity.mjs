@@ -32,6 +32,14 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
     const input = get('input'), error = get('#quantity-error');
     const number = new Intl.NumberFormat(locale,{maximumFractionDigits:3,useGrouping:false}).format;
     let active;
+    function finish(value) {
+        const prompt = active;
+        active = null;
+        prompt?.resolve(value);
+    }
+    // Escape or an external close cancels. A queued close from a previous
+    // submission must not cancel a new prompt opened by the next scan.
+    on(dialog,'close',()=>{ if (!dialog.open) finish(); });
     on(get('#cancel-quantity'),'click',()=>dialog.close());
     on(input,'input',()=>{
         input.removeAttribute('aria-invalid');
@@ -51,8 +59,11 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
         const {item,current,edit} = active;
         try {
             const credit = edit ? current * (item.factor ?? 1) : 0;
-            active.value = readQuantity(input.value,locale,item,remaining(item)+credit,edit ? 0 : current);
+            const value = readQuantity(input.value,locale,item,remaining(item)+credit,edit ? 0 : current);
             dialog.close();
+            // Apply the edit before the next keyboard event can use the old
+            // quote. Native close events may arrive after a payment shortcut.
+            finish(value);
         } catch (e) {
             error.textContent = e.message;
             input.setAttribute('aria-invalid','true');
@@ -62,7 +73,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
     });
     return (item,current = 0,edit = false,initial) => new Promise(resolve=>{
         if (active || signal.aborted) return resolve();
-        active = {item,current,edit};
+        active = {item,current,edit,resolve};
         const unit = item.selectedUnit || item.baseUnit || '';
         const balance = remaining(item);
         const details = [];
@@ -80,11 +91,6 @@ export function mountQuantity(root, {on, signal, locale, money, remaining}) {
         input.removeAttribute('aria-invalid');
         input.inputMode = item.whole ? 'numeric' : 'decimal';
         input.value = initial ?? number(edit ? current : 1);
-        dialog.addEventListener('close',()=>{
-            const {value} = active;
-            active = null;
-            resolve(value);
-        },{once:true,signal});
         dialog.showModal();
         input.focus();
         if(initial===undefined)input.select();
