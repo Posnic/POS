@@ -494,20 +494,16 @@ class AskPosnicController {
   }
 
   async status(req, res) {
-    const [configuration, usage, preferences, enabled] = await Promise.all([
+    const [configuration, usage, preferences, initialMode] = await Promise.all([
       ai.settingsFor({
         ...aiContext(req),
         [includedCloudAssist]: req.assistAccess?.cloud === true,
       }),
       platform.usage(req),
       platform.getPreferences(req),
-      require('../services/ai-assist-beta').enabled(
-        aiContext(req).branchId,
-        aiContext(req).licenseId
-      ),
+      require('../services/ai-assist-access').get(req),
     ]);
     res.set('Cache-Control','private, no-store');
-    const catalog = enabled ? await discovery(req,preferences) : {reports:[],actions:[]};
     const aiMode = ai.modeFor(configuration);
     let billingUnavailable = false;
     const managed =
@@ -524,11 +520,16 @@ class AskPosnicController {
             preferences.own_key_semantic_budget
           )
         : null;
+    // Discovery verifies the current operator, outlet and preferences. Run it
+    // after both usage lookups, including the billing failure fallback.
+    const catalog = await discovery(req,preferences);
+    if (catalog.mode !== initialMode)
+      throw Object.assign(new Error('Access changed. Refresh and try again.'),{statusCode:403});
     return res.json({
       type: 'success',
-      message: enabled ? 'AI Assist is available' : 'AI Assist is off',
+      message: 'AI Assist is available',
       data: {
-        enabled,
+        enabled: true,
         mode: aiMode === 'managed' ? 'managed' : aiMode === 'own_key' ? 'own_key' : 'direct',
         ...(isOwner(req)
           ? {
@@ -539,7 +540,7 @@ class AskPosnicController {
         capabilities: [...new Set([
           ...catalog.reports.map(report=>report.intent),
           ...(catalog.reports.some(report=>report.intent==='recorded_total') ? ['sales'] : []),
-          ...(enabled && platform.capabilityAllowed(preferences,'help',req.user) ? ['product_help','knowledge_search'] : []),
+          ...(platform.capabilityAllowed(preferences,'help',req.user) ? ['product_help','knowledge_search'] : []),
           ...(catalog.actions.length ? ['action_drafts'] : []),
         ])],
         actions: catalog.actions.length ? 'confirmed_drafts' : 'unavailable',
@@ -559,7 +560,7 @@ class AskPosnicController {
         } : {}),
         feature_catalog: featureCatalog(req,preferences,catalog.mode || 'read'),
         can_supplier_messages:
-          enabled && catalog.mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user) &&
+          catalog.mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user) &&
           preferences.allowed_actions.includes('supplier_message') &&
           canPrepare(req, 'supplier_message'),
         scope: platform.scope(req),

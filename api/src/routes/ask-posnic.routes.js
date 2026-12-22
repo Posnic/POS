@@ -398,7 +398,7 @@ router.get(
 router.post('/support', require('../config/demo-mode').demoGuard, endpoint(beta.support));
 router.post('/dictate', beta.dictate);
 router.get('/capabilities', endpoint(controller.capabilities.bind(controller)));
-router.get('/status', controller.status.bind(controller));
+router.get('/status', endpoint(controller.status.bind(controller)));
 router.get('/preferences', readEndpoint(controller.preferences.bind(controller)));
 router.put('/preferences', controller.savePreferences.bind(controller));
 router.get('/recovery', readEndpoint(controller.recoveryStatus.bind(controller)));

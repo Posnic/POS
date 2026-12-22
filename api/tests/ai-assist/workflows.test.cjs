@@ -2491,6 +2491,53 @@ for(const [description,change] of [
   assert.equal(denied.data,undefined);
 });
 
+for(const source of ['managed','unavailable','own'])for(const change of ['operator','mode'])
+test('Assist status rechecks '+change+' after '+source+' usage',async t=>{
+  await setMode('ask');
+  const ai=require('../../src/services/ai.service');
+  const usage=require('../../src/services/'+(source==='own'?'ask-posnic-own-key-embedding.service':'managed-ai-credits.service'));
+  const platform=require('../../src/services/ask-posnic-platform.service'),preferences=platform.getPreferences;
+  t.mock.method(ai,'modeFor',()=>source==='own'?'own_key':'managed');
+  if(source==='own')t.mock.method(platform,'getPreferences',async function(...args){
+    return {...await preferences.apply(this,args),own_key_semantic:true};
+  });
+  const users=db.collection('users'),user={_id:owner};
+  let armed=false,changed=false;
+  t.mock.method(usage,'status',async()=>{
+    if(armed){
+      armed=false;
+      if(change==='mode')await setMode('read');
+      else await users.updateOne(user,{$set:{isActive:false,status:'inactive'}});
+      changed=true;
+    }
+    if(source==='unavailable')throw new Error('Billing unavailable');
+    return {label:'TEST-USAGE-88'};
+  });
+  const route=assistant+'status',control=await call(route);
+  assert.equal(control.admin,true);
+  if(source==='unavailable')assert.equal(control.billing_unavailable,true);
+  else assert.equal((source==='own'?control.own_key_search:control.managed).label,'TEST-USAGE-88');
+  armed=true;
+  let response;
+  try{
+    response=await nativeFetch(new URL(route,url),{redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  }finally{
+    await users.updateOne(user,{$set:{isActive:true,status:'active'}});
+    await setMode('ask');
+  }
+  const body=await response.json(),restored=await call(route);
+  const result={source,change,changed,control:control.admin,status:response.status,
+    returnedData:body.data!=null,returnedUsage:JSON.stringify(body).includes('TEST-USAGE-88'),
+    cache:response.headers.get('cache-control'),restored:restored.admin};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,'status-'+source+'-'+change+'.json'),JSON.stringify(result,null,2));
+  assert.ok(changed && restored.admin);
+  assert.equal(response.status,403);
+  assert.equal(result.returnedData,false);
+  assert.equal(result.returnedUsage,false);
+  assert.match(result.cache,/no-store/);
+});
+
 test('capability responses recheck approval mode during discovery for API and chat',async t=>{
   const access=require('../../src/services/ai-assist-access'),original=access.get;
   const set=mode=>call(assistant+'access',{method:'PUT',body:{mode}});
