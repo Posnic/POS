@@ -6203,9 +6203,10 @@ $(function () {
             $('<p>').text('Purchase order draft · Beta Drinks · ₹90 total').appendTo(example);
             $('<small>').text(i18n.t('lang_in_cloud_check_the_matched_items_supplier', 'In Cloud, check the matched items, supplier and total before saving the draft.')).appendTo(example);
         }
-        $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(feed);
+        const options=$('<div class="assist-cloud-options">').appendTo(feed);
+        $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(options);
         if(!renew&&window.electronAPI?.desktop?.open&&PosnicPro.userACL?.branch?.write)
-            $('<button type="button">').text(i18n.t('lang_connect_this_shop_to_cloud', 'Connect this shop to Cloud')).appendTo(feed).on('click',async()=>{
+            $('<button type="button">').text(i18n.t('lang_connect_this_shop_to_cloud', 'Connect this shop to Cloud')).appendTo(options).on('click',async()=>{
                 try{await window.electronAPI.desktop.open('cloud');}catch{line('Open Cloud Sync in Desktop Settings to connect this shop.');}
             });
     }

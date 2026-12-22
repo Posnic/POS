@@ -29920,6 +29920,37 @@ async function prepareRefundTask(width){
   const prompt='refund the latest receipt in full';
   return {prompt,snapshot,before,name,sku};
 }
+if(process.env.ASSIST_CLOUD_LAYOUT)for(const [width,allowed] of [[320,true],[390,true],[768,false],[1440,true]])
+test('offline Assist separates Cloud options at '+width,async t=>{
+  const dir=process.env.ASSIST_CLOUD_LAYOUT;
+  cloud=false;
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width===320?568:900);
+  await page.evaluate(write=>{
+    window.electronAPI={desktop:{open:async()=>{window.pairingOpened=true;}}};
+    PosnicPro.userACL={branch:{write}};
+  },allowed);
+  await page.click('#ai-assist-launch');
+  await page.type('#ai-assist-chat textarea','How much did we sell today?');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assist-cloud-offer',{visible:true});
+  const state=await page.evaluate(()=>{
+    const link=document.querySelector('.assist-cloud-offer');
+    const button=[...document.querySelectorAll('.assist-feed button')].find(b=>b.textContent==='Connect this shop to Cloud');
+    const a=link.getBoundingClientRect(),b=button?.getBoundingClientRect(),feed=document.querySelector('.assist-feed');
+    return {url:new URL(link.href).pathname,connect:!!button,opened:!!window.pairingOpened,
+      gap:b?Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom):null,fit:feed.scrollWidth<=feed.clientWidth+1,
+      heights:[a.height,b?.height].filter(Boolean)};
+  });
+  const file=path.join(dir,'Options-'+width);
+  await panel.screenshot({path:file+'.png'});
+  fs.writeFileSync(file+'.json',JSON.stringify({width,allowed,state},null,2));
+  assert.equal(state.url,'/signup.html');
+  assert.equal(state.connect,allowed);
+  assert.equal(state.opened,false);
+  assert.ok(state.fit&&(!allowed||state.gap>=8)&&state.heights.every(h=>h>=40),JSON.stringify(state));
+  await audit('cloud-options');
+});
+
 if(process.env.ASSIST_REFUND_CONFLICT)for(const [width,height] of [[320,568],[768,1024],[1440,900]])
 test('refund conflict retires stale actions and focuses recovery at '+width,async t=>{
   const dir=process.env.ASSIST_REFUND_CONFLICT;
