@@ -183,6 +183,8 @@ test('owner golden day, separation, journal, replay and concurrent dispatch', as
   const partial = await call('detail', { id });
   assert.equal(partial.lines[0].unitCostMinor, 200);
   assert.equal(partial.lines[0].inTransit, 2);
+  await assert.rejects(call('stock', { branchId: [to], q: 'TEA' }), { status: 422 });
+  await assert.rejects(call('stock', { branchId: to, q: {} }), { status: 422 });
   assert.equal((await call('stock', { branchId: to, q: 'TEA' })).items[0].incoming, 2);
   assert.equal(
     (await call('movements', { branchId: to, itemId: String(items[1]._id) })).movements[0].after,

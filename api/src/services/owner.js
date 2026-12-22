@@ -263,8 +263,10 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   check(stock);
   const orders = db.collection('owner_transfers');
   if (action === 'stock' || action === 'movements') {
-    const id = body.branchId;
-    check(grant(id, 'stock'));
+    input(valid(body.branchId));
+    const permittedBranch = grant(body.branchId, 'stock');
+    check(permittedBranch);
+    const id = String(permittedBranch.branchId);
     const base = { license, branch_id: oid(id) };
     const filter = {
       ...base,
@@ -295,7 +297,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       };
     }
     input(typeof body.q === 'string' && body.q.trim() && body.q.length <= 80);
-    const q = body.q.trim(),
+    const q = String(body.q).trim(),
       items = await db
         .collection('items')
         .find({ $and: [filter, { $or: [{ itemid: q }, { barcode_id: q }, { name: q }] }] })
@@ -318,7 +320,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               companyId: grant(id, 'stock').companyId,
               currency: branch(id).currency,
               from: { $in: permitted },
-              to: id,
+              to: { $eq: id },
               status: { $in: ['transit', 'held'] },
               'lines.destinationItem': { $in: items.map((p) => String(p._id)) },
             },
