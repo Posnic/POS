@@ -390,6 +390,9 @@ test('quick sale, customer and staff-confirmed UPI use configured branch account
   assert.equal(byBill.receipts.length, 1);
   assert.equal(byBill.receipts[0].receipt, s.receipt);
   assert.equal(byBill.receipts[0].billNumber, saved.sales_id);
+  assert.equal(byBill.receipts[0].lines[0].amount, 3500);
+  assert.equal(byBill.receipts[0].received, undefined);
+  assert.equal(byBill.receipts[0].reference, undefined);
   const other = {
     ...req,
     user: { ...req.user, _id: new ObjectId() },
@@ -990,6 +993,8 @@ test('older receipt search is literal, paginated and limited to the cashier and 
   try {
     const first = await mobile.receipts({ ...req, query: { q: prefix + '[literal].' } });
     assert.equal(first.receipts.length, 50);
+    assert.equal(first.receipts[0].received, sale().payment.received);
+    assert.equal(first.receipts[0].change, sale().payment.change);
     assert.equal(first.receipts[0].receipt, prefix + '[literal].52');
     assert.ok(first.next);
     const second = await mobile.receipts({
