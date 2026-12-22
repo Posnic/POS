@@ -1741,6 +1741,17 @@ test('branch-enabled cash and staff-confirmed UPI split balances, replays once a
     const history = await mobile.receipts({ ...req, query: { split: '1', q: 'split-demo' } });
     assert.equal(history.receipts[0].upiAmount, 1100);
     assert.equal(history.receipts[0].cashAmount, 1000);
+    // A retry of a saved payment stays idempotent. A new sale needs a current account.
+    const settings = old.payment_settings ? 'payment_settings' : 'mobile_pos';
+    try {
+      await branches.updateOne(scope, { $set: { [settings + '.upiAccounts']: [] } });
+      assert.equal((await send(paid)).serverId, ack.serverId);
+      await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
+    } finally {
+      await branches.updateOne(scope, {
+        $set: { [settings]: old[settings] },
+      });
+    }
     await branches.updateOne(scope, { $set: { enable_multi_payment: false } });
     await assert.rejects(send({ ...paid, id: crypto.randomUUID() }), /disabled/);
   } finally {
