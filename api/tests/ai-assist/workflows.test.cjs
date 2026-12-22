@@ -67399,6 +67399,81 @@ test('stock CSV on web verifies every page at '+width,async t=>{
   fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
 });
 
+for(const [name,question,intent,expected] of [
+  ['lowStock','Which products are running out of stock?','low_stock',['DEBT','ZERO','LOW']],
+  ['negativeStock','Find products with negative inventory.','negative_stock',['DEBT']],
+  ['zeroStock','Show products with exactly zero stock','zero_stock',['ZERO']],
+  ['depletedStock','Show all out-of-stock products','out_of_stock',['DEBT','ZERO']]
+])test('inventory discovery agrees with cashier report and controls for '+name,async t=>{
+  const dir=process.env.ASSIST_DISCOVERY_STOCK,low=name==='lowStock';
+  const key={_id:cashier},users=db.collection('users'),prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await setMode('read');
+  await users.updateOne(key,{$set:{'access.item.read':true,'access.dashboard.financials':false}});
+  for(const [sku,qty] of [['DEBT',-2],['ZERO',0],['LOW',2],['PLENTY',9]])
+    await item(sku,{track_inventory:true,available_quantity:qty,reorder_point:2});
+  const auth={bearer:staffToken},id='report.'+name;
+  const discover=async()=> (await call(assistant+'capabilities?version=3',auth)).reports.find(r=>r.id===id);
+  const entry=await discover();
+  assert.equal(entry?.intent,intent);
+  assert.deepEqual(entry.permissions,['catalogReportAllowed']);
+  const reply=await post('ask',{question},auth);
+  assert.equal(reply.intent,intent,reply.answer);
+  const validate=new (require('ajv'))().compile(entry.outputSchema);
+  assert.ok(validate(reply),JSON.stringify(validate.errors));
+  const rows=reply.presentation.rows;
+  assert.deepEqual(rows.map(r=>r[0]).sort(),expected.map(k=>'Drink '+k).sort());
+  const link=low?'#/lowstockitems':'#/items';
+  assert.equal(reply.link,link);
+  const controls=[];
+  let open;
+  if(dir)for(const width of [320,1200]){
+    const {page,panel}=await openReviewWidget(t,width,dir,question,false,width===320?680:860,null,null,staffToken);
+    await page.waitForSelector('.assist-feed .assist-business-report',{visible:true,timeout:10000});
+    const state=await page.evaluate(target=>{
+      const feed=document.querySelector('.assist-feed');
+      const anchor=[...feed.querySelectorAll('.assist-record-actions a')].find(a=>a.hash===target);
+      const csv=[...feed.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Download full CSV');
+      return {link:anchor?.textContent,csv:!!csv,fit:feed.scrollWidth<=feed.clientWidth+1};
+    },link);
+    await panel.screenshot({path:path.join(dir,name+'-'+width+'.png')});
+    assert.deepEqual(state,{link:low?'View report':'Items',csv:!low,fit:true});
+    if(!low){
+      await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Download full CSV').click());
+      await page.waitForFunction(()=>!!window.exported);
+      const csv=await page.evaluate(()=>window.exported);
+      for(const k of ['DEBT','ZERO','LOW','PLENTY'])assert.equal(csv.includes('Drink '+k),expected.includes(k),csv);
+    }
+    controls.push({width,...state});
+    open={page,panel};
+  }
+  await users.updateOne(key,{$set:{'access.item.read':false}});
+  assert.equal(await discover(),undefined);
+  await post('ask',{question},{...auth,status:403});
+  if(open){
+    const {page,panel}=open;
+    const help='How do I record a cash sale?';
+    await page.type('#ai-assist-chat textarea',help);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+      document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},help);
+    await panel.screenshot({path:path.join(dir,name+'-denied.png')});
+    const remaining=await page.evaluate(target=>{
+      const feed=document.querySelector('.assist-feed');
+      return {links:[...feed.querySelectorAll('a')].filter(a=>a.hash===target).length,
+        cards:feed.querySelectorAll('.assist-business-report').length,items:/Drink (DEBT|ZERO|LOW)/.test(feed.textContent),
+        focused:document.activeElement===document.querySelector('#ai-assist-chat textarea')};
+    },link);
+    assert.deepEqual(remaining,{links:0,cards:0,items:false,focused:true});
+  }
+  if(dir)fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({id,question,intent,expected,rows,answer:reply.answer,
+    permissions:entry.permissions,components:entry.components,userActions:entry.userActions,controls,after:{visible:false,status:403}},null,2));
+  assert.ok(entry.components.includes('Table'),JSON.stringify(entry.components));
+  assert.equal(entry.components.includes('Metrics'),low);
+  assert.ok(entry.userActions.includes(low?'View report':'Items'));
+  assert.equal(entry.userActions.includes('Download full CSV'),!low);
+});
+
 test('stock snapshots distinguish exact zero and depleted quantities at page boundaries',async()=>{
   const {expected}=await stockExportFixture();
   const zero=['Drink ZERO','ZERO',0];

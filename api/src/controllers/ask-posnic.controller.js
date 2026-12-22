@@ -938,8 +938,11 @@ class AskPosnicController {
         preferences
       );
       if (restriction) {
-        const send = res.json.bind(res);
-        res.json = (payload) => send({ ...payload, catalog_restriction: restriction });
+        const send = res.json;
+        res.json = (payload) => {
+          res.json = send;
+          return res.json({ ...payload, catalog_restriction: restriction });
+        };
       }
       req.verifyAssistReport = require('../services/ai-assist-verified-read').begin(
         req,

@@ -4016,7 +4016,7 @@ $(function () {
         if(error.status!==403 || !view?.actions?.[0].isConnected)return false;
         return retireReports(view,error.message,error.code==='ASSIST_CATALOG_FINANCIALS');
     }
-    const itemOnlyCatalog=new Set(['negative_stock','zero_stock','out_of_stock','missing_product_images',
+    const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
     function applyCatalogRestriction(restriction){
         if(restriction!=='items' && restriction!=='costs')return;
@@ -4086,7 +4086,10 @@ $(function () {
             used.add(index);
             return '';
         });
-        const reportStart=reply.ranking_export || reply.catalog_branch || receivingReports.has(reply.intent) ? feed.children().length : null;
+        // Low stock links to the native watchlist instead of the catalog CSV
+        // endpoint. It still belongs to the current outlet's item permissions.
+        const catalogBranch=reply.catalog_branch || (reply.intent==='low_stock' && String(PosnicPro.local.get('branch_id_set')));
+        const reportStart=reply.ranking_export || catalogBranch || receivingReports.has(reply.intent) ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else if(reply.intent==='business_performance' && answer.includes('\n')){
             const [title,...facts]=answer.split('\n');
@@ -4121,7 +4124,7 @@ $(function () {
             const nodes=feed.children().slice(reportStart);
             const financial=!itemOnlyCatalog.has(reply.intent) &&
                 !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
-            reportViews.set(reply,{catalogBranch:reply.catalog_branch,exchange:reply.exchange_id,financial,
+            reportViews.set(reply,{catalogBranch,exchange:reply.exchange_id,financial,
                 nodes:nodes.add(nodes.first().prev('.assist-saved-report'))});
         }
         const titles=new Map();
@@ -5351,7 +5354,7 @@ $(function () {
             const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below','#/lowstockitems/filter/at'];
             const page=String(report.link||'').toLowerCase();
             const expiryPage = report.intent === 'expiry_report' && /^#\/expiryreport\/range\/(?:any|\d{4}-\d{2}-\d{2})\/\d{4}-\d{2}-\d{2}$/.test(page);
-            if(pages.includes(page) || expiryPage)recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
+            if(pages.includes(page) || expiryPage)recordLink(reportControls(report),page,i18n.t('lang_view_report','View report'));
             return;
         }
         const actions=$('<div class="assist-record-actions">').appendTo(feed);
