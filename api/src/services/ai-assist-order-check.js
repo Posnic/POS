@@ -412,7 +412,7 @@ async function checkExport(req, res) {
 
 // Keep source IDs in the saved message only. A later change to one
 // purchase must not disclose that purchase through a previous summary.
-async function savedAccess(req, preferences, chats, stale = new Set()) {
+async function savedAccess(req, preferences, chats, stale = new Map()) {
   const reports = new Map(),
     orderIds = new Set(),
     receiptIds = new Set(),
@@ -493,16 +493,27 @@ async function savedAccess(req, preferences, chats, stale = new Set()) {
   for (const [key, snapshots] of windows) {
     const [intent, window, repeat] = JSON.parse(key);
     const current = await read(req, window, preferences, intent, { repeat_late: repeat });
+    // A saved follow-up may only say "what about today?". Rebuild a
+    // standalone read request from the validated filters, never stored prose.
+    const prompt = {
+      order_match: 'Match supplier invoices with purchase orders',
+      order_exceptions: 'Show purchase order discrepancies',
+      supplier_performance: 'Generate a supplier performance report',
+      late_suppliers: repeat
+        ? 'Identify suppliers that frequently deliver late'
+        : 'Identify suppliers that deliver late',
+    }[intent];
+    const refresh = prompt + (window ? ' for ' + window : '');
+    const views = JSON.stringify(current.presentation || current.presentations);
     for (const payload of snapshots) {
       if (
         current.purchase_export?.check === payload.purchase_export?.check &&
         current.answer === payload.answer &&
         current.period === payload.period &&
-        JSON.stringify(current.presentation || current.presentations) ===
-          JSON.stringify(payload.presentation || payload.presentations)
+        views === JSON.stringify(payload.presentation || payload.presentations)
       )
         visible.add(payload);
-      else stale.add(payload);
+      else stale.set(payload, refresh);
     }
   }
   return (payload) => visible.has(payload);

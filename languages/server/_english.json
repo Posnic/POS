@@ -2371,6 +2371,9 @@
   "Purchase records or report dates changed. Run the report again before downloading.": [
     "src/services/ai-assist-order-check.js"
   ],
+  "Purchase records or report dates changed. Run the report again for current figures.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Purchase return interrupted. Check the receipt, stock log and supplier credit before retrying.": [
     "src/models/receiving-return.model.js"
   ],
@@ -3352,6 +3355,9 @@
   ],
   "This draft changed. Refresh the invoice before issuing it.": [
     "src/services/invoice-booking.js"
+  ],
+  "This earlier response is unavailable with your current permissions.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "This endpoint is not available to API keys.": [
     "src/middleware/api-key.js"

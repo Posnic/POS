@@ -57883,6 +57883,55 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
   fs.writeFileSync(path.join(dir,'OrderMatch-'+width+'.json'),JSON.stringify({width,before,after,runs},null,2));
 });
 
+test('purchase history checks each period once across a full page of chats',async t=>{
+  const orders=db.collection('purchase_orders'),chats=db.collection('ask_posnic_conversations');
+  const row={...scope,_id:new ObjectId(),status:'ordered',supplier_id:new ObjectId(),supplier_name:'History fixture',
+    po_id:'PAGE-01',order_date:new Date(),items:[{item_id:new ObjectId(),item_name:'Tea',qty_ordered:3,unit_cost:15}]};
+  await orders.insertOne(row);
+  const ids=[];
+  t.after(async()=>{
+    await orders.deleteOne({_id:row._id});
+    await chats.deleteMany({_id:{$in:ids}});
+  });
+  const question='Show purchase order discrepancies for the last 7 days';
+  const original=await ask(question);
+  assert.equal(original.presentation.rows[0][0],row.po_id);
+  const saved=await chats.findOne({_id:new ObjectId(original.conversation_id)});
+  ids.push(saved._id);
+  const copies=Array.from({length:19},()=>{
+    const _id=new ObjectId();
+    ids.push(_id);
+    return {...saved,_id};
+  });
+  await chats.insertMany(copies);
+  const proto=Object.getPrototypeOf(orders),aggregate=proto.aggregate;
+  let reads=0;
+  t.mock.method(proto,'aggregate',function(...args){
+    if(this.collectionName==='purchase_orders')reads++;
+    return aggregate.apply(this,args);
+  });
+  const observations=[];
+  for(const changed of [false,true]){
+    if(changed)await orders.updateOne({_id:row._id},{$set:{'items.0.qty_ordered':4}});
+    reads=0;
+    const start=performance.now();
+    const page=await call(assistant+'history?page=1');
+    const durationMs=Math.round(performance.now()-start);
+    assert.equal(page.chats.length,20);
+    assert.equal(reads,1);
+    for(const chat of page.chats){
+      const result=chat.messages.at(-1).payload;
+      if(changed){
+        assert.equal(result.intent,'restricted');
+        assert.equal(result.purchase_refresh,'Show purchase order discrepancies for last 7 days');
+        assert.equal(result.presentation,undefined);
+      }else assert.deepEqual(result.presentation,original.presentation);
+    }
+    observations.push({changed,chats:page.chats.length,reads,durationMs});
+  }
+  if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(path.join(process.env.RETURN_TOTAL_DIR,'purchase-page.json'),JSON.stringify(observations));
+});
+
 for(const kind of ['order_match','supplier_performance'])for(const change of ['order','legacy','pending','split',kind==='order_match'?'quantity':'reversal']){
   test('supplier review visibility for '+kind+' after '+change,async t=>{
     const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
@@ -57964,7 +58013,10 @@ for(const kind of ['order_match','supplier_performance'])for(const change of ['o
         assert.doesNotMatch(JSON.stringify(entry),/BILL-CHECK|On time|Matched|purchase_export/);
       }
       assert.equal(saved.intent,'restricted');
-      if(['pending','quantity','reversal'].includes(change))assert.match(saved.answer,/run the report again/i);
+      if(['pending','quantity','reversal'].includes(change)){
+        assert.match(saved.answer,/run the report again/i);
+        assert.equal(saved.purchase_refresh,question);
+      }else assert.equal(saved.purchase_refresh,undefined);
       assert.equal(saved.purchase_export,undefined);
       assert.deepEqual(await archive.findOne({_id:savedId}),original);
       if(empty){
@@ -58251,11 +58303,47 @@ if(process.env.ASSIST_SUPPLIER_TASK)for(const width of [320,768,1440])test('supp
   assert.equal(rolling.period,today.clone().subtract(13,'days').format('YYYY-MM-DD')+' to '+today.format('YYYY-MM-DD'));
   assert.deepEqual(rolling.presentations[0].rows,late.presentations[0].rows);
   await capture((await page.$$('.assist-business-report')).at(-2),'rolling');
+  // A stock correction removes one late arrival. The old follow-up must
+  // recover its period and repeat filter, not replay an ambiguous question.
+  const changed=logs.find(log=>log.reference==='DLV-LATE-0');
+  await db.collection('stocklogs').updateOne({_id:changed._id},{$set:{date:today.clone().subtract(10,'days').toDate()}});
+  const corrected=await snapshot();
+  await page.click('#ai-assist-chat [data-do=history]');
+  const savedRow='.assist-history [data-chat="'+rolling.conversation_id+'"]';
+  await page.waitForSelector(savedRow,{visible:true,timeout:5000});
+  await page.click(savedRow);
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Run the report again'),{timeout:5000});
+  const reuse=await page.$$('.assist-saved-report [data-refresh-purchase]');
+  assert.ok(reuse.length,'A changed purchase report needs a refresh action');
+  const button=reuse.at(-1),editor='#ai-assist-chat textarea';
+  await button.evaluate(node=>node.scrollIntoView({block:'center'}));
+  await audit('arrival-stale');
+  await panel.screenshot({path:path.join(dir,'ArrivalTask-'+width+'-stale.png')});
+  await page.type(editor,'Unfinished question');
+  await button.click();
+  assert.equal(await page.$eval(editor,e=>e.value),'Unfinished question');
+  await page.$eval(editor,e=>$(e).val('').trigger('input'));
+  await button.click();
+  const prepared=await page.$eval(editor,e=>({text:e.value,focused:e===document.activeElement}));
+  assert.equal(prepared.focused,true);
+  assert.match(prepared.text,/frequently deliver late.*last 14 days/i);
+  assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length),4);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===5);
+  const refreshed=await reply();
+  assert.equal(refreshed.intent,'late_suppliers');
+  assert.equal(refreshed.period,rolling.period);
+  assert.equal(refreshed.repeat_late,true);
+  assert.equal(refreshed.presentations,undefined);
+  assert.match(refreshed.answer,/0 suppliers/);
+  assert.deepEqual(await snapshot(),corrected);
+  await db.collection('stocklogs').updateOne({_id:changed._id},{$set:{date:changed.date}});
+  assert.deepEqual(errors,[]);
   const after=await snapshot();
   assert.deepEqual(after,before);
   const report=r=>({intent:r.intent,period:r.period,answer:r.answer,repeat:r.repeat_late,views:r.presentations});
   fs.writeFileSync(path.join(dir,'ArrivalTask-'+width+'.json'),JSON.stringify({width,prompt,latePrompt,before,after,
-    result:report(result),late:report(late),follow:report(follow),rolling:report(rolling),summaryCsv,southCsv,lateCsv,allCsv,repeatedCsv,selected},null,2));
+    result:report(result),late:report(late),follow:report(follow),rolling:report(rolling),prepared,refreshed:report(refreshed),summaryCsv,southCsv,lateCsv,allCsv,repeatedCsv,selected},null,2));
 });
 
 for(const mode of ['retry','reversed','pending','foreign','future','deleted','unlabelled']){

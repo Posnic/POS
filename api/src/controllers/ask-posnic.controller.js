@@ -5237,7 +5237,7 @@ class AskPosnicController {
         (m) => m.role === 'assistant' && (m.payload?.action || m.payload?.presentation?.itemEditor)
       )
     );
-    const staleOrderReviews = new Set();
+    const staleOrderReviews = new Map();
     const [
       canOpenSavedReceipt,
       canOpenSupplierBalance,
@@ -5607,6 +5607,9 @@ class AskPosnicController {
             at: message.at,
             payload: {
               intent: 'restricted',
+              ...(staleOrderReviews.has(message.payload) && {
+                purchase_refresh: staleOrderReviews.get(message.payload),
+              }),
               answer: staleOrderReviews.has(message.payload)
                 ? 'Purchase records or report dates changed. Run the report again for current figures.'
                 : 'This earlier response is unavailable with your current permissions.',

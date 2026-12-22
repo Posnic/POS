@@ -273,7 +273,7 @@ test('rechecks identical windows once and does not show altered saved values', a
   req.db.collection('receivings').find = () => ({ maxTimeMS: () => [receipt] });
   const altered = structuredClone(snapshot);
   altered.presentation.rows[0][3] = 'Outstanding';
-  const stale = new Set();
+  const stale = new Map();
   aggregate.mockClear();
   const chats = [snapshot, altered].map((payload) => ({
     messages: [{ role: 'assistant', payload }],
@@ -282,12 +282,13 @@ test('rechecks identical windows once and does not show altered saved values', a
   expect(aggregate).toHaveBeenCalledTimes(1);
   expect(show(snapshot)).toBe(true);
   expect(show(altered)).toBe(false);
-  expect(stale).toEqual(new Set([altered]));
+  expect([...stale.keys()]).toEqual([altered]);
+  expect(stale.get(altered)).toBe('Match supplier invoices with purchase orders for last 7 days');
 });
 
 test('a saved date window expires after outlet midnight even with identical rows', async () => {
   const payload = await ask('for the last 7 days');
-  const stale = new Set();
+  const stale = new Map();
   jest.advanceTimersByTime(86400000);
   const show = await review.savedAccess(
     req,

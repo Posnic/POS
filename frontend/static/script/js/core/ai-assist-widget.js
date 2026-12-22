@@ -6208,18 +6208,22 @@ $(function () {
     const search=panel.find('.assist-search input'), historyList=panel.find('.assist-history');
     const historyStatus=panel.find('.assist-history-status');
     let recent=[], historyRevision=0, searchTimer, found=[], searchCursor=null, searching=false, searchError='';
-    function savedReportHeader(at,question){
+    function savedReportHeader(at,question,refresh=false){
         const header=$('<div class="assist-saved-report">').appendTo(feed);
         const stamp=$('<div>').appendTo(header);
-        $('<strong>').text(i18n.t('lang_assist_saved_report','Saved report')).appendTo(stamp);
+        $('<strong>').text(refresh?i18n.t('lang_assist_report_changed','Report changed'):i18n.t('lang_assist_saved_report','Saved report')).appendTo(stamp);
         const date=new Date(at||NaN);
         if(Number.isFinite(date.getTime())){
             const label=date.toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
             $('<time>').attr('datetime',date.toISOString()).text(label).appendTo(stamp);
         }
         if(!question?.trim()||question.length>1000)return;
-        $('<button type="button">').text(i18n.t('lang_assist_reuse_question','Reuse question')).appendTo(header).on('click',()=>{
-            if(historyInUse()||input.val().length)return;
+        const button=$('<button type="button">').appendTo(header);
+        if(refresh)button.attr('data-refresh-purchase','').text(i18n.t('lang_assist_prepare_report','Prepare new report'));
+        else button.text(i18n.t('lang_assist_reuse_question','Reuse question'));
+        button.on('click',()=>{
+            if(!currentChatSession()||!header[0].isConnected)return;
+            if(historyInUse()||input.val().length){input.trigger('focus');return;}
             input.val(question).trigger('input').trigger('focus');
         });
     }
@@ -6305,6 +6309,8 @@ $(function () {
                         if(message.role==='assistant' && payload.receipt_context)receiptContext=payload.receipt_context;
                         if(message.role==='assistant' && (payload.presentation||payload.presentations?.length||payload.recent_sales||payload.sales_summary||payload.invoice_list))
                             savedReportHeader(message.at,question);
+                        else if(message.role==='assistant' && payload.intent==='restricted' && typeof payload.purchase_refresh==='string')
+                            savedReportHeader(message.at,payload.purchase_refresh,true);
                         if(message.role==='assistant' && payload.receipt_summary){
                             const card=receiptReview(feed,payload,false);
                             if(card && payload.parked_sale)parkedSale(card,payload.parked_sale);
