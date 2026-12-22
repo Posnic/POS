@@ -147,6 +147,26 @@ module.exports=async function checkHealth({url,token,branch,direct,report,db,pur
     }finally{
       await users.updateOne({_id:owner},{$set:{'access.item.read':true}});
     }
+    const monthly='Generate a monthly business performance report.';
+    await page.type('textarea[aria-label="Message AI Assist"]',monthly);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===2);
+    const review=await page.evaluateHandle(()=>[...document.querySelectorAll('#ai-assist-chat button')].find(n=>n.innerText==='Download full CSV'));
+    await review.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.exports.length===2);
+    assert.match(await page.evaluate(()=>window.exports[1].text()),/Net profit/);
+    try{
+      await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+      await review.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.exports.length>2 || !document.querySelector('.assist-business-report'));
+      assert.equal(await page.evaluate(()=>window.exports.length),2,'Restricted monthly review must not download');
+      assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'alert');
+      await capture('monthly-denied',await page.$('.assist-feed'));
+    }finally{
+      await users.updateOne({_id:owner},{$unset:{'access.sales.session_filter':1}});
+    }
     assert.deepEqual(errors,[]);
     await page.close();
   }finally{
