@@ -22003,6 +22003,61 @@ for(const [stage,field,value] of [
     tag+'.json'),JSON.stringify({stage,field,claimed,refused:response.message,before,saved,after,replay},null,2));
 });
 
+for(const stage of ['reservation','status'])for(const history of [true,false])for(const explicit of [true,false])
+test('refund correction during '+stage+' with history '+history+' and explicit turn '+explicit,async t=>{
+  await preserveCheckoutBranch(t);
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const tag='CORRECT'+stage+history+explicit;
+  const {prompt,snapshot,before}=await prepareRefundTask(tag);
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)},prior=await prefs.findOne(key);
+  t.after(()=>prefs.updateOne(key,Object.hasOwn(prior,'store_conversations')?
+    {$set:{store_conversations:prior.store_conversations}}:{$unset:{store_conversations:''}}));
+  await prefs.updateOne(key,{$set:{store_conversations:history}});
+  const sales=db.collection('sales'),sale=await sales.findOne({...scope,billing_transaction_id:'review-steps-'+tag});
+  const prefix='receipts/'+sale._id+'/refund-';
+  const preview=reply=>post(prefix+'preview',{...reply.refund_request,...(explicit?{refund_turn:reply.refund_turn}:{})});
+  const full=await ask(prompt),draft=await preview(full);
+  assert.equal(draft.return_amount,50);
+  const status=stage==='status',method=status?'findOne':'updateOne';
+  const body={review_id:draft.review_id},proto=Object.getPrototypeOf(sales),original=proto[method];
+  const question='Return one Assam breakfast tea from the latest receipt';
+  let revised,response,triggered=false;
+  const hook=t.mock.method(proto,method,async function(...args){
+    const result=await original.apply(this,args);
+    const target=status?this.collectionName==='branches' && args[1]?.projection?.register===1 &&
+      args[1].projection.cash_register_enable===1:
+      this.collectionName==='sales' && String(args[0]._id)===String(sale._id) &&
+        args[1]?.$set?.return_refund_lock && result.modifiedCount;
+    if(target && !triggered){
+      triggered=true;
+      revised=await post('ask',{question,conversation_id:full.conversation_id});
+    }
+    return result;
+  });
+  try{
+    response=await post(prefix+(status?'status':'confirm'),body,{status:409,envelope:true});
+  }finally{hook.mock.restore();}
+  assert.equal(revised.refund_request.selection[0].quantity,1);
+  assert.equal(revised.receipt_context,String(sale._id));
+  assert.match(response.message,/latest return request/);
+  const denied=await snapshot();
+  assert.deepEqual(denied,before);
+  assert.deepEqual(await sales.findOne({_id:sale._id}),sale);
+  await post(prefix+'status',body,{status:409});
+  const corrected=await preview(revised);
+  assert.equal(corrected.return_amount,16.67);
+  const approval={review_id:corrected.review_id};
+  const saved=await post(prefix+'confirm',approval);
+  const replay=await post(prefix+'confirm',approval);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.return_id,saved.return_id);
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:16.67,returns:1,payments:1,stock:6,audit:[16.67]});
+  if(process.env.ASSIST_REFUND_GUARD)fs.writeFileSync(require('path').join(process.env.ASSIST_REFUND_GUARD,
+    tag+'.json'),JSON.stringify({stage,history,explicit,prompt,original:full.answer,question,answer:revised.answer,
+      before,denied,response,saved,replay,after},null,2));
+});
+
 for(const grant of ['pos.refund','sales.write','item.write'])
 test('refund settlement rechecks the cashier after reservation loses '+grant,async t=>{
   await preserveCheckoutBranch(t);

@@ -5063,9 +5063,14 @@ class SalesRepository {
         try {
           await beforeRefund();
         } catch (error) {
-          if (error.statusCode !== 403) throw error;
+          if (![403, 409].includes(error.statusCode)) throw error;
           await releaseReturnLock();
-          return { status: false, statusCode: 403, data: null, message: error.message };
+          return {
+            status: false,
+            statusCode: error.statusCode,
+            data: null,
+            message: error.message,
+          };
         }
       };
       if (!preview) {
