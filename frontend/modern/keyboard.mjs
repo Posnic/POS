@@ -34,6 +34,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     notice.setAttribute('role','status');
     menu.append(notice);
     const hints=new Map(), actions=[];
+    const scanHint=make('kbd','kb-scan-key');
+    scanHint.dir='ltr';
+    scanHint.setAttribute('aria-hidden','true');
+    search.before(scanHint);
+    hints.set('F2',scanHint);
     function action(parent,id,label,chord,handler){
         const button=make('button','kb-action',label);
         button.id='kb-'+id;
@@ -181,7 +186,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             facts.replaceChildren();
             for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
                 [t('lang_tax','Tax'),money(items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
-                [t('lang_discount','Discount'),money(header.salesExtraDiscount||0)]]){
+                [t('lang_modern_order_discount','Order discount'),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
+                if(value===null)continue;
                 const part=make('div','');
                 part.append(make('small','',label),make('bdi','',value));
                 facts.append(part);

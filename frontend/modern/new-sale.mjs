@@ -788,6 +788,7 @@ export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZo
         const label=discountText(priced) || (value ? value.amount ?
             discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : t('lang_discount_title','Discount')+' '+money(0) : t('lang_discount_title', 'Discount'));
         line.action.textContent=label;
+        line.action.toggleAttribute('data-applied',!!(priced ? priced.discountAmount || priced.discountPercent : value?.amount));
         line.action.setAttribute('aria-label',label+' · '+t('lang_edit_discount','Edit discount for')+' '+line.item.name+
             (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
     }

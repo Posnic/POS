@@ -99,6 +99,7 @@ async function test(shop, origin) {
         await scan('P1');
         await scan('P3');
         await shot('sale');
+        await require('./keyboard-colour.cjs')(page,shot);
         await tabTo('.layout-choice');
         await press('Enter');
         assert.equal(await page.$$eval('.lines>div',rows=>rows.length),3);
@@ -184,7 +185,7 @@ async function run() {
         <link rel="stylesheet" href="/modern/sale.css">
         <body style="margin:0"><main></main>
         <script src="/static/script/js/jquery.min.js"></script>
-        <script>window.PosnicPro = {}; localStorage.setItem('posnic_theme_settings', JSON.stringify({preset:'github',overrides:{}}));</script>
+        <script>window.PosnicPro = {}; localStorage.setItem('posnic_theme_settings', JSON.stringify({preset:'comfort',overrides:{}}));</script>
         <script src="/static/script/js/core/till-keys.js"></script><script src="/static/script/js/core/themeManager.js"></script>`));
     app.use('/modern', express.static(path.resolve(__dirname, '..')));
     app.use('/static', express.static(path.resolve(__dirname, '../../static')));
