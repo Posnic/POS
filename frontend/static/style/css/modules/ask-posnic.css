@@ -570,6 +570,9 @@
 .assist-tools .assist-lock.locked>button,.assist-tools .assist-lock.locked>select{pointer-events:none}
 .assist-tools .assist-lock [role=tooltip]{position:absolute;bottom:100%;left:0;z-index:4;width:max-content;max-width:min(210px,58vw);box-sizing:border-box;padding:7px 10px;border-radius:8px;background:#272b29;color:#fff;box-shadow:0 3px 12px #0002;font:12px/1.45 system-ui;text-align:left}
 .assist-tools [data-lock=mic] [role=tooltip]{left:auto;right:0}
+#ai-assist-chat .assist-cloud-options{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-bottom:8px}
+#ai-assist-chat .assist-feed .assist-cloud-options>*{box-sizing:border-box;min-height:42px;max-width:100%;white-space:normal;overflow-wrap:anywhere;justify-content:center;text-align:center}
+@media(max-width:380px){#ai-assist-chat .assist-cloud-options>*{width:100%}}
 #ai-assist-chat .assist-cloud-offer{display:inline-flex;align-items:center;border-radius:8px;padding:7px 12px;background:#263d35;color:white;text-decoration:none;font-weight:600}
 
 #ai-assist-launch:focus-visible{outline:3px solid var(--theme-primary-color,#506fe4);outline-offset:3px}
