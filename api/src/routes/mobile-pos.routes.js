@@ -234,6 +234,7 @@ router.get('/inventory/policy', wrap(inventory.policy));
 router.post('/inventory/policy', wrap(inventory.policy));
 router.get('/inventory/catalogue', wrap(inventory.catalogue));
 router.post('/inventory/availability', wrap(require('../services/item-availability').change));
+router.post('/inventory/items/:id/details', wrap(inventory.editDetails));
 router.get('/inventory/items/:id/history', wrap(inventory.history));
 router.get('/inventory/requests/:id', wrap(inventory.requestStatus));
 router.post('/inventory/requests/:id/cancel', wrap(inventory.abandonRequest));
