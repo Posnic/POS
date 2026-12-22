@@ -6,6 +6,19 @@ const stockBalanceControls = {
   components: ['Answer', 'Clarification', 'Table'],
   userActions: ['Ask a follow-up', 'Items', 'Download full CSV'],
 };
+function rankingControls({ metrics = false, chart = false, link = true } = {}) {
+  return {
+    components: [
+      'Answer',
+      'Clarification',
+      ...(metrics ? ['Metrics'] : []),
+      ...(chart ? ['Chart'] : []),
+      'Table',
+    ],
+    userActions: ['Ask a follow-up', ...(link ? ['View report'] : []), 'Download full CSV'],
+  };
+}
+
 const reportCapabilities = {
   paymentReminders: {
     intent: 'payment_reminders',
@@ -272,6 +285,7 @@ const reportCapabilities = {
   },
   productMargin: {
     intent: 'product_margin',
+    ...rankingControls({ link: false }),
     description:
       'Highest gross margin percentage by product over the selected sales period. Uses total gross profit divided by revenue before tax for each product and currency.',
   },
@@ -283,16 +297,19 @@ const reportCapabilities = {
   },
   productLoss: {
     intent: 'product_loss',
+    ...rankingControls({ link: false }),
     description:
       'Which products sold at an aggregate gross loss over the sales period, by currency. Uses posted receipts, excluding incomplete allocations.',
   },
   productRevenue: {
     intent: 'product_revenue',
+    ...rankingControls({ link: false }),
     description:
       'Rank products by sales value or revenue before tax, highest first per currency. Uses recorded line discounts and remaining quantities after returns. Distinct from units sold, profit and largest bill.',
   },
   productProfit: {
     intent: 'product_profit',
+    ...rankingControls({ link: false }),
     description:
       'Rank products by gross profit from recorded sale revenue before tax less recorded cost, within each currency. Excludes unallocated and incomplete product records.',
   },
@@ -659,6 +676,7 @@ const reportCapabilities = {
   items: {
     calendarActivity: true,
     intent: 'top_items',
+    ...rankingControls({ chart: true }),
     description:
       'Rank products by total units sold in the period. Highest sales quantity, not units per day or stock velocity.',
   },
@@ -676,18 +694,21 @@ const reportCapabilities = {
   slow: {
     combine: /^slow[ -]moving (?:items|products|stock)$/,
     intent: 'slow_items',
+    ...rankingControls({ metrics: true }),
     description:
       'Rank stocked products by fewest units sold, including positive sales. For strictly zero units use unsold.',
   },
   unsold: {
     combine: /^unsold (?:items|products|stock)$/,
     intent: 'no_sale_items',
+    ...rankingControls({ metrics: true }),
     description:
       'Only stocked products with zero sales in the period, including items that did not move even one unit. Exclude all positive sales.',
   },
   categories: {
     combine: /^(?:(?:sales|revenue) by categor(?:y|ies)|category (?:sales|revenue|breakdown))$/,
     intent: 'category_performance',
+    ...rankingControls({ metrics: true, chart: true }),
     description:
       'Rank product categories by contribution to turnover, revenue share and quantities sold. Uses receipt categories and line sales per currency before bill adjustments. Excludes expenses and profit.',
   },
@@ -792,6 +813,7 @@ const reportCapabilities = {
     combine:
       /^(?:(?:payment|tender) (?:mix|methods?|breakdown|split|distribution)|(?:sales|revenue) by (?:payment (?:method|type)|tender))$/,
     intent: 'payment_mix',
+    ...rankingControls({ chart: true }),
     description:
       'Group sales revenue by payment method for a period. Show how customers paid their bills, tender amounts and percentage shares per currency. Excludes individual customer filters, collections, cash flow and till reconciliation.',
   },

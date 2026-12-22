@@ -455,13 +455,13 @@ $(function () {
             method:method||(data?'POST':'GET'), ...(itemSearch?{quietStatuses:[400,409,429,500,502,503,504]}:/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url.startsWith('access?check=')?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/supplier-prices','reports/supplier-balances','reports/purchase-orders','reports/stock-planning','reports/stock-movements/verify','reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => {
                 if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
-                if(url==='ask')applyCatalogRestriction(r?.catalog_restriction);
+                applyReportRestrictions(url,r);
                 if(r?.type==='success')resolve(r.data);
                 else reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code}));
             },
             xhr => {
                 if(!stillCurrent())return reject(Error('The active sign-in or outlet changed.'));
-                if(url==='ask')applyCatalogRestriction(xhr?.responseJSON?.catalog_restriction);
+                applyReportRestrictions(url,xhr?.responseJSON);
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker,paymentChoices:xhr?.responseJSON?.payment_choices});
                 if(error.status===403 &&
                     ['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'].includes(error.code)){
@@ -4018,6 +4018,13 @@ $(function () {
     }
     const itemOnlyCatalog=new Set(['low_stock','negative_stock','zero_stock','out_of_stock','missing_product_images',
         'missing_selling_prices','catalog_name_review','duplicate_products']);
+    function applyReportRestrictions(url,response){
+        if(url==='ask')applyCatalogRestriction(response?.catalog_restriction);
+        if(!['ask','reports/product-ranking'].includes(url) || !Array.isArray(response?.visible_rankings))return;
+        const branch=String(PosnicPro.local.get('branch_id_set'));
+        const message=i18n.t('lang_report_access_is_required','Report access is required.');
+        removeReportViews(null,message,row=>row.rankingBranch===branch && !response.visible_rankings.includes(row.intent));
+    }
     function applyCatalogRestriction(restriction){
         if(restriction!=='items' && restriction!=='costs')return;
         const costsOnly=restriction==='costs';
@@ -4027,14 +4034,16 @@ $(function () {
     }
     function retireReports(view,message,costsOnly){
         const {catalogBranch}=view;
+        return removeReportViews(view,message,row=>(row===view || (catalogBranch && row.catalogBranch===catalogBranch)) &&
+            (!costsOnly || row.financial));
+    }
+    function removeReportViews(view,message,restricted){
         const active=document.activeElement;
-        // A catalog refusal can apply to more than one turn in the open
-        // conversation. Keep unrelated answers and the unsent draft intact.
         const affected=new Set();
-        if(view.actions && (!costsOnly || view.financial))affected.add(view);
-        if(catalogBranch)feed.children('.assist-record-actions').each((_,node)=>{
+        if(view?.actions && restricted(view))affected.add(view);
+        feed.children('.assist-record-actions').each((_,node)=>{
             const other=downloadViews.get(node);
-            if(other?.catalogBranch===catalogBranch && (!costsOnly || other.financial))affected.add(other);
+            if(other && restricted(other))affected.add(other);
         });
         if(!affected.size)return false;
         const {actions}=affected.values().next().value;
@@ -4124,7 +4133,8 @@ $(function () {
             const nodes=feed.children().slice(reportStart);
             const financial=!itemOnlyCatalog.has(reply.intent) &&
                 !(reply.intent==='incomplete_catalog' && reply.checks_purchase_cost===false);
-            reportViews.set(reply,{catalogBranch,exchange:reply.exchange_id,financial,
+            reportViews.set(reply,{catalogBranch,exchange:reply.exchange_id,financial,intent:reply.intent,
+                rankingBranch:reply.ranking_export && reply.scope?.branch_id,
                 nodes:nodes.add(nodes.first().prev('.assist-saved-report'))});
         }
         const titles=new Map();

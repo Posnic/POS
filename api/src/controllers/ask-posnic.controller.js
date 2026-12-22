@@ -937,11 +937,19 @@ class AskPosnicController {
         req,
         preferences
       );
-      if (restriction) {
+      const visible = ranking.visibleRankings(
+        req.user,
+        req.assistAccess?.cloud && platform.capabilityAllowed(preferences, 'insights', req.user)
+      );
+      if (restriction || visible) {
         const send = res.json;
         res.json = (payload) => {
           res.json = send;
-          return res.json({ ...payload, catalog_restriction: restriction });
+          return res.json({
+            ...payload,
+            ...(restriction ? { catalog_restriction: restriction } : {}),
+            ...(visible ? { visible_rankings: visible } : {}),
+          });
         };
       }
       req.verifyAssistReport = require('../services/ai-assist-verified-read').begin(
