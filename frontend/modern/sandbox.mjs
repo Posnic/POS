@@ -30,9 +30,20 @@ async function start(client) {
             });
         });
     }
-    const session=await new Promise((resolve,reject)=>client.get({
-        url:'sales/keyboard-preview',data:{register_id},quietStatuses:[403,404,409]
+    const catalogue=data=>new Promise((resolve,reject)=>client.get({
+        url:'sales/keyboard-preview',data:{register_id,paged:'true',...data},timeout:15000,quietStatuses:[403,404,409]
     },resolve,xhr=>reject(Error(xhr.responseJSON?.message||'Sign in with sandbox sales access.'))));
+    const session=await catalogue({});
+    async function fetchPage(data){
+        check();
+        const result=await catalogue(data);
+        check();
+        if(result.branch!==session.branch || result.user!==session.user ||
+            result.registerId!==session.registerId || result.currency!==session.currency ||
+            result.digits!==session.digits || !Array.isArray(result.catalog))
+            throw Error('Your session changed. Reopen the till.');
+        return result;
+    }
     function check(){
         if(owner().branch!==session.branch || owner().user!==session.user ||
             (session.registerId && local.get('cash_register_id')!==session.registerId))
@@ -72,7 +83,20 @@ async function start(client) {
         loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
             response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
-        lookup:async code=>session.catalog.filter(item=>item.sku===code||item.barcodes.includes(code)),
+        ...(session.next!=null ? {
+            firstPage:{products:session.catalog,offset:0,next:session.next},
+            async loadTiles(offset){
+                const page=await fetchPage({offset});
+                return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next};
+            },
+            async products(query){
+                const result=await fetchPage({kind:'search',query});
+                return {items:result.catalog,truncated:result.truncated};
+            },
+            lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog
+        } : {
+            lookup:async code=>session.catalog.filter(item=>item.sku===code||item.barcodes.includes(code))
+        }),
         preview(draft){
             check();
             return post('sales/keyboard-preview',{...draft,...shift});

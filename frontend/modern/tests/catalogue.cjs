@@ -1,0 +1,76 @@
+const assert=require('node:assert/strict');
+
+exports.seed=async db=>{
+    const {_id,...sample}=await db.collection('items').findOne({name:'Croissant'});
+    await db.collection('items').insertMany(Array.from({length:1200},(_,i)=>{
+        const sku='SKU'+String(i).padStart(4,'0');
+        const name=i===1199?'Zürich 茶 [特]':'Tea '+sku;
+        return {...sample,name,item_name:name,itemid:sku,barcode_id:String(8123000000000+i),
+            barcodes:i>=1198?['9000000000001']:[]};
+    }));
+};
+
+exports.exercise=async(page,db,session)=>{
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:8000});
+    const press=key=>page.keyboard.press(key);
+    const scan=async value=>{
+        await press('F2');
+        await page.keyboard.sendCharacter(value);
+        await press('Enter');
+    };
+    assert.equal(session.catalog.length,24);
+    assert.equal(session.next,24);
+    const request=data=>page.evaluate(data=>new Promise(resolve=>window.PosnicPro.get({
+        url:'sales/keyboard-preview',data,quietStatuses:[409,422]
+    },resolve,xhr=>resolve(xhr.status))),data);
+    // Legacy clients must never silently see only the first page.
+    assert.equal(await request({}),409);
+    assert.equal(await request({paged:'true',offset:-1}),422);
+    const last=await request({paged:'true',offset:1200});
+    assert.equal(last.next,null);
+    assert.equal(last.catalog.length,4);
+    assert.equal(last.catalog.at(-1).sku,'SKU1199');
+    const exact=await request({paged:'true',kind:'barcode',query:'8123000001199'});
+    assert.deepEqual(exact.catalog.map(p=>p.sku),['SKU1199']);
+    await page.select('.layout-choice','grid');
+    await wait('#next-products');
+    await page.click('#next-products');
+    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
+    assert.equal(await page.$$('.shelf button').then(rows=>rows.length),24);
+    await page.click('#next-products');
+    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='49–72');
+    await page.click('#previous-products');
+    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
+    await page.click('#previous-products');
+    await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='1–24');
+    await page.select('.layout-choice','keyboard');
+    await press('F2');
+    await page.keyboard.sendCharacter('Tea');
+    await page.waitForFunction(()=>document.querySelector('#product-feedback p').textContent.includes('48+'));
+    await press('Enter');
+    assert.equal((await page.$$('.lines > div')).length,0);
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await page.keyboard.sendCharacter('Unavailable');
+    await wait('#product-feedback[data-state="empty"] p');
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await page.keyboard.sendCharacter('[特]');
+    await wait('.shelf button');
+    assert.match(await page.$eval('.shelf',e=>e.innerText),/Zürich/);
+    await press('ArrowDown');await press('Enter');
+    await wait('#kb-save:enabled');
+    await scan('9000000000001');
+    await wait('#barcode-picker[open]');
+    assert.equal((await page.$$('#barcode-options button')).length,2);
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await scan('8123000001199');
+    await page.waitForFunction(()=>document.querySelector('.lines').innerText.includes('80.00'),{timeout:8000});
+    if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'large.png')});
+    await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
+    await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
+    assert.equal(await db.collection('sales').countDocuments(),1);
+    assert.equal(Number((await db.collection('sales').findOne()).sales_total),80);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    assert.equal((await db.collection('items').findOne({itemid:'SKU1199'})).available_quantity,198);
+    console.log('1204 products, paging, literal search, shared barcode, exact scan and sale passed');
+};
