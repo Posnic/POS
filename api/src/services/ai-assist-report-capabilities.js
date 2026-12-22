@@ -2,6 +2,10 @@
 
 // Provider-facing discovery and local dispatch share the same identifiers.
 // Each intent re-enters its existing scoped report handler in the POS controller.
+const stockBalanceControls = {
+  components: ['Answer', 'Clarification', 'Table'],
+  userActions: ['Ask a follow-up', 'Items', 'Download full CSV'],
+};
 const reportCapabilities = {
   paymentReminders: {
     intent: 'payment_reminders',
@@ -144,12 +148,14 @@ const reportCapabilities = {
       'Estimate outlet restocking needs from recent sales, active stock and open purchase orders. Read-only quantities for the whole outlet. No supplier, product or department filter.',
   },
   negativeStock: {
+    ...stockBalanceControls,
     intent: 'negative_stock',
     permission: 'catalogReportAllowed',
     description:
       'List active tracked outlet SKUs with a stock balance strictly below zero. Excludes zero quantities.',
   },
   zeroStock: {
+    ...stockBalanceControls,
     intent: 'zero_stock',
     permission: 'catalogReportAllowed',
     description:
@@ -157,12 +163,15 @@ const reportCapabilities = {
   },
   lowStock: {
     intent: 'low_stock',
+    components: ['Answer', 'Clarification', 'Metrics', 'Table'],
+    userActions: ['Ask a follow-up', 'View report'],
     topics: ['Inventory'],
     permission: 'catalogReportAllowed',
     description:
       'List products at or below their reorder point or minimum stock level now, including products with positive stock. No date, product or category filters.',
   },
   depletedStock: {
+    ...stockBalanceControls,
     intent: 'out_of_stock',
     permission: 'catalogReportAllowed',
     description:
