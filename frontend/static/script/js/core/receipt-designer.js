@@ -187,7 +187,7 @@
                 '.rd-document th{padding:3px 2px;}.rd-document td{padding:3px 2px;}' +
                 '.rd-document h1{margin-bottom:3px;}.rd-document p{margin:0;}' +
                 '.rd-total-row{margin:1px 0;flex-wrap:wrap;gap:0 6px;}.rd-total-row>span:last-child{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;}' +
-                '.rd-grand-total{font-size:1em;padding-top:4px;margin-top:4px;}' +
+                '.rd-grand-total{font-size:1em;font-weight:inherit;padding-top:4px;margin-top:4px;}' +
                 '.rd-document .rd-fixed-columns th.rd-number{white-space:normal;font-size:.92em;}' +
                 '.rd-transaction{padding-bottom:4px;}.rd-divider{margin:4px 0;}' +
                 '.rd-block-logo,.rd-block-image,.rd-block-qr,.rd-block-barcode{line-height:0;}.rd-document img{vertical-align:top;}') +
@@ -526,7 +526,7 @@
             if (el.tagName === 'HR') { lines.push('-'.repeat(width)); return true; }
             if (el.matches('.rd-total-row,.rd-transaction') && el.children.length === 2) {
                 pair(value(el.children[0]), value(el.children[1]));
-                if (el.classList.contains('rd-grand-total')) emphasize();
+                if (el.closest('.rd-block-totals')?.style.fontWeight === 'bold') emphasize();
                 return true;
             }
             let text = '';

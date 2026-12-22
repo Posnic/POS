@@ -1879,6 +1879,28 @@ test('Fast preserves designer typography and requires ink and an end marker befo
     } finally { dom.window.close(); }
 });
 
+test('thermal totals follow Bold text in the rendered design and fast text output', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        for (const size of ['58', '80', '112']) {
+            const layout = design.layouts[size];
+            layout.blocks = layout.blocks.filter(b => b.type === 'totals');
+            for (const bold of [false, true]) {
+                layout.blocks[0].bold = bold;
+                const html = engine.render(sale, size, false);
+                const output = $('<div>').html(html);
+                assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em;font-weight:inherit;/);
+                assert.equal(output.find('.rd-block-totals')[0].style.fontWeight, bold ? 'bold' : '');
+                const rows = [];
+                const lines = engine.fastLines(html, rows);
+                const total = lines.findIndex(line => line.includes('26.00'));
+                assert.ok(total >= 0);
+                assert.equal(rows.includes(total), bold);
+            }
+        }
+    } finally { dom.window.close(); }
+});
+
 test('fast emphasis follows the design and never guesses from the product name', async () => {
     const { dom, w, engine } = setup();
     try {
@@ -1887,7 +1909,7 @@ test('fast emphasis follows the design and never guesses from the product name',
         const html = '<article class="rd-document" data-receipt-design="80"><h1>Shop</h1>' +
             '<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>' +
             '<tbody><tr><td>TOTAL</td><td>5.00</td></tr></tbody></table>' +
-            '<div class="rd-total-row rd-grand-total"><span>Sum</span><span>5.00</span></div></article>';
+            '<section class="rd-block-totals" style="font-weight:bold"><div class="rd-total-row rd-grand-total"><span>Sum</span><span>5.00</span></div></section></article>';
         await engine.print(html, '80', { sample: true, target: {name:'Counter', copies:1, printMode:'fast'} });
         assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
         assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
