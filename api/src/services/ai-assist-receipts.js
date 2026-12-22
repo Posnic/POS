@@ -561,9 +561,17 @@ function refundStatus(req,res) {
   return resolveRefund(req,res,true);
 }
 async function resolveRefund(req,res,readOnly) {
+  res.set('Cache-Control','private, no-store');
   await access.requireMode(req,'write');
   const prefs=await platform.getPreferences(req);
-  if (!readOnly) req.verifyAssistRefund = require('./ai-assist-verified-read').beforeWrite(req, prefs);
+  const verify = require('./ai-assist-verified-read').beforeWrite(req, prefs);
+  if (!readOnly) req.verifyAssistRefund = verify;
+  // Recovery and duplicate confirmations bypass the native refund write.
+  // Recheck the same permissions before disclosing either outcome.
+  const outcome = async data => {
+    await verify();
+    return res.json({type:'success',data});
+  };
   // Both status and confirmation must still satisfy the original preview policy.
   if (!canRecordRefund(req,prefs))
     return res.status(403).json({message:'Your account cannot record refunds through AI Assist.'});
@@ -583,9 +591,9 @@ async function resolveRefund(req,res,readOnly) {
   }});
   if (readOnly && !review.snapshot) return res.status(409).json({message:'Check the return in Sales History.'});
   const summary=readOnly ? {...review.snapshot,return_amount:review.amount} : null;
-  const recorded=result=>res.json({type:'success',data:readOnly
+  const recorded=result=>outcome(readOnly
     ? {state:'recorded',summary,result}
-    : {...result,duplicate:true}});
+    : {...result,duplicate:true});
   if (sale && review.result) return recorded(review.result);
   if (sale) {
     // The native refund audit is written before the separate review result.
@@ -606,7 +614,7 @@ async function resolveRefund(req,res,readOnly) {
     if (sale.refund_reconciliation_pending)
       return res.status(409).json({message:'Check the refund in Sales History before continuing.'});
     if (sale.return_refund_lock)
-      return res.json({type:'success',data:{state:'processing',summary}});
+      return outcome({state:'processing',summary});
     if (refundVersion.version(sale)!==review.receiptVersion || (sale.items_return || []).length !== review.count)
       return res.status(409).json({message:'This receipt changed. Check the return in Sales History.'});
   }
@@ -619,7 +627,7 @@ async function resolveRefund(req,res,readOnly) {
     return res.status(409).json({message:'Your active register changed. Preview the refund again.'});
   if (branch?.cash_register_enable!==false && branch?.register?.length && !register)
     return res.status(409).json({message:'Resume your register before recording this refund.'});
-  if (readOnly) return res.json({type:'success',data:{state:'ready',summary}});
+  if (readOnly) return outcome({state:'ready',summary});
   req.body={sales_id:String(saleId),items_return:review.lines,expected_return_count:review.count,
     round_off_check:review.rounded,return_register_id:register,reason:hasDamage?'Damaged goods excluded from resale':'Confirmed in AI Assist'};
   req.assistRefundReviewId=review._id;

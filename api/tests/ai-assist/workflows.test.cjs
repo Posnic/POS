@@ -20695,6 +20695,62 @@ test('cashier checkout and refund recheck current permissions before posting and
     JSON.stringify({prompt,draft,denials,saved,paid,retry,paidReplay,preview,missingRegister,declined,refund,returned,replay,final},null,2),{flag:'wx'});
 });
 
+for(const scenario of ['ready','processing','saved-status','saved-confirm','audit-status','audit-confirm'])
+test('refund recovery rechecks cashier rights during '+scenario,async t=>{
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const {sku,snapshot}=await prepareRefundTask('RIGHTS92');
+  const sales=db.collection('sales'),users=db.collection('users'),actor={_id:cashier};
+  const sale=await sales.findOne({...scope,billing_transaction_id:'review-steps-RIGHTS92'});
+  const prefix='receipts/'+sale._id+'/refund-',auth={bearer:staffToken};
+  await users.updateOne(actor,{$set:{'access.sales.write':true,'access.item.write':true,'access.pos':{refund:true}}});
+  const preview=await post(prefix+'preview',{selection:[{key:String(sku),quantity:3,condition:'damaged'}],expected_return_count:0},auth);
+  const body={review_id:preview.review_id},committed=scenario.includes('-'),audit=scenario.startsWith('audit');
+  assert.equal(preview.return_amount,3*20-10);
+  const result=committed?await post(prefix+'confirm',body,auth):null;
+  if(audit)await db.collection('assist_refund_reviews').updateOne({_id:new ObjectId(body.review_id)},{$unset:{result:1}});
+  if(scenario==='processing')await sales.updateOne({_id:sale._id},{$set:{return_refund_lock:true}});
+  const route=prefix+(scenario.endsWith('confirm')?'confirm':'status');
+  const control=await post(route,body,auth);
+  if(committed){
+    assert.equal((control.result||control).return_id,result.return_id);
+    if(scenario.endsWith('confirm'))assert.equal(control.duplicate,true);
+    else assert.equal(control.state,'recorded');
+  }else assert.equal(control.state,scenario);
+  const before=await snapshot();
+  if(committed)assert.deepEqual(before,{paid:50,refunded:50,returns:1,payments:1,stock:5,audit:[50]});
+  const proto=Object.getPrototypeOf(sales),find=proto.findOne;
+  let changed=false;
+  const hook=t.mock.method(proto,'findOne',async function(...args){
+    const row=await find.apply(this,args);
+    if(!changed && row && (audit?this.collectionName==='audit_log' && args[0]['details.assist_review_id']===body.review_id:
+      this.collectionName==='sales' && String(row._id)===String(sale._id))){
+      await users.updateOne(actor,{$set:{'access.pos.refund':false}});
+      changed=true;
+    }
+    return row;
+  });
+  let response;
+  try{
+    response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',body:JSON.stringify(body),
+      headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'}});
+  }finally{
+    hook.mock.restore();
+    await users.updateOne(actor,{$set:{'access.pos.refund':true}});
+  }
+  const reply=await response.json(),after=await snapshot();
+  assert.deepEqual(await post(route,body,auth),control);
+  const final=await snapshot();
+  const evidence={scenario,changed,committed,status:response.status,returnedData:reply.data!=null,
+    cache:response.headers.get('cache-control'),before,after,final};
+  if(process.env.BUSINESS_ACCESS_DIR)fs.writeFileSync(path.join(process.env.BUSINESS_ACCESS_DIR,scenario+'.json'),JSON.stringify(evidence,null,2));
+  assert.ok(changed);
+  assert.deepEqual(after,before);
+  assert.deepEqual(final,before);
+  assert.equal(response.status,403);
+  assert.equal(evidence.returnedData,false);
+  assert.match(evidence.cache,/no-store/);
+});
+
 test('cashier damaged refund rechecks shop and user permissions through status, approval and recovery',async()=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
   const {sku,snapshot,before}=await prepareRefundTask('RECHECK');
