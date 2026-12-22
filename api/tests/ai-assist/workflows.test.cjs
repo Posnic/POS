@@ -34760,6 +34760,130 @@ for(const stage of ['pricing','limit','ledger','reservation','role','rollback','
   save();
 });
 
+for(const mode of ['sequential','parallel','native'])test('credit checkout shares the customer limit across '+mode+' sales',async t=>{
+  const flags=db.collection('branch_features'),customers=db.collection('customers');
+  const prior=await flags.findOneAndUpdate(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true,module_credit_enable:true}},{upsert:true});
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const product=await item('ONACCOUNT',{negative_stock:false});
+  const customer=(await customers.insertOne({...scope,name:'Credit buyer',creditLimit:150})).insertedId;
+  t.after(()=>customers.deleteOne({_id:customer}));
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.read':true}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{register:[],cash_register_enable:false,roundOff:false,currency:'INR'}});
+  const question='Create a credit sale for this customer.',lines='Drink ONACCOUNT two';
+  async function review(){
+    const initial=await post('ask',{question,customer_context:String(customer)});
+    const bill=await post('ask',{question:lines,conversation_id:initial.conversation_id});
+    assert.equal(bill.receipt_summary?.total,100,bill.answer);
+    return assistant+'cash-sales/'+bill.cash_review+'/confirm';
+  }
+  const first=await review(),second=mode==='native'?'/api/sales':await review();
+  assert.notEqual(first,second);
+  const payload={billing_transaction_id:crypto.randomUUID(),customer_id:String(customer),customer_name:'Credit buyer',
+    payment_mode:'Cash',unpaid:'true',sales_total:100,
+    items:[{item_id:String(product),item_name:'Drink ONACCOUNT',item_quantity:2,item_price_total:50}]};
+  const submit=async route=>{
+    const response=await nativeFetch(new URL(route,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(route==='/api/sales'?payload:{})});
+    const {message,duplicate}=await response.json();
+    return {status:response.status,message,duplicate};
+  };
+  const inspect=async()=>({
+    stock:(await db.collection('items').findOne({_id:product})).available_quantity,
+    receipts:await db.collection('sales').find({...scope,customer_id:customer},{projection:{sales_id:1,payment_pending:1,payment_status:1,sale_process:1}}).toArray(),
+    logs:await db.collection('stocklogs').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments({...scope,customer_id:customer})
+  });
+  const before=await inspect();
+  const repo=require('../../src/repositories/sale.repository'),create=repo.createSaleUnique;
+  let enter,resume;
+  const waiting=new Promise(resolve=>{enter=resolve;}),gate=new Promise(resolve=>{resume=resolve;});
+  let writes=0;
+  const hook=t.mock.method(repo,'createSaleUnique',async function(...args){
+    if(++writes===1 && mode!=='sequential'){enter();await gate;}
+    return create.apply(this,args);
+  });
+  const winner=submit(first);
+  let other,during;
+  if(mode!=='sequential'){
+    try{
+      await Promise.race([waiting,winner.then(()=>assert.fail('First sale missed the write barrier'))]);
+      during=await inspect();
+      other=await submit(second);
+    }finally{resume();}
+  }
+  const saved=await winner;
+  hook.mock.restore();
+  if(mode==='sequential')other=await submit(second);
+  const after=await inspect(),retry=await submit(second),replay=await inspect();
+  const evidence={mode,question,lines,limit:150,each:100,before,during,saved,other,after,retry,replay,writes};
+  const save=()=>{if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,mode+'.json'),JSON.stringify(evidence,null,2));};
+  save();
+  assert.equal(saved.status,200);
+  assert.equal(other.status,mode==='sequential'?400:409);
+  assert.equal(retry.status,400);
+  assert.match(retry.message,/outstanding 100/);
+  assert.equal(writes,1);
+  assert.equal(after.receipts.length,1);
+  assert.equal(after.receipts[0].payment_pending,100);
+  assert.deepEqual([after.stock,after.logs,after.payments],[8,1,0]);
+  assert.deepEqual(replay,after);
+  await customers.updateOne({_id:customer},{$set:{creditLimit:200}});
+  assert.equal((await submit(second)).status,200);
+  const approved=await inspect();
+  assert.equal(approved.receipts.length,2);
+  assert.equal(approved.stock,6);
+  assert.equal(approved.logs,2);
+  assert.equal((await submit(second)).status,200);
+  assert.deepEqual(await inspect(),approved);
+  Object.assign(evidence,{approved,raisedLimit:200});
+  save();
+});
+
+test('credit checkout counts partial payments once alongside unpaid receipts and independent ledger balances',async t=>{
+  const product=await item('PARTTAB',{negative_stock:false});
+  const customers=db.collection('customers');
+  const customer=(await customers.insertOne({...scope,name:'Partial buyer',creditLimit:150})).insertedId;
+  t.after(()=>customers.deleteOne({_id:customer}));
+  const base={customer_id:String(customer),customer_name:'Partial buyer',payment_mode:'Cash',sales_total:100,
+    items:[{item_id:String(product),item_name:'Drink PARTTAB',item_quantity:2,item_price_total:50}]};
+  const first={...base,billing_transaction_id:crypto.randomUUID(),partial_check:'true',partial_balance:60};
+  const second={...base,billing_transaction_id:crypto.randomUUID(),unpaid:'true'};
+  const buy=(body,status)=>call('/api/sales',{method:'POST',body,status,envelope:true});
+  const ledger=db.collection('transaction'),sales=db.collection('sales');
+  const state=async()=>({
+    stock:(await db.collection('items').findOne({_id:product})).available_quantity,
+    bills:await sales.find({...scope,customer_id:customer},{projection:{payment_pending:1,payment_status:1}}).toArray(),
+    entries:await ledger.find({...scope,customer_id:customer},{projection:{sale_id:1,pending:1}}).toArray(),
+    claims:await db.collection('credit_checkout_claims').countDocuments({'_id.customer':String(customer)})
+  });
+  await buy(first,200);
+  const partial=await state();
+  assert.equal(partial.bills[0].payment_pending,40);
+  assert.equal(partial.entries[0].pending,40);
+  assert.equal(partial.claims,0);
+  const excluded=['Hold','Return','KOT'].map(sale_process=>({...scope,customer_id:customer,sale_process,payment_pending:900,payment_status:'Unpaid'}));
+  const sample={...excluded[0],sale_process:'Add'};
+  await sales.insertMany([...excluded,{...sample,training:true},{...sample,deleted:true},{...sample,status:'cancelled'},
+    {...sample,license:new ObjectId()},{...sample,customer_id:new ObjectId()}]);
+  await ledger.insertOne({...scope,customer_id:customer,pending:11});
+  const before=await state();
+  const denied=await buy(second,400);
+  assert.match(denied.message,/outstanding 51/);
+  assert.deepEqual(await state(),before);
+  await customers.updateOne({_id:customer},{$set:{creditLimit:151}});
+  await buy(second,200);
+  const booked=await state();
+  assert.equal(booked.stock,6);
+  assert.equal(booked.bills.length,before.bills.length+1);
+  assert.equal(booked.claims,0);
+  const next=await buy({...second,billing_transaction_id:crypto.randomUUID()},400);
+  assert.match(next.message,/outstanding 151/);
+  assert.deepEqual(await state(),booked);
+  if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,'mixed.json'),
+    JSON.stringify({partial,before,denied:denied.message,booked,next:next.message},null,2));
+});
+
 test('credit checkout waits for a verified limit before booking stock and customer debt',async t=>{
   const product=await item('CREDIT-LIMIT');
   const customer=await db.collection('customers').insertOne({...scope,name:'Credit Buyer',creditLimit:40});

@@ -839,6 +839,16 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
+    let releaseCredit;
+    const finishCredit = async () => {
+      if (!releaseCredit) return;
+      try {
+        await releaseCredit();
+      } catch (error) {
+        console.error('[credit] verify checkout claim before retrying', error.message);
+      }
+      releaseCredit = null;
+    };
     try {
       let payload = req.createSalePayload || req.body;
       if (typeof payload === 'string') {
@@ -910,8 +920,19 @@ class SalesController extends BaseController {
         if (coupon?.error) return this.error(res,coupon.error,409);
         if (coupon?.quantityCoupon) context.quantityCoupon=coupon.quantityCoupon;
         if (coupon?.singleUseCoupon) context.singleUseCoupon=coupon.singleUseCoupon;
-        const creditCheck = await this.checkCustomerCreditLimit(req, payload);
+        let creditCheck;
+        if (payload.customer_id && (String(payload.unpaid) === 'true' || String(payload.partial_check) === 'true')) {
+          try {
+            releaseCredit = await creditService.claimCheckout(payload.customer_id);
+            if (!releaseCredit) creditCheck = { blocked: true, statusCode: 409,
+              error: 'Another credit checkout is pending for this customer. Check Sales History before retrying.' };
+          } catch {
+            creditCheck = { blocked: true, statusCode: 503, error: 'Customer credit is unavailable. Retry the sale.' };
+          }
+        }
+        creditCheck ??= await this.checkCustomerCreditLimit(req, payload);
         if (creditCheck.blocked) {
+          if (releaseCredit) await finishCredit();
           // No stock or sale was attempted. Allow a fresh check on the same review.
           if (req.assistCheckoutKey && req.releaseRejectedStock && !(await req.releaseRejectedStock()))
             return this.error(res, 'Check Sales History before retrying this checkout.', 503);
@@ -943,6 +964,7 @@ class SalesController extends BaseController {
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)
         : await salesService.processSale(payload, '', processValue, context);
+      if (releaseCredit) await finishCredit();
 
       if (!result || typeof result !== 'object') {
         return this.error(res, ERROR_MESSAGES.FAILED_TO_SAVE_SALE_UNEXPECTED, 500);
@@ -1042,6 +1064,8 @@ class SalesController extends BaseController {
       if (Number.isInteger(error.status) && typeof error.code === 'string')
         return res.status(error.status).json({ error: { code: error.code } });
       next(error);
+    } finally {
+      if (releaseCredit) await finishCredit();
     }
   }
 

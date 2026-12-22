@@ -20,11 +20,8 @@ const DEFAULTS = {
 /*
  * Customer credit ("khata") + payment reminders.
  *
- * The outstanding a customer owes is the sum of `pending` across their rows in
- * the `transaction` ledger (the same figure the outstanding report uses); this
- * service reads it, enforces an optional credit limit, and sends reminders
- * through the shop's own messaging providers. The message building is a pure
- * function so it is currency-agnostic and unit-tested on its own.
+ * Checkout counts unpaid receipts and partial-payment ledger balances.
+ * Reminder recipients continue to come from the transaction ledger.
  */
 class CreditService {
   // ============================ pure ============================
@@ -107,6 +104,52 @@ class CreditService {
 
   // ============================ outstanding ============================
 
+  // The balance is company-wide, so simultaneous outlets must share this key.
+  // Never expire a claim while the original writer could still commit a sale.
+  async claimCheckout(customerId) {
+    const db = await BaseModel.getDb();
+    const claims = db.collection('credit_checkout_claims');
+    const license = BaseModel.license;
+    const _id = { license: String(license), customer: String(oid(customerId)) };
+    const owner = new ObjectId();
+    try {
+      await claims.insertOne({ _id, license, owner, started: new Date() });
+    } catch (error) {
+      if (error.code === 11000) return null;
+      throw error;
+    }
+    return async () => {
+      const released = await claims.deleteOne({ _id, license, owner });
+      if (released.deletedCount !== 1) throw new Error('Credit checkout claim was not released');
+    };
+  }
+
+  async checkoutDue(customerId) {
+    const db = await BaseModel.getDb();
+    const scope = { license: BaseModel.license, customer_id: oid(customerId) };
+    const rows = await db.collection('transaction').aggregate([
+      { $match: scope },
+      { $project: { pending: 1, receipt: { $toString: { $ifNull: ['$sale_id', '$_id'] } } } },
+      { $unionWith: { coll: 'sales', pipeline: [
+        { $match: {
+          ...scope,
+          sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] },
+          status: { $nin: ['cancelled', 'Cancelled', 'void', 'voided'] },
+          deleted: { $ne: true }, is_deleted: { $ne: true },
+          training: { $ne: true }, is_training: { $ne: true },
+          payment_status: /^(unpaid|pending|partial|partial[l]?y paid)$/i,
+          payment_pending: { $gt: 0 },
+        } },
+        { $project: { receipt: { $toString: '$_id' }, unpaid: '$payment_pending' } },
+      ] } },
+      // Keep standalone ledger entries. For a partial sale with both records,
+      // use the open receipt balance once, even when sale_id is a string.
+      { $group: { _id: '$receipt', ledger: { $sum: '$pending' }, unpaid: { $max: '$unpaid' } } },
+      { $group: { _id: null, due: { $sum: { $ifNull: ['$unpaid', '$ledger'] } } } },
+    ]).toArray();
+    return rows.length ? round2(rows[0].due) : 0;
+  }
+
   /** A customer's outstanding = sum of `pending` across their ledger rows. */
   async dueFor(customerId) {
     const db = await BaseModel.getDb();
@@ -167,7 +210,7 @@ class CreditService {
     const settings = await this.getSettings(branchId);
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
-    const outstanding = await this.dueFor(customerId);
+    const outstanding = await this.checkoutDue(customerId);
     const r = CreditService.withinLimit(limit, outstanding, addAmount);
     return { ...r, error: r.allowed ? null : 'Credit limit exceeded' };
   }
