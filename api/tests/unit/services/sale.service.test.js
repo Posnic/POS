@@ -1575,6 +1575,28 @@ describe('SalesService', () => {
       );
     });
 
+    test('reads once each for pricing, stock planning and the post-sale movement', async () => {
+      const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
+      expect(result.status).toBe(true);
+      expect(mockItemRepositoryInstance.findItemById).toHaveBeenCalledTimes(3);
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).toHaveBeenCalledTimes(1);
+      expect(mockStockLogsRepositoryInstance.createStockLog).toHaveBeenCalledTimes(1);
+    });
+
+    test('a product removed after pricing cannot reach reservation or insertion', async () => {
+      mockItemRepositoryInstance.findItemById
+        .mockResolvedValueOnce(makeItemDoc())
+        .mockResolvedValueOnce(null);
+      const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
+      expect(result.status).toBe(false);
+      expect(result.message).toBe(ERROR_MESSAGES.ITEM_REMOVED);
+      expect(result.stockRejected).toBe(true);
+      expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+    });
+
     test('rejects a concurrent stock conflict before creating the sale', async () => {
       mockItemRepositoryInstance.deductStockIfAvailable.mockResolvedValue(null);
       mockItemRepositoryInstance.findItemById

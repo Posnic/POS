@@ -27,7 +27,16 @@ module.exports=async function exercise(page,names){
    if(req.method()==='POST' && path==='/sales/keyboard-preview')return pending.then(()=>req.continue());
    return req.continue();
  });
- await press('Enter');await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:4000});
+ // Check before the browser delivers the queued dialog close event. A fast
+ // payment key must never get the previous quantity during this interval.
+ const immediate=await page.evaluate(async()=>{
+    document.querySelector('#ask-quantity form').requestSubmit();
+    await Promise.resolve();
+    return [document.querySelector('.lines [role=spinbutton]').getAttribute('aria-valuenow'),
+        document.querySelector('#review').disabled];
+ });
+ assert.deepEqual(immediate,['12',true]);
+ await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:4000});
  assert.deepEqual(await counts(),[12,1]);
  console.log('Up Down, arrows, numpad and direct replacement passed');
  await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
