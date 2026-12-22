@@ -200,7 +200,9 @@ PosnicPro.sales = {
         $("#time-format").prop('disabled', false);
         $('.payment_detail').removeClass('active')
         $('.payment_mode').removeClass('active');
-        if (PosnicPro.local.get('balance_view') === 'true') {
+        // Fresh sessions have no cached preference yet. Follow the branch default
+        // so the cashier can enter payment before a partial amount is validated.
+        if (PosnicPro.local.get('balance_view') !== 'false') {
             $(".infobar-settings-sidebar-overlay").css({ "background": "transparent", "position": "initial" });
             $("#infobar-settings-sidebar-tender-details").removeClass("sidebarview");
             $('.salesBalanceAmount').show();
@@ -388,7 +390,7 @@ PosnicPro.sales = {
     // Direct Save skips the tender card. Use the empty cart row so starting
     // another bill removes the old actions and invalidates late previews.
     showSavedReceipt: function (sale) {
-        if (!sale.sales_id || PosnicPro.local.get('balance_view') === 'true') return;
+        if (!sale.sales_id || PosnicPro.local.get('balance_view') !== 'false') return;
         const cell = $('#sales_new_items_tbody .sales_new_tablerow_content_area td').first();
         const source = $('#newsalespage .sale-done-actions');
         const channels = source.find('.sale-done-send');
@@ -5333,7 +5335,7 @@ PosnicPro.sales.editSale = {
                      * block some action like close from mobile"). Errors
                      * still toast - the card never shows for those.
                      */
-                    if (!(response.type === 'success' && PosnicPro.local.get('balance_view') === 'true')) {
+                    if (!(response.type === 'success' && PosnicPro.local.get('balance_view') !== 'false')) {
                         PosnicPro.alert(response.type, response.message);
                     }
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();
@@ -5387,7 +5389,7 @@ PosnicPro.sales.editSale = {
                     if (salesAction !== 'edit') {
                     }
 
-                    //                if (PosnicPro.local.get('balance_view') === 'true') {
+                    //                if (PosnicPro.local.get('balance_view') !== 'false') {
                     //                    $('.salesBalanceAmount,#newsalespage').show();
                     //                    $('#sales_save_button,#tenderpage').hide();
                     //                } else {
@@ -7811,7 +7813,7 @@ PosnicPro.sales.setDefaults = function () {
     var imgHeight = $(window).height() - 500;
     $('.sales-cart-image').height(imgHeight);
     db.customerDisplay.where("clear").equals("yes").delete();
-    if (PosnicPro.local.get('balance_view') === 'true') {
+    if (PosnicPro.local.get('balance_view') !== 'false') {
         $('.salesBalanceAmount,#newsalespage').show();
         $('#sales_save_button,#tenderpage,.cancel-save-hide-show').hide();
         PosnicPro.sales.saleDoneTimer.start();
