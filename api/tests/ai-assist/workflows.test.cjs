@@ -67171,6 +67171,84 @@ test('stock CSV on mobile verifies every page at '+width,async t=>{
   }
 });
 
+if(process.env.ASSIST_STOCK_ACCESS)for(const kind of ['stock','pricing'])for(const action of ['load','filtered'])
+test('catalog access loss during '+kind+' '+action,async t=>{
+  const dir=process.env.ASSIST_STOCK_ACCESS,base=path.join(dir,kind+'-'+action);
+  const users=db.collection('users'),key={_id:owner},prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await setMode('read');
+  const items=db.collection('items');
+  const docs=Array.from({length:203},(_,i)=>({...scope,name:'Reserve rice '+i,itemid:'ACCESS'+i,
+    available_quantity:2,track_inventory:true,tax:0,company_price:10,selling_price:i<199?11:1}));
+  await items.insertMany(docs);
+  const question=kind==='stock'?'Show current stock valuation.':'Recommend pricing changes to improve profit.';
+  const {page,panel}=await openReviewWidget(t,768,dir,question,false);
+  const load='.assist-valuation .assist-load-stock';
+  await page.waitForSelector(load,{visible:true});
+  if(action==='filtered'){
+    await page.click(load);
+    await page.waitForSelector('.assist-valuation[data-state=complete]');
+    await page.type('.assist-business-report:has(.assist-valuation) .assist-report-filter input','Reserve rice 20');
+  }
+  const target=action==='load'?load:'.assist-valuation .assist-record-actions button';
+  await page.waitForSelector(target,{visible:true});
+  assert.ok(await page.$eval('.assist-feed',e=>e.textContent.includes('Reserve rice')));
+  await panel.screenshot({path:base+'-open.png'});
+  await users.updateOne(key,{$set:{'access.item.read':false}});
+  await page.focus(target);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.some(e=>e.route==='ask-posnic/reports/catalog'&&e.status===403),{timeout:6000});
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const denied=await page.evaluate(()=>({
+    stale:document.querySelector('.assist-feed').textContent.includes('Reserve rice'),
+    cards:document.querySelectorAll('.assist-business-report').length,
+    controls:document.querySelectorAll('.assist-record-actions button,.assist-record-actions a').length,
+    exported:window.exported!==undefined,focus:document.activeElement.getAttribute('role')
+  }));
+  await panel.screenshot({path:base+'-denied.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({question,action,denied},null,2));
+  assert.deepEqual(denied,{stale:false,cards:0,controls:0,exported:false,focus:'alert'});
+});
+
+if(process.env.ASSIST_STOCK_ACCESS)for(const [width,question,quantity] of [
+  [320,'Find products with negative inventory.',-0.375],
+  [390,'Show products with exactly zero stock',0],
+  [768,'Show all out-of-stock products',-2],
+  [1440,'Find products with negative inventory.',-1]
+])test('catalog export retires a denied stock report at '+width,async t=>{
+  const dir=process.env.ASSIST_STOCK_ACCESS,base=path.join(dir,'Access-'+width);
+  const users=db.collection('users'),actor={_id:cashier},prior=await users.findOne(actor);
+  t.after(()=>users.updateOne(actor,{$set:{access:prior.access}}));
+  await users.updateOne(actor,{$set:{'access.item.read':true}});
+  const sku=await item('STOCK76',{name:'Jasmine sample rice',track_inventory:true,available_quantity:quantity});
+  const readItem=()=>db.collection('items').findOne({_id:sku}),before=await readItem();
+  const {page,panel,waitText}=await openReviewWidget(t,width,dir,question,false,width<500?700:900,null,null,staffToken);
+  await waitText('.assist-record-actions','Download full CSV');
+  const read=()=>page.evaluate(()=>({
+    stale:document.querySelector('.assist-feed').textContent.includes('Jasmine sample rice'),
+    cards:document.querySelectorAll('.assist-business-report').length,
+    controls:document.querySelectorAll('.assist-record-actions button,.assist-record-actions a').length,
+    draft:document.querySelector('#ai-assist-chat textarea').value,
+    exported:window.exported!==undefined,focus:document.activeElement.getAttribute('role'),
+    status:window.events.filter(e=>e.route==='ask-posnic/reports/catalog').map(e=>e.status)
+  }));
+  const initial=await read();
+  assert.ok(initial.cards&&initial.stale);
+  await panel.screenshot({path:base+'-open.png'});
+  const draft='Check deliveries tomorrow';
+  await page.type('#ai-assist-chat textarea',draft);
+  await users.updateOne(actor,{$set:{'access.item.read':false}});
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Download full CSV').focus());
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.some(e=>e.route==='ask-posnic/reports/catalog'&&e.status===403));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const denied=await read();
+  await panel.screenshot({path:base+'-denied.png'});
+  fs.writeFileSync(base+'.json',JSON.stringify({width,question,initial,denied},null,2));
+  assert.deepEqual(await readItem(),before);
+  assert.deepEqual(denied,{stale:false,cards:0,controls:0,draft,exported:false,focus:'alert',status:[403]});
+});
+
 if(process.env.ASSIST_STOCK_WEB)for(const width of [320,390,768,1440])
 test('stock CSV on web verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await stockExportFixture();
