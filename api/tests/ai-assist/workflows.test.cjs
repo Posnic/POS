@@ -22003,6 +22003,51 @@ for(const [stage,field,value] of [
     tag+'.json'),JSON.stringify({stage,field,claimed,refused:response.message,before,saved,after,replay},null,2));
 });
 
+for(const grant of ['pos.refund','sales.write','item.write'])
+test('refund settlement rechecks the cashier after reservation loses '+grant,async t=>{
+  await preserveCheckoutBranch(t);
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const tag='SETTLE'+grant.replace('.',''),damaged=grant==='item.write';
+  const {sku,snapshot,before}=await prepareRefundTask(tag);
+  const users=db.collection('users'),actor={_id:cashier},prior=await users.findOne(actor);
+  t.after(()=>users.updateOne(actor,{$set:{access:prior.access}}));
+  await users.updateOne(actor,{$set:{'access.sales.write':true,'access.item.write':true,'access.pos':{refund:true}}});
+  const sales=db.collection('sales'),sale=await sales.findOne({...scope,billing_transaction_id:'review-steps-'+tag});
+  const prefix='receipts/'+sale._id+'/refund-',auth={bearer:staffToken};
+  const draft=await post(prefix+'preview',{selection:[{key:String(sku),quantity:3,...(damaged?{condition:'damaged'}:{})}],expected_return_count:0},auth);
+  assert.equal(draft.return_amount,50);
+  const body={review_id:draft.review_id},proto=Object.getPrototypeOf(sales),original=proto.updateOne;
+  let changed=false,response;
+  const hook=t.mock.method(proto,'updateOne',async function(filter,update,...rest){
+    const result=await original.call(this,filter,update,...rest);
+    if(this.collectionName==='sales' && String(filter._id)===String(sale._id) &&
+      update?.$set?.return_refund_lock && result.modifiedCount && !changed){
+      const revoke=await users.updateOne(actor,{$set:{['access.'+grant]:false}});
+      changed=revoke.modifiedCount===1;
+    }
+    return result;
+  });
+  try{
+    response=await post(prefix+'confirm',body,{...auth,status:403,envelope:true});
+  }finally{hook.mock.restore();}
+  assert.ok(changed);
+  assert.equal(response.data==null,true);
+  const denied=await snapshot();
+  assert.deepEqual(denied,before);
+  assert.deepEqual(await sales.findOne({_id:sale._id}),sale);
+  assert.equal((await db.collection('assist_refund_reviews').findOne({_id:new ObjectId(body.review_id)})).result,undefined);
+  await users.updateOne(actor,{$set:{['access.'+grant]:true}});
+  const saved=await post(prefix+'confirm',body,auth);
+  assert.equal(saved.return_amount,50);
+  const replay=await post(prefix+'confirm',body,auth);
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.return_id,saved.return_id);
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:50,returns:1,payments:1,stock:damaged?5:8,audit:[50]});
+  if(process.env.ASSIST_REFUND_GUARD)fs.writeFileSync(require('path').join(process.env.ASSIST_REFUND_GUARD,
+    tag+'.json'),JSON.stringify({grant,changed,before,denied,response,saved,replay,after},null,2));
+});
+
 for(const scenario of ['ready','processing','saved-status','saved-confirm','audit-status','audit-confirm'])
 test('refund recovery rechecks cashier rights during '+scenario,async t=>{
   await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
