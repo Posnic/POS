@@ -682,16 +682,19 @@ async function snapshot(
   const methods = require('./payment-methods');
   const enabled = await methods.read(db, branch, true);
   const availableSplit = splitOptions(enabled);
+  const available = ['Cash', 'Card', 'Upi'].filter((value) => enabled.includes(value));
+  function unavailable(method) {
+    const label = method === 'Upi' ? 'UPI' : method;
+    const message =
+      method === 'Cash'
+        ? 'Cash payments are disabled at this outlet.'
+        : 'Payment method unavailable at this outlet: ' + label;
+    throw Object.assign(new Error(message), { statusCode: 400, paymentChoices: available });
+  }
   if (!tender?.creditCustomer) splitChoices?.push(...availableSplit);
   if (!tender?.split && !tender?.creditCustomer) {
     const method = tender?.method || 'Cash';
-    const available = ['Cash', 'Card', 'Upi'].filter((value) => enabled.includes(value));
-    if (!available.includes(method))
-      fail(
-        method === 'Cash'
-          ? 'Cash payments are disabled at this outlet.'
-          : 'Payment method unavailable at this outlet: ' + (method === 'Upi' ? 'UPI' : method)
-      );
+    if (!available.includes(method)) unavailable(method);
     choices?.push(...available);
   }
   if (tender?.split) {
@@ -704,7 +707,7 @@ async function snapshot(
     for (const [index, part] of tender.split.entries()) {
       const key = methods.canonical(part.method) || part.method;
       const name = availableSplit.find((val) => val.toLowerCase() === key.toLowerCase());
-      if (!name) fail('Payment method unavailable at this outlet: ' + part.method);
+      if (!name) unavailable(key);
       if (Object.hasOwn(allocation, name)) fail('Enter one amount per payment method.');
       if (part.rupees && !/^(?:INR|Rs\.?|₹)$/iu.test(currency.currencyCode || currencyLabel))
         fail('Check the currency of this outlet.');
@@ -738,7 +741,7 @@ async function snapshot(
         fail('The currency changed. Reopen checkout before entering payments.', 409);
       splitDraft = allocation;
       allocation = undefined;
-      choices?.push(...['Cash', 'Card', 'Upi'].filter((value) => enabled.includes(value)));
+      choices?.push(...available);
     }
   }
   return {
@@ -936,7 +939,14 @@ async function prepareReview(
     if (
       !original ||
       original.bill.credit ||
-      original.bill.allocation ||
+      (original.bill.allocation &&
+        (edit.replace_split !== true ||
+          !Number.isSafeInteger(edit.revision) ||
+          calculateOnly ||
+          offer ||
+          linesText !== original.linesText ||
+          edit.discount_percent !== undefined ||
+          edit.line_discounts !== undefined)) ||
       !['Cash', 'Card', 'Upi'].includes(edit.payment_method)
     )
       fail('Select one available payment method on a current bill.');
@@ -2131,6 +2141,17 @@ async function confirm(req, res, next, hold = false) {
       { priceCustomer: review.bill.priceCustomer }
     );
   } catch (error) {
+    // Only an unclaimed review can offer a different tender. Recovery for an
+    // earlier attempt must check that receipt before any other payment.
+    if (!review.started && !hold && Array.isArray(error.paymentChoices)) {
+      await beforeWrite();
+      return res.status(400).json({
+        type: 'error',
+        code: 'CHECKOUT_PAYMENT_CHANGED',
+        message: error.message,
+        payment_choices: review.offer ? [] : error.paymentChoices,
+      });
+    }
     // This check precedes the claim. A failed check can only be refreshed or cancelled.
     if (error instanceof drafts.CatalogReviewError && error.statusCode === 400)
       return res

@@ -20916,6 +20916,57 @@ async function preserveCheckoutBranch(t){
   t.after(()=>branches.replaceOne({_id:branch},previous));
 }
 
+for(const method of ['Card','Upi','Cash'])test('disabled tender stops confirmation and requires a fresh review for '+method,async t=>{
+  await preserveCheckoutBranch(t);
+  const customer=new ObjectId(),methods=db.collection('payment_method');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:90});
+  const question=method==='Card'?'Sell 1 TEA split 40 cash and 50 card':'Sell 1 TEA for '+method;
+  const draft=await ask(question);
+  const id=draft.cash_review,route='cash-sales/'+id+'/confirm';
+  const revision=draft.revision??0,review_id=id;
+  const reviews=db.collection('assist_cash_reviews'),key={_id:new ObjectId(id)};
+  const original=await reviews.findOne(key);
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').countDocuments(scope),
+    logs:await db.collection('stocklogs').countDocuments({view_item_id:sku}),
+    audit:await db.collection('audit_log').countDocuments({event:'assist_checkout',actor_user_id:owner})
+  });
+  const before=await snapshot();
+  const replacement=method==='Cash'?'Card':'Cash';
+  const rows=await methods.insertMany([method,replacement].map(payment_field=>({...scope,payment_field,enabled:payment_field!==method})));
+  t.after(()=>methods.deleteMany({_id:{$in:Object.values(rows.insertedIds)}}));
+  const refused=await post(route,{revision},{status:400,envelope:true});
+  assert.equal(refused.code,'CHECKOUT_PAYMENT_CHANGED');
+  assert.deepEqual(refused.payment_choices,[replacement]);
+  const edit={review_id,revision,payment_method:replacement};
+  if(method==='Card'){
+    await post('cash-sales/preview',edit,{status:400});
+    edit.replace_split=true;
+  }
+  assert.deepEqual(await reviews.findOne(key),original);
+  assert.deepEqual(await snapshot(),before);
+  const next=await post('cash-sales/preview',edit);
+  assert.equal(next.revision,revision+1);
+  assert.equal(next.receipt_summary.payment_method||'Cash',replacement);
+  assert.equal(next.receipt_summary.allocation,undefined);
+  assert.equal(next.receipt_summary.total,90);
+  await post(route,{revision},{status:403});
+  assert.deepEqual(await snapshot(),before);
+  const saved=await post(route,{revision:next.revision});
+  const receipt=await db.collection('sales').findOne({_id:new ObjectId(saved.sales_id)});
+  assert.equal(receipt.payment_mode,replacement);
+  assert.equal(receipt.sales_total,90);
+  assert.deepEqual(await snapshot(),{stock:before.stock-1,sales:before.sales+1,logs:before.logs+1,audit:before.audit+1});
+  const replay=await post(route,{revision:next.revision});
+  assert.equal(replay.duplicate,true);
+  assert.equal(replay.sales_id,saved.sales_id);
+  assert.deepEqual(await snapshot(),{stock:before.stock-1,sales:before.sales+1,logs:before.logs+1,audit:before.audit+1});
+});
+
 test('remainder tender rejects ambiguous or exhausted balances and freezes amounts through edits',async t=>{
   await preserveCheckoutBranch(t);
   const customer=new ObjectId();
@@ -28094,6 +28145,71 @@ if(process.env.RECEIPT_STATE_PROOF)for(const width of [320,390,768,1440])test('r
   await db.collection('sales').updateOne(key,{$unset:{payment_correction_pending:''}});
   assert.deepEqual(await snapshot(),after);
   fs.writeFileSync(require('path').join(dir,'ReceiptState-'+width+'.json'),JSON.stringify({width,fault,before,events,pending,after,refused,draft,recorded,unresolved},null,2));
+});
+
+if(process.env.ASSIST_METHOD_CHANGE)for(const [width,none] of [[320,false],[390,true],[768,false],[1440,false]])
+test('cashier reviews a replacement for disabled card at '+width+(none?' and cancels without alternatives':''),async t=>{
+  await preserveCheckoutBranch(t);
+  const dir=process.env.ASSIST_METHOD_CHANGE,customer=new ObjectId(),methods=db.collection('payment_method');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency:'INR',currencyCode:'INR',currencyDigits:2,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:90});
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,multi_payment:1,payment_mode:1,payment_status:1}}).toArray(),
+    logs:await db.collection('stocklogs').countDocuments({view_item_id:sku})
+  });
+  const before=await snapshot(),prompt='Sell 1 TEA split 40 cash and 50 card';
+  const {page}=await openReviewWidget(t,width,dir,prompt,false);
+  const confirm='button[aria-label="Confirm split payments"]';
+  const capture=stage=>page.screenshot({path:require('path').join(dir,'Method-'+width+'-'+stage+'.png')});
+  await page.waitForSelector(confirm,{visible:true});
+  const disabled=await methods.insertMany((none?['Card','Cash']:['Card']).map(payment_field=>({...scope,payment_field,enabled:false})));
+  t.after(()=>methods.deleteMany({_id:{$in:Object.values(disabled.insertedIds)}}));
+  await page.click(confirm);
+  const review='[data-review-method=Cash]',cancel='[data-cancel-sale]';
+  await page.waitForSelector('.assist-price-update',{visible:true,timeout:5000});
+  assert.ok(await page.$eval(cancel,b=>{
+    const rect=b.getBoundingClientRect(),feed=b.closest('.assist-feed').getBoundingClientRect();
+    return !b.disabled && rect.height>0 && rect.bottom<=feed.bottom+1 && rect.top>=feed.top;
+  }));
+  assert.equal(await page.$('[data-review-method=Card]'),null);
+  assert.ok(await page.evaluate(()=>document.activeElement.classList.contains('assist-price-update')));
+  assert.ok(await page.$eval(confirm,b=>!b.getClientRects().length));
+  assert.deepEqual(await snapshot(),before);
+  await capture('paused');
+  if(none){
+    assert.equal(await page.$('[data-review-method]'),null);
+    await page.click(cancel);
+    await page.waitForSelector('.assist-checkout-cancelled',{visible:true,timeout:5000});
+    assert.deepEqual(await snapshot(),before);
+    const events=await page.evaluate(()=>window.events);
+    assert.deepEqual(events.filter(e=>e.route.endsWith('/confirm')).map(e=>e.status),[400]);
+    assert.deepEqual(events.filter(e=>e.route.endsWith('/cancel')).map(e=>e.status),[200]);
+    await capture('cancelled');
+    fs.writeFileSync(require('path').join(dir,'Method-'+width+'.json'),JSON.stringify({prompt,before,after:await snapshot(),events},null,2));
+    return;
+  }
+  await page.click(review);
+  const cash='button[aria-label="Confirm cash received"]';
+  await page.waitForSelector(cash,{visible:true,timeout:5000});
+  await page.waitForFunction(()=>document.body.innerText.includes('Payment method changed'));
+  assert.deepEqual(await snapshot(),before);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await capture('review');
+  await page.click(cash);
+  await page.waitForFunction(()=>document.body.innerText.includes('recorded'));
+  const events=await page.evaluate(()=>window.events),after=await snapshot();
+  assert.deepEqual(events.filter(e=>e.route.endsWith('/confirm')).map(e=>e.status),[400,200]);
+  assert.equal(after.sales.length,1);
+  assert.equal(after.sales[0].payment_mode,'Cash');
+  assert.equal(after.sales[0].sales_total,90);
+  assert.equal(after.sales[0].payment_status,'Paid');
+  assert.equal(after.stock,before.stock-1);
+  assert.equal(after.logs,before.logs+1);
+  await capture('saved');
+  fs.writeFileSync(require('path').join(dir,'Method-'+width+'.json'),JSON.stringify({prompt,before,after,events},null,2));
 });
 
 if(process.env.ASSIST_GROUPED_TENDER)for(const width of [320,768,1440])test('grouped tender checkout reviews exact allocations at '+width,async t=>{
