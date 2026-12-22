@@ -16217,6 +16217,62 @@ test('employee cash sales preserve the cashier and tender across periods', async
   assert.equal(transfer.metrics,undefined);
 });
 
+if(process.env.ASSIST_PEOPLE_WEB)for(const mode of ['lost','kept','employee','customer','breakdown','individual'])test('open people report follows current access '+mode,async t=>{
+  const users=db.collection('users'),person=new ObjectId(),dir=process.env.ASSIST_PEOPLE_WEB;
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+  await users.insertOne({_id:person,license,username:'River Terrace',branch_access:[{branch_id:branch}]});
+  const customer_id=new ObjectId(),customer=['customer','breakdown'].includes(mode);
+  await db.collection('customers').insertOne({...scope,_id:customer_id,name:'River Terrace'});
+  await db.collection('sales').insertOne({...scope,date:new Date(),user_id:person,customer_id,sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total:123,items_total:123});
+  const [question,intent]=({
+    employee:['Who is my best-performing salesperson?','employee_ranking'],
+    customer:['Who are my top 100 customers?','customer_ranking'],
+    breakdown:['Break down revenue per shopper today','customer_breakdown'],
+    individual:['Show cash sales by cashier River Terrace today','employee_sales']
+  })[mode]||['Show sales by employee today','employee_performance'];
+  const report=await ask(question);
+  assert.equal(report.intent,intent);
+  const access=assistant+'history/'+report.conversation_id+'?view=report_access';
+  const initial=await call(access);
+  assert.deepEqual(Object.keys(initial).sort(),['_id','exchanges']);
+  assert.equal(initial.exchanges.length,1);
+  assert.ok(initial.exchanges[0]);
+  await call(access,{bearer:staffToken,status:404});
+  const {page,panel}=await openReviewWidget(t,mode==='lost'?320:1200,dir,null,false,760);
+  await page.click('#ai-assist-launch');
+  await page.click('[data-do="history"]');
+  await page.waitForSelector('button[data-chat="'+report.conversation_id+'"]',{visible:true});
+  await page.click('button[data-chat="'+report.conversation_id+'"]');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('River Terrace'),{timeout:12000});
+  const state=()=>page.evaluate(prompt=>{
+    const feed=document.querySelector('.assist-feed');
+    const answer=[...feed.children].filter(el=>!el.classList.contains('assist-user')).map(el=>el.textContent).join(' ');
+    return {prompt:[...feed.querySelectorAll('.assist-user')].some(el=>el.textContent===prompt),
+      name:answer.includes('River Terrace'),amount:answer.includes('123'),tables:feed.querySelectorAll('.assist-business-report').length,
+      focused:document.activeElement===document.querySelector('#ai-assist-chat textarea')};
+  },question);
+  const before=await state();
+  assert.ok(before.name && before.amount && before.prompt);
+  await panel.screenshot({path:path.join(dir,mode+'-before.png')});
+  if(customer)await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  else if(mode!=='kept')await users.updateOne({_id:person},{$set:{branch_access:[{branch_id:otherBranch}]}});
+  const help='How do I record a cash sale?';
+  await page.type('#ai-assist-chat textarea',help);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(q=>window.events.some(e=>e.question===q&&e.status===200&&e.response?.answer&&
+    document.querySelector('.assist-feed').textContent.includes(e.response.answer.slice(0,15))),{timeout:10000},help);
+  const after=await state();
+  await panel.screenshot({path:path.join(dir,mode+'-after.png')});
+  fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify({question,help,before,after},null,2));
+  assert.equal(after.prompt,true);
+  assert.equal(after.name,mode==='kept');
+  assert.equal(after.amount,mode==='kept');
+  assert.deepEqual((await call(access)).exchanges,mode==='kept'?initial.exchanges:[]);
+  assert.equal(after.tables,mode==='kept'?before.tables:0);
+  assert.equal(after.focused,true);
+});
+
 test('employee reports reconcile posted partial and full refunds, transfers and outlet permissions', async () => {
   const users = db.collection('users'), sales = db.collection('sales');
   const employeeId = new ObjectId();

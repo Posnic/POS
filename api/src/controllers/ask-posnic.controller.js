@@ -5238,8 +5238,18 @@ class AskPosnicController {
     if (page === null)
       return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
     const directoryOnly = Boolean(id && req.query?.view === 'directory');
+    const reportAccess = Boolean(id && req.query?.view === 'report_access');
+    const peopleReport = (message) =>
+      message.role === 'assistant' &&
+      [
+        'employee_sales',
+        'employee_performance',
+        'employee_ranking',
+        'customer_ranking',
+        'customer_breakdown',
+      ].includes(message.payload?.intent);
     const [rows, preferences] = await Promise.all([
-      platform.history(req, id, page, { directoryOnly }),
+      platform.history(req, id, page, { directoryOnly, reportAccess }),
       platform.getPreferences(req),
     ]);
     if (id && !rows.length)
@@ -5248,6 +5258,8 @@ class AskPosnicController {
       const directory = await employeeDirectory.currentDirectoryForHistory(req, preferences, rows);
       return res.json({ type: 'success', data: { _id: id, directory } });
     }
+    // Evaluate open reports through the same permission checks as a reopened chat.
+    if (reportAccess) rows[0].messages = rows[0].messages.filter(peopleReport);
     const next = page ? platform.nextHistoryCursor(rows) : null;
     if (page) rows.splice(20);
     const financials = dashboardController.canSeeFinancials(req.user);
@@ -5751,6 +5763,13 @@ class AskPosnicController {
         return message;
       }),
     }));
+    if (reportAccess) {
+      const exchanges = data[0].messages
+        .filter(peopleReport)
+        .map((message) => message.payload.exchange_id)
+        .filter((value) => typeof value === 'string' && value.length);
+      return res.json({ type: 'success', data: { _id: id, exchanges } });
+    }
     await platform.checkoutHistory(req, data, Boolean(id));
     if (id) await receipts.refreshReturnHistory(req, data);
     return res.json({
