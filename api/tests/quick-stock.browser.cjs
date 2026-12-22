@@ -25,6 +25,11 @@ test('scan, create and continuously receive through the browser and inventory se
   await db
     .collection('branches')
     .insertOne({ _id: branch, license, branch_name: 'North Branch', quick_stock_enable: false });
+  await db.collection('suppliers').insertMany(
+    ['General Supplier', 'Tamil Nadu Direct Imports', 'Regional Direct Supply'].map((name) => ({
+      _id: new ObjectId(), name, license, branch_id: branch,
+    }))
+  );
   const browser = await require('playwright').chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
@@ -123,14 +128,44 @@ test('scan, create and continuously receive through the browser and inventory se
   await enter('24');
   lookups.length = 0;
   await scan.pressSequentially('bottle');
-  const match = page.getByRole('button', { name: /Bottled Water/ });
+  const match = page.getByRole('option', { name: /Bottled Water/ });
   await match.waitFor();
   assert.deepEqual(lookups, ['bottle']);
   assert.equal(await scan.evaluate((el) => el === document.activeElement), true);
-  await match.click();
+  await scan.press('ArrowDown');
+  assert.equal(await match.getAttribute('aria-selected'), 'true');
+  await scan.press('Enter');
+  assert.equal(await page.textContent('[data-id=msg]'), '');
+  const supplier = page.locator('[data-id=supplier-search]');
+  await qty.fill('22');
+  await supplier.fill('missing supplier');
+  await supplier.press('Enter');
+  assert.equal(await qty.inputValue(), '22');
+  await supplier.fill('dIrEcT');
+  await supplier.press('ArrowDown');
+  await supplier.press('ArrowDown');
+  await supplier.press('ArrowUp');
+  await supplier.press('Enter');
+  assert.equal(await supplier.inputValue(), 'Tamil Nadu Direct Imports');
+  await supplier.fill('supply');
+  await supplier.press('Escape');
+  assert.equal(await supplier.inputValue(), 'Tamil Nadu Direct Imports');
+  await supplier.fill('imports nadu');
+  await supplier.press('Enter');
+  assert.equal(await supplier.inputValue(), 'Tamil Nadu Direct Imports');
+  assert.equal(await qty.inputValue(), '22');
+  assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+  await qty.focus();
+  page.once('dialog', (dialog) => dialog.accept());
   await page.waitForSelector('[name=qty]:focus');
   assert.equal(await page.textContent('[data-id=current]'), '24');
   await page.click('[data-id=cancel]');
+  await scan.fill('ottl');
+  await scan.press('ArrowUp');
+  await page.waitForSelector('[data-id=matches] [aria-selected=true]');
+  await scan.press('Escape');
+  assert.equal(await scan.inputValue(), '');
+  assert.equal(await scan.getAttribute('aria-expanded'), 'false');
   await scan.fill('BOTTLE');
   await page.click('[data-id=search]');
   await match.waitFor();
