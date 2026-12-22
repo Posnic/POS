@@ -8469,7 +8469,7 @@ class ItemRepository extends BaseModel {
 
   // A checkout recovery must match the original debit on this item. Mark
   // that debit released in the same update that restores its quantity.
-  static async recoverCreditStock(db, scope, owner, reservations, apply = false) {
+  static async recoverCreditStock(db, scope, owner, reservations, checkpoint) {
     if (!(owner instanceof ObjectId) || !Array.isArray(reservations) || !reservations.length) return false;
     const items = db.collection('items');
     const options = { projection: { _id: 1 }, readPreference: 'primary', readConcern: { level: 'majority' } };
@@ -8483,7 +8483,7 @@ class ItemRepository extends BaseModel {
       const filter = { ...identity, stock_deduction_proofs: { $elemMatch: proof } };
       if (!await items.findOne(filter, options)) return false;
     }
-    if (!apply) return true;
+    if (!checkpoint) return true;
     for (const { itemId, quantity } of reservations) {
       const proof = { id: owner, quantity };
       const identity = { ...scope, _id: itemId };
@@ -8500,8 +8500,10 @@ class ItemRepository extends BaseModel {
       // primary. Never add stock a second time to resolve an uncertain reply.
       if (result?.modifiedCount !== 1 && !await items.findOne({
         ...identity, stock_deduction_proofs: { $elemMatch: { ...proof, released: true } },
-      }, options)) return false;
+      }, options)) throw new Error('Credit reservation recovery incomplete');
       await require('../sync/outbox').enqueueInventory(itemId, 'sale_inventory');
+      // Record progress only after this exact debit has a verified release.
+      if (!await checkpoint()) return false;
     }
     return true;
   }

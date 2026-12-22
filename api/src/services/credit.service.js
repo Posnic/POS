@@ -132,11 +132,22 @@ class CreditService {
     // beginInsert removes the plan atomically. Never restore after that point.
     const locked = await claims.updateOne(owned, { $set: { phase: 'restoring' } });
     if (!locked.matchedCount) return false;
-    if (!await Item.recoverCreditStock(db, scope, prior.owner, prior.reservations, true))
-      throw new Error('Credit reservation recovery incomplete');
-    const done = await claims.updateOne({ ...owned, phase: 'restoring' },
-      { $set: { phase: 'retired' }, $unset: { reservations: '' } });
-    return done.modifiedCount === 1;
+    // Keep only unfinished debits. A busy item can rotate its last eight
+    // deduction proofs after it has been restored. Never require it again.
+    let remaining = prior.reservations;
+    const checkpoint = async () => {
+      const last = remaining.length === 1;
+      const updated = await claims.updateOne(
+        { ...owned, phase: 'restoring', reservations: remaining },
+        last ? { $set: { phase: 'retired' }, $unset: { reservations: '' } }
+          : { $pop: { reservations: -1 } }
+      );
+      // A concurrent retry may have already advanced this exact plan.
+      if (!updated.modifiedCount) return false;
+      remaining = remaining.slice(1);
+      return true;
+    };
+    return Item.recoverCreditStock(db, scope, prior.owner, prior.reservations, checkpoint);
   }
 
   static async canRetryCheck(db, attempt) {

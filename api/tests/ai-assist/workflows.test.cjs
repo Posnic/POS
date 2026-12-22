@@ -35079,6 +35079,97 @@ async function startCreditServer(t,stopAt){
   return {send,exit,pid:child.pid};
 }
 
+for(const mode of ['immediate','busy counter','missing proof','checkpoint loss','concurrent retries'])
+test('credit checkout resumes a partially restored basket · '+mode,{timeout:180000},async t=>{
+  const {customer,question}=await creditCheckoutPair(t,'parallel');
+  const walkIn=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  t.after(()=>db.collection('customers').deleteOne({_id:walkIn}));
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walkIn}});
+  const ids=[await item('HOT-TEA',{name:'Tea',selling_price:25,negative_stock:false}),
+    await item('CAKE-50',{name:'Cake',selling_price:50,negative_stock:false})];
+  const lines='two Tea and one Cake';
+  const start=await post('ask',{question,customer_context:String(customer)});
+  const review=await post('ask',{question:lines,conversation_id:start.conversation_id});
+  assert.equal(review.receipt_summary?.total,100,review.answer);
+  assert.equal(review.receipt_summary.credit,true);
+  const route=assistant+'cash-sales/'+review.cash_review;
+  const claims=db.collection('credit_checkout_claims'),key={license,'_id.customer':String(customer)};
+  t.after(()=>claims.deleteOne(key));
+  const items=db.collection('items');
+  const inspect=async()=>{
+    const lock=await claims.findOne(key),rows=await Promise.all(ids.map(_id=>items.findOne({...scope,_id})));
+    const bills=await db.collection('sales').find(scope,{projection:{customer_id:1,payment_pending:1,sales_total:1,assist_posting_pending:1}}).toArray();
+    return {stock:rows.map(r=>r.available_quantity),phase:lock?.phase||null,remaining:lock?.reservations?.length||0,
+      proofs:rows.map(r=>(r.stock_deduction_proofs||[]).some(p=>String(p.id)===String(lock?.owner))),
+      receipts:bills.length,credit:bills.filter(r=>String(r.customer_id)===String(customer)).map(r=>r.payment_pending),
+      total:bills.reduce((n,r)=>n+r.sales_total,0),pending:bills.filter(r=>r.assist_posting_pending).length,
+      movements:await db.collection('stocklogs').countDocuments(scope)};
+  };
+  const crash=async(stage,code)=>{
+    const server=await startCreditServer(t,stage);
+    await assert.rejects(server.send(route+'/confirm'),/fetch failed|socket|closed/i);
+    assert.equal(await server.exit,code);
+    return server.pid;
+  };
+  const before=await inspect(),first=await crash('reserved',72),reserved=await inspect();
+  assert.deepEqual(reserved.stock,[8,9]);
+  assert.equal(reserved.remaining,2);
+  await claims.updateOne(key,{$set:{started:new Date(Date.now()-121000)}});
+  const second=mode==='checkpoint loss'?await crash('checkpoint',77):await crash('restoring',76);
+  const partial=await inspect();
+  assert.equal(partial.remaining,mode==='checkpoint loss'?2:1);
+  assert.deepEqual(partial.stock,[10,9]);
+  assert.equal(partial.phase,'restoring');
+  const counter=[];
+  if(mode==='busy counter')for(let i=0;i<8;i++){
+    const bill=await ask('Sell one Tea for cash');
+    assert.equal(bill.receipt_summary?.total,25,bill.answer);
+    const receipt=await post('cash-sales/'+bill.cash_review+'/confirm',{revision:0,cash_received:25});
+    counter.push(receipt.sale_number);
+  }
+  if(mode==='missing proof')await items.updateOne({...scope,_id:ids[1]},{$unset:{stock_deduction_proofs:''}});
+  const prior=await inspect(),restart=await startCreditServer(t);
+  const status=await restart.send(route+'/status');
+  assert.deepEqual(await inspect(),prior);
+  const submissions=await Promise.all(Array.from({length:mode==='concurrent retries'?2:1},()=>restart.send(route+'/confirm')));
+  const retry=submissions.find(r=>r.status===200&&!r.duplicate)||submissions[0],after=await inspect();
+  const logs=await Promise.all(ids.map(view_item_id=>db.collection('stocklogs').find({...scope,view_item_id},
+    {projection:{_id:0,opening_balance:1,closing_balance:1,count:1,reference:1}}).sort({opening_balance:-1}).toArray()));
+  const balances=logs.map(rows=>rows.map(r=>[Number(r.opening_balance),Number(r.closing_balance),Number(r.count)]));
+  const replay=await restart.send(route+'/confirm');
+  assert.deepEqual(await inspect(),after);
+  const proof={mode,question,lines,processes:[first,second,restart.pid],before,reserved,partial,counter,prior,status,submissions,retry,after,replay,logs};
+  if(process.env.CREDIT_RECHECK_DIR)fs.writeFileSync(path.join(process.env.CREDIT_RECHECK_DIR,'basket-'+mode.replace(' ','-')+'.json'),JSON.stringify(proof,null,2));
+  if(mode==='missing proof'){
+    assert.equal(status.reserved,undefined);
+    assert.equal(retry.status,409);
+    assert.deepEqual(after,prior);
+    assert.deepEqual(balances,[[],[]]);
+    return;
+  }
+  if(counter.length){
+    assert.deepEqual(prior.proofs,[false,true]);
+    assert.equal(new Set(counter).size,8);
+  }
+  const tea=Array.from({length:counter.length},(_,n)=>[10-n,9-n,-1]);
+  tea.push([10-counter.length,8-counter.length,-2]);
+  assert.deepEqual(balances,[tea,[[10,9,-1]]]);
+  assert.equal(logs[0].at(-1).reference,logs[1][0].reference);
+  assert.deepEqual(logs[0].slice(0,-1).map(row=>row.reference),counter);
+  assert.equal(submissions.filter(r=>r.status===200&&!r.duplicate).length,1);
+  assert.ok(submissions.every(r=>r.status===200||r.status===409));
+  assert.equal(status.reserved,true);
+  assert.equal(retry.status,200);
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(after.stock,[8-counter.length,9]);
+  assert.equal(after.movements,2+counter.length);
+  assert.equal(after.receipts,1+counter.length);
+  assert.equal(after.total,100+25*counter.length);
+  assert.deepEqual(after.credit,[100]);
+  assert.equal(after.pending,0);
+  assert.equal(after.phase,null);
+});
+
 for(const [stage,code] of Object.entries({checking:71,reserved:72,inserting:75,inserted:73,posted:74}))
 test('credit checkout server restart after '+stage,{timeout:300000},async t=>{
   const {first,second,question,lines,inspect,customer}=await creditCheckoutPair(t,'parallel');

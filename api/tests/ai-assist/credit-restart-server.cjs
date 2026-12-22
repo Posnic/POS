@@ -42,6 +42,18 @@ async function start({ uri, secret, stopAt }) {
       result.release = () => process.exit(74);
       return result;
     };
+  } else if (stopAt === 'restoring' || stopAt === 'checkpoint') {
+    // Interrupt on either side of the first item's recovery checkpoint.
+    const proto = Object.getPrototypeOf(Base.database.collection('items'));
+    const write = proto.updateOne;
+    let restores = 0;
+    proto.updateOne = async function(filter, ...args) {
+      if (stopAt === 'checkpoint' && this.collectionName === 'credit_checkout_claims' &&
+          args[0]?.$pop?.reservations === -1) process.exit(77);
+      if (this.collectionName === 'items' && filter.stock_deduction_proofs && ++restores === 2)
+        process.exit(76);
+      return write.call(this, filter, ...args);
+    };
   } else if (stopAt === 'inserting') {
     require('../../src/repositories/sale.repository').create = () => process.exit(75);
   } else if (stopAt === 'reserved' || stopAt === 'inserted') {
