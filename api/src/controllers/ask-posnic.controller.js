@@ -997,6 +997,7 @@ class AskPosnicController {
           question,
         });
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        if (data.intent === 'stock_received') delete data.arrival_sources;
         return res.json({ type: 'success', data });
       }
       if (
@@ -1682,6 +1683,7 @@ class AskPosnicController {
               : await stockReceived.answer(req,clarification.tool.period || question,preferences);
             data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
             await platform.saveMessage(req,data.conversation_id,'assistant',data);
+            if (data.intent === 'stock_received') delete data.arrival_sources;
             return res.json({type:'success',data});
           }
           if (clarification.tool.intent === 'cancelled_invoices') {
@@ -3198,9 +3200,10 @@ class AskPosnicController {
     const catalogReports = require('../services/ai-assist-catalog-review');
     const hasActionButtons = rows.some(row => row.messages?.some(m => m.role === 'assistant' &&
       (m.payload?.action || m.payload?.presentation?.itemEditor)));
-    const [canOpenSavedReceipt, canOpenSupplierBalance, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
+    const [canOpenSavedReceipt, canOpenSupplierBalance, canOpenArrival, canOpenSavedPayment, visiblePeople, currentDirectory, destinations, accessMode] = await Promise.all([
       receipts.savedReceiptAccess(req, rows),
       supplierBalances.savedAccess(req,preferences,rows),
+      stockReceived.savedAccess(req,preferences,rows),
       require('../services/ai-assist-invoice-payment').savedPaymentAccess(req,preferences,rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
@@ -3285,6 +3288,7 @@ class AskPosnicController {
           (!openAccounts.intents.includes(intent) || (openAccounts.allowed(req,preferences,intent==='open_accounts') &&
             message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (intent!=='supplier_balances' || canOpenSupplierBalance(message.payload)) &&
+          (intent!=='stock_received' || canOpenArrival(message.payload)) &&
           (!orderCheck.intents.includes(intent) || (orderCheck.canRead(req,preferences) &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (!supplierPrices.intents.includes(intent) || (supplierPrices.canRead(req,preferences,intent) &&
@@ -3403,8 +3407,8 @@ class AskPosnicController {
             },
           };
         if (savedOrders) return {...message,payload:savedOrders};
-        if (intent==='supplier_balances') {
-          const {balance_refs, ...payload}=message.payload;
+        if (intent==='supplier_balances' || intent==='stock_received') {
+          const {balance_refs, arrival_sources, ...payload}=message.payload;
           return {...message,payload};
         }
         if (nameReport) return {...message,payload:catalogReports.savedNameReview(message.payload,req,preferences,accessMode)};

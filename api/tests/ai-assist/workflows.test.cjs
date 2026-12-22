@@ -57649,6 +57649,7 @@ test('delivery authorization changes after the first line prevent duplicate stoc
     record();
     assert.deepEqual(interrupted.rows,[]);
     assert.match(interrupted.answer,/incomplete/i);
+    assert.doesNotMatch(interrupted.answer,/BOX-A|BOX-B|×/i);
     return;
   }
   assert.deepEqual(after,replica?before:{stock:[balance,10],logs:1,received:[0,0],pending:false});
@@ -67737,6 +67738,86 @@ test('conversational scope preserves review boundaries and dates',async()=>{
   }
   assert.equal(value.measure('What is our inventory worth based on what I paid for it?'),'cost');
   assert.equal(value.measure('What is our inventory worth based on what I paid for it at West?'),'unsupported');
+});
+
+for(const change of ['legacy','receipt','product','assignment','log','deleted']){
+  test('incoming stock rechecks hidden sources in chat and history for '+change,async t=>{
+    const demo=require('../../src/services/demo-data'),features=db.collection('branch_features');
+    const previous=await features.findOne(scope);
+    const show=async value=>{
+      await features.updateOne(scope,{$set:{module_demo_data_enable:value}},{upsert:true});
+      demo.invalidate(license);
+    };
+    t.after(async()=>{
+      if(previous)await features.replaceOne({_id:previous._id},previous);
+      else await features.deleteOne(scope);
+      demo.invalidate(license);
+    });
+    await show(true);
+    const products=db.collection('items'),receipts=db.collection('receivings'),logs=db.collection('stocklogs');
+    const tea=await item('LEDGER-TEA',{name:'Tea'}),coffee=await item('LEDGER-COFFEE',{name:'Coffee'});
+    const reference=change==='legacy'?'R-DEMO-535':'ORDER-535';
+    const {insertedId:_id}=await receipts.insertOne({...scope,receiving_id:reference,receiving_status:'Received',
+      ...(change==='receipt'?{demo_pack:'sample'}:{})});
+    await receipts.insertOne({...scope,branch_id:otherBranch,receiving_id:'REAL-535',demo_pack:'other'});
+    const row={...scope,date:new Date(),action:'Add',process:'Receive Purchase',view_item_id:tea,item_name:'Tea',item_quantity:3};
+    const second=change==='product'||change==='assignment'?coffee:tea;
+    await logs.insertMany([{...row,reference:'REAL-535'},{...row,reference,item_quantity:10,view_item_id:String(second),
+      item_name:second===tea?'Tea':'Coffee',...(change==='log'?{demo_pack:'sample'}:{})}]);
+    if(change==='product')await products.updateOne({_id:coffee},{$set:{demo_pack:'sample'}});
+    const question='What stock arrived today?';
+    const initial=await ask(question);
+    assert.deepEqual(initial.presentation.rows,second===tea?[['Tea',13]]:[['Coffee',10],['Tea',3]]);
+    assert.ok(!JSON.stringify(initial).includes('arrival_sources'));
+    if(change==='assignment')await products.updateOne({_id:coffee},{$set:{branch_access:[{branch_id:otherBranch}]}});
+    if(change==='deleted')await receipts.updateOne({_id},{$set:{deleted:true}});
+    await show(false);
+    const fresh=await ask(question);
+    const history=async id=>(await call(assistant+'history/'+id)).messages.at(-1).payload;
+    const saved=await history(initial.conversation_id),current=await history(fresh.conversation_id);
+    const proof={question,change,initial:initial.presentation.rows,visible:fresh.presentation?.rows||[],answer:fresh.answer,
+      saved:saved.intent,fresh:current.intent};
+    if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/scope-'+change+'.json',JSON.stringify(proof,null,2));
+    assert.deepEqual(proof.visible,[['Tea',3]]);
+    assert.equal(saved.intent,'restricted');
+    assert.doesNotMatch(JSON.stringify(saved),/Coffee|Tea|arrival_sources/);
+    assert.equal(current.intent,'stock_received');
+    assert.deepEqual(current.presentation.rows,proof.visible);
+    assert.ok(!JSON.stringify(current).includes('arrival_sources'));
+    for(const page of [await call(assistant+'history'),(await call(assistant+'history?page=1')).chats]){
+      const original=page.find(chat=>chat._id===initial.conversation_id);
+      assert.equal(original.messages.at(-1).payload.intent,'restricted');
+    }
+    if(change==='assignment')await products.updateOne({_id:coffee},{$unset:{branch_access:''}});
+    if(change==='deleted')await receipts.updateOne({_id},{$unset:{deleted:''}});
+    await show(true);
+    assert.deepEqual((await history(initial.conversation_id)).presentation.rows,proof.initial);
+  });
+}
+
+test('incoming stock revalidates a large saved report within its original time window',async()=>{
+  const sku=await item('BULK-ARRIVAL');
+  const logs=db.collection('stocklogs'),date=new Date(Date.now()-2000);
+  const row={...scope,date,view_item_id:sku,item_name:'Bulk',item_quantity:1,action:'Add',process:'Receive Purchase'};
+  const source=await logs.insertMany(Array.from({length:1005},()=>({...row})));
+  const question='What stock arrived today?';
+  const report=await ask(question);
+  const history=async()=> (await call(assistant+'history/'+report.conversation_id)).messages.at(-1).payload;
+  assert.deepEqual(report.presentation.rows,[['Bulk',1005]]);
+  await logs.insertOne({...row,date:new Date(),item_quantity:2});
+  const saved=await history();
+  assert.deepEqual(saved.presentation.rows,report.presentation.rows);
+  assert.equal(saved.arrival_sources,undefined);
+  const last={_id:source.insertedIds[1004]};
+  await logs.updateOne(last,{$set:{deleted:true}});
+  const restricted=await history();
+  assert.equal(restricted.intent,'restricted');
+  const fresh=await ask(question);
+  assert.deepEqual(fresh.presentation.rows,[['Bulk',1006]]);
+  await logs.updateOne(last,{$unset:{deleted:''}});
+  assert.deepEqual((await history()).presentation.rows,report.presentation.rows);
+  if(process.env.RETURN_TOTAL_DIR)fs.writeFileSync(process.env.RETURN_TOTAL_DIR+'/scope-large.json',JSON.stringify({
+    question,original:report.presentation.rows,saved:saved.presentation.rows,hidden:restricted.intent,current:fresh.presentation.rows},null,2));
 });
 
 test('incoming stock reconciles a later reversal against the exact original delivery only',async()=>{

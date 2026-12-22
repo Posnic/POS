@@ -1,5 +1,6 @@
 'use strict';
 
+const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const receivings = require('../controllers/receivings.controller');
 const { moduleAccessAllowed } = require('../utils/access-resolver');
@@ -7,6 +8,9 @@ const platform = require('./ask-posnic-platform.service');
 const { periodFrom } = require('./ask-posnic.service');
 const { reportWindow } = require('./ai-assist-largest-bill');
 const { branchTimezone } = require('../utils/date-preference');
+const { purchaseScope, purchaseProductScope } = require('./purchase-visibility');
+const demo = require('./demo-data');
+const sourceLimit = 1000;
 
 // कल can mean yesterday or tomorrow. Only a completed goods receipt
 // disambiguates it here. Keep names, exclusions and other scopes intact.
@@ -62,28 +66,35 @@ function canRead(req) {
     receivings.checkPermission('receiving', 'read', req.user);
 }
 
-async function answer(req, question, preferences) {
-  if (!canRead(req) || !platform.capabilityAllowed(preferences, 'insights', req.user))
-    throw Object.assign(new Error('Receiving read access and AI Assist insights are required.'), {
-      statusCode: 403,
-    });
-  const { branchId, licenseId } = req.tenantContext;
-  const db = await BaseModel.getDb();
-  const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
-  if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
-  const timezone = branchTimezone(branch);
-  const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), timezone, branch);
-  const { copy, day } = require('./ai-assist-delivery-language').deliveryLabels(
-    req.body?.question || question, preferences.response_language, req.body?.client, range, timezone
-  );
-  const now = new Date();
-  const date = { $lte: new Date(Math.min(+now, +range.end_date)) };
-  if (range.start_date) date.$gte = range.start_date;
+// Older movement rows can have neither a product record nor a purchase.
+// Preserve that ledger history, but never count a known hidden source.
+async function sources(db, context) {
+  const { branchId, licenseId } = context;
   const scope = { license: licenseId, branch_id: branchId };
+  const visible = await purchaseScope(context);
+  const excluded = await db.collection('receivings').distinct('receiving_id', {
+    ...scope, $nor: [{ ...visible, training: { $ne: true }, is_training: { $ne: true } }],
+  }, { maxTimeMS: 15000 });
+  const blocked = excluded.filter(ref => typeof ref === 'string' && ref);
+  if (visible.receiving_id?.$not) blocked.push(visible.receiving_id.$not);
   const active = {
-    ...scope, ...await require('./demo-data').filterFor('stocklogs', req.tenantContext),
+    ...scope, ...await demo.filterFor('stocklogs', context),
     deleted: { $ne: true }, is_deleted: { $ne: true }, training: { $ne: true }, is_training: { $ne: true },
   };
+  const incoming = { ...active, action: 'Add', process: { $in: ['Add Receiving', 'Receive Purchase'] },
+    ...(blocked.length && { reference: { $nin: blocked } }) };
+  const products = await purchaseProductScope(context);
+  // One indexed lookup per product. Some installations saved its ID as text.
+  const productCheck = [
+    { $set: { productId: { $convert: { input: '$_id', to: 'objectId', onError: null, onNull: null } } } },
+    { $lookup: { from: 'items', localField: 'productId', foreignField: '_id',
+      pipeline: [{ $match: { $nor: [products] } }, { $project: { _id: 1 } }], as: 'hidden' } },
+  ];
+  return { scope, active, incoming, productCheck };
+}
+
+async function movements(db, visibility, date, now) {
+  const { scope, active, incoming, productCheck } = visibility;
   // Stock can move before the receipt settles on standalone installations.
   // A claim belongs to one attempt, even when the same purchase is retried.
   const pending = await db.collection('receivings').distinct('stock_movement_pending.token', {
@@ -92,7 +103,7 @@ async function answer(req, question, preferences) {
   const [result] = await db
     .collection('stocklogs')
     .aggregate([
-      { $match: { ...active, date, action: 'Add', process: { $in: ['Add Receiving', 'Receive Purchase'] } } },
+      { $match: { ...incoming, date } },
       { $project: { date: 1, action: 1, delivery_claim: 1, item_quantity: 1, view_item_id: 1, item_name: 1, reference: 1 } },
       // A reversal can land after the requested period. Match its exact
       // movement, never the reference shared by a later successful delivery.
@@ -126,6 +137,7 @@ async function answer(req, question, preferences) {
         $group: {
           _id: { $ifNull: [{ $toString: '$view_item_id' }, { name: '$item_name' }] },
           name: { $last: '$item_name' },
+          refs: { $push: '$_id' },
           quantity: { $sum: '$quantity' },
           pending: { $max: { $in: ['$delivery_claim', { $literal: pending }] } },
           invalid: { $sum: { $cond: [{ $and: [
@@ -134,6 +146,11 @@ async function answer(req, question, preferences) {
           ] }, 0, 1] } },
         },
       },
+      ...productCheck,
+      // An unfinished receipt still belongs to this outlet, even if the
+      // product was reassigned mid-delivery. Keep only the warning count.
+      { $match: { $or: [{ 'hidden.0': { $exists: false } }, { pending: true }] } },
+      { $project: { name: 1, quantity: 1, pending: 1, invalid: 1, refs: { $slice: ['$refs', sourceLimit + 1] } } },
       // An unreadable movement invalidates that item's entire total.
       // Count problems before limiting the display to the top 50.
       { $facet: {
@@ -149,7 +166,79 @@ async function answer(req, question, preferences) {
       } },
     ], { maxTimeMS: 15000, allowDiskUse: true })
     .toArray();
+  return result;
+}
+
+// For large reports store the original time window and a digest rather than
+// growing a chat document with every movement in the ledger.
+function signature(result) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(result)).digest('hex');
+}
+
+// Check displayed movements in one batch for the history page. Old snapshots
+// without source IDs cannot establish access to the goods they name.
+async function savedAccess(req, preferences, chats) {
+  if (!req.assistAccess.cloud || !canRead(req) || !platform.capabilityAllowed(preferences, 'insights', req.user))
+    return () => false;
+  const ids = new Set(), reports = new Map(), windows = new Map();
+  for (const chat of chats) for (const { role, payload } of chat.messages || []) {
+    if (role !== 'assistant' || payload?.intent !== 'stock_received' ||
+        payload.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
+    const refs = payload.arrival_sources;
+    if (refs?.signature && Number.isSafeInteger(refs.end) && (refs.start === null || Number.isSafeInteger(refs.start))) {
+      const key = JSON.stringify([refs.start, refs.end]);
+      if (!windows.has(key)) windows.set(key, []);
+      windows.get(key).push(payload);
+      continue;
+    }
+    if (!Array.isArray(refs) || refs.length > sourceLimit || refs.length < (payload.presentation?.rows?.length || 0) ||
+        refs.some(id => typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id))) continue;
+    reports.set(payload, refs);
+    for (const id of refs) ids.add(id);
+  }
+  const allowed = new Set();
+  if (!ids.size && !windows.size) return payload => reports.has(payload);
+  const visibility = await sources(req.db, req.tenantContext);
+  for (const snapshots of windows.values()) {
+    const { start, end } = snapshots[0].arrival_sources;
+    const date = { $lte: new Date(end), ...(start !== null && { $gte: new Date(start) }) };
+    const current = signature(await movements(req.db, visibility, date, new Date()));
+    for (const payload of snapshots)
+      if (current === payload.arrival_sources.signature) reports.set(payload, []);
+  }
+  if (ids.size) {
+    const { incoming, productCheck } = visibility;
+    const cursor = req.db.collection('stocklogs').aggregate([
+      { $match: { ...incoming, _id: { $in: Array.from(ids, id => new ObjectId(id)) } } },
+      { $group: { _id: { $toString: '$view_item_id' }, refs: { $push: '$_id' } } },
+      ...productCheck,
+      { $match: { 'hidden.0': { $exists: false } } },
+    ], { maxTimeMS: 15000 });
+    for await (const row of cursor) for (const id of row.refs) allowed.add(String(id));
+  }
+  return payload => reports.has(payload) && reports.get(payload).every(id => allowed.has(id));
+}
+
+async function answer(req, question, preferences) {
+  if (!canRead(req) || !platform.capabilityAllowed(preferences, 'insights', req.user))
+    throw Object.assign(new Error('Receiving read access and AI Assist insights are required.'), {
+      statusCode: 403,
+    });
+  const { branchId, licenseId } = req.tenantContext;
+  const db = await BaseModel.getDb();
+  const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  const timezone = branchTimezone(branch);
+  const range = reportWindow(question, receivedPeriod(question) || periodFrom(question), timezone, branch);
+  const { copy, day } = require('./ai-assist-delivery-language').deliveryLabels(
+    req.body?.question || question, preferences.response_language, req.body?.client, range, timezone
+  );
+  const now = new Date();
+  const date = { $lte: new Date(Math.min(+now, +range.end_date)) };
+  if (range.start_date) date.$gte = range.start_date;
+  const result = await movements(db, await sources(db, req.tenantContext), date, now);
   const { rows, issues: [issue] } = result;
+  const refs = rows.slice(0, 50).flatMap(row => row.refs);
   const tableRows=rows.slice(0,50).map(row=>[row.name || copy.unnamed,Number(Number(row.quantity).toFixed(9))]);
   const warning=issue ? copy.warning(issue) : '';
   const note=[warning,rows.length>50 ? copy.limit : ''].filter(Boolean).join(' ');
@@ -158,6 +247,9 @@ async function answer(req, question, preferences) {
   const answer=tableRows.length ? [summary,...tableRows.map(([name,quantity])=>'• '+name+' × '+quantity)].join('\n') : summary;
   return {
     intent: 'stock_received',
+    arrival_sources: refs.length <= sourceLimit ? refs.map(String) : {
+      start: date.$gte ? +date.$gte : null, end: +date.$lte, signature: signature(result),
+    },
     mode: 'direct',
     period: range.period,
     scope: { branch_id: String(branchId) },
@@ -171,4 +263,4 @@ async function answer(req, question, preferences) {
   };
 }
 
-module.exports = { matches, canRead, answer };
+module.exports = { matches, canRead, answer, savedAccess };
