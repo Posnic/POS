@@ -1,0 +1,152 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { isDemoMode } = require('../config/demo-mode');
+const BaseModel = require('../models/base.model');
+const sales = require('./sales.controller');
+const service = require('../services/sale.service');
+const paymentMethods = require('../services/payment-methods');
+const { policy } = require('../utils/currency');
+const { codes } = require('../utils/item-barcodes');
+const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
+const amount = (value) => Number.isFinite(value) && value >= 0;
+
+// Read-only adapter for the sandbox. All writes still go through POST /sales.
+module.exports = async function keyboardSale(req, res, next) {
+  try {
+    if (!isDemoMode()) return res.sendStatus(404);
+    if (!sales.checkPermission('sales', 'write', req.user)) return res.sendStatus(403);
+    await sales.ensureContext(req);
+    const scope = await sales.buildSaleContext(req);
+    const branch = scope.branchSettings;
+    const money = policy(branch);
+    const currencyCode = money.currencyCode || (money.currencySymbol === '₹' ? 'INR' : '');
+    if (
+      !scope.licenseId ||
+      !scope.branchId ||
+      !scope.userId ||
+      String(branch?._id) !== String(scope.branchId) ||
+      String(branch.license) !== String(scope.licenseId) ||
+      branch.table_options ||
+      !currencyCode
+    )
+      return res.status(409).json({ message: 'Use Classic for this branch.' });
+    const db = await BaseModel.getDb();
+    const license = new ObjectId(scope.licenseId);
+    const branchId = new ObjectId(scope.branchId);
+    const { register_id, items } = (req.method === 'GET' ? req.query : req.body) || {};
+    let register;
+    if (branch.cash_register_enable !== false) {
+      register =
+        validId(register_id) &&
+        scope.deviceId &&
+        (await db.collection('cashregister').findOne(
+          {
+            _id: new ObjectId(register_id),
+            license,
+            branch_id: branchId,
+            register_status: 'Opened',
+            current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+            lock_device_id: scope.deviceId,
+          },
+          { projection: { register_name: 1 } }
+        ));
+      if (!register)
+        return res.status(409).json({ message: 'Open your register in Classic first.' });
+    }
+    if (!(await paymentMethods.read(db, branch)).includes('Cash'))
+      return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
+    res.set('Cache-Control', 'no-store');
+    const filter = {
+      license,
+      'branch_access.branch_id': branchId,
+      del_status: { $nin: [1, '1', true] },
+      available_for_sale: { $ne: false },
+      item_status: 'active',
+    };
+    if (req.method === 'GET') {
+      const rows = await db
+        .collection('items')
+        .find(filter, {
+          projection: {
+            item_name: 1,
+            name: 1,
+            selling_price: 1,
+            itemid: 1,
+            barcode_id: 1,
+            barcodes: 1,
+          },
+        })
+        .sort({ item_name: 1, _id: 1 })
+        .limit(501)
+        .toArray();
+      if (rows.length > 500)
+        return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
+      return res.json({
+        branch: String(branchId),
+        user: String(scope.userId),
+        shop: branch.branch_name,
+        currency: currencyCode,
+        digits: money.currencyDigits,
+        registerName: register?.register_name,
+        registerId: register?._id,
+        catalog: rows.map((item) => ({
+          id: String(item._id),
+          name: String(item.item_name || item.name),
+          price: Number(item.selling_price),
+          sku: String(item.itemid || codes(item)[0] || ''),
+          barcodes: codes(item),
+        })),
+      });
+    }
+    const { extra_discount, extra_discount_type, customer_id } = req.body;
+    if (
+      !Array.isArray(items) ||
+      !items.length ||
+      items.length > 100 ||
+      customer_id ||
+      !amount(extra_discount) ||
+      !['price', 'percent'].includes(extra_discount_type) ||
+      items.some(
+        (line) =>
+          !validId(line?.item_id) ||
+          !Number.isSafeInteger(line.item_quantity) ||
+          line.item_quantity < 1 ||
+          !amount(line.sale_inline_discount_value ?? 0) ||
+          !amount(line.sale_inline_discount_pervalue ?? 0)
+      )
+    )
+      return res.status(422).json({ message: 'Check quantities and discounts.' });
+    const ids = items.map((line) => new ObjectId(line.item_id));
+    if (
+      (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
+    )
+      return res.status(422).json({ message: 'Check item availability.' });
+    const result = await service.previewSale(
+      {
+        dine_type: '',
+        register_id: register?._id?.toString() || '',
+        extra_discount,
+        extra_discount_type,
+        items: items.map(
+          ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          }) => ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          })
+        ),
+      },
+      scope
+    );
+    if (!result.status) return res.status(422).json({ message: result.message });
+    return res.json(result.data);
+  } catch (err) {
+    return next(err);
+  }
+};

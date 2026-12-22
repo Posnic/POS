@@ -1,0 +1,1544 @@
+import { mountKeyboard, cashCount } from './keyboard.mjs';
+import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
+import { mountRefund } from './refund.mjs';
+import { mountBalance } from './balance.mjs';
+import { mountDocumentBrowser } from './quote-browser.mjs';
+import { mountQuotation } from './quotation.mjs';
+import { mountHolds } from './holds.mjs';
+import { mountSaleNotes } from './sale-notes.mjs';
+import { mountTip, quotedDue, tipLabel } from './tips.mjs';
+import { mountLoyalty, outcome } from './loyalty.mjs';
+import { mountCoupon } from './coupon.mjs';
+import { mountCharges } from './charges.mjs';
+import { lineFields, mountLineDiscount, discountAmount, hasPercent, withoutPercent } from './line-discount.mjs';
+import { mountApproval } from './approval.mjs';
+import { mountCustomer } from './customer.mjs';
+import { mountQuantity } from './quantity.mjs';
+import { families, mountVariants } from './variants.mjs';
+import { mountWeight } from './weight.mjs';
+import { fitsStock, lineKey, mountUnits, remainingBase, showStock, stockAdjustment } from './units.mjs';
+import { mountDrawer } from './drawer.mjs';
+import { mountReceipt } from './receipt.mjs';
+import { mountSaleTime } from './sale-time.mjs';
+import { mountCamera } from './camera.mjs';
+import { mountBarcode } from './barcode.mjs';
+import { registerRecovery } from './register.mjs';
+import { mountShortcuts } from './shortcuts.mjs';
+// The host provides the authorized catalog page, checkout service and configured keys.
+export function mountSale(root, { keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+    const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
+        minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
+    const life = new AbortController();
+    const on = (node, event, fn) => node.addEventListener(event, fn, { signal: life.signal });
+    root.classList.add('modern-sale');
+    root.innerHTML = `
+      <header><strong></strong><span>New sale</span><button id="open-guide" aria-haspopup="dialog" aria-keyshortcuts="Alt+/">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8"/></svg><bdi></bdi>
+      </button><button id="about-design" aria-haspopup="dialog">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v2m-2 2h2v6m-2 0h4"/></svg><bdi></bdi>
+      </button><button id="classic">Classic</button></header>
+      <dialog id="design-story" aria-labelledby="story-title">
+        <form method="dialog">
+          <h2 id="story-title">Posnic</h2>
+          <h3>GPT 6.3 Astra</h3>
+          <p>Our proposed design name for Posnic. Keep the next action easy to find and every amount easy to check, from the first sale of the day to the last.</p>
+          <button>Close</button>
+        </form>
+      </dialog>
+      <section id="products" aria-label="Products" tabindex="-1">
+        <div id="receipt-status" aria-live="polite"></div>
+        <div class="search">
+          <div><label for="product-query">Search products</label>
+            <button id="shelf-photos" type="button" aria-pressed="true" aria-controls="product-results">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 6-5 3 2 4-5 4 5"/>
+              </svg><bdi></bdi>
+            </button>
+            <button id="scan-camera" hidden aria-label="Scan with camera" title="Scan with camera" aria-haspopup="dialog">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+            </button>
+            <button id="barcode-mode" aria-pressed="false" title="Search only exact barcodes">Barcode</button>
+          </div>
+          <div><input id="product-query" type="search" autocomplete="off" placeholder="Name, SKU or barcode">
+            <button id="lookup-code" hidden>Find</button>
+          </div>
+          <div id="scan-notice" aria-live="polite"></div>
+        </div>
+        <dialog id="barcode-picker" aria-labelledby="barcode-title">
+          <h2 id="barcode-title">Choose a product</h2>
+          <p>Shared barcode · <bdi id="scanned-code"></bdi></p>
+          <div id="barcode-options"></div>
+          <button id="cancel-scan" autofocus>Cancel</button>
+        </dialog>
+        <div id="product-feedback">
+          <p aria-live="polite" aria-atomic="true"></p>
+          <button id="retry-products" hidden></button>
+          <button id="reset-products" hidden></button>
+        </div>
+        <div class="shelf" id="product-results"></div>
+        <nav id="pages" aria-label="Product pages" hidden>
+          <button id="previous-products">Previous</button><span aria-live="polite"></span><button id="next-products">Next</button>
+        </nav>
+      </section>
+      <button id="open-cart" class="primary" aria-controls="sale-cart">
+        <span>View cart</span><b></b>
+      </button>
+      <aside id="sale-cart" aria-label="Cart">
+        <div class="cart-heading">
+          <h1>Cart</h1><bdi class="line-count"></bdi>
+          <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
+          <button id="back-products" aria-controls="products">Back to products</button>
+        </div>
+        <label>Customer<select><option value="">Walk-in</option></select></label>
+        <button id="edit-sale-customer" hidden aria-haspopup="dialog"></button>
+        <dialog id="customer-picker" aria-labelledby="find-title">
+          <h2 id="find-title">Find customer</h2>
+          <label>Name or phone<input type="search" autocomplete="off"></label>
+          <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
+        </dialog>
+        <div id="seller-selection" hidden></div>
+        <div class="lines"></div>
+        <div class="cart-guide">
+          <div>
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 4h2l3 12h11l2-9H6M9 11h9M12 8v7m4-7v7"/>
+              <circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>
+            </svg>
+            <strong></strong><span></span>
+          </div>
+        </div>
+        <div id="stock-notice" aria-live="polite"></div>
+        <div role="status"></div>
+        <div class="discount"><label>Order discount<input aria-describedby="discount-policy" inputmode="decimal" placeholder="0"></label>
+          <button aria-label="Fixed discount" aria-pressed="true"></button>
+          <button aria-label="Percentage discount" aria-pressed="false">%</button>
+        </div>
+        <div id="discount-policy" aria-live="polite"></div>
+        <label id="discount-reason" hidden>Discount note (optional)<input id="discount-note" autocomplete="off"></label>
+        <div class="total">Total <output></output></div>
+        <button class="primary" id="review" disabled>Review cash payment</button>
+      </aside>
+      <dialog id="cash" aria-labelledby="cash-title"><div class="cash-heading"><h2 id="cash-title">Cash payment</h2>
+        <button type="button" id="payment-note" aria-haspopup="dialog"></button></div>
+        <p></p><div class="tender-body"><div class="tender-methods"><button id="use-wallet" aria-pressed="false" hidden></button>
+        <button id="split-toggle" aria-expanded="false" aria-controls="split-panel" hidden>Other payment methods</button>
+        <div id="split-panel" hidden><div></div><small role="status" dir="auto" id="split-note"></small></div>
+        <button id="pay-later" aria-expanded="false" aria-controls="credit-review" hidden>Pay later</button>
+        <div id="credit-review" hidden>
+          <label>Cash received today<input id="credit-cash" inputmode="decimal" autocomplete="off" aria-describedby="credit-help"></label>
+          <small id="credit-help" role="status" aria-atomic="true"></small>
+        </div>
+        </div><dl aria-live="polite"></dl></div>
+        <div id="split-due" role="status" hidden><span>Cash due</span><bdi></bdi></div>
+        <div id="change-panel" hidden>
+          <label>Cash received<input id="cash-given" inputmode="decimal" autocomplete="off" aria-describedby="change-result"></label>
+          <div id="change-result" dir="auto" role="status" aria-atomic="true"></div>
+        </div><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div id="cash-notes" hidden></div><div role="alert"></div>
+        <button type="button" id="sale-time" aria-haspopup="dialog" hidden></button>
+        <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
+      </dialog>`;
+    const get = selector => root.querySelector(selector);
+    const search = get('.search input'), customer = get('select'), discount = get('.discount input');
+    get('header span').textContent = t('lang_new_sale', 'New sale');
+    function headerAction(id,label) {
+        const control=get(id);
+        control.title=label;
+        control.setAttribute('aria-label',label);
+        control.querySelector('bdi').textContent=label;
+    }
+    headerAction('#about-design',t('lang_about','About'));
+    headerAction('#open-guide',t('lang_shortcut_title','Shortcuts'));
+    get('#classic').textContent=t('lang_modern_keys_classic','Classic');
+    get('#design-story button').textContent=t('lang_close','Close');
+    get('#products').setAttribute('aria-label', t('lang_products', 'Products'));
+    get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
+    get('#shelf-photos bdi').textContent=t('lang_item_photos_title','Photos');
+    get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
+    get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
+    get('#cancel').textContent = t('lang_back_title', 'Back');
+    customer.parentElement.firstChild.nodeValue = t('lang_newcustomer_title', 'Customer');
+    get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
+    get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
+    get('#change-panel label').firstChild.nodeValue = t('lang_modern_cash_received', 'Cash received');
+    get('#split-due span').textContent = t('lang_modern_cash_due', 'Cash due');
+    const walkIn = t('lang_walk_in_customer', 'Walk-in');
+    customer.options[0].textContent = walkIn;
+    const viewCart = t('lang_modern_view_cart', 'View cart');
+    get('.cart-guide strong').textContent=t('lang_no_items','No items');
+    get('.cart-guide span').textContent=t('lang_scan_barcode_or_search_products','Scan barcode or search products');
+    const cartTitle = t('lang_modern_cart', 'Cart');
+    get('#sale-cart').setAttribute('aria-label', cartTitle);
+    get('.cart-heading h1').textContent = cartTitle;
+    get('#back-products').textContent = t('lang_modern_back_products', 'Back to products');
+    get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
+    search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
+    const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
+    const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
+    const notes=mountSaleNotes(root,{on,t});
+    get('#discount-reason').firstChild.nodeValue=t('lang_discountnote_title','Discount note (optional)');
+    const note = get('#discount-note'), policy = get('#discount-policy');
+    const fixed = get('.discount button'), percent = get('.discount button:last-child');
+    const saleTime = mountSaleTime(root,{zone:saleTimeZone,locale,on,t,onCorrected(){
+        get('#cash [role=alert]').textContent='';
+        showTender(!!quote.wallet);
+        if (get('#sale-time').hidden) {
+            const target = !changePanel.hidden ? given : !creditPanel.hidden ? received : get('#cancel');
+            target.focus();
+        }
+    }});
+    const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
+    const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
+    const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,digits,readReceipt,findReceipt,browseReceipts,lockedReceipt,correctPayment,correctBill,requestApproval,money,
+        corrected(sale,result){
+            refreshPrices();
+            if(cart.size)return;
+            for(const target of [status,get('#receipt-status')]){
+                if(target.querySelector('.receipt-number')?.textContent!=='#'+sale.sale_number)continue;
+                target.textContent=result.saved?t('lang_retail_updated','Bill updated'):t('lang_retail_check','Check this bill');
+                appendNumber(sale.sale_number,target);
+                receipt.offer(sale,target);
+            }
+        },receiptShare,receiptDesign,previewReceiptQr,onBusy:controls});
+    const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,
+        pickUnit:(item,stock)=>chooseUnit(item,false,stock),
+        measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
+        pointsChanged(number){
+            // A receipt's post-sale balance and change are stale after a return.
+            for(const target of [status,get('#receipt-status')]){
+                if(target.querySelector('.receipt-number')?.textContent==='#'+number &&
+                    target.firstChild?.nodeType===3)
+                    target.firstChild.nodeValue=t('lang_modern_refund_recorded','Refund recorded.')+' ';
+            }
+        },
+        exchanged(result){
+            for(const target of [status,get('#receipt-status')]){
+                target.textContent=(result.return_only?t('lang_exchange_kept','Return kept. No replacement sale.'):t('lang_exchange_done','Exchange recorded'))+' · ';
+                appendNumber(result.sale_number,target);
+                receipt?.offer(result,target);
+                refund.offer(result,target);
+            }
+        }
+    });
+    const status = get('[role=status]'), output = get('output'), lines = get('.lines');
+    let customerEntry, deferred, customerIssue, receiptPhone;
+    const cart = new Map();
+    const shortages=new Set();
+    let charges=[];
+    const renderCharges = chargesEnabled ? mountCharges(root,{
+        t,on,signal:life.signal,money,locale,currency,digits,
+        price:entries=>preview({...saleDraft(),charges:entries}),
+        apply:entries=>{charges=entries;update();}
+    }) : undefined;
+    let couponCode='';
+    const sellerMount=get('#seller-selection');
+    const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
+        if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
+    },t);
+    seller?.applyCode.classList.add('primary');
+    const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
+    const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
+    let points;
+    const renderPoints=mountLoyalty(root,{
+        on,signal:life.signal,money,locale,customerName:customerLabel,
+        async price(used) {
+            const draft={...saleDraft(),redeem_points:used};
+            const pricing=await preview(draft);
+            return {loyalty:pricing.loyalty,due:quotedDue(pricing,draft,t)};
+        },
+        apply:offer=>{points=offer;update();}
+    });
+    const coupon = couponsEnabled ? mountCoupon(root,{
+        t,on,signal:life.signal,money,
+        customerName:customerLabel,
+        chooseCustomer:findCustomers ? ()=>picker.showModal() : undefined,
+        price:code=>preview({...saleDraft(),coupon_code:code}),
+        apply:code=>{couponCode=code;update();}
+    }) : undefined;
+    let tip;
+    const renderTip = tipsEnabled ? mountTip(root, {
+        on, t, money, currency, digits, locale,
+        apply(value) { tip=value; update(); }
+    }) : undefined;
+    const compact = window.matchMedia('(max-width: 760px)');
+    const openCart = get('#open-cart');
+    const backProducts = get('#back-products');
+    function ready() {
+        keyboard.sync();
+        // Keep F2 available even when the cashier opts out of input focus.
+        const target = autoFocus || search.value ? search : get('#products');
+        target.focus({preventScroll:true});
+        // Closing nested pickers can restore DOM focus without a text caret.
+        if (target === search && !search.value) search.setSelectionRange(0,0);
+    }
+    // Reveal only inside the basket. Scanners must keep their caret and the
+    // page must not scroll away from the payment controls.
+    function revealLine(row) {
+        if (!row || !lines.clientHeight) return;
+        const viewport=lines.getBoundingClientRect(), box=row.getBoundingClientRect();
+        if (box.top<viewport.top || box.height>viewport.height) lines.scrollTop+=box.top-viewport.top;
+        else if (box.bottom>viewport.bottom) lines.scrollTop+=box.bottom-viewport.bottom;
+    }
+    function showCart(active) {
+        root.classList.toggle('show-cart',active);
+        if (active) revealLine(lines.querySelector('[data-recent]'));
+    }
+    on(openCart,'click',() => {
+        showCart(true);
+        backProducts.focus();
+    });
+    on(backProducts,'click',() => {
+        showCart(false);
+        search.focus();
+    });
+    on(compact,'change',() => {
+        // These dialogs are mounted outside the cart. Keep their openers
+        // visible so the browser can restore focus on dismissal.
+        showCart(compact.matches && (get('aside').contains(document.activeElement) || !!get('#sale-coupon[open],#sale-charges[open]')));
+    });
+    on(window,'beforeunload',event => {
+        // An uncertain submission is already in the journal. Reload opens recovery.
+        if (!uncertain && (refund?.pending || receipt?.pending || deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+    });
+    function amountDue(text) {
+        output.textContent = text;
+        openCart.querySelector('b').textContent = text;
+    }
+    let revision = 0, quote, scanning = false, cameraOpen = false, pending = false, uncertain = false, percentage = false;
+    get('strong').textContent = get('strong').title = registerName || shop;
+    get('strong').dir = 'auto';
+    if (registerName) {
+        const label=get('header span');
+        label.textContent = shop;
+        label.title = shop;
+        label.dir = 'auto';
+        label.classList.add('shift-shop');
+    }
+    fixed.textContent = currency;
+    for (const c of customers) customer.add(new Option(c.name, c.id));
+    const picker = get('#customer-picker');
+    if (findCustomers) {
+        const trigger = button(t('lang_choose_customer_2', 'Choose customer'), walkIn, () => picker.showModal());
+        trigger.id = 'choose-customer';
+        customer.hidden = true;
+        customer.after(trigger);
+        const input = get('#customer-picker input'), results = get('#customer-picker div');
+        let timer, generation = 0;
+        const edit=get('#edit-sale-customer');
+        if (createCustomer && Array.isArray(customerFields)){
+            edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_newcustomer_title','Customer');
+            customerEntry=mountCustomer(root,{fields:customerFields,create:createCustomer,on,picker,select,search:input,
+                current:()=>deferred,issue:()=>customerIssue,edit,t});
+        }
+        function select(person) {
+            if (customer.value!==person.id) points=undefined;
+            customerIssue=undefined;
+            deferred=person.draft;
+            receiptPhone=person.receiptPhone;
+            edit.hidden=!deferred;
+            customer.replaceChildren(new Option(person.name, person.id));
+            trigger.textContent = person.name+(deferred?' · Save with sale':'');
+            trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + person.name);
+            picker.close();
+            update();
+            coupon?.customerChanged();
+        }
+        function reset() {
+            clearTimeout(timer);
+            generation++;
+            results.replaceChildren(button(walkIn, walkIn, () => select({name:walkIn, id:''})));
+        }
+        reset();
+        on(get('#cancel-find'), 'click', () => picker.close());
+        on(picker, 'close', () => { input.value = ''; reset(); });
+        on(input, 'input', () => {
+            reset();
+            const token = generation, query = input.value.trim();
+            if (!query) return;
+            results.textContent = 'Searching…';
+            timer = setTimeout(async () => {
+                try {
+                    const matches = await findCustomers(query);
+                    if (token !== generation || life.signal.aborted) return;
+                    results.replaceChildren(...matches.map(c => button(c.name, c.name, () => select(c))));
+                    if (!matches.length) results.textContent = 'No matching customers';
+                } catch (error) {
+                    if (token === generation) results.textContent = error.message;
+                }
+            }, 180);
+        });
+    } else picker.remove();
+
+    function button(label, text, action) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.setAttribute('aria-label', label);
+        b.onclick = action;
+        return b;
+    }
+    let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
+    let visibleCatalogue;
+    const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
+    const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
+    const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
+    pages.setAttribute('aria-label',t('lang_product_pages','Product pages'));
+    previous.textContent=t('lang_previous','Previous');
+    next.textContent=t('lang_next','Next');
+    let page=firstPage, paging=false;
+    function pager() {
+        pages.hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
+        if (pages.hidden) return;
+        previous.disabled=paging || !page.offset;
+        next.disabled=paging || page.next===null;
+        pages.querySelector('span').textContent=paging ? t('lang_loading_2','Loading...') : number(page.offset+1)+'–'+number(page.offset+families(page.products).length);
+    }
+    async function load(offset, refresh=false) {
+        if (paging || offset===null) return;
+        variants.close();
+        const token=++searchVersion;
+        paging=true;
+        pager();
+        get('#scan-notice').textContent='';
+        try {
+            const result=await loadTiles(offset);
+            if (token!==searchVersion || life.signal.aborted) return;
+            page=result;
+            if (refresh) {
+                paging=false;
+                pager();
+                // A new search or scan takes priority over refreshing the shelf.
+                if (!get('.shelf').contains(document.activeElement)) renderShelf(page.products);
+                return;
+            }
+            shelf();
+            get('.shelf').scrollTop=0;
+            (get('.shelf button') || search).focus({preventScroll:true});
+        } catch (error) {
+            if (token===searchVersion && !life.signal.aborted) {
+                get('#scan-notice').textContent=t('lang_could_not_load_try_again','Could not load - try again.');
+                paging=false;
+                pager();
+                if (!refresh) (offset>page.offset ? next : previous).focus();
+            }
+        }
+    }
+    function refreshPrices() {
+        if (page && loadTiles && !search.value.trim() && !paging) load(page.offset,true);
+    }
+    on(previous,'click',()=>load(Math.max(0,page.offset-48)));
+    on(next,'click',()=>load(page.next));
+    async function selectProduct(product) {
+        if (!await addProduct(product,true)) return;
+        search.value='';
+        shelf();
+        ready();
+    }
+    const photos=get('#shelf-photos');
+    on(photos,'click',()=>{
+        const first=Array.from(grid.children).find(el=>el.offsetTop+el.offsetHeight>grid.scrollTop+grid.offsetTop);
+        const list=grid.classList.toggle('price-list');
+        photos.setAttribute('aria-pressed',String(!list));
+        if(first && grid.scrollHeight>grid.clientHeight)grid.scrollTop=first.offsetTop-grid.offsetTop;
+    });
+    const grid=get('.shelf'), productFeedback=get('#product-feedback'), message=productFeedback.querySelector('p');
+    const retryProducts=get('#retry-products'), resetProducts=get('#reset-products');
+    search.setAttribute('aria-controls',grid.id);
+    retryProducts.textContent=t('lang_desktop_retry','Try again');
+    resetProducts.textContent=t('lang_all_items','All items');
+    on(retryProducts,'click',()=>{ search.focus(); shelf(); });
+    on(resetProducts,'click',()=>{ search.value=''; search.focus(); shelf(); });
+    function searchState(state, text='') {
+        productFeedback.dataset.state=state;
+        message.textContent=text;
+        grid.setAttribute('aria-busy',String(state==='loading'));
+        retryProducts.hidden=state!=='error';
+        resetProducts.hidden=!search.value.trim() || !['error','empty'].includes(state);
+    }
+    function shelf() {
+        variants.close();
+        paging=false;
+        pager();
+        clearTimeout(searchTimer);
+        runSearch=undefined;
+        const version = ++searchVersion;
+        waiting = acceptUnique = false;
+        const term = search.value.trim();
+        if(term)visibleCatalogue=undefined;
+        get('#lookup-code').hidden = !barcode?.exact();
+        if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
+            searchState('idle');
+            grid.textContent = 'Press Enter or Find to check this barcode.';
+            return;
+        }
+        if (products && term) {
+            waiting = true;
+            grid.replaceChildren();
+            searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
+            runSearch = async () => {
+                runSearch=undefined;
+                try {
+                    const matches = await products(term);
+                    if (life.signal.aborted || version !== searchVersion) return;
+                    waiting = false;
+                    renderShelf(matches);
+                    keyboard.resultsReady();
+                    if (acceptUnique && document.activeElement === search && matches.length === 1)
+                        get('.shelf button').click();
+                } catch {
+                    if (version !== searchVersion || life.signal.aborted) return;
+                    waiting = false;
+                    searchState('error',t('lang_could_not_load_try_again','Could not load - try again.'));
+                }
+            };
+            searchTimer = setTimeout(runSearch,120);
+            return;
+        }
+        if (!term) {
+            // A completed sale clears the query a second time. Keep the existing
+            // tiles and their loaded images when the same page is still visible.
+            const items=page ? page.products : catalog;
+            if(visibleCatalogue===items && grid.childElementCount) return;
+            return renderShelf(items);
+        }
+        renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
+            s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
+    }
+    function renderShelf(matches) {
+        visibleCatalogue=search.value.trim()?undefined:matches;
+        const fragment=document.createDocumentFragment();
+        for (const group of search.value.trim() ? matches.map(item=>[item]) : families(matches)) {
+            const product=group[0];
+            const family=group.length>1;
+            const label=family ? product.parent || product.name.split(' / ')[0] : product.name;
+            const prices=group.map(p=>p.price);
+            const range=family && Math.min(...prices)!==Math.max(...prices);
+            const display=range ? money(Math.min(...prices))+' – '+money(Math.max(...prices)) : money(product.price);
+            const count=family ? t('lang_options','Options')+' '+number(group.length) : '';
+            const b=button([label,display,count].filter(Boolean).join(' '),label,()=>selectProduct(product));
+            if (family) variants.bind(b,group,label);
+            const price = document.createElement('b');
+            price.textContent = display;
+            if (product.image) {
+                const image=document.createElement('img');
+                image.alt='';
+                image.src=product.image;
+                b.prepend(image);
+            }
+            b.append(price);
+            if (family) {
+                const badge=document.createElement('span');
+                badge.textContent=count;
+                b.append(badge);
+            }
+            fragment.append(b);
+        }
+        grid.replaceChildren(fragment);
+        if (!matches.length) searchState('empty',t('lang_sl_no_matches','No matching products.'));
+        else if (search.value.trim()) searchState('results',
+            t('lang_products','Products')+' '+new Intl.NumberFormat(locale).format(matches.length));
+        else searchState('idle');
+    }
+    function remaining(product) {
+        return remainingBase(product,cart);
+    }
+    const chooseUnit = mountUnits(root,{t,money,locale,remaining,on,signal:life.signal});
+    const weigh = mountWeight(root,{
+        on,signal:life.signal,scale,locale,digits,money,remaining,
+        async price(item,quantity) {
+            const quote = await preview({
+                items:[{item_id:item.id,item_quantity:quantity,item_unit:item.selectedUnit,line_id:'weight_preview'}],
+                customer_id:customer.value, extra_discount:0, extra_discount_type:'price'
+            });
+            return quote.items[0].total;
+        }
+    });
+    const promptQuantity = askQuantity && mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+    let keyboardPrompt=promptQuantity;
+    async function editCount(row,initial){
+        const line=[...cart.values()].find(entry=>entry.row===row);
+        if(!line || pending || scanning || cameraOpen || get('dialog[open]'))return;
+        if(line.item.weighed){
+            row.querySelector('.edit-weight')?.click();
+            return;
+        }
+        // Manual replacement uses the same unit and stock checks as Ask quantity.
+        // Without that setting, the sale API accepts whole units only.
+        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+        const {item,count}=line;
+        const value=await keyboardPrompt(askQuantity ? item : {...item,whole:true},count,true,initial);
+        if(!value || !row.isConnected || cart.get(lineKey(item))!==line)return;
+        if(value!==count && !change(item,value-count))return;
+        search.focus();
+        if(!search.value)search.setSelectionRange(0,0);
+    }
+    async function addProduct(product,manual=false) {
+        let item=product;
+        if (product.units?.length) item=await chooseUnit(product,manual && askQuantity);
+        if (!item) return false;
+        if (!item.weighed) {
+            if (!manual || !promptQuantity) return change(item,1);
+            const value = await promptQuantity(item,cart.get(lineKey(item))?.count);
+            return !!value && change(item,value);
+        }
+        if (!item.selectedUnit) item={...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
+        const quantity=await weigh(item);
+        return !!quantity && change(item,quantity);
+    }
+    function change(product, delta) {
+        get('#stock-notice').textContent = '';
+        get('#scan-notice').textContent = '';
+        if (delta > 0 && !fitsStock(delta,product.factor??1,remaining(product))) {
+            const message = product.name + ' · Not enough stock';
+            get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
+            return false;
+        }
+        const key = lineKey(product);
+        const previous = cart.get(key);
+        const qty = Number(((previous?.count || 0) + delta).toFixed(3));
+        if (askQuantity && qty > 100000) {
+            get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent =
+                product.name + ' · The line limit is 100,000.';
+            return false;
+        }
+        if (qty > 0) cart.set(key, {item:product, count:qty, adjustment:previous?.adjustment,
+            lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
+        else cart.delete(key);
+        lines.replaceChildren();
+        for (const line of cart.values()) {
+            const {item,count}=line;
+            const row = document.createElement('div');
+            line.row=row;
+            const name = document.createElement('b');
+            const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
+            const description=document.createElement('bdi');
+            description.textContent=label;
+            name.append(description);
+            if (line===cart.get(key)) row.dataset.recent='';
+            const heading = document.createElement('div');
+            heading.className = 'line-heading';
+            heading.append(name);
+            if (editLine) {
+                const action = button('Discount for '+label,'Discount',()=>editLine({
+                    summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
+                        ' × '+money(line.price??item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
+                    value:line.adjustment,
+                    price:value=>preview(saleDraft(line,value)),
+                    apply:value=>{
+                        if (cart.get(lineKey(item))!==line) return;
+                        line.adjustment=value;
+                        describeDiscount(line);
+                        update();
+                    }
+                }));
+                action.className='edit-discount';
+                action.setAttribute('aria-haspopup','dialog');
+                heading.append(action);
+                line.action=action;
+                describeDiscount(line);
+            }
+            const amount = document.createElement('span');
+            const unitPrice=document.createElement('bdi');
+            amount.append(unitPrice);
+            const unit = item.selectedUnit || item.baseUnit;
+            line.showPrice=price=>{
+                line.price=price;
+                unitPrice.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' ' + t('lang_each', 'each'));
+            };
+            line.showPrice(item.price);
+            if (item.weighed) {
+                const countText = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
+                const edit = button('Edit weight for ' + label, countText + ' ' + item.selectedUnit, async () => {
+                    const value = await weigh(item,count);
+                    if (value) change(item,value-count);
+                });
+                edit.className = 'edit-weight';
+                edit.setAttribute('aria-haspopup','dialog');
+                row.append(heading,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
+                lines.append(row);
+                if (!scanning && product === item) edit.focus();
+                continue;
+            }
+            if (promptQuantity) {
+                const text = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
+                const edit = button('Edit quantity for '+label+', '+text,text,async()=>{
+                    const value = await promptQuantity(item,count,true);
+                    if (value) change(item,value-count);
+                });
+                edit.className = 'edit-quantity';
+                edit.setAttribute('aria-haspopup','dialog');
+                row.append(heading,amount,button(t('lang_decrease','Decrease')+' '+label,'−',()=>change(item,-Math.min(1,count))),
+                    edit,button(t('lang_increase','Increase')+' '+label,'+',()=>change(item,1)));
+                lines.append(row);
+                if (!scanning && product === item) edit.focus();
+                continue;
+            }
+            const quantity = document.createElement('span');
+            quantity.tabIndex = -1;
+            quantity.setAttribute('role','spinbutton');
+            quantity.setAttribute('aria-label', 'Quantity for ' + label);
+            quantity.setAttribute('aria-valuenow', count);
+            quantity.setAttribute('aria-valuemin', 0);
+            quantity.textContent = count;
+            row.append(heading, amount, button(t('lang_decrease','Decrease')+' ' + label, '−', () => change(item, -1)),
+                quantity, button(t('lang_increase','Increase')+' ' + label, '+', () => change(item, 1)));
+            lines.append(row);
+            if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
+        }
+        keyboard.render(cart,key);
+        refreshQuantityKey();
+        if (scanning && qty) revealLine(cart.get(key)?.row);
+        if (!qty && !compact.matches) ready();
+        else if (!qty) backProducts.focus();
+        update();
+        if (delta<0 && shortages.size) stockCorrection()?.focus();
+        return true;
+    }
+    function resetCart() {
+        seller?.reset();
+        cart.clear();
+        shortages.clear();
+        customerIssue=undefined;
+        deferred=undefined;
+        receiptPhone=undefined;
+        get('#edit-sale-customer').hidden=true;
+        get('#stock-notice').textContent = get('#scan-notice').textContent = '';
+        lines.replaceChildren();
+        customer.value = discount.value = search.value = '';
+        if (findCustomers) {
+            customer.replaceChildren(new Option(walkIn, ''));
+            get('#choose-customer').textContent = walkIn;
+            get('#choose-customer').setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer'));
+        }
+        mode(false);
+    }
+    const recoverShift=registerRecovery(root,{on,resumeRegister,registerName,signal:life.signal});
+    const precision=digits ?? new Intl.NumberFormat(locale,{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+    const scaleMoney=10**precision;
+    const amounts=tenderAmounts(locale,precision);
+    function appendNumber(value,...targets){
+        for(const target of targets){
+            const number=document.createElement('bdi');
+            number.dir='ltr';
+            number.className='receipt-number';
+            number.textContent='#'+value;
+            target.append(' ',number);
+        }
+    }
+    const balance=reviewBalance && mountBalance(root,{
+        on,reviewBalance,settleBalance,money,locale,amounts,scale:scaleMoney,t,
+        busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
+        saved:(message,bill)=>{
+            const mobileStatus=get('#receipt-status');
+            status.textContent=mobileStatus.textContent=message;
+            appendNumber(bill.sale_number,status,mobileStatus);
+            receipt?.offer(bill,status,mobileStatus);
+            showCart(false);
+            ready();
+        }
+    });
+    if(receipt && (refund || balance))receipt.connectActions(refund,balance);
+    function showPaymentStatus(summary,saved) {
+        const mobileStatus=get('#receipt-status');
+        for(const target of [status,mobileStatus]) {
+            target.textContent=summary;
+            if(saved?.register_review_required) {
+                const warning=document.createElement('strong');
+                warning.className='register-warning';
+                warning.textContent=t('lang_register_sale_review','Sale saved. Check the Cash Register entry. Do not charge again.');
+                target.prepend(warning);
+            }
+        }
+    }
+    const holdControls=hold && mountHolds(root,{t,notes,
+        recoverShift,
+        seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
+        current:()=>quote,
+        busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
+        refresh:update,
+        saved:(message,edited,settled)=>{
+            if(settled)drawer?.afterSale(settled);
+            resetCart();
+            showPaymentStatus(message,settled);
+            if(settled?.sale_number)receipt?.offer(settled,status,get('#receipt-status'));
+            showCart(false);
+            shelf();
+            if(edited)refreshPrices();
+            ready();
+        }
+    });
+    if (holdControls) {
+        get('#parked').textContent = t('lang_parked_title', 'Parked');
+        get('#hold-sale').textContent = t('lang_hold_sale', 'Hold');
+    }
+    if (balance) {
+        get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
+    }
+    const browseInvoices=invoiceClient && mountDocumentBrowser(root,{
+        invoices:true,client:invoiceClient,on,t,money,amounts,locale,signal:life.signal,receipt
+    });
+    const browseQuotes=quotationClient && mountDocumentBrowser(root,{
+        client:quotationClient,on,t,money,locale,signal:life.signal,startSale:reviewQuotation
+    });
+    const cartDocument=(client,invoice=false)=>mountQuotation(root,{
+        client,invoice,on,t,money,locale,notes,current:()=>quote,customerLabel,ready,
+        view:id=>{
+            showCart(true);
+            browseInvoices.show(id);
+        },
+        refresh:update,
+        saved:()=>{
+            resetCart();
+            showCart(false);
+            shelf();
+        }
+    });
+    const quotationControl=quotationClient && cartDocument(quotationClient);
+    const invoiceControl=invoiceClient?.submit && cartDocument(invoiceClient,true);
+    function controls() {
+        review.disabled = cameraOpen || scanning || !quote;
+        get('#classic').disabled = !!(receipt?.pending || cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        if(receipt?.find) receipt.find.disabled=get('#classic').disabled;
+        if(refund) refund.find.disabled=get('#classic').disabled;
+        if(balance) balance.button.disabled=get('#classic').disabled;
+        if(browseInvoices)browseInvoices.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
+        if(browseQuotes)browseQuotes.button.disabled=!!(cameraOpen || scanning || receipt?.pending);
+        quotationControl?.(review.disabled);
+        invoiceControl?.(review.disabled);
+        holdControls?.(review.disabled,get('#classic').disabled);
+    }
+    function discountText(priced) {
+        if (priced?.discountAmount) return money(priced.discountAmount)+' '+t('lang_discount_title','off')+(/^(en|$)/i.test(locale||'')?' per ':' / ')+t('lang_unit','unit');
+        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100)+' '+t('lang_discount_title','off');
+        return '';
+    }
+    function describeDiscount(line,priced) {
+        if (!line.action) return;
+        const value=line.adjustment;
+        const label=discountText(priced) || (value ? value.amount ?
+            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : t('lang_discount_title','Discount')+' '+money(0) : t('lang_discount_title', 'Discount'));
+        line.action.textContent=label;
+        line.action.toggleAttribute('data-applied',!!(priced ? priced.discountAmount || priced.discountPercent : value?.amount));
+        line.action.setAttribute('aria-label',label+' · '+t('lang_edit_discount','Edit discount for')+' '+line.item.name+
+            (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
+    }
+    function orderDiscount() {
+        if (!discount.value.trim()) return 0;
+        return discountAmount(discount.value,locale,Math.min(precision,2),percentage);
+    }
+    function saleDraft(target,replacement) {
+        const raw = orderDiscount();
+        if (raw===null) throw Error(t('lang_invoice_money_invalid','Correct the order discount first.'));
+        return {
+            // This entry is retail-only. An omitted service type defaults
+            // to Dine-in on the shared restaurant and retail endpoint.
+            dine_type: '',
+            ...(tip ? {tip_amount:tip.amount,tip_in_total:tip.collect} : {}),
+            ...(charges.length ? {charges} : {}),
+            ...(points ? {redeem_points:points.used} : {}),
+            ...(couponCode ? {coupon_code:couponCode} : {}),
+            items: Array.from(cart.values(), line => {
+                const {item,count,lineId}=line;
+                return {
+                    ...lineFields(line===target ? replacement : line.adjustment),
+                    ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
+                    item_id: item.id, item_name: item.name, item_quantity: count
+                };
+            }),
+            customer_id: customer.value,
+            ...(customer.value && receiptPhone ? {customer_phone:receiptPhone} : {}),
+            customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
+            ...(deferred ? {
+                create_customer_on_save:true,customer_new_only:true,
+                ...Object.fromEntries(['phone','email','address'].filter(key=>deferred[key]).map(key=>['customer_'+key,deferred[key]]))
+            } : {}),
+            extra_discount: Number(raw),
+            extra_discount_type: percentage ? 'percent' : 'price'
+        };
+    }
+    let discountTimer, selectedPercent=false;
+    function stockCorrection() {
+        for(const id of shortages) {
+            const correction=stockAdjustment(cart,id);
+            if(!correction) {
+                shortages.delete(id);
+                continue;
+            }
+            const {line,required}=correction;
+            const {item}=line;
+            const quantity=value=>number(value)+(item.baseUnit?' '+item.baseUnit:'');
+            const message=[item.name,t('lang_modern_cart','Cart')+' '+quantity(required)];
+            if(showStock(item))message.push(t('lang_available','Available')+' '+quantity(item.available));
+            message.push(t('lang_retail_short','Not enough stock. Reduce the quantity and check any cash received.'));
+            const notice=get('#stock-notice'),text=message.join(' · ');
+            if(notice.textContent!==text)notice.textContent=text;
+            const action=line.row.querySelector(':scope > button:not(.edit-weight)');
+            action.setAttribute('aria-describedby','stock-notice');
+            return action;
+        }
+    }
+    async function update(typing=false) {
+        clearTimeout(discountTimer);
+        const version = ++revision;
+        keyboard.clear();
+        quote = null;
+        review.textContent = t('lang_modern_review_cash', 'Review cash payment');
+        controls();
+        const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
+        get('.line-count').textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
+        openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
+            ? viewCart : count ? viewCart + ' (' + count + ')' : viewCart;
+        amountDue(cart.size ? '…' : money(0));
+        get('#receipt-status').textContent = '';
+        status.textContent = '';
+        policy.textContent = '';
+        discount.removeAttribute('aria-invalid');
+        get('#discount-reason').hidden = true;
+        if (!cart.size) {
+            shortages.clear();
+            charges=[];
+            tip=undefined;
+            couponCode='';
+            points=undefined;
+        }
+        renderPoints(points);
+        coupon?.render(couponCode,!cart.size);
+        renderCharges?.(charges,!cart.size);
+        notes.cart(!cart.size);
+        renderTip?.(tip,!cart.size);
+        if (!cart.size) {
+            note.value = '';
+            return;
+        }
+        const raw = orderDiscount();
+        if (raw===null) {
+            amountDue('—');
+            discount.setAttribute('aria-invalid','true');
+            policy.textContent = t('lang_invoice_money_invalid','Check the price or discount. Use up to two decimal places and percentages from 0 to 100.');
+            return;
+        }
+        const discounted = Number(raw)>0 || [...cart.values()].some(line=>line.adjustment?.amount>0);
+        if (!discounted) note.value = '';
+        get('#discount-reason').hidden = !discounted;
+        // Invalidate the old quote immediately, but let a trailing percent
+        // sign arrive before sending a fixed-amount preview for each digit.
+        const draft = saleDraft();
+        if (typing===true) {
+            discountTimer=setTimeout(()=>priceCart(version,draft,discounted),160);
+            return;
+        }
+        return priceCart(version,draft,discounted);
+    }
+    async function priceCart(version,draft,discounted) {
+        if (version!==revision || life.signal.aborted) return;
+        try {
+            const pricing = await preview(draft);
+            if (version !== revision || life.signal.aborted) return;
+            const total = quotedDue(pricing,draft,t);
+            if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
+            if (pricing.header.salesTotalForDoc===0) {
+                if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
+                draft.zero_due_review=pricing.zeroDueReview;
+                if (total===0) review.textContent='Review sale';
+            }
+            renderPoints(points,pricing.loyalty);
+            if (points) {
+                if (pricing.loyalty?.used!==points.used || pricing.loyalty.discount!==points.discount)
+                    throw Error('Points changed. Check or remove the points.');
+                draft.loyalty_expected_value=points.discount;
+            }
+            if (draft.coupon_code) {
+                if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
+                    throw Error(t('lang_coupon','Coupon')+' · '+t('lang_desktop_retry','Try again'));
+                draft.coupon_expected_discount=pricing.coupon.discount;
+                coupon.render(couponCode,false,pricing.coupon);
+            }
+            if (draft.charges) {
+                if (pricing.charges?.length!==draft.charges.length) throw Error(t('lang_additional_charges','Additional charges')+' · '+t('lang_desktop_retry','Try again'));
+                draft.charges=pricing.charges;
+                charges=pricing.charges;
+                renderCharges(charges,false);
+            }
+            keyboard.price(cart,pricing);
+            amountDue(money(total));
+            [...cart.values()].forEach((line,i)=>{
+                const priced=pricing.items[i];
+                if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
+                describeDiscount(line,priced);
+            });
+            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=t('lang_modern_review_options', 'Review payment options');
+            const rule = pricing.discountPolicy;
+            if (rule?.cap) policy.textContent = 'Your limit is ' +
+                new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
+            if (rule?.needsApproval) {
+                policy.textContent += 'Manager approval required. You can also reduce or remove the discount.';
+                if (!requestApproval) return;
+                review.textContent = 'Request manager approval';
+            }
+            if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
+            if (stockCorrection()) return;
+            quote = { draft, pricing, total, key: crypto.randomUUID() };
+            controls();
+        } catch (error) {
+            if (version === revision && !life.signal.aborted) {
+                if (deferred && error.response?.data?.code==='customer_review')
+                    customerIssue={field:error.response.data.customer_field,message:error.message};
+                status.textContent = error.message;
+                recoverShift(error,status,update);
+                amountDue('—');
+            }
+        }
+    }
+    function mode(value, typing=false) {
+        selectedPercent=value;
+        percentage = selectedPercent || hasPercent(discount.value);
+        fixed.setAttribute('aria-pressed', !percentage);
+        percent.setAttribute('aria-pressed', percentage);
+        update(typing);
+    }
+    on(fixed, 'click', () => { discount.value = withoutPercent(discount.value); mode(false); });
+    on(percent, 'click', () => mode(true));
+    on(discount, 'input', () => {
+        const text=discount.value.trim();
+        mode(!!text && selectedPercent, !!text && !hasPercent(text));
+    });
+    on(customer, 'change', ()=>{points=undefined;update();});
+    const barcode = lookup && mountBarcode(root, {
+        seller, t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
+        busy(value) {
+            scanning = value;
+            root.toggleAttribute('data-scanning',value);
+            for (const el of root.querySelectorAll('header,aside,.shelf,#product-feedback,#pages,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
+            controls();
+        }
+    });
+    get('#barcode-mode').hidden = !barcode;
+    if (barcode) mountCamera(root, {
+        on, signal:life.signal, submit:barcode.submit,
+        setActive(value) { cameraOpen = value; controls(); }
+    });
+    on(search, 'input', () => {
+        if (!scanning) get('#scan-notice').textContent = '';
+        shelf();
+    });
+    // Enter can queue a single match while the catalogue is loading.
+    // Leaving the field or switching windows cancels that intent, even
+    // when focus returns before the response. Keep the results browsable.
+    const cancelPendingSelection = () => { acceptUnique = false; };
+    on(search, 'blur', cancelPendingSelection);
+    on(window, 'blur', cancelPendingSelection);
+    on(search, 'keydown', e => {
+        if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
+        e.preventDefault();
+        if (barcode?.enter() || scanning) return;
+        if (waiting) {
+            acceptUnique = true;
+            // Explicit submission need not wait for the typing debounce.
+            if(runSearch){
+                clearTimeout(searchTimer);
+                void runSearch();
+            }
+        }
+        else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
+    });
+    on(get('#classic'), 'click', classic);
+    on(get('#about-design'), 'click', () => get('#design-story').showModal());
+    const walletButton=get('#use-wallet');
+    const later=get('#pay-later'), creditPanel=get('#credit-review'), received=get('#credit-cash');
+    const given=get('#cash-given'), changePanel=get('#change-panel'), feedback=get('#change-result');
+    const split=splitEditor(root,{t,on,amounts,scale:scaleMoney,money,refresh:()=>{
+        if(quote && !pending && !uncertain) showTender(!!quote.wallet);
+    }});
+    let cashEdited=false;
+    function checkCash() {
+        const due=quote.cashDue;
+        const change=amounts.change(given.value,due);
+        const invalid=change===null || change<0;
+        given.setAttribute('aria-invalid',String(invalid));
+        confirm.disabled=invalid || !!saleTime?.rejected;
+        feedback.textContent=change===null
+            ? (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
+            : change<0 ? t('lang_balance_due_2','Balance due')+' · '+money(-change)
+            : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
+        return !invalid;
+    }
+    on(given,'focus',()=>given.select());
+    on(given,'input',()=>{
+        if(!quote || pending || uncertain || changePanel.hidden) return;
+        cashEdited=true;
+        checkCash();
+    });
+    function showTender(selected) {
+        const wallet=quote.pricing.wallet;
+        walletButton.hidden=!wallet;
+        walletButton.setAttribute('aria-pressed',String(selected));
+        walletButton.textContent=wallet ? (selected?t('lang_modern_remove_wallet', 'Remove wallet payment'):t('lang_modern_wallet', 'Use wallet · {amount} available').replace('{amount}',money(wallet.available))) : '';
+        quote.wallet=selected ? wallet : undefined;
+        for(const el of get('#cash dl').querySelectorAll('[data-tender]')) el.remove();
+        function tender(label,value) {
+            for(const [tag,text] of [['dt',label],['dd',money(value)]]) {
+                const el=document.createElement(tag);
+                el.dataset.tender='';
+                el.textContent=text;
+                get('#cash dl').append(el);
+            }
+        }
+        let due=selected ? wallet.remaining : quote.total;
+        later.hidden=!quote.pricing.customerCredit || due<=0;
+        if(later.hidden) creditPanel.hidden=true;
+        const partial=!creditPanel.hidden;
+        const manual=split.review(due,partial);
+        quote.allocation=manual?.allocation;
+        get('#split-due').hidden=!quote.allocation;
+        get('#split-due bdi').textContent=quote.allocation?money(manual.cash):'';
+        if(manual) later.hidden=true;
+        if(manual) due=manual.cash ?? 0;
+        quote.cashDue=due;
+        changePanel.hidden=partial || due<=0;
+        later.setAttribute('aria-expanded',String(partial));
+        later.textContent=partial?t('lang_modern_pay_full', 'Pay in full'):t('lang_modern_pay_later', 'Pay later');
+        quote.credit=undefined;
+        confirm.disabled=!!saleTime?.rejected;
+        if (selected || partial || manual) tender(t('lang_total_title', 'Total'),quote.total);
+        if (selected) tender(t('lang_modern_from_wallet', 'From wallet'),wallet.amount);
+        if (partial) {
+            const raw=received.value.trim();
+            const minor=amounts.parse(raw);
+            const cashDue=Math.round(due*scaleMoney);
+            const minimum=Math.max(0,cashDue-(quote.creditCap ?? cashDue));
+            const below=minor!==null && minor<minimum;
+            const valid=minor!==null && !below && minor<cashDue;
+            get('#cash-title').textContent=t('lang_module_credit', 'Customer credit');
+            received.setAttribute('aria-invalid',String(!valid && raw.length>0));
+            const hint=get('#credit-help');
+            const amount=money(minimum/scaleMoney);
+            hint.dir='auto';
+            hint.textContent=minimum===cashDue
+                ? t('lang_modern_no_credit', 'No credit available. Choose Pay in full for {amount}.').replace('{amount}',amount)
+                : !valid && raw.length && !below
+                    ? t('lang_modern_below', 'Enter an amount below {amount} with up to {digits} decimal places.').replace('{amount}',money(due)).replace('{digits}',precision)
+                    : minimum>0
+                        ? (below?t('lang_modern_exceeded', 'Credit limit exceeded.')+' ':'')+t('lang_modern_minimum', 'Minimum cash today')+' · '+amount
+                        : selected?t('lang_modern_zero_wallet', 'Enter 0 to use only the wallet.'):t('lang_modern_zero_cash', 'Enter 0 to leave the full amount unpaid.');
+            confirm.disabled=!valid || !!saleTime?.rejected;
+            confirm.textContent=t('lang_modern_record_due', 'Record balance due');
+            if(valid){
+                const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
+                const credit=quote.credit={cash:minor/scaleMoney,paid:paid/scaleMoney,
+                    due:(Math.round(due*scaleMoney)-minor)/scaleMoney};
+                tender(t('lang_modern_cash_received', 'Cash received'),credit.cash);
+                tender(t('lang_balance_due_2', 'Balance due'),credit.due);
+                confirm.textContent=paid?t('lang_modern_partial', 'Confirm partial payment'):t('lang_modern_record_unpaid', 'Record unpaid sale');
+            }
+            return;
+        }
+        const zero=quote.total===0;
+        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
+        confirm.textContent=zero?t('lang_finish','Complete sale'):selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
+        if(manual){
+            get('#cash-title').textContent='Record payments';
+            confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
+            if(!manual.allocation){
+                confirm.disabled=true;
+                return;
+            }
+            for(const [method,value] of Object.entries(manual.allocation))
+                if(method!=='Cash') tender(method,value);
+        }
+        if(!manual) tender(zero?t('lang_balance_due_2','Total due'):t('lang_modern_cash_due', 'Cash due'),due);
+        if(!changePanel.hidden) {
+            if(!cashEdited) given.value=amounts.format(due);
+            checkCash();
+        }
+    }
+    on(later,'click',()=>{
+        if(!quote || pending || uncertain) return;
+        creditPanel.hidden=!creditPanel.hidden;
+        received.value='';
+        showTender(!!quote.wallet);
+        if(!creditPanel.hidden) received.focus();
+    });
+    on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
+    on(walletButton,'click',()=>{
+        if (!quote || pending || uncertain || !quote.pricing.wallet) return;
+        showTender(!quote.wallet);
+    });
+    // A quotation opens the same tender review without populating or
+    // overwriting the editable basket. Closing it drops this temporary draft.
+    async function reviewQuotation(q,active,done) {
+        const occupied=()=>cart.size || customer.value || discount.value || deferred || pending ||
+            uncertain || scanning || cameraOpen || receipt?.pending || quote;
+        if(occupied())throw Error(t('lang_ask_finish_cart','Finish or hold the current sale before starting this basket.'));
+        if(seller && !seller.valid()){
+            // The picker owns the prompt. Leave the document in view and
+            // restore the action on selection or Escape without auto-paying.
+            const picker=sellerMount.querySelector('dialog[open]');
+            if(!picker)throw Error(t('lang_choose_a_valid_salesperson_before_payment','Choose a valid salesperson before payment.'));
+            picker.addEventListener('close',()=>{if(active())get('#quote-to-sale')?.focus();},
+                {once:true,signal:life.signal});
+            return;
+        }
+        const fromQuotation={id:q.id,revision:q.saleRevision};
+        const pricing=await preview({fromQuotation});
+        if(!active() || occupied())return;
+        const draft=pricing.saleDraft;
+        const total=pricing.header?.salesTotalForDoc;
+        if(draft?.source_quote_id!==q.id || draft.source_quote_revision!==q.saleRevision ||
+            !Number.isFinite(total) || total<0 || (draft.quote_price_honoured && total!==q.total))
+            throw Error(t('lang_modern_quote_mismatch','The quotation cannot match this cart. Your cart is unchanged.'));
+        const label=[q.number,draft.quote_price_honoured?'':t('lang_expired','Expired')+' · '+money(q.total),
+            draft.customer_id?draft.customer_name:walkIn].filter(Boolean).join(' · ');
+        const tender=approval=>{
+            if(!active() || occupied())return;
+            quote={draft,pricing,total,key:crypto.randomUUID(),approval,fromQuotation,label,done};
+            try{openReview();}
+            finally{if(!dialog.open)quote=null;}
+        };
+        if(pricing.discountPolicy?.needsApproval){
+            if(!requestApproval)throw Error(t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'));
+            const summary=pricing.items.map(line=>line.name+' × '+line.quantity+
+                (line.unit?' '+line.unit:'')+(discountText(line)?' · '+discountText(line):''));
+            const discountLabel=t('lang_modern_order_discount','Order discount')+' '+money(pricing.header.salesExtraDiscount);
+            const totalLabel=t('lang_sale_total','Sale total')+' '+money(total);
+            const approver=get('#discount-approval');
+            approver.addEventListener('close',()=>{
+                if(active() && !dialog.open)get('#quote-to-sale')?.focus();
+            },{once:true,signal:life.signal});
+            requestApproval([label,sellerLabel(seller?.label()),...summary,discountLabel,totalLabel].filter(Boolean).join(' · '),tender);
+        }else tender();
+    }
+    on(review, 'click', openReview);
+    function openReview() {
+        if (!quote || pending) return;
+        if(seller && !seller.valid())return;
+        // Capture the identity at review, including for a lost-reply retry.
+        if(seller)quote.sellerCode=seller.value();
+        get('#cash p').textContent = [quote.label || customerLabel(),sellerLabel(seller?.label()),registerName].filter(Boolean).join(' · ');
+        if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
+            const current = quote;
+            const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
+                line.name+' × '+line.quantity+' · '+discountText(line));
+            if (quote.draft.extra_discount) summary.push('Order discount · '+
+                (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
+            if (quote.pricing.tip) summary.push(tipLabel(t,quote.pricing.tip.collect)+' '+money(quote.pricing.tip.amount));
+            summary.push('Total '+money(quote.total));
+            requestApproval(summary.join(' · '), token=>{
+                if (!token || current !== quote || life.signal.aborted) return;
+                quote.approval = token;
+                policy.textContent = 'Discount approved';
+                review.textContent = quote.total===0 ? 'Review sale' : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? t('lang_modern_review_options', 'Review payment options') : t('lang_modern_review_cash', 'Review cash payment');
+                review.focus();
+            });
+            return;
+        }
+        notes.review(!!quote.fromQuotation);
+        const reason = get('#discount-reason').hidden ? '' : note.value.trim();
+        if (reason) quote.draft.discount_description = reason;
+        else delete quote.draft.discount_description;
+        get('#cash-reason').textContent = reason ? t('lang_discountnote_title','Discount note')+' · '+reason : '';
+        get('#cash-reason').hidden = !reason;
+        const details = get('#cash dl');
+        details.replaceChildren();
+        function row(label, value, code) {
+            const term = document.createElement('dt');
+            const amount = document.createElement('dd');
+            term.textContent = label;
+            if (code) {
+                const identifier=document.createElement('bdi');
+                identifier.textContent=code;
+                term.append(' ',identifier);
+            }
+            amount.textContent = money(value);
+            details.append(term, amount);
+        }
+        const {items, header} = quote.pricing;
+        for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
+            (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
+            (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
+        if (header.salesExtraDiscount) row(t('lang_modern_order_discount', 'Order discount'), -header.salesExtraDiscount);
+        if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
+        if (quote.pricing.coupon) row(t('lang_coupon','Coupon'),-quote.pricing.coupon.discount,quote.pricing.coupon.code);
+        for (const charge of quote.draft.charges || []) {
+            row(charge.name,charge.amount);
+            if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);
+        }
+        if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
+        const staffTip=quote.pricing.tip;
+        if (staffTip?.collect) row(t('lang_tip_title','Staff tip'),staffTip.amount);
+        const separate=get('#separate-tip');
+        separate.hidden=!staffTip || staffTip.collect;
+        separate.textContent=separate.hidden?'':tipLabel(t,false)+' '+money(staffTip.amount);
+        creditPanel.hidden=true;
+        quote.creditCap=undefined;
+        received.value='';
+        split.reset(quote.pricing.manualMethods);
+        split.lock(false);
+        cashEdited=false;
+        given.disabled=later.disabled=received.disabled=false;
+        walletButton.disabled=false;
+        saleTime?.open(!quote.fromQuotation);
+        showTender(false);
+        get('#cash [role=alert]').textContent = '';
+        dialog.showModal();
+    }
+    on(dialog,'close',()=>{
+        if(!dialog.open && quote?.fromQuotation){
+            quote=null;
+            get('#quote-to-sale')?.focus();
+        }
+    });
+    on(get('#cancel'), 'click', () => dialog.close());
+    on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
+    on(confirm, 'click', async () => {
+        if (!quote || pending || saleTime?.rejected || (!creditPanel.hidden && !quote.credit)) return;
+        if(!uncertain && !changePanel.hidden && !checkCash()) {
+            given.focus();
+            return;
+        }
+        const change=changePanel.hidden ? 0 : amounts.change(given.value,quote.cashDue);
+        let correctCredit=false, declined=false;
+        notes.lock(true);
+        saleTime?.lock(true);
+        pending = given.disabled = confirm.disabled = get('#cancel').disabled = true;
+        try {
+            const {draft,total,key,wallet,credit,allocation} = quote;
+            split.lock(true);
+            later.disabled=received.disabled=true;
+            walletButton.disabled=true;
+            // Reconfirm the displayed rate before a new sale. A lost payment response
+            // must always retry the original journal entry without repricing it.
+            if ((quote.fromQuotation || allocation || credit || wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
+                let fresh;
+                try {
+                    fresh=await preview(quote.fromQuotation?{fromQuotation:quote.fromQuotation}:draft);
+                    if(quote.fromQuotation && (JSON.stringify(fresh.saleDraft)!==JSON.stringify(draft) ||
+                        JSON.stringify(fresh.items)!==JSON.stringify(quote.pricing.items) ||
+                        JSON.stringify(fresh.discountPolicy)!==JSON.stringify(quote.pricing.discountPolicy) ||
+                        fresh.header.salesTotalForDoc!==total))
+                        throw Error(t('lang_invoice_price_changed','An item changed. Review the current prices again.'));
+                } catch (cause) {
+                    if(quote.fromQuotation && cause.status===409)
+                        throw Error(t('lang_no_payment_or_stock_change_catalog_changes','No payment or stock change. Catalog changes require another review.'));
+                    if ((draft.redeem_points || draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
+                        dialog.close();
+                        await update();
+                        get(draft.redeem_points?'#points':draft.tip_amount?'#staff-tip':'#coupon').focus();
+                        return;
+                    }
+                    throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
+                }
+                if(quote.fromQuotation && ((allocation && Object.keys(allocation).some(name=>name!=='Cash' && !fresh.manualMethods?.includes(name))) ||
+                    (credit && !fresh.customerCredit) || (wallet && JSON.stringify(fresh.wallet)!==JSON.stringify(quote.pricing.wallet))))
+                    throw Error(t('lang_modern_quote_changed','Check the cart and current prices before saving again.'));
+                if(allocation && Object.keys(allocation).some(name=>name!=='Cash' && !fresh.manualMethods?.includes(name))){
+                    dialog.close();
+                    await update();
+                    status.textContent='Payment methods changed. No sale submitted. Review the payment again.';
+                    review.focus();
+                    return;
+                }
+                if(credit && !fresh.customerCredit){
+                    dialog.close();
+                    await update();
+                    status.textContent='Customer credit changed. Review the payment again.';
+                    review.focus();
+                    return;
+                }
+                if (wallet && (fresh.wallet?.available!==wallet.available || fresh.wallet.amount!==wallet.amount ||
+                    fresh.wallet.remaining!==wallet.remaining)) {
+                    dialog.close();
+                    await update();
+                    status.textContent='Wallet or total changed. No payment submitted. Review again.';
+                    review.focus();
+                    return;
+                }
+                if (quotedDue(fresh,draft,t)!==total ||
+                    fresh.header.salesTotalForDoc!==quote.pricing.header.salesTotalForDoc ||
+                    fresh.zeroDueReview!==draft.zero_due_review ||
+                    fresh.loyalty?.discount!==draft.loyalty_expected_value ||
+                    fresh.loyalty?.used!==draft.redeem_points ||
+                    fresh.coupon?.discount!==draft.coupon_expected_discount ||
+                    fresh.coupon?.code!==draft.coupon_code ||
+                    JSON.stringify(fresh.charges)!==JSON.stringify(draft.charges)) {
+                    dialog.close();
+                    await update();
+                    refreshPrices();
+                    if (draft.redeem_points && review.disabled) {
+                        get('#points').focus();
+                    } else {
+                        status.textContent='Prices or discounts changed. Review the sale again.';
+                        review.focus();
+                    }
+                    return;
+                }
+            }
+            const quoteCustomer=quote.pricing.loyalty;
+            const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
+            const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
+            const forcePrint=quote.printRequested;
+            const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            quote.done?.();
+            drawer?.afterSale(saved);
+            uncertain = false;
+            confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
+            dialog.close();
+            resetCart();
+            if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
+            const mobileStatus=get('#receipt-status');
+            const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
+                points:quoteCustomer ? outcome(saved,locale) : ''});
+            showPaymentStatus(summary,saved);
+            if (saved?.sale_number) {
+                appendNumber(saved.sale_number,status,mobileStatus);
+                if (receipt && saved._id) receipt.offer(forcePrint ? {...saved,print:true} : saved,status,mobileStatus);
+                if (refund && saved._id && !credit && !(wallet && allocation) &&
+                    (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
+                    refund.offer(saved,status,mobileStatus);
+            }
+            showCart(false);
+            shelf();
+            search.focus();
+            search.setSelectionRange(0,0);
+        } catch (error) {
+            // A rejected journal entry cannot be reused. Keep this cart and
+            // total visible, with a new request only after a definite refusal.
+            const refusal=error.response?.data;
+            declined=!error.uncertain && (error.stockRefused || refusal?.submission_outcome==='not_saved') &&
+                refusal.request_id===quote.key;
+            if (declined) {
+                uncertain=false;
+                quote.key=crypto.randomUUID();
+                confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+            }
+            if (declined && error.stockRefused && !quote.fromQuotation) {
+                dialog.close();
+                for(const row of refusal.shortages) shortages.add(row.item_id);
+                quote=null;
+                controls();
+                const action=stockCorrection();
+                if(action) action.focus();
+                else await update();
+                return;
+            }
+            if (declined && saleTime && ['sale_time_policy','sale_time_invalid'].includes(refusal.code)) {
+                const alert=get('#cash [role=alert]');
+                alert.textContent=error.message;
+                saleTime.reject(refusal.code,alert);
+                return;
+            }
+            if (declined && refusal.code==='customer_review' && deferred) {
+                dialog.close();
+                quote=null;
+                controls();
+                status.textContent=error.message;
+                customerIssue={field:refusal.customer_field,message:error.message};
+                get('#edit-sale-customer').focus();
+                return;
+            }
+            if (declined && quote.credit && !quote.approval &&
+                Number.isFinite(refusal.maximum_credit_due) && refusal.maximum_credit_due>=0 &&
+                refusal.maximum_credit_due<quote.credit.due) {
+                quote.creditCap=Math.round(refusal.maximum_credit_due*scaleMoney);
+                get('#cash [role=alert]').textContent='';
+                correctCredit=true;
+                return;
+            }
+            if (declined && !quote.fromQuotation && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
+                dialog.close();
+                await update();
+                refreshPrices();
+                status.textContent=error.message;
+                (review.disabled ? get(points?'#points':tip?'#staff-tip':'#coupon') || discount : review).focus();
+                return;
+            }
+            if (!quote.fromQuotation && !error.uncertain && error.status === 403 && quote.approval) {
+                quote.approval = undefined;
+                dialog.close();
+                review.textContent = 'Request manager approval';
+                policy.textContent = 'Sale declined. Check permissions and request approval again.';
+                review.focus();
+                return;
+            }
+            uncertain ||= !!error.uncertain;
+            if (uncertain) confirm.textContent = t('lang_modern_retry_sale', 'Retry same sale');
+            get('#cash [role=alert]').textContent = uncertain
+                ? quote.total===0 || quote.credit?.paid===0
+                    ? t('lang_modern_no_collection', 'Sale status unknown. Do not collect any payment.')
+                    : t('lang_modern_sale_unknown', 'Sale status unknown. Do not collect payment again. Retry the same sale.')
+                : error.message;
+            if(!uncertain)recoverShift(error,get('#cash [role=alert]'),()=>{
+                get('#cash [role=alert]').textContent='Shift resumed. Check the cash received before confirming.';
+                confirm.focus();
+            });
+        } finally {
+            pending = false;
+            confirm.disabled = !!saleTime?.rejected;
+            notes.lock(uncertain);
+            saleTime?.lock(uncertain);
+            split.lock(uncertain);
+            given.disabled=later.disabled=received.disabled=walletButton.disabled=uncertain;
+            get('#cancel').disabled = uncertain;
+            dialog.toggleAttribute('data-retrying',uncertain);
+            if (uncertain && dialog.open) {
+                // Keep the original tender breakdown in view even for a long basket.
+                const details=get('#cash dl'), body=get('#cash .tender-body');
+                details.scrollTop=details.scrollHeight;
+                body.scrollTop=body.scrollHeight;
+            }
+            if (correctCredit) {
+                showTender(!!quote.wallet);
+                received.focus();
+                received.select();
+            } else if (dialog.open) {
+                const next=get('#cash [role=alert] button') || (saleTime?.rejected && get('#sale-time')) || (declined ? get('#cancel') : confirm);
+                next.focus();
+            }
+        }
+    });
+    // Leave the original controls with their events, permission gates and
+    // shortcut targets intact. On tills, group other documents above the sale.
+    const wide=window.matchMedia('(min-width:960px)');
+    const documents=Array.from(root.querySelectorAll('.cart-heading > :is(#find-receipt,#find-return,#take-payment,[id^=saved-])'));
+    const tools=document.createElement('div');
+    tools.className='sale-documents';
+    get('#open-guide').before(tools);
+    function placeDocuments(){
+        const active=document.activeElement;
+        (wide.matches ? tools : get('.cart-heading')).append(...documents);
+        if(documents.includes(active))active.focus({preventScroll:true});
+    }
+    on(wide,'change',placeDocuments);
+    placeDocuments();
+    const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+        review,editCount,canPrint:!!receipt,contributions:keyboardActions,signal:life.signal,
+        finish(print){
+            if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
+                search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;
+            const current=quote;
+            openReview();
+            if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||
+                !current.cashDue || amounts.change(given.value,current.cashDue)!==0)return;
+            current.printRequested=print;
+            confirm.click();
+        }
+    });
+    if(loadDenominations)on(life.signal,'abort',cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}));
+    const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
+    shelf();
+    update();
+    ready();
+    return () => {
+        if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        life.abort();
+        clearTimeout(discountTimer);
+        sellerMount.replaceChildren();
+        clearTimeout(searchTimer);
+        root.replaceChildren();
+        root.classList.remove('modern-sale','show-cart');
+        return true;
+    };
+}

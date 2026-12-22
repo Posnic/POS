@@ -299,4 +299,13 @@ function buildLangPacks(cb) {
 }
 exports.langPacks = buildLangPacks;
 
-exports.build = series(parallel(copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+function copyKeyboardSale() {
+    return src(['modern/*.mjs', 'modern/*.css', 'modern/till-keys.js',
+        'static/script/js/jquery.min.js', 'static/script/js/core/{ajax,themeManager}.js',
+        'static/script/js/modules/js/order-journal.js', 'static/style/css/theme-variables.css'
+    ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
+}
+function copyKeyboardPage() {
+    return src('modern/keyboard-sale.html').pipe(dest(publicDir));
+}
+exports.build = series(parallel(copyKeyboardSale, copyKeyboardPage, copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
