@@ -69,6 +69,39 @@ module.exports=async function checkHealth(t,{url,token,branch,direct,report,db,p
     }finally{
       await supplies.updateOne({_id:purchase._id},{$set:{paid_amount:25}});
     }
+    // Keep the real API request and change only its synthetic response.
+    await page.evaluate(()=>{
+      window.jQuery.ajaxPrefilter(params=>{
+        const route=new URL(params.url,window.location.href).pathname;
+        if(!['/api/ask-posnic/ask','/api/ask-posnic/reports/business-health'].includes(route))return;
+        params.dataFilter=raw=>{
+          const body=JSON.parse(raw);
+          const views=body.data.tables||body.data.presentations;
+          const stock=views.find(v=>v.title==='Current inventory');
+          if(window.badSection==='balances'){
+            const accounts=views.find(v=>v.columns[0]==='Age');
+            accounts.rows[0][3]='40.01';
+          }else stock.rows[1][1]='USD 500.00';
+          return JSON.stringify(body);
+        };
+      });
+    });
+    await press();
+    await page.waitForFunction(()=>window.exports.length>1 ||
+      document.querySelector('.assist-record-actions [data-error]')?.textContent.includes('Run the health report again'));
+    assert.equal(await page.evaluate(()=>window.exports.length),1,'Changed export must not download');
+    await capture('different-export',await action.evaluateHandle(button=>button.parentElement));
+    for(const section of ['stock','balances']){
+      await page.evaluate(value=>{window.badSection=value;},section);
+      await page.type('textarea[aria-label="Message AI Assist"]',direct);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(count=>document.querySelectorAll('.assist-business-report').length>4 ||
+        [...document.querySelectorAll('.assist-answer')].filter(n=>n.innerText.includes('Some report sections could not be verified')).length===count,
+        {},section==='stock'?1:2);
+      assert.equal((await page.$$('.assist-business-report')).length,4);
+      assert.equal(await page.$$eval('#ai-assist-chat button',buttons=>buttons.filter(b=>b.innerText==='Download full CSV').length),1);
+      await capture('inconsistent-'+section,(await page.$$('.assist-answer')).at(-1));
+    }
     assert.deepEqual(errors,[]);
     await page.close();
   }
