@@ -460,6 +460,13 @@ function validateSale(sale, grant, c, grants = new Map()) {
   if (p?.method === 'split') {
     if (
       !grant.shop.permissions.splitUpi ||
+      !c.config.upiAccounts.some(
+        (a) =>
+          a.active &&
+          a.verification === 'manual' &&
+          a.id === p.account?.id &&
+          a.vpa === p.account?.vpa
+      ) ||
       c.branch.enable_multi_payment !== true ||
       !['cash', 'upi'].every(
         (m) => grant.shop.paymentMethods?.includes(m) && c.config.paymentMethods.includes(m)
