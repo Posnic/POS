@@ -170,18 +170,38 @@ test('simultaneous first use keeps the key created by the other process', t => {
   const { dir } = scratch();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, store.KEY_FILE);
-  const write = fs.writeFileSync;
+  const link = fs.linkSync;
   let winner;
-  t.mock.method(fs, 'writeFileSync', function (target, ...args) {
+  t.mock.method(fs, 'linkSync', function (temporary, target) {
     if (target === file && !winner) {
+      assert.doesNotThrow(() => JSON.parse(fs.readFileSync(temporary, 'utf8')));
+      assert.ok(!fs.existsSync(file));
       winner = 'creating';
       winner = store.getOrCreateKey(dir, NO_KEYSTORE);
     }
-    return write(target, ...args);
+    return link(temporary, target);
   });
   const other = store.getOrCreateKey(dir, NO_KEYSTORE);
   assert.ok(winner && winner === other, 'both processes must retain the first database key');
   assert.ok(store.getOrCreateKey(dir, NO_KEYSTORE) === winner);
+  assert.deepStrictEqual(fs.readdirSync(dir), [store.KEY_FILE]);
+});
+
+test('first-use creation on volumes without hard links is still exclusive', t => {
+  const { dir } = scratch();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error(), { code: 'ENOTSUP' }); });
+  const key = store.getOrCreateKey(dir, NO_KEYSTORE);
+  assert.ok(store.getOrCreateKey(dir, NO_KEYSTORE) === key);
+  assert.deepStrictEqual(fs.readdirSync(dir), [store.KEY_FILE]);
+});
+
+test('a failed first-use write leaves no incomplete key or staging file', t => {
+  const { dir } = scratch();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(fs, 'fsyncSync', () => { throw new Error('test sync failed'); });
+  assert.throws(() => store.getOrCreateKey(dir, NO_KEYSTORE), /test sync failed/);
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
 
 test('the key is created once and reused', () => {
