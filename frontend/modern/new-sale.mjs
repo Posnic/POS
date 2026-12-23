@@ -1301,7 +1301,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     }
     // Keyboard activation (including a remapped F9) has no pointer clicks.
     // Preserve direct cash entry when zoom switches to the compact layout.
-    on(review, 'click', event=>openReview(event.detail===0));
+    on(review, 'click', event=>{
+        if(!keyboard.unfinishedSearch())openReview(event.detail===0);
+    });
     function openReview(byKey=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
