@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Du sparte",
+  "lang_print_savings": "MRP · Pris · Du sparte",
+  "lang_print_savings_help": "Du sparte = Totalt MRP − Totalsum (Inkludert i prisen (inkludert))",
+  "lang_split_cash_upi": "Delt betaling · Kontant + UPI",
+  "lang_split_cash_upi_help": "1. Kontant (Beløp) → 2. UPI (Balanse)",
+  "lang_split_setup": "Kontant + UPI · Betalinger → Godta delte betalinger",
   "lang_resume": "Gjenoppta",
   "lang_register_closed_by": "Stengt av",
   "lang_entry_reversed": "Tilbakeført",

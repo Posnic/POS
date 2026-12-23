@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Anda hemat",
+  "lang_print_savings": "MRP · Harga · Anda hemat",
+  "lang_print_savings_help": "Anda hemat = Total MRP − Total keseluruhan (Sudah termasuk dalam harga (inklusif))",
+  "lang_split_cash_upi": "Pembayaran terpisah · Tunai + UPI",
+  "lang_split_cash_upi_help": "1. Tunai (Jumlah) → 2. UPI (Saldo)",
+  "lang_split_setup": "Tunai + UPI · Pembayaran → Terima pembayaran terpisah",
   "lang_resume": "Lanjutkan",
   "lang_register_closed_by": "Ditutup oleh",
   "lang_entry_reversed": "Dibalik",

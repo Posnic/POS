@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Anda jimat",
+  "lang_print_savings": "MRP · Harga · Anda jimat",
+  "lang_print_savings_help": "Anda jimat = Jumlah MRP − Jumlah Besar (Termasuk dalam harga (termasuk))",
+  "lang_split_cash_upi": "Pembayaran Berpecah · Tunai + UPI",
+  "lang_split_cash_upi_help": "1. Tunai (Jumlah) → 2. UPI (Baki)",
+  "lang_split_setup": "Tunai + UPI · Pembayaran → Terima Pembayaran Split",
   "lang_resume": "Sambung semula",
   "lang_register_closed_by": "Ditutup oleh",
   "lang_entry_reversed": "Disongsangkan",

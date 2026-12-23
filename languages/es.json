@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Ahorraste",
+  "lang_print_savings": "MRP · Precio · Ahorraste",
+  "lang_print_savings_help": "Ahorraste = Total MRP − Total general (Incluido en el precio (inclusivo))",
+  "lang_split_cash_upi": "Pago dividido · Efectivo + UPI",
+  "lang_split_cash_upi_help": "1. Efectivo (Importe) → 2. UPI (Saldo)",
+  "lang_split_setup": "Efectivo + UPI · Pagos → Aceptar pagos divididos",
   "lang_resume": "Reanudar",
   "lang_register_closed_by": "Cerrada por",
   "lang_entry_reversed": "Revertido",

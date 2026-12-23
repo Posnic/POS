@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "U bespaart",
+  "lang_print_savings": "Toon adviesprijs, verkoopprijs en besparing op de bon",
+  "lang_print_savings_help": "Alle artikelen moeten een MRP inclusief belasting hebben. Alleen een positieve besparing wordt getoond.",
+  "lang_split_cash_upi": "Gesplitste betaling · Contant + UPI",
+  "lang_split_cash_upi_help": "Voer het contante bedrag in en kies UPI voor het restant.",
+  "lang_split_setup": "Contant + UPI · Betalingen → Gesplitste betalingen accepteren",
   "lang_cash_reversal_reason": "Waarom boek je deze kasmutatie tegen? De oorspronkelijke boeking blijft in het kasregister staan.",
   "lang_drawer_sale_unconfirmed": "Verkoop opgeslagen. Controleer de kassalade en de printer. Laat de klant niet opnieuw betalen.",
   "lang_entry_reversed": "Tegengeboekt",

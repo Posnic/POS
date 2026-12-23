@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Pargitud käru ei ole müük",
   "A print job needs a branch": "Trükitöö vajab filiaali",
   "A sale id is required": "Nõutav on müügi ID",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Müük on juba prügikastis. Enne uut katset kontrollige makseid ja laoseisu.",
   "A supplier email already exists. Nothing was imported.": "Tarnija e-post on juba olemas. Midagi ei imporditud.",
   "A username and password are both required": "Nõutavad on kasutajanimi ja parool",
   "A valid id is required": "Nõutav on kehtiv isikut tõendav dokument",

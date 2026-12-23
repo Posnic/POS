@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Паркираната количка не е продажба",
   "A print job needs a branch": "За работа за печатење потребна е филијала",
   "A sale id is required": "Потребна е лична карта за продажба",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Продажбата веќе е во корпата. Проверете ги плаќањата и залихите пред да се обидете повторно.",
   "A supplier email already exists. Nothing was imported.": "Веќе постои е-пошта на добавувачот. Ништо не беше увезено.",
   "A username and password are both required": "Потребно е корисничко име и лозинка",
   "A valid id is required": "Потребна е валидна лична карта",

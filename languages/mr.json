@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "तुमची बचत",
+  "lang_print_savings": "MRP · किंमत · तुमची बचत",
+  "lang_print_savings_help": "तुमची बचत = एकूण MRP − ग्रँड एकूण (किंमतीमध्ये समाविष्ट (समावेश))",
+  "lang_split_cash_upi": "विभाजित देय · रोख + UPI",
+  "lang_split_cash_upi_help": "1. रोख (रक्कम) → 2. UPI (संतुलन)",
+  "lang_split_setup": "रोख + UPI · देयके → स्प्लिट पेमेंट्",
   "lang_resume": "पुन्हा सुरू करा",
   "lang_register_closed_by": "बंद करणारे",
   "lang_entry_reversed": "उलट नोंद केली",

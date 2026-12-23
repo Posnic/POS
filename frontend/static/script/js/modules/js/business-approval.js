@@ -21,7 +21,6 @@
         PosnicPro.sales.submissionInProgress = false;
         $('#save_btn').prop('disabled', false);
         $('#save_submit').removeClass('disabled');
-        $('.loadingSpinner').remove();
     }
     function eligible(data) {
         return data && Number(data.extra_discount) > 0 && Array.isArray(data.items) && data.items.length <= 100 &&

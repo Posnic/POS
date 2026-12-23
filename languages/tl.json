@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Natipid mo",
+  "lang_print_savings": "MRP · Presyo · Natipid mo",
+  "lang_print_savings_help": "Natipid mo = Kabuuan MRP − Malaking Kabuuan (Kasama sa presyo (kasama))",
+  "lang_split_cash_upi": "Bahati ang Pagbabayad · Cash + UPI",
+  "lang_split_cash_upi_help": "1. Cash (Halaga) → 2. UPI (Balanse)",
+  "lang_split_setup": "Cash + UPI · Mga bayad → Tanggapin ang Split Payment",
   "lang_resume": "Ipagpatuloy",
   "lang_register_closed_by": "Isinara ni",
   "lang_entry_reversed": "Binaligtad",

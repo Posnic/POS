@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Ați economisit",
+  "lang_print_savings": "MRP · Preț · Ați economisit",
+  "lang_print_savings_help": "Ați economisit = Total MRP − Marele Total (Inclus în preț (inclusiv))",
+  "lang_split_cash_upi": "Plata divizată · Numerar + UPI",
+  "lang_split_cash_upi_help": "1. Numerar (Suma) → 2. UPI (Echilibru)",
+  "lang_split_setup": "Numerar + UPI · Plăți → Acceptați plăți divizate",
   "lang_resume": "Reia",
   "lang_register_closed_by": "Închisă de",
   "lang_entry_reversed": "Stornată",

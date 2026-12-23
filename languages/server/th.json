@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "รถเข็นที่จอดรถไม่ใช่การขาย",
   "A print job needs a branch": "งานพิมพ์ต้องมีสาขา",
   "A sale id is required": "ต้องระบุรหัสขาย",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "มีรายการขายในถังรีไซเคิลแล้ว ตรวจสอบการชำระเงินและสต็อกก่อนลองอีกครั้ง",
   "A supplier email already exists. Nothing was imported.": "มีอีเมลซัพพลายเออร์อยู่แล้วไม่มีอะไรนำเข้า",
   "A username and password are both required": "ต้องมีชื่อผู้ใช้และรหัสผ่าน",
   "A valid id is required": "ต้องระบุ ID ที่ถูกต้อง",

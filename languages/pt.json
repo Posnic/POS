@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Poupou",
+  "lang_print_savings": "MRP · Preço · Poupou",
+  "lang_print_savings_help": "Poupou = Total MRP − Total geral (Incluído no preço (inclusivo))",
+  "lang_split_cash_upi": "Pagamento dividido · Numerário + UPI",
+  "lang_split_cash_upi_help": "1. Numerário (Valor) → 2. UPI (Saldo)",
+  "lang_split_setup": "Numerário + UPI · Pagamentos → Aceitar pagamentos divididos",
   "lang_resume": "Retomar",
   "lang_register_closed_by": "Fechado por",
   "lang_entry_reversed": "Estornado",

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Þú sparaðir",
+  "lang_print_savings": "MRP · Verð · Þú sparaðir",
+  "lang_print_savings_help": "Þú sparaðir = Samtals MRP − Heildarsamtals (Innifalið í verði (innifalið))",
+  "lang_split_cash_upi": "Skipt greiðsla · Reiðufé + UPI",
+  "lang_split_cash_upi_help": "1. Reiðufé (Upphæð) → 2. UPI (Jafnvægi)",
+  "lang_split_setup": "Reiðufé + UPI · Greiðslur → Samþykkja skiptar greiðslur",
   "lang_resume": "Halda áfram",
   "lang_register_closed_by": "Lokað af",
   "lang_entry_reversed": "Bakfært",

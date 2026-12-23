@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Megtakarítás",
+  "lang_print_savings": "MRP · Ár · Megtakarítás",
+  "lang_print_savings_help": "Megtakarítás = Összesen MRP − Összesen (Az ár tartalmazza (beleértve))",
+  "lang_split_cash_upi": "Osztott fizetés · Készpénz + UPI",
+  "lang_split_cash_upi_help": "1. Készpénz (Összeg) → 2. UPI (Egyensúly)",
+  "lang_split_setup": "Készpénz + UPI · Fizetések → Osztott fizetések elfogadása",
   "lang_resume": "Folytatás",
   "lang_register_closed_by": "Lezárta",
   "lang_entry_reversed": "Sztornózva",

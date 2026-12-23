@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "आपकी बचत",
+  "lang_print_savings": "रसीद पर MRP, बिक्री मूल्य और कुल बचत दिखाएँ",
+  "lang_print_savings_help": "हर उत्पाद का कर सहित MRP होना चाहिए। बचत होने पर ही राशि दिखेगी।",
+  "lang_split_cash_upi": "विभाजित भुगतान · नकद + UPI",
+  "lang_split_cash_upi_help": "नकद राशि दर्ज करें और बाकी के लिए UPI चुनें।",
+  "lang_split_setup": "नकद + UPI · भुगतान → विभाजित भुगतान स्वीकार करें",
   "lang_resume": "फिर शुरू करें",
   "lang_register_closed_by": "बंद करने वाले",
   "lang_entry_reversed": "उलटी प्रविष्टि हुई",

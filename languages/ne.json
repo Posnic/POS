@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "तपाईंको बचत",
+  "lang_print_savings": "MRP · मूल्य · तपाईंको बचत",
+  "lang_print_savings_help": "तपाईंको बचत = जम्मा MRP − कुल जम्मा (मूल्यमा समावेश (कर सहित))",
+  "lang_split_cash_upi": "विभाजित भुक्तानी · नगद + UPI",
+  "lang_split_cash_upi_help": "1. नगद (रकम) → 2. UPI (बाँकी)",
+  "lang_split_setup": "नगद + UPI · भुक्तानी → विभाजित भुक्तानी स्वीकार गर्नुहोस्",
   "lang_resume": "फेरि सुरु गर्नुहोस्",
   "lang_register_closed_by": "बन्द गर्ने व्यक्ति",
   "lang_entry_reversed": "उल्टो प्रविष्टि गरियो",
