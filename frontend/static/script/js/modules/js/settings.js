@@ -156,19 +156,39 @@ PosnicPro.settings = {
         var india = ['india', 'in', 'ind'].includes(String(country || '').trim().toLowerCase());
         $(scope).find('.india-only').prop('hidden', !india).toggle(india);
     },
+    refreshRegionalPayments: function (scope) {
+        var country = PosnicPro.local.get('country_setting');
+        var india = ['india', 'in', 'ind'].includes(String(country || '').trim().toLowerCase());
+        var controls = scope && scope.jquery ? scope.find('.branch-upi') : $('.branch-upi');
+        controls.each(function () {
+            var control = $(this);
+            // Keep an existing transaction readable. Never carry a hidden filter to another branch.
+            var selected = this.tagName === 'OPTION' && this.selected;
+            if (!india && selected && !control.is('[data-existing-tender]')) {
+                control.parent().val('');
+                selected = false;
+            }
+            control.prop('hidden', !india && !selected).prop('disabled', !india && !selected);
+        });
+    },
     applyTaxProfile: function (country, selector) {
         var input = $(selector || '#branch_gstin_number');
         if (country === undefined) country = $('#setting_country').val() || PosnicPro.local.get('country_setting');
         country = String(country || '');
         PosnicPro.settings.applyCountryFields(country, input.closest('.page_loader'));
+        // A profile refines an optional field. A slow or failed request must leave it usable.
+        var group = input.closest('.form-group').show();
+        var fallback = PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        group.find('label lang').text(fallback);
+        input.attr('placeholder', fallback);
         input.data('tax-country', country).removeData('tax-regex').removeAttr('minlength').attr('maxlength', 100);
+        if (!country.trim()) return;
         PosnicPro.get({ url: 'setting/taxProfile', data: { country: country } }, function (r) {
             var p = r && r.data;
             if (!p || !p.registration || input.data('tax-country') !== country) return;
             input.data('tax-regex', p.registration.regex || '');
             input.closest('.form-group').find('label lang').text(p.registration.label);
             input.attr('placeholder', p.registration.label);
-            $('.branch-gstin-hide-show').show();
         });
     },
     /*
@@ -1340,8 +1360,7 @@ if ($wrapper.length) {
                 (data.bill_print_hsn === true) ? $('#bill_print_hsn').prop("checked", true).attr('checked', 'checked') : $('#bill_print_hsn').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.bill_print_fssai === true) ? $('#bill_print_fssai').prop("checked", true).attr('checked', 'checked') : $('#bill_print_fssai').prop("checked", false).attr('unchecked', 'unchecked');
                 $('#branch_fssai_number').val(data.branch_fssai_number || '');
-                if (data.country === 'India') {
-                    $('.branch-gstin-hide-show').show();
+                if (['india', 'in', 'ind'].includes(String(data.country || '').trim().toLowerCase())) {
                     $('.hide_indian_gst').show();
                     if (data.indian_gst === 'gst_on') {
                         $('.disable_indian_gst').show();
@@ -1351,7 +1370,6 @@ if ($wrapper.length) {
                         PosnicPro.local.set('gst_action', 'disable');
                     }
                 } else {
-                    $('.branch-gstin-hide-show').hide();
                     $('.hide_indian_gst').hide();
                     PosnicPro.local.set('gst_action', 'disable');
                 }
@@ -2314,7 +2332,7 @@ if ($wrapper.length) {
                 allow_payment_correction: $('#allow_payment_correction').is(':checked'),
                 allow_sale_hard_delete: PosnicPro.local.get('usertype') === 'super_admin' ? $('#allow_sale_hard_delete').is(':checked') : undefined,
                 indian_gst: $('#indian_gst').val(),
-                branch_gstin_number: $('#branch_gstin_number').val(),
+                // The branch editor owns the tax ID. Saving unrelated settings must never copy its draft.
                 print_type: $('#print_type').val(),
                 bill_print_copies: $('#bill_print_copies').val(),
                 print_size: $('#print_size').val(),
@@ -4906,7 +4924,9 @@ $(document).on('change', '#indian_gst', function () {
         PosnicPro.local.set('gst_action', 'disable');
     }
 });
+$(document).on('posnic:country-changed', PosnicPro.settings.refreshRegionalPayments);
 $(document).ready(function () {
+    PosnicPro.settings.refreshRegionalPayments();
     $('#discount_amount').keyup(function () {
         if ($('#discount_amount').val() === '')
             $('#discount_amount').val('0');
@@ -6619,7 +6639,8 @@ PosnicPro.features = {
     saveIntroLocaleFields: function (done, fail) {
         var locale = PosnicPro.features.readIntroLocale();
         var snapshot = JSON.stringify(locale);
-        if (snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!locale.setting_country || !locale.currency_setting || !locale.time_zone ||
+            snapshot === PosnicPro.features._introLocaleSnapshot) {
             done();
             return;
         }

@@ -293,13 +293,13 @@ describe('startingDate', () => {
     expect(newYork.getTime()).toBeGreaterThan(kolkata.getTime());
   });
 
-  test('NOTE: UTC timezone uses 330-min offset due to || 0 falsy bug in production code', () => {
-    // Production bug: timezoneOffsets['UTC'] = 0, and 0 || 330 = 330
-    // so 'UTC' timezone actually applies Asia/Kolkata (330 min) offset
-    const utcTz = BaseModel.startingDate('2024/01/15 10:00 AM', 'UTC');
-    const kolkata = BaseModel.startingDate('2024/01/15 10:00 AM', 'Asia/Kolkata');
-    // Both should produce the same result due to the bug
-    expect(utcTz.getTime()).toBe(kolkata.getTime());
+  test.each(['startingDate', 'endingDate'])('%s respects UTC and daylight saving', (method) => {
+    const parse = (date, zone) => BaseModel[method](date, zone).toISOString();
+    expect(parse('2024/01/15 10:00 AM', 'UTC')).toBe('2024-01-15T10:00:00.000Z');
+    expect(parse('2024/01/15 10:00 AM', 'Asia/Kolkata')).toBe('2024-01-15T04:30:00.000Z');
+    expect(parse('2024/07/15 10:00 AM', 'America/New_York')).toBe('2024-07-15T14:00:00.000Z');
+    expect(parse('2024/01/15 10:00 AM', 'America/New_York')).toBe('2024-01-15T15:00:00.000Z');
+    expect(parse('2024/01/15 10:00 AM', 'Asia/Kathmandu')).toBe('2024-01-15T04:15:00.000Z');
   });
 
   test('falls back to Date constructor for invalid format', () => {

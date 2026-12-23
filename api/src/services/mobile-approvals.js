@@ -4,7 +4,6 @@ const bcrypt = require('bcryptjs');
 const { fail } = require('../utils/branch-access');
 const { allowed } = require('../utils/mobile-pos-access');
 const { signApproval } = require('../utils/approval-token.util');
-const { AuditService, AUDIT_EVENTS } = require('./audit.service');
 
 function required(user, action) {
   return (
@@ -34,6 +33,7 @@ function managerScope(c) {
   };
 }
 async function authorize(req, c, action, entity, details) {
+  const { AuditService, AUDIT_EVENTS } = require('./audit.service');
   const pin = req.body?.managerPin;
   if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin)) fail('Manager PIN required.', 403);
   const rows = await req.db

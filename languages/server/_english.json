@@ -661,6 +661,9 @@
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
   ],
+  "Choose your country and currency": [
+    "src/models/setting.model.js"
+  ],
   "Claim failed": [
     "app.js"
   ],
