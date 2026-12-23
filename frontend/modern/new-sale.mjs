@@ -26,7 +26,7 @@ import { isSellerBadge, mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { canManageDenominations, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -1128,6 +1128,13 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     }});
     // A direct edit must discard the previous count before validating cash.
     const counter=loadDenominations ? cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}) : null;
+    if(canManageDenominations && counter){
+        const manage=button(t('lang_cash_denominations','Cash denominations'),t('lang_cash_denominations','Cash denominations'),
+            ()=>window.open('keyboard-sale.html?settings=denominations','_blank','noopener'));
+        manage.type='button';
+        manage.id='manage-denominations';
+        get('#cash-count').append(manage);
+    }
     if(counter)on(life.signal,'abort',counter.dispose);
     let cashEdited=false;
     function checkCash() {

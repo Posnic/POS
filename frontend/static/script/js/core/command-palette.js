@@ -49,6 +49,17 @@
 
   var ACTIONS = [
     {
+      name: 'Cash denominations', nameKey: 'lang_cash_denominations',
+      group: 'Settings',
+      keywords: 'payment settings notes coins cash values count change',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('branch', 'write');
+      },
+      run: function () {
+        window.open('keyboard-sale.html?settings=denominations', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Keyboard sales',
       group: 'Sales',
       keywords: 'keyboard till quick new sale touch modern cash barcode',

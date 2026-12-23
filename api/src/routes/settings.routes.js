@@ -213,15 +213,31 @@ router.put(
 );
 router.delete('/deleteTaxGroup', bindController(settingController.deleteTaxGroup));
 
-// PHP: Denom routes
+// Counting cash needs read access only. Changing the list uses the same
+// branch capabilities as the existing Settings controls.
+const { moduleAccessAllowed } = require('../utils/access-resolver');
+function denominationAccess(req, res, next) {
+  const action = req.method === 'DELETE' ? 'delete' : 'write';
+  if (!moduleAccessAllowed(req.user, 'branch', action)) return res.sendStatus(403);
+  const expected = req.query.denomination_branch;
+  if (expected !== undefined) {
+    const model = settingController.createModelWithContext(req);
+    if (!model.branchId || typeof expected !== 'string' || expected !== String(model.branchId)) {
+      return res.sendStatus(409);
+    }
+  }
+  return next();
+}
 router.post(
   '/addDenomForm',
+  denominationAccess,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomForm)
 );
 router.post(
   '/addDenomData',
+  denominationAccess,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomData)
@@ -229,11 +245,12 @@ router.post(
 router.get('/getDenomAll', bindController(settingController.getDenomAll));
 router.put(
   '/editDenomForm',
+  denominationAccess,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.editDenomForm)
 );
-router.delete('/deleteDenom', bindController(settingController.deleteDenom));
+router.delete('/deleteDenom', denominationAccess, bindController(settingController.deleteDenom));
 
 // PHP: Payment routes
 router.get('/getPaymentAll', bindController(settingController.getPaymentAll));

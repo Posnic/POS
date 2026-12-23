@@ -14,6 +14,10 @@ async function start(client) {
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
     if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
+    if(new URLSearchParams(location.search).get('settings')==='denominations'){
+        const {mountDenominations}=await import('./denominations.mjs');
+        return mountDenominations(document.querySelector('main'),{client,t,locale,owner});
+    }
     const pending=journal.pending();
     if(pending.length){
         // Keep the original request in the shared journal. The existing review

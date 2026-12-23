@@ -843,9 +843,29 @@ class SettingController extends BaseController {
 
       const result = await settingsService.getDenomAll();
       if (result.status) {
-        return res
-          .status(200)
-          .json({ type: 'success', message: result.message, data: result.data });
+        const response = { type: 'success', message: result.message, data: result.data };
+        if (req.query?.editor === 'true') {
+          const { moduleAccessAllowed } = require('../utils/access-resolver');
+          if (!require('../config/demo-mode').isDemoMode()) return res.sendStatus(404);
+          if (!moduleAccessAllowed(req.user, 'branch', 'write')) return res.sendStatus(403);
+          const branches = await settingModel.getCollection('branches');
+          const branch = await branches.findOne({
+            _id: settingModel.normalizeId(settingModel.branchId),
+            license: settingModel.normalizeId(settingModel.licenseId),
+          });
+          if (!branch) return res.sendStatus(409);
+          const money = require('../utils/currency').policy(branch);
+          response.editor = {
+            branch: String(branch._id),
+            name: branch.branch_name,
+            currency: money.currencyCode,
+            symbol: money.currencySymbol,
+            digits: money.currencyDigits,
+            canDelete: moduleAccessAllowed(req.user, 'branch', 'delete'),
+          };
+          res.set('Cache-Control', 'no-store');
+        }
+        return res.status(200).json(response);
       } else {
         return res.status(404).json({ type: 'error', message: result.message, data: result.data });
       }

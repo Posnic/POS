@@ -145,6 +145,7 @@ module.exports = async function keyboardSale(req, res, next) {
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
         salesTeamEnabled: branch.sales_team_enable === true,
+        canManageDenominations: require('../utils/access-resolver').moduleAccessAllowed(req.user, 'branch', 'write'),
         canFind,
         canCreate,
         customerFields,
