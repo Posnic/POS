@@ -600,3 +600,56 @@ test('manager close cannot race a device transfer after reading the journal', as
   assert.equal(result.statusCode, 409);
   assert.equal((await rows.findOne({ _id: id })).register_status, 'Opened');
 });
+
+test('deleting a receipt leaves posted cash and the frozen close history intact', async () => {
+  const f = await fixture();
+  const scope = { license: f.user.license, branch_id: new ObjectId(f.branchId) };
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const sales = db.collection('sales');
+  const repository = require('../src/repositories/sale.repository');
+  BaseModel.currentBranch = scope.branch_id;
+  BaseModel.license = scope.license;
+  BaseModel.loggedUser = f.user._id;
+  await db
+    .collection('branches')
+    .updateOne({ _id: scope.branch_id }, { $set: { module_recyclebin_enable: true } });
+  const ids = [new ObjectId(), new ObjectId()];
+  const entries = ids.map((sales_id) => ({
+    sales_id,
+    register_paymentmode: 'Cash',
+    register_amount: 21,
+  }));
+  await sales.insertMany(
+    ids.map((_id) => ({
+      ...scope,
+      _id,
+      payment_status: 'Paid',
+      cashregister_id: f.sessionId,
+      sales_total: 21,
+      items: [],
+    }))
+  );
+  await rows.updateOne(filter, { $set: { register_sales: entries } });
+  const remove = async (id) => {
+    const result = await repository.deleteSales([String(id)], { requireRecycleBackup: true });
+    assert.equal(result.status, true, result.message);
+    assert.equal(await sales.countDocuments({ _id: id }), 0);
+    assert.equal(await db.collection('recycle_bin').countDocuments({ _id: id }), 1);
+  };
+  await remove(ids[0]);
+  const open = await rows.findOne(filter);
+  const close = await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+  });
+  assert.equal(close.status, true);
+  const before = await f.repository.getCashRegisterModel(f.sessionId);
+  await remove(ids[1]);
+  const after = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.deepEqual(after.data.reconciliation, before.data.reconciliation);
+  assert.deepEqual(open.register_sales, entries);
+  assert.deepEqual((await rows.findOne(filter)).register_sales, entries);
+  assert.equal(close.data.closing_expected, 142);
+  assert.equal(after.data.reconciliation.transactions, 2);
+});
