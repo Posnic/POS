@@ -74118,7 +74118,10 @@ test('native provider defaults and Claude cache tiers reconcile with persisted u
     group==='preferences'?{ai_provider:provider,ai_model:model,ai_monthly_cap:cap}:
     group==='secrets'?{ai_api_key:'fixture'}:{}}}));
   const sent=[],results=[];
+  // A queued archive delivery can finish while this provider mock is active.
+  const fixtureFetch=global.fetch;
   t.mock.method(global,'fetch',async(url,options)=>{
+    if(new URL(url).origin==='https://assist.invalid')return fixtureFetch(url,options);
     sent.push(JSON.parse(options.body).model);
     return Response.json(reply);
   });
