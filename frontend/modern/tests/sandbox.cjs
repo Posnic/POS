@@ -88,6 +88,33 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--compact-cash')){
+            const press=k=>page.keyboard.press(k);
+            const focus=()=>page.evaluate(()=>document.activeElement.id);
+            await page.focus('#product-query');
+            await page.keyboard.sendCharacter('Croissant');
+            await press('Enter');
+            await page.waitForSelector('#kb-save:enabled',{timeout:5000});
+            await page.setViewport({width:675,height:336});
+            await page.waitForSelector('#open-cart',{visible:true});
+            await page.click('#open-cart');
+            await press('F9');
+            await page.waitForSelector('#cash-given',{visible:true,timeout:5000});
+            assert.equal(await focus(),'cash-given');
+            await page.keyboard.type('1');
+            await press('Enter');
+            assert.equal(await focus(),'cash-given');
+            await page.keyboard.type('00');
+            assert.match(await page.$eval('#change-result',e=>e.textContent),/60/);
+            await page.keyboard.down('Enter');await page.keyboard.down('Enter');await page.keyboard.up('Enter');
+            assert.equal(await focus(),'confirm');
+            await press('Escape');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.equal(await page.$$eval('.lines>div',els=>els.length),1);
+            assert.deepEqual(errors,[]);
+            console.log('Compact F9, short cash, change, held Enter and cancel passed');
+            return;
+        }
         if(process.argv.includes('--notice-focus')){
             const conf=require('node:fs').readFileSync(require.resolve('../../../scripts/sandbox/nginx-develop.conf'),'utf8');
             const [,markup,script]=conf.match(/sub_filter '<\/body>' '(.*?)<script>(.*?)<\/script>/);

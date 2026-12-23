@@ -1131,7 +1131,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     on(given,'focus',()=>given.select());
     on(given,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
-            event.metaKey || event.shiftKey || !keyboard.active())return;
+            event.metaKey || event.shiftKey)return;
         event.preventDefault();
         // A scanner suffix or held key must never submit the payment.
         if(!event.repeat && !pending && !uncertain && !confirm.disabled)confirm.focus();
@@ -1280,8 +1280,10 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             requestApproval([label,sellerLabel(seller?.label()),...summary,discountLabel,totalLabel].filter(Boolean).join(' · '),tender);
         }else tender();
     }
-    on(review, 'click', openReview);
-    function openReview() {
+    // Keyboard activation (including a remapped F9) has no pointer clicks.
+    // Preserve direct cash entry when zoom switches to the compact layout.
+    on(review, 'click', event=>openReview(event.detail===0));
+    function openReview(byKey=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
         // Capture the identity at review, including for a lost-reply retry.
@@ -1353,7 +1355,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
-        if(keyboard.active() && !changePanel.hidden && !quote.fromQuotation)given.focus();
+        if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation)given.focus();
     }
     on(dialog,'close',()=>{
         if(!dialog.open && quote?.fromQuotation){
