@@ -485,7 +485,9 @@ test('web roll printing opens the browser print helper and recovers from an inva
     assert.equal($('#sl-print').prop('disabled'), false);
     assert.equal($('#sl-status').text(), '');
     $('#sl-print')[0].click(); await tick();
-    assert.match(getPrint().style, /@page\{size:portrait/);
+    assert.match(getPrint().style, /@page\{size:auto;margin:0\}/);
+    assert.doesNotMatch(getPrint().style, /size:(portrait|landscape)/);
+    assert.match(w.PosnicShelfLabels.css({paper:'roll',width:72,height:33,align:'center'}, {width:72,height:33}), /@page\{size:72mm 33mm/);
     assert.match(getPrint().style, /width:72mm;height:33mm/);
     $('#sl-from').val(2).trigger('input');
     assert.equal($('#sl-test').prop('disabled'), true);
