@@ -1285,6 +1285,12 @@ class SettingModel extends BaseModel {
         return { status: false, data: null, message: 'Quantity prompt must be on or off' };
       }
       if (
+        data.sales_save_quick_items !== undefined &&
+        typeof data.sales_save_quick_items !== 'boolean'
+      ) {
+        return { status: false, data: null, message: 'Saving quick items must be on or off' };
+      }
+      if (
         data.allow_sale_hard_delete !== undefined &&
         !require('../utils/account-authority').installationOwner(this.user)
       ) {
@@ -1878,7 +1884,11 @@ class SettingModel extends BaseModel {
       // Core Settings uses this legacy endpoint. Keep the grouped preference
       // used by Sales and its synchronized branch mirror in agreement.
       const salesPreferences = {};
-      for (const key of ['sales_exact_numeric_codes', 'sales_ask_quantity']) {
+      for (const key of [
+        'sales_exact_numeric_codes',
+        'sales_ask_quantity',
+        'sales_save_quick_items',
+      ]) {
         if (data[key] !== undefined) salesPreferences[key] = data[key];
       }
       if (Object.keys(salesPreferences).length) {
