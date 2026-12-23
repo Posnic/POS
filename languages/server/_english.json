@@ -1,4 +1,7 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": [
+    "src/services/sale.service.js"
+  ],
   "A \"from\" date is required": [
     "src/controllers/categories.controller.js"
   ],

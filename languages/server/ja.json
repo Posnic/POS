@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "カタログの割引が変更されました。保存する前に商品情報を再読み込みしてください。",
   "A \"from\" date is required": "「開始日」が必要です",
   "A branch cannot copy its catalogue from itself": "支店は自社からカタログをコピーすることはできません。",
   "A dish name is needed first": "最初に料理名が必要です。",

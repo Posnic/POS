@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "ส่วนลดในแค็ตตาล็อกเปลี่ยนไป โปรดรีเฟรชสินค้าก่อนบันทึก",
   "A \"from\" date is required": "ต้องระบุวันที่ “จาก”",
   "A branch cannot copy its catalogue from itself": "สาขาไม่สามารถคัดลอกแคตตาล็อกจากตัวเองได้",
   "A dish name is needed first": "จำเป็นต้องมีชื่อจานก่อน",
