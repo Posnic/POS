@@ -360,7 +360,9 @@ async function run(){
             return;
         }
         if(process.argv.includes('--customer-recovery')){
-            await require('./customer-recovery.cjs')(page,fixture.db);
+            const recovery=require('./customer-recovery.cjs');
+            await recovery(page,fixture.db);
+            await recovery.checkReload(page,fixture.db);
             assert.deepEqual(errors,[]);
             return;
         }

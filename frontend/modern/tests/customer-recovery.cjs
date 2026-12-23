@@ -85,3 +85,37 @@ module.exports=async function customerRecovery(page,db){
         await session.detach();
     }
 };
+
+// Chrome owns this prompt. Electron handles will-prevent-unload in its main process.
+module.exports.checkReload=async function checkReload(page,db){
+    const counts=()=>Promise.all(['sales','stocklogs','customers'].map(name=>db.collection(name).countDocuments()));
+    const snapshot=await counts();
+    const basket=()=>page.$eval('.lines',el=>el.textContent);
+    const before=await basket();
+    assert.match(before,/Croissant/);
+    const stamp=await page.evaluate(()=>performance.timeOrigin);
+    async function choose(leave){
+        const prompt=new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>reject(Error('Missing unsaved sale prompt')),10000);
+            page.once('dialog',async dialog=>{
+                clearTimeout(timer);
+                try{
+                    assert.equal(dialog.type(),'beforeunload');
+                    if(leave)await dialog.accept();
+                    else await dialog.dismiss();
+                    resolve();
+                }catch(error){reject(error);}
+            });
+        });
+        await Promise.all([prompt,page.evaluate(()=>{setTimeout(()=>location.reload(),0);})]);
+    }
+    await choose(false);
+    assert.equal(await page.evaluate(()=>performance.timeOrigin),stamp);
+    assert.equal(await basket(),before);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),choose(true)]);
+    await page.waitForSelector('.keyboard-sale');
+    assert.notEqual(await page.evaluate(()=>performance.timeOrigin),stamp);
+    assert.equal(await page.$$eval('.lines > div',rows=>rows.length),0);
+    assert.deepEqual(await counts(),snapshot);
+    console.log('Stay and Leave protected the basket decision and retained saved records.');
+};
