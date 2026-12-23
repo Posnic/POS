@@ -124,7 +124,12 @@ async function editDetails(req) {
   return identifiers.withWriteLock({ licenseId: c.license }, async () => {
     const live = { is_deleted: { $ne: true }, del_status: { $nin: [1, '1', true] } };
     const items = req.db.collection('items');
-    const filter = { ...wall(c), ...live, item_status: { $ne: 'instant' }, _id: oid(req.params.id) };
+    const filter = {
+      ...wall(c),
+      ...live,
+      item_status: { $ne: 'instant' },
+      _id: oid(req.params.id),
+    };
     const row = await items.findOne(filter);
     if (!row) mobile.fail('Item not found in this branch.', 409);
     if (detailsRevision(row) !== expected)
