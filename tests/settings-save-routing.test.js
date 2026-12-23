@@ -22,7 +22,7 @@ function setup() {
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged', 'checkoutChanges', 'checkoutChoices', 'receiptPreferenceChanges']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -208,5 +208,21 @@ test('the labelled AI Assist switch updates both legacy flags and refreshes only
         p.settings.saveModulesTab();
         complete({type:'success'});
         assert.deepEqual(updates,[true,false,true]);
+    } finally { h.dom.window.close(); }
+});
+
+test('Core saves leave feature selections to the separate Features form', () => {
+    const h = setup();
+    try {
+        const settings = h.w.PosnicPro.settings;
+        settings._featuresDirty = true;
+        settings.updateCommonSetting('Core Settings saved');
+        const data = h.requests[0].data;
+        const ids = source.split('_moduleToggleIds: [')[1].split(']')[0];
+        for (const key of h.w.eval('[' + ids + ']')) {
+            if (!['staff_tips_enable','staff_roster_enable','pl_include_cashbook'].includes(key))
+                assert.equal(Object.hasOwn(data,key), false, key);
+        }
+        assert.equal(settings._featuresDirty,true);
     } finally { h.dom.window.close(); }
 });

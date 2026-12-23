@@ -2477,7 +2477,6 @@ if ($wrapper.length) {
                 tax_checkbox: ($('#default_tax_enable_disable').is(":checked")) ? 'true' : 'false',
                 sale_quick_edit_enable: ($('#sale_quick_edit').is(":checked")) ? 'true' : 'false',
                 enable_multi_payment: ($('#enable_multi_payment').is(":checked")) ? 'true' : 'false',
-                table_options: ($('#table_options').is(":checked")) ? 'true' : 'false',
                 enable_notification_reminders: ($('#enable_notification_reminders').is(":checked")) ? 'true' : 'false',
                 enable_email_reminders: ($('#enable_email_reminders').is(":checked")) ? 'true' : 'false',
                 enable_sms_reminders: ($('#enable_sms_reminders').is(":checked")) ? 'true' : 'false',
@@ -2485,41 +2484,11 @@ if ($wrapper.length) {
                 sms_auto_send_time: $('#sms_auto_send_period').val(),
                 sms_retry_period: $('#sms_retry_period').val(),
                 sms_max_retries: $('#sms_max_retries').val(),
-                hardware_weight_machine_enable: $('#hardware_weight_machine_enable').is(':checked'),
-                till_lock_enable: $('#till_lock_enable').is(':checked') ? 'true' : 'false',
                 till_lock_idle_minutes: $('#till_lock_idle_minutes').val() || '0',
                 table_order_limit: PosnicPro.settings.tableOrderLimitValue(),
-                staff_shifts_enable: $('#staff_shifts_enable').is(':checked') ? 'true' : 'false',
-                sales_team_enable: $('#sales_team_enable').is(':checked') ? 'true' : 'false',
                 staff_tips_enable: $('#staff_tips_enable').is(':checked') ? 'true' : 'false',
                 staff_roster_enable: $('#staff_roster_enable').is(':checked') ? 'true' : 'false',
-                cash_register_enable: $('#cash_register_enable').is(':checked') ? 'true' : 'false',
-                module_tax_enable: $('#module_tax_enable').is(':checked') ? 'true' : 'false',
-                module_credit_enable: $('#module_credit_enable').is(':checked') ? 'true' : 'false',
-                module_marketing_enable: $('#module_marketing_enable').is(':checked') ? 'true' : 'false',
-                module_messaging_enable: $('#module_messaging_enable').is(':checked') ? 'true' : 'false',
-                /* Derived, not switched: on when the shop uses any channel
-                   at all. The reports that span channels read it. */
-                module_channels_enable: ($('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked')) ? 'true' : 'false',
-                module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked') ? 'true' : 'false',
-                module_kiosk_enable: $('#module_kiosk_enable').is(':checked') ? 'true' : 'false',
-                module_ai_assist_enable: $('#module_ai_assist_enable').is(':checked') ? 'true' : 'false',
-                module_captain_enable: $('#module_captain_enable').is(':checked') ? 'true' : 'false',
-                module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked') ? 'true' : 'false',
-                module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked') ? 'true' : 'false',
-                module_delivery_partners_enable: $('#module_delivery_partners_enable').is(':checked') ? 'true' : 'false',
-                module_webshop_enable: $('#module_webshop_enable').is(':checked') ? 'true' : 'false',
-                module_recyclebin_enable: $('#module_recyclebin_enable').is(':checked') ? 'true' : 'false',
-                module_demo_data_enable: $('#module_demo_data_enable').is(':checked') ? 'true' : 'false',
-                module_themes_enable: $('#module_themes_enable').is(':checked') ? 'true' : 'false',
-                ai_enabled: $('#ai_enabled').is(':checked') ? 'true' : 'false',
-                ask_posnic_enabled: $('#ask_posnic_enabled').is(':checked') ? 'true' : 'false',
                 pl_include_cashbook: $('#pl_include_cashbook').is(':checked') ? 'true' : 'false',
-                module_cashbook_enable: $('#module_cashbook_enable').is(':checked') ? 'true' : 'false',
-                quick_sale_enable: $('#quick_sale_enable').is(':checked') ? 'true' : 'false',
-                quotes_enable: $('#quotes_enable').is(':checked') ? 'true' : 'false',
-                invoices_enable: $('#invoices_enable').is(':checked') ? 'true' : 'false',
-                custom_charges_enable: $('#custom_charges_enable').is(':checked') ? 'true' : 'false',
             })
         };
         PosnicPro.put(params, function (response) {
@@ -2538,13 +2507,10 @@ if ($wrapper.length) {
                  */
                 var was = {
                     general: PosnicPro.local.get('general_settings') || '',
-                    table_options: PosnicPro.local.get('table_options') || '',
                     keyboard: PosnicPro.local.get('keyboard_view') || '',
                     gst: PosnicPro.local.get('gst_action') || '',
                     notification: localStorage.getItem('notificationrange') || ''
                 };
-                PosnicPro.settings._featuresDirty = false;
-                PosnicPro.settings.syncDemoDataAfterSave();
                 let htmlView = $('#footer_print').text();
                 PosnicPro.settings.applyReceiptFooter(response.data);
                 PosnicPro.local.set('allow_sale_hard_delete', $('#allow_sale_hard_delete').is(':checked') ? 'true' : 'false');
@@ -2585,20 +2551,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 } else {
                     PosnicPro.local.set('enable_multi_payment', 'disable');
                 }
-                /* The whole restaurant-menu rebuild, only when the switch
-                   actually flipped. */
-                var tableNow = $("#table_options").is(":checked") ? 'enable' : 'disable';
-                if (tableNow !== was.table_options) {
-                    PosnicPro.local.set('table_options', tableNow);
-                    var kotOn = tableNow === 'enable';
-                    PosnicPro.applyKotVisibility(kotOn);
-                    $('#view_kot_page,#view_kotorder_page,#view_kothistory_page,#viewkotreport_page')
-                        .closest('li').toggle(kotOn);
-                    $('#view_touchsales_page').closest('li').toggle(!kotOn);
-                    if (kotOn) { $('#image_sidebar_newsale').hide(); }
-                    $('#kot_menu').toggle(kotOn);
-                }
-
                 /* Rebuilding the on-screen keyboard is visible work; a save
                    that did not touch the switch does not pay for it. */
                 var keyboardNow = $("#keyboard_view").is(":checked") ? 'true' : 'false';
@@ -2620,49 +2572,22 @@ if ($("#sale_quick_edit").is(":checked")) {
                     PosnicPro.stocklogs.viewLowStockDashboard();
                 }
                 
-                // Save the Module On/Off state to localStorage (checkboxes
-                // since the toggles-only rebuild).
-                var generalSettings = {
+                // Features has its own branch selector and Save action. A Core save
+                // must never apply pending switches or change which modules are visible.
+                let generalSettings;
+                try { generalSettings = JSON.parse(was.general); } catch (_) { generalSettings = null; }
+                if (!generalSettings || typeof generalSettings !== 'object' || Array.isArray(generalSettings)) generalSettings = {};
+                Object.assign(generalSettings, {
                     stock_management: $('#stock_management').is(':checked'),
-                    table_options: $('#table_options').is(':checked'),
                     sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
                     sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
-                    hardware_weight_machine_enable: $('#hardware_weight_machine_enable').is(':checked'),
-                    till_lock_enable: $('#till_lock_enable').is(':checked'),
                     till_lock_idle_minutes: parseInt($('#till_lock_idle_minutes').val(), 10) || 0,
                     table_order_limit: parseInt(PosnicPro.settings.tableOrderLimitValue(), 10),
-                    staff_shifts_enable: $('#staff_shifts_enable').is(':checked'),
-                    sales_team_enable: $('#sales_team_enable').is(':checked'),
                     staff_tips_enable: $('#staff_tips_enable').is(':checked'),
                     staff_roster_enable: $('#staff_roster_enable').is(':checked'),
-                    cash_register_enable: $('#cash_register_enable').is(':checked'),
-                    module_tax_enable: $('#module_tax_enable').is(':checked'),
-                    module_credit_enable: $('#module_credit_enable').is(':checked'),
-                    module_marketing_enable: $('#module_marketing_enable').is(':checked'),
-                    module_messaging_enable: $('#module_messaging_enable').is(':checked'),
-                    module_channels_enable: $('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked'),
-                    module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked'),
-                    module_kiosk_enable: $('#module_kiosk_enable').is(':checked'),
-                    module_ai_assist_enable: $('#module_ai_assist_enable').is(':checked'),
-                    module_captain_enable: $('#module_captain_enable').is(':checked'),
-                    module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked'),
-                    module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked'),
-                    module_delivery_partners_enable: $('#module_delivery_partners_enable').is(':checked'),
-                    module_webshop_enable: $('#module_webshop_enable').is(':checked'),
-                    module_recyclebin_enable: $('#module_recyclebin_enable').is(':checked'),
-                    module_demo_data_enable: $('#module_demo_data_enable').is(':checked'),
-                    module_themes_enable: $('#module_themes_enable').is(':checked'),
-                    ask_posnic_enabled: $('#ask_posnic_enabled').is(':checked'),
-                    ai_enabled: $('#ai_enabled').is(':checked'),
-                    module_cashbook_enable: $('#module_cashbook_enable').is(':checked'),
-                    quotes_enable: $('#quotes_enable').is(':checked'),
-                    invoices_enable: $('#invoices_enable').is(':checked'),
-                    custom_charges_enable: $('#custom_charges_enable').is(':checked'),
-                    quick_sale_enable: $('#quick_sale_enable').is(':checked'),
-                    /* No field on this form - carried over, never re-decided. */
                     first_run_done: PosnicPro.features.keepFirstRunFlag(),
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided')
-                };
+                });
                 if (checkoutPolicy && checkoutPolicy === $('#checkout_customer_settings').data('checkoutPolicy')) {
                     Object.keys(receiptChanges).forEach(key => $('#' + key).data('receiptPreference', receiptChanges[key] === 'true'));
                 }
@@ -2672,27 +2597,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 }
                 var generalNow = JSON.stringify(generalSettings);
                 PosnicPro.local.set('general_settings', generalNow);
-                /* Menus rebuild only when a SWITCH moved - the string is the
-                   diff. A save of a prefix or a phone number leaves every
-                   menu exactly where the eye left it. */
-                if (generalNow !== was.general) {
-                    // Show or hide the header clock button to match, right away.
-                    PosnicPro.shiftWidget.applyEnabled();
-                    // Config's own left menu follows the switches immediately -
-                    // the feedback loop that teaches "this switch shapes my app".
-                    PosnicPro.settings.applyModuleNav();
-                    PosnicPro.applyModuleSidebar();
-                    // Register menu follows the module toggle the same way.
-                    if (!$('#cash_register_enable').is(':checked')) {
-                        $('.cashRegisterModule').css('display', 'none');
-                    } else {
-                        $('.cashRegisterModule').css('display', 'block');
-                        // Re-enabling must also re-arm the sale-screen gate: the
-                        // disable path parks branch_has_no_registers='true' to
-                        // stand the gate down, so clear it here.
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                    }
-                }
             }
             if (response.type !== 'success' || !done) PosnicPro.alert(response.type,
                 (response.type === 'success' && successLabel) ? successLabel : response.message);
