@@ -536,7 +536,11 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         el('balance').textContent = Number(
           (start + (reducing ? -1 : 1) * Number(f.qty.value)).toFixed(3)
         );
-        if (f.cost) {
+        if (f.cost && !f.selling.value) {
+          el('margin').textContent = '—';
+          el('margin').title = '';
+          el('margin').classList.remove('text-danger');
+        } else if (f.cost) {
           const tax = create
             ? info.options.taxes.find((t) => t.id === f.tax.value)?.rate || 0
             : item.taxBps / 100;

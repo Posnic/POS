@@ -130,6 +130,7 @@ test('scan, create and continuously receive through the browser and inventory se
     await page.keyboard.type(value);
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.name), next);
+    if (next === 'selling') assert.equal(await page.textContent('[data-id=margin]'), '—');
   }
   assert.equal(await page.inputValue('[name=cost]'), '2');
   assert.equal(await db.collection('items').countDocuments(), 0);
