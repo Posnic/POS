@@ -1,4 +1,32 @@
 @import url('./keyboard.css');
+.sale-recovery {
+    box-sizing:border-box;
+    max-inline-size:38rem;
+    margin:clamp(24px,12vh,128px) auto;
+    padding:clamp(16px,4vw,32px);
+    color:var(--theme-text-primary);
+    background:var(--theme-card-bg);
+    border-inline-start:4px solid var(--theme-primary-color);
+    font:var(--theme-font-weight) var(--theme-font-size-base)/1.5 var(--theme-font-family);
+    overflow-wrap:anywhere;
+}
+.sale-recovery h1 { margin:0; font-size:1.4em; }
+.sale-recovery a {
+    display:inline-block;
+    box-sizing:border-box;
+    max-inline-size:100%;
+    padding:12px;
+    color:inherit;
+}
+.sale-recovery [data-sale-entry] {
+    background:var(--theme-text-primary);
+    color:var(--theme-card-bg);
+    font-weight:600;
+    border-radius:6px;
+    text-decoration:none;
+}
+.sale-recovery a:hover { text-decoration:underline; }
+.sale-recovery a:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:3px; }
 .modern-titlebar {
     display: flex;
     align-items: center;
@@ -576,6 +604,10 @@
     margin-bottom:8px;
 }
 .modern-sale #cash:has(#split-panel:not([hidden])) #change-panel[hidden] { display:none; }
+/* The count belongs to both columns. Keep the payment field and its focus ring visible. */
+.modern-sale #change-panel > #cash-count { grid-column:1 / -1; min-width:0; }
+.modern-sale #cash:has(#split-panel:not([hidden])) #change-panel:has(#cash-count[open]) { row-gap:4px; }
+.modern-sale #cash:has(#cash-count[open]):has(#split-panel:not([hidden])) .tender-body { min-height:122px; }
 @media (max-width:680px) {
     .modern-sale #cash:has(#split-panel:not([hidden])) :is(.tender-body,#change-panel) {
         grid-template-columns:minmax(0,1fr);
@@ -584,8 +616,23 @@
     .modern-sale #cash:has(#split-panel:not([hidden])) > p { margin-bottom:6px; }
     .modern-sale #cash:has(#split-panel:not([hidden])) dl { row-gap:2px; }
     .modern-sale #cash #split-note { margin-block:2px; }
+    /* Give paired methods equal space without losing a row of the count. */
+    .modern-sale #split-panel > div:has(label:nth-child(2)) {
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr));
+    }
+    .modern-sale #split-panel > div:has(label:nth-child(2)) label {
+        grid-template-columns:minmax(0,1fr);
+        align-content:end;
+        gap:2px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count summary {
+        padding-block:6px;
+        min-height:40px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-title { font-size:1.125em; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #payment-note { padding-inline:8px; }
     .modern-sale #cash:has(#split-panel:not([hidden])) #split-toggle { margin-bottom:2px; }
-    .modern-sale #cash:has(#split-panel:not([hidden])) #change-panel label {
+    .modern-sale #cash:has(#split-panel:not([hidden])) #change-panel > label {
         display:grid;
         grid-template-columns:1fr minmax(0,1fr);
         align-items:center;
@@ -593,6 +640,37 @@
     }
 }
 .modern-sale #split-panel > div { display:grid; gap:8px; max-height:24dvh; overflow:auto; padding:5px; }
+@media (max-width:680px) {
+    .modern-sale #cash:has(#split-panel:not([hidden])):has(#cash-count[open]) {
+        padding:10px 12px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])):has(#cash-count[open]) .tender-body {
+        margin-bottom:2px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #split-due { padding-block:3px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-given { margin-block:3px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count fieldset {
+        grid-template-columns:repeat(auto-fit,minmax(82px,1fr));
+        gap:4px 8px;
+        padding:3px;
+        min-inline-size:0;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count fieldset label {
+        min-width:0;
+        overflow-wrap:anywhere;
+        gap:1px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count input { min-width:0; }
+}
+/* On a narrow or short till, scroll the dialog once instead of nesting
+   scrolling lists around the payment methods and their instructions. */
+@media (max-width:680px), (max-height:560px) {
+    .modern-sale #cash:has(#split-panel:not([hidden])) .tender-body {
+        flex:none;
+        overflow:visible;
+    }
+    .modern-sale #split-panel > div { max-height:none; overflow:visible; }
+}
 .modern-sale #split-panel label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; overflow-wrap:anywhere; gap:8px; }
 .modern-sale #split-panel input { min-width:0; width:100%; font-variant-numeric:tabular-nums; }
 .modern-sale #split-note { display:block; margin-block:6px 10px; overflow-wrap:anywhere; }
@@ -649,6 +727,27 @@
 .modern-sale .has-note { border-color:var(--accent); }
 .modern-sale #cash-notes { max-height:8em; overflow:auto; margin-block:10px; overflow-wrap:anywhere; }
 .modern-sale #cash-notes div { white-space:pre-wrap; }
+/* Keep a counted split, payment instructions and notes visible together. */
+.modern-sale #cash:has(#split-panel:not([hidden])) #cash-notes {
+    flex:none;
+    max-height:none;
+    overflow:visible;
+    margin-block:4px 10px;
+}
+@media (min-width:1000px) {
+    .modern-sale #cash[open]:has(#split-panel:not([hidden])):has(#cash-count[open]) {
+        width:min(976px,96vw);
+        padding-block:16px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count fieldset {
+        grid-template-columns:repeat(auto-fit,minmax(88px,1fr));
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-notes:not([hidden]) {
+        display:grid;
+        grid-template-columns:fit-content(35%) minmax(0,1fr);
+        gap:4px 12px;
+    }
+}
 .modern-sale #note-editor textarea {
     box-sizing:border-box; width:100%; max-height:40dvh; resize:vertical;
     padding:12px; color:var(--ink); background:var(--paper); font:inherit;
