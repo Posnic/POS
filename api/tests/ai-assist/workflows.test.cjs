@@ -2326,6 +2326,10 @@ for (let batch = 0; batch < batches; batch++) {
 // checks alone cannot prove that confirmation leaves the business data intact.
 for(const [kind,question,permission] of [
   ['create','Add Apricot Soda Rs70','item'],
+  ['create-inclusive','Add Apricot Soda Rs70 including 5% tax','item'],
+  ['create-exclusive','Add Apricot Soda to the items price 70rs plus 5% tax','item'],
+  ['cost','Set unit cost for SKU 0007 to INR 32','item'],
+  ['category','Add category Counter Drinks','category'],
   ['price','Edit SKU 0007 to Rs75','item'],
   ['tax','Add tax Counter GST at 7.5%','setting'],
   ['cash','Sell 2 x Coke 300 ml for cash','sales'],
@@ -2347,7 +2351,10 @@ for(const [kind,question,permission] of [
   await customers.insertOne({...scope,_id:customer,name:'Walk-in'});
   await branches.updateOne({_id:branch},{$set:{default_customer:customer,printall:false,footer_print:'Original'}});
   const id=await item('0007',{name:'Coke 300 ml',tax:10,tax_type:'exclusive'});
-  const fields=['items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
+  const taxType=kind.startsWith('create-')?kind.slice(7):null;
+  if(taxType)await taxes.insertOne({...scope,name:taxName,rate:5});
+  if(kind==='category')await db.collection('users').updateOne({_id:owner},{$set:{'access.category':{read:true,write:true}}});
+  const fields=['categories','items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
   if(kind==='cash'){
     const register=new ObjectId();
     const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
@@ -2395,7 +2402,7 @@ for(const [kind,question,permission] of [
   const saved=await submit(200);
   assert.equal(saved.type,'success');
   const after=await snapshot();
-  let settlement;
+  let settlement,catalog;
   const product=after.items.find(i=>i._id.equals(id));
   if(kind==='cash'){
     assert.equal(after.sales.length,1);
@@ -2417,9 +2424,38 @@ for(const [kind,question,permission] of [
     assert.equal(Number(bill.payment_pending),0);
     settlement={expected,paid:payments[0].register_amount,pending:bill.payment_pending,
       paymentCount:payments.length,receiptMatched:true,opening:movement.opening_balance,closing:movement.closing_balance};
-  }else if(kind==='create'){
-    assert.deepEqual(after.items.filter(i=>i.name==='Apricot Soda').map(i=>i.selling_price),[70]);
-  }else if(kind==='price')assert.equal(product.selling_price,75);
+  }else if(kind==='create'||taxType){
+    const added=after.items.filter(i=>i.name==='Apricot Soda');
+    assert.equal(added.length,1);
+    assert.equal(String(added[0]._id),saved.data.itemId);
+    assert.equal(String(added[0].license),String(license));
+    assert.equal(String(added[0].branch_id),String(branch));
+    assert.equal(added[0].selling_price,70);
+    assert.equal(added[0].available_quantity,0);
+    if(taxType){
+      assert.equal(added[0].tax_type,taxType);
+      assert.equal(added[0].tax,5);
+      assert.equal(added[0].tax_name,taxName);
+      assert.deepEqual(after.grouptax,before.grouptax);
+    }
+    catalog={amount:added[0].selling_price,opening:added[0].available_quantity,
+      ...(taxType?{rate:added[0].tax,taxType:added[0].tax_type}:{})};
+  }else if(kind==='category'){
+    const matches=after.categories.filter(c=>c.name==='Counter Drinks');
+    assert.equal(matches.length,1);
+    assert.equal(String(matches[0]._id),saved.data.categoryId);
+    assert.equal(String(matches[0].license),String(license));
+    assert.equal(String(matches[0].branch_id),String(branch));
+    assert.deepEqual(after.items,before.items);
+  }else if(kind==='price'||kind==='cost'){
+    assert.equal(product.selling_price,kind==='price'?75:50);
+    assert.equal(product.company_price,kind==='cost'?32:25);
+    assert.equal(product.available_quantity,10);
+    assert.equal(product.tax,10);
+    assert.equal(product.tax_type,'exclusive');
+    assert.deepEqual(after.stocklogs,before.stocklogs);
+    catalog={amount:product.selling_price,cost:product.company_price,stock:product.available_quantity};
+  }
   else if(kind==='tax'){
     assert.equal(after.grouptax.filter(row=>row.name===taxName).length,1);
     assert.equal((await call(assistant+'tax-rates/'+saved.data.taxId)).rate,7.5);
@@ -2439,7 +2475,7 @@ for(const [kind,question,permission] of [
   if(process.env.ASSIST_REVIEW_MATRIX){
     fs.appendFileSync(process.env.ASSIST_REVIEW_MATRIX,JSON.stringify({
       kind,question,permission,checks,operation:setting?kind:kind==='cash'?'cash-sales':'reviews',
-      result:saved.type,retried:!setting,settlement,
+      result:saved.type,retried:!setting,settlement,catalog,
       snapshots,approvalStatuses:{readOnly:statuses[0],writeRemoved:statuses[1],restored:statuses[2],retry:statuses[3]},
       records:Object.fromEntries(fields.map(name=>[name,[before[name].length,after[name].length]])),
       price:product.selling_price,stock:product.available_quantity,total:after.sales[0]?.sales_total,
