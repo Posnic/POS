@@ -32,7 +32,7 @@ function makeModel(doc) {
   model.fields = {};
   model.user = {};
   model.model = {
-    findById: jest.fn(() => ({ lean: jest.fn().mockResolvedValue(doc ? { ...doc } : null) })),
+    findOne: jest.fn(() => ({ lean: jest.fn().mockResolvedValue(doc ? { ...doc } : null) })),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };
   return model;

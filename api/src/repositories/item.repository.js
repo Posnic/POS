@@ -1541,7 +1541,16 @@ class ItemRepository extends BaseModel {
     return { counts, total };
   }
 
-  async purgeDemoData({ branchId, licenseId, user, replacing = false } = {}) {
+  async purgeDemoData({
+    branchId,
+    licenseId,
+    user,
+    replacing = false,
+    clearRelatedSales = false,
+  } = {}) {
+    if (clearRelatedSales) {
+      return require('../services/demo-clean-start').clear(this, { branchId, licenseId, user });
+    }
     const items = await this.getCollection(this.collectionName);
     const branch = this.toObjectId(branchId);
     const license = this.toObjectId(licenseId);
@@ -1870,6 +1879,7 @@ class ItemRepository extends BaseModel {
           variant_value: 1,
           variant_axis: 1,
           variant_parent_name: 1,
+          parcel_charge: 1,
           selling_price: 1,
           available_quantity: 1,
           track_inventory: 1,
@@ -1886,6 +1896,7 @@ class ItemRepository extends BaseModel {
         variant_value: r.variant_value || '',
         variant_axis: r.variant_axis || '',
         variant_parent_name: r.variant_parent_name || '',
+        parcel_charge: Number(r.parcel_charge) || 0,
         selling_price: r.selling_price || 0,
         available_quantity: r.available_quantity || 0,
         track_inventory: r.track_inventory === true,
@@ -2029,6 +2040,11 @@ class ItemRepository extends BaseModel {
         session
       );
 
+      if (
+        data.parcel_charge !== undefined &&
+        (!Number.isFinite(Number(data.parcel_charge)) || Number(data.parcel_charge) < 0)
+      )
+        return { status: false, message: 'Enter a valid non-negative parcel charge.' };
       const updateData = {
         branch_id: branchObjectId,
         branch_name: branchName,
@@ -2070,6 +2086,7 @@ class ItemRepository extends BaseModel {
         tax_fields: taxFields,
         mrp_price: parseFloat(data.mrp_price) || 0,
         company_price: parseFloat(data.company_price) || 0,
+        ...(data.parcel_charge !== undefined ? { parcel_charge: Number(data.parcel_charge) } : {}),
         selling_price: parseFloat(data.selling_price) || 0,
         available_quantity: parseFloat(data.available_quantity) || 0,
         image: (data.cover_image || '').trim(),
@@ -3295,6 +3312,7 @@ class ItemRepository extends BaseModel {
               name: 1,
               default_language: 1,
               translations: 1,
+              parcel_charge: 1,
               selling_price: 1,
               open_price: 1,
               mrp_price: 1,
@@ -3335,6 +3353,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString?.() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         open_price: item.open_price === true,
         mrp_price: item.mrp_price || 0,
@@ -3472,7 +3491,7 @@ class ItemRepository extends BaseModel {
         const groups = await collection
           .aggregate([
             { $match: match },
-            ...require('../utils/catalogue-order').stages(),
+            ...require('../utils/catalogue-order').shelfStages(),
             {
               $group: {
                 _id: {
@@ -3488,7 +3507,7 @@ class ItemRepository extends BaseModel {
                 _skuText: { $first: '$_skuText' },
                 name: { $first: '$name' },
                 first_id: { $first: '$_id' },
-                items: { $push: '$$ROOT' },
+                ids: { $push: '$_id' },
               },
             },
             {
@@ -3506,7 +3525,13 @@ class ItemRepository extends BaseModel {
           ])
           .toArray();
         nextOffset = groups.length > size ? offset + size : null;
-        items = groups.slice(0, size).flatMap((group) => group.items);
+        const ids = groups.slice(0, size).flatMap((group) => group.ids);
+        // Recheck visibility on the second read. $in does not preserve family/SKU order.
+        const docs = ids.length
+          ? await collection.find({ ...match, _id: { $in: ids } }).toArray()
+          : [];
+        const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
+        items = ids.map((id) => byId.get(String(id))).filter(Boolean);
       } else {
         let cursor = collection.aggregate([
           { $match: match },
@@ -3534,6 +3559,7 @@ class ItemRepository extends BaseModel {
         selling_units: item.selling_units || [],
         stock_locations: require('../helpers/stock-locations').read(item),
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         itemid: item.itemid || '',
         available_quantity: String(item.available_quantity || 0),
@@ -3853,6 +3879,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         item_code: item.itemid || '',
         item_unit: item.unit || 'qty',
@@ -3941,6 +3968,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         item_code: item.itemid || '',
         item_unit: item.unit || 'qty',
@@ -4232,7 +4260,11 @@ class ItemRepository extends BaseModel {
         { item_status: { $ne: ITEM_STATUS.INSTANT } },
         { available_for_sale: { $ne: false } },
         {
-          $or: [{ available_quantity: { $gt: 0 } }, { negative_stock: true }],
+          $or: [
+            { track_inventory: { $in: [false, 'false'] } },
+            { available_quantity: { $gt: 0 } },
+            { negative_stock: true },
+          ],
         },
         { category_id: categoryObjectId },
       ];
@@ -4252,6 +4284,7 @@ class ItemRepository extends BaseModel {
         .filter(
           (item) =>
             item.track_inventory === false ||
+            item.track_inventory === 'false' ||
             item.negative_stock === true ||
             item.available_quantity > 0
         )
@@ -4259,6 +4292,7 @@ class ItemRepository extends BaseModel {
           item_id: item._id?.toString() || '',
           item_name: item.name || '',
           ...itemText.snapshot(item),
+          parcel_charge: Number(item.parcel_charge) || 0,
           selling_price: item.selling_price || 0,
           itemid: item.itemid || '',
           available_quantity: String(item.available_quantity || 0),
@@ -4270,6 +4304,7 @@ class ItemRepository extends BaseModel {
           category_name: item.category_name || '',
           image: item.image || DEFAULTS.IMAGE,
           supplier: item.supplier_name || '',
+          track_inventory: item.track_inventory !== false && item.track_inventory !== 'false',
           negative_stock: item.negative_stock || false,
         }));
 
@@ -4337,6 +4372,7 @@ class ItemRepository extends BaseModel {
         ...itemText.snapshot(item),
         discount_amount: item.discount_amount || 0,
         discount_percentage: item.discount_percentage || 0,
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         category_name: item.category_name || '',
         image: item.image || DEFAULTS.IMAGE,
@@ -4533,6 +4569,7 @@ class ItemRepository extends BaseModel {
             default_language: 1,
             translations: 1,
             category_name: 1,
+            parcel_charge: 1,
             selling_price: 1,
             channel_off: 1,
             channel_hours: 1,
@@ -4890,6 +4927,7 @@ class ItemRepository extends BaseModel {
             translations: 1,
             description: 1,
             image: 1,
+            parcel_charge: 1,
             selling_price: 1,
             discount_amount: 1,
             discount_percentage: 1,
@@ -5495,6 +5533,7 @@ class ItemRepository extends BaseModel {
                 img: '$image',
                 icon: '$icon',
                 available_quantity: '$available_quantity',
+                ...(staffChannel ? { track_inventory: '$track_inventory' } : {}),
                 negative_stock: '$negative_stock',
                 description: '$description',
                 /* The veg mark, and what the kitchen needs. The ordering page
@@ -5502,6 +5541,7 @@ class ItemRepository extends BaseModel {
                    neither ever reached it - the menu had them and the page
                    people actually order from did not. */
                 diet: '$diet',
+                parcel_charge: '$parcel_charge',
                 prep_minutes: '$prep_minutes',
                 /* What is on the plate and what is in it. Folded into
                    facts and CLAIMS below and do not travel raw. */
@@ -5704,6 +5744,16 @@ class ItemRepository extends BaseModel {
       for (const group of results) {
         for (const item of group.items || []) {
           if (tradingDay.isToday(item.sold_out_on, branchDoc)) item.sold_out_today = true;
+          // Captain clients use negative_stock as their quantity bypass. An
+          // untracked dish has no stock limit, but a kitchen hold still wins.
+          if (staffChannel) {
+            if (item.sold_out_today) {
+              item.available_quantity = 0;
+              item.negative_stock = false;
+            } else if (item.track_inventory === false || item.track_inventory === 'false') {
+              item.negative_stock = true;
+            }
+          }
           delete item.sold_out_on;
         }
       }
@@ -6162,6 +6212,7 @@ class ItemRepository extends BaseModel {
         id: item._id?.toString() || '',
         name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         category_id: item.category_id?.toString() || '',
         category_name: item.category_name || '',
@@ -6316,7 +6367,7 @@ class ItemRepository extends BaseModel {
         throw new Error('Invalid quantity');
       const result = await collection.updateOne(
         { _id: objectId, ...require('../utils/record-scope').scope(context) },
-        { $set: { available_quantity: quantity } }
+        { $set: { available_quantity: quantity, updated_date: new Date() } }
       );
       if (!result.matchedCount) return { status: false, message: 'Item not found' };
 
@@ -6846,6 +6897,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         itemid: item.itemid || '',
         available_quantity: String(item.available_quantity || 0),
@@ -8780,6 +8832,7 @@ class ItemRepository extends BaseModel {
       [
         {
           $set: {
+            updated_date: new Date(),
             available_quantity: require('../helpers/selling-units').stockBalanceExpression(
               { $ifNull: ['$available_quantity', 0] },
               quantityChange
@@ -8929,7 +8982,7 @@ class ItemRepository extends BaseModel {
     const identity = marker
       ? { _id: objectId, license: checkoutScope.license, branch_id: checkoutScope.branch_id }
       : { _id: objectId };
-    const fields = { available_quantity: closing };
+    const fields = { available_quantity: closing, updated_date: new Date() };
     if (marker) {
       // Keep a bounded set of recent writes so an overlapping checkout cannot
       // hide this attempt's closing balance. Never infer it from current stock.
@@ -9015,7 +9068,10 @@ class ItemRepository extends BaseModel {
 
     const delta = typeof quantityChange === 'number' ? quantityChange : Number(quantityChange) || 0;
 
-    return collection.updateOne({ _id: objectId }, { $inc: { quantity: delta } });
+    return collection.updateOne(
+      { _id: objectId },
+      { $inc: { quantity: delta }, $set: { updated_date: new Date() } }
+    );
   }
 
   /**

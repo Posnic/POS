@@ -698,7 +698,6 @@
   "Template saved successfully": "Úspešne uložená šablóna",
   "Template updated successfully": "Šablóna úspešne aktualizovaná",
   "Templates retrieved successfully": "Šablóny získané úspešne",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Ďakujeme za vašu žiadosť o zabudnuté heslo. Ak táto e-mailová adresa existuje v našej databáze, čoskoro dostanete e-mail na túto adresu. Ak v priebehu niekoľkých okamihov nedostanete správu o obnovení hesla, skontrolujte si priečinok nevyžiadanej pošty.",
   "Thanks for the feedback.": "Ďakujeme za spätnú väzbu.",
   "That AI Assist action is disabled.": "Táto AI Assist akcia je zakázaná.",
   "That branch already has items - nothing was copied": "Táto vetva už má položky - nič nebolo skopírované",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Položka nebola nájdená alebo je držaná predajná cena. Pozrite si to v časti Upraviť ceny.",
   "Branch access required": "Vyžaduje sa prístup k po",
   "Branch and supported language required": "bočke Pobočka a podporovaný jazyk",
-  "Password must contain between 5 and 20 characters": "Heslo musí obsahovať 5 až 20 znakov",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Alternatívne jednotky sú podporované pre bežný predaj na pulte. Použite základnú jednotku pre tento predajný kanál.",
   "Audience choices": "Voľba publika",
   "Choose a table first.": "Najprv si vyberte tabuľku.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Vaša aktuálna relácia nepokrýva obe porovnávacie obdobia.",
   "Your role needs sales and receipt reprint permission.": "Vaša úloha potrebuje povolenie na predaj a opätovnú tlač dokladov.",
   "AI Assist access changed.": "AI Assist prístup sa zmenil.",
-  "Invalid knowledge page.": "Neplatná stránka vedomostí."
+  "Invalid knowledge page.": "Neplatná stránka vedomostí.",
+  "Password must contain between 8 and 20 characters": "Heslo musí obsahovať 8 až 20 znakov",
+  "This reset link has expired or was already used. Request a new link.": "Tento resetovací odkaz vypršal alebo bol už použitý. Vyžiadajte si nový odkaz.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Použite 8-20 znakov bez medzier na začiatku alebo na konci.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ak účet používa túto e-mailovú adresu, pošleme odkaz na obnovenie hesla. Skontrolujte svoju doručenú poštu a priečinok nevyžiadanej pošty.",
+  "Supplier invoice number must be text of at most 100 characters.": "Číslo faktúry dodávateľa musí obsahovať maximálne 100 znakov.",
+  "Branch settings unavailable. Refresh before returning stock.": "Nastavenia pobočky nie sú k dispozícii. Obnovte pred vrátením zásob.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo produkty a súvisiace predaje boli odstránené vrátane zmiešaného predaja. Môžete začať s vlastnými výrobkami.",
+  "Enter a valid non-negative purchase rate.": "Zadajte platnú negatívnu nákupnú sadzbu.",
+  "Purchase not found in this branch.": "Nákup sa nenašiel v tejto pobočke."
 }

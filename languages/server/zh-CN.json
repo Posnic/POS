@@ -698,7 +698,6 @@
   "Template saved successfully": "模板已成功保存",
   "Template updated successfully": "模板更新成功",
   "Templates retrieved successfully": "成功检索模板",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "感谢您申请忘记密码。如果该电子邮件地址存在于我们的数据库中，您将很快收到一封发送到该地址的电子邮件。如果您在短时间内没有收到密码重置消息，请检查您的垃圾邮件文件夹。",
   "Thanks for the feedback.": "感谢您的反馈。",
   "That AI Assist action is disabled.": "该AI Assist操作已禁用。",
   "That branch already has items - nothing was copied": "那个分支已经有物品了--什么都没有复制",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "未找到商品或保留销售价格。在 “编辑价格” 中查看。",
   "Branch access required": "分支访问权限需要",
   "Branch and supported language required": "分支机构和支持的语言",
-  "Password must contain between 5 and 20 characters": "密码必须包含 5 到 20 个字符",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "普通柜台销售支持备用单位。使用此销售渠道的基本单位。",
   "Audience choices": "观众的选择",
   "Choose a table first.": "先选择一张桌子。",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "您当前的会话不包括两个比较时段。",
   "Your role needs sales and receipt reprint permission.": "您的角色需要销售和收据重印许可。",
   "AI Assist access changed.": "AI Assist 的访问权限已更改。",
-  "Invalid knowledge page.": "知识页面无效。"
+  "Invalid knowledge page.": "知识页面无效。",
+  "Password must contain between 8 and 20 characters": "密码必须包含 8 到 20 个字符",
+  "This reset link has expired or was already used. Request a new link.": "此重置链接已过期或已被使用。申请新链接。",
+  "Use 8-20 characters, without spaces at the beginning or end.": "使用 8-20 个字符，开头或结尾不带空格。",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "如果账户使用此电子邮件地址，我们将发送密码重置链接。检查您的收件箱和垃圾邮件文件夹。",
+  "Supplier invoice number must be text of at most 100 characters.": "供应商发票编号必须是最多 100 个字符的文本。",
+  "Branch settings unavailable. Refresh before returning stock.": "分支设置不可用。在退回库存之前刷新。",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "演示产品和相关销售已删除，包括混合销售。你可以从自己的产品开始。",
+  "Enter a valid non-negative purchase rate.": "输入有效的非负购买率。",
+  "Purchase not found in this branch.": "在此分支机构找不到购买的商品。"
 }

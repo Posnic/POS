@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { ObjectId } = require('mongodb');
 const { context, allowed, fail } = require('../utils/branch-access');
 const { rounds } = require('../helpers/kitchen-rounds');
@@ -139,14 +140,9 @@ async function handover(req) {
   const selected = (await staff(req)).find((user) => user.id === String(body.staffId));
   if (!selected) fail('Choose an active staff member in this branch.', 403);
   const current = String(sale.assigned_staff?.id || sale.client?.staff_id || '');
-  const manager = [
-    'owner',
-    'admin',
-    'super_admin',
-    'superadmin',
-    'manager',
-    'store_manager',
-  ].includes(String(req.user.usertype || req.user.role).toLowerCase());
+  const manager = accountAuthority.legacyStoreManagerType(
+    String(req.user.usertype || req.user.role).toLowerCase()
+  );
   if (!manager && current !== actor && !(current === '' && selected.id === actor))
     fail('Ask the assigned staff member or manager to hand over this order.', 403);
   const assigned_staff = { id: selected.id, name: selected.name, at: new Date(), by: actor };

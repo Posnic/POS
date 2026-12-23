@@ -698,7 +698,6 @@
   "Template saved successfully": "Template berhasil disimpan",
   "Template updated successfully": "Template berhasil diperbarui",
   "Templates retrieved successfully": "Template berhasil diambil",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Terima kasih atas permintaan kata sandi Anda yang lupa. Jika alamat email itu ada di database kami, Anda akan segera menerima email ke alamat itu. Jika Anda tidak menerima pesan reset kata sandi dalam beberapa saat, silakan periksa folder spam Anda.",
   "Thanks for the feedback.": "Terima kasih atas umpan baliknya.",
   "That AI Assist action is disabled.": "T AI Assist indakan itu dinonaktifkan.",
   "That branch already has items - nothing was copied": "Cabang itu sudah memiliki item - tidak ada yang disalin",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Barang tidak ditemukan atau harga jual dipegang. Tinjau di Edit harga.",
   "Branch access required": "Diperlukan akses cabang",
   "Branch and supported language required": "Cabang dan bahasa yang didukung",
-  "Password must contain between 5 and 20 characters": "Kata sandi harus berisi antara 5 dan 20 karakter",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Unit alternatif didukung untuk penjualan konter biasa. Gunakan unit dasar untuk saluran penjualan ini.",
   "Audience choices": "Pilihan audiens",
   "Choose a table first.": "Pilih tabel terlebih dahulu.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Sesi Anda saat ini tidak mencakup kedua periode perbandingan.",
   "Your role needs sales and receipt reprint permission.": "Peran Anda memerlukan izin cetak ulang penjualan dan tanda terima.",
   "AI Assist access changed.": "AI Assist Akses berubah.",
-  "Invalid knowledge page.": "Halaman pengetahuan tidak valid."
+  "Invalid knowledge page.": "Halaman pengetahuan tidak valid.",
+  "Password must contain between 8 and 20 characters": "Kata sandi harus berisi antara 8 dan 20 karakter",
+  "This reset link has expired or was already used. Request a new link.": "Tautan reset ini telah kedaluwarsa atau sudah digunakan. Minta tautan baru.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Gunakan 8-20 karakter, tanpa spasi di awal atau akhir.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jika akun menggunakan alamat email ini, kami akan mengirimkan tautan reset kata sandi. Periksa kotak masuk dan folder spam Anda.",
+  "Supplier invoice number must be text of at most 100 characters.": "Nomor faktur pemasok harus berupa teks paling banyak 100 karakter.",
+  "Branch settings unavailable. Refresh before returning stock.": "Pengaturan cabang tidak tersedia. Segarkan sebelum mengembalikan stok.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produk demo dan penjualan terkait telah dihapus, termasuk penjualan campuran. Anda bisa mulai dengan produk Anda sendiri.",
+  "Enter a valid non-negative purchase rate.": "Masukkan tarif pembelian non-negatif yang valid.",
+  "Purchase not found in this branch.": "Pembelian tidak ditemukan di cabang ini."
 }

@@ -6,13 +6,16 @@
     var resizeObserver;
     var refreshTimer;
     var cartObserver;
+    function tenderOpen() {
+        // A closed sidebar is translated offscreen but still has a layout box.
+        var panel = document.getElementById('infobar-settings-sidebar-tender-details');
+        return !panel || (panel.classList.contains('sidebarview') && $('#tenderpage').is(':visible'));
+    }
     function refreshVisible() {
-        if (!$('#tender_receipt_preview').is(':visible') || $('#newsalespage').is(':visible')) return;
+        if ($('#newsalespage').is(':visible') || !tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
         ++revision; // Invalidate an older response as soon as the cart changes.
         clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(function () {
-            if (!$('#newsalespage').is(':visible')) PosnicPro.tenderReceipt.show();
-        }, 120);
+        refreshTimer = setTimeout(function () { if (tenderOpen() && !$('#newsalespage').is(':visible')) PosnicPro.tenderReceipt.show(); }, 120);
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
@@ -282,7 +285,7 @@
                 $('#tender_amount_list').show();
             }
             PosnicPro.get({ url: 'branches/getOneStore', data: 'id=' + encodeURIComponent(PosnicPro.local.get('branch_id_set')) }, function (response) {
-                if (current !== revision) { return; }
+                if (current !== revision || !tenderOpen()) { return; }
                 if (!response || response.type !== 'success' || !response.data) { failed(); return; }
                 var branch = response.data;
                 var layout = branch.print_type === 'a4' ? 'a4' : (['58', '80', '112'].indexOf(branch.print_width) !== -1 ? branch.print_width : '80');

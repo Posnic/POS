@@ -1,4 +1,35 @@
 PosnicPro.sales = {
+    manualDrawerReady: false,
+    drawerRequest: 0,
+    refreshDrawer: async function () {
+        const sales = PosnicPro.sales;
+        const request = ++sales.drawerRequest;
+        const drawer = window.electronAPI && window.electronAPI.cashDrawer;
+        sales.manualDrawerReady = false;
+        $('#sale_open_drawer').prop('hidden', true);
+        if (!drawer || !drawer.loadConfig) return;
+        try {
+            const config = await drawer.loadConfig();
+            if (request !== sales.drawerRequest || !config) return;
+            const target = config.method === 'serial' ? config.port : config.printerName;
+            sales.manualDrawerReady = config.manualOpen !== false && !!String(target || '').trim();
+            $('#sale_open_drawer').prop('hidden', !sales.canOpenDrawer());
+        } catch (_) { /* Keep the control hidden until settings can be loaded. */ }
+    },
+    canOpenDrawer: function () {
+        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
+    },
+    openDrawer: function (saleId) {
+        var drawer = window.electronAPI && window.electronAPI.cashDrawer;
+        if (!drawer || (!saleId && !PosnicPro.sales.canOpenDrawer())) return Promise.resolve();
+        var action = saleId ? drawer.afterSale : drawer.manual;
+        if (!action) return Promise.resolve();
+        return Promise.resolve().then(function () { return action(saleId); }).then(function (result) {
+            if (result && !result.success) throw new Error(result.error || 'Drawer command failed.');
+        }).catch(function (error) {
+            PosnicPro.alert('warning', (saleId ? 'Sale saved. ' : '') + 'Check the cash drawer. ' + error.message);
+        });
+    },
     /* Array Declaration */
     extraDiscount: [],
     addLineTable: [],
@@ -68,6 +99,7 @@ PosnicPro.sales = {
     },
     showAdd: function () {
         PosnicPro.sales.resetOrderRequest();
+        PosnicPro.sales.refreshDrawer();
         if (PosnicPro.askposnic) PosnicPro.askposnic.checkout = null;
         $('#ask_checkout_payment').remove();
         // ✅ Reset submission flag when opening new sale
@@ -145,10 +177,12 @@ PosnicPro.sales = {
         $('.page_loader,#osk-container,#closeSaleButton,#closeEditButton,.return_discount_show').hide();
         $('.page-title-box,#holdSaleButton,#clearSaleButton,.return_discount_hide').show();
                         if (PosnicPro.sales && PosnicPro.sales.syncActionTooltips) { PosnicPro.sales.syncActionTooltips(); }
+        PosnicPro.sales.mountSalesperson();
         /*New Sales*/
         var displayPage = 'sales';
         $('#' + displayPage + '_new').show();
         db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
             if (PosnicPro.sales._focusAfterCompletedSale || (data && data.addSale === true)) {
                 PosnicPro.sales._focusAfterCompletedSale = false;
                 $('#sales_new_item_name').focus();
@@ -184,6 +218,7 @@ PosnicPro.sales = {
             var value = $(this).val() || 'Dine-in';
             PosnicPro.sales.dineType = value;
             $('#sale_dine_type').val(value);
+            PosnicPro.sales.calculation.extraDiscoundCalculation();
         });
 
         PosnicPro.sales.recentMenu.recentSalesTabDetails();
@@ -248,7 +283,7 @@ PosnicPro.sales = {
         loader.find(".loadingSpinner:first").remove();
     },
     showDelete: function (id) {
-        if (PosnicPro.local.get('usertype') !== 'super_admin' || PosnicPro.local.get('allow_sale_hard_delete') !== 'true') {
+        if (!PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) || PosnicPro.local.get('allow_sale_hard_delete') !== 'true') {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_sale_hard_delete_disabled', 'Hard delete of sales is disabled in Sales settings'));
             return;
         }
@@ -488,9 +523,10 @@ PosnicPro.sales = {
                 const templateDropdown = `
                     <div class="form-group" id="whatsapp_template_group">
                         <label for="whatsapp_receipt_template"><lang class="lang_use_template_optional">Use Template (Optional)</lang></label>
-                        <select class="form-control" id="whatsapp_receipt_template">
+                        <select class="form-control" id="whatsapp_receipt_template" aria-describedby="receipt_template_help">
                             <option value="" data-t="lang_select_a_template">Select a template...</option>
                         </select>
+                        <small class="form-text text-muted" id="receipt_template_help">Create a Sales Receipt template in Settings &rarr; Messaging &rarr; Automatic messages &rarr; WhatsApp Message Templates. The PDF is included even without a template.</small>
                     </div>
                 `;
                 
@@ -1163,7 +1199,7 @@ PosnicPro.sales = {
             : /partial/i.test(String(d.payment_status || '')) ? PosnicPro.i18n.t('lang_partially_paid_3', 'PARTIALLY PAID')
             : unpaid ? PosnicPro.i18n.t('lang_unpaid_2', 'UNPAID') : PosnicPro.i18n.t('lang_paid_2', 'PAID');
         var logo = PosnicPro.local.get('branchimage');
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var seller = '<div class="q-seller">'
             + (logo && logo !== 'store.png' ? '<img loading="lazy" decoding="async" class="q-logo" src="' + esc(logo) + '" alt="">' : '')
             + '<div class="q-shop">' + esc(PosnicPro.local.get('branchname') || '') + '</div>';
@@ -1310,7 +1346,7 @@ PosnicPro.sales = {
                     + '<button type="button" class="btn btn-sm btn-light dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><lang class="lang_tab_more">More</lang></button>'
                     + '<div class="dropdown-menu dropdown-menu-right">'
                     + '<a class="dropdown-item" data-module="sales" data-access="write" href="javascript:void(0)" onclick="hasher.setHash(\'sales/' + esc(id) + '/return\');"><i class="feather icon-corner-up-left mr-2"></i>Return items</a>'
-                    + (PosnicPro.local.get('usertype') === 'super_admin' && PosnicPro.local.get('allow_sale_hard_delete') === 'true' ? '<a class="dropdown-item text-danger" data-module="sales" data-access="delete" href="javascript:void(0)" onclick="PosnicPro.sales.showDelete(\'' + esc(id) + '\');"><i class="feather icon-trash-2 mr-2"></i><lang class="lang_delete_sale">Delete sale</lang></a>' : '')
+                    + (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) && PosnicPro.local.get('allow_sale_hard_delete') === 'true' ? '<a class="dropdown-item text-danger" data-module="sales" data-access="delete" href="javascript:void(0)" onclick="PosnicPro.sales.showDelete(\'' + esc(id) + '\');"><i class="feather icon-trash-2 mr-2"></i><lang class="lang_delete_sale">Delete sale</lang></a>' : '')
                     + '</div></div>'
                 : '')
             + '<button type="button" class="btn btn-sm btn-light" title="Close and show the full list" data-t-title="lang_close_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.sales.closeDoc();"><i class="feather icon-x"></i></button>'
@@ -1904,6 +1940,7 @@ PosnicPro.sales = {
         PosnicPro.sales.SaleTableLineItems[id] = {
             item_id: id,
             product_id: params.product_id || params.item_id || id,
+            parcel_charge: Number(params.parcel_charge) || 0,
             item_quantity: item_quantity,
             unit_conversion: params.unit_conversion,
             addSalesLineDiscount: addSalesLineDiscount,
@@ -2126,6 +2163,13 @@ PosnicPro.sales = {
         PosnicPro.sales.customerViewDisplay();
     },
     openTenderModel: function (methodsReady, focusTender) {
+        if (window.location.hash === '#/sales/new' && !$('#sales_new_customer_id').val() &&
+            String($('#sales_new_customer_name').val() || '').trim() &&
+            PosnicPro.checkoutCustomerFields?.()?.some(field => field.endsWith(':required'))) {
+            if (PosnicPro.userACL?.customer?.write) hasher.setHash('sales/customers/new');
+            else PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_saved_customer_or_use_walk_in', 'Select a saved customer or use Walk-in.'));
+            return;
+        }
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('checkout')) return;
 
         // Load methods from this till's API each time. Startup may still be
@@ -2609,7 +2653,9 @@ PosnicPro.sales = {
             $('.tables-list-hide-show').show();
             $('#infobar-settings-sidebar-tender-details').show();
             if (PosnicPro.askposnic) PosnicPro.askposnic.checkoutPaymentReady();
-            if (focusTender) $('#tendered_amount').focus();
+            if (focusTender || $('#payment_id .payment_mode:checked').length) {
+                $('#tendered_amount:visible:enabled').trigger('focus').trigger('select');
+            }
         }
     },
     paymentMethodEnabled: function (name) {
@@ -3097,7 +3143,7 @@ PosnicPro.sales = {
             return (
                 '<div class="col-lg-6 col-md-6 col-sm-12 mb-3">' +
                 '<div class="payment-method-card ' + (isActive ? 'payment-active' : '') + '" style="border: 2px solid ' + (isActive ? '#5f63f2' : '#e9ecef') + '; border-radius: 8px; padding: 12px; transition: all 0.3s ease;">' +
-                '<button type="button" class="btn btn-payment-method ' + activeClass + '" style="min-width:140px; font-weight: 600; border-radius: 6px; padding: 10px 20px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
+                '<button type="button" class="btn btn-payment-method ' + activeClass + '" style="width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; font-weight: 600; border-radius: 6px; padding: 10px 20px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
                 '<input type="radio" class="payment_mode d-none" name="payment_mode" id="' + id + '" value="' + id + '">' +
                 icon + title +
                 '</button>' +
@@ -4125,6 +4171,7 @@ PosnicPro.kotorder = {
             var dineType = $(this).val();
             PosnicPro.kotorder.kotOrderType = dineType;
 
+            PosnicPro.sales.calculation.extraDiscoundCalculation();
             // Update label styles: active option gets solid btn-info, inactive
             // stays as btn-outline-info so the selection is clearly visible.
             if (dineType === 'Take away') {
@@ -4402,6 +4449,11 @@ PosnicPro.sales.addSale = {
     cartOrderSubmit: function (payment) {
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('submit')) return false;
         if (PosnicPro.sales.submissionInProgress && PosnicPro.sales.SaleAction === 'add' && !PosnicPro.sales.paymentOnlyMode) return false;
+        if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.SaleAction !== 'return' &&
+            PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.sales.seller && !PosnicPro.sales.seller.valid()) {
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_choose_a_valid_salesperson_before_payment', 'Choose a valid salesperson before payment.'));
+            return false;
+        }
         if (PosnicPro.sales.saleProcess === 'KOT') {
             $('#infobar-settings-sidebar-tender-details').hide();
         } else {
@@ -4601,6 +4653,7 @@ PosnicPro.sales.addSale = {
             var params = {
                 url: 'sales',
                 data: JSON.stringify({
+                    salesperson_code: PosnicPro.sales.seller?.value(),
                     idempotencyKey: PosnicPro.sales.orderRequestId(),
                     items: PosnicPro.sales.addSalesLineTable,
                     sales_total: $("#grand_total").val(),
@@ -4683,6 +4736,7 @@ PosnicPro.sales.addSale = {
                         // reconciliation if storage or the signed-in account changed.
                         console.warn('Order journal confirmation remains pending:', error.message);
                     }
+                    if (String(PosnicPro.sales.saleProcess).toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openDrawer(String(response.data.sales_id));
                     PosnicPro.sales.resetOrderRequest();
                     if (PosnicPro.businessApproval) PosnicPro.businessApproval.saved();
                     // Stock just changed on the server; cached items are stale.
@@ -4979,7 +5033,7 @@ PosnicPro.sales.editSale = {
         }
 
         if (salesAction === 'return') {
-            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var available_qty = parseInt($('#returndecreSales_' + itemid).text()) + parseInt($('#returnavailable_' + itemid).text());
                 var total_item_quantity = $('#touchsale_item_return_qty' + itemid).val();
@@ -5025,7 +5079,7 @@ PosnicPro.sales.editSale = {
                     discount_description: $('#discount_description').val()
                 };
             }).get();
-            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(11)').text();
                 var gst_tax_value = $('#returnSalesGstTax_' + itemid).text();
                 var branch_state = $("#setting_state").val();
@@ -5062,12 +5116,7 @@ PosnicPro.sales.editSale = {
                     sales_description: $('#sales_description').val()
                 };
             }).get();
-            var editSalesCompanyPrice = 0;
-            var process_return = PosnicPro.sales.returnSalesLineTable.length;
-            for (var i = 0; i < process_return; i++) {
-                editSalesCompanyPrice += parseInt(PosnicPro.sales.returnSalesLineTable[i].company_price_total);
-            }
-            var process_status = (isNaN(editSalesCompanyPrice) === true) ? 'FullReturn' : 'PartialReturn';
+            var process_status = PosnicPro.sales.returnSalesLineTable.length ? 'PartialReturn' : 'FullReturn';
             var SalesDocumentId = 0;
             SalesDocumentId = PosnicPro.sales.editSaleId;
             SalesDocumentId = (salesAction === 'return') ? PosnicPro.sales.refundSaleId : SalesDocumentId;
@@ -5269,6 +5318,7 @@ PosnicPro.sales.editSale = {
             }
             
             var dataEdit = {
+                salesperson_code: PosnicPro.sales.seller?.value(),
                 sale_process: sale_process,
                 date: $('#time-format').val(),
                 sales_sub_total: editSalesSubTotal,
@@ -5338,6 +5388,7 @@ PosnicPro.sales.editSale = {
                     if (!saleId) {
                         saleId = String(SalesDocumentId || '');
                     }
+                    if ((isKotPaymentOnlyFlow || completingParkedSale) && saleId) PosnicPro.sales.openDrawer(String(saleId));
 
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
@@ -5618,6 +5669,7 @@ PosnicPro.sales.holdSale = {
             var SalesDocumentId = PosnicPro.sales.editSaleId;
             let register_id = PosnicPro.sales.saleRegisterId();
             var data = {
+                salesperson_code: PosnicPro.sales.seller?.value(),
                 items: PosnicPro.sales.addSalesLineTable,
                 sales_total: $("#grand_total").val(),
                 sales_sub_total: String($('#sales_new_subtotal').text() || '').replace(/,/g, ''),
@@ -6420,7 +6472,7 @@ PosnicPro.sales.quantity = {
         $("#save_submit").removeClass("disabled");
         $("#return_button").attr("disabled", true);
         $('#check_button').removeAttr("disabled");
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var id = $(this).find(':nth-child(9)').text();
             var value_product = $('#returnItemChangeQuantityValue_' + id).text();
             var item_name = $('#addSalesLineItemName_' + id).text();
@@ -6546,7 +6598,7 @@ PosnicPro.sales.quantity = {
                 $('#sales_return_items_table tbody').prepend(rowHTMLLine);
             }
         }).get();
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var itemid = $(this).find(':nth-child(9)').text();
             return {
                 return_total: $('#returnSalesLineTotal_' + itemid).text(),
@@ -7198,6 +7250,22 @@ PosnicPro.sales.taxFeatureOn = function () {
     return PosnicPro.local.get('default_tax_enable_disable') === 'true';
 };
 PosnicPro.sales.charges = [];
+PosnicPro.sales.updateParcelCharge = function () {
+    var sale = PosnicPro.sales;
+    if (sale.paymentOnlyMode) return;
+    var type = sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotOrderType : sale.dineType;
+    var minor = 0;
+    if (/^(take[ _-]?away|parcel|pick[ _-]?up)$/i.test(type || '')) {
+        $('#sales_new_items_table tbody tr').each(function () {
+            var id = $(this).find('[name="addSalesLineItemId"]').text();
+            var line = (sale.SaleTableLineItems || {})[id];
+            if (line) minor += Math.round((line.parcel_charge || 0) * (Number($('#touchsale_item_qty' + id).val()) || 0) * 100);
+        });
+    }
+    sale.charges = (sale.charges || []).filter(function (charge) { return charge.source !== 'parcel'; });
+    if (minor > 0) sale.charges.push({name: 'Parcel Charge', source: 'parcel', amount: minor / 100, taxed: false, tax_amount: 0});
+    $('#sale_parcel_charge').toggle(minor > 0).find('b').text((minor / 100).toFixed(2));
+};
 PosnicPro.sales.chargesTotal = function () {
     var t = 0;
     (PosnicPro.sales.charges || []).forEach(function (c) { t += Number(c.amount) || 0; });
@@ -7268,6 +7336,7 @@ PosnicPro.sales.renderCharges = function () {
     try { rate = PosnicPro.sales.chargeTax.rate(); } catch (e) { rate = 0; }
     var html = '';
     list.forEach(function (c, i) {
+        if (c.source === 'parcel') { $('#sale_parcel_charge').show().find('b').text(Number(c.amount).toFixed(2)); return; }
         // keep the payload fields current: the sale save sends these objects as-is
         c.tax_amount = PosnicPro.sales.chargeTax.amountFor(c);
         if (c.source !== 'outlet' && PosnicPro.sales.paymentOnlyMode !== true) c.tax_name = c.taxed === true ? PosnicPro.sales.chargeTax.taxName() : '';
@@ -7522,6 +7591,7 @@ PosnicPro.sales.calculation = {
         // named charges join the payable after discounts, before round-off;
         // a taxed charge brings its tax with it
         if (PosnicPro.billingoutlets) PosnicPro.billingoutlets.charge(outputVal);
+        PosnicPro.sales.updateParcelCharge();
         var chargesSum = PosnicPro.sales.chargesTotal();
         var chargesTax = PosnicPro.sales.chargesTax();
         if (chargesSum > 0) { outputVal = outputVal + chargesSum + chargesTax; }
@@ -7700,6 +7770,7 @@ PosnicPro.sales.setSaleDefaults = function () {
      * own Walk-in is then resolved (the server finds or creates it), which
      * is exactly what the chip has been claiming all along.
      */
+    PosnicPro.sales.seller?.reset();
     $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
     PosnicPro.defaultcustomerSet();
     if (PosnicPro.loyalty) PosnicPro.loyalty.tillClear();
@@ -7735,8 +7806,10 @@ PosnicPro.sales.setDefaults = function () {
 
     // Successful checkout calls this directly, without clear.cartItems.
     // A new customer's bill must not inherit the previous sale's charges.
+    PosnicPro.sales.seller?.reset();
     PosnicPro.sales.charges = [];
     PosnicPro.sales._chargeTaxShown = false;
+    $('#sale_parcel_charge').hide();
     $('#sale_charges_list').empty();
     $('#sale_charge_entry').remove();
 
@@ -8150,7 +8223,7 @@ PosnicPro.sales.itemsMenu = {
                                     '<div style="width:62%;aspect-ratio:1/1;' + _shapeCss + 'background:' + _tileColor + ';display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:700;">' + _initial + '</div>' +
                                     '</div></div>';
                             }
-                            var product = '<div class="wsk-cp cbutton--effect-novak" id="' + getItemdata[i]['id'] + '" onclick="PosnicPro.sales.itemsMenu.addToLineItemsList(this.id)">' +
+                            var product = '<div class="wsk-cp cbutton--effect-novak" id="' + getItemdata[i]['id'] + '" onclick="PosnicPro.sales.itemsMenu.addToLineItemsList(this.id, true)">' +
                                 '<div class="wsk-cp-product">' +
                                 '<div class="description-prod">' +
                                 '<p data-searchval="' + _escName + '" data-toggle="tooltip" title="' + _escName + '">' + _escName + '</p>' +
@@ -8733,9 +8806,9 @@ PosnicPro.sales.itemsMenu = {
 
     pickVariant: function (item_id) {
         PosnicPro.sales.itemsMenu.variantPop.close();
-        PosnicPro.sales.itemsMenu.addToLineItemsList(item_id);
+        PosnicPro.sales.itemsMenu.addToLineItemsList(item_id, true);
     },
-    addToLineItemsList: function (item_id) {
+    addToLineItemsList: function (item_id, manualPick) {
         PosnicPro.sales.itemCache.get(item_id, function (item) {
             // Browsing includes sold-out products; it must not authorize a sale.
             var tracked = item.track_inventory === true || item.track_inventory === 'true';
@@ -8749,6 +8822,7 @@ PosnicPro.sales.itemsMenu = {
             let hash = window.location.hash.slice(1);
             if (hash === '/sales/new') {
                 db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                     if (data && data.addSale === true) {
                         $('#sales_new_item_name').focus();
                     } else {
@@ -8757,6 +8831,10 @@ PosnicPro.sales.itemsMenu = {
                 });
             }
             PosnicPro.sales.itemsMenu.clickEffect();
+            if (manualPick && PosnicPro.sales.SaleAction !== 'return' && PosnicPro.sales.shouldAskQuantity()) {
+                PosnicPro.sales.askSearchQuantity(Object.assign({}, item, { _searchDetailsLoaded: true }), item_id);
+                return;
+            }
             PosnicPro.sales.addSalesLineItems(item);
         });
     },
@@ -8917,7 +8995,7 @@ PosnicPro.sales.recentMenu = {
                         var returnIcon = kotEnabled
                             ? ''
                             : '<a data-module="sales" data-access="write" href="#/sales/' + id + '/return" class="rs-act btn-secondary-rgba" data-toggle="tooltip" title="Return" data-t-title="lang_return_title"><i class="feather icon-corner-up-left"></i></a>';
-                        var deleteIcon = kotEnabled || PosnicPro.local.get('usertype') !== 'super_admin' || PosnicPro.local.get('allow_sale_hard_delete') !== 'true'
+                        var deleteIcon = kotEnabled || !PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) || PosnicPro.local.get('allow_sale_hard_delete') !== 'true'
                             ? ''
                             : '<a data-module="sales" data-access="delete" href="#/sales/' + id + '/delete" class="rs-act btn-danger-rgba" data-toggle="tooltip" title="Delete" data-t-title="lang_delete"><i class="feather icon-trash"></i></a>';
                         var isParked = (String(params.sale_process) === 'Hold');
@@ -9235,6 +9313,7 @@ PosnicPro.sales.recentMenu = {
             $('#click_discount_description').css({ color: '#5fd799' });
         }
 
+        PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
         // For KOT edit screens opened from KOT History (kotsales/{id}/edit),
         // always show "Update" as the primary action, even if the original
         // sale_process was "Hold". Other edit flows keep the existing
@@ -9260,6 +9339,7 @@ PosnicPro.sales.recentMenu = {
 
         if (isKotEditFlow || PosnicPro.sales.EditRecentSaleParams.sale_process !== 'Hold') {
             db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                 if (data && data.editSale === true) {
                     $('#sales_new_item_name').focus();
                 } else {
@@ -9296,6 +9376,7 @@ PosnicPro.sales.recentMenu = {
             }
         } else {
             db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                 if (data && data.holdSale === true) {
                     $('#sales_new_item_name').focus();
                 } else {
@@ -9872,7 +9953,7 @@ PosnicPro.quotes = {
         if (!ed) { return; }
         var esc = PosnicPro.quotes._esc;
         var money = PosnicPro.quotes._money;
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#qe_cust_name').val());
         var vu = $('#qe_valid_until').val();
@@ -10258,7 +10339,7 @@ PosnicPro.quotes = {
             var esc = PosnicPro.quotes._esc;
             var money = PosnicPro.quotes._money;
             var open = ['open', 'draft', 'sent'].indexOf(q.status) !== -1;
-            var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+            var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
             var d = function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; };
             /* Inline-editable field: contenteditable on an open quote,
                plain text once converted or cancelled. */
@@ -10579,7 +10660,7 @@ PosnicPro.quotes = {
             phone: real(PosnicPro.local.get('branchphone')),
             email: real(PosnicPro.local.get('branchemail')),
             gstin: real(PosnicPro.local.get('branchgstin')),
-            taxLabel: PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'),
+            taxLabel: window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID')),
             signature: PosnicPro.local.get('quotesignature') || ''
         };
     },
@@ -11442,7 +11523,22 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
     });
     modal.appendTo(document.body).modal('show');
 };
+PosnicPro.sales.mountSalesperson = function(sale) {
+    var mount = document.getElementById('classic-salesperson');
+    PosnicPro.sales.seller = null;
+    if (!mount) return;
+    mount.hidden = true;
+    if (!PosnicPro.shiftWidget._setting('sales_team_enable', false) ||
+        (sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
+    PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
+        function(){ $('#sales_new_item_name').focus(); });
+};
 PosnicPro.sales.addByBarcode = function (barcode) {
+    if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
+        $('#sales_new_item_name').val('');
+        PosnicPro.sales.seller.scan(String(barcode).trim());
+        return;
+    }
     var code = String(barcode || '').trim();
     if (!code) { return; }
     PosnicPro.get({ url: 'items/getOnlineItemsAjaxList', data: 'query=' + encodeURIComponent(code) + '&type=barcode' }, function (response) {
@@ -11455,15 +11551,22 @@ PosnicPro.sales.addByBarcode = function (barcode) {
         }
     }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.')); });
 };
+// Filter visibility only after native selection. A comma selector containing
+// :visible makes jQuery inspect layout across the entire dashboard on each Enter.
 // Enter on a typed/pasted retail barcode uses the same explicit resolution path.
 // Capture before autocomplete can select its first matching suggestion.
 if (!PosnicPro.sales._sharedBarcodeEnterBound) {
     PosnicPro.sales._sharedBarcodeEnterBound = true;
     document.addEventListener('keydown', function (event) {
         var input = event.target;
+        if (event.repeat && event.key === 'Enter' && $(input).is('#newsalespage .sale-done-primary')) {
+            event.preventDefault();
+            return;
+        }
         // A separate Enter in Tender confirms the displayed payment through the
         // same Save button (and validation) as a mouse click. Held keys cannot save.
-        if (input && input.id === 'tendered_amount' && event.key === 'Enter') {
+        if (input && event.key === 'Enter' && (input.id === 'tendered_amount' ||
+            $(input).is('#payment_id .payment-amount-input:enabled, #payment_id .btn-payment-method.active, #payment_id .payment_mode:checked'))) {
             if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) { return; }
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -11472,7 +11575,7 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
                 PosnicPro.sales.submissionInProgress || !save || save.disabled ||
                 !$('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
                 !$('#tendered_amount').is(':visible') || !$(save).is(':visible') ||
-                $('.modal.show:visible, .swal2-modal:visible').length) { return; }
+                $('.modal.show, .swal2-modal').filter(':visible').length) { return; }
             save.click();
             return;
         }
@@ -11493,11 +11596,11 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
                 $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') ||
                 !$('.salesBalanceAmount .custom_balance').is(':visible') ||
                 !$('#sales_new_items_tbody tr[id^="touch_row_"]').length ||
-                $('.modal.show:visible, .swal2-modal:visible').length) { return; }
+                $('.modal.show, .swal2-modal').filter(':visible').length) { return; }
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
-        if (!/^\d{7,}$/.test(code)) { return; }
+        if (!/^\d{7,}$/.test(code) && !(PosnicPro.sales.seller && /^PNSELL1-/i.test(code))) { return; }
         event.preventDefault();
         event.stopImmediatePropagation();
         input.value = '';
@@ -11514,9 +11617,17 @@ $('#sales_new_item_name').scannerDetection({
         validScan = true;
         PosnicPro.sales.addByBarcode(barcode);
     },
-    onError: function (string, qty) {
+    onError: function (string, terminated) {
         PosnicPro.sales._searchScanPending = false;
-        $('#sales_new_item_name').val($('#sales_new_item_name').val() + string).trigger('input');
+        // Slow keystrokes can miss the scanner timing threshold even on explicit Enter.
+        var search = $('#sales_new_item_name');
+        var value = search.val() + string;
+        if (terminated && (/^\d{7,}$/.test(value) || (PosnicPro.sales.seller && /^PNSELL1-/i.test(value)))) {
+            search.val('');
+            PosnicPro.sales.addByBarcode(value);
+            return;
+        }
+        search.val(value).trigger('input');
     }
 });
 
@@ -11662,7 +11773,7 @@ PosnicPro.sales.renderRecentItems = function () {
             var l = PosnicPro.sales._recentGet('recent_items');
             var it = l[$(this).data('i')];
             $('#sales_recent_items').hide();
-            if (it) { PosnicPro.sales.itemsMenu.addToLineItemsList(it.id); }
+            if (it) { PosnicPro.sales.itemsMenu.addToLineItemsList(it.id, true); }
         });
     }
     var input = $('#sales_new_item_name');
@@ -12100,6 +12211,11 @@ PosnicPro.sales.weighEntry = async function (item, options) {
     finally { active = false; clearInterval(timer); }
 };
 
+PosnicPro.sales.shouldAskQuantity = function () {
+    try { return JSON.parse(PosnicPro.local.get('general_settings') || '{}').sales_ask_quantity === true; }
+    catch (_) { return false; }
+};
+
 PosnicPro.sales.askSearchQuantity = function (item, id, stillCurrent) {
     if (stillCurrent && !stillCurrent()) return;
     if (id && !item._searchDetailsLoaded) {
@@ -12131,6 +12247,20 @@ PosnicPro.sales.askSearchQuantity = function (item, id, stillCurrent) {
     var scaleOn = settings.hardware_weight_machine_enable === true || settings.hardware_weight_machine_enable === 'true';
     var readScale = weighed && scaleOn && window.WeightBridge && window.WeightBridge.isAvailable();
     var request = PosnicPro.sales._searchQuantityRequest = (PosnicPro.sales._searchQuantityRequest || 0) + 1;
+    if (item._sellingUnitChosen) id = item.id;
+    function add(details, qty) {
+        var current = Number($('#touchsale_item_qty' + id).val()) || 0;
+        if (PosnicPro.sales.SaleAction !== 'return' && (details.track_inventory === true || details.track_inventory === 'true') && details.negative_stock !== true && details.negative_stock !== 'true' && qty + current > Number(details.available_quantity || 0)) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_some_items_are_out_of_stock', 'Some items are out of stock.'));
+            $('#sales_new_item_name').focus(); return;
+        }
+        PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }));
+        if (!$('.modal.show, .swal2-modal').filter(':visible').length) $('#sales_new_item_name').focus();
+    }
+    if (!weighed && PosnicPro.sales.SaleAction !== 'return' && settings.sales_ask_quantity !== true) {
+        add(item, 1);
+        return;
+    }
     swal({
         title: PosnicPro.i18n.t('lang_quantity', 'Quantity'),
         text: item.item_name || item.name || '', input: 'text', inputValue: readScale ? '' : '1', animation: false,
@@ -12172,16 +12302,7 @@ PosnicPro.sales.askSearchQuantity = function (item, id, stillCurrent) {
         var qty = Number(typeof result === 'string' || typeof result === 'number' ? result : result.value);
         if (!Number.isFinite(qty) || qty <= 0 || qty > 100000) return;
         if (item._sellingUnitChosen) id = item.id;
-        function add(details) {
-            var current = Number($('#touchsale_item_qty' + id).val()) || 0;
-            if (PosnicPro.sales.SaleAction !== 'return' && (details.track_inventory === true || details.track_inventory === 'true') && details.negative_stock !== true && details.negative_stock !== 'true' && qty + current > Number(details.available_quantity || 0)) {
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_some_items_are_out_of_stock', 'Some items are out of stock.'));
-                $('#sales_new_item_name').focus(); return;
-            }
-            PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }), stillCurrent);
-            if (!$('.modal.show:visible, .swal2-modal:visible').length) $('#sales_new_item_name').focus();
-        }
-        add(item);
+        add(item, qty);
     }).catch(function () { $('#sales_new_item_name').focus(); });
 };
 
@@ -12258,7 +12379,8 @@ $(function () {
             }
         },
         autoSelectFirst: false,
-        tabDisabled: false,
+        // Devbridge still selects on Tab. Suppress native focus traversal after a pick.
+        tabDisabled: true,
         triggerSelectOnValidInput: false,
         formatResult: function (suggestion, currentValue) {
             var act = suggestion.data && suggestion.data.__action;
@@ -12360,8 +12482,8 @@ PosnicPro.sales.refreshCustomerAccount = function () {
     var request = PosnicPro.sales._accountRequest = (PosnicPro.sales._accountRequest || 0) + 1;
     var target = $('.sale-customer-account').empty().hide();
     var creditEnabled = function () {
-        try { return JSON.parse(PosnicPro.local.get('general_settings') || '{}').module_credit_enable !== false; }
-        catch (e) { return true; }
+        try { return JSON.parse(PosnicPro.local.get('general_settings') || '{}').module_credit_enable === true; }
+        catch (e) { return false; }
     };
     if (!creditEnabled()) return;
     var branch = PosnicPro.local.get('branch_id_set');
@@ -12380,6 +12502,7 @@ PosnicPro.sales.refreshCustomerAccount = function () {
         var pending = Number(response.data.pending), wallet = Number(response.data.wallet);
         if (!Number.isFinite(pending) || !Number.isFinite(wallet)) { failed(); return; }
         var balance = wallet < 0 && pending >= 0 ? pending + Math.abs(wallet) : pending;
+        if (Number(balance.toFixed(2)) === 0) { target.empty().hide(); return; }
         target.empty().show().append($('<span>').text(
             t('lang_previous_account_balance', 'Previous account balance') + ': ' +
             (PosnicPro.local.get('currencySign') || '') + ' ' + balance.toFixed(2) + ' '
@@ -12660,6 +12783,11 @@ $(document).on('change', '.payment_mode', function () {
     if (!$(this).closest('.payment-method-card').length) {
         $('#tendered_payment_method').text(value);
     }
+    // Touching a label with a hidden radio leaves focus on the document.
+    if (value !== 'Qrpay' && $(this).closest('#payment_id .payment_detail').length &&
+        $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) {
+        $('#tendered_amount').trigger('focus');
+    }
     if (value === 'Qrpay') {
         PosnicPro.sales.qr.generate();
     }
@@ -12887,6 +13015,7 @@ PosnicPro.sales.ensureCustomer = function () {
     if (PosnicPro.sales.updateCustomerChip) { PosnicPro.sales.updateCustomerChip(); }
 };
 PosnicPro.sales.updateCustomerChip = function () {
+    $('#sale_new_customer').prop('hidden', !(PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new'));
     var $btn = $('#sales_customer_btn');
     if (!$btn.length) { return; }
     var id = ($('#sales_new_customer_id').val() || '').trim();
@@ -12993,7 +13122,18 @@ PosnicPro.sales.setCustomerPopup = function (open, returnFocus) {
         $('#sales_customer_detail_name').text($('#sales_new_customer_name').val() || 'Walk-in customer');
         $('#sales_customer_status').text($('#sales_new_customer_id').val() ? '' : 'New customer will be saved with the sale.');
         PosnicPro.sales.updateCustomerGst();
-        $('#sales_new_customer_phone').trigger('focus');
+        const fresh = !$('#sales_new_customer_id').val();
+        const fields = fresh ? PosnicPro.checkoutCustomerFields?.() : null;
+        ['phone', 'email', 'address'].forEach(function (field) {
+            const input = $('#sales_new_customer_' + field);
+            const hidden = !!fields && !fields.includes(field) && !fields.includes(field + ':required');
+            if (field === 'address') input.prop('hidden', hidden);
+            else input.closest('label').prop('hidden', hidden);
+        });
+        $('#sale_full_customer').prop('hidden', !fresh || !PosnicPro.userACL?.customer?.write);
+        $('#sales_customer_popup input:not([type=hidden]),#sales_customer_popup button').filter(function () {
+            return !this.closest('[hidden]');
+        }).first().trigger('focus');
     } else {
         $('#sales_customer_results .autocomplete-suggestions').hide();
         if (returnFocus) $('#sales_customer_btn').trigger('focus');
@@ -13012,8 +13152,14 @@ $(document).on('keydown', '#sales_customer_popup', function (e) {
         PosnicPro.sales.setCustomerPopup(false, true);
     }
 });
-$(document).on('click', '#sales_customer_add_new', function () {
-    PosnicPro.sales.setCustomerPopup(true);
+$(document).on('click', '#sales_customer_add_new,#sale_full_customer,#sale_new_customer', function () {
+    if (PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new') {
+        $('#sales_customer_search').prop('hidden', true);
+        PosnicPro.sales.setCustomerPopup(false);
+        hasher.setHash('sales/customers/new');
+    } else {
+        PosnicPro.sales.setCustomerPopup(true);
+    }
 });
 $('#sales_new_customer_name').on('focus input', function () {
     $('.toggle-customer-user').hide();
@@ -13986,6 +14132,14 @@ PosnicPro.sales.saleDoneTimer = {
 
         var $card = self._card();
         if (!$card.length) { return; }
+        // The tender input is now hidden. A fresh Enter can start the next sale.
+        var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
+        if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
+            !$('.modal.show, .swal2-modal').filter(':visible').length &&
+            (document.activeElement === document.body || document.activeElement.id === 'tendered_amount' ||
+                $(document.activeElement).closest('#tenderpage').length)) {
+            nextSale.focus({ preventScroll: true });
+        }
         var seconds = PosnicPro.saleRedirectSeconds();
 
         /*
@@ -14095,12 +14249,13 @@ $(document).on('click', '#newsalespage .sale-done-primary', function () {
     window.setTimeout(function () {
         var input = document.getElementById('sales_new_item_name');
         if (!input || !$(input).is(':visible') || input.disabled ||
-            $('.modal.show:visible, .swal2-modal:visible').length ||
+            $('.modal.show, .swal2-modal').filter(':visible').length ||
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
         if (document.activeElement && document.activeElement !== document.body &&
             /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) &&
-            document.activeElement !== input) return;
-        input.focus();
+            document.activeElement !== input && document.activeElement.id !== 'tendered_amount' &&
+            !document.activeElement.closest('#infobar-settings-sidebar-tender-details')) return;
+        input.focus({ preventScroll: true });
     }, 0);
 });
 
@@ -14137,3 +14292,8 @@ $(document).on('focusin click', '#sales_new input[name="addSalesLineItemQty"], #
     setInterval(checkAvailability, 15000);
     window.addEventListener('focus', checkAvailability);
 })();
+
+$(window).on('focus.saleDrawer', function () {
+    if (window.location.hash === '#/sales/new') PosnicPro.sales.refreshDrawer();
+});
+$(document).on('click', '#sale_open_drawer', function () { PosnicPro.sales.openDrawer(); });

@@ -103,7 +103,7 @@ jobs:
         env:
           NODE_OPTIONS: --experimental-vm-modules
         run: |
-          npx jest -c jest.ci.config.js --ci --forceExit             --coverageReporters=text-summary --coverage 2>&1 | tee ../.jest-api.log
+          node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.ci.config.js --ci --forceExit             --coverageReporters=text-summary --coverage 2>&1 | tee ../.jest-api.log
           exit ${PIPESTATUS[0]}
 
       - name: Owner ledger replica-set integration
@@ -189,8 +189,7 @@ jobs:
         working-directory: api
         env:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}
-          NODE_OPTIONS: --experimental-vm-modules
-        run: npx jest tests/api --ci --forceExit --runInBand
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js tests/api --ci --forceExit --runInBand
 
       - name: Install local AI Assist PDF worker assets
         working-directory: frontend

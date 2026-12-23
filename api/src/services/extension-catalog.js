@@ -17,7 +17,18 @@ function productSnapshot(
     license: String(scope.license),
     notificationRange: '0',
   });
-  if (!stock) return null;
+  // stockFact has already validated the license and branch membership.
+  // Only an explicit checkout selection can resolve a one-off Quick Sale line.
+  const instant =
+    product.item_status === 'instant' &&
+    product.track_inventory === false &&
+    ![1, '1', true].includes(product.del_status) &&
+    submitted !== undefined &&
+    (product.branch_id == null || String(product.branch_id) === String(scope.branchId)) &&
+    (product.branch_access || []).every(
+      (entry) => String(entry.branch_id) === String(scope.branchId)
+    );
+  if (!stock && !instant) return null;
   const snapshot = pricing.resolve({
     product,
     branch,
@@ -41,8 +52,8 @@ function productSnapshot(
     // Retain sub-penny tax precision until the complete quantity is valued.
     priceSubminor: unit.totalSubminor,
     sellingPrice: snapshot.selling_price,
-    stockMilli: stock.availableMilli,
-    allowNegativeStock: product.negative_stock === true,
+    stockMilli: instant ? 0 : stock.availableMilli,
+    allowNegativeStock: instant || product.negative_stock === true,
     stepMilli: 1,
     pricing: snapshot,
     unit: product.unit,

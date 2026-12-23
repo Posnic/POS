@@ -568,7 +568,6 @@
   "Template saved successfully": "Vorlage erfolgreich gespeichert",
   "Template updated successfully": "Vorlage erfolgreich aktualisiert",
   "Templates retrieved successfully": "Vorlagen erfolgreich abgerufen",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Vielen Dank für Ihre Anfrage zum vergessenen Passwort. Wenn diese E-Mail-Adresse in unserer Datenbank vorhanden ist, erhalten Sie in Kürze eine E-Mail an diese Adresse. Sollten Sie die Nachricht zum Zurücksetzen des Passworts nicht innerhalb weniger Augenblicke erhalten, prüfen Sie bitte Ihren Spam-Ordner.",
   "That branch already has items - nothing was copied": "Diese Filiale hat bereits Artikel - es wurde nichts kopiert",
   "That card is already assigned to another user": "Diese Karte ist bereits einem anderen Benutzer zugewiesen",
   "That is more than the ": "Das ist mehr als der noch offene Betrag von ",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Der Artikel wurde nicht gefunden oder der Verkaufspreis wurde nicht gefunden. Überprüfe es unter Preise bearbeiten.",
   "Branch access required": "Filialzugriff erforderlich",
   "Branch and supported language required": "Filiale und unterstützte Sprache erforderlich",
-  "Password must contain between 5 and 20 characters": "Das Passwort muss zwischen 5 und 20 Zeichen lang sein",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Alternative Einheiten werden für normale Ladenverkäufe unterstützt. Verwenden Sie die Basiseinheit für diesen Verkaufskanal.",
   "Audience choices": "Auswahlmöglichkeiten für das Publikum",
   "Choose a table first.": "Wählen Sie zuerst einen Tisch aus.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Ihre aktuelle Sitzung deckt nicht beide Vergleichsperioden ab.",
   "Your role needs sales and receipt reprint permission.": "Für Ihre Rolle ist eine Genehmigung für den Nachdruck von Verkäufen und Belegen erforderlich.",
   "AI Assist access changed.": "Der Zugriff auf AI Assist hat sich geändert.",
-  "Invalid knowledge page.": "Ungültige Wissensseite."
+  "Invalid knowledge page.": "Ungültige Wissensseite.",
+  "Password must contain between 8 and 20 characters": "Das Passwort muss zwischen 8 und 20 Zeichen lang sein",
+  "This reset link has expired or was already used. Request a new link.": "Dieser Link zum Zurücksetzen ist abgelaufen oder wurde bereits verwendet. Fordern Sie einen neuen Link an.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Verwenden Sie 8-20 Zeichen, ohne Leerzeichen am Anfang oder Ende.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Wenn ein Konto diese E-Mail-Adresse verwendet, senden wir einen Link zum Zurücksetzen des Passworts. Überprüfe deinen Posteingang und Spam-Ordner.",
+  "Supplier invoice number must be text of at most 100 characters.": "Die Rechnungsnummer des Lieferanten muss aus maximal 100 Zeichen bestehen.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filialeinstellungen sind nicht verfügbar. Vor der Rückgabe von Lagerbeständen aktualisieren.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo-Produkte und zugehörige Angebote wurden entfernt, einschließlich gemischter Verkäufe. Sie können mit Ihren eigenen Produkten beginnen.",
+  "Enter a valid non-negative purchase rate.": "Geben Sie eine gültige, nicht negative Kaufrate ein.",
+  "Purchase not found in this branch.": "Der Kauf wurde in dieser Filiale nicht gefunden."
 }

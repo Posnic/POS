@@ -27,6 +27,29 @@ test('room service charge is itemized on thermal bills', () => {
   }
 });
 
+test('branch grouping reaches reprints, inclusive VAT and both thermal widths', () => {
+  const { buildBillPayload } = require('../api/src/helpers/bill-payload');
+  const sale = {
+    customer_gst_number: 'A123456789X', sales_sub_total: 1000000, sales_total: 1160000, tax: 160000,
+    items: [{ item_name: 'Tile', item_quantity: 1, item_base_price: 1000000,
+      sale_inline_item_price: 1160000, tax_type: 'inclusive', item_tax: 160000 }],
+  };
+  for (const [format, total] of [['auto', '1,160,000.00'], ['indian', '11,60,000.00']]) {
+    const bill = buildBillPayload(sale, { country: 'Kenya', currency: 'KES', number_format: format });
+    assert.equal(bill.items[0].amount, 1160000);
+    assert.equal(bill.subTotal, 1000000);
+    assert.deepEqual(bill.taxes, [{ label: 'VAT', amount: 160000 }]);
+    assert.ok(bill.customer.includes('KRA PIN: A123456789X'));
+    assert.equal(bill.receiptDocument.number_format, format);
+    for (const paperWidth of ['58', '80']) {
+      assert.ok(decode(renderSale(bill, { paperWidth })).lines.join(' ').includes(total));
+    }
+  }
+  const community = buildBillPayload(sale, { country: 'India' });
+  assert.equal(community.numberLocale, undefined);
+  assert.equal(community.items[0].amount, 1000000);
+});
+
 function decode(buf) {
   const lines = [];
   const notes = [];

@@ -29,7 +29,8 @@ function escape(value) {
 // The adapter receives the same content as Receipt, before any ASCII conversion.
 // Each cell gets its own bidi context so RTL names cannot reorder amounts.
 class GraphicReceipt {
-  constructor(paper) {
+  constructor(paper, compactItems = false) {
+    this.compactItems = compactItems;
     this.paper = paper;
     this.width = COLUMNS[paper];
     this.parts = [];
@@ -70,10 +71,19 @@ class GraphicReceipt {
   itemTable(rows, header) {
     const rate = rows.some(row => row.rate != null && row.rate !== '');
     const hsn = rows.some(row => row.hsn != null && row.hsn !== '');
-    // Names always have a full row. Rates, units and totals remain aligned on
-    // the row below, even on 58mm paper or with long mixed-language names.
+    // Narrow rolls and extra tax columns need a separate row for names.
     const keys = [...(hsn ? ['hsn'] : []), ...(rate ? ['rate'] : []), 'qty', 'amount'];
     const cells = (row, tag) => keys.map(key => `<${tag} dir="auto">${escape(row[key])}</${tag}>`).join('');
+    if (this.compactItems && this.paper !== '58' && !hsn) {
+      const widths = rate ? [32, 21, 14, 33] : [48, 18, 34];
+      const columns = widths.map(w => `<col style="width:${w}%">`).join('');
+      this.parts.push(`<table><colgroup>${columns}</colgroup><thead><tr><th class="name">${escape(header.name)}</th>${cells(header, 'th')}</tr></thead><tbody>`);
+      for (const row of rows) {
+        this.parts.push(`<tr><td class="name"><div dir="auto">${escape(row.name)}</div></td>${cells(row, 'td')}</tr>`);
+      }
+      this.parts.push('</tbody></table>');
+      return this;
+    }
     this.parts.push(`<table><thead><tr><th colspan="${keys.length}" class="name">${escape(header.name)}</th></tr><tr>${cells(header, 'th')}</tr></thead><tbody>`);
     for (const row of rows) {
       this.parts.push(`<tr><td colspan="${keys.length}" class="name"><div dir="auto">${escape(row.name)}</div></td></tr><tr>${cells(row, 'td')}</tr>`);
@@ -101,7 +111,7 @@ class GraphicReceipt {
 
 function layout(sale, options = {}) {
   const paper = ['58', '80', '112'].includes(options.paperWidth) ? options.paperWidth : '80';
-  const result = renderSale(sale, { ...options, symbolGlyphs: false }, new GraphicReceipt(paper));
+  const result = renderSale(sale, { ...options, symbolGlyphs: false }, new GraphicReceipt(paper, options.compactItems));
   return { ...result, width: DOTS[paper], paper };
 }
 
@@ -218,11 +228,42 @@ async function rasterize(plan) {
         await loadDocument(win, plan);
         win.webContents.setZoomFactor(1);
         stage = 'loading fonts';
-        const height = plan.document ? await win.webContents.executeJavaScript(`(async () => {
-          await (${require('./receipt-page-layout').prepareDocument.toString()})(document, true);
-          const receipt = document.querySelector('.rd-document[data-receipt-design]');
-          if (receipt.dataset.receiptDesign !== ${JSON.stringify(plan.paper)}) throw new Error('Receipt paper does not match the selected printer');
-          const width = receipt.getBoundingClientRect().width;
+        const measured = plan.document ? await win.webContents.executeJavaScript(`(async () => {
+          let receipt = document.querySelector('.rd-document[data-receipt-design]');
+          await (${require('./receipt-page-layout').prepareDocument.toString()})(document, !!receipt);
+          if (receipt && receipt.dataset.receiptDesign !== ${JSON.stringify(plan.paper)}) throw new Error('Receipt paper does not match the selected printer');
+          // Extension invoices are ordinary HTML, not receipt-designer output.
+          // Measure their full contents on the printable roll width before
+          // rasterising. Do not discard their footer, totals or product names.
+          const plain = !receipt;
+          if (plain) {
+            receipt = document.createElement('div');
+            receipt.style.cssText = 'display:flow-root;width:${plan.width === 512 ? 64 : { '58': 48, '80': 72, '112': 104 }[plan.paper]}mm;';
+            while (document.body.firstChild) receipt.append(document.body.firstChild);
+            document.body.append(receipt);
+          }
+          // Size the roll before measuring. An auto-width article otherwise
+          // inherits the capture window width and shrinks every glyph.
+          if (receipt.hasAttribute('data-receipt-design')) {
+            const mm = ${plan.width} === 512 ? 64 : { '58': 48, '80': 72, '112': 104 }[${JSON.stringify(plan.paper)}];
+            receipt.style.boxSizing = 'border-box';
+            receipt.style.width = mm + 'mm';
+            receipt.style.maxWidth = 'none';
+            // Preserve larger template insets. Keep the amount column away
+            // from the physical head edge even on printers with an offset.
+            if (${JSON.stringify(plan.paper)} === '80') {
+              const css = getComputedStyle(receipt);
+              receipt.style.paddingLeft = 'max(1mm,' + css.paddingLeft + ')';
+              receipt.style.paddingRight = 'max(3mm,' + css.paddingRight + ')';
+              receipt.style.paddingBottom = 'max(6mm,' + css.paddingBottom + ')';
+            }
+          }
+          let width = receipt.getBoundingClientRect().width;
+          // Fixed-width slips can exceed the narrower print head.
+          if (plain && receipt.scrollWidth > Math.ceil(width)) {
+            width = receipt.scrollWidth;
+            receipt.style.width = width + 'px';
+          }
           if (!width) throw new Error('Receipt has no printable width');
           const wrapper = document.createElement('div'); wrapper.id = 'receipt';
           receipt.before(wrapper); wrapper.append(receipt);
@@ -231,7 +272,11 @@ async function rasterize(plan) {
           document.documentElement.style.cssText = 'margin:0;padding:0;overflow:hidden;background:white';
           document.body.style.cssText = 'margin:0;padding:0;overflow:hidden;background:white';
           wrapper.style.cssText = 'display:flow-root;width:${plan.width}px';
-          return Math.ceil(receipt.getBoundingClientRect().height);
+          const box = receipt.getBoundingClientRect();
+          const breaks = plain ? Array.from(receipt.children)
+            .filter(node => node.style.breakBefore === 'page')
+            .map(node => Math.round(node.getBoundingClientRect().top - box.top)) : [];
+          return { height: Math.ceil(box.height), breaks };
         })()`) : await win.webContents.executeJavaScript(`(async () => {
           const families = ${JSON.stringify(fontsFor(plan.body).map(family))};
           const fonts = (await Promise.all(families.map(name => document.fonts.load('24px ' + name)))).flat();
@@ -252,7 +297,11 @@ async function rasterize(plan) {
           }
           return Math.ceil(document.querySelector('#receipt').getBoundingClientRect().height);
         })()`);
-        if (!Number.isFinite(height) || height < 1 || height > MAX_ROWS) throw new Error('Receipt exceeds the supported print length');
+        const height = plan.document ? measured.height : measured;
+        const breaks = plan.document ? [...new Set(measured.breaks.filter(y => y > 0 && y < height))].sort((a,b) => a-b) : [];
+        const edges = [0, ...breaks, height];
+        if (!Number.isFinite(height) || height < 1 || height > MAX_ROWS * 4 || breaks.length >= 100 ||
+            edges.some((edge, i) => i && edge - edges[i-1] > MAX_ROWS)) throw new Error('Receipt exceeds the supported print length');
         const strips = [];
         let ink = false;
         for (let y = 0; y < height; y += STRIP_ROWS) {
@@ -261,7 +310,15 @@ async function rasterize(plan) {
           const capture = await captureReceiptStrip(win.webContents, plan.width, rows, y);
           const dots = pack(capture, plan.width, rows, plan.width, false);
           if (dots.some(byte => byte !== 0)) ink = true;
-          strips.push({ width: plan.width, height: rows, data: dots.toString('base64') });
+          // Keep capture frames aligned. A page boundary may fall inside
+          // a raster strip, so split the bytes only after the paint check.
+          let from = y;
+          for (const end of [...breaks.filter(b => b > y && b < y + rows), y + rows]) {
+            const data = dots.subarray((from - y) * plan.width / 8, (end - y) * plan.width / 8);
+            strips.push({ width: plan.width, height: end - from, data: data.toString('base64'),
+              ...(breaks.includes(end) ? { pageEnd: true } : {}) });
+            from = end;
+          }
         }
         if (!ink) throw new Error('The rendered receipt is blank; nothing was sent to the printer');
         return strips;
@@ -292,10 +349,16 @@ async function renderDesignedReceipt(document, paper, render = rasterize, option
   // the same bundled Unicode coverage as legacy graphic receipts.
   const quoteFonts = fontsFor(document);
   document += `<style>${cssFor(quoteFonts)}\n.rd-document .rd-quote{font-family:${quoteFonts.map(family).join(',')},sans-serif!important;}</style>`;
-  const strips = await render({ document, body: '', pictures: [], paper, width: DOTS[paper] });
+  // Some 80 mm printers wrap the extra 64 dots to the opposite edge.
+  // Render at the selected width so the raster header and row bytes agree.
+  const width = paper === '80' && options.rollDots === 512 ? 512 : DOTS[paper];
+  const strips = await render({ document, body: '', pictures: [], paper, width });
   const receipt = new Receipt(paper, { glyphs: false });
   if (!strips.length) throw new Error('The rendered receipt is blank');
-  for (const strip of strips) receipt.raster(strip);
+  for (const strip of strips) {
+    receipt.raster(strip);
+    if (strip.pageEnd && options.cut !== false) receipt.cut();
+  }
   if (options.cut !== false) receipt.cut();
   return receipt.build();
 }

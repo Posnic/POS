@@ -1,4 +1,5 @@
 const { stockBalance } = require('../helpers/selling-units');
+const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -514,6 +515,22 @@ const processSale = async (
             data
           )
         : null;
+    if (customerPlan?.pending && Array.isArray(context.branchSettings?.sales_customer_fields)) {
+      for (const field of context.branchSettings.sales_customer_fields) {
+        if (!field.endsWith(':required')) continue;
+        const name = field.split(':')[0];
+        // Birth dates and city belong to the customer record only.
+        if (
+          ['date_of_birth', 'city'].includes(name) ||
+          !String(data['customer_' + name] || '').trim()
+        )
+          return {
+            status: false,
+            data: null,
+            message: 'Complete Add customer before taking payment.',
+          };
+      }
+    }
     if (customerPlan) data.customer_id = String(customerPlan.id);
     const pricingBranch = context.branchSettings || {};
     const pricingCustomer = data.customer_id
@@ -652,7 +669,15 @@ const processSale = async (
             !existingSale?.captain_payment_plan,
           roundGrossUnit: context.roundGrossUnit === true,
           previous: previousLine,
-          submitted: pricingAuthority.desktopSubmittedPrice(item),
+          submitted:
+            existingSale?.channel === 'tableside' && previousLine?.pricing
+              ? undefined
+              : require('./captain-price-contract').submittedPrice({
+                  item: { unit_price: pricingAuthority.desktopSubmittedPrice(item) },
+                  product: document,
+                  branch: pricingBranch,
+                  staffOrder: existingSale?.channel === 'tableside',
+                }),
           extras: extras.delta,
           outlet,
           priceList,
@@ -674,11 +699,23 @@ const processSale = async (
       const sellingPrice = pricing.selling_price;
       const itemAmount = sellingPrice * itemQuantity;
 
-      // Prefer payload-provided company_price_total when available, otherwise
-      // fall back to legacy item company_price * quantity.
-      const companyPrice =
-        (unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ??
-        stockQuantity * (parseLegacyNumber(document.company_price) ?? 0);
+      // New Sale sends the unit cost in a field named company_price_total.
+      // Snapshot the cost of the stock actually sold. On edits, retain the saved cost basis.
+      const savedLineCost = parseLegacyNumber(previousLine?.company_price_total);
+      const savedQuantity = parseLegacyNumber(
+        previousLine?.item_quantity ?? previousLine?.quantity
+      );
+      let companyPrice;
+      if (savedLineCost !== null && savedQuantity > 0) {
+        companyPrice = savedLineCost * (itemQuantity / savedQuantity);
+      } else {
+        const unitCost = parseLegacyNumber(document.company_price);
+        companyPrice =
+          unitCost !== null
+            ? stockQuantity * unitCost
+            : ((unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ??
+              0);
+      }
 
       total_company_data.push({ company_amount: companyPrice });
 
@@ -938,6 +975,9 @@ const processSale = async (
         // Mongoose Schema Required Fields (Node-native)
         item: new ObjectId(itemId),
         name: document.name,
+        parcel_charge: previousLine
+          ? Number(previousLine.parcel_charge) || 0
+          : Number(document.parcel_charge) || 0,
         quantity: itemQuantity,
         ...require('../utils/kitchen-amount').forSaleItem(document, item, sellingPrice),
         unit_price:
@@ -1102,13 +1142,20 @@ const processSale = async (
     // Stop before numbering, stock, payment or sale writes. This internal
     // preview uses the exact checkout tax and header calculations above/below.
     const manualCharges = await normalizeSaleCharges(
-      Array.isArray(data.charges) && outlet
-        ? data.charges.filter((c) => c?.source !== 'outlet')
+      Array.isArray(data.charges)
+        ? data.charges.filter((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
       context
     );
-    data = { ...data, charges: manualCharges };
+    data = {
+      ...data,
+      charges: require('./parcel-charge').withParcelCharge(
+        manualCharges,
+        data.dine_type ?? existingSale?.dine_type,
+        itemsale
+      ),
+    };
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,
@@ -1684,6 +1731,31 @@ const processSale = async (
     );
 
     if (preparePaidEdit) return { status: true, data: updateData };
+    // Only the authenticated retail counter owns this attribution. Keep retries,
+    // ordinary bill edits and restaurant orders independent of today's roster.
+    if (
+      context.salesTeamCounter &&
+      saleProcess !== 'KOT' &&
+      (!existingSale || existingSale.sale_process === 'Hold')
+    ) {
+      if (context.branchSettings?.sales_team_enable === true) {
+        try {
+          updateData.salesperson_credit = await require('./sales-team').credit(
+            await BaseModel.getDb(),
+            context,
+            data.salesperson_code,
+            existingSale,
+            saleProcess === 'Hold'
+          );
+        } catch (error) {
+          return {
+            status: false,
+            message: error.status ? error.message : 'Could not verify the salesperson.',
+            data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+          };
+        }
+      } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
+    }
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (
       id === '' &&
@@ -3183,6 +3255,11 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
 const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { SaleModel } = {}) => {
   const Model = getModel(SaleModel);
 
+  // Older imports stored a unit cost. Checkout stores the extended line cost.
+  const legacyLineCost = {
+    $multiply: [toNumberExpression('$items.quantity'), toNumberExpression('$items.company_price')],
+  };
+
   const productPipeline = [
     { $match: match },
     { $unwind: '$items' },
@@ -3228,10 +3305,12 @@ const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { Sal
         },
         totalCompanyPrice: {
           $sum: {
-            $multiply: [
-              { $toDouble: { $ifNull: ['$items.quantity', 0] } },
-              { $toDouble: { $ifNull: ['$items.company_price', 0] } },
-            ],
+            $convert: {
+              input: '$items.company_price_total',
+              to: 'double',
+              onNull: legacyLineCost,
+              onError: legacyLineCost,
+            },
           },
         },
         totalTax: {
@@ -3989,14 +4068,8 @@ module.exports = {
   ) => {
     const Model = getModel(SaleModel);
 
-    const normalizedItemTotalExpr = toNumberExpression({
-      $ifNull: [
-        '$items.total',
-        {
-          $ifNull: ['$items.total_amount', { $ifNull: ['$items.items_total', 0] }],
-        },
-      ],
-    });
+    const financial = lineFinancialExpressions();
+    const normalizedItemTotalExpr = financial.gross;
 
     const normalizedQuantityExpr = toNumberExpression({
       $ifNull: [
@@ -4012,46 +4085,7 @@ module.exports = {
       ],
     });
 
-    const normalizedUnitCompanyPriceExpr = toNumberExpression({
-      $ifNull: [
-        // For Node-style sales, the frontend sends per-unit company price in
-        // `company_price_total`. Treat it as a unit cost and multiply by
-        // quantity. When that is missing, fall back to line/company master
-        // fields.
-        '$items.company_price_total',
-        {
-          $ifNull: ['$items.company_price', { $ifNull: ['$item_info.company_price', 0] }],
-        },
-      ],
-    });
-
-    // Company cost needs to support both legacy PHP sales documents and
-    // new Node-based sales:
-    //
-    // - Legacy PHP sales typically stored `items.company_price_total` as an
-    //   already-total cost and did not use the Mongoose `quantity` field.
-    // - New Node sales use the Mongoose `quantity` field and receive
-    //   per-unit company price from the frontend (or fall back to the item
-    //   master company_price).
-    //
-    // We treat rows without `items.quantity` as legacy PHP and trust the
-    // stored total. For all other rows we compute
-    //   total_company_price = quantity * unit_company_price.
-    const normalizedCompanyPriceExpr = {
-      $cond: [
-        {
-          $and: [
-            { $ne: ['$items.company_price_total', null] },
-            { $ne: ['$items.company_price_total', ''] },
-            { $eq: ['$items.quantity', null] },
-          ],
-        },
-        toNumberExpression('$items.company_price_total'),
-        {
-          $multiply: [normalizedQuantityExpr, normalizedUnitCompanyPriceExpr],
-        },
-      ],
-    };
+    const normalizedCompanyPriceExpr = financial.cost;
 
     const normalizedNameExpr = {
       $ifNull: [
@@ -4082,12 +4116,11 @@ module.exports = {
     // This works for both inclusive and exclusive tax types because the
     // underlying sale calculation always stores `total_amount` including
     // tax and `tax_amount` as the corresponding tax component.
-    const normalizedTaxAmountExpr = toNumberExpression({
-      $ifNull: ['$items.tax_amount', 0],
-    });
+    const normalizedTaxAmountExpr = financial.tax;
 
     const pipeline = [
       { $match: match },
+      ...saleFinancialStages(),
       { $unwind: '$items' },
       ...(itemId
         ? [
@@ -5044,12 +5077,16 @@ module.exports = {
     salesRepository.multiKitchenPrintModel(branchId, options),
   markKitchenPrintedModel: async (saleIds, printedIndexes, printedKeys) =>
     salesRepository.markKitchenPrintedModel(saleIds, printedIndexes, printedKeys),
-  createOnlineOrder: async (data, { SaleModel, staffOrder = false, paperOrder = null } = {}) =>
+  createOnlineOrder: async (
+    data,
+    { SaleModel, staffOrder = false, paperOrder = null, trustedCheckout = false } = {}
+  ) =>
     salesRepository.createOnlineOrder(data, {
       SaleModel: getModel(SaleModel),
       /* Carried through untouched: the route decides it, nothing else may. */
       staffOrder,
       paperOrder,
+      trustedCheckout,
       // All configured-table submissions participate, including older clients.
       seatingProtocol: true,
     }),

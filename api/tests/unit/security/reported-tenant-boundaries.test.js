@@ -18,7 +18,13 @@ function request(id, extra = {}) {
     params: { id: String(id) },
     query: {},
     body: {},
-    user: { _id: new ObjectId(), license: licenseA, branch_id: branchA, usertype: 'admin' },
+    user: {
+      _id: new ObjectId(),
+      license: licenseA,
+      branch_id: branchA,
+      branch_access: [{ branch_id: branchA }],
+      usertype: 'admin',
+    },
     tenantContext: a,
     db,
     ...extra,
@@ -115,6 +121,7 @@ test('user read hides foreign users and never exposes credentials for own tenant
     _id: new ObjectId(),
     license: licenseA,
     name: 'own',
+    branch_access: [{ branch_id: branchA }],
     apikey: 'secret',
     sso_token: 'secret',
     password: 'secret',
@@ -250,7 +257,14 @@ test('API account edits keep a hidden existing key; explicit replacement still w
   const oldKey = 'a'.repeat(40);
   await db.collection('users').insertMany([
     { _id: new ObjectId(), license: licenseA, username: 'cashier', apikey: '' },
-    { _id: id, license: licenseA, username: 'connector', usertype: 'api', apikey: oldKey },
+    {
+      _id: id,
+      license: licenseA,
+      username: 'connector',
+      usertype: 'api',
+      branch_access: [{ branch_id: branchA }],
+      apikey: oldKey,
+    },
   ]);
   await db.collection('branches').insertOne({ _id: branchA, license: licenseA, branch_name: 'A' });
   const plan = jest.spyOn(BaseModel.prototype, 'checkPlan').mockResolvedValue(0);

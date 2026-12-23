@@ -12,7 +12,7 @@
  * (PosnicPro.js: `s[k] !== false`). A shop that has never touched Settings has
  * no module_* keys at all, so every feature reads as enabled. Nobody chose
  * that; it is what "absent" happens to mean. A new shop is now created with
- * four features on and the rest off, but defaults only apply at creation, so
+ * selected features on and the rest off, but defaults only apply at creation, so
  * every shop that already exists still shows the full menu.
  *
  * WHY THE CONVENTION IS NOT SIMPLY FLIPPED
@@ -98,7 +98,7 @@ const FEATURES = [
   },
   {
     key: 'module_recyclebin_enable',
-    dflt: false,
+    dflt: true,
     why: 'deleted records kept for restore',
     /* Anything already in the bin. Switching this off does not destroy what is
        there, but it does hide the only way back to it. */

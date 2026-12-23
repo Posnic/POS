@@ -698,7 +698,6 @@
   "Template saved successfully": "Snið vistað með góðum árangri",
   "Template updated successfully": "Snið uppfært með góðum árangri",
   "Templates retrieved successfully": "Sniðmát sótt",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Þakka þér fyrir gleymt lykilorð beiðni þína. Ef það netfang er til í gagnagrunni okkar færðu tölvupóst á það netfang innan skamms. Ef þú færð ekki skilaboðin um endurstillingu lykilorðs innan nokkurra augnablik skaltu athuga ruslpóstmöppuna þína.",
   "Thanks for the feedback.": "Takk fyrir viðbrögðin.",
   "That AI Assist action is disabled.": "Þessi að AI Assist gerð er óvirk.",
   "That branch already has items - nothing was copied": "Það útibú hefur nú þegar hluti - ekkert var afritað",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Hlutur fannst ekki eða söluverð er haldið. Skoðaðu það í Breyta verði.",
   "Branch access required": "Aðgangur að útibúum krafist",
   "Branch and supported language required": "Útibú og studd tungumál þarf",
-  "Password must contain between 5 and 20 characters": "Lykilorð verður að innihalda á milli 5 og 20 stafi",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Varaeiningar eru studdar við venjulega teljasölu. Notaðu grunneininguna fyrir þessa sölurás.",
   "Audience choices": "Val áhorfenda",
   "Choose a table first.": "Veldu borð fyrst.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Núverandi fundur þinn nær ekki yfir bæði samanburðartímabil.",
   "Your role needs sales and receipt reprint permission.": "Hlutverk þitt þarf sölu- og kvittunarleyfi.",
   "AI Assist access changed.": "AI Assist Aðgangur breyttur.",
-  "Invalid knowledge page.": "Ógild þekkingarsíða."
+  "Invalid knowledge page.": "Ógild þekkingarsíða.",
+  "Password must contain between 8 and 20 characters": "Lykilorð verður að innihalda á milli 8 og 20 stafi",
+  "This reset link has expired or was already used. Request a new link.": "Þessi endurstillingarhlekkur er útrunninn eða var þegar notaður. Óska eftir nýjum hlekk.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Notaðu 8-20 stafi, án bil í upphafi eða lok.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ef reikningur notar þetta netfang munum við senda tengil fyrir endurstillingu lykilorðs. Athugaðu pósthólfið þitt og ruslpóstmöppuna.",
+  "Supplier invoice number must be text of at most 100 characters.": "Reikningsnúmer birgis verður að vera texti sem er í mesta lagi 100 stafi.",
+  "Branch settings unavailable. Refresh before returning stock.": "Útibú stillingar ekki aðgengilegar. Hressið áður en birgðir skilar.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Kynningarvörur og tengd sala hefur verið fjarlægð, þar á meðal blönduð sala. Þú getur byrjað á eigin vörum.",
+  "Enter a valid non-negative purchase rate.": "Sláðu inn gilt kaupverð sem ekki er neikvætt.",
+  "Purchase not found in this branch.": "Kaup finnast ekki í þessu útibú."
 }

@@ -77,7 +77,7 @@ test("rendered sign-in script stores both existing UI preference keys before red
       stored.get("language_herf"),
       language === "en" ? "dashboard.html" : language + "_dashboard.html",
     );
-    assert.equal(redirect, "/");
+    assert.equal(redirect, "/dashboard.html");
   }
 });
 
@@ -94,5 +94,5 @@ test("old links and support access retain the current preference; denied storage
     ),
     "fr",
   );
-  assert.equal(runPage("ta", true).redirect, "/");
+  assert.equal(runPage("ta", true).redirect, "/dashboard.html");
 });

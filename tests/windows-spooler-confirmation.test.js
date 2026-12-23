@@ -52,6 +52,7 @@ test('Electron callback success without a matching spooler job is not success', 
     submit: async () => ({ success: true }) });
   assert.equal(r.success, false);
   assert.equal(r.state, 'unknown');
+  assert.match(r.error, /Check the paper and print queue/);
   assert.equal(r.jobId, null);
   assert.equal(r.retryable, false, 'absence must not cause a duplicate automatic submission');
 });
