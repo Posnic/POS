@@ -153,6 +153,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         parent.insertBefore(node,before);
     }
     function layout(){
+        const focused=document.activeElement;
+        const hadFocus=root.contains(focused);
         toggle.hidden=!wide.matches;
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
@@ -181,6 +183,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         }
         fitSearch();
         sync();
+        // Reparenting a focused control can leave focus on the document,
+        // outside the till's scoped shortcuts. Preserve the operator's place.
+        if(hadFocus && document.activeElement===document.body && !get('dialog[open]')){
+            if(focused.isConnected)focused.focus({preventScroll:true});
+            if(document.activeElement===document.body)search.focus({preventScroll:true});
+        }
     }
     on(toggle,'change',()=>{
         try { if(storage)localStorage.setItem(storage,toggle.value); } catch {}
