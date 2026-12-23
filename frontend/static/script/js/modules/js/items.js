@@ -519,6 +519,7 @@ PosnicPro.items = {
     mountFilters: function () {
         if (!$('#items_filter_panel').length) { return; }
         PosnicPro.listFilter.mount({
+            onRefresh: function () { return PosnicPro.items.loadList(); },
             key: 'items',
             primaryControls: function (row, state) {
                 var category = $('<select aria-label="Category" data-t-aria-label="lang_newcategory_title" class="form-control form-control-sm lf-primary">').appendTo(row);
@@ -581,7 +582,6 @@ PosnicPro.items = {
                 form.on('input', function () { to[0].setCustomValidity(''); });
             },
             rows: '#items_list_rows',
-            onRefresh: function () { return PosnicPro.items.loadList(); },
             container: '#items_filter_panel',
             appliedContainer: '#items_active_filters',
             button: '#items_filter_btn',

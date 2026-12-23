@@ -647,7 +647,9 @@
                     const boldRows = [];
                     const lines = mode === 'fast' ? fastLines(html, boldRows) : null;
                     const design = lines && roll ? fastDesign(html, format).catch(() => null) : null;
-                    return Promise.resolve(design).then(bitmap => printer.print(doc, {
+                    return Promise.resolve(design).then(bitmap => {
+                        options.beforeDispatch?.();
+                        return printer.print(doc, {
                         printerName: name, pageSize: roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
                         receiptLog: options.receiptLog || null, fitReceipt: roll,
@@ -659,7 +661,7 @@
                         fastReceiptDesign: bitmap,
                         fastReceiptBoldRows: boldRows,
                         silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' }
-                    }));
+                    }); });
                 })
                 .then(function (result) {
                     if (result && result.cancelled) return result;
@@ -681,6 +683,7 @@
                 Promise.resolve().then(function () { return PosnicPro.waitForPrintAssets(win.document); }).then(function () {
                     if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
                     win.onafterprint = function () { frame.remove(); resolve({ success: true, dialog: true }); };
+                    options.beforeDispatch?.();
                     win.focus(); win.print();
                     if (!options.sample) PosnicPro.afterPrint();
                 }).catch(function (error) { frame.remove(); reject(error); });
@@ -701,6 +704,7 @@
     async function printSaleBatch(data, requested, kitchenBill, options) {
         options = options || {};
         var diagnostic = function (fields) { window.electronAPI?.diagnostics?.event('renderer', fields).catch(function () {}); };
+        var accepted = 0;
         var finish = printProgress();
         diagnostic({ stage: 'sale-print-start', format: requested || 'configured' });
         try {
@@ -717,6 +721,7 @@
                     } else throw new Error('Choose a sheet printer in Printers & paper for A4 printing. Use Thermal for the receipt printer.');
                 }
             }
+            if (!targets.length) throw new Error('Choose a receipt printer in Hardware Manager.');
             // Resolve a dynamic destination once before the first copy. A changed
             // OS default must not produce a duplicate on a named queue.
             if (targets.length > 1 && targets.some(function (t) { return t.name === 'default' && t.printMode !== 'save-pdf'; })) {
@@ -735,12 +740,23 @@
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
-                var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
+                var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, beforeDispatch: options.beforeDispatch, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
                 if (result && result.cancelled) return result;
+                accepted++;
             }
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
             return { success: true };
-        } catch (error) { diagnostic({ stage: 'sale-print-failed', success: false, message: error.message }); if (options.propagateFailure) throw error; PosnicPro.alert('error', error.message || label('Print failed')); }
+        } catch (error) {
+            diagnostic({ stage: 'sale-print-failed', success: false, message: error.message });
+            if (options.propagateFailure && accepted) {
+                const partial = new Error(accepted + ' of ' + targets.length +
+                    ' printers accepted the receipt. Check the printers before requesting another copy.');
+                partial.code = 'PARTIAL_RECEIPT';
+                throw partial;
+            }
+            if (options.propagateFailure) throw error;
+            PosnicPro.alert('error', error.message || label('Print failed'));
+        }
         finally { finish(); }
     }
     PosnicPro.receiptDesigner = { contract: contract, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };

@@ -76,7 +76,7 @@ class ExpenseService {
   /**
    * Create new expense
    */
-  async createExpense(expenseData) {
+  async createExpense(expenseData, review) {
     try {
       // Validate required fields
       if (!expenseData.amount || !expenseData.type) {
@@ -88,7 +88,10 @@ class ExpenseService {
       }
 
       // Create expense
-      const expense = await this.repository.create(expenseData);
+      const expense = review
+        ? await this.repository.create(expenseData, review)
+        : await this.repository.create(expenseData);
+      if (review) return { status: true, data: expense._id.toString(), already: expense.already };
 
       return {
         status: true,
@@ -96,6 +99,7 @@ class ExpenseService {
         message: 'Expense added successfully',
       };
     } catch (error) {
+      if (review) throw error;
       console.error('Error in ExpenseService.createExpense:', error);
       return {
         status: false,

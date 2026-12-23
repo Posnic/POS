@@ -240,6 +240,24 @@ function calculate(pricing, quantity, branch = {}, discountAmount = 0, discountP
     sale_inline_discount_pervalue: discountPercentage,
   };
 }
+async function customerPriceList(db, scope, customer) {
+  if (
+    (!customer?._id && !customer?.category_id) ||
+    customer.is_deleted === true ||
+    customer.is_active === false ||
+    [true, 1, '1'].includes(customer.del_status) ||
+    ['inactive', 'deleted', 'disabled'].includes(customer.status)
+  )
+    return null;
+  const lists = db.collection('price_lists');
+  const personal =
+    customer._id && (await lists.findOne({ ...scope, customer_id: String(customer._id) }));
+  if (personal) return personal;
+  return customer.category_id
+    ? lists.findOne({ ...scope, customer_category_id: String(customer.category_id) })
+    : null;
+}
+
 async function loadContext(db, order) {
   const { ObjectId } = require('mongodb');
   const scope = { license: order.license, branch_id: order.branch_id };
@@ -286,10 +304,7 @@ async function loadContext(db, order) {
     const customer = await db
       .collection('customers')
       .findOne({ license: order.license, _id: new ObjectId(String(order.customer_id)) });
-    if (customer?.category_id)
-      result.priceList = await db
-        .collection('price_lists')
-        .findOne({ ...scope, customer_category_id: String(customer.category_id) });
+    result.priceList = await customerPriceList(db, scope, customer);
   }
   return result;
 }
@@ -344,6 +359,7 @@ module.exports = {
   desktopSubmittedPrice,
   PricingError,
   failure,
+  customerPriceList,
   loadContext,
   menuQuote,
 };

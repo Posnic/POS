@@ -24,6 +24,21 @@ function withModule(module, run) {
 $(document).ready(function () {
     var DEFAULT_HASH = 'dashboard';
     var RECORD_ID = 1;
+    crossroads.addRoute('lowstockitems/filter/at', function () {
+        withModule('lowstockitems', function () {
+            PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { at: true });
+        });
+    });
+    crossroads.addRoute('lowstockitems/filter/below', function () {
+        withModule('lowstockitems', function () {
+            PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { below: true });
+        });
+    });
+    crossroads.addRoute('expiryreport/range/{from}/{through}', function (from, through) {
+        withModule('expiryreport', function () {
+            PosnicPro.expiryreport.showDataTablePage('expiryreport', {from: from === 'any' ? '' : from, through: through});
+        });
+    });
     crossroads.addRoute('{module}/new', function (module) {
         withModule(module, function () { PosnicPro[module].showAdd(); });
     });

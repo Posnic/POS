@@ -69,6 +69,77 @@ test('actual stock delta writer crosses a reorder point and restocking clears it
   await repo.updateStock(f.row._id, -6);
   assert.equal((await f.read()).availableMilli, -875);
 });
+test('checkout deduction proofs stay outlet scoped and bounded under simultaneous reservations',async()=>{
+  const {row}=await fixture();
+  const scope={license:row.license,branch_id:row.branch_id};
+  const reserve=identity=>repo.deductStockIfAvailable(row._id,0.5,identity);
+  const read=()=>db.collection('items').findOne({_id:row._id});
+  assert.equal(await reserve({...scope,license:new ObjectId()}),null);
+  assert.equal(await reserve({...scope,branch_id:new ObjectId()}),null);
+  assert.deepEqual(await read(),row);
+  const replies=await Promise.all(Array.from({length:16},()=>reserve(scope)));
+  assert.equal(replies.filter(Boolean).length,12);
+  const saved=await read();
+  assert.equal(saved.available_quantity,0);
+  assert.equal(saved.stock_deduction_proofs.length,8);
+  assert.equal(new Set(saved.stock_deduction_proofs.map(p=>String(p.id))).size,8);
+  assert.deepEqual(saved.stock_deduction_proofs.map(p=>p.closing),[3.5,3,2.5,2,1.5,1,0.5,0]);
+});
+test('decimal text stock reserves once across tills and rejects malformed balances', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const reserve = () => repo.deductStockIfAvailable(row._id, 1);
+  for (const value of [true, [2], '2units', '1e3', ' ', '9007199254740992', '0.999']) {
+    await items.updateOne(key, {$set:{available_quantity:value}});
+    assert.equal(await reserve(), null);
+    assert.deepEqual((await items.findOne(key)).available_quantity, value);
+  }
+  await items.updateOne(key, {$set:{available_quantity:' 1.25 '}});
+  const results = await Promise.all([reserve(), reserve()]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await items.findOne(key)).available_quantity, 0.25);
+});
+test('two tills restore separate reservations without overwriting each other', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const opening = (await items.findOne(key)).available_quantity;
+  await repo.deductStockIfAvailable(row._id, 1);
+  await repo.deductStockIfAvailable(row._id, 2);
+  const results = await Promise.all([repo.restoreReservation(row._id, 1), repo.restoreReservation(row._id, 2)]);
+  assert.deepEqual(results, [true, true]);
+  assert.equal((await items.findOne(key)).available_quantity, opening);
+});
+
+test('a lost reply followed by a different release never repeats the first stock credit', async () => {
+  const {row} = await fixture();
+  const items = db.collection('items');
+  const key = {_id: row._id};
+  const opening = (await items.findOne(key)).available_quantity;
+  await repo.deductStockIfAvailable(row._id, 1);
+  await repo.deductStockIfAvailable(row._id, 2);
+  const prototype = Object.getPrototypeOf(items);
+  const original = prototype.updateOne;
+  let interrupted = false, other;
+  try {
+    prototype.updateOne = async function(filter, change, ...args) {
+      const result = await original.call(this, filter, change, ...args);
+      if (!interrupted && this.collectionName === 'items' && row._id.equals(filter._id)) {
+        interrupted = true;
+        other = await repo.restoreReservation(row._id, 2);
+        throw new Error('Lost the first acknowledgement after the competing release');
+      }
+      return result;
+    };
+    assert.equal(await repo.restoreReservation(row._id, 1), false);
+  } finally {
+    prototype.updateOne = original;
+  }
+  assert.equal(other, true);
+  assert.equal((await items.findOne(key)).available_quantity, opening);
+});
+
 test('actual conditional deduction permits only one competing sale and recognizes legacy explicit tracking', async () => {
   const f = await fixture('true');
   const results = await Promise.all([
@@ -174,6 +245,103 @@ test('controller partial receiving moves only arrivals and a void reverses the r
   const voided = await f.Receiving.voidReceiving(id, 'Partial delivery cancelled');
   assert.equal(voided.status, true, voided.message);
   assert.equal((await f.read()).availableMilli, 6000);
+});
+
+test('already counted purchase keeps the invoice, never adds or reverses stock on edit or void', async () => {
+  const f = await purchaseFixture();
+  await db.collection('items').updateOne({ _id: f.row._id }, { $set: { company_price: 4 } });
+  const created = await f.Receiving.receivingInsertUpdate({ ...f.data, add_to_stock: false }, null);
+  assert.equal(created.status, true, created.message);
+  const id = created.data.receiving_id;
+  const invoice = () => db.collection('receivings').findOne({ _id: new ObjectId(id) });
+  const saved = await invoice();
+  assert.equal(saved.receiving_status, 'Received');
+  assert.equal(saved.add_to_stock, false);
+  assert.equal(saved.total_amount, 8.5);
+  assert.equal((await f.read()).availableMilli, 6000);
+  f.data.items[0].item_quantity = 5;
+  const edit = await f.Receiving.receivingInsertUpdate(f.data, id);
+  assert.equal(edit.status, true, edit.message);
+  assert.equal((await invoice()).total_amount, 20);
+  assert.equal((await invoice()).add_to_stock, false);
+  const changed = await f.Receiving.receivingInsertUpdate({ ...f.data, add_to_stock: true }, id);
+  assert.equal(changed.status, false);
+  const voided = await f.Receiving.voidReceiving(id, 'Duplicate supplier invoice');
+  assert.equal(voided.status, true, voided.message);
+  assert.equal((await invoice()).receiving_status, 'Cancelled');
+  assert.equal((await f.read()).availableMilli, 6000);
+  assert.equal(await db.collection('stocklogs').countDocuments({ license: f.row.license }), 0);
+});
+
+test('a partial receipt can skip stock, and receiving the rest respects the original choice', async () => {
+  const f = await purchaseFixture();
+  const created = await f.Receiving.receivingInsertUpdate({ ...f.data, status: 'Open' }, null);
+  const id = created.data.receiving_id;
+  const partial = await f.Receiving.receivePartial(id, {
+    add_to_stock: false,
+    lines: [{ item_id: String(f.row._id), qty: 0.125 }],
+  });
+  assert.equal(partial.status, true, partial.message);
+  assert.equal(partial.data.receiving_status, 'Partial');
+  const changed = await f.Receiving.receivePartial(id, { all: true, add_to_stock: true });
+  assert.equal(changed.status, false);
+  const remainder = await f.Receiving.receivePartial(id, { all: true });
+  assert.equal(remainder.status, true, remainder.message);
+  assert.equal(remainder.data.receiving_status, 'Received');
+  const invoice = await db.collection('receivings').findOne({ _id: new ObjectId(id) });
+  assert.equal(invoice.items[0].qty_received, 2.125);
+  assert.equal(invoice.add_to_stock, false);
+  assert.equal((await f.read()).availableMilli, 6000);
+  assert.equal(await db.collection('stocklogs').countDocuments({ license: f.row.license }), 0);
+});
+
+test('linked PO receipt keeps supplier cost without duplicating stock even with logging off', async () => {
+  const f = await purchaseFixture();
+  await db
+    .collection('branches')
+    .updateOne({ _id: f.row.branch_id }, { $set: { stock_management: false } });
+  const order = {
+    _id: new ObjectId(),
+    license: f.row.license,
+    branch_id: f.row.branch_id,
+    supplier_id: new ObjectId(f.data.supplier_id),
+    items: [{ item_id: f.row._id, unit_cost: 8, qty_ordered: 2.125 }],
+  };
+  await db.collection('purchase_orders').insertOne(order);
+  const result = await f.Receiving.receivingInsertUpdate(
+    {
+      ...f.data,
+      source_po_id: String(order._id),
+      add_to_stock: false,
+    },
+    null
+  );
+  assert.equal(result.status, true, result.message);
+  const receipt = await db.collection('receivings').findOne({ source_po_id: order._id });
+  assert.equal(receipt.total_amount, 17);
+  assert.equal((await f.read()).availableMilli, 6000);
+  assert.equal(await db.collection('stocklogs').countDocuments({ license: f.row.license }), 0);
+});
+
+test('malformed stock choices are rejected and previous purchases default to normal stock', async () => {
+  const f = await purchaseFixture();
+  assert.equal(
+    (await f.Receiving.receivingInsertUpdate({ ...f.data, add_to_stock: 'false' }, null)).status,
+    false
+  );
+  const result = await f.Receiving.receivingInsertUpdate({ ...f.data, status: 'Open' }, null);
+  const id = result.data.receiving_id;
+  await db
+    .collection('receivings')
+    .updateOne({ _id: new ObjectId(id) }, { $unset: { add_to_stock: '' } });
+  const received = await f.Receiving.receivePartial(id, { all: true });
+  assert.equal(received.status, true, received.message);
+  assert.equal((await f.read()).availableMilli, 8125);
+  assert.equal(
+    (await f.Receiving.receivingInsertUpdate({ ...f.data, add_to_stock: false }, id)).status,
+    false
+  );
+  assert.equal((await f.read()).availableMilli, 8125);
 });
 
 test('controller supplier return subtracts the returned amount from the stored stock fact', async () => {

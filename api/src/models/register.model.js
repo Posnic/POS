@@ -13,6 +13,8 @@ class RegisterModel extends BaseModel {
       register_status: { type: 'String', select: true },
       payment_note: { type: 'String', select: true },
       date: { type: 'Date', select: false },
+      currencyCode: { type: 'String', select: true },
+      currencyDigits: { type: 'Number', select: true },
       opening_float: { type: 'Double', select: true },
       register_opendate: { type: 'Date', select: true },
       register_closedate: { type: 'Date', select: true },
@@ -29,6 +31,7 @@ class RegisterModel extends BaseModel {
       // registercloseUpdate: expected cash at the moment of close, what was
       // counted, and the difference. Reports read these instead of recomputing,
       // so later edits to sales or cash entries can't rewrite a closed till.
+      closing_tenders: { type: 'Array', select: true },
       closing_expected: { type: 'Double', select: true },
       closing_counted: { type: 'Double', select: true },
       over_short: { type: 'Double', select: true },

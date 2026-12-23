@@ -27,4 +27,12 @@ function validateActivation(reply, fallbackUrl) {
   };
 }
 
-module.exports = { cloudServerUrl, validateActivation };
+// Existing paired profiles can predate the fixed-length activation token.
+function deviceAuthorization(token) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9._~+\/-]{1,512}={0,2}$/.test(token)) {
+    throw new Error('Invalid device credentials. Reconnect this shop.');
+  }
+  return 'Bearer ' + token;
+}
+
+module.exports = { cloudServerUrl, validateActivation, deviceAuthorization };

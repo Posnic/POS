@@ -82,6 +82,11 @@ for (const win of WINDOWS) {
   });
 }
 
+test('desktop startup and the AI Assist recorder can load their entry points', () => {
+  assert.ok(packaged('src/assist-dictation-ipc.js'), 'main.js requires the dictation handler');
+  assert.ok(WINDOWS.includes('src/ai-assist-dictation.html'), 'the recorder window must ship with its scripts');
+});
+
 test('a desk build ships the same api bytes a clean checkout would', () => {
   /* Found by the packaging smoke, not by review: the Windows release is
      built on the owner's desk, where api/ carries a live .local-db (the

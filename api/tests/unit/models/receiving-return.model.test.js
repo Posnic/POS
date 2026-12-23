@@ -33,7 +33,7 @@
  *   - Full success path (track_inventory=true, stockManagement=true, tax found)
  *   - track_inventory flag (true/false/'true') controls inventory + stock-log
  *   - stock_management flag gates stock log creation
- *   - $set vs $pull in receivings based on remaining item_quantity
+ *   - retained receipt lines and journal entries in a single update
  *   - Tax: re-use existing vs create new (insertOne + $push tax_fields)
  *   - IGST path (supplier_state !== currentBranchState)
  *   - CGST/SGST path (supplier_state === currentBranchState, GST split by 2)
@@ -48,6 +48,9 @@ jest.mock('../../../src/models/base.model', () => {
   class MockBaseModel {
     static mongoClient = {};
     static database = {};
+    static async getDb() {
+      return this.database;
+    }
     static license = null;
     static loggedUser = null;
     static loggedUserName = null;
@@ -76,26 +79,35 @@ const fakeBranchId = new ObjectId().toHexString();
 const fakeLicenseId = new ObjectId().toHexString();
 const fakeUserId = new ObjectId().toHexString();
 const fakeItemId = new ObjectId().toHexString();
+const secondItemId = new ObjectId().toHexString();
 const fakeReceivingId = new ObjectId().toHexString();
 
 // ══════════════════════════════════════════════════════════════════════════════
 // Mock collection factories
 // ══════════════════════════════════════════════════════════════════════════════
-function makeReceivingsColl(findOneResult, overrides = {}) {
+function makeReceivingsColl(findOneResult, overrides = {}, line = {}) {
   return {
-    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-    findOne: jest.fn().mockResolvedValue(
-      findOneResult ?? {
-        items: [{ total_amount: 100, item_quantity: 2, item_price: 50, tax: 5 }],
-        items_return: [],
-      }
-    ),
+    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1, matchedCount: 1 }),
+    findOne: jest.fn().mockResolvedValue({
+      receiving_status: 'Received',
+      items: [fakeItemId, secondItemId].map((item_id) => ({
+        item_id,
+        item_quantity: 8,
+        item_price: 100,
+        tax: 5,
+        total_amount: 840,
+        ...line,
+      })),
+      items_return: [],
+      ...findOneResult,
+    }),
     ...overrides,
   };
 }
 
 function makeItemsColl(itemDoc, overrides = {}) {
   return {
+    countDocuments: jest.fn(async (filter) => filter._id.$in.length),
     findOne: jest.fn().mockResolvedValue(
       itemDoc ?? {
         _id: new ObjectId(fakeItemId),
@@ -107,6 +119,7 @@ function makeItemsColl(itemDoc, overrides = {}) {
         company_price: 100,
       }
     ),
+    findOneAndUpdate: jest.fn().mockResolvedValue(itemDoc ?? { available_quantity: 20 }),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     ...overrides,
   };
@@ -222,10 +235,32 @@ describe('receiving-return.model — exports', () => {
     return result; // avoid unhandled rejection
   });
 
-  test('module exports exactly one key', () => {
+  test('exports only the receiving return operation and its review and allocation helpers', () => {
     const mod = require('../../../src/models/receiving-return.model');
-    expect(Object.keys(mod)).toHaveLength(1);
-    expect(Object.keys(mod)[0]).toBe('returnReceivingOrder');
+    expect(Object.keys(mod).sort()).toEqual([
+      'allocate',
+      'currencyProjection',
+      'dueFields',
+      'lineGross',
+      'matchesReview',
+      'returnReceivingOrder',
+      'reviewProjection',
+      'reviewRevision',
+    ]);
+    const { reviewProjection, currencyProjection, ...operations } = mod;
+    expect(currencyProjection).toMatchObject({
+      currency: 1,
+      currency_digits: 1,
+      currencyDigits: 1,
+    });
+    expect(reviewProjection).toMatchObject({ ...currencyProjection, balance: 1, due_amount: 1 });
+    expect(mod.dueFields({ due_amount: 0 })).toEqual(['due_amount']);
+    expect(reviewProjection).toMatchObject({
+      items: 1,
+      receiving_status: 1,
+      stock_movement_pending: 1,
+    });
+    for (const fn of Object.values(operations)) expect(typeof fn).toBe('function');
   });
 });
 
@@ -322,17 +357,15 @@ describe('returnReceivingOrder — success path', () => {
     expect(names).toContain('stocklogs');
   });
 
-  test('empty items_return processes without error', async () => {
-    setupCollections();
-    const result = await returnReceivingOrder(makeData({ items_return: [] }));
-    expect(result.status).toBe(true);
-  });
-
-  test('missing items_return defaults to empty array', async () => {
-    setupCollections();
-    const result = await returnReceivingOrder({ id: fakeReceivingId, supplier_state: 'Karnataka' });
-    expect(result.status).toBe(true);
-  });
+  test.each([[], undefined])(
+    'rejects a return with no selected lines (%p)',
+    async (items_return) => {
+      const cols = setupCollections();
+      const result = await returnReceivingOrder(makeData({ items_return }));
+      expect(result.status).toBe(false);
+      expect(cols.receivings.updateOne).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -342,11 +375,10 @@ describe('returnReceivingOrder — inventory update', () => {
   test('updates item available_quantity when track_inventory=true', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).toHaveBeenCalledWith(
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ _id: expect.any(Object) }),
-      expect.objectContaining({
-        $set: expect.objectContaining({ available_quantity: expect.any(Number) }),
-      })
+      expect.any(Array),
+      expect.objectContaining({ returnDocument: 'before' })
     );
   });
 
@@ -362,9 +394,21 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData()); // return_quantity = 3
-    expect(cols.items.updateOne).toHaveBeenCalledWith(
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledWith(
       expect.any(Object),
-      { $set: { available_quantity: 17, updated_date: expect.any(Date) } } // 20 - 3 = 17
+      expect.arrayContaining([
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            available_quantity: {
+              $round: [
+                { $add: [expect.objectContaining({ $toDouble: expect.any(Object) }), -3] },
+                9,
+              ],
+            },
+          }),
+        }),
+      ]),
+      expect.objectContaining({ returnDocument: 'before' })
     );
   });
 
@@ -380,7 +424,7 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).not.toHaveBeenCalled();
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   test('treats track_inventory="true" (string) as truthy and updates inventory', async () => {
@@ -395,24 +439,24 @@ describe('returnReceivingOrder — inventory update', () => {
     };
     const cols = setupCollections({ items: makeItemsColl(itemDoc) });
     await returnReceivingOrder(makeData());
-    expect(cols.items.updateOne).toHaveBeenCalledTimes(1);
+    expect(cols.items.findOneAndUpdate).toHaveBeenCalledTimes(1);
   });
 
-  test('skips item when findOne returns null (item not in DB) and continues', async () => {
+  test('rejects missing catalog items before stock updates', async () => {
     const cols = setupCollections({
       items: makeItemsColl(null, { findOne: jest.fn().mockResolvedValue(null) }),
     });
     const result = await returnReceivingOrder(makeData());
-    expect(result.status).toBe(true);
-    expect(cols.items.updateOne).not.toHaveBeenCalled();
+    expect(result.status).toBe(false);
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  test('result is still success when all items are skipped due to not-found', async () => {
+  test('reports a missing item as a failed return', async () => {
     setupCollections({
       items: makeItemsColl(null, { findOne: jest.fn().mockResolvedValue(null) }),
     });
     const result = await returnReceivingOrder(makeData());
-    expect(result.status).toBe(true);
+    expect(result.status).toBe(false);
   });
 });
 
@@ -525,61 +569,81 @@ describe('returnReceivingOrder — stock log creation', () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-// 6. Receiving item update — $set vs $pull
-// ══════════════════════════════════════════════════════════════════════════════
-describe('returnReceivingOrder — receiving $set vs $pull', () => {
-  test('uses $set on receiving item when item_quantity > 0 (partial return)', async () => {
+// 6. The receipt, journal and totals are committed in one pipeline stage.
+function finalFields(cols) {
+  const calls = cols.receivings.updateOne.mock.calls;
+  expect(calls).toHaveLength(2);
+  const [claim, final] = calls;
+  expect(final[0]['stock_movement_pending.token']).toEqual(
+    claim[1].$set.stock_movement_pending.token
+  );
+  expect(final[0].$and).toEqual(claim[0].$and);
+  expect(final[1]).toHaveLength(1);
+  const fields = final[1][0].$set;
+  expect(fields.stock_movement_pending).toBe('$$REMOVE');
+  return fields;
+}
+function returnEvent(cols) {
+  const concat = finalFields(cols).items_return.$concatArrays;
+  expect(concat[0]).toEqual({ $ifNull: ['$items_return', []] });
+  expect(concat[1]).toHaveLength(1);
+  return concat[1][0].returnArray.$literal;
+}
+describe('returnReceivingOrder - receipt changes', () => {
+  test('keeps remaining quantities and allocates receipt tax to retained units', async () => {
+    const cols = setupCollections({ receivings: makeReceivingsColl(null, {}, { igst_tax: 40 }) });
+    await returnReceivingOrder(makeData());
+    expect(finalFields(cols).items.$literal[0]).toMatchObject({
+      item_id: fakeItemId,
+      item_quantity: 5,
+      total_amount: 525,
+      igst_tax: 25,
+      cgst_tax: 0,
+      sgst_tax: 0,
+    });
+    expect(returnEvent(cols).returnValue[0]).toMatchObject({ total_amount: 315, igst_tax: 15 });
+  });
+  test('removes only the fully returned line', async () => {
     const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 5 })] }));
-    const setCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$set?.['items.$.item_quantity'] !== undefined
+    await returnReceivingOrder(
+      makeData({ items_return: [makeItem({ item_quantity: 0, return_quantity: 8 })] })
     );
-    expect(setCall).toBeDefined();
+    expect(finalFields(cols).items.$literal).toEqual([
+      expect.objectContaining({ item_id: secondItemId, item_quantity: 8 }),
+    ]);
+  });
+  test('a product leaving the outlet stops the return before the claim', async () => {
+    const cols = setupCollections({
+      items: makeItemsColl(null, { countDocuments: jest.fn().mockResolvedValue(0) }),
+    });
+    const result = await returnReceivingOrder(makeData());
+    expect(result.status).toBe(false);
+    expect(result.message).toMatch(/Product access changed/);
+    expect(cols.receivings.updateOne).not.toHaveBeenCalled();
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+  test('a receipt changed before the claim leaves stock and journal untouched', async () => {
+    const cols = setupCollections();
+    cols.receivings.updateOne.mockResolvedValueOnce({ modifiedCount: 0, matchedCount: 0 });
+    const result = await returnReceivingOrder(makeData());
+    expect(result.status).toBe(false);
+    expect(result.message).toMatch(/receipt changed during the return/);
+    expect(cols.receivings.updateOne).toHaveBeenCalledTimes(1);
+    expect(cols.items.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(cols.stocklogs.insertOne).not.toHaveBeenCalled();
   });
 
-  test('uses $pull on receiving item when item_quantity = 0 (full item return)', async () => {
+  test('a lost final claim reports an interrupted return', async () => {
     const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0 })] }));
-    const pullCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$pull?.items !== undefined
-    );
-    expect(pullCall).toBeDefined();
-  });
-
-  test('$set updates item_quantity, total_amount, igst_tax, cgst_tax, sgst_tax', async () => {
-    const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 5 })] }));
-    const setCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$set?.['items.$.item_quantity'] !== undefined
-    );
-    const keys = Object.keys(setCall[1].$set);
-    expect(keys).toContain('items.$.item_quantity');
-    expect(keys).toContain('items.$.total_amount');
-    expect(keys).toContain('items.$.igst_tax');
-    expect(keys).toContain('items.$.cgst_tax');
-    expect(keys).toContain('items.$.sgst_tax');
-  });
-
-  test('$pull filter uses item_id of the returned item', async () => {
-    const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 0 })] }));
-    const pullCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$pull?.items !== undefined
-    );
-    expect(pullCall[1].$pull.items.item_id).toBe(fakeItemId);
-  });
-
-  test('does NOT produce a $pull call when item_quantity > 0', async () => {
-    const cols = setupCollections();
-    await returnReceivingOrder(makeData({ items_return: [makeItem({ item_quantity: 5 })] }));
-    const pullCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$pull?.items !== undefined
-    );
-    expect(pullCall).toBeUndefined();
+    cols.receivings.updateOne
+      .mockResolvedValueOnce({ modifiedCount: 1 })
+      .mockResolvedValueOnce({ matchedCount: 0 });
+    const result = await returnReceivingOrder(makeData());
+    expect(result.status).toBe(false);
+    expect(result.message).toMatch(/interrupted.*before retrying/);
   });
 });
 
-// ══════════════════════════════════════════════════════════════════════════════
 // 7. Tax handling
 // ══════════════════════════════════════════════════════════════════════════════
 describe('returnReceivingOrder — tax handling', () => {
@@ -623,6 +687,7 @@ describe('returnReceivingOrder — tax handling', () => {
 
   test('new tax name follows "<rate>% Tax" format', async () => {
     const cols = setupCollections({
+      receivings: makeReceivingsColl(null, {}, { tax: 18 }),
       grouptax: makeTaxColl(null, {
         findOne: jest.fn().mockResolvedValue(null),
         insertOne: jest.fn().mockResolvedValue({ insertedId: new ObjectId() }),
@@ -668,14 +733,11 @@ describe('returnReceivingOrder — tax handling', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   function getPushedReturnItem(cols) {
-    const pushCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$push?.items_return !== undefined
-    );
-    return pushCall[1].$push.items_return.returnArray.returnValue[0];
+    return returnEvent(cols).returnValue[0];
   }
 
   test('uses IGST (full rate) when supplier_state !== currentBranchState', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({ receivings: makeReceivingsColl(null, {}, { igst_tax: 48 }) });
     // currentBranchState='Tamil Nadu', supplier_state='Karnataka' → IGST
     await returnReceivingOrder(
       makeData({
@@ -690,7 +752,9 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   });
 
   test('uses CGST/SGST (rate/2) when supplier_state === currentBranchState', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({
+      receivings: makeReceivingsColl(null, {}, { cgst_tax: 24, sgst_tax: 24 }),
+    });
     // Both 'Tamil Nadu' → CGST/SGST
     await returnReceivingOrder(
       makeData({
@@ -705,7 +769,9 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
   });
 
   test('CGST equals SGST (symmetric split)', async () => {
-    const cols = setupCollections();
+    const cols = setupCollections({
+      receivings: makeReceivingsColl(null, {}, { cgst_tax: 16, sgst_tax: 16 }),
+    });
     await returnReceivingOrder(
       makeData({
         supplier_state: 'Tamil Nadu',
@@ -734,38 +800,35 @@ describe('returnReceivingOrder — IGST vs CGST/SGST', () => {
 // 9. Receiving status (FullReturn vs PartialReturn)
 // ══════════════════════════════════════════════════════════════════════════════
 describe('returnReceivingOrder — receiving_status', () => {
-  function getTotalsUpdate(cols) {
-    return cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$set?.receiving_status !== undefined
-    );
-  }
-
-  test('sets receiving_status="FullReturn" when items total = 0 after return', async () => {
-    const cols = setupCollections({
-      receivings: makeReceivingsColl({ items: [], items_return: [] }),
-    });
-    await returnReceivingOrder(makeData());
-    const call = getTotalsUpdate(cols);
-    expect(call[1].$set.receiving_status).toBe('FullReturn');
-  });
-
-  test('sets receiving_status="PartialReturn" when items still have remaining total', async () => {
+  test('sets FullReturn after the last remaining line is returned', async () => {
     const cols = setupCollections({
       receivings: makeReceivingsColl({
-        items: [{ total_amount: 200, item_quantity: 2, item_price: 100, tax: 5 }],
-        items_return: [],
+        items: [
+          { item_id: fakeItemId, item_quantity: 8, item_price: 100, tax: 5, total_amount: 840 },
+        ],
       }),
     });
+    await returnReceivingOrder(
+      makeData({ items_return: [makeItem({ item_quantity: 0, return_quantity: 8 })] })
+    );
+    expect(finalFields(cols)).toMatchObject({
+      receiving_status: 'FullReturn',
+      items: { $literal: [] },
+      items_total: 0,
+      items_return_total: 840,
+    });
+  });
+  test('sets PartialReturn when units remain', async () => {
+    const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const call = getTotalsUpdate(cols);
-    expect(call[1].$set.receiving_status).toBe('PartialReturn');
+    expect(finalFields(cols).receiving_status).toBe('PartialReturn');
   });
 
   test('totals $set includes all required keys', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const call = getTotalsUpdate(cols);
-    const fields = call[1].$set;
+    const update = finalFields(cols);
+    const fields = update;
     expect(fields).toHaveProperty('receiving_status');
     expect(fields).toHaveProperty('tax');
     expect(fields).toHaveProperty('items_subtotal');
@@ -779,46 +842,34 @@ describe('returnReceivingOrder — receiving_status', () => {
   test('updated_date in totals $set is a Date instance', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const call = getTotalsUpdate(cols);
-    expect(call[1].$set.updated_date).toBeInstanceOf(Date);
+    const update = finalFields(cols);
+    expect(update.updated_date).toBeInstanceOf(Date);
   });
 
-  test('items_total equals sum of remaining item total_amounts', async () => {
-    const cols = setupCollections({
-      receivings: makeReceivingsColl({
-        items: [
-          { total_amount: 100, item_quantity: 1, item_price: 100, tax: 0 },
-          { total_amount: 200, item_quantity: 2, item_price: 100, tax: 0 },
-        ],
-        items_return: [],
-      }),
-    });
-    await returnReceivingOrder(makeData());
-    const call = getTotalsUpdate(cols);
-    expect(call[1].$set.items_total).toBe(300);
-  });
-});
-
-// ══════════════════════════════════════════════════════════════════════════════
-// 10. Return record structure
-// ══════════════════════════════════════════════════════════════════════════════
-describe('returnReceivingOrder — return record structure', () => {
-  function getPushCall(cols) {
-    return cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$push?.items_return !== undefined
-    );
-  }
-
-  test('pushes items_return entry to receivings collection', async () => {
+  test('retained and returned totals account for both original lines', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    expect(getPushCall(cols)).toBeDefined();
+    expect(finalFields(cols)).toMatchObject({
+      items_total: 1365,
+      items_return_total: 315,
+      items_subtotal: 1300,
+      tax: 65,
+      items_return_subtotal: 300,
+      return_tax: 15,
+    });
+  });
+});
+describe('returnReceivingOrder - return record structure', () => {
+  test('appends the event to the receipt journal', async () => {
+    const cols = setupCollections();
+    await returnReceivingOrder(makeData());
+    expect(returnEvent(cols)).toBeDefined();
   });
 
   test('returnArray has returnObjId, returnId, returnDate, returnValue', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const { returnArray } = getPushCall(cols)[1].$push.items_return;
+    const returnArray = returnEvent(cols);
     expect(returnArray).toHaveProperty('returnObjId');
     expect(returnArray).toHaveProperty('returnId');
     expect(returnArray).toHaveProperty('returnDate');
@@ -828,21 +879,21 @@ describe('returnReceivingOrder — return record structure', () => {
   test('returnId starts with "RFP"', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const { returnId } = getPushCall(cols)[1].$push.items_return.returnArray;
+    const { returnId } = returnEvent(cols);
     expect(returnId).toMatch(/^RFP/);
   });
 
   test('returnDate is a Date instance', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const { returnDate } = getPushCall(cols)[1].$push.items_return.returnArray;
+    const { returnDate } = returnEvent(cols);
     expect(returnDate).toBeInstanceOf(Date);
   });
 
   test('returnValue is an array with one entry per processed item', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData()); // 1 item in items_return
-    const { returnValue } = getPushCall(cols)[1].$push.items_return.returnArray;
+    const { returnValue } = returnEvent(cols);
     expect(Array.isArray(returnValue)).toBe(true);
     expect(returnValue).toHaveLength(1);
   });
@@ -850,7 +901,7 @@ describe('returnReceivingOrder — return record structure', () => {
   test('individual return item has item_id, item_name, item_quantity, tax_type', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const returnItem = getPushCall(cols)[1].$push.items_return.returnArray.returnValue[0];
+    const returnItem = returnEvent(cols).returnValue[0];
     expect(returnItem.item_id).toBe(fakeItemId);
     expect(returnItem.item_name).toBe('Widget A');
     expect(typeof returnItem.item_quantity).toBe('number');
@@ -860,21 +911,21 @@ describe('returnReceivingOrder — return record structure', () => {
   test('individual return item has return_id starting with "RFP"', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const returnItem = getPushCall(cols)[1].$push.items_return.returnArray.returnValue[0];
+    const returnItem = returnEvent(cols).returnValue[0];
     expect(returnItem.return_id).toMatch(/^RFP/);
   });
 
   test('individual return item has return_date as a Date', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData());
-    const returnItem = getPushCall(cols)[1].$push.items_return.returnArray.returnValue[0];
+    const returnItem = returnEvent(cols).returnValue[0];
     expect(returnItem.return_date).toBeInstanceOf(Date);
   });
 
   test('item_unit is preserved from input', async () => {
     const cols = setupCollections();
     await returnReceivingOrder(makeData({ items_return: [makeItem({ item_unit: 'kg' })] }));
-    const returnItem = getPushCall(cols)[1].$push.items_return.returnArray.returnValue[0];
+    const returnItem = returnEvent(cols).returnValue[0];
     expect(returnItem.item_unit).toBe('kg');
   });
 
@@ -883,7 +934,7 @@ describe('returnReceivingOrder — return record structure', () => {
     const item = makeItem();
     delete item.item_unit;
     await returnReceivingOrder(makeData({ items_return: [item] }));
-    const returnItem = getPushCall(cols)[1].$push.items_return.returnArray.returnValue[0];
+    const returnItem = returnEvent(cols).returnValue[0];
     expect(returnItem.item_unit).toBe('qty');
   });
 });
@@ -893,9 +944,10 @@ describe('returnReceivingOrder — return record structure', () => {
 // ══════════════════════════════════════════════════════════════════════════════
 describe('returnReceivingOrder — multiple return items', () => {
   test('processes all items when items_return has two entries', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let callIndex = 0;
     const itemsColl = {
+      countDocuments: jest.fn(async (filter) => filter._id.$in.length),
       findOne: jest.fn().mockImplementation(async () => {
         const docs = [
           {
@@ -919,6 +971,7 @@ describe('returnReceivingOrder — multiple return items', () => {
         ];
         return docs[callIndex++] ?? null;
       }),
+      findOneAndUpdate: jest.fn().mockResolvedValue({ available_quantity: 20 }),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     jest.spyOn(MockBaseModel.prototype, 'getCollection').mockImplementation(async (name) => {
@@ -933,21 +986,32 @@ describe('returnReceivingOrder — multiple return items', () => {
     const result = await returnReceivingOrder(
       makeData({
         items_return: [
-          makeItem({ item_id: fakeItemId, item_name: 'Widget A', return_quantity: 2 }),
-          makeItem({ item_id: item2Id, item_name: 'Widget B', return_quantity: 1 }),
+          makeItem({
+            item_id: fakeItemId,
+            item_name: 'Widget A',
+            item_quantity: 6,
+            return_quantity: 2,
+          }),
+          makeItem({
+            item_id: item2Id,
+            item_name: 'Widget B',
+            item_quantity: 7,
+            return_quantity: 1,
+          }),
         ],
       })
     );
 
     expect(result.status).toBe(true);
     expect(itemsColl.findOne).toHaveBeenCalledTimes(2);
-    expect(itemsColl.updateOne).toHaveBeenCalledTimes(2);
+    expect(itemsColl.findOneAndUpdate).toHaveBeenCalledTimes(2);
   });
 
   test('returnValue array has one entry per processed item', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let ci = 0;
     const itemsColl = {
+      countDocuments: jest.fn(async (filter) => filter._id.$in.length),
       findOne: jest.fn().mockImplementation(async () => {
         return (
           [
@@ -1000,16 +1064,14 @@ describe('returnReceivingOrder — multiple return items', () => {
       })
     );
 
-    const pushCall = cols.receivings.updateOne.mock.calls.find(
-      ([, u]) => u.$push?.items_return !== undefined
-    );
-    expect(pushCall[1].$push.items_return.returnArray.returnValue).toHaveLength(2);
+    expect(returnEvent(cols).returnValue).toHaveLength(2);
   });
 
   test('creates a stock log for each tracked item', async () => {
-    const item2Id = new ObjectId().toHexString();
+    const item2Id = secondItemId;
     let ci2 = 0;
     const itemsColl = {
+      countDocuments: jest.fn(async (filter) => filter._id.$in.length),
       findOne: jest.fn().mockImplementation(
         async () =>
           [
@@ -1033,6 +1095,7 @@ describe('returnReceivingOrder — multiple return items', () => {
             },
           ][ci2++]
       ),
+      findOneAndUpdate: jest.fn().mockResolvedValue({ available_quantity: 20 }),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     const stocklogsColl = makeStocklogsColl();
@@ -1048,8 +1111,8 @@ describe('returnReceivingOrder — multiple return items', () => {
     await returnReceivingOrder(
       makeData({
         items_return: [
-          makeItem({ item_id: fakeItemId, return_quantity: 2 }),
-          makeItem({ item_id: item2Id, return_quantity: 1 }),
+          makeItem({ item_id: fakeItemId, item_quantity: 6, return_quantity: 2 }),
+          makeItem({ item_id: item2Id, item_quantity: 7, return_quantity: 1 }),
         ],
       })
     );
@@ -1113,7 +1176,9 @@ describe('returnReceivingOrder — error handling', () => {
     });
     const result = await returnReceivingOrder(makeData());
     expect(result.status).toBe(false);
-    expect(result.message).toBe('Tax query error');
+    expect(result.message).toBe(
+      'Purchase return interrupted. Check the receipt, stock log and supplier credit before retrying.'
+    );
   });
 
   test('error response always has { status, data, message } shape', async () => {

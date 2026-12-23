@@ -18,7 +18,7 @@ function setup() {
   let branch = 'branch-a', request, route;
   const added = [];
   const PosnicPro = { local: { get: () => branch }, i18n: { t: (key, fallback) => fallback }, ACLForModule() {}, alert() {}, receiving_lineitems: [], get(url, yes, no) { request = { url, yes, no }; }, items: { _adjRows: {}, openStockAdjustment() { this._adjRows = {}; }, adjReasonChanged() {} }, receivings: { clearReceivingForm() {}, addReceivingLineItems(r) { added.push(r); } } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/lowstock.js'), 'utf8'), { PosnicPro, $, document: {}, setTimeout, hasher: { setHash(v) { route = v; } }, sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/modules/js/lowstock.js'), 'utf8'), { PosnicPro, $, document: {}, setTimeout, hasher: { setHash(v) { route = v; } }, localStorage: { getItem: () => '12' }, sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) } });
   const app = PosnicPro.lowstockitems;
   app.restockContext();
   return { app, $, PosnicPro, added, request: () => request, route: () => route, branch(v) { branch = v; } };
@@ -89,4 +89,23 @@ test('existing purchase is never erased by a restock handoff', () => {
   const t = setup(); t.PosnicPro.receiving_lineitems = [{ item_id: 'existing' }];
   t.app._restock = { a: { name: 'Cable', qty: 1 } }; t.app.restockPurchase();
   assert.equal(t.route(), undefined); assert.equal(t.app._restock.a.qty, 1);
+});
+
+test('reorder comparison travels through the watchlist and each CSV page, then clears', () => {
+  const { app, $, PosnicPro } = setup();
+  let list, csv;
+  PosnicPro.listFilter = {
+    legacyFilters: () => ({}),
+    request: (_, spec) => { list = spec; }
+  };
+  PosnicPro.listExport = { all: spec => { csv = spec; } };
+  app.mountFilters = app._chrome = app.renderRestock = () => {};
+  for (const mode of ['below', 'at', undefined]) {
+    app.showDataTablePage('lowstockitems', mode && { [mode]: true });
+    assert.equal(list.data.reorder, mode);
+    if (mode) assert.equal($('#lowstock_comparison').textValue, mode === 'at' ? '=' : '<');
+    app.exportAllCsv();
+    assert.equal(csv.url, list.url);
+    assert.equal(csv.params(2, 50).reorder, mode);
+  }
 });

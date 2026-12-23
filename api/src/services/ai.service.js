@@ -42,6 +42,7 @@
 const SettingsRepository = require('../repositories/settings.repository');
 const budget = require('./ai-budget');
 const managedCredits = require('./managed-ai-credits.service');
+const { includedCloudAssist, usesIncludedInference } = require('./ai-assist-usage');
 const bedrock = require('./bedrock-provider');
 
 /*
@@ -70,6 +71,59 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGES = 6;
 const MAX_PROMPT_CHARS = 24000;
 const MAX_OUTPUT_TOKENS = 4000;
+const GOOGLE_DEFAULT = 'gemini-3.1-flash-lite';
+const OPENAI_DEFAULT = 'gpt-4o-mini';
+const ANTHROPIC_DEFAULT = 'claude-sonnet-5';
+
+// Cache hits and writes are separate from ordinary input. The TTL
+// breakdown subdivides writes and must not be added a second time.
+function anthropicUsage(usage) {
+  const {
+    input_tokens: base,
+    cache_read_input_tokens: read = 0,
+    cache_creation_input_tokens: written = 0,
+    cache_creation: split,
+  } = usage;
+  if (read === 0 && written === 0 && split == null) return { tokensIn: base };
+  const short = split == null ? written : split.ephemeral_5m_input_tokens;
+  const long = split == null ? 0 : split.ephemeral_1h_input_tokens;
+  const tokensIn = base + read + written;
+  if (
+    ![base, read, written, short, long, tokensIn].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    short + long !== written
+  )
+    throw Object.assign(new Error('Inconsistent Claude usage'), { name: 'InvalidProviderUsage' });
+  return { tokensIn, cacheUsage: { read, short, long } };
+}
+
+// GenerateContent reports prompt and tool inputs separately, as it does
+// answer and reasoning outputs. A cached prefix is already in the prompt.
+function googleUsage(usage, text) {
+  if (!usage) return {};
+  const {
+    promptTokenCount: prompt,
+    toolUsePromptTokenCount: tools = 0,
+    candidatesTokenCount: answer = 0,
+    thoughtsTokenCount: thoughts = 0,
+    totalTokenCount: total,
+  } = usage;
+  const valid = [prompt, tools, answer, thoughts].every((n) => Number.isSafeInteger(n) && n >= 0);
+  if (
+    valid &&
+    prompt > 0 &&
+    (!text || answer > 0) &&
+    (usage.candidatesTokenCount !== undefined || total !== undefined)
+  ) {
+    const tokensIn = prompt + tools;
+    const tokensOut = answer + thoughts;
+    if (
+      Number.isSafeInteger(tokensIn + tokensOut) &&
+      (total === undefined || total === tokensIn + tokensOut)
+    )
+      return { tokensIn, tokensOut };
+  }
+  throw Object.assign(new Error('Incomplete Google usage'), { name: 'InvalidProviderUsage' });
+}
 const TIMEOUT_MS = 90000;
 
 /**
@@ -88,10 +142,22 @@ const TIMEOUT_MS = 90000;
  *                                on a tier the default model is not on
  */
 const PROVIDERS = {
+  managed_profile: async (input) => {
+    const { text, tokensIn, tokensOut } = await require('./ai-assist-beta').modelInference(input);
+    return { text, tokensIn, tokensOut };
+  },
   bedrock: bedrock.ask,
   /* Anthropic. First because the work this serves is reading documents -
      a menu, an invoice - and being careful about what is not on them. */
-  async anthropic({ prompt, system, images, key, model }) {
+  async anthropic({
+    prompt,
+    system,
+    images,
+    key,
+    model,
+    maxTokens = MAX_OUTPUT_TOKENS,
+    timeout = TIMEOUT_MS / 1000,
+  }) {
     const content = [
       ...images.map((image) => ({
         type: 'image',
@@ -108,26 +174,56 @@ const PROVIDERS = {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: model || 'claude-sonnet-5',
-        max_tokens: MAX_OUTPUT_TOKENS,
+        model: model || ANTHROPIC_DEFAULT,
+        max_tokens: maxTokens,
         ...(system ? { system } : {}),
         messages: [{ role: 'user', content }],
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const usage = body.usage || {};
+    const { tokensIn, cacheUsage } = anthropicUsage(usage);
     return {
       text: String((body.content || []).map((part) => part.text || '').join('')).trim(),
-      tokensIn: Number(usage.input_tokens) || 0,
-      tokensOut: Number(usage.output_tokens) || 0,
+      tokensIn,
+      ...(cacheUsage ? { cacheUsage } : {}),
+      tokensOut: usage.output_tokens,
     };
   },
 
   /* OpenAI, through the chat completions shape, which is the one every
      compatible gateway also speaks. */
-  async openai({ prompt, system, images, key, model }) {
+  async compatible(request) {
+    if (!require('./ai-assist-shop-models').endpoints().includes(request.endpoint))
+      throw Error('Endpoint unavailable');
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(request, request.endpoint);
+    return { text, tokensIn, tokensOut };
+  },
+  async openrouter(request) {
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(
+      request,
+      'https://openrouter.ai/api/v1/chat/completions'
+    );
+    return { text, tokensIn, tokensOut };
+  },
+  async openai(
+    {
+      prompt,
+      system,
+      images,
+      key,
+      model,
+      maxTokens = MAX_OUTPUT_TOKENS,
+      timeout = TIMEOUT_MS / 1000,
+    },
+    url = 'https://api.openai.com/v1/chat/completions'
+  ) {
     const content = [
       { type: 'text', text: prompt },
       ...images.map((image) => ({
@@ -136,31 +232,59 @@ const PROVIDERS = {
       })),
     ];
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(url, {
+      redirect: 'error',
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model: model || 'gpt-4o-mini',
-        max_tokens: MAX_OUTPUT_TOKENS,
+        model: model || OPENAI_DEFAULT,
+        [url === 'https://api.openai.com/v1/chat/completions' &&
+        /^(gpt-[5-9]|o[1-9])/.test(model || '')
+          ? 'max_completion_tokens'
+          : 'max_tokens']: maxTokens,
         messages: [
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content },
         ],
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const usage = body.usage || {};
+    // Compatible endpoints may omit the breakdown. Where supplied, the
+    // provider's aggregate and subsets must agree before releasing the cap.
+    const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = usage;
+    const invalidSubset = (n, limit) =>
+      n !== undefined && (!Number.isSafeInteger(n) || n < 0 || n > limit);
+    if (
+      (total !== undefined && (!Number.isSafeInteger(total) || total !== input + output)) ||
+      invalidSubset(usage.prompt_tokens_details?.cached_tokens, input) ||
+      invalidSubset(usage.completion_tokens_details?.reasoning_tokens, output)
+    )
+      throw Object.assign(new Error('Inconsistent inference usage'), {
+        name: 'InvalidProviderUsage',
+      });
     return {
       text: String(body.choices?.[0]?.message?.content || '').trim(),
-      tokensIn: Number(usage.prompt_tokens) || 0,
-      tokensOut: Number(usage.completion_tokens) || 0,
+      tokensIn: usage.prompt_tokens,
+      tokensOut: usage.completion_tokens,
     };
   },
 
   /* Google, generateContent. Takes base64 inline, which is what arrives. */
-  async google({ prompt, system, images, key, model }) {
+  async google({
+    prompt,
+    system,
+    images,
+    key,
+    model,
+    maxTokens = MAX_OUTPUT_TOKENS,
+    timeout = TIMEOUT_MS,
+  }) {
     const parts = [
       ...images.map((image) => ({
         inline_data: { mime_type: image.mimeType, data: image.data },
@@ -168,7 +292,7 @@ const PROVIDERS = {
       { text: prompt },
     ];
 
-    const name = model || 'gemini-2.0-flash';
+    const name = model || GOOGLE_DEFAULT;
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         name
@@ -179,20 +303,24 @@ const PROVIDERS = {
         body: JSON.stringify({
           contents: [{ parts }],
           ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
-          generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
+          generationConfig: { maxOutputTokens: maxTokens },
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeout),
       }
     );
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok)
+      throw Object.assign(new Error('Provider rejected request'), {
+        $metadata: { httpStatusCode: response.status },
+      });
     const body = await response.json();
     const said = body.candidates?.[0]?.content?.parts || [];
-    const usage = body.usageMetadata || {};
-    return {
-      text: String(said.map((part) => part.text || '').join('')).trim(),
-      tokensIn: Number(usage.promptTokenCount) || 0,
-      tokensOut: Number(usage.candidatesTokenCount) || 0,
-    };
+    const text = said
+      .filter((part) => !part.thought && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('')
+      .trim();
+    const { tokensIn, tokensOut } = googleUsage(body.usageMetadata, text);
+    return { text, tokensIn, tokensOut };
   },
 };
 
@@ -206,7 +334,16 @@ const PROVIDERS = {
  * The key is returned here so it can be used, and it must go no further than
  * this module. Nothing that reaches a response may carry it.
  */
-async function settingsFor(context) {
+const workflowFeatures = new Set([
+  'item_description',
+  'item_translation',
+  'dish_facts',
+  'ordering_assistant',
+  'voice_order',
+  'voice_order_live',
+]);
+
+async function settingsFor(context, feature) {
   const [features, preferences, secrets] = await Promise.all([
     _repo().resolveGroup('features', context),
     _repo().resolveGroup('preferences', context),
@@ -218,12 +355,40 @@ async function settingsFor(context) {
   const chosen = (preferences && preferences.status && preferences.data.values) || {};
   const keys = (secrets && secrets.status && secrets.data.values) || {};
   const flags = (features && features.status && features.data.values) || {};
-  const ownKey = String(keys.ai_api_key || '').trim();
   const managedKey = String(process.env.POSNIC_MANAGED_AI_KEY || '').trim();
   const managedProvider = String(process.env.POSNIC_MANAGED_AI_PROVIDER || 'openai')
     .trim()
     .toLowerCase();
   const managedReady = !!managedKey || managedProvider === 'bedrock';
+  const includedBedrock =
+    context?.[includedCloudAssist] === true &&
+    managedProvider === 'bedrock' &&
+    process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
+  let profile =
+    context?.[includedCloudAssist] === true && require('./ai-assist-models').selectedProfile();
+  let shop = require('./ai-assist-models').selectedShop();
+  const featureEnabled =
+    !['false', '0'].includes(String(flags.ai_enabled).trim().toLowerCase()) &&
+    (!workflowFeatures.has(feature) ||
+      require('../utils/ai-assist-switch')(flags.module_ai_assist_enable));
+  if (featureEnabled && workflowFeatures.has(feature) && chosen.ai_workflow_model) {
+    const id = chosen.ai_workflow_model;
+    const access = await require('./ai-assist-beta').access();
+    if (!access.cloud || !context?.licenseId)
+      throw Error('The selected workflow model requires Cloud.');
+    if (/^shop-[a-f0-9]{32}$/.test(id)) {
+      shop = await require('./ai-assist-shop-models').selectedForLicense(
+        String(context.licenseId),
+        id.slice(5)
+      );
+    } else if (access.assignedModels?.some((entry) => entry.id === id)) {
+      shop = null;
+      profile = id;
+    } else {
+      throw Error('The selected workflow model is unavailable for this shop.');
+    }
+  }
+  const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*
      * The Features switch. Absent means ON, which is what offOnly means
@@ -233,24 +398,33 @@ async function settingsFor(context) {
      * codebase as strings before and a plain !== false reads 'false' as on,
      * giving a switch that cannot be turned off.
      */
-    enabled: !(
-      flags.ai_enabled === false || String(flags.ai_enabled).trim().toLowerCase() === 'false'
-    ),
+    enabled: featureEnabled,
     askPosnicEnabled: flags.ask_posnic_enabled === true || flags.ask_posnic_enabled === 'true',
-    provider: String(
-      ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
-    )
-      .trim()
-      .toLowerCase(),
-    model: String(
-      ownKey
-        ? chosen.ai_model || ''
-        : managedReady
-          ? process.env.POSNIC_MANAGED_AI_MODEL ||
-            (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
-          : chosen.ai_model || ''
-    ).trim(),
-    key: ownKey || managedKey,
+    provider:
+      shop?.provider ||
+      (profile
+        ? 'managed_profile'
+        : String(
+            ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
+          )
+            .trim()
+            .toLowerCase()),
+    model:
+      shop?.model ||
+      profile ||
+      String(
+        ownKey
+          ? chosen.ai_model || ''
+          : managedReady
+            ? (includedBedrock && require('./ai-assist-models').selectedModel()) ||
+              process.env.POSNIC_MANAGED_AI_MODEL ||
+              (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
+            : chosen.ai_model || ''
+      ).trim(),
+    shopOptions: shop
+      ? { endpoint: shop.endpoint, maxTokens: shop.maxTokens, timeout: shop.timeout }
+      : undefined,
+    key: shop?.key || (profile ? '' : ownKey || managedKey),
     /* Read here rather than in a second trip of its own: this function has
        the preferences in hand already, and a model call is something a
        person is waiting at. */
@@ -265,7 +439,7 @@ async function settingsFor(context) {
 }
 
 function modeFor(settings) {
-  if (settings?.provider === 'bedrock') return 'managed';
+  if (['bedrock', 'managed_profile'].includes(settings?.provider)) return 'managed';
   if (!settings?.key) return 'off';
   const managedKey = String(process.env.POSNIC_MANAGED_AI_KEY || '').trim();
   return managedKey && settings.key === managedKey ? 'managed' : 'own_key';
@@ -279,15 +453,15 @@ function modeFor(settings) {
  * a provider name alone - a shop that chose one and never pasted a key has not
  * switched this on, whatever the setting says.
  */
-async function available(context) {
+async function available(context, settings, feature) {
   try {
-    const { provider, key, enabled } = await settingsFor(context);
+    const { provider, key, enabled } = settings || (await settingsFor(context, feature));
     return !!(
       enabled &&
       provider &&
       provider !== 'off' &&
       PROVIDERS[provider] &&
-      (key || provider === 'bedrock')
+      (key || ['bedrock', 'managed_profile'].includes(provider))
     );
   } catch (e) {
     return false;
@@ -371,7 +545,7 @@ const REALTIME_BETA_MODEL = 'gpt-4o-mini-realtime-preview';
 /** Can this shop's provider hold a live line at all? Never throws. */
 async function realtimeCapable(context) {
   try {
-    const { provider, key, enabled } = await settingsFor(context);
+    const { provider, key, enabled } = await settingsFor(context, 'voice_order_live');
     return !!(enabled && provider === 'openai' && key);
   } catch (e) {
     return false;
@@ -493,7 +667,8 @@ async function exchangeRealtimeSdp({ secret, model, sdp, current }) {
     body: sdp,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`provider answered ${response.status}`);
+  if (!response.ok)
+    throw Object.assign(new Error('Session refused'), { responseStatus: response.status });
   const answer = await response.text();
   if (!/^v=0/m.test(answer)) throw new Error('no SDP answer');
   return answer;
@@ -508,7 +683,7 @@ async function exchangeRealtimeSdp({ secret, model, sdp, current }) {
  */
 async function realtimeAnswer(request, context) {
   const feature = String(request.feature || 'voice_live');
-  const { provider, key, model, cap, enabled } = await settingsFor(context);
+  const { provider, key, model, cap, enabled } = await settingsFor(context, 'voice_order_live');
   if (!enabled) {
     return { status: false, message: 'AI assistance is switched off for this shop', data: null };
   }
@@ -518,20 +693,27 @@ async function realtimeAnswer(request, context) {
   if (!key) {
     return { status: false, message: 'No API key is saved for the AI provider', data: null };
   }
-  if (cap) {
-    const room = await budget.withinCap(context, cap);
-    if (!room.ok) {
-      return {
-        status: false,
-        message: 'This shop has reached its monthly AI spending limit',
-        data: null,
-      };
-    }
-  }
   const sdp = String(request.sdp || '');
   if (!sdp.trim()) return { status: false, message: 'Nothing to connect', data: null };
   const wanted = model && /realtime/.test(model) ? model : REALTIME_MODEL;
+  const reserve = (model) =>
+    budget.withinCap(context, cap, {
+      model,
+      ...budget.voiceTokens(require('./voice-meter').TICK_MAX_SECONDS),
+    });
+  const denied = {
+    status: false,
+    message: 'This shop has reached its monthly AI spending limit',
+    data: null,
+  };
+  let hold;
+  let exchanging = false;
   try {
+    if (cap) {
+      const room = await reserve(wanted);
+      if (!room.ok) return denied;
+      hold = room.hold;
+    }
     const session = await mintRealtimeSecret({
       key,
       model: wanted,
@@ -540,6 +722,15 @@ async function realtimeAnswer(request, context) {
       voice: request.voice,
       transcription: request.transcription,
     });
+    // A fallback session may use a different audio rate.
+    if (hold && session.model !== wanted) {
+      await budget.releaseHold(hold);
+      hold = null;
+      const room = await reserve(session.model);
+      if (!room.ok) return denied;
+      hold = room.hold;
+    }
+    exchanging = true;
     const answer = await exchangeRealtimeSdp({
       secret: session.value,
       model: session.model,
@@ -549,12 +740,24 @@ async function realtimeAnswer(request, context) {
     /* One line opened. The minutes are billed by the provider and read on
        its dashboard; this meter counts the calls so the shop can see the
        feature is in use. */
-    budget
-      .record({ feature, model: session.model, tokensIn: 0, tokensOut: 0 }, context)
-      .catch((error) => console.error('[ai] could not record usage:', error.message));
-    return { status: true, data: { sdp: answer, model: session.model } };
+    const opening = budget.record(
+      {
+        feature,
+        model: session.model,
+        tokensIn: 0,
+        tokensOut: 0,
+        ...(hold ? { hold } : {}),
+      },
+      context
+    );
+    if (hold) await opening;
+    else opening.catch(() => console.error('[ai] could not record voice usage'));
+    // Internal only. The storefront returns an explicit allowlist of fields.
+    return { status: true, data: { sdp: answer, model: session.model }, ...(hold ? { hold } : {}) };
   } catch (error) {
-    console.error('[ai] realtime failed:', error.message);
+    if (hold && (!exchanging || [400, 401, 403, 404, 413, 422, 429].includes(error.responseStatus)))
+      await budget.releaseHold(hold).catch(() => {});
+    console.error('[ai] realtime failed:', error.name);
     return { status: false, message: 'The live voice service did not answer', data: null };
   }
 }
@@ -584,8 +787,29 @@ async function ask(request, context) {
      Unnamed callers are recorded together rather than refused: a missing
      label is our bug and must not cost a shopkeeper a working feature. */
   const feature = String(request.feature || 'unlabelled');
-  const settings = await settingsFor(context);
-  const { provider, key, model, cap, enabled } = settings;
+  let settings;
+  try {
+    settings = await settingsFor(context, feature);
+  } catch (error) {
+    if (!workflowFeatures.has(feature)) throw error;
+    return {
+      status: false,
+      message: 'The application model is unavailable. Check AI Assist settings.',
+      data: null,
+    };
+  }
+  const { provider, key, cap, enabled } = settings;
+  // Reserve and settle for the model actually sent by the native adapter.
+  const model =
+    settings.model ||
+    (provider === 'google'
+      ? GOOGLE_DEFAULT
+      : provider === 'anthropic'
+        ? ANTHROPIC_DEFAULT
+        : provider === 'openai'
+          ? OPENAI_DEFAULT
+          : settings.model);
+  const pricing = provider === 'google' ? { provider } : {};
   const mode = modeFor(settings);
 
   /* The Features switch, checked first. A shopkeeper who turned AI off
@@ -601,34 +825,26 @@ async function ask(request, context) {
   if (!run) {
     return { status: false, message: `Unknown AI provider: ${provider}`, data: null };
   }
-  if (!key && provider !== 'bedrock') {
+  if (!key && !['bedrock', 'managed_profile'].includes(provider)) {
     /* Named plainly. A shop that picked a provider and never pasted the key
        otherwise sees "could not do that" and has nothing to act on. */
     return { status: false, message: 'No API key is saved for the AI provider', data: null };
   }
 
-  /*
-   * The cap, checked BEFORE the call.
-   *
-   * The money is the shopkeeper's own: Posnic charges nothing for AI and the
-   * key above is theirs. So this is not margin protection, it is a promise to
-   * them that a loop in our code cannot run up their bill. Checked afterwards
-   * it would be a report of the damage instead of a brake.
-   */
-  /* Only when a cap exists. A shop that set none has not asked to be
-     stopped, and reading its month of usage to learn that would put a
-     database round trip in front of every call for nothing. */
-  if (cap && mode !== 'managed') {
-    const room = await budget.withinCap(context, cap);
-    if (!room.ok) {
+  if (feature === 'assist_report_routing' && Array.isArray(request.tools)) {
+    const ranking = require('./ai-assist-report-ranking');
+    request =
+      provider === 'bedrock'
+        ? ranking.focusReports(request)
+        : ranking.textPlannerRequest(request, MAX_PROMPT_CHARS);
+    // Refuse an incomplete planner contract before reserving or spending.
+    if (request.prompt?.length > MAX_PROMPT_CHARS)
       return {
         status: false,
-        message: 'This shop has reached its monthly AI spending limit',
+        message: 'The available tools exceed the planning limit. Ask for one task at a time.',
         data: null,
       };
-    }
   }
-
   const prompt = String(request.prompt || '').slice(0, MAX_PROMPT_CHARS);
   if (!prompt.trim()) return { status: false, message: 'Nothing was asked', data: null };
 
@@ -640,7 +856,12 @@ async function ask(request, context) {
 
   // Managed text packs have a bounded text-token reservation. Image usage needs
   // its own metering contract; existing shop-owned providers still support it.
-  if (mode === 'managed' && images.length)
+  const includedPage =
+    provider === 'bedrock' &&
+    feature === 'assist_pdf_lines' &&
+    usesIncludedInference(context, feature) &&
+    images.length === 1;
+  if (mode === 'managed' && images.length && !includedPage)
     return {
       status: false,
       message:
@@ -648,68 +869,133 @@ async function ask(request, context) {
       data: null,
     };
 
+  let hold;
+  if (cap && mode !== 'managed') {
+    try {
+      // Reserve prompt bytes, message framing and the configured output ceiling.
+      // Image token counts depend on provider-specific resizing.
+      const room = await budget.withinCap(context, cap, {
+        ...pricing,
+        model,
+        tokensIn:
+          Buffer.byteLength(prompt + String(request.system || '')) + 128 + images.length * 4096,
+        tokensOut: settings.shopOptions?.maxTokens || MAX_OUTPUT_TOKENS,
+      });
+      if (!room.ok)
+        return {
+          status: false,
+          message:
+            'This request would exceed the remaining monthly AI budget, including pending calls.',
+          data: null,
+        };
+      hold = room.hold;
+    } catch {
+      return {
+        status: false,
+        message: 'Could not verify the AI spending limit. Try again.',
+        data: null,
+      };
+    }
+  }
+  const tools =
+    provider === 'bedrock' && feature === 'assist_report_routing' && Array.isArray(request.tools)
+      ? request.tools
+      : undefined;
+  // Reserve the same ceiling we send. Only reasoning on the default
+  // Bedrock model needs the larger output allowance.
+  const effort = require('./ai-assist-models').selectedEffort();
+  const maxOutputTokens =
+    provider === 'bedrock' && !(effort && model === bedrock.DEFAULT_MODEL)
+      ? 1000
+      : MAX_OUTPUT_TOKENS;
   let reservation = null;
   let providerReturned = false;
   try {
-    if (mode === 'managed') {
+    if (mode === 'managed' && !usesIncludedInference(context, feature)) {
       reservation = await managedCredits.reserve(context, {
+        ...pricing,
         feature,
         model,
-        promptChars: Buffer.byteLength(prompt + String(request.system || ''), 'utf8') * 3,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        promptChars:
+          require('./ai-managed-input').managedInputAllowance({
+            prompt,
+            system: request.system,
+            tools,
+            feature,
+          }) * 3,
+        maxOutputTokens,
       });
       if (!reservation.ok) return { status: false, message: reservation.message, data: null };
     }
     const answer = await require('./ask-posnic-metrics.service').providerCall(
       feature,
       context,
-      () => run({ prompt, system: request.system, images, key, model })
+      async () => {
+        const response = await run({
+          ...settings.shopOptions,
+          effort,
+          ...(provider === 'bedrock' ? { maxOutputTokens, feature } : {}),
+          prompt,
+          system: request.system,
+          images,
+          key,
+          model,
+          ...(tools ? { tools } : {}),
+        });
+        // Inference already ran. An incomplete usage statement cannot settle
+        // a reservation or prove the provider rejected the request.
+        const { tokensIn, tokensOut, text } = response || {};
+        const validInput = Number.isSafeInteger(tokensIn) && tokensIn > 0;
+        const validOutput = Number.isSafeInteger(tokensOut) && tokensOut >= (text ? 1 : 0);
+        if ((hold || reservation) && (!validInput || !validOutput)) {
+          const error = new Error('Incomplete inference usage');
+          error.name = 'InvalidProviderUsage';
+          throw error;
+        }
+        return {
+          text,
+          tokensIn: validInput ? tokensIn : 0,
+          tokensOut: validOutput ? tokensOut : 0,
+          ...(provider === 'anthropic' && response?.cacheUsage
+            ? { cacheUsage: response.cacheUsage }
+            : {}),
+        };
+      }
     );
     providerReturned = true;
     const text = answer && answer.text;
-    if (!text) {
-      if (reservation)
-        await managedCredits.reconcile(context, reservation, {
-          model,
-          tokensIn: answer?.tokensIn || 0,
-          tokensOut: answer?.tokensOut || 0,
-        });
-      return { status: false, message: 'The AI service had no answer', data: null };
-    }
-    /*
-     * The meter is written down, and deliberately does not come back.
-     *
-     * This module's contract is that a caller gets words and nothing else -
-     * not the key, not which provider answered, not what it cost. Widening
-     * the response to carry a number would be the first crack in that, and
-     * the cost has a better home anyway: a row per feature per month that a
-     * settings screen can read whenever somebody wants to know.
-     *
-     * Not awaited. A shopkeeper waiting for a description should not also
-     * wait for our bookkeeping, and a failed write under-counts a month by
-     * one call rather than losing an answer they have already paid for.
-     */
-    budget
+    // A provider may consume tokens without returning a usable completion.
+    // Meter that response once, before deciding whether it can be shown.
+    // For capped calls keep the reservation until the usage write succeeds.
+    const metering = budget
       .record(
         {
           feature,
           model,
-          tokensIn: answer.tokensIn,
-          tokensOut: answer.tokensOut,
+          tokensIn: answer?.tokensIn || 0,
+          tokensOut: answer?.tokensOut || 0,
+          ...pricing,
+          ...(answer?.cacheUsage ? { cacheUsage: answer.cacheUsage } : {}),
           payer: mode === 'managed' ? 'posnic' : 'shop',
+          ...(hold ? { hold } : {}),
         },
         context
       )
-      .catch((error) => console.error('[ai] could not record usage:', error.message));
+      .then(() => hold && budget.releaseHold(hold))
+      .catch(() => console.error('[ai] could not settle usage'));
+    if (hold) await metering;
     if (reservation)
       await managedCredits.reconcile(context, reservation, {
         model,
-        tokensIn: answer.tokensIn,
-        tokensOut: answer.tokensOut,
+        tokensIn: answer?.tokensIn || 0,
+        tokensOut: answer?.tokensOut || 0,
+        ...(answer?.cacheUsage ? { cacheUsage: answer.cacheUsage } : {}),
       });
+    if (!text || !text.trim())
+      return { status: false, message: 'The AI service had no answer', data: null };
     return { status: true, data: { text } };
   } catch (error) {
-    if (reservation && !providerReturned) {
+    if ((reservation || hold) && !providerReturned) {
       // A network timeout can happen after inference was billed. Keep its hold
       // until the outcome is known; only definite provider rejections release it.
       const rejected =
@@ -721,7 +1007,10 @@ async function ask(request, context) {
           'UnrecognizedClientException',
         ].includes(error.name) ||
         [400, 401, 403, 404, 413, 422, 429].includes(error.$metadata?.httpStatusCode);
-      if (rejected) await managedCredits.release(context, reservation).catch(() => {});
+      if (hold) {
+        if (rejected) await budget.releaseHold(hold).catch(() => {});
+        else await budget.closeUnconfirmedRequest(hold).catch(() => {});
+      } else if (rejected) await managedCredits.release(context, reservation).catch(() => {});
       else await managedCredits.markUncertain(context, reservation).catch(() => {});
     }
     /* The provider's own message can carry the request, and sometimes the

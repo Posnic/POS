@@ -26,6 +26,11 @@ const { JSDOM } = require('jsdom');
 const ROOT = path.join(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const WATCH = ['frontend', 'static', 'script', 'js', 'core', 'online-order-watch.js'];
+const windows = new Set();
+test.afterEach(() => {
+  for (const window of windows) window.close();
+  windows.clear();
+});
 
 /**
  * The shell, with a sidebar and a PosnicPro that answers with one queue.
@@ -42,6 +47,7 @@ function till({ queue = [], ringing = [], fails = false } = {}) {
     { url: 'https://shop.example/', runScripts: 'outside-only', pretendToBeVisual: true }
   );
   const { window } = dom;
+  windows.add(window);
   const calls = { asked: 0, toasts: [] };
   let answer = queue;
   /* The calls ride in their own key, the way the server sends them. */
@@ -399,6 +405,8 @@ test('a call is NOT counted on the Online orders menu, because it is not on that
     /self\.queue = list;\s*self\.paintQueue\(\)/,
     'the queue page now draws something other than the orders'
   );
+  assert.match(queue, /var visible = \(this\.queue \|\| \[\]\)\.filter/);
+  assert.match(queue, /\$\('#onlineorders_list'\)\.html\(visible\.map\(this\.card\)\.join\(''\)\)/);
   floor.window.close();
 });
 

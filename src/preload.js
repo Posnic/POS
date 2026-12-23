@@ -9,6 +9,15 @@ window.addEventListener('unhandledrejection', event => {
 
 // Expose hardware and printer APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
+  watchCsv: (id, callback) => {
+    const receive = (_, key, state) => {
+      if (key === id) callback(state);
+    };
+    ipcRenderer.on('assist:csv-result', receive);
+    return () => ipcRenderer.removeListener('assist:csv-result', receive);
+  },
+  dictate: () => navigator.userActivation.isActive ? ipcRenderer.invoke('assist:dictate') : Promise.resolve(''),
+  cancelDictation: () => ipcRenderer.invoke('assist:cancel-dictation'),
   diagnostics: {
     state: () => ipcRenderer.invoke('diagnostics:state'),
     start: () => ipcRenderer.invoke('diagnostics:start'),
@@ -152,6 +161,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
   printer: {
+    inspectQueue: (name) => ipcRenderer.invoke('printer:inspect-queue', name),
     recoveryStatus: () => ipcRenderer.invoke('printer:recovery-status'),
     recoverUnsubmitted: (id) => ipcRenderer.invoke('printer:recover-unsubmitted', id),
     configureRecovery: (printer, binding) => ipcRenderer.invoke('printer:recovery-configure', printer, binding),

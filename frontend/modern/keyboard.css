@@ -1,0 +1,356 @@
+.modern-sale:not(.keyboard-sale) :is(.kb-scan-key,.kb-cols,.kb-last,.kb-code,.kb-amount,.kb-line,.kb-tools,.kb-foot){display:none}
+.modern-sale:not(.keyboard-sale) .search>.kb-last{padding-block-start:8px;gap:8px}
+.modern-sale #cash-count summary,.modern-sale .kb-extra summary{cursor:pointer;padding:10px;font-weight:600}
+.modern-sale #cash-count fieldset{border:0;padding:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
+.modern-sale #cash-count fieldset label{display:grid;gap:3px;font-size:.9em}
+.modern-sale #cash-count input{width:100%;padding:6px;scroll-margin-block:8px}
+.modern-sale #cash-count input[aria-invalid=true]{outline:2px solid var(--theme-danger-color,currentColor)}
+.modern-sale.keyboard-sale{
+    /* Derive each surface from the active theme, including live overrides. */
+    --kb-tint:color-mix(in srgb,var(--accent) 7%,var(--paper));
+    --kb-wash:color-mix(in srgb,var(--theme-body-bg) 55%,var(--paper));
+    --kb-muted:color-mix(in srgb,var(--ink) 83%,var(--paper));
+    --kb-mark:color-mix(in srgb,var(--accent) 48%,var(--ink));
+    --kb-active:color-mix(in srgb,var(--accent) 13%,var(--paper));
+    --kb-band-text:var(--paper);
+    --kb-band:color-mix(in srgb,var(--accent) 12%,var(--ink));
+    --kb-done:color-mix(in srgb,var(--theme-success-color,var(--accent)) 23%,var(--paper));
+    --gutter:clamp(16px,2.6vw,48px);
+    --ledger:6% minmax(0,1fr) 18% 14% 4% 7% 4% 14%;
+    grid-template-columns:100%;grid-template-rows:auto auto minmax(0,1fr);
+    background:var(--kb-wash);font-size:max(15px,var(--theme-font-size-base));
+}
+.keyboard-sale :is(header,#products,#sale-cart) button{border-radius:6px;padding:5px 10px;min-height:36px}
+.keyboard-sale header{padding:10px var(--gutter);gap:16px;min-height:60px}
+.keyboard-sale header strong{order:-2;font-size:1.16em}
+.keyboard-sale header strong:before{content:"posnic";font-size:1.25em;letter-spacing:-.045em;color:var(--kb-mark);border-inline-end:var(--edge);padding-inline-end:20px;margin-inline-end:20px}
+.keyboard-sale header .kb-info{order:-1;margin-inline-end:auto}
+.keyboard-sale header>span,.keyboard-sale #sale-cart #review,.keyboard-sale .cart-heading h1{display:none}
+.keyboard-sale #products{padding:18px var(--gutter) 6px;display:block;overflow:visible;background:var(--kb-wash);position:relative;z-index:2}
+.keyboard-sale #products .search{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr);align-items:center;gap:6px 3vw;padding:0}
+.keyboard-sale .search>div:first-child{grid-column:2;grid-row:1;justify-content:end;z-index:1;align-self:start}
+.keyboard-sale .search>div:first-child label{position:absolute;clip-path:inset(100%);width:1px}
+.keyboard-sale .search>div:nth-child(2){grid-area:1/1;display:flex;position:relative;align-items:center}
+.keyboard-sale #product-query{font-size:1.4em;padding:16px 22px;padding-inline-start:var(--scan-inset,64px);min-width:0;border-radius:11px;min-height:64px;flex:1}
+.keyboard-sale #product-query:focus{border:2px solid var(--kb-mark);outline:4px solid var(--kb-active);outline-offset:0}
+.keyboard-sale .kb-last{grid-area:1/2;border-inline-start:3px solid var(--kb-mark);padding-inline-start:20px;display:grid;align-content:center;min-height:54px}
+.keyboard-sale .kb-last bdi{font-weight:700;font-size:1.22em;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.keyboard-sale :is(.kb-last,.kb-facts) small,.keyboard-sale .kb-cols{text-transform:uppercase;font-weight:650;font-size:.78em;letter-spacing:.075em}
+.keyboard-sale #scan-notice:not(:empty){grid-column:1/-1}
+.keyboard-sale:not(.kb-searching) #products :is(#product-results,#pages,#product-feedback),.keyboard-sale #scan-notice:empty{display:none}
+.keyboard-sale.kb-searching #products #product-results{max-height:23vh;overflow:auto;display:grid}
+.keyboard-sale #sale-cart{padding:0 var(--gutter);display:flex;flex-direction:column;gap:0;border:0;min-height:0;overflow:auto;background:var(--paper)}
+.keyboard-sale #sale-cart .cart-heading{justify-content:start;gap:12px;padding:6px 0 10px}
+.keyboard-sale .cart-heading .line-count{margin-inline-end:auto;font-size:1.16em;font-weight:700}
+.keyboard-sale .kb-customer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0;max-width:100%;margin-inline-start:auto}
+.keyboard-sale .kb-customer>label{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
+.keyboard-sale .cart-heading select{min-height:36px;padding:5px}
+.keyboard-sale #sale-cart .lines{flex:1 0 105px;overflow:auto;display:block;border:0;padding:0}
+.keyboard-sale #sale-cart .lines>div,.keyboard-sale #sale-cart .kb-cols{
+    display:grid;grid-template-columns:var(--ledger);gap:0;align-items:center;text-align:end;
+    border:0;border-bottom:var(--edge);border-radius:0;padding:6px 12px;min-height:46px;
+}
+.keyboard-sale #sale-cart .kb-cols{border-top:2px solid var(--kb-mark);background:var(--kb-tint);color:var(--kb-muted);min-height:37px}
+/* The column already says Unit price. Keep the suffix for speech and Touch. */
+.keyboard-sale #sale-cart .lines .unit-each{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+.keyboard-sale #sale-cart .lines>div{font-size:1.12em;background:transparent}
+.keyboard-sale #sale-cart .lines>div[data-current]{background:var(--kb-active);border-inline-start:4px solid var(--kb-mark);padding-inline-start:8px}
+.keyboard-sale #sale-cart .lines>div>*{grid-row:1;min-width:0;margin:0}
+.keyboard-sale .kb-cols>:first-child,.keyboard-sale .kb-line{text-align:center}
+.keyboard-sale .kb-line,.keyboard-sale .kb-code{font: .85em monospace}
+.keyboard-sale #sale-cart .lines .line-heading,.keyboard-sale .kb-cols>:nth-child(2){grid-column:2;text-align:start;padding-inline-start:12px}
+.keyboard-sale .kb-code,.keyboard-sale .kb-cols>:nth-child(3){grid-column:3;text-align:start}
+.keyboard-sale #sale-cart .lines>div>span:not([role]),.keyboard-sale .kb-cols>:nth-child(4){grid-column:4;font-size:inherit}
+.keyboard-sale #sale-cart .lines>div>button{min-height:30px;min-width:28px;padding:2px 4px;justify-self:center}
+.keyboard-sale #sale-cart .lines>div>button:first-of-type{grid-column:5}
+.keyboard-sale #sale-cart .lines>div>button:last-child{grid-column:7}
+.keyboard-sale #sale-cart .lines>div>:is([role=spinbutton],.edit-weight,.edit-quantity),.keyboard-sale .kb-cols>:nth-child(5){grid-column:6;text-align:center;justify-self:center;font-weight:700}
+.keyboard-sale #sale-cart .lines [data-current]>[role=spinbutton]{background:var(--kb-mark);color:var(--paper);padding:2px 10px;border-radius:4px}
+.keyboard-sale .kb-amount,.keyboard-sale .kb-cols>:last-child{grid-column:8;font-weight:700}
+.keyboard-sale .kb-tools,.keyboard-sale .kb-foot,.keyboard-sale .kb-facts{display:flex;align-items:center;gap:16px}
+.keyboard-sale .kb-tools{border-top:var(--edge);padding-block:7px}
+.keyboard-sale .kb-extra{position:relative}
+.keyboard-sale .kb-menu{position:absolute;bottom:100%;background:var(--paper);padding:12px;box-shadow:0 6px 30px #0002;display:grid;gap:6px;min-width:200px;z-index:3;max-height:45vh;overflow:auto}
+.modern-sale:not(.keyboard-sale) #sale-note kbd{display:none}
+.keyboard-sale :is(.kb-action,#sale-note) kbd:not(:empty){font:500 .82em var(--theme-font-family);border:1px solid;border-radius:4px;padding:2px 6px;margin-inline-start:10px}
+/* Key chords stay LTR, but the gap follows the button label. */
+.keyboard-sale :is(.kb-action,#sale-note):dir(rtl) kbd:not(:empty){margin-inline:0 10px}
+.keyboard-sale #sale-cart .kb-foot{padding:14px var(--gutter);margin-inline:calc(-1 * var(--gutter));background:var(--kb-band);color:var(--kb-band-text);min-height:96px}
+.keyboard-sale #sale-cart .kb-foot .total{margin-inline-start:auto;display:grid;gap:0;text-align:end;color:inherit;background:none;padding:0;border:0;position:static}
+.keyboard-sale .kb-foot output{font-size:2em;line-height:1.1}
+.keyboard-sale .kb-facts>div{display:grid;font-weight:700;font-size:1.15em}
+.keyboard-sale #sale-cart .kb-foot button{min-height:54px;padding-inline:16px;color:var(--ink);background:var(--paper);font-weight:700}
+.keyboard-sale #sale-cart #kb-print{background:var(--kb-done);border-color:transparent}
+.keyboard-sale #sale-cart .discount:not(:focus-within):has(input:placeholder-shown){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+
+.keyboard-sale #sale-cart .kb-customer>label{width:auto;overflow-wrap:anywhere}
+.keyboard-sale #products .search>.kb-last{display:grid;justify-content:stretch;gap:2px}
+.keyboard-sale #sale-cart .lines>div>.kb-line{grid-column:1}
+.keyboard-sale #sale-cart .lines>div>.kb-code{grid-column:3}
+.keyboard-sale #sale-cart .lines>div>.kb-amount{grid-column:8}
+.keyboard-sale #sale-cart .lines:empty{display:none}
+.keyboard-sale #sale-cart .kb-tools #sale-note kbd{display:inline-block;white-space:nowrap}
+.keyboard-sale #cash:has(#cash-count[open]){width:min(660px,90vw)}
+.keyboard-sale #cash-count fieldset{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+.keyboard-sale #sale-cart .kb-foot button:focus-visible{outline-color:var(--paper)}
+.keyboard-sale #sale-cart .lines>div>span:not([role]){text-align:end}
+.keyboard-sale .search>div:first-child{margin:0;pointer-events:none}
+.keyboard-sale #sale-cart .checkout-actions:has(#review:only-child){display:none}
+.keyboard-sale #sale-cart .lines .line-heading{padding-inline-end:14px}
+.keyboard-sale #sale-cart .lines>div>button:last-child:is(.edit-weight+button){grid-column:5;grid-row:1;font-size:.75em}
+.keyboard-sale #sale-cart .cart-heading .line-count:empty{display:block;background:none}
+.keyboard-sale #sale-cart .cart-heading{flex-wrap:wrap}
+.keyboard-sale #sale-cart .kb-tools{flex-wrap:wrap;gap:6px 12px}
+.keyboard-sale #sale-cart .kb-foot{flex-wrap:wrap}
+.keyboard-sale #sale-cart .kb-foot button:disabled{opacity:1;color:var(--kb-muted);background:var(--kb-wash);border-style:dashed}
+.keyboard-sale #sale-cart .cart-heading #choose-customer{min-width:12ch;max-width:28ch}
+.keyboard-sale header #open-guide{display:flex;align-items:center;gap:8px}
+.keyboard-sale header #open-guide svg{display:block}
+
+.modern-sale.keyboard-sale #sale-cart{padding:0 var(--gutter);gap:0}
+.modern-sale.keyboard-sale #sale-cart .lines{scrollbar-gutter:auto;padding:0}
+.modern-sale.keyboard-sale #sale-cart .lines>div{padding:6px 12px;gap:0}
+.keyboard-sale #sale-cart .kb-foot .total{font-size:1.08em}
+.keyboard-sale #sale-cart .kb-foot output{font-size:2.35em}
+.keyboard-sale #sale-cart .kb-foot .kb-facts{gap:26px}
+.keyboard-sale #sale-cart .kb-tools>button{border-color:transparent}
+.keyboard-sale #sale-cart .kb-tools>button:hover{border-color:var(--accent)}
+.keyboard-sale #sale-cart .kb-tools>button:focus-visible{outline-offset:-2px}
+.keyboard-sale #sale-cart .kb-menu :is(button,summary){text-align:start}
+.keyboard-sale #sale-cart .kb-menu button svg{max-width:20px}
+.keyboard-sale #sale-cart .kb-menu button{white-space:normal;max-width:240px}
+.keyboard-sale .kb-line,.keyboard-sale .kb-code{direction:ltr;unicode-bidi:isolate}
+/* Align isolated identifiers and mixed-script names with the surrounding column. */
+.keyboard-sale:dir(rtl) .kb-code,.keyboard-sale:dir(rtl) .kb-last bdi{text-align:right}
+
+/* Eye Comfort pairs its warm paper with the preset's sage action colour. */
+:root[data-theme="comfort"] .keyboard-sale{
+    --paper:color-mix(in srgb,var(--theme-card-bg) 48%,var(--theme-menu-active-text));
+    --ink:color-mix(in srgb,var(--theme-text-primary) 78%,var(--accent));
+    --kb-wash:color-mix(in srgb,var(--theme-body-bg) 34%,var(--paper));
+    --kb-band:color-mix(in srgb,var(--accent) 38%,var(--theme-text-primary));
+    --kb-mark:color-mix(in srgb,var(--accent) 68%,var(--theme-text-primary));
+    --kb-done:color-mix(in srgb,var(--theme-success-color) 27%,var(--paper));
+    --kb-active:color-mix(in srgb,var(--theme-success-color) 12%,var(--paper));
+}
+:root[data-theme="github"] .keyboard-sale{
+    --paper:color-mix(in srgb,var(--theme-card-bg) 97%,var(--theme-warning-color));
+}
+.keyboard-sale #products .kb-scan-key{
+    position:absolute;inset-inline-start:16px;display:grid;place-items:center;
+    border:1px solid var(--kb-mark);border-radius:6px;min-width:32px;padding:4px;
+    color:var(--kb-mark);background:var(--kb-tint);font:650 .85em var(--theme-font-family);pointer-events:none;
+}
+.keyboard-sale #products .search:dir(rtl) .kb-scan-key{inset-inline: auto 16px}
+@media (max-width: 1179px) {
+    .keyboard-sale .kb-customer label:has(#choose-customer) .customer-label {
+        position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden;
+    }
+}
+.keyboard-sale #products .kb-scan-key:empty{display:none}
+.keyboard-sale #product-query::placeholder{color:var(--kb-muted);opacity:1}
+.keyboard-sale #products .kb-last small{color:var(--kb-mark)}
+.keyboard-sale #sale-cart .cart-heading{background:var(--kb-wash);margin-inline:calc(-1 * var(--gutter));padding:9px var(--gutter) 13px}
+.keyboard-sale #sale-cart .line-count:not(:empty){background:var(--paper);border:var(--edge);border-radius:7px;color:var(--ink)}
+.keyboard-sale #sale-cart .lines>div:nth-child(even):not([data-current]){background:var(--kb-wash)}
+.keyboard-sale #sale-cart .lines [data-current] .kb-line{font-weight:750}
+.keyboard-sale #sale-cart .lines [data-current] .kb-line::before{content:"▸ ";color:var(--kb-mark)}
+.keyboard-sale #sale-cart .lines [data-current]:dir(rtl) .kb-line::before{content:"◂ "}
+.keyboard-sale #sale-cart .lines>div>button{border-color:color-mix(in srgb,var(--ink) 30%,var(--paper))}
+.keyboard-sale #sale-cart .lines>div>button:hover,.keyboard-sale #sale-cart .kb-tools>button:hover{background:var(--kb-tint);border-color:var(--kb-mark)}
+.keyboard-sale #sale-cart .kb-tools{padding-block:10px}
+.keyboard-sale #sale-cart .kb-tools kbd:not(:empty){color:var(--kb-muted);background:var(--kb-wash);border-color:var(--theme-border-color)}
+.keyboard-sale #sale-cart .kb-foot button{border-radius:9px}
+.keyboard-sale #sale-cart .kb-foot button:enabled:hover{outline:2px solid var(--paper);outline-offset:3px}
+.keyboard-sale #sale-cart .kb-foot #kb-print:disabled{background:var(--kb-wash);border:1px dashed currentColor}
+.keyboard-sale #sale-cart .kb-foot kbd{border-color:currentColor}
+.keyboard-sale :is(#cash,#line-discount,#sale-guide) button.primary{background:var(--kb-mark);color:var(--paper)}
+.keyboard-sale #cash #change-result:not(:empty){padding:9px 12px;border-radius:6px;background:var(--kb-active);color:var(--ink)}
+.keyboard-sale #cash #change-panel:has([aria-invalid=true]) #change-result{
+    background:color-mix(in srgb,var(--theme-danger-color) 10%,var(--paper));
+    border-inline-start:4px solid var(--ink)
+}
+.keyboard-sale #cash #cash-given{font-weight:650;font-size:1.2em}
+.keyboard-sale #cash #cash-count summary{color:var(--kb-mark)}
+.keyboard-sale #cash #cash-count fieldset{background:var(--kb-wash);border-radius:10px;padding:10px}
+.keyboard-sale #cash #cash-count input:focus{outline-color:var(--kb-mark)}
+.keyboard-sale #cash :is(#cash-given,#cash-count input)[aria-invalid=true]{border:2px solid var(--ink);outline:2px dashed var(--ink)}
+
+.modern-sale.keyboard-sale #sale-cart .lines>div[data-current]{padding-inline-start:8px}
+.keyboard-sale #sale-cart .lines .edit-discount{
+    background:transparent;color:var(--kb-mark);font-size:.83em;font-weight:600;
+    text-underline-offset:4px;text-decoration:underline;text-decoration-thickness:1px;
+    border:1px solid transparent;min-height:32px;padding:3px 9px;
+}
+.keyboard-sale #sale-cart .lines .edit-discount:is(:hover,:focus-visible,[data-applied]){
+    background:var(--paper);border-color:var(--kb-mark);text-decoration:none;
+}
+.keyboard-sale #sale-cart .kb-foot .total{font-weight:600}
+.keyboard-sale #sale-cart .kb-foot .total output{color:inherit;font-weight:750}
+.keyboard-sale #sale-cart .kb-foot .kb-facts small{font-size:.71em}
+.keyboard-sale #sale-cart .kb-foot .kb-facts bdi{font-size:1.08em}
+.keyboard-sale #sale-cart .kb-foot .kb-action:focus-visible{outline:3px solid var(--kb-band-text);outline-offset:3px}
+
+/* Keep a dark till dark right through the payment area. */
+:root:is([data-theme="dark"],[data-theme="terminal"],[data-theme="dosblue"],[data-theme="softdark"],[data-theme="warmnight"]) .keyboard-sale{
+    --kb-band:var(--theme-body-bg);
+    --kb-band-text:var(--ink);
+}
+.keyboard-sale #sale-cart .kb-foot button:enabled{border:1px solid var(--kb-band-text)}
+.keyboard-sale #sale-cart .kb-foot button:enabled:hover{outline-color:var(--kb-band-text)}
+/* Terminal and DOS set important borders for all search fields. */
+.keyboard-sale #products #product-query:focus{border-color:var(--kb-mark) !important}
+.keyboard-sale #products #product-query::placeholder{color:var(--kb-muted) !important}
+
+.modern-sale:not(.keyboard-sale) .kb-line-help,
+.keyboard-sale .line-count:empty + .kb-line-help{display:none}
+.keyboard-sale #sale-cart .kb-line-help{color:var(--kb-muted);font-size:.87em;flex:1 1 12ch;min-width:0;overflow-wrap:anywhere}
+.keyboard-sale #sale-cart .line-count:not(:empty){margin-inline-end:0}
+.keyboard-sale #sale-cart [role=spinbutton]{cursor:text}
+.keyboard-sale #sale-cart [role=spinbutton]:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.keyboard-sale #products #product-results:not(:empty){padding:5px;gap:2px;grid-template-columns:minmax(0,1fr)}
+.keyboard-sale #products #product-results>button{
+    display:flex;gap:12px;align-items:center;text-align:start;min-height:42px;
+    border-radius:6px;padding:7px 12px
+}
+.keyboard-sale #products #product-results>button b{margin-inline-start:auto}
+.keyboard-sale #products #product-results img{display:none}
+.keyboard-sale #products #product-results>button:focus{background:var(--kb-active);outline:2px solid var(--kb-mark);outline-offset:-2px}
+
+/* Keep the in-cart customer actions on a shared baseline. The picker dialog
+   supplies its own spacing when the controls return to Touch. */
+.modern-sale header .layout-choice {
+    max-width: min(30vw, 16em);
+    min-height: 40px;
+    padding: 5px 10px;
+    border: var(--edge);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+.keyboard-sale #sale-cart .cart-heading #new-customer { margin: 0; }
+.keyboard-sale #sale-cart .cart-heading :is(#new-customer,#choose-customer) {
+    min-height: 40px;
+    padding: 6px 10px;
+    border-radius: 7px;
+}
+.keyboard-sale #sale-cart .lines>div { cursor: pointer; }
+.keyboard-sale #sale-cart .lines>div>[role=spinbutton] {
+    min-width: 32px;
+    min-height: 30px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 5px;
+    cursor: pointer;
+}
+@media (hover:hover) {
+    .keyboard-sale #sale-cart .lines>div:not([data-current]):hover { background: var(--kb-tint); }
+    .keyboard-sale #sale-cart .lines>div>[role=spinbutton]:hover,
+    .keyboard-sale #sale-cart .cart-heading :is(button,select):enabled:hover,
+    .keyboard-sale #products button:enabled:hover,
+    .modern-sale header .layout-choice:hover {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+}
+/* Keep catalogue navigation beside the product strip without reducing basket height. */
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products:has(#pages:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(30%);
+    column-gap: 10px;
+    align-items: center;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products > :is(.search, #product-feedback) {
+    grid-column: 1 / -1;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #pages:not([hidden]) {
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+}
+.modern-sale[data-view=modern].keyboard-sale #products #pages button {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results {
+    display: grid;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(calc((100% - (var(--shelf-count) - 1) * 10px) / var(--shelf-count)), 1fr);
+    --shelf-count: 4;
+    overflow: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+    gap: 10px;
+    padding: 4px;
+    margin-block-start: 6px;
+    scrollbar-width: thin;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button {
+    display: grid;
+    scroll-snap-align: start;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0,1fr);
+    gap: 3px 9px;
+    padding: 6px;
+    min-height: 68px;
+    font-size: 1em;
+    line-height: 1.2;
+    border-radius: 9px;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button:has(img) {
+    grid-template-columns: 52px minmax(0,1fr);
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button img {
+    grid-column: 1;
+    grid-row: 1/3;
+    display: block;
+    width: 52px;
+    height: 54px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+.modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results button b {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 500;
+}
+@media (min-width: 1200px) {
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results { --shelf-count: 6; }
+}
+@media (min-width: 1600px) {
+    .modern-sale[data-view=modern].keyboard-sale:not(.kb-searching) #products #product-results { --shelf-count: 8; }
+}
+.modern-sale[data-view=modern] #products { padding-top: 10px; }
+.modern-sale[data-view=modern] #product-query { min-height: 48px; padding-block: 8px; font-size: 1.15em; }
+.modern-sale[data-view=modern] #sale-cart .cart-heading { padding-block: 4px; }
+.modern-sale[data-view=modern] #sale-cart .kb-foot { min-height: 0; padding-block: 9px; }
+.modern-sale[data-view=modern] #sale-cart .kb-tools { padding-block: 5px; }
+
+@media (min-width:960px) {
+    .modern-sale[data-view=touch] #product-results:not(.price-list) {
+        grid-template-columns: repeat(auto-fill,minmax(min(164px,100%),1fr));
+        align-content: start;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) button {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: center;
+        text-align: center;
+        padding: 8px;
+        gap: 6px;
+        min-height: 88px;
+        font-size: 1em;
+    }
+    .modern-sale[data-view=touch] #product-results:not(.price-list) button img {
+        width: 100%;
+        height: clamp(82px,14vh,160px);
+        object-fit: cover;
+        border-radius: 8px;
+        margin: 0;
+    }
+}

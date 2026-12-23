@@ -2,7 +2,60 @@
 
 const service = require('../../../src/services/ask-posnic.service');
 
-describe('Ask Posnic service', () => {
+test.each([
+  'Would you sum up our receipts for the previous month',
+  'Please total up takings today',
+  'Add up all our sales yesterday',
+])('simple aggregation goes directly to the recorded total for %s', (question) => {
+  expect(service.intentFrom(question)).toBe('recorded_total');
+});
+test.each([
+  'Add up receipts from Kim yesterday',
+  'Sum sales today excluding refunds',
+  'Add up card and cash receipts separately',
+  'Add up the sales for yesterday and today',
+  'Add up all sales for Coke',
+  'How do I add up receipts?',
+  'Add a logo to the receipt header',
+])('qualified requests and help cannot fall through to unfiltered totals for %s', (question) => {
+  expect(service.intentFrom(question)).not.toBe('recorded_total');
+});
+
+test.each([
+  ['Iss mahine ka net tax', 'month'],
+  ['is hafte ki sales', 'week'],
+  ['pichhle mahine ka kharcha', 'last_month'],
+  ['पिछले सप्ताह की बिक्री', 'last_week'],
+  ['इस साल का लाभ', 'year'],
+  ['இந்த மாதம் வரி', 'month'],
+  ['கடந்த ஆண்டில் வருமானம்', 'last_year'],
+  ['நேற்றைய விற்பனை', 'yesterday'],
+  ['இன்று வரி', 'today'],
+  ['aaj sales', 'today'],
+])('relative report period %s', (question, period) => {
+  expect(service.periodFrom(question, undefined, 'last_year')).toBe(period);
+  expect(service.periodFrom(question, 'week')).toBe('week');
+});
+test('ambiguous relative expressions do not invent a date', () => {
+  expect(service.localPeriod('kal')).toBeUndefined();
+  expect(service.localPeriod('இந்த மாதம் கடந்த மாதம்')).toBeUndefined();
+});
+
+describe('AI Assist service', () => {
+  test.each([
+    ['Which day had the highest sales in the past 2 weeks?', 'peak_sales_day'],
+    ['What hour had the most sales in the past two weeks?', 'peak_sales_hour'],
+    ['Weekly sales for the last 2 weeks', 'weekly_sales'],
+    ['Show me our latest receipt, no refund please', 'recent_sales'],
+  ])('respects the requested operation and grouping for %s', (question, expected) => {
+    expect(service.intentFrom(question)).toBe(expected);
+  });
+  test.each([
+    'What should I record before the first live sale if my shop uses a cash drawer?',
+    'Why should I record a cash expense paid from the drawer?',
+  ])('routes the process question to published help: %s', (question) => {
+    expect(service.intentFrom(question)).toBe('unknown');
+  });
   test('last month uses the complete previous calendar month in the shop timezone', () => {
     expect(service.periodFrom('What were sales last month?')).toBe('last_month');
     expect(service.periodFrom('Compare sales this month versus last month')).toBe('month');
@@ -96,10 +149,42 @@ describe('Ask Posnic service', () => {
       label: 'Cash',
       value: '60.00%',
     });
+    for (const question of [
+      'which item most sales',
+      'Which product has the most sales?',
+      'What SKU sells the best this month?',
+      'Which item has highest sales this week?',
+      'Which product sold the most units today?',
+      'Which SKU had the highest unit sales today?',
+      'Which items had the highest quantity sold yesterday?',
+    ])
+      expect(service.intentFrom(question)).toBe('top_items');
+    expect(service.intentFrom('Which item has the highest sales by revenue?')).toBe('unknown');
+    expect(service.intentFrom('Tell me about item sales for Coke')).toBe('unknown');
+    expect(service.intentFrom('Today what is maximum amount sales?')).toBe('largest_bill');
+    expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea: 9 sold');
     expect(service.answerOverview('top_items', overview, 'today').metrics[0]).toEqual({
       label: 'Tea',
       value: 9,
     });
+  });
+
+  test.each([null, undefined, NaN, Infinity, '42'])(
+    'rejects unverified tax totals (%s)',
+    (total_tax) => {
+      expect(() => service.answerOverview('tax', { kpis: { total_tax } }, 'today')).toThrow(
+        /tax summary/i
+      );
+    }
+  );
+
+  test.each([
+    ['KWD', 1.234, 'KWD 1.234'],
+    ['JPY', 0, 'JPY 0'],
+  ])('formats tax in %s', (currency, total_tax, expected) => {
+    const reply = service.answerOverview('tax', { kpis: { total_tax } }, 'today', currency);
+    expect(reply.metrics[0].value).toBe(expected);
+    expect(reply.answer).toContain(expected);
   });
 
   test('formats tax only from the report total', () => {
@@ -107,4 +192,37 @@ describe('Ask Posnic service', () => {
       service.answerOverview('tax', { kpis: { total_tax: 42.25 } }, 'today').metrics[0]
     ).toEqual({ label: 'Tax collected', value: '42.25' });
   });
+});
+
+test('profit investigation reports measured component changes and checks cost coverage', () => {
+  expect(service.intentFrom('Why is my profit decreasing?')).toBe('comparison');
+  const current = {
+    profit: { net_profit: 50, revenue: 200, cogs: 100, expenses: 50, cost_reliable: true },
+  };
+  const previous = {
+    profit: { net_profit: 60, revenue: 180, cogs: 90, expenses: 30, cost_reliable: true },
+  };
+  const report = service.answerComparison(current, previous, 'profit');
+  expect(report.presentations[1].rows).toContainEqual(['Operating expenses', 30, 50, 20]);
+  current.profit.cost_reliable = false;
+  expect(service.answerComparison(current, previous, 'profit').presentations).toBeUndefined();
+});
+
+test.each(['zero_stock', 'stock_received', 'sale_return', 'unregistered_report', undefined])(
+  'overview cannot substitute sales figures for %s',
+  (intent) => {
+    expect(() =>
+      service.answerOverview(intent, { totals: { sales_amount: 100, sales_count: 2 } }, 'today')
+    ).toThrow(/report/i);
+  }
+);
+
+test.each([
+  {},
+  { sales_days: ['Monday'], sales_amounts: [5] },
+  { sales_count: -1, sales_amount: 10 },
+  { sales_count: 1, sales_amount: NaN },
+  { sales_count: 2, sales_amount: Infinity },
+])('sales summaries reject incomplete totals %j', (totals) => {
+  expect(() => service.answerOverview('sales', { totals }, 'today')).toThrow(/sales/i);
 });

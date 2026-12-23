@@ -402,7 +402,7 @@ function clean(value, max) {
 async function settingsFor(context) {
   const off = { on: false, liveVoice: false, instructions: '', greeting: '' };
   try {
-    if (!(await ai.available(context))) return off;
+    if (!(await ai.available(context, undefined, 'ordering_assistant'))) return off;
     const read = await _repo().resolveGroup('preferences', context);
     const values = (read && read.status && read.data && read.data.values) || {};
     const flag = values.ai_ordering_assistant;

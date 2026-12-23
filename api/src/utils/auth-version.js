@@ -5,7 +5,19 @@
 // second as a reset. Password timestamps alone cannot do that.
 const version = (value) => Number(value && value.authVersion) || 0;
 const current = (user, credential) => version(user) === version(credential);
-function stampSession(req, user) {
-  if (req && req.session) req.session.authVersion = version(user);
+// Only bind a freshly issued or verified JWT. The session must never
+// contain a reusable bearer credential or inherit a previous login's binding.
+function stampSession(req, user, token, claims) {
+  if (!req?.session) return;
+  req.session.authVersion = version(user);
+  if (!token) {
+    delete req.session.restoredLogin;
+    return;
+  }
+  req.session.restoredLogin = {
+    user: String(user._id || user.id),
+    digest: require('crypto').createHash('sha256').update(token).digest('hex'),
+    expires: (claims || require('jsonwebtoken').decode(token))?.exp,
+  };
 }
 module.exports = { version, current, stampSession };

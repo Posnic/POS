@@ -602,7 +602,11 @@ class InstallService {
       currency_text: money.currency_text,
       currency_type: money.currency_type,
       currency_value: money.currency_value,
-      time_zone: (data.register_timezone || '').trim() || 'Asia/Calcutta',
+      time_zone:
+        (data.register_timezone || '').trim() ||
+        (require('../utils/branch-country')({ country: data.register_country }) === 'IN'
+          ? 'Asia/Calcutta'
+          : 'UTC'),
       register: [],
       cashdenom_fields: [],
       printing_address: (data.register_address || '').trim(),

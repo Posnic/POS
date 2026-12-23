@@ -1,11 +1,17 @@
 'use strict';
-const accountAuthority = require('../utils/account-authority');
-const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
+const { canSeeFinancials } = require('../utils/access-resolver');
+const { postedSales } = require('../helpers/reportable-sales');
+const {
+  recordedCode,
+  receiptAmountExpression,
+  invalidReceiptValue,
+} = require('./ai-assist-recorded-sales');
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const platform = require('./ask-posnic-platform.service');
 const moment = require('moment-timezone');
+const { policy, toMinor, fromMinor } = require('../utils/currency');
 
 const variants = (id) =>
   ObjectId.isValid(String(id)) ? [String(id), new ObjectId(String(id))] : [String(id)];
@@ -13,7 +19,7 @@ const forbidden = (message) => Object.assign(new Error(message), { statusCode: 4
 
 // Owners also have explicit branch assignments. Never widen access from a role
 // or from outlet IDs supplied in a question, body, token, or conversation.
-async function authorized(req) {
+async function authorized(req, { directory = false } = {}) {
   const scope = platform.scope(req);
   const db = await BaseModel.getDb();
   const user = await db.collection('users').findOne(
@@ -21,15 +27,15 @@ async function authorized(req) {
       _id: { $in: variants(scope.user_id) },
       license: { $in: variants(scope.license) },
       isActive: { $ne: false },
-      status: { $nin: ['inactive', 'suspended', 'pending', 'deleted'] },
+      status: { $in: ['active', null] },
     },
-    { projection: { role: 1, usertype: 1, access: 1, branch_access: 1 } }
+    { projection: { status: 1, role: 1, usertype: 1, access: 1, branch_access: 1 } }
   );
-  const financials =
-    user &&
-    (['role', 'usertype'].some((key) => accountAuthority.adminType(user[key])) ||
-      user.access?.dashboard?.financials === true);
-  if (!financials || user.access?.sales?.session_filter === true)
+  const financials = canSeeFinancials(user);
+  if (
+    !require('./ai-assist-operator').activeOperator(user) ||
+    (!directory && (!financials || user.access?.sales?.session_filter === true))
+  )
     throw forbidden(
       'Outlet comparison requires financial access without a single-session restriction.'
     );
@@ -42,7 +48,7 @@ async function authorized(req) {
   ];
   if (!ids.includes(scope.branch_id))
     throw forbidden('Your current outlet is no longer available.');
-  if (ids.length > 100)
+  if (!directory && ids.length > 100)
     throw Object.assign(new Error('Outlet comparison supports up to 100 assigned outlets.'), {
       statusCode: 400,
     });
@@ -55,15 +61,61 @@ async function authorized(req) {
         isActive: { $ne: false },
         status: { $nin: ['inactive', 'suspended', 'deleted'] },
       },
-      { projection: { branch_name: 1, currency: 1 } }
+      {
+        projection: {
+          branch_name: 1,
+          currency: 1,
+          currencyCode: 1,
+          currency_code: 1,
+          currencyDigits: 1,
+          currency_digits: 1,
+        },
+      }
     )
     .sort({ branch_name: 1, _id: 1 })
     .toArray();
   if (!branches.some((branch) => String(branch._id) === scope.branch_id))
     throw forbidden('Your current outlet is unavailable.');
-  return { db, scope, branches };
+  return { db, scope, branches, user };
 }
 
+function asksBranchCount(question) {
+  return require('./ai-assist-directory-language').branchCount(question);
+}
+
+async function countBranches(req) {
+  const { branches, scope } = await authorized(req, { directory: true });
+  const outlets = branches.map((row) => ({
+    branch_id: String(row._id),
+    outlet: row.branch_name || 'Unnamed outlet',
+  }));
+  const preview = outlets
+    .slice(0, 10)
+    .map((row) => row.outlet + (row.branch_id === scope.branch_id ? ' (current)' : ''));
+  return {
+    intent: 'branch_count',
+    mode: 'direct',
+    scope: { outlets },
+    answer:
+      'You have access to ' +
+      outlets.length +
+      ' active ' +
+      (outlets.length === 1 ? 'branch' : 'branches') +
+      ' in this shop.\n\n' +
+      preview.join('\n') +
+      (outlets.length > preview.length
+        ? '\n… and ' + (outlets.length - preview.length) + ' more.'
+        : ''),
+  };
+}
+function invalidReceipt() {
+  return Object.assign(
+    new Error(
+      'I couldn’t verify the branch comparison. Check receipt totals and currency precision in Sales History, then run the report again.'
+    ),
+    { statusCode: 409 }
+  );
+}
 async function read(req, range, timezone) {
   const { db, scope, branches } = await authorized(req);
   const from = new Date(range.start_date),
@@ -81,14 +133,30 @@ async function read(req, range, timezone) {
             license: { $in: variants(scope.license) },
             branch_id: { $in: branches.flatMap((branch) => variants(branch._id)) },
             date: { $gte: from, $lte: to },
-            ...reportableSales(),
+            ...postedSales(),
+          },
+        },
+        {
+          // Resolve the payable balance once, including partial returns. Retain
+          // only the grouping fields and reject non-monetary BSON values.
+          $project: {
+            _id: 0,
+            branch_id: 1,
+            date: 1,
+            currencyCode: 1,
+            currency_code: 1,
+            currencyDigits: 1,
+            currency_digits: 1,
+            receiptAmount: receiptAmountExpression(),
           },
         },
         {
           $group: {
-            _id: { $toString: '$branch_id' },
+            _id: { branch: { $toString: '$branch_id' }, currency: recordedCode('') },
+            precisions: { $addToSet: { $ifNull: ['$currencyDigits', '$currency_digits'] } },
             transactions: { $sum: 1 },
-            amount: { $sum: reportSaleTotal() },
+            amount: { $sum: '$receiptAmount' },
+            invalid: { $max: invalidReceiptValue() },
             latest_sale: { $max: '$date' },
           },
         },
@@ -96,18 +164,66 @@ async function read(req, range, timezone) {
       { maxTimeMS: 15000 }
     )
     .toArray();
-  const byId = new Map(rows.map((row) => [row._id, row]));
+  const rowsByBranch = new Map();
+  for (const row of rows) {
+    const id = row._id.branch;
+    if (!rowsByBranch.has(id)) rowsByBranch.set(id, []);
+    rowsByBranch.get(id).push(row);
+  }
   return {
-    outlets: branches.map((branch) => {
-      const row = byId.get(String(branch._id));
-      return {
-        branch_id: String(branch._id),
+    outlets: branches.flatMap((branch) => {
+      const outlet = policy(branch);
+      const home = outlet.currencyCode || outlet.currencySymbol;
+      const branchId = String(branch._id);
+      const totals = new Map();
+      for (const row of rowsByBranch.get(branchId) || []) {
+        const currency = row._id.currency === '' ? home : row._id.currency;
+        const precision = row.precisions.filter((d) => d != null);
+        if (
+          row.invalid ||
+          typeof currency !== 'string' ||
+          precision.length > 1 ||
+          precision.some((d) => !Number.isInteger(d) || d < 0 || d > 4)
+        )
+          throw invalidReceipt();
+        const digits = policy({
+          currencyCode: currency,
+          currencyDigits: precision[0] ?? (currency === home ? outlet.currencyDigits : undefined),
+        }).currencyDigits;
+        const total = totals.get(currency) || {
+          amount: 0,
+          transactions: 0,
+          digits,
+          latest_sale: null,
+        };
+        if (total.digits !== digits) throw invalidReceipt();
+        try {
+          total.amount += toMinor(String(row.amount), { currencyDigits: digits });
+        } catch (error) {
+          if (error.message !== 'Invalid amount') throw error;
+          throw invalidReceipt();
+        }
+        if (!Number.isSafeInteger(total.amount)) throw invalidReceipt();
+        total.transactions += row.transactions;
+        total.digits = Math.max(total.digits, digits);
+        if (!total.latest_sale || row.latest_sale > total.latest_sale)
+          total.latest_sale = row.latest_sale;
+        totals.set(currency, total);
+      }
+      if (!totals.has(home))
+        totals.set(home, {
+          amount: 0,
+          transactions: 0,
+          digits: outlet.currencyDigits,
+          latest_sale: null,
+        });
+      return Array.from(totals, ([currency, total]) => ({
+        branch_id: branchId,
         outlet: branch.branch_name || 'Unnamed outlet',
-        currency: branch.currency || 'Currency not configured',
-        transactions: row?.transactions || 0,
-        amount: Number(row?.amount || 0),
-        latest_sale: row?.latest_sale || null,
-      };
+        currency,
+        ...total,
+        amount: fromMinor(total.amount, { currencyDigits: total.digits }),
+      }));
     }),
     from: from.toISOString(),
     to: to.toISOString(),
@@ -116,12 +232,258 @@ async function read(req, range, timezone) {
   };
 }
 
-function answer(result, period) {
+// Compare like currencies across adjacent completed periods, retaining outlets
+// with no receipts and currencies that disappeared in the second period.
+async function performance(req, prior, range, zone) {
+  const period = (r) => read(req, { start_date: r.starting_date, end_date: r.ending_date }, zone);
+  const [before, current] = await Promise.all([period(prior), period(range)]);
+  const ids = (data) => [...new Set(data.outlets.map((row) => row.branch_id))].sort();
+  const branchIds = ids(current);
+  if (JSON.stringify(ids(before)) !== JSON.stringify(branchIds))
+    throw forbidden('Outlet assignments changed.');
+  const currencies = new Map();
+  for (const [key, data] of [
+    ['before', before],
+    ['now', current],
+  ]) {
+    for (const row of data.outlets) {
+      if (!currencies.has(row.currency)) currencies.set(row.currency, new Map());
+      const records = currencies.get(row.currency);
+      if (!records.has(row.branch_id)) records.set(row.branch_id, {});
+      records.get(row.branch_id)[key] = row;
+    }
+  }
+  const tables = [];
+  for (const [currency, records] of [...currencies].sort(([a], [b]) =>
+    String(a).localeCompare(String(b))
+  )) {
+    const rows = [],
+      declines = [];
+    for (const { before, now } of records.values()) {
+      const digits = Math.max(before?.digits ?? 0, now?.digits ?? 0);
+      const minor = (amount) => BigInt(toMinor(amount ?? 0, { currencyDigits: digits }));
+      const a = minor(before?.amount),
+        b = minor(now?.amount);
+      const delta = b - a,
+        count = now?.transactions || 0;
+      const money = (value) => {
+        const str = String(value).padStart(digits + 1, '0');
+        return digits ? str.slice(0, -digits) + '.' + str.slice(-digits) : str;
+      };
+      if (delta < 0n) {
+        // Reprice the current number of bills at the previous exact average.
+        // Round once, then take the remainder so both effects reconcile.
+        const n = BigInt(before.transactions);
+        const atPriorAverage = (a * BigInt(count) + n / 2n) / n;
+        const volume = atPriorAverage - a,
+          basket = b - atPriorAverage;
+        const signed = (v) => (v < 0n ? '-' : v > 0n ? '+' : '') + money(v < 0n ? -v : v);
+        const action = !count
+          ? 'No bills. Check opening hours, currency and receipt sync.'
+          : volume < 0n && basket < 0n && basket === volume
+            ? 'Review quieter shifts, discounts and returns.'
+            : volume < basket
+              ? 'Compare bill counts by shift and check trading hours.'
+              : 'Check discounts, returns and the mix of items sold.';
+        declines.push([
+          before.outlet,
+          signed(delta),
+          'Bill count ' + signed(volume) + ', average bill ' + signed(basket) + '. ' + action,
+        ]);
+      }
+      const change = a ? (10000n * (delta < 0n ? -delta : delta) + a / 2n) / a : null;
+      const pct =
+        change === null
+          ? b
+            ? 'New'
+            : 'No sales'
+          : (delta < 0n ? '-' : delta > 0n ? '+' : '') +
+            String(change / 100n) +
+            '.' +
+            String(change % 100n).padStart(2, '0') +
+            '%';
+      rows.push([
+        (now || before).outlet,
+        money(a),
+        money(b),
+        pct,
+        String(count),
+        count ? money((b + BigInt(Math.floor(count / 2))) / BigInt(count)) : '—',
+      ]);
+    }
+    rows.sort((a, b) => a[0].localeCompare(b[0]));
+    tables.push({
+      title: 'Recorded sales · ' + (currency || 'Outlet currency'),
+      columns: ['Branch', 'Previous', 'Current', 'Change', 'Bills', 'Avg. bill'],
+      rows,
+      note: 'Bills and average bill refer to the current period. New means no sales in the prior period.',
+    });
+    if (declines.length)
+      tables.push({
+        title: 'Sales declines · ' + (currency || 'Outlet currency'),
+        columns: ['Branch', 'Change', 'Contributions and next check'],
+        rows: declines.sort((a, b) => a[0].localeCompare(b[0])),
+        note: 'Bill count uses the previous average. The remaining change reflects average bill size. These are rounded contributions. Check the largest decline first.',
+      });
+  }
+  const day = (d) => moment.tz(d, zone).format('D MMM YYYY');
   return {
-    answer: `Sales by outlet for ${String(period).replace(/_/g, ' ')}: ${result.outlets.length} assigned outlet${result.outlets.length === 1 ? '' : 's'} in this shop. All outlets use the same report window (${result.timezone}). Each amount uses that outlet's configured currency; amounts are not combined across outlets. These are records currently available in this installation, so an offline outlet's unsynced sales are not included. Completed and partially returned sales are included; fully returned sales are excluded.`,
+    tables,
+    branchIds,
+    metrics: [],
+    source: 'Recorded sales in assigned outlets',
+    answer:
+      'Reviewing ' +
+      branchIds.length +
+      ' assigned ' +
+      (branchIds.length === 1 ? 'branch' : 'branches') +
+      ' against ' +
+      day(prior.starting_date) +
+      ' through ' +
+      day(prior.ending_date) +
+      '. Sales reflect returns. Unsynced receipts are excluded. Each currency is shown separately.',
+  };
+}
+
+function rankingAnswer(result, period, countBills = false) {
+  if (countBills) {
+    const outlets = new Map();
+    for (const record of result.outlets) {
+      const outlet = outlets.get(record.branch_id) || { name: record.outlet, bills: 0 };
+      outlet.bills += record.transactions;
+      outlets.set(record.branch_id, outlet);
+    }
+    const rows = Array.from(outlets.values(), (outlet) => [outlet.name, outlet.bills]).sort(
+      (a, b) => a[1] - b[1] || a[0].localeCompare(b[0])
+    );
+    const count = rows[0][1];
+    const names = rows.filter((row) => row[1] === count).map((row) => row[0]);
+    return {
+      answer:
+        rows.length === 1
+          ? 'Only one assigned outlet is available, with ' + count + ' recorded bills.'
+          : new Intl.ListFormat('en').format(names) +
+            (names.length > 1 ? ' tied for the fewest' : ' had the fewest') +
+            ' recorded bills (' +
+            count +
+            ') for ' +
+            String(period).replace(/_/g, ' ') +
+            '.',
+      presentation: {
+        version: 1,
+        title: 'Recorded bills by outlet',
+        columns: ['Outlet', 'Bills'],
+        rows,
+        note: 'Counts include all receipt currencies. Sales awaiting sync are outside this report.',
+      },
+      metrics: [],
+      source: 'Recorded bills by authorized outlet',
+      scope: {
+        outlets: Array.from(outlets, ([branch_id, outlet]) => ({ branch_id, outlet: outlet.name })),
+        from: result.from,
+        to: result.to,
+        timezone: result.timezone,
+      },
+    };
+  }
+  const currencies = new Map();
+  for (const outlet of result.outlets) {
+    if (!currencies.has(outlet.currency)) currencies.set(outlet.currency, []);
+    currencies.get(outlet.currency).push(outlet);
+  }
+  const summaries = [],
+    presentations = [];
+  for (const [currency, outlets] of currencies) {
+    const digits = Math.max(...outlets.map((outlet) => outlet.digits));
+    const rows = outlets
+      .map((row) => [row.outlet, row.amount, row.transactions])
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const label = currency || 'Unspecified currency';
+    const amount = rows[0][1];
+    const names = rows.filter((row) => row[1] === amount).map((row) => row[0]);
+    const comparable = /^[A-Z]{3}$/.test(currency);
+    if (!comparable) {
+      rows.sort((a, b) => a[0].localeCompare(b[0]));
+      summaries.push(
+        'A currency code is required to rank outlets reporting ' +
+          label +
+          '. Their amounts are listed separately.'
+      );
+    } else if (rows.length === 1)
+      summaries.push(label + ' has only one outlet in this comparison (' + names[0] + ').');
+    else
+      summaries.push(
+        new Intl.ListFormat('en').format(names) +
+          (names.length > 1 ? ' tied for the lowest' : ' had the lowest') +
+          ' recorded sales at ' +
+          label +
+          ' ' +
+          amount.toFixed(digits) +
+          '.'
+      );
+    presentations.push({
+      version: 1,
+      title: 'Recorded sales by outlet · ' + label,
+      columns: ['Outlet', 'Recorded sales', 'Bills'],
+      rows,
+      currencyDigits: digits,
+      note:
+        (comparable ? 'Sorted by sales amount for ' : 'Listed alphabetically for ') +
+        String(period).replace(/_/g, ' ') +
+        '. Sales awaiting sync are outside this report.',
+    });
+  }
+  return {
+    answer: summaries.join(' '),
+    metrics: [],
+    presentations,
+    source: 'Recorded sales by authorized outlet and currency',
+    scope: {
+      outlets: result.outlets.map(({ branch_id, outlet }) => ({ branch_id, outlet })),
+      from: result.from,
+      to: result.to,
+      timezone: result.timezone,
+    },
+  };
+}
+
+function answer(result, period) {
+  const outletCount = new Set(result.outlets.map((row) => row.branch_id)).size;
+  const tables = new Map();
+  for (const row of result.outlets) {
+    if (!tables.has(row.currency))
+      tables.set(row.currency, {
+        version: 1,
+        layout: 'visitHistory',
+        paginate: true,
+        title: 'Branch sales · ' + (row.currency || 'Outlet currency'),
+        columns: ['Branch', 'Sales', 'Bills', 'Average bill'],
+        rows: [],
+        note: 'Average bill uses recorded sales after returns. Unsynced receipts are excluded.',
+      });
+    const amount = toMinor(row.amount, { currencyDigits: row.digits });
+    const average = row.transactions
+      ? Number(
+          (BigInt(amount) + BigInt(Math.floor(row.transactions / 2))) / BigInt(row.transactions)
+        )
+      : null;
+    tables
+      .get(row.currency)
+      .rows.push([
+        row.outlet,
+        row.amount.toFixed(row.digits),
+        row.transactions,
+        average === null
+          ? '—'
+          : fromMinor(average, { currencyDigits: row.digits }).toFixed(row.digits),
+      ]);
+  }
+  return {
+    answer: `Sales by outlet for ${String(period).replace(/_/g, ' ')}: ${outletCount} assigned outlet${outletCount === 1 ? '' : 's'} in this shop. All outlets use the same report window (${result.timezone}). Totals are grouped by receipt currency. Receipts without a currency use the outlet setting. These are records currently available in this installation, so an offline outlet's unsynced sales are not included. Completed and partially returned sales are included; fully returned sales are excluded.`,
+    presentations: [...tables.values()],
     metrics: result.outlets.map((row) => ({
-      label: `${row.outlet} (${row.currency})`,
-      value: `${row.amount.toFixed(2)} · ${row.transactions} transaction${row.transactions === 1 ? '' : 's'}`,
+      label: `${row.outlet} (${row.currency || 'Currency not configured'})`,
+      value: `${row.amount.toFixed(row.digits ?? 2)} · ${row.transactions} transaction${row.transactions === 1 ? '' : 's'}`,
     })),
     source: 'Sales records by authorized outlet',
     link: '#/sales',
@@ -135,9 +497,9 @@ function answer(result, period) {
   };
 }
 
-async function historyAccess(req) {
+async function historyAccess(req, options) {
   try {
-    return new Set((await authorized(req)).branches.map((branch) => String(branch._id)));
+    return new Set((await authorized(req, options)).branches.map((branch) => String(branch._id)));
   } catch (_error) {
     return new Set();
   }
@@ -151,4 +513,14 @@ function canReadSaved(payload, allowed) {
   );
 }
 
-module.exports = { authorized, read, answer, historyAccess, canReadSaved };
+module.exports = {
+  asksBranchCount,
+  countBranches,
+  authorized,
+  read,
+  answer,
+  rankingAnswer,
+  performance,
+  historyAccess,
+  canReadSaved,
+};

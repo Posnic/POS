@@ -104,3 +104,32 @@ test('missing Select2 branch selection has a visible error and never sends the r
   assert.equal($('#check_password').val(),'no');
   dom.window.close();
 });
+
+test('new staff wait for the system cashier and save its scoped ID, with Custom still selectable', async () => {
+  const {dom,w,$,u,requests}=fixture();
+  u.renderRoleOptions=method(w,'renderRoleOptions','fillPosForm');
+  const callbacks=[];
+  w.PosnicPro.get=(_,cb)=>callbacks.push(cb);
+  const role={...DEFAULT_ROLES.find(r=>r.key==='cashier'),name:'Local till',_id:{$oid:'scoped'}};
+  u.renderRoleOptions('',true);
+  assert.equal($('#user_role_id').prop('disabled'),true);
+  $('#clicksubmit')[0].click();await tick();
+  assert.equal(requests.length,0);
+  callbacks.shift()({data:[{...role,is_system:false,_id:'copy'},role]});
+  assert.equal($('#user_role_id').val(),'scoped');
+  assert.equal($('#normalUser').prop('checked'),true);
+  $('#clicksubmit')[0].click();await tick();
+  assert.equal(JSON.parse(requests[0].data).role_id,'scoped');
+  $('#user_role_id').val('');u.applyRoleToForm('');
+  assert.equal($('#sales_read').prop('disabled'),false);
+  u.renderRoleOptions('',true);
+  u.renderRoleOptions('');
+  callbacks.pop()({data:[role]});
+  callbacks.pop()({data:[role]});
+  assert.equal($('#user_role_id').val(),'');
+  u.renderRoleOptions('',true);
+  callbacks.pop()({data:[]});
+  assert.equal($('#user_role_id').prop('disabled'),true);
+  assert.match($('#checkbox_error').text(), /load roles/);
+  dom.window.close();
+});

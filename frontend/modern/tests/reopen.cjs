@@ -1,0 +1,75 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+
+// Lose the connection before the request reaches the server. A new page
+// must offer the existing journal entry, never an empty editable basket.
+module.exports=async function reopen(page,db,open){
+    const press=k=>page.keyboard.press(k);
+    const shot=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:path.join(process.env.BOARD,name+'.png')});
+    };
+    const counts=()=>Promise.all(['sales','stocklogs'].map(name=>db.collection(name).countDocuments()));
+    const pending=()=>page.evaluate(()=>Object.keys(localStorage)
+        .filter(k=>k.startsWith('posnic.order-journal.v1:'))
+        .map(k=>JSON.parse(localStorage.getItem(k))).filter(x=>x.state==='pending'));
+    await press('F2');await page.keyboard.type('Cro');await press('Enter');
+    await page.waitForSelector('#kb-save:enabled');
+    await press('F9');await page.waitForSelector('#cash-given',{visible:true});
+    await press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+    await page.setOfflineMode(true);
+    try{
+        await press('Enter');
+        await page.waitForSelector('#cash[data-retrying]',{timeout:24000});
+        await shot('pending-offline');
+    }finally{await page.setOfflineMode(false);}
+    const stored=await pending();
+    assert.equal(stored.length,1);
+    assert.deepEqual(stored[0].money,{currency:'INR',digits:2});
+    assert.ok(!Object.hasOwn(stored[0].payload,'money'));
+    assert.deepEqual(await counts(),[0,0]);
+    for(const [lang,width,height] of [['ar',390,844],['en',1366,768],['ta',1024,768]]){
+        await page.setViewport({width,height});
+        await page.evaluate(l=>localStorage.setItem('language_code',l),lang);
+        await open();
+        await page.waitForSelector('.sale-recovery');
+        const dict=require('../../../languages/'+(lang==='en'?'_english':lang)+'.json');
+        const view=await page.evaluate(()=>({
+            dir:document.dir,focus:document.activeElement.matches('[data-sale-entry]'),
+            name:document.activeElement.textContent,overflow:document.documentElement.scrollWidth-innerWidth
+        }));
+        assert.equal(view.dir,lang==='ar'?'rtl':'ltr');
+        assert.ok(view.focus && view.name.includes(dict.lang_view) && view.name.includes(dict.lang_pending_submissions) && view.overflow<=1,JSON.stringify(view));
+        assert.equal(await page.$('#product-query'),null);
+        await shot('pending-'+lang);
+    }
+    await press('Enter');
+    await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
+    assert.deepEqual(await counts(),[0,0]);
+    const retry='#desktop-order-recovery[open] section button';
+    await page.waitForSelector(retry,{visible:true,timeout:10000});
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'desktop-recovery-title');
+    assert.ok(!new URL(page.url()).searchParams.has('reviewPending'));
+    await press('Enter');
+    assert.deepEqual(await counts(),[0,0]);
+    await press('Tab');
+    assert.ok(await page.evaluate(s=>document.activeElement.matches(s),retry));
+    const summary=await page.evaluate(()=>{
+        const section=document.querySelector('#desktop-order-recovery section');
+        return {total:section.querySelector('bdi').textContent,when:section.querySelector('time').dateTime,visible:section.querySelector('time').textContent};
+    });
+    assert.equal(summary.when,new Date(stored[0].createdAt).toISOString());
+    assert.ok(summary.visible && summary.visible!==summary.when);
+    assert.equal(summary.total,new Intl.NumberFormat('ta',{style:'currency',currency:'INR'}).format(40));
+    const tamil=require('../../../languages/ta.json');
+    await page.waitForFunction((title,button)=>document.querySelector('#desktop-recovery-title').textContent===title &&
+        document.activeElement.textContent===button,{timeout:10000},tamil.lang_pending_submissions,tamil.lang_retry);
+    await shot('pending-review');
+    const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST',{timeout:10000});
+    await press('Enter');
+    assert.deepEqual(JSON.parse((await request).postData()),stored[0].payload);
+    await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden,{timeout:12000});
+    assert.equal((await pending()).length,0);
+    assert.deepEqual(await counts(),[1,1]);
+    console.log('Offline reopen, localized handoff, one intentional retry and one sale and stock entry passed');
+};

@@ -150,7 +150,7 @@ const { OrderAlert } = require('./order-alert');
    of them has the speaker. See src/kitchen-announce.js. */
 const kitchenAnnounce = require('./kitchen-announce');
 const SyncAgentManager = require('./sync-agent-manager');
-const { cloudServerUrl, validateActivation } = require('./cloud-activation');
+const { cloudServerUrl, validateActivation, deviceAuthorization } = require('./cloud-activation');
 const { AssetUpdater } = require('./asset-updater');
 
 // === FILE-BASED LOGGING (for packaged exe debugging) ===
@@ -1507,8 +1507,8 @@ async function refreshBrand() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
   if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
-  const headers = { authorization: 'Bearer ' + cfg.deviceToken };
+  const base = cloudServerUrl(cfg.gatewayUrl);
+  const headers = { authorization: deviceAuthorization(cfg.deviceToken) };
 
   const response = await pairedFetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) return;                       // suspended, or an older gateway
@@ -1555,10 +1555,10 @@ async function refreshLimits() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
   if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
+  const base = cloudServerUrl(cfg.gatewayUrl);
 
   const response = await pairedFetch(`${base}/v1/limits`, {
-    headers: { authorization: 'Bearer ' + cfg.deviceToken },
+    headers: { authorization: deviceAuthorization(cfg.deviceToken) },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return;              // suspended, or an older gateway
@@ -1574,6 +1574,7 @@ async function refreshLimits() {
  * Called on every theme change and once on load, so the bar follows a theme
  * switched in Config without a restart.
  */
+require('./assist-dictation-ipc').registerAssistDictation(ipcMain, () => mainWindow);
 ipcMain.handle('theme:chrome', async (_event, theme) => applyWindowChrome(theme));
 
 /*
@@ -2479,6 +2480,8 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     // Let Chromium own the asynchronous chooser. A synchronous dialog here
     // blocks the embedded Captain API and KOT polling until somebody closes it.
     const filename = item.getFilename ? item.getFilename() : path.basename(item.getURL());
+    if (webContents && webContents === mainWindow?.webContents)
+      require('./assist-download')(item, webContents);
     const defaultPath = path.join(app.getPath('downloads'), filename || 'download');
     const ext = path.extname(filename || '').replace('.', '');
     const filters = ext

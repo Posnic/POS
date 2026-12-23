@@ -48,6 +48,81 @@ beforeEach(async () => {
   };
   await db.collection('sales').insertOne(sale);
 });
+test.each([
+  'same',
+  'newer',
+  'preview',
+  'other outlet',
+  'other company',
+  'other user',
+  'other device',
+])('parked checkout recovery respects edit ownership and scope (%s)', async (mode) => {
+  const Register = require('../../../src/repositories/register.repository');
+  const repo = new Register({ getCollection: (name) => db.collection(name) });
+  const sales = db.collection('sales'),
+    tills = db.collection('cashregister');
+  const key = { _id: sale._id };
+  await sales.updateOne(key, { $set: { sale_process: 'Hold' } });
+  const original = await guard.beginEdit(db, sale);
+  const session = {
+    _id: new ObjectId(),
+    license,
+    branch_id: branch,
+    register_status: 'Opened',
+    current_user_id: user,
+    lock_device_id: 'till-a',
+    register_sales: [],
+  };
+  await tills.insertOne(session);
+  const context = {
+    saleId: sale._id,
+    registerId: session._id,
+    branchId: branch,
+    licenseId: license,
+    userId: user,
+    deviceId: 'till-a',
+  };
+  const checkout = await repo.beginParkedCheckout({
+    ...context,
+    editToken: original.token,
+    entry: {},
+  });
+  await tills.updateOne(
+    { _id: session._id },
+    {
+      $set: { 'parked_checkout_locks.0.started': new Date(Date.now() - 121000) },
+    }
+  );
+  if (mode === 'newer') {
+    await original();
+    await guard.beginEdit(db, sale);
+  }
+  const before = await sales.findOne(key),
+    tillBefore = await tills.findOne({ _id: session._id });
+  expect(before.captain_edit_token).toBeTruthy();
+  if (mode === 'other outlet') context.branchId = new ObjectId();
+  if (mode === 'other company') context.licenseId = new ObjectId();
+  if (mode === 'other user') context.userId = new ObjectId();
+  if (mode === 'other device') context.deviceId = 'till-b';
+  await repo.checkParkedAttempt({ ...context, readOnly: mode === 'preview' });
+  const after = await sales.findOne(key),
+    tillAfter = await tills.findOne({ _id: session._id });
+  if (mode === 'same' || mode === 'newer') {
+    expect(tillAfter.parked_checkout_locks).toEqual([]);
+    expect(after.parked_checkout_attempt).toBeTruthy();
+    expect(after.parked_checkout_attempt).not.toBe(checkout.attempt);
+    expect(after.captain_edit_token).toBe(mode === 'same' ? undefined : before.captain_edit_token);
+    expect(after.captain_edit_until).toEqual(
+      mode === 'same' ? undefined : before.captain_edit_until
+    );
+    expect(after.payment_status).toBe('Unpaid');
+    expect(tillAfter.register_sales).toEqual([]);
+  } else {
+    expect(after).toEqual(before);
+    expect(tillAfter).toEqual(tillBefore);
+  }
+});
+
 const req = (body = {}) => ({
   db,
   tenantContext: { branchId: branch, licenseId: license },

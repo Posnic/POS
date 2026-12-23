@@ -519,6 +519,8 @@ PosnicPro.messageCentre.reports = function () {
                 : "") +
               '</small></div><div class="message-status-actions"><button type="button" class="btn btn-outline-secondary" data-report-test="' +
               esc(row._id) +
+              '" data-report-index="' +
+              i +
               '">Send test</button><button type="button" class="btn btn-outline-primary" data-report-edit="' +
               i +
               '">Edit</button></div></div>'
@@ -682,6 +684,16 @@ $(document).on("click", "[data-report-test]", function () {
     result = $(
       '<p class="report-test-result small" role="status"></p>',
     ).appendTo(row);
+  function stale() {
+    button.removeAttr("data-report-test").attr("data-message-reports-retry", "")
+      .prop("disabled", false).text("Refresh reports");
+    row.find("[data-report-edit]").prop("disabled", true);
+    result.text("Test not sent. Refresh reports and check the recipient before sending.");
+    button.trigger("focus");
+  }
+  var shown = (PosnicPro.messageCentre.reportRows || [])[button.attr("data-report-index")];
+  if (!shown || !shown.updated_at || String(shown._id) !== button.attr("data-report-test"))
+    return stale();
   result.text("Sending test…");
   button.prop("disabled", true).text("Sending test…");
   function done(message, type) {
@@ -697,7 +709,12 @@ $(document).on("click", "[data-report-test]", function () {
         "messaging/reports/" +
         encodeURIComponent(button.attr("data-report-test")) +
         "/test",
-      data: JSON.stringify({}),
+      data: JSON.stringify({
+        revision: shown.updated_at,
+        destination: shown.destination,
+        channel: shown.channel,
+        report: shown.report,
+      }),
     },
     function (res) {
       done(
@@ -705,7 +722,8 @@ $(document).on("click", "[data-report-test]", function () {
         (res && res.type) || "warning",
       );
     },
-    function () {
+    function (xhr) {
+      if (xhr && (xhr.status === 409 || xhr.status === 404)) return stale();
       done(
         "Could not confirm sending. Check the recipient and message history before retrying.",
         "warning",

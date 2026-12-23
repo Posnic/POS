@@ -168,6 +168,24 @@ describe('a live voice line is priced by the second, in the shop currency', () =
     expect(await budget.currencyOf({ branchId: 'z' })).toMatchObject({ code: 'INR', rate: 88 });
   });
 
+  test('a failed budget refresh preserves the last known metering currency', async () => {
+    BaseModel.getDb = jest
+      .fn()
+      .mockResolvedValueOnce({
+        collection: () => ({ findOne: async () => ({ currencyCode: 'EUR' }) }),
+      })
+      .mockRejectedValueOnce(new Error('offline'));
+    budget._currencyCache.clear();
+    const shop = { branchId: 'refresh' };
+    const cached = await budget.currencyOf(shop);
+    expect(cached.code).toBe('EUR');
+    await expect(budget.currencyOf(shop, { fresh: true })).rejects.toThrow(
+      'Outlet currency unavailable'
+    );
+    expect(await budget.currencyOf(shop)).toEqual(cached);
+    expect(BaseModel.getDb).toHaveBeenCalledTimes(2);
+  });
+
   test('seconds land on the meter as seconds, in the shop currency, and not as a call', async () => {
     const writes = [];
     BaseModel.getDb = jest.fn().mockResolvedValue({
@@ -309,6 +327,12 @@ describe('the Features switch actually switches it off', () => {
    * pass. A control that saves correctly and changes nothing is the exact
    * failure this feature already had once.
    */
+  // The real repository starts a connection as soon as it is constructed.
+  // These tests supply every settings group in memory.
+  beforeEach(() => {
+    jest.spyOn(BaseModel.prototype, 'initializeDB').mockResolvedValue(undefined);
+  });
+
   const settings = (groups) =>
     jest.spyOn(service._repo(), 'resolveGroup').mockImplementation(async (group) => ({
       status: true,

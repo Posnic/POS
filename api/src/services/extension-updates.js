@@ -10,8 +10,9 @@ const version = () => process.env.POSNIC_DESKTOP_VERSION || require('../../packa
 const active = new Set();
 async function check(registry = runtime) {
   const config = queue.configuration();
-  const result = await feed.read();
-  feed.cache(config.root, result.envelope);
+  const source = feed.configuration();
+  const result = await feed.read(source);
+  feed.cache(config.root, result.envelope, source.publicKey);
   return registry.list().map((installed) => {
     const next = result.data.extensions.find((entry) => entry.id === installed.id);
     const available = next && semver.gt(next.version, installed.version);
@@ -51,7 +52,7 @@ async function install(id, scope, registry = runtime) {
       throw new Error('Published extension identity does not match its package.');
     const staged = await stageExtensionArchive(bytes, config);
     const pending = queue.queue({ ...config, id: staged.id, version: staged.version, scope });
-    feed.cache(config.root, result.envelope);
+    feed.cache(config.root, result.envelope, source.publicKey);
     return { id: pending.id, version: pending.version, restartRequired: true };
   } finally {
     active.delete(config.root);

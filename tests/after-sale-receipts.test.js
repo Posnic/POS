@@ -125,3 +125,18 @@ test('direct save offers the saved bill until another item replaces the empty ca
     assert.equal($('#customer_sms_id').val(), '');
     assert.equal(posts.length,0);
 });
+
+test('fresh login opens payment like the branch default and preserves explicit direct Save', t => {
+    const {w, $} = setup(t);
+    const init = part("        if (PosnicPro.local.get('balance_view')", '        // Bind dine type');
+    for (const value of [null, 'false', 'true', undefined]) {
+        w.PosnicPro.local = {get: () => value};
+        w.eval(init);
+        assert.equal($('.salesBalanceAmount').css('display') !== 'none', value !== 'false');
+        assert.equal($('#sales_save_button').css('display') !== 'none', value === 'false');
+        w.PosnicPro.sales.showSavedReceipt({sales_id:'one'});
+        const cell = $('#sales_new_items_tbody .sales_new_tablerow_content_area td');
+        assert.equal(cell.find('[data-receipt-channel]').length, value === 'false' ? 3 : 0);
+        cell.empty();
+    }
+});

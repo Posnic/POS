@@ -42,6 +42,7 @@ function makeCollection(seed = []) {
   });
   return {
     _docs: docs,
+    createIndex: jest.fn().mockResolvedValue('single_use_coupon_sale'),
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
     },
@@ -151,6 +152,22 @@ describe('CouponService.validate (DB)', () => {
     const r = await svc.validate('SAVE10', { billTotal: 500 });
     expect(r.valid).toBe(false);
     expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
+  });
+
+  test('a saved single-use sale blocks reuse even before the ledger is available', async () => {
+    const coupons = makeCollection([baseCoupon({ usage_limit: 1 })]);
+    const sales = makeCollection([{ license: 'lic-test', single_use_coupon: COUPON_ID }]);
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ coupons, sales }));
+    const r = await svc.validate('SAVE10', { billTotal: 500 });
+    expect(r.valid).toBe(false);
+    expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
+    expect(sales.createIndex).toHaveBeenCalledWith(
+      { license: 1, single_use_coupon: 1 },
+      expect.objectContaining({
+        unique: true,
+        partialFilterExpression: { single_use_coupon: { $type: 'string' } },
+      })
+    );
   });
 
   test('a voided redemption frees the use back up', async () => {

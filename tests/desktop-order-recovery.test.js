@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const {create}=require('../frontend/static/script/js/modules/js/order-journal');
 const source=fs.readFileSync('frontend/static/script/js/modules/js/order-recovery.js','utf8');
-function app(header=false){
- const dom=new JSDOM('<div id="sales_new"><h4 class="page-title">Sale</h4></div>',{url:'https://shop.test',runScripts:'outside-only'});
+function app(header=false,url='https://shop.test'){
+ const dom=new JSDOM('<div id="sales_new"><h4 class="page-title">Sale</h4></div>',{url,runScripts:'outside-only'});
  const w=dom.window;if(header)w.document.querySelector('#sales_new').insertAdjacentHTML('beforeend','<div id="sale-header-actions"><button id="billing_outlets_open">Billing outlets</button></div>');w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};
  const scope={server:'shop',branch:'branch',user:'staff'};
  const journal=create(w.localStorage,()=>scope);
@@ -61,5 +61,98 @@ test('pending recovery sits before Billing outlets outside the sale heading',()=
  const a=app(true);const parent=a.w.document.getElementById('sale-header-actions');
  assert.deepEqual([...parent.children].map(x=>x.id),['desktop-pending-orders','billing_outlets_open']);
  assert.equal(a.w.document.querySelector('.page-title button'),null);
+ a.dom.window.close();
+});
+
+test('explicit pending review opens once, with no automatic retry or payment',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?other=ok&reviewPending=1#/sales/new');
+ assert.equal(a.w.location.search,'?other=ok');
+ assert.equal(a.w.location.hash,'#/sales/new');
+ assert.equal(a.w.document.activeElement.id,'desktop-recovery-title');
+ assert.equal(a.calls.length,0);
+ assert.equal(a.journal.pending().length,1);
+ a.dom.window.close();
+ const normal=app(true,'https://shop.test/dashboard.html#/sales/new');
+ assert.equal(normal.w.document.querySelector('dialog'),null);
+ assert.equal(normal.calls.length,0);
+ normal.dom.window.close();
+});
+
+test('other tabs changing unrelated preferences do not interrupt a pending review',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ const header=document.activeElement;
+ const retry=document.querySelector('dialog section button');
+ for(const target of [header,retry]){
+  target.focus();
+  a.w.dispatchEvent(new a.w.StorageEvent('storage',{key:'theme',newValue:'dark'}));
+  assert.equal(document.activeElement,target);
+  assert.equal(a.calls.length,0);
+ }
+ a.dom.window.close();
+});
+
+test('a change of branch removes the previous order without focusing another retry',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ document.querySelector('dialog section button').focus();
+ a.scope.branch='other';
+ a.journal.save({idempotencyKey:'two',items:[{item_name:'Tea',item_quantity:1}],sales_total:4});
+ a.w.dispatchEvent(new a.w.StorageEvent('storage',{key:'branch_id_set',newValue:'other'}));
+ assert.doesNotMatch(document.querySelector('dialog').textContent,/no salt/);
+ assert.match(document.querySelector('dialog').textContent,/Tea/);
+ assert.equal(document.activeElement.id,'desktop-recovery-title');
+ assert.equal(a.calls.length,0);
+ a.dom.window.close();
+});
+
+test('confirmation in another tab retires the focused retry without submitting again',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ document.querySelector('dialog section button').focus();
+ a.journal.confirm(a.entry,{type:'success',data:{_id:'sale-1'}});
+ a.w.dispatchEvent(new a.w.StorageEvent('storage'));
+ assert.equal(document.querySelector('dialog section button'),null);
+ assert.equal(document.activeElement.id,'desktop-recovery-title');
+ assert.equal(document.querySelector('#desktop-pending-orders').hidden,true);
+ assert.equal(a.calls.length,0);
+ a.dom.window.close();
+});
+
+test('pending review keeps the original monetary context outside the retry payload',()=>{
+ const a=app();
+ const {document}=a.w;
+ const payload={idempotencyKey:'money',sales_total:'1245.125',items:[]};
+ const original=a.journal.save(payload,{currency:'KWD',digits:3,extra:'do not store'});
+ const retry=a.journal.save(payload,{currency:'EUR',digits:2});
+ assert.deepEqual(retry.money,{currency:'KWD',digits:3});
+ assert.deepEqual(original.payload,payload);
+ a.w.PosnicPro.local={get:key=>({language_code:'ar',currencySign:'€',timezone:'Asia/Kuwait'})[key]};
+ a.recovery.show();
+ const sections=document.querySelectorAll('dialog section');
+ assert.doesNotMatch(sections[0].textContent,/€|KWD/);
+ assert.equal(sections[1].querySelector('bdi').textContent,new Intl.NumberFormat('ar',
+  {style:'currency',currency:'KWD',minimumFractionDigits:3,maximumFractionDigits:3}).format(1245.125));
+ const when=sections[1].querySelector('time');
+ assert.equal(when.dateTime,new Date(original.createdAt).toISOString());
+ assert.equal(when.textContent,new Intl.DateTimeFormat('ar',{dateStyle:'medium',timeStyle:'long',timeZone:'Asia/Kuwait'}).format(original.createdAt));
+ sections[1].querySelector('button').click();
+ assert.deepEqual(JSON.parse(a.calls[0][0].data),payload);
+ a.dom.window.close();
+});
+
+test('zero decimals, bad locale settings and legacy amounts never prevent review',()=>{
+ const a=app();
+ a.w.PosnicPro.local={get:()=> 'invalid / zone'};
+ a.journal.save({idempotencyKey:'yen',sales_total:500},{currency:'JPY',digits:0});
+ a.journal.save({idempotencyKey:'old',sales_total:'1.2345'},{currency:'EUR',digits:2});
+ a.recovery.show();
+ const sections=a.w.document.querySelectorAll('dialog section');
+ assert.equal(sections.length,3);
+ const when=sections[1].querySelector('time');
+ assert.equal(when.textContent,new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long',timeZone:'UTC'}).format(new Date(when.dateTime)));
+ assert.equal(sections[1].querySelector('bdi').textContent,new Intl.NumberFormat(undefined,{style:'currency',currency:'JPY'}).format(500));
+ assert.match(sections[2].textContent,/1\.2345/);
+ assert.equal(a.calls.length,0);
  a.dom.window.close();
 });

@@ -1,0 +1,167 @@
+import { canSell } from './units.mjs';
+// Submit one explicit lookup at a time. A second scan can arrive before
+// the first response. Keep its code and give each shared barcode a decision.
+// The badge namespace is reserved even on a till without Sales Team.
+// Never send badge identifiers to product search or show them in errors.
+export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
+
+export function mountBarcode(root, { seller, t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+    const find = selector => root.querySelector(selector);
+    const mode = find('#barcode-mode'), notice = find('#scan-notice');
+    const dialog = find('#barcode-picker'), list = find('#barcode-options');
+    const queue = [];
+    // Keep missed items visible when a later scan succeeds. A successful
+    // retry of the same label resolves it without interrupting scanning.
+    const missed=new Map();
+    const warning=document.createElement('p');
+    warning.className='missed-scans';
+    warning.hidden=true;
+    const summary=document.createElement('span');
+    summary.setAttribute('role','alert');
+    const dismiss=document.createElement('button');
+    dismiss.type='button';
+    dismiss.textContent=t('lang_setup_dismiss','Dismiss')+' · Esc';
+    warning.append(summary,dismiss);
+    notice.after(warning);
+    function showMissed(){
+        warning.hidden=!missed.size;
+        summary.replaceChildren();
+        for(const [code,message] of missed){
+            const label=document.createElement('bdi');
+            label.textContent=code;
+            if(summary.childNodes.length)summary.append(' / ');
+            summary.append(label,' · ',message);
+        }
+    }
+    function reset(){
+        if(!missed.size)return;
+        missed.clear();
+        showMissed();
+    }
+    on(dismiss,'click',()=>{reset();search.focus();});
+    on(search,'keydown',event=>{
+        if(event.key!=='Escape' || !missed.size || running || search.value || event.defaultPrevented ||
+            event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
+        event.preventDefault();
+        reset();
+    });
+    let running = false;
+    const exact = () => mode.getAttribute('aria-pressed') === 'true';
+    function choose(matches, code) {
+        find('#scanned-code').textContent = code;
+        list.replaceChildren();
+        return new Promise(resolve => {
+            let selected;
+            for (const item of matches) {
+                const option = document.createElement('button');
+                const name = document.createElement('strong');
+                const detail = document.createElement('span');
+                name.textContent = item.name;
+                const available = remaining(item);
+                const show = field => !item.fields || item.fields.includes(field);
+                const parts = [];
+                if (show('price')) parts.push(money(item.price));
+                if (show('sku') && item.sku) parts.push('SKU ' + item.sku);
+                if (show('barcode') && item.barcode) parts.push(item.barcode);
+                if (show('category') && item.category) parts.push(item.category);
+                if (show('supplier') && item.supplier) parts.push(item.supplier);
+                if (show('location') && item.locations?.length) parts.push(item.locations.join(' · '));
+                if (!canSell(item, available)) {
+                    option.disabled = true;
+                    parts.push('Unavailable');
+                } else if (show('stock') && Number.isFinite(available)) parts.push(available + ' available');
+                detail.textContent = parts.join(' · ');
+                option.append(name, detail);
+                option.onclick = () => {
+                    if (!dialog.open || option.disabled) return;
+                    selected = item;
+                    dialog.close();
+                };
+                list.append(option);
+            }
+            dialog.addEventListener('close', () => {
+                list.replaceChildren();
+                // Re-establish a caret after the dialog restores focus. Never
+                // select over a partial scan already arriving in search.
+                search.focus();
+                search.setSelectionRange(search.value.length, search.value.length);
+                resolve(selected);
+            }, {once:true, signal});
+            dialog.showModal();
+        });
+    }
+    async function drain() {
+        running = true;
+        busy(true);
+        const failures = [];
+        let changed=false;
+        try {
+            while (queue.length && !signal.aborted) {
+                const code = queue.shift();
+                notice.textContent = t('lang_searching','Searching…');
+                try {
+                    if (code.length > 80) throw Error('Barcode too long. Check the code.');
+                    const matches = await lookup(code);
+                    if (signal.aborted) return;
+                    if (!matches.length) throw Error(t('lang_no_matching_items_try_another_name_or_code','No matching items. Try another name or code.'));
+                    const item = matches.length === 1 ? matches[0] : await choose(matches, code);
+                    if (!item) {
+                        failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
+                    } else if (!canSell(item, remaining(item))) {
+                        changed=true;
+                        missed.set(code,item.name+' · '+t('lang_out_of_stock_2','Out of stock'));
+                    } else {
+                        if (await add(item)) { if(missed.delete(code))changed=true; }
+                        else failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
+                    }
+                } catch (error) {
+                    changed=true;
+                    missed.set(code.length>80 ? code.slice(0,80)+'…' : code,error.message);
+                }
+            }
+        } finally {
+            running = false;
+            if (!signal.aborted) {
+                notice.textContent = failures.join(' / ');
+                if(changed)showMissed();
+                busy(false);
+                ready();
+            }
+        }
+    }
+    function submit(value = search.value) {
+        const code = value.trim();
+        if (!code) return;
+        search.value = '';
+        shelf();
+        if(isSellerBadge(code)){
+            if(seller) seller.scan(code);
+            else {
+                missed.set(t('lang_salesperson','Salesperson'),t('lang_unavailable','Unavailable'));
+                showMissed();
+                search.focus();
+            }
+            return;
+        }
+        queue.push(code);
+        if (!running) void drain();
+    }
+    on(find('#cancel-scan'),'click',()=>dialog.close());
+    on(mode,'click',()=>{
+        mode.setAttribute('aria-pressed', String(!exact()));
+        search.placeholder = exact() ? t('lang_modern_scan', t('lang_barcode_title', 'Scan or type a barcode')) : t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
+        notice.textContent = '';
+        shelf();
+        search.focus();
+    });
+    on(find('#lookup-code'),'click',()=>submit());
+    return {
+        exact, submit, reset,
+        unresolved:()=>missed.size>0,
+        enter() {
+            if (!exact() && !isSellerBadge(search.value) && !/^\d{7,}$/.test(search.value.trim())) return false;
+            submit();
+            return true;
+        }
+    };
+}

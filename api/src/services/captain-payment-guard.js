@@ -72,7 +72,7 @@ async function beginEdit(db, sale) {
       status: 409,
       statusCode: 409,
     });
-  return async () => {
+  const finish = async () => {
     await db
       .collection('sales')
       .updateOne(
@@ -80,5 +80,7 @@ async function beginEdit(db, sale) {
         { $unset: { captain_edit_token: '', captain_edit_until: '' } }
       );
   };
+  finish.token = token;
+  return finish;
 }
 module.exports = { mutable, beginEdit, message };

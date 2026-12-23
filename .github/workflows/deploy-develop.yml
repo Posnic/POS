@@ -54,10 +54,22 @@ jobs:
           npm --prefix frontend install --no-audit --no-fund
           cd frontend && npx gulp build
 
+      - name: Verify AI Assist in the built dashboard
+        working-directory: frontend/public
+        run: |
+          set -eu
+          dashboard=$(grep -oE 'src="script/dashboard\.[[:xdigit:]]+\.js"' dashboard.html | cut -d '"' -f 2)
+          test -s "$dashboard"
+          grep -Fq 'ai-assist-launch' "$dashboard"
+          grep -Fq "${dashboard#script/}" sw.js
+          test -s script/lazy/assist-pdf-worker.mjs
+
       - name: Check discovery files
         run: |
           set -e
           for f in \
+            frontend/public/openapi.json \
+            frontend/public/ai-assist-api.md \
             frontend/public/robots.txt \
             frontend/public/sitemap.xml \
             frontend/public/llms.txt
@@ -195,7 +207,7 @@ jobs:
           BROWSER
           ssh -i ~/.ssh/develop.pem \
             "${{ secrets.DEVELOP_USER }}@${{ secrets.DEVELOP_HOST }}" \
-            'bash -lc "cd ~/posnic-develop/api && npm install --omit=dev --no-audit --no-fund && pm2 reload posnic-develop --update-env || pm2 start server.js --name posnic-develop"'
+            'bash -lc "cd ~/posnic-develop/api && export POSNIC_SANDBOX_NGINX=1 && npm install --omit=dev --no-audit --no-fund && pm2 reload posnic-develop --update-env || pm2 start server.js --name posnic-develop"'
 
       - name: Prove it is actually serving
         run: |

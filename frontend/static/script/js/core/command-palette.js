@@ -49,6 +49,17 @@
 
   var ACTIONS = [
     {
+      name: 'Keyboard sales',
+      group: 'Sales',
+      keywords: 'keyboard till quick new sale touch modern cash barcode',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write');
+      },
+      run: function () {
+        window.open('keyboard-sale.html', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),
@@ -345,7 +356,7 @@
     }
     return true;
   }
-  function commands() {
+  function commands(pagesOnly = false) {
     const list = new Map();
     for (const [name, hash, acl, keywords] of PAGES) {
       if (!aclCan(...acl)) continue;
@@ -449,6 +460,7 @@
           name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS orientation custom size roll narrow 512 dots calibration margins' });
       }
     }
+    if (pagesOnly) return [...list.values()];
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
@@ -956,11 +968,54 @@
       () => {},
     );
   }
+  // Link page labels in plain answer text using destinations from this operator's menu.
+  function linkPageMentions(element) {
+    const text = element.textContent;
+    if (!text) return;
+    const destinations = new Map();
+    function register(label, hash) {
+      if (!label || label.length < 3 || /^(new|add|view all|edit|delete|save|open|print)$/i.test(label)) return;
+      const key = label.trim().toLowerCase();
+      destinations.set(key, destinations.has(key) && destinations.get(key) !== hash ? null : hash);
+    }
+    for (const page of commands(true)) {
+      if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
+      for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
+      if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
+      if (page.hash === 'sales') register('Sales', page.hash);
+      if (page.hash === 'settings/cashbook') {
+        for (const term of ['Cash Book', 'Cashbook', 'Money Out', 'Money In']) register(term, page.hash);
+      }
+    }
+    const labels = [...destinations.keys()].filter(key => destinations.get(key) && text.toLowerCase().includes(key));
+    if (!labels.length) return;
+    const escape = label => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}_/#])(?:' +
+      labels.sort((a,b) => b.length-a.length).map(escape).join('|') + ')(?![\\p{L}\\p{N}_/])', 'giu');
+    const result = document.createDocumentFragment();
+    let end = 0;
+    for (const match of text.matchAll(pattern)) {
+      const label = match[0];
+      // Never fall back to the Money report for an unavailable Cash Book action.
+      if (/^money$/i.test(label) && /^\s+(in|out)\b/i.test(text.slice(match.index + label.length))) continue;
+      if (/^money (in|out)$/i.test(label) && label === label.toLowerCase()) continue;
+      // A lowercase noun in prose ("your sales today") is rarely a navigation instruction.
+      if (!label.includes(' ') && label === label.toLowerCase() && /[a-z]/i.test(label) &&
+          !/\b(?:open|visit|under|choose|go to|select|in)\s+$/i.test(text.slice(0,match.index))) continue;
+      const link = document.createElement('a');
+      link.className = 'assist-page-link';
+      link.href = '#/' + destinations.get(label.toLowerCase());
+      link.textContent = label;
+      result.append(text.slice(end,match.index), link);
+      end = match.index + label.length;
+    }
+    if (end) { result.append(text.slice(end)); element.replaceChildren(result); }
+  }
   function shortcutPages() {
     return commands().filter(entry => entry.hash && !entry.control && !entry.run)
       .map(({ hash, name, group }) => ({ hash, name, group }));
   }
-  PosnicPro.palette = { shortcutPages, open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
+  PosnicPro.palette = { shortcutPages, linkPageMentions, open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
   document.addEventListener('click', (e) => {
     if (e.target.closest('#posnic-header-search, #posnic-mobile-search')) open();
   });

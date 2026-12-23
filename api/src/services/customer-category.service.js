@@ -161,7 +161,7 @@ class CustomerCategoryService {
    * Create new customer category
    * Includes validation and business rules
    */
-  async createCustomerCategory(categoryData) {
+  async createCustomerCategory(categoryData, options = {}) {
     try {
       // Validate required fields
       if (!categoryData.name) {
@@ -191,7 +191,7 @@ class CustomerCategoryService {
       }
 
       // Create category
-      const category = await this.repository.create(categoryData);
+      const category = await this.repository.create(categoryData, options);
 
       return {
         status: true,

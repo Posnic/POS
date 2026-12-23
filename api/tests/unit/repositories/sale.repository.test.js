@@ -133,6 +133,60 @@ const FAKE_LICENSE = '64f9a1c2e3b4d5e6f7000003';
 const FAKE_CUSTOMER = '64f9a1c2e3b4d5e6f7000004';
 const FAKE_ITEM = '64f9a1c2e3b4d5e6f7000005';
 
+describe('returnProductReportPage', () => {
+  test('reads returned products from the page and totals all matching rows', async () => {
+    const collection = (await BaseModel.getDb()).collection('sales');
+    collection.aggregate.mockReturnValue({
+      toArray: jest.fn().mockResolvedValue([
+        {
+          rows: [
+            {
+              _id: { item_id: FAKE_ITEM, item_name: 'Returned product' },
+              item_quantity: 2,
+              total_amount: 30,
+            },
+          ],
+          totals: [{ products: 6, quantity: 10, amount: 120 }],
+        },
+      ]),
+    });
+    const result = await salesRepository.returnProductReportPage(
+      { branchid: FAKE_BRANCH },
+      { limit: 1, page: 2 }
+    );
+    expect(result.status).toBe(true);
+    expect(result.list).toEqual([
+      { _id: FAKE_ITEM, name: 'Returned product', item_quantity: 2, total_amount: 30 },
+    ]);
+    expect(result.summary).toEqual({ quantity: 10, amount: 120 });
+    expect(result.pagination).toEqual({ page: 2, limit: 1, total: 6, pages: 6 });
+    const pipeline = collection.aggregate.mock.calls.at(-1)[0];
+    const facet = pipeline.at(-1).$facet;
+    expect(facet.rows).toEqual([
+      { $sort: { total_amount: -1, '_id.item_id': 1 } },
+      { $skip: 1 },
+      { $limit: 1 },
+    ]);
+    expect(facet.totals[0].$group.amount).toEqual({ $sum: '$total_amount' });
+    expect(facet.totals[0].$group.quantity).toEqual({ $sum: '$item_quantity' });
+    expect(pipeline.find((stage) => stage.$match).$match.$and[0]).toHaveProperty('branch_id.$in');
+  });
+
+  test.each([[], [{ rows: [], totals: [] }]])(
+    'handles empty aggregate results: %j',
+    async (...args) => {
+      const report = args.length === 0 ? [] : args;
+      const collection = (await BaseModel.getDb()).collection('sales');
+      collection.aggregate.mockReturnValue({ toArray: jest.fn().mockResolvedValue(report) });
+      const result = await salesRepository.returnProductReportPage({ branchid: FAKE_BRANCH });
+      expect(result.status).toBe(true);
+      expect(result.list).toEqual([]);
+      expect(result.pagination.total).toBe(0);
+      expect(result.summary).toEqual({ quantity: 0, amount: 0 });
+    }
+  );
+});
+
 describe('SalesRepository', () => {
   test('history preserves edit version and combined seating identity for Captain', async () => {
     const created = new Date('2026-09-30T10:00:00Z'),
@@ -1193,7 +1247,7 @@ describe('SalesRepository', () => {
       collections.sales = mkCol();
       collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([saleDoc]) });
       collections.items = mkCol();
-      collections.items.findOne.mockResolvedValue({
+      collections.items.findOneAndUpdate.mockResolvedValue({
         available_quantity: 10,
         track_inventory: true,
       });
@@ -1201,12 +1255,29 @@ describe('SalesRepository', () => {
       collections.branches.findOne.mockResolvedValue({ stock_management_log: logging });
       const result = await salesRepository.deleteSales([FAKE_ID]);
       expect(result.status).toBe(true);
-      expect(collections.items.updateOne).toHaveBeenCalledWith(expect.any(Object), {
-        $inc: { available_quantity: 2.5 },
-        $set: { updated_date: expect.any(Date) },
-      });
+      expect(collections.items.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ track_inventory: { $in: [true, 'true'] } }),
+        [
+          {
+            $set: {
+              available_quantity: {
+                $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 2.5] }, 9],
+              },
+              updated_date: expect.any(Date),
+            },
+          },
+        ],
+        { returnDocument: 'before', includeResultMetadata: false }
+      );
       const logger = StockLogsRepository.mock.results.at(-1).value;
       expect(logger.createStockLog).toHaveBeenCalledTimes(logging ? 1 : 0);
+      if (logging)
+        expect(logger.createStockLog).toHaveBeenCalledWith(
+          expect.objectContaining({
+            opening_balance: 10,
+            closing_balance: 12.5,
+          })
+        );
     });
 
     test('held sales never restore stock', async () => {
@@ -1224,6 +1295,7 @@ describe('SalesRepository', () => {
       const result = await salesRepository.deleteSales([FAKE_ID]);
       expect(result.status).toBe(true);
       expect(collections.items.updateOne).not.toHaveBeenCalled();
+      expect(collections.items.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     test('deletes sales successfully', async () => {

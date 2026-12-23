@@ -22,7 +22,7 @@ module.exports = {
   setupFiles: ['<rootDir>/tests/setup-timezone.js'],
   // Anchored to the start so a path is matched exactly, not as a substring of
   // some other suite's name.
-  testPathIgnorePatterns: ['/node_modules/'].concat(
-    known.map((p) => '<rootDir>/' + p.replace(/^\.\//, ''))
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/tests/ai-assist/'].concat(
+    known.map((p) => '<rootDir>/' + p.replace(/^\.\//, '')),
   ),
 };

@@ -1,0 +1,373 @@
+const assert=require('node:assert/strict');
+const puppeteer=require('../../../api/node_modules/puppeteer');
+
+async function run(){
+    const restricted=process.argv.includes('--restricted');
+    const fixture=await require('./shop.cjs').start({restricted});
+    let browser,page;
+    try{
+        const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
+        const outlets=branchReview && await branchReview.seed(fixture.db);
+        const large=process.argv.includes('--large');
+        const smallSearch=process.argv.includes('--small-search');
+        if(smallSearch)await fixture.db.collection('items').updateOne({name:'Croissant'},
+            {$set:{barcodes:['8123000001199'],short_code:'BAKE42'}});
+        if(large)await require('./catalogue.cjs').seed(fixture.db);
+        browser=await puppeteer.launch({headless:true});
+        page=await browser.newPage();
+        page.setDefaultTimeout(60000);
+        const errors=[];
+        page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
+        page.on('response',r=>{if(r.status()>=400)console.log(new URL(r.url()).pathname,r.status());});
+        await page.setViewport({width:1366,height:768});
+        process.env.DEMO_MODE='false';
+        await page.goto(fixture.origin+'/public/login.html');
+        await page.waitForSelector('#username',{visible:true});
+        await page.evaluate(()=>{for(const field of ['username','password'])document.getElementById(field).value='';});
+        await page.type('#username','bakery');
+        await page.type('#password',fixture.password);
+        assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
+        await page.click('#login_button');
+        if(branchReview)await branchReview.selectBakery(page);
+        await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--count')){
+            await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
+            assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);
+        }
+        process.env.DEMO_MODE='true';
+        const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
+        const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--startup')){
+            await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+            await page.setCacheEnabled(false);
+            const modules=[];
+            await page.setRequestInterception(true);
+            page.on('request',request=>{
+                const url=new URL(request.url());
+                if(url.pathname.endsWith('.mjs')){
+                    modules.push(url.pathname);
+                    if(modules.length===1)return request.respond({status:503,body:''});
+                }
+                return request.continue();
+            });
+            await open();
+            await page.waitForSelector('#notice button',{timeout:6000});
+            assert.equal(await page.$('#product-query'),null);
+            await page.waitForFunction(()=>document.documentElement.dir==='rtl' &&
+                document.querySelector('#notice button').textContent!=='Try again',{timeout:6000});
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#notice button')),true);
+            await page.keyboard.press('Enter');
+            for(const locale of ['ar','en','ta','de']){
+                if(locale!=='ar'){
+                    await page.evaluate(code=>localStorage.setItem('language_code',code),locale);
+                    await page.reload();
+                }
+                await page.waitForSelector('.keyboard-sale',{timeout:10000});
+                assert.equal(await page.evaluate(()=>document.documentElement.lang),locale);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+            }
+            const entry='/public/script/modern/sandbox.mjs';
+            assert.deepEqual(modules,[entry,'/public/script/modern/language.mjs',...Array(4).fill(entry)]);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('One sale module per cold load, 503 retry and four locales passed');
+            return;
+        }
+        if(process.argv.includes('--wrapped-cash'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
+        const [first]=await Promise.all([response(),open()]);
+        assert.equal(first.status(),restricted?403:200);
+        if(restricted){
+            assert.equal(await page.$('#product-query'),null);
+            console.log('Restricted cashier denied');
+            return;
+        }
+        const session=await first.json();
+        if(large && !process.argv.includes('--minute')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./catalogue.cjs').exercise(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        const {catalog}=session;
+        if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
+        await page.waitForSelector('.keyboard-sale');
+        for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--missed-scan')){
+            await require('./missed-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--layout-search')){
+            const press=k=>page.keyboard.press(k);
+            const chord=async(m,k)=>{await page.keyboard.down(m);await press(k);await page.keyboard.up(m);};
+            const query='#product-query';
+            const note='No sugar · بدون سكر';
+            await press('F2');await page.keyboard.type('Cro');await press('Enter');
+            await page.waitForSelector('#kb-save:enabled');
+            await chord('Alt','8');await page.waitForSelector('#note-editor[open]');
+            await page.keyboard.sendCharacter(note);await chord('Control','Enter');
+            for(const layout of ['modern','grid','keyboard','grid']){
+                await page.select('.layout-choice',layout);
+                assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+                await chord('Alt','8');await page.waitForSelector('#note-editor[open]',{timeout:3500});
+                assert.equal(await page.$eval('#note-editor textarea',el=>el.value),note);
+                await press('Escape');
+                console.log('Preserved',layout);
+            }
+            await press('F2');await page.keyboard.type('Danish');
+            await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('Danish'));
+            for(const width of [1366,390]){
+                await page.setViewport({width,height:768});
+                if(width===390)await page.click('#open-cart');
+                await page.click('#review');
+                const state=()=>page.evaluate(()=>[document.querySelector('#cash').open,document.activeElement.id,
+                    document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd]);
+                assert.deepEqual(await state(),[false,'product-query','Danish',0,6]);
+                assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+                await press('F9');
+                assert.deepEqual(await state(),[false,'product-query','Danish',0,6]);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/review-'+width+'.png'});
+            }
+            await page.click('#scan-notice button');
+            assert.equal(await page.$eval(query,el=>el.value),'');
+            assert.equal(await page.$eval('#cash',el=>el.open),false);
+            await page.click('#open-cart');
+            await page.click('#review');
+            await page.waitForSelector('#cash[open]',{timeout:5000});
+            await press('Escape');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Unresolved query protected across pointer, compact view and F9');
+            return;
+        }
+        if(branchReview){
+            await branchReview.exercise(page,fixture,open,response,outlets);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--reopen')){
+            await require('./reopen.cjs')(page,fixture.db,open);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--compact-cash') || process.argv.includes('--wrapped-cash')){
+            const press=k=>page.keyboard.press(k);
+            const focus=()=>page.evaluate(()=>document.activeElement.id);
+            await page.focus('#product-query');
+            await page.keyboard.sendCharacter('Croissant');
+            await press('Enter');
+            await page.waitForSelector('#kb-save:enabled',{timeout:5000});
+            await page.setViewport({width:675,height:336});
+            await page.waitForSelector('#open-cart',{visible:true});
+            if(process.argv.includes('--wrapped-cash')){
+                await page.evaluate(()=>document.fonts.ready);
+                await page.click('#open-cart');
+            }else{
+                await press('F2');
+                await page.keyboard.type('ZZpending');
+                await press('F9');
+                assert.equal(await page.$eval('#cash',e=>e.open),false);
+                assert.equal(await focus(),'product-query');
+                assert.equal(await page.$eval('#product-query',e=>e.value.slice(e.selectionStart,e.selectionEnd)),'ZZpending');
+                assert.match(await page.$eval('#scan-notice',e=>e.textContent),/Esc/);
+                await press('Escape');
+                assert.equal(await page.$eval('#product-query',e=>e.value),'');
+                assert.equal(await page.$eval('#scan-notice',e=>e.textContent),'');
+            }
+            await press('F9');
+            await page.waitForSelector('#cash-given',{visible:true,timeout:5000});
+            assert.equal(await focus(),'cash-given');
+            assert.ok(await page.evaluate(()=>{
+                const bounds=id=>document.getElementById(id).getBoundingClientRect();
+                return bounds('change-panel').top>=bounds('cash').top &&
+                    bounds('confirm').bottom+4<=bounds('cash').bottom;
+            }));
+            await page.keyboard.type('1');
+            await press('Enter');
+            assert.equal(await focus(),'cash-given');
+            await page.keyboard.type('00');
+            assert.match(await page.$eval('#change-result',e=>e.textContent),/60/);
+            if(process.argv.includes('--wrapped-cash')){
+                const ta=require('../../../languages/ta.json');
+                assert.deepEqual(await page.evaluate(()=>['#cash-title','#cash dl dt:last-of-type',
+                    '#change-panel label','#cash-count summary','#confirm'].map(sel=>document.querySelector(sel).textContent.trim())),
+                    [ta.lang_modern_cash_payment,ta.lang_modern_cash_due,ta.lang_cash_received,ta.lang_denominations,ta.lang_modern_confirm_cash]);
+                await page.keyboard.type('000');
+                await page.evaluate(()=>document.fonts.ready);
+                await page.waitForFunction(()=>{
+                    const bounds=id=>document.getElementById(id).getBoundingClientRect();
+                    return bounds('change-result').height>36 &&
+                        document.querySelector('#cash dl dd:last-child').getBoundingClientRect().top>=bounds('cash').top &&
+                        bounds('confirm').bottom+4<=bounds('cash').bottom;
+                },{timeout:3000});
+                assert.match(await page.$eval('#change-result',e=>e.textContent),/99,960/);
+                assert.equal(await focus(),'cash-given');
+            }
+            await page.keyboard.down('Enter');await page.keyboard.down('Enter');await page.keyboard.up('Enter');
+            assert.equal(await focus(),'confirm');
+            await press('Escape');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.equal(await page.$$eval('.lines>div',els=>els.length),1);
+            assert.deepEqual(errors,[]);
+            console.log('Compact F9, short cash, change, held Enter and cancel passed');
+            return;
+        }
+        if(process.argv.includes('--notice-focus')){
+            const conf=require('node:fs').readFileSync(require.resolve('../../../scripts/sandbox/nginx-develop.conf'),'utf8');
+            const [,markup,script]=conf.match(/sub_filter '<\/body>' '(.*?)<script>(.*?)<\/script>/);
+            await page.evaluate(html=>document.body.insertAdjacentHTML('beforeend',html),markup);
+            await page.addScriptTag({content:script});
+            const focus=()=>page.evaluate(()=>document.activeElement.id);
+            await page.focus('#product-query');
+            await page.click('#pz-sb-ok');
+            assert.equal(await focus(),'product-query');
+            await page.keyboard.press('F3');
+            assert.equal(await focus(),'new-name');
+            await page.keyboard.press('Escape');
+            await page.focus('#product-query');
+            await page.click('#pz-sb');
+            await page.keyboard.press('Tab');
+            assert.equal(await focus(),'pz-sb-ok');
+            await page.keyboard.press('Enter');
+            assert.equal(await focus(),'product-query');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Sandbox dismissal restored scanner focus and F3. Keyboard reopen and dismissal passed');
+            return;
+        }
+        if(smallSearch){
+            assert.equal(session.next,null);
+            for(const term of ['81230000011','BAKE42']){
+                await page.focus('#product-query');
+                await page.keyboard.sendCharacter(term);
+                await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===1,
+                    {timeout:5000});
+                assert.match(await page.$eval('.shelf button',b=>b.innerText),/Croissant/);
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===4,
+                    {timeout:5000});
+            }
+            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
+            assert.deepEqual(errors,[]);
+            // The branch may reassign a label while this till stays open.
+            const items=fixture.db.collection('items');
+            const code='8123000001199';
+            await items.updateOne({name:'Croissant'},{$set:{barcodes:[]}});
+            await items.updateOne({name:'Sourdough'},{$set:{barcodes:[code]}});
+            const scan=async()=>{
+                await page.focus('#product-query');
+                await page.keyboard.sendCharacter(code);
+                await page.keyboard.press('Enter');
+            };
+            await scan();
+            await page.waitForSelector('#kb-save:enabled',{timeout:5000});
+            assert.match(await page.$eval('.lines',el=>el.innerText),/Sourdough/);
+            await items.updateOne({name:'Croissant'},{$set:{barcodes:[code]}});
+            await scan();
+            await page.waitForSelector('#barcode-picker[open]',{timeout:5000});
+            assert.equal((await page.$$('#barcode-options button')).length,2);
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(()=>document.activeElement.id==='product-query');
+            assert.equal(await page.$$eval('.lines>div',rows=>rows.length),1);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Reassigned label and duplicate chooser passed without submitting a sale');
+            console.log('Small catalogue alternate barcode and short code search passed');
+            return;
+        }
+        if(process.argv.includes('--notes')){
+            await require('./sale-notes.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--sale-labels')){
+            await require('./sale-labels.cjs')(page);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--quantity-keys')){
+            if(process.argv.includes('--modern'))await page.select('.layout-choice','modern');
+            await require('./quantity-keys.cjs')(page,['Croissant','Cinnamon Roll']);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--no-customers')){
+            assert.equal(await page.$('#choose-customer,#new-customer'),null);
+            // Startup may already have provisioned the branch's walk-in customer.
+            const snapshot=()=>fixture.db.collection('customers').find().sort({_id:1}).toArray();
+            const before=await snapshot();
+            assert.ok(!before.some(customer=>customer.name==='Denied fixture'));
+            const results=await page.evaluate(async()=>{
+                const status=(method,url,data)=>new Promise(resolve=>window.PosnicPro[method]({
+                    url,data,quietStatuses:[403]
+                },()=>resolve(200),xhr=>resolve(xhr.status)));
+                return [await status('get','customers/getCustomersAjaxList',{query:'Test'}),
+                    await status('post','customers',JSON.stringify({name:'Denied fixture'}))];
+            });
+            assert.deepEqual(results,[403,403]);
+            assert.deepEqual(await snapshot(),before);
+            console.log('Restricted customer actions hidden and denied');
+            return;
+        }
+        if(process.argv.includes('--count')){
+            await require('./denominations.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--customer-keys')){
+            await require('./customer-keys.cjs')(page);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--checkout')){
+            await require('./checkout.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        const count=process.argv.includes('--minute')?60:2;
+        const start=performance.now();
+        const durations=[];
+        for(let i=0;i<count;i++){
+            if(count===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
+            const begin=performance.now();
+            if(!i)await page.focus('#product-query');
+            await page.keyboard.type(i%2?'Cin':'Cro',{delay:35});
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#kb-save:enabled');
+            await page.keyboard.down('Shift');
+            await page.keyboard.press('F9');
+            await page.keyboard.up('Shift');
+            await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
+            durations.push(performance.now()-begin);
+        }
+        const elapsed=performance.now()-start;
+        const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
+        assert.equal(sales.length,count);
+        for(const [i,sale] of sales.entries())assert.equal(Number(sale.sales_total),i%2?60:40);
+        assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
+        assert.deepEqual(errors,[]);
+        durations.sort((a,b)=>a-b);
+        console.log(JSON.stringify({elapsed,count,p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
+        assert.ok(elapsed<60000);
+        await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:true}});
+        const [locked]=await Promise.all([response(),open()]);
+        assert.equal(locked.status(),409);
+        await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:false}});
+        await fixture.db.collection('payment_method').updateOne({},{$set:{enabled:false}});
+        const [unavailable]=await Promise.all([response(),open()]);
+        assert.equal(unavailable.status(),409);
+        process.env.DEMO_MODE='false';
+        const [disabled]=await Promise.all([response(),open()]);
+        assert.equal(disabled.status(),404);
+        console.log('Non-demo gate passed');
+    }catch(error){
+        console.error(await page?.evaluate(()=>document.body.innerText.slice(0,750)));
+        throw error;
+    }finally{
+        await browser?.close();
+        await fixture.close();
+    }
+}
+run().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});

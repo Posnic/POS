@@ -104,3 +104,46 @@ test('a page never declares two specs that could both claim the same tab', () =>
     );
   }
 });
+
+for (const product of [false, true]) {
+  const name = product ? 'returnreceivingproductreport' : 'returnreceivingreport';
+  test(name + ' uses its own page size and only exports a complete result', (t) => {
+    const { JSDOM } = require('jsdom');
+    const html = fs.readFileSync(path.resolve(FRONTEND, '../../../modules/returnreceivingReport.html'), 'utf8');
+    const dom = new JSDOM(html, { runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const $ = require('jquery')(dom.window);
+    const requests = [];
+    const warnings = [];
+    const rendered = [];
+    dom.window.$ = $;
+    dom.window.PosnicPro = {
+      appendReportTableBody() {},
+      local: { get: () => 'paid' },
+      get: (params, resolve) => requests.push({ params, resolve }),
+      alert: (level) => warnings.push(level),
+    };
+    const source = fs.readFileSync(path.join(MODULES_DIR, 'report_receivingreturn.js'), 'utf8');
+    dom.window.eval(source.slice(0, source.indexOf('PosnicPro.returnreceivingreport =')));
+    $('#return_receiving_branch_value').html('<option selected>sample</option>');
+    $('.view_return_receiving_report_daterange').val('01/12/2026-02/12/2026');
+    $('#view_returnreceivingreport_per_page').html('<option selected>10</option>');
+    $('#view_returnreceivingproductreport_per_page').html('<option selected>25</option>');
+    $('#view_' + name).data({ current_page: 2, total: 40 });
+    const load = type => dom.window.loadReceivingCredits(product, type, response => rendered.push(response.data.list.length));
+    const answer = count => ({ type: 'success', data: { total: 40, list: Array(count).fill({}) } });
+    load();
+    assert.equal(requests[0].params.data.limit, product ? 25 : 10);
+    assert.equal(requests[0].params.data.page, 2);
+    requests[0].resolve(answer(product ? 25 : 10));
+    load(name + 'export');
+    assert.equal(requests[1].params.data.page, 1);
+    assert.equal(requests[1].params.data.limit, 40);
+    requests[1].resolve(answer(39));
+    assert.deepStrictEqual(warnings, ['warning']);
+    assert.deepStrictEqual(rendered, [product ? 25 : 10]);
+    load(name + 'export');
+    requests[2].resolve(answer(40));
+    assert.deepStrictEqual(rendered, [product ? 25 : 10, 40]);
+  });
+}

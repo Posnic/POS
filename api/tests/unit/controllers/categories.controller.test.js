@@ -487,7 +487,8 @@ describe('create', () => {
         discount_percentage: 0,
         is_active: true,
         sort_order: 0,
-      })
+      }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
   });
 
@@ -501,7 +502,8 @@ describe('create', () => {
     await controller.create(mockReq({ body: { name: 'Snacks' } }), res, jest.fn());
 
     expect(svc.createCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ created_by: 'admin' })
+      expect.objectContaining({ created_by: 'admin' }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
   });
 
@@ -554,7 +556,8 @@ describe('create', () => {
         branch_id: expect.objectContaining({}),
         branch_name: 'Main Branch',
         license: expect.objectContaining({}),
-      })
+      }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
     const category = svc.createCategory.mock.calls[0][0];
     expect(category.branch_id.toString()).toBe(VALID_ID);

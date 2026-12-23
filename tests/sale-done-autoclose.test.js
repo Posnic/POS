@@ -158,7 +158,7 @@ test('one announcement per sale - the card, never a toast on top of it', () => {
      some action like close from mobile." The toast sat exactly over the
      card's close button on a phone. Errors still toast - the card never
      shows for those. */
-  const at = salesJs.indexOf("balance_view') === 'true')) {");
+  const at = salesJs.indexOf("balance_view') !== 'false')) {");
   assert.ok(at > -1, 'the toast is unconditional again');
   const around = salesJs.slice(at - 400, at + 120);
   assert.match(around, /response\.type === 'success'/);

@@ -14,7 +14,27 @@ with the desktop app. Online payments, cloud services and some integrations need
 [![CI](https://github.com/Posnic/POS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Posnic/POS/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/Posnic/POS?label=stable&color=blue)](https://github.com/Posnic/POS/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Posnic/POS/total?label=downloads&color=brightgreen)](https://github.com/Posnic/POS/releases)
+[![Latest release](https://img.shields.io/github/v/release/Posnic/POS?include_prereleases&label=latest&color=blue)](https://github.com/Posnic/POS/releases/latest)
+[![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
+[![Coverage](https://img.shields.io/badge/coverage-55%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
+[![API](https://img.shields.io/badge/REST%20API-1093%20endpoints-blue)](docs/API.md)
 [![Source licence](https://img.shields.io/badge/source%20licence-AGPL--3.0-blue)](LICENSE)
+[![Package notices](https://img.shields.io/badge/package%20notices-component%20licences-informational)](THIRD-PARTY-NOTICES.md)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/Posnic/POS/releases/latest)
+
+### [⬇ Download for Windows](https://github.com/Posnic/POS/releases/latest) · [macOS](https://github.com/Posnic/POS/releases/latest) · [Linux](https://github.com/Posnic/POS/releases/latest)
+
+[Download Posnic Business for iPhone on the App Store](https://apps.apple.com/in/app/posnic-business/id6818860502)
+
+### [▶ Try the live demo](https://demo.posnic.io) — nothing to install, resets on the hour
+
+Log in as `admin` / `admin`, `manager` / `manager` or `cashier` / `cashier` —
+the login page has one-tap buttons for all three. It is a real supermarket
+shop with a week of sample trading, running the same code as this repository;
+ring up sales, break things freely, and the whole shop is restored on the
+hour. Outbound email, SMS and password changes are switched off there.
+
+[Website](https://www.posnic.com/) · [Product facts](https://www.posnic.com/posnic-facts) · [Package evidence](https://www.posnic.com/assets/posnic-package-license-evidence.json) · [CodeMeta metadata](codemeta.json) · [Citation metadata](CITATION.cff) · [Roadmap](docs/ROADMAP.md) · [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) · [User guide](docs/USER_GUIDE.md) · [Developer guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Discussions](https://github.com/Posnic/POS/discussions)
 
 </div>
 
@@ -244,10 +264,6 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 [Website](https://www.posnic.com/) · [Product facts](https://www.posnic.com/posnic-facts) · [Roadmap](docs/ROADMAP.md) · [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) · [Discussions](https://github.com/Posnic/POS/discussions)
 
-[![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
-[![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
-[![API](https://img.shields.io/badge/REST%20API-992%20endpoints-blue)](docs/API.md)
-
 | | |
 |---|---|
 | [Keyboard checkout](docs/no-mouse-challenge.md) | Run a sale without a mouse, size printed text and try the one-minute challenge |
@@ -255,7 +271,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
 | [Architecture](docs/ARCHITECTURE.md) | How it fits together, and the parts that bite |
-| [REST API](docs/API.md) | 992 endpoints, generated from the routes |
+| [REST API](docs/API.md) | 1093 endpoints, generated from the routes |
 | [Hardware](docs/HARDWARE_MATRIX.md) | Printers, scanners, drawers, scales — and how far each claim is checked |
 | [India e-invoicing](docs/INDIA_EINVOICING_DESIGN.md) | Research, readiness inventory and design for GST e-invoicing as an optional feature; no live IRP submission is built |
 | [India GST return gaps](docs/INDIA_GST_RETURNS_GAPS.md) | What the GST reports compute today, measured against GSTR-1, 3B and 9 |

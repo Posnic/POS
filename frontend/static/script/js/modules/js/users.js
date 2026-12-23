@@ -381,6 +381,10 @@ PosnicPro.users = {
     },
     //This Users Function Used To Add & Edit
     user: function () {
+        if ($('#user_role_id').prop('disabled') && !$('#apiUser').prop('checked')) {
+            PosnicPro.users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+            return;
+        }
         var loader = $(".loader-user");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         PosnicPro.action = 'add';
@@ -783,25 +787,50 @@ PosnicPro.users = {
     },
     // Load the tenant's roles into #user_role_id (GET /roles auto-seeds the
     // defaults), preselect one, and reflect it on the ACL matrix.
-    renderRoleOptions: function (preselectId) {
+    renderRoleOptions: function (preselectId, newEmployee) {
         if (!$('#user_role_id').length) { return; }
         // getUserDetails returns ObjectIds in EJSON form ({$oid: '...'}); an
         // object never matches an <option> value, which showed an assigned role
         // as unset (and a save in that state would null the role out).
         if (preselectId && preselectId.$oid) { preselectId = preselectId.$oid; }
+        var users = PosnicPro.users;
+        var request = users.roleRequest = {};
+        var select = $('#user_role_id').val('').prop('disabled', true).attr('aria-busy', 'true');
+        var failed = function () {
+            if (users.roleRequest !== request) return;
+            select.removeAttr('aria-busy');
+            users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+        };
         PosnicPro.get('roles', function (res) {
+            if (users.roleRequest !== request || select[0] !== $('#user_role_id')[0]) return;
             var roles = (res && res.data) || [];
             if (!Array.isArray(roles)) { roles = []; }
+            roles = roles.filter(Boolean).map(function (r) {
+                return Object.assign({}, r, { _id: (r._id && r._id.$oid) || r._id || r.id });
+            });
             PosnicPro.users.rolesCache = roles;
             var $sel = $('#user_role_id');
             $sel.find('option').not('[value=""]').remove();
             roles.forEach(function (r) {
-                $sel.append('<option value="' + (r._id || r.id) + '">' +
-                    PosnicPro.users._escRole(r.name) + '</option>');
+                $sel.append(new Option(r.name, r._id || r.id));
             });
+            if (newEmployee) {
+                var cashier = roles.filter(function (r) {
+                    return r.is_system === true && r.key === 'cashier' && r.access && r.pos &&
+                        r.pos.discount_apply === false && r.pos.price_override === false && (r._id || r.id);
+                });
+                if (cashier.length !== 1) {
+                    // A missing preset must never turn into a silently submitted Custom employee.
+                    return failed();
+                }
+                preselectId = cashier[0]._id || cashier[0].id;
+                $('#normalUser').prop('checked', true);
+            }
             $sel.val(preselectId || '');
+            if (preselectId && !$sel.val()) return failed();
+            $sel.prop('disabled', false).removeAttr('aria-busy');
             PosnicPro.users.applyRoleToForm($sel.val());
-        });
+        }, failed);
     },
     // The granular till permissions shown on the user form. Mirrors
     // POS_PERMISSIONS in api/src/constants/roles.constants.js.
@@ -858,6 +887,7 @@ PosnicPro.users = {
             return String(r._id || r.id) === String(roleId);
         })[0];
         if (!role || !role.access) { return; }
+        if (role.is_system && role.key === 'cashier' && !$('#users_id').val()) $('#normalUser').prop('checked', true);
         $boxes.prop('checked', false);
         $.each(role.access, function (mod, val) {
             if (val && typeof val === 'object') {
@@ -993,7 +1023,7 @@ PosnicPro.users = {
         // exactly what they get (a picked role overrides this).
         PosnicPro.users.fillPosForm({}, false);
         $('#choose_register').empty().trigger('change');
-        PosnicPro.users.renderRoleOptions('');
+        PosnicPro.users.renderRoleOptions('', !document.getElementById('apiMethod').checked);
         if (document.getElementById('apiMethod').checked) {
             $('#apiMethod').prop('checked', true);
             $('.adminAccessLabel').hide();
@@ -1089,6 +1119,10 @@ PosnicPro.users = {
         $selects.each(function () {
             var $sel = $(this);
             $sel.html(html);
+            $sel.find('option').each(function (index) {
+                var item = list[index];
+                if (item && item.in_use_by_me && item.resume_session_id) $(this).attr('data-session', item.resume_session_id);
+            });
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
                 $note = $('<div class="register-inuse-note" style="display:none;"></div>');
@@ -1096,6 +1130,8 @@ PosnicPro.users = {
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
+                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float';
+                $(field).closest('.form-group').toggle(!$opt.attr('data-session'));
                 if ($opt.data('inuse') && !$opt.data('mine')) {
                     var who = $opt.data('inuseby');
                     $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
@@ -1192,7 +1228,8 @@ PosnicPro.users = {
         let registerNameType = {
             register_name: registerName,
             register_Id: registerId,
-            opening_float: $('#opening_float').val()
+            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
+            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#opening_float').val()
         };
         let params = {
             method: 'POST',
@@ -1214,41 +1251,6 @@ PosnicPro.users = {
                 PosnicPro.alert(response.type, response.message);
             }
         });
-    },
-    //    register cashregister open again 
-    cashregisterOpenForm: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            opening_float: $('#closingopening_float').val()
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                // The sale payload sends cash_register_id, and the server only
-                // accepts the session THIS open created (session locking). The
-                // login-path open sets these; this path forgot to, so sales
-                // went out with a stale session id and were refused with
-                // "register is already open on another device".
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                PosnicPro.users.registerMenuDetails();
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        });
-        return false;
     },
     registerMenuDetails: function () {
         // A browser that has never opened a register here simply has no
@@ -1621,6 +1623,7 @@ PosnicPro.users = {
         }
     },
     defaultMethodAccess: function () {
+        if (!$('#users_id').val() && $('#apiUser').prop('checked')) PosnicPro.users.renderRoleOptions('', true);
         $('#apiUser').prop('checked', false);
         $('#normalUser').prop('checked', true);
         $('.onoffswitch-checkbox').prop('checked', false).css({"cursor": "pointer", "pointer-events": "auto"});
@@ -1635,6 +1638,9 @@ PosnicPro.users = {
             return;
         }
         $('#select_all_checkbox').show();
+        PosnicPro.users.roleRequest = null;
+        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy');
+        PosnicPro.users.applyRoleToForm('');
         $('#adminUser,#normalUser').prop('checked', false);
         $('#apiUser').prop('checked', true).css({"cursor": "pointer", "pointer-events": "auto"});
         $('.onoffswitch-checkbox').prop('checked', false).css({"cursor": "pointer", "pointer-events": "auto"});
@@ -1868,8 +1874,8 @@ PosnicPro.users = {
         }).join('');
         $('#users_api').val(apikey);
     },
-    showPermissionError: function () {
-        var error = $('#checkbox_error').text(PosnicPro.i18n.t('lang_permission_is_required', 'Permission is required')).addClass('error').attr({ role: 'alert', tabindex: '-1' }).show();
+    showPermissionError: function (message) {
+        var error = $('#checkbox_error').text(message || PosnicPro.i18n.t('lang_permission_is_required', 'Permission is required')).addClass('error').attr({ role: 'alert', tabindex: '-1' }).show();
         var access = $('#click_collapse').closest('.accordion');
         access.prepend(error);
         $('#user_form_upload').trigger('record-reveal', [error[0]]);
@@ -1878,6 +1884,10 @@ PosnicPro.users = {
         error[0].scrollIntoView({ block: 'nearest' });
     },
     clickNormalForm: function () {
+        if ($('#user_role_id').prop('disabled')) {
+            PosnicPro.users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+            return;
+        }
 
         var validator = $("#user_form_upload").validate({
             // Tabs and Select2 hide real required controls. Only omit the API account fields.
@@ -2079,6 +2089,7 @@ PosnicPro.users = {
         $('.read-selectall-label,.write-selectall-label,.delete-selectall-label').addClass('badge-danger-inverse');
         $('.read-selectall-label,.write-selectall-label,.delete-selectall-label,.write-select-only-label').removeClass('badge-success-inverse');
         $('#ActiveMethod').prop('checked', true);
+        PosnicPro.users.renderRoleOptions('', true);
         $('.error_users').css('display', 'none');
     },
     accountGoToWebsiteURL: function () {

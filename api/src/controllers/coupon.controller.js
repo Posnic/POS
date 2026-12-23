@@ -92,6 +92,7 @@ class CouponController extends BaseController {
       const { code, billTotal, customerId } = req.body || {};
       const r = await this.service.validate(code, {
         billTotal,
+        lines: req.body?.lines,
         customerId,
         branchId: ctx.branchId,
       });

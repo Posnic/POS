@@ -26,6 +26,17 @@ function approverScope(req) {
     $or: [{ usertype: 'super_admin' }, { 'branch_access.branch_id': branch_id }],
   };
 }
+
+function discountScope(req) {
+  if (req.body.action !== 'discount_apply' || !req.body.checkout) return {};
+  const branch =
+    require('../helpers/sales.helper').resolveBranchId(req.user, req.session) ||
+    require('../models/base.model').currentBranch;
+  return {
+    discountScope: require('../services/checkout-discounts').scope(branch, req.body.checkout),
+  };
+}
+
 class AuthorizationsController extends BaseController {
   // Set/clear a user's manager PIN. Managing PINs ~ managing staff.
   async setManagerPin(req, res) {
@@ -56,6 +67,7 @@ class AuthorizationsController extends BaseController {
         action: req.body.action,
         license: user.license,
         actor: { id: user._id, name: user.username || user.name || user.email },
+        ...discountScope(req),
         entityId: req.body.sale_id || req.body.entity_id || null,
       });
       if (result.status) return this.success(res, result.data, result.message);
@@ -94,6 +106,7 @@ class AuthorizationsController extends BaseController {
         action: req.body.action,
         license: user.license,
         actor: { id: user._id, name: user.username || user.name || user.email },
+        ...discountScope(req),
         entityId: req.body.sale_id || req.body.entity_id || null,
       });
       if (result.status) return this.success(res, result.data, result.message);

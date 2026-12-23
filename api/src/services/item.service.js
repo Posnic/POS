@@ -230,12 +230,11 @@ class ItemService {
         'BMP',
       ];
 
-      const rootDir = path.join(__dirname, '..', '..');
-      // Store item images under the API's /uploads directory so that
-      // URLs like /uploads/item_images/<file> are served correctly by
-      // the existing express static mount and remain compatible with
-      // legacy PHP paths.
-      const uploadBaseDir = require('../utils/uploads-path');
+      const testMediaDir = process.env.NODE_ENV === 'test' && process.env.ASSIST_BETA_MEDIA_DIR;
+      const rootDir = testMediaDir || path.join(__dirname, '..', '..');
+      const uploadBaseDir = testMediaDir
+        ? path.join(rootDir, 'uploads')
+        : require('../utils/uploads-path');
       const itemImagesDir = path.join(uploadBaseDir, 'item_images');
       const publicDir = path.join(rootDir, 'public');
 
@@ -316,6 +315,7 @@ class ItemService {
           fs.copyFileSync(fullPath, rootUploadPath);
         }
 
+        if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
         const publicPath = path.join(publicDir, filename);
         if (!fs.existsSync(publicPath)) {
           fs.copyFileSync(fullPath, publicPath);
@@ -408,9 +408,10 @@ class ItemService {
   /**
    * Create a new item (delegates to legacy itemInsertUpdate via repository)
    */
-  async addItem({ data, branchId, licenseId, user } = {}) {
+  async addItem({ data, branchId, licenseId, user, familyTransaction } = {}) {
     try {
       const context = {
+        familyTransaction,
         branchId,
         licenseId,
         loggedUserId: user?._id || user?.userId || null,
@@ -442,7 +443,7 @@ class ItemService {
    * never visible to anyone, so the recycle bin has no business seeing
    * them. All-or-nothing as far as the shop can observe.
    */
-  async createItemFamily({ data, branchId, licenseId, user } = {}) {
+  async createItemFamily({ data, branchId, licenseId, user, familyTransaction } = {}) {
     const rows = Array.isArray(data && data.items) ? data.items : [];
     const axis = String((data && data.variant_axis) || '').trim();
     const parentName = String((data && data.variant_parent_name) || '').trim();
@@ -501,16 +502,24 @@ class ItemService {
         variant_parent_name: parentName,
       };
 
-      const result = await this.addItem({ data: payload, branchId, licenseId, user });
+      const result = await this.addItem({
+        data: payload,
+        branchId,
+        licenseId,
+        user,
+        familyTransaction,
+      });
       const newId =
         result &&
         result.status === true &&
         result.data &&
         (result.data._id || result.data.id || result.data);
       if (!result || result.status !== true || !newId) {
-        await this.repository
-          .hardDeleteItems(created, { licenseId })
-          .catch((e) => console.error('Family rollback failed:', e.message));
+        // A family in a transaction is rolled back by the caller on failure.
+        if (!familyTransaction)
+          await this.repository
+            .hardDeleteItems(created, { licenseId })
+            .catch((e) => console.error('Family rollback failed:', e.message));
         return {
           status: false,
           data: { failed_variant: payload.variant_value, rolled_back: created.length },
@@ -538,6 +547,9 @@ class ItemService {
       const context = {
         branchId,
         licenseId,
+        ...(typeof data?.expected_item_name === 'string'
+          ? { expectedName: data.expected_item_name }
+          : {}),
         loggedUserId: user?._id || user?.userId || null,
         loggedUserName: user?.name || user?.username || user?.email || 'System',
       };
@@ -884,12 +896,44 @@ class ItemService {
     }
   }
 
-  async quickPatch(id, fields, context) {
+  async quickPatch(id, fields, context, conditions, session, revision, reviewTime) {
+    const writtenAt = revision ? (reviewTime ?? new Date()) : undefined;
     try {
-      return await this.repository.quickPatch(id, fields || {}, context);
+      return await this.repository.quickPatch(
+        id,
+        fields || {},
+        context,
+        conditions,
+        session,
+        revision,
+        writtenAt
+      );
     } catch (error) {
+      if (session) throw error;
+      if (revision && conditions) {
+        // A driver error does not prove the database rejected the write.
+        try {
+          const field = fields.selling_price === undefined ? 'company_price' : 'selling_price';
+          const found = await this.repository.reviewedPriceVersion(
+            id,
+            context,
+            revision,
+            fields[field],
+            writtenAt,
+            field
+          );
+          if (found) return { status: true, reconciled: true, writtenAt: found.updated_date };
+        } catch {
+          /* Leave the outcome unresolved if the read also failed. */
+        }
+      }
       console.error('Error in ItemService.quickPatch:', error);
-      return { status: false, data: null, message: error.message };
+      return {
+        status: false,
+        data: null,
+        message: error.message,
+        ...(revision ? { unconfirmed: true } : {}),
+      };
     }
   }
 
@@ -1318,6 +1362,10 @@ class ItemService {
         message: error.message,
       };
     }
+  }
+
+  withReviewedImport(data, context, operation) {
+    return this.repository.withImportLock(data, context, operation);
   }
 
   async importItems(data = [], context = {}) {

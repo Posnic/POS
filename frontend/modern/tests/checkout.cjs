@@ -1,0 +1,245 @@
+const assert=require('node:assert/strict');
+
+module.exports=async function checkout(page,db){
+    const upi=process.argv.includes('--upi');
+    const press=key=>page.keyboard.press(key);
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
+    const ready=()=>wait('#kb-save:enabled');
+    const type=text=>page.keyboard.type(text,{delay:24});
+    const tabTo=async selector=>{
+        for(let i=0;i<30;i++){
+            if(await page.evaluate(s=>document.activeElement.matches(s),selector))return;
+            await press('Tab');
+        }
+        throw Error('Tab did not reach '+selector);
+    };
+    const name='Sandbox Till Sample';
+    const scan=async()=>{
+        await press('F2');
+        await type('Cro');
+        await press('Enter');
+        await ready();
+    };
+    await scan();
+    if(process.argv.includes('--write-only')){
+        await press('F9');await wait('#cash[open]');
+        await press('Enter');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+        await recoverSplit(page,db,()=>{},1);
+        assert.equal(await page.$('.sandbox-preview,.sandbox-receipt'),null);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        console.log('Write-only cashier recovered one sale without access to preview');
+        return;
+    }
+    await press('F3');
+    await wait('#new-name');
+    await type(name);
+    await press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#customer-entry').open,{timeout:8000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),name);
+    assert.equal(await db.collection('customers').countDocuments({name}),1);
+    await ready();
+    const shot=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'buyer-'+name+'.png')});
+    };
+    await shot('sale');
+    await press('F7');
+    await wait('.sandbox-receipt');
+    const text=await page.$eval('.sandbox-receipt',el=>el.innerText);
+    assert.match(text,/Croissant/);
+    assert.match(text,/Sandbox Till Sample/);
+    assert.doesNotMatch(text,/NaN/);
+    await shot('preview');
+    if(process.env.BOARD)await page.pdf({path:require('node:path').join(process.env.BOARD,'buyer-preview.pdf'),format:'A5'});
+    await page.emulateMediaType('print');
+    assert.equal(await page.$eval('.sandbox-receipt footer',el=>getComputedStyle(el).display),'none');
+    await page.emulateMediaType('screen');
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await scan();
+    await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+    await wait('#customer-picker input');
+    await type('Till Sample');
+    await press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('#customer-picker').open,{timeout:6000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),name);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+    await wait('#customer-picker input');
+    await type('Till Sample');
+    await wait('#customer-picker div button');
+    await press('ArrowDown');await press('Enter');
+    await ready();
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),name);
+    await press('F9');
+    await wait('#split-toggle');
+    // A counted note must survive corrections to the card amount.
+    await tabTo('#cash-count summary');await press('Enter');await press('Tab');
+    await page.waitForFunction(()=>document.activeElement.matches('#cash-count input'),{timeout:5000});
+    await press('1');
+    assert.equal(await page.$eval('#cash-given',e=>e.value),'500.00');
+    await page.keyboard.down('Shift');
+    for(let i=0;i<12 && !await page.evaluate(()=>document.activeElement.id==='split-toggle');i++)await press('Tab');
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'split-toggle');
+    await press('Enter');await type('15');
+    await page.evaluate(()=>document.fonts.ready);
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    const layout=await page.evaluate(()=>{
+        const rect=s=>document.querySelector(s).getBoundingClientRect();
+        return {
+            field:rect('.tender-body').bottom-rect('#split-panel input').bottom,
+            footer:rect('#cash').bottom-rect('#confirm').bottom,
+            count:rect('#cash-count').width/rect('#change-panel').width
+        };
+    });
+    assert.ok(layout.field>=3 && layout.footer>=4 && layout.count>0.95,JSON.stringify(layout));
+    await shot('counted-split');
+    for(const [width,height] of [[675,336],[390,844]]){
+        await page.setViewport({width,height});
+        await page.waitForFunction(()=>document.querySelector('#cash').open);
+        assert.ok(await page.evaluate(()=>{
+            const dialog=document.querySelector('#cash');
+            return dialog.scrollWidth<=dialog.clientWidth+1 &&
+                ['.tender-body','#split-panel > div','#cash-count fieldset'].every(sel=>{
+                    const e=dialog.querySelector(sel);
+                    return e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1;
+                });
+        }));
+        if(width===390)assert.ok(await page.evaluate(()=>{
+            const rect=s=>document.querySelector(s).getBoundingClientRect();
+            return rect('#confirm').bottom+4<=rect('#cash').bottom;
+        }));
+        await shot('counted-'+width);
+    }
+    await page.setViewport({width:1366,height:768});
+    await page.waitForSelector('.keyboard-sale');
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('#split-panel input')));
+    const replace=async text=>{
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await type(text);
+    };
+    const activeId=()=>page.evaluate(()=>document.activeElement.id);
+    const card=()=>page.evaluate(()=>document.activeElement.matches('#split-panel input'));
+    const holdEnter=async()=>{
+        await page.keyboard.down('Enter');
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+    };
+    await replace('41');
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),true);
+    await press('Enter');
+    assert.ok(await card());
+    await replace('40');
+    assert.equal(await page.$eval('#change-panel',e=>e.hidden),true);
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),false);
+    await holdEnter();
+    assert.equal(await activeId(),'confirm');
+    assert.equal(await page.$eval('#cash',el=>el.open),true);
+    await tabTo('#split-panel input');
+    await replace('15');
+    await page.keyboard.down('Shift');await press('Enter');await page.keyboard.up('Shift');
+    assert.ok(await card());
+    await holdEnter();
+    assert.equal(await activeId(),'cash-given');
+    assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
+    await holdEnter();
+    assert.equal(await activeId(),'confirm');
+    assert.equal(await page.$eval('#cash',el=>el.open),true);
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    if(upi){
+        await tabTo('#split-panel input');
+        assert.deepEqual(await page.$$eval('#split-panel label',els=>els.map(e=>e.textContent)),['Card','UPI']);
+        await replace('1.999');await press('Tab');await type('10');await press('Enter');
+        assert.ok(await page.evaluate(()=>{
+            const el=document.activeElement;
+            return el.value==='1.999' && el.selectionStart===0 && el.selectionEnd===5;
+        }));
+        await type('15');await press('Tab');await holdEnter();
+        assert.equal(await activeId(),'cash-given');
+        assert.match(await page.$eval('#change-result',e=>e.textContent),/485/);
+        assert.ok(await page.$eval('#cash dl',e=>e.textContent.includes('UPI')));
+    }
+    await tabTo('#payment-note');await press('Enter');
+    await page.waitForSelector('#note-editor[open]');
+    await page.keyboard.type('Card slip 0123');
+    await page.keyboard.down('Control');await press('Enter');await page.keyboard.up('Control');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
+    await press('Enter');await page.keyboard.type('discard');await press('Escape');
+    await page.waitForSelector('#note-editor:not([open])');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
+    assert.equal(await page.$eval('#cash-notes div',e=>e.textContent),'Card slip 0123');
+    assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),upi?/485/:/475/);
+    const fit=await page.evaluate(()=>Object.fromEntries(['#cash','.tender-body','#cash-notes'].map(selector=>{
+        const el=document.querySelector(selector);
+        return [selector,Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth)];
+    })));
+    assert.ok(Object.values(fit).every(px=>px<=1),JSON.stringify(fit));
+    assert.equal(await page.$$eval('#cash-count input',fields=>new Set(fields.map(e=>e.offsetTop)).size),1);
+    await shot('counted-payment-note');
+    await tabTo('#cash-given');
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+    await type('100');
+    await shot('split');
+    await tabTo('#confirm');
+    if(process.argv.includes('--lost-reply'))await recoverSplit(page,db,shot);
+    else await press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount,{timeout:8000});
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    await tabTo('.sandbox-preview');await press('Enter');
+    await wait('.sandbox-receipt');
+    const rows=await page.$$eval('.sandbox-receipt dl:last-of-type dt',labels=>
+        labels.map(el=>[el.textContent,Number(el.nextElementSibling.textContent.replace(/[^0-9.]/g,''))]));
+    assert.deepEqual(rows.map(row=>row[1]),upi?[15,15,10,100,85]:[25,15,100,75]);
+    if(upi)assert.equal(rows[2][0],'UPI');
+    assert.match(rows[upi?3:2][0],/cash received/i);
+    await shot('change');
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    const sales=await db.collection('sales').find().sort({_id:1}).toArray();
+    assert.equal(sales.length,2);
+    const customer=await db.collection('customers').findOne({name});
+    for(const sale of sales)assert.equal(String(sale.customer_id),String(customer._id));
+    assert.equal(sales[1].payment_description,'Card slip 0123');
+    assert.equal(Number(sales[1].multi_payment.Card),15);
+    assert.equal(Number(sales[1].multi_payment.Cash),upi?15:25);
+    if(upi)assert.equal(Number(sales[1].multi_payment.Upi),10);
+    assert.equal(await db.collection('stocklogs').countDocuments(),2);
+    console.log('Customer creation, lookup, F7 preview and saved split passed');
+};
+
+// Lose only the first response, after the real server has committed the order.
+async function recoverSplit(page,db,shot,expected=2){
+    const session=await page.createCDPSession();
+    const attempts=[];
+    await session.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Response'}]});
+    session.on('Fetch.requestPaused',async ({requestId,request,responseStatusCode})=>{
+        if(request.method==='POST' && new URL(request.url).pathname==='/sales'){
+            attempts.push({payload:JSON.parse(request.postData),status:responseStatusCode});
+            if(attempts.length===1)return session.send('Fetch.failRequest',{requestId,errorReason:'ConnectionClosed'});
+        }
+        await session.send('Fetch.continueRequest',{requestId});
+    });
+    try{
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#cash[data-retrying]',{timeout:12000});
+        await shot('lost-response');
+        assert.equal(await db.collection('sales').countDocuments(),expected);
+        assert.equal(await db.collection('stocklogs').countDocuments(),expected);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+        assert.ok(await page.evaluate(()=>['#payment-note','#cancel','#cash-given','#split-toggle','#split-panel input']
+            .every(s=>document.querySelector(s).disabled)));
+        await page.keyboard.press('Escape');
+        assert.equal(await page.$eval('#cash',e=>e.open),true);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>!document.querySelector('#cash').open,{timeout:12000});
+        assert.equal(attempts.length,2);
+        assert.ok(attempts[0].payload.idempotencyKey);
+        assert.deepEqual(attempts[0].payload,attempts[1].payload);
+        assert.ok(attempts.every(a=>a.status>=200 && a.status<300));
+        assert.equal(await page.$('.sandbox-receipt'),null);
+        console.log('Identical retry after lost response, no automatic preview');
+    }finally{await session.detach();}
+}

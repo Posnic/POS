@@ -587,6 +587,21 @@ test('product image layout supports both sides and absent or unsafe photos retai
     dom.window.close();
 });
 
+test('independent label text presets retain custom sizing without changing bars', async () => {
+    const { w, $, dom } = setup();
+    w.PosnicShelfLabels.open('1');
+    await tick();
+    const bars = [$('#bar-width').val(), $('#bar-height').val(), $('#bar-margin').val()];
+    $('.sl-text-preset[data-size="sl-price-size"]').val('42').trigger('change');
+    assert.equal($('#sl-price-size').val(), '42');
+    $('#sl-name-size').val(19).trigger('input');
+    assert.equal($('.sl-text-preset[data-size="sl-name-size"]').val(), '');
+    $('.sl-text-preset[data-size="bar-fontSize"]').val('16').trigger('change');
+    assert.equal($('#bar-fontSize').val(), '16');
+    assert.deepEqual([$('#bar-width').val(), $('#bar-height').val(), $('#bar-margin').val()], bars);
+    dom.window.close();
+});
+
 test('central product-label settings apply custom media and PDF output without requiring a printer', async () => {
     const { dom, w, $, next } = setup(); const sent = [];
     w.PosnicPro.printSettings = {ready:async()=>{},documentProfile:()=>({paperSize:'custom',widthMm:60,heightMm:40,printerName:'',method:'save-pdf',copies:2,landscape:false,scaling:'actual'})};
@@ -689,20 +704,5 @@ test('roll settings keep placement visible and group adjustments and copies behi
         assert.equal($('#sl-'+id).closest('details').prop('open'),false,id);
     }
     assert.equal($('#sl-print-sample').closest('.sl-live-preview').length,1);
-    dom.window.close();
-});
-
-test('independent label text presets retain custom sizing without changing bars', async () => {
-    const { w, $, dom } = setup();
-    w.PosnicShelfLabels.open('1');
-    await tick();
-    const bars = [$('#bar-width').val(), $('#bar-height').val(), $('#bar-margin').val()];
-    $('.sl-text-preset[data-size="sl-price-size"]').val('42').trigger('change');
-    assert.equal($('#sl-price-size').val(), '42');
-    $('#sl-name-size').val(19).trigger('input');
-    assert.equal($('.sl-text-preset[data-size="sl-name-size"]').val(), '');
-    $('.sl-text-preset[data-size="bar-fontSize"]').val('16').trigger('change');
-    assert.equal($('#bar-fontSize').val(), '16');
-    assert.deepEqual([$('#bar-width').val(), $('#bar-height').val(), $('#bar-margin').val()], bars);
     dom.window.close();
 });
