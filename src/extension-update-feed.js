@@ -14,13 +14,17 @@ async function download(url, limit, fetcher = fetch, authorization) {
   const target = httpsUrl(url);
   const headers = {};
   if (authorization) {
-    const base = new URL(authorization.url);
+    const base = new URL(httpsUrl(authorization.url));
     const destination = new URL(target);
-    if (destination.origin !== base.origin || !destination.pathname.startsWith('/v1/extension-releases/'))
+    const catalogue = '/v1/extension-releases/catalogue';
+    const bundle = /^\/v1\/extension-releases\/[a-z][a-z0-9.-]{2,99}\/[a-f0-9]{64}\/bundle$/;
+    if (base.pathname !== catalogue || base.search || destination.origin !== base.origin ||
+        destination.search || (destination.pathname !== catalogue && !bundle.test(destination.pathname)))
       fail('Private extension download must use the authorized cloud connection.');
-    if (typeof authorization.token !== 'string' || !/^[A-Za-z0-9._~+\/-]{1,512}={0,2}$/.test(authorization.token))
+    const token = authorization.token;
+    if (typeof token !== 'string' || !/^[A-Za-z0-9._~+\/-]{1,512}={0,2}$/.test(token))
       fail('Invalid device credentials. Reconnect this shop.');
-    headers.authorization = 'Bearer ' + authorization.token;
+    headers.authorization = 'Bearer ' + token;
   }
   const response = await fetcher(target, {headers, redirect:'error', signal:AbortSignal.timeout(60000)});
   if (!response.ok) fail('The update server is unavailable. Please try again later.');
@@ -88,7 +92,7 @@ function configuration(cloudFile = process.env.POSNIC_EXTENSION_CLOUD_CONFIG) {
   let authorization;
   let url = process.env.POSNIC_EXTENSION_UPDATE_FEED || require('./extension-update-channel.json').url;
   if (cloudFile && fs.existsSync(cloudFile)) {
-    const cloud = JSON.parse(fs.readFileSync(cloudFile, 'utf8'));
+    const cloud = JSON.parse(require('./extension-file').readExtensionFile(cloudFile, 1024 * 1024));
     if (!cloud.deviceToken || !cloud.deviceId) fail('Reconnect this shop to check private extension updates.');
     const gateway = new URL(httpsUrl(cloud.gatewayUrl));
     if (gateway.pathname !== '/' || gateway.search) fail('Invalid cloud gateway URL.');
@@ -105,14 +109,32 @@ async function read(options = configuration()) {
 }
 function cache(root, envelope, publicKey) {
   // Verify at the write boundary and discard unsigned response metadata.
-  verify(envelope, publicKey);
-  const signed = ({payload, signature}) => ({payload, signature});
-  const record = Array.isArray(envelope.catalogues)
-    ? {catalogues: envelope.catalogues.map(signed)} : signed(envelope);
+  const signed = entry => {
+    if (!entry || typeof entry.payload !== 'string' || typeof entry.signature !== 'string' ||
+        entry.catalogues) fail('Update catalogue signature is invalid.');
+    return {payload:entry.payload, signature:entry.signature};
+  };
+  const catalogues = envelope?.catalogues;
+  if (Array.isArray(catalogues) && catalogues.length > 500) fail('Too many extension catalogues.');
+  const record = Array.isArray(catalogues) ? {catalogues:catalogues.map(signed)} : signed(envelope);
+  const bytes = Buffer.from(JSON.stringify(record));
+  if (bytes.length > 600000) fail('Update exceeds the cache limit.');
+  verify(JSON.parse(bytes), publicKey);
   fs.mkdirSync(root, {recursive:true});
   const destination = path.join(root, '.update-catalogue.json');
   const temporary = destination + '.' + crypto.randomUUID();
-  fs.writeFileSync(temporary, JSON.stringify(record), {mode:0o600, flag:'wx'});
-  fs.renameSync(temporary, destination);
+  const fd = fs.openSync(temporary, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, destination);
+  } catch (error) {
+    try { fs.unlinkSync(temporary); } catch (_) { /* preserve original error */ }
+    throw error;
+  }
 }
 module.exports = {download, verify, configuration, read, cache};
