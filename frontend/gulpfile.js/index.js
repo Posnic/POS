@@ -322,7 +322,7 @@ function copyKeyboardSale() {
     return src(['modern/*.mjs', 'modern/*.css', 'modern/till-keys.js',
         'static/script/js/jquery.min.js', 'static/script/js/core/{ajax,themeManager}.js',
         'static/script/js/modules/js/cash-denominations.js',
-        'static/script/js/modules/js/order-journal.js', 'static/style/css/theme-variables.css'
+        'static/script/js/modules/js/{order-journal,salesperson}.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }
 function copyKeyboardPage() {

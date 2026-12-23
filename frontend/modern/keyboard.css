@@ -23,7 +23,7 @@
 .keyboard-sale :is(header,#products,#sale-cart) button{border-radius:6px;padding:5px 10px;min-height:36px}
 .keyboard-sale header{padding:10px var(--gutter);gap:16px;min-height:60px}
 .keyboard-sale header strong{order:-2;font-size:1.16em}
-.keyboard-sale header strong:before{content:"posnic";font-size:1.25em;letter-spacing:-.045em;color:var(--kb-mark);border-inline-end:var(--edge);padding-inline-end:20px;margin-inline-end:20px}
+.keyboard-sale > header strong:before{content:"posnic";font-size:1.25em;letter-spacing:-.045em;color:var(--kb-mark);border-inline-end:var(--edge);padding-inline-end:20px;margin-inline-end:20px}
 .keyboard-sale header .kb-info{order:-1;margin-inline-end:auto}
 .keyboard-sale header>span,.keyboard-sale #sale-cart #review,.keyboard-sale .cart-heading h1{display:none}
 .keyboard-sale #products{padding:18px var(--gutter) 6px;display:block;overflow:visible;background:var(--kb-wash);position:relative;z-index:2}
