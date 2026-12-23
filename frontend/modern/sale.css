@@ -1742,3 +1742,67 @@
     .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; }
     .modern-sale .sandbox-receipt::backdrop { background:none; }
 }
+.modern-sale #seller-selection .seller-search {
+    margin:auto; inset:0;
+    width:min(462px,calc(100vw - 20px)); max-height:calc(100dvh - 20px);
+    padding:0; border:var(--edge); border-radius:16px;
+    background:var(--paper); color:var(--ink);
+    box-shadow:0 14px 52px #102e2533;
+}
+.modern-sale #seller-selection .seller-search::backdrop { background:#0b231e44; }
+.modern-sale #seller-selection .seller-search[open] {
+    display:flex; flex-direction:column; align-items:stretch; gap:0; overflow:auto;
+}
+.modern-sale #seller-selection .seller-search > * { flex-shrink:0; }
+.modern-sale #seller-selection .seller-search header {
+    display:flex; align-items:center; min-height:44px; padding:0; margin:14px 20px 10px;
+    justify-content:space-between; gap:8px; flex-wrap:wrap;
+}
+.modern-sale #seller-selection .seller-search header strong {
+    font-size:1.31rem; line-height:1.3; white-space:normal; overflow-wrap:anywhere;
+}
+.modern-sale #seller-selection .seller-search header button {
+    color:inherit; padding:0 9px; font-size:.9rem; border:1px solid transparent; background:transparent;
+}
+.modern-sale #seller-selection .seller-search header button:hover { background:var(--tint); border-color:currentColor; }
+.modern-sale #seller-selection .seller-query {
+    display:flex; flex-direction:row; align-items:center; gap:10px; margin:0 20px;
+    border:2px solid var(--ink); border-radius:9px; padding:0 13px; min-height:48px;
+}
+.modern-sale #seller-selection .seller-query:focus-within { box-shadow:0 0 0 4px var(--tint); border-color:var(--accent); }
+.modern-sale #seller-selection .seller-query input {
+    flex:1; width:0; margin:0; border:0; background:transparent; color:inherit;
+    padding:0; font:inherit; outline:0; box-shadow:none;
+}
+.modern-sale #seller-selection .seller-query input::placeholder { color:inherit; opacity:.85; }
+.modern-sale #seller-selection .seller-guide,
+.modern-sale #seller-selection .seller-help {
+    display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between;
+    margin:13px 20px; font-size:.9rem; line-height:1.4; gap:6px;
+}
+.modern-sale #seller-selection .seller-guide small { font-size:inherit; color:inherit; }
+.modern-sale #seller-selection .seller-options {
+    display:block; max-height:min(260px,38dvh); overflow:auto; overscroll-behavior:contain;
+    padding-inline:8px; border-block:var(--edge);
+}
+.modern-sale #seller-selection .seller-options [role=option] {
+    display:flex; align-items:center; flex-wrap:wrap; gap:6px 13px; padding:6px 14px; min-height:52px;
+    border-radius:6px; cursor:pointer; font-weight:600; overflow-wrap:anywhere;
+}
+.modern-sale #seller-selection .seller-options [role=option]:hover { background:var(--soft); }
+.modern-sale #seller-selection .seller-options [aria-selected=true] {
+    background:var(--tint); border-inline-start:3px solid currentColor; padding-inline-start:11px;
+}
+.modern-sale #seller-selection .seller-options bdi:first-child { flex:1 1 8em; min-inline-size:0; }
+.modern-sale #seller-selection .seller-options bdi:nth-child(2) { font: .875rem Consolas,monospace; }
+.modern-sale #seller-selection .seller-options [aria-selected=false] span { display:none; }
+.modern-sale #seller-selection .seller-options span { font-size:.875rem; }
+.modern-sale #seller-selection .seller-options mark { color:inherit; background:color-mix(in srgb,var(--theme-warning-color) 30%,transparent); text-decoration:underline; }
+.modern-sale #seller-selection .seller-search > [role=status]:not(:empty),
+.modern-sale #seller-selection .seller-options p { display:block; margin:12px 20px; overflow-wrap:anywhere; }
+@media(max-width:480px){
+    .modern-sale #seller-selection .seller-search :is(header,.seller-query,.seller-guide,.seller-help) { margin-inline:14px; }
+    .modern-sale #seller-selection .seller-search header strong { font-size:1.16rem; }
+    .modern-sale #seller-selection .seller-search .seller-guide { font-size:.8rem; }
+    .modern-sale #seller-selection .seller-options span { display:none; }
+}

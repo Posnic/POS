@@ -15,7 +15,7 @@ async function run(){
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
         const salesTeam=process.argv.includes('--seller') && require('./seller.cjs');
-        if(salesTeam)await salesTeam.seed(fixture.db);
+        if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');

@@ -6267,5 +6267,13 @@
   "lang_supplier_invoices_and_payments": "供应商 · 发票 + 付款",
   "lang_system_payment": "系统 &amp; 付款",
   "lang_modern_customer_saved_now": "客户信息将立即保存，即使取消销售也会保留。",
-  "lang_modern_customer_unconfirmed": "无法确认是否已保存。请先搜索客户，再决定是否重试。"
+  "lang_modern_customer_unconfirmed": "无法确认是否已保存。请先搜索客户，再决定是否重试。",
+  "lang_choose_seller": "选择销售员",
+  "lang_seller_query": "姓名、编号或工牌",
+  "lang_seller_me": "我",
+  "lang_seller_scheduled": "已排班",
+  "lang_seller_required": "必须选择销售员。收银员仍保持登录。",
+  "lang_seller_optional": "收银员仍保持登录。",
+  "lang_seller_unassign": "暂不分配",
+  "lang_move": "移动"
 }

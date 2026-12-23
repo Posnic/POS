@@ -1,3 +1,4 @@
+import { sellerSearch } from './seller-search.mjs';
 import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
@@ -240,8 +241,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     const sellerMount=get('#seller-selection');
     const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
         if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
-    },t);
-    seller?.applyCode?.classList.add('primary');
+    },t,options=>sellerSearch({...options,locale}));
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     let points;

@@ -1,6 +1,7 @@
 // Shared by Classic and Modern. The sale API validates the selection again.
 (function (host) {
-  host.salespersonPicker = function (mount, client, previous, focusItems) {
+  host.salespersonPicker = function (mount, client, previous, focusItems, translate, view) {
+    const t = typeof translate === "function" ? translate : (_, text) => text;
     let generation = 0,
       pending = true,
       queuedBadge,
@@ -8,9 +9,6 @@
       selected,
       people = [],
       invalid = false;
-    const select = document.createElement("select");
-    select.className = "form-control";
-    select.setAttribute("aria-label", "Salesperson");
     const input = document.createElement("input");
     input.placeholder = "Scan badge or type code";
     input.setAttribute("aria-label", input.placeholder);
@@ -24,16 +22,11 @@
     trigger.setAttribute("aria-haspopup", "dialog");
     trigger.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M9 3h6v4H9zM8 18c0-4 8-4 8 0"/><circle cx="12" cy="12" r="2"/></svg><span aria-live="polite"><lang class="lang_seller">Seller</lang></span>';
     const caption = trigger.querySelector("span");
+    if (view) caption.textContent = t("lang_seller", "Seller");
     const picker = document.createElement("dialog");
     picker.className = "seller-picker";
     picker.setAttribute("aria-label", "Salesperson");
     picker.innerHTML = '<header><strong><lang class="lang_salesperson">Salesperson</lang></strong><button type="button" aria-label="Close salesperson selector" data-t-aria-label="lang_close_salesperson_selector">×</button></header><p><lang class="lang_scan_a_badge_in_item_search_or_enter_a_cod">Scan a badge in item search or enter a code below.</lang></p>';
-    const entry = document.createElement("div");
-    const applyCode = document.createElement("button");
-    applyCode.type = "button";
-    applyCode.textContent = "Apply";
-    applyCode.onclick = () => scan(input.value);
-    entry.append(input, applyCode);
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "seller-clear";
@@ -44,18 +37,84 @@
       close();
       focusItems?.();
     };
-    picker.append(entry, select, message, clear);
+    function choose(person) {
+      if (pending || !mode || !picker.open) return;
+      input.value = "";
+      selectPerson(person);
+      close();
+      focusItems?.();
+    }
+    // Classic keeps its native control. Modern supplies the roster view only.
+    function classicRoster() {
+      const select = document.createElement("select");
+      select.className = "form-control";
+      select.setAttribute("aria-label", "Salesperson");
+      const entry = document.createElement("div");
+      const applyCode = document.createElement("button");
+      applyCode.type = "button";
+      applyCode.textContent = "Apply";
+      applyCode.onclick = () => scan(input.value);
+      entry.append(input, applyCode);
+      picker.append(entry, select, message, clear);
+      select.add(new Option("Loading salespeople…", ""));
+      select.setAttribute("title", "Salesperson");
+      select.onchange = () => choose(people.find((x) => x.code === select.value));
+      input.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          scan(input.value);
+        }
+      };
+      return {
+        set selected(person) { select.value = person?.code || ""; },
+        set disabled(value) { select.disabled = value; },
+        load() {
+          select.replaceChildren(
+            new Option(
+              mode === "required"
+                ? "Choose salesperson"
+                : "Salesperson · Unassigned",
+              "",
+            ),
+          );
+          people.forEach((p) =>
+            select.add(
+              new Option(
+                p.name +
+                  " · " +
+                  p.code +
+                  (p.self ? " (Me)" : "") +
+                  (p.scheduled ? " · Scheduled" : ""),
+                p.code,
+              ),
+            ),
+          );
+        },
+      };
+    }
+    const control = view ? view({ picker, input, message, clear, choose, scan, t }) : classicRoster();
+    control.disabled = true;
     const close = () => { if (picker.open) picker.close(); };
     picker.querySelector("button").onclick = close;
+    if (view) picker.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        input.value = "";
+        close();
+      }
+    });
     picker.onclick = (e) => {
       if (e.target !== picker) return;
       const r = picker.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
     };
-    picker.onclose = () => { input.value = ""; };
+    picker.onclose = () => { if (!picker.open) { input.value = ""; control.close?.(); } };
     function openPicker() {
       if (!mount.isConnected || mount.hidden) return;
       if (!picker.open) picker.showModal();
+      if (view) { control.open(); input.focus(); return; }
       const r = trigger.getBoundingClientRect();
       picker.style.left = Math.max(8, Math.min(innerWidth - picker.offsetWidth - 8, r.right - picker.offsetWidth)) + "px";
       picker.style.top = Math.max(8, r.bottom + 8 + picker.offsetHeight < innerHeight ? r.bottom + 8 : r.top - picker.offsetHeight - 8) + "px";
@@ -64,10 +123,10 @@
     trigger.onclick = openPicker;
     mount.replaceChildren(trigger, picker);
     mount.hidden = false;
-    select.add(new Option("Loading salespeople…", ""));
+
     function apply(p) {
       selected = p;
-      const label = host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
+      const label = view ? t("lang_seller", "Seller") : host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
       caption.textContent = p?.name || label + (mode === "required" ? " *" : "");
       if (p) {
         const badge = document.createElement("small");
@@ -78,7 +137,7 @@
       trigger.title = p ? p.name + " · " + p.code : "Scan a salesperson badge or choose a seller";
       trigger.classList.toggle("assigned", !!p);
       trigger.classList.remove("invalid");
-      select.value = p?.code || "";
+      control.selected = p;
       invalid = false;
       message.textContent = "";
     }
@@ -116,7 +175,7 @@
       trigger.classList.remove("assigned");
       trigger.classList.add("invalid");
       message.textContent = text;
-      select.value = "";
+      control.selected = null;
       selected = null;
     }
     function scan(code) {
@@ -142,12 +201,12 @@
       clear.hidden = true;
       caption.textContent = "Checking…";
       trigger.classList.remove("assigned", "invalid");
-      select.disabled = true;
+      control.disabled = true;
       input.value = "";
       message.textContent = "Checking salesperson…";
       const reject = () => {
         if (id === generation) {
-          select.disabled = false;
+          control.disabled = false;
           if (!mount.contains(trigger)) return;
           error("Unknown or inactive seller. Choose again.");
           openPicker();
@@ -159,7 +218,7 @@
           if (id !== generation || !mount.contains(trigger)) return;
           const p = people.find((x) => x.id === res.data?.id);
           if (!p) return reject();
-          select.disabled = false;
+          control.disabled = false;
           pending = false;
           selectPerson({
             ...p,
@@ -171,49 +230,16 @@
         reject,
       );
     }
-    select.setAttribute("title", "Salesperson");
-    select.disabled = true;
-    select.onchange = () => {
-      input.value = "";
-      selectPerson(people.find((x) => x.code === select.value));
-      close();
-      focusItems?.();
-    };
-    input.onkeydown = (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        scan(input.value);
-      }
-    };
     input.autofocus = true;
     client.get(
       { url: "sales-team/lookup", data: {} },
       function (res) {
-        if (!mount.contains(select)) return;
+        if (!mount.contains(trigger)) return;
         if (!res.data?.people) return error("Reload Sales Team.");
         ({ people, mode } = res.data);
-        select.disabled = false;
-        select.replaceChildren(
-          new Option(
-            mode === "required"
-              ? "Choose salesperson"
-              : "Salesperson · Unassigned",
-            "",
-          ),
-        );
-        people.forEach((p) =>
-          select.add(
-            new Option(
-              p.name +
-                " · " +
-                p.code +
-                (p.self ? " (Me)" : "") +
-                (p.scheduled ? " · Scheduled" : ""),
-              p.code,
-            ),
-          ),
-        );
+        const browsing = view && picker.open;
+        control.load(people, mode);
+        control.disabled = false;
         const earlyScan = queuedBadge;
         reset();
         if (previous) {
@@ -223,6 +249,7 @@
             error("Previous salesperson is inactive. Choose again.");
         }
         if (earlyScan) scan(earlyScan);
+        else if (browsing) openPicker();
       },
       () => error("Sales Team unavailable. Reload the sale."),
     );
@@ -244,7 +271,7 @@
       reset() {
         previous = null;
         reset();
-        select.disabled = !mode;
+        control.disabled = !mode;
       },
       scan,
       valid,

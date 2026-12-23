@@ -6345,5 +6345,13 @@
   "lang_supplier_invoices_and_payments": "مورد · الفواتير + المدفوعات",
   "lang_system_payment": "النظام &amp; الدفع",
   "lang_modern_customer_saved_now": "سيُحفظ العميل الآن وسيبقى سجله حتى لو ألغيت البيع.",
-  "lang_modern_customer_unconfirmed": "تعذّر تأكيد الحفظ. ابحث عن العميل قبل المحاولة مرة أخرى."
+  "lang_modern_customer_unconfirmed": "تعذّر تأكيد الحفظ. ابحث عن العميل قبل المحاولة مرة أخرى.",
+  "lang_choose_seller": "اختيار البائع",
+  "lang_seller_query": "الاسم أو الرمز أو البطاقة",
+  "lang_seller_me": "أنا",
+  "lang_seller_scheduled": "ضمن المناوبة",
+  "lang_seller_required": "اختيار البائع مطلوب. يبقى أمين الصندوق مسجلاً.",
+  "lang_seller_optional": "يبقى أمين الصندوق مسجلاً.",
+  "lang_seller_unassign": "بدون تعيين",
+  "lang_move": "تنقّل"
 }

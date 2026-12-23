@@ -6345,5 +6345,13 @@
   "lang_supplier_invoices_and_payments": "Lieferant · Rechnungen + Zahlungen",
   "lang_system_payment": "System &amp; Zahlung",
   "lang_modern_customer_saved_now": "Der Kunde wird sofort gespeichert und bleibt auch bei einem Verkaufsabbruch erhalten.",
-  "lang_modern_customer_unconfirmed": "Speichern nicht bestätigt. Suchen Sie vor einem erneuten Versuch nach dem Kunden."
+  "lang_modern_customer_unconfirmed": "Speichern nicht bestätigt. Suchen Sie vor einem erneuten Versuch nach dem Kunden.",
+  "lang_choose_seller": "Verkaufsperson auswählen",
+  "lang_seller_query": "Name, Code oder Ausweis",
+  "lang_seller_me": "Ich",
+  "lang_seller_scheduled": "Eingeteilt",
+  "lang_seller_required": "Auswahl erforderlich. Die Kassenanmeldung bleibt bestehen.",
+  "lang_seller_optional": "Die Kassenanmeldung bleibt bestehen.",
+  "lang_seller_unassign": "Nicht zuweisen",
+  "lang_move": "Navigieren"
 }
