@@ -920,8 +920,10 @@ describe('ItemRepository', () => {
       const terms = filter.$and;
       expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 0 } });
       expect(terms).toContainEqual({ available_for_sale: { $ne: false } });
-      expect(terms).toContainEqual(require('../../../src/services/ask-posnic-catalog').activeCatalog());
-      const pattern = terms.find(t => t.$or).$or.find(t => t.name).name;
+      expect(terms).toContainEqual(
+        require('../../../src/services/ask-posnic-catalog').activeCatalog()
+      );
+      const pattern = terms.find((t) => t.$or).$or.find((t) => t.name).name;
       expect(pattern.test('large a+b')).toBe(true);
       expect(pattern.test('aaab')).toBe(false);
     });
@@ -934,11 +936,13 @@ describe('ItemRepository', () => {
         { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
       );
       const terms = col.find.mock.calls[0][0].$and;
-      expect(String(terms.find(t => t._id)._id)).toBe(itemId);
-      expect(String(terms.find(t => t.license).license)).toBe(String(FAKE_LICENSE));
-      expect(String(terms.find(t => t['branch_access.branch_id'])['branch_access.branch_id'])).toBe(String(FAKE_BRANCH));
+      expect(String(terms.find((t) => t._id)._id)).toBe(itemId);
+      expect(String(terms.find((t) => t.license).license)).toBe(String(FAKE_LICENSE));
+      expect(
+        String(terms.find((t) => t['branch_access.branch_id'])['branch_access.branch_id'])
+      ).toBe(String(FAKE_BRANCH));
       expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 12.75 } });
-      expect(terms.some(t => t.$or)).toBe(false);
+      expect(terms.some((t) => t.$or)).toBe(false);
     });
     test('returns search results', async () => {
       col.find.mockReturnValue(mkChain([{ name: 'A' }]));

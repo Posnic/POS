@@ -4379,7 +4379,14 @@ class ItemRepository extends BaseModel {
 
       if (params.itemId) {
         if (typeof params.itemId !== 'string' || !/^[a-f0-9]{24}$/i.test(params.itemId)) {
-          return { status: true, list: [], total: 0, current_page: page, total_pages: 0, per_page: limit };
+          return {
+            status: true,
+            list: [],
+            total: 0,
+            current_page: page,
+            total_pages: 0,
+            per_page: limit,
+          };
         }
         filter.$and.push({ _id: new ObjectId(params.itemId) });
       } else if (params.search) {
