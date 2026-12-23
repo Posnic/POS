@@ -2338,10 +2338,16 @@ for(const [kind,question,permission] of [
   ['price','Edit SKU 0007 to Rs75','item'],
   ['tax','Add tax Counter GST at 7.5%','setting'],
   ['cash','Sell 2 x Coke 300 ml for cash','sales'],
+  ['card','Sell 2 x Coke 300 ml for card','sales'],
+  ['upi','Sell 2 x Coke 300 ml for UPI','sales'],
+  ['split','Sell 2 x Coke 300 ml pay 40 cash, 50 by card and the rest via UPI','sales'],
   ['receipt-footer','Set the receipt footer to Please visit again','setting'],
   ['receipt-auto-print','add auto print for sales','setting'],
   ['response-language','Change response language to Tamil','setting'],
 ])test('reviewed business request rechecks current mode and write permission · '+kind,async t=>{
+  const checkout=permission==='sales';
+  const mode={cash:'Cash',card:'Card',upi:'Upi',split:'Mixed'}[kind];
+  const allocation={Cash:40,Card:50,Upi:20};
   const branches=db.collection('branches');
   const original=await branches.findOne({_id:branch});
   const customer=new ObjectId();
@@ -2370,22 +2376,34 @@ for(const [kind,question,permission] of [
   if(kind==='customer')t.after(()=>customers.deleteMany({...scope,phone:'2025550168',created_by_id:owner}));
   if(kind==='category')await db.collection('users').updateOne({_id:owner},{$set:{'access.category':{read:true,write:true}}});
   const fields=['categories','items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
-  if(kind==='cash'){
+  if(checkout){
     const register=new ObjectId();
     const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
     const {insertedId}=await db.collection('cashregister').insertOne({...scope,register_id:register,
       register_status:'Opened',current_user_id:owner,lock_device_id:device,register_sales:[],opening_float:100});
     t.after(()=>db.collection('cashregister').deleteOne({_id:insertedId}));
-    await branches.updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:register}]}});
+    await branches.updateOne({_id:branch},{$set:{country:'India',currency:'INR',currencyCode:'INR',currencyDigits:2,cash_register_enable:true,register:[{register_id:register}]}});
   }
   async function snapshot(){
     const data={};
     for(const name of fields)data[name]=await db.collection(name).find({}).sort({_id:1}).toArray();
+    if(checkout)data.checkouts=await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:owner}).sort({_id:1}).toArray();
     data.language=(await db.collection('ask_posnic_preferences').findOne({license:String(license)}))?.response_language;
     return data;
   }
   await setMode('ask');
   const before=await snapshot();
+  let cancelled;
+  if(checkout){
+    const draft=await ask(question);
+    const route='cash-sales/'+draft.cash_review+'/';
+    const payload={revision:draft.revision};
+    const abandoned=await post(route+'cancel',payload);
+    assert.equal(abandoned.cancelled,true);
+    await post(route+'confirm',payload,{status:403});
+    cancelled=await snapshot();
+    assert.deepEqual(cancelled,before,'cancelled checkout changed business records');
+  }
   const preview=await ask(question);
   if(useDefault){
     const field=taxType==='exclusive'?'additionalTax':'includedTax';
@@ -2394,7 +2412,7 @@ for(const [kind,question,permission] of [
   const setting=preview.setting_review;
   if(setting)assert.equal(setting.route,kind);
   else assert.match(String(preview.cash_review||preview.proposal),/^[a-f0-9]{24}$/i,preview.answer);
-  const path=setting?setting.route:kind==='cash'?'cash-sales/'+preview.cash_review+'/confirm':'reviews/'+preview.proposal+'/confirm';
+  const path=setting?setting.route:checkout?'cash-sales/'+preview.cash_review+'/confirm':'reviews/'+preview.proposal+'/confirm';
   const body=setting?{...setting.payload,...preview.setting_approval}:{};
   const statuses=[];
   const submit=status=>call(assistant+path,{method:setting?'PATCH':'POST',body,status,envelope:true,
@@ -2402,6 +2420,7 @@ for(const [kind,question,permission] of [
   const checks=[];
   const digest=data=>crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
   const snapshots={before:digest(before)};
+  if(checkout)snapshots.cancelled=digest(cancelled);
   async function unchanged(stage){
     const current=await snapshot();
     for(const key of Object.keys(before))assert.deepEqual(current[key],before[key],stage+' changed '+key);
@@ -2423,12 +2442,17 @@ for(const [kind,question,permission] of [
   const after=await snapshot();
   let settlement,catalog;
   const product=after.items.find(i=>i._id.equals(id));
-  if(kind==='cash'){
+  if(checkout){
     assert.equal(after.sales.length,1);
     const [bill]=after.sales;
     assert.equal(bill.sales_total,110);
     assert.equal(bill.payment_status,'Paid');
-    assert.equal(bill.payment_mode,'Cash');
+    assert.equal(bill.payment_mode,mode);
+    assert.equal(String(bill._id),saved.data.sales_id);
+    if(kind==='split'){
+      assert.deepEqual(preview.receipt_summary.allocation,allocation);
+      assert.deepEqual(bill.multi_payment,allocation);
+    }
     assert.equal(String(bill.customer_id),String(customer));
     const expected=2*50+2*50*10/100;
     assert.equal(product.available_quantity,8);
@@ -2438,11 +2462,20 @@ for(const [kind,question,permission] of [
     assert.deepEqual([movement.opening_balance,movement.closing_balance],[10,8]);
     const payments=after.cashregister.flatMap(till=>till.register_sales);
     assert.equal(payments.length,1);
-    assert.equal(String(payments[0].sales_id),String(bill._id));
+    const receiptMatched=String(payments[0].sales_id)===String(bill._id);
+    assert.equal(receiptMatched,true);
     assert.equal(payments[0].register_amount,expected);
+    assert.equal(payments[0].register_paymentmode,mode);
+    if(kind==='split')assert.deepEqual(payments[0].multi_payment,allocation);
     assert.equal(Number(bill.payment_pending),0);
-    settlement={expected,paid:payments[0].register_amount,pending:bill.payment_pending,
-      paymentCount:payments.length,receiptMatched:true,opening:movement.opening_balance,closing:movement.closing_balance};
+    assert.equal(after.checkouts.length,before.checkouts.length+1);
+    const audit=after.checkouts.find(row=>row.entity_id===saved.data.sales_id);
+    assert.equal(audit.amount,expected);
+    settlement={expected,mode:bill.payment_mode,registerMode:payments[0].register_paymentmode,
+      auditAmount:audit.amount,...(kind==='split'?{allocation:bill.multi_payment,registerAllocation:payments[0].multi_payment}:{}),
+      paid:payments[0].register_amount,pending:bill.payment_pending,
+      paymentCount:payments.length,receiptMatched,auditCount:after.checkouts.length-before.checkouts.length,
+      opening:movement.opening_balance,closing:movement.closing_balance};
   }else if(availability){
     assert.equal(preview.catalog_kind,kind);
     assert.equal(saved.data.itemId,String(id));
@@ -2516,14 +2549,18 @@ for(const [kind,question,permission] of [
   }
   snapshots.restored=digest(after);
   if(!setting){
-    await submit(200);
+    const repeated=await submit(200);
+    if(checkout){
+      assert.equal(repeated.data.duplicate,true);
+      assert.equal(repeated.data.sales_id,saved.data.sales_id);
+    }
     const replay=await snapshot();
     assert.deepEqual(replay,after,'retry changed business records');
     snapshots.retry=digest(replay);
   }
   if(process.env.ASSIST_REVIEW_MATRIX){
     fs.appendFileSync(process.env.ASSIST_REVIEW_MATRIX,JSON.stringify({
-      kind,question,permission,checks,operation:setting?kind:kind==='cash'?'cash-sales':'reviews',
+      kind,question,permission,checks,operation:setting?kind:checkout?'cash-sales':'reviews',
       result:saved.type,retried:!setting,settlement,catalog,
       snapshots,approvalStatuses:{readOnly:statuses[0],writeRemoved:statuses[1],restored:statuses[2],retry:statuses[3]},
       records:Object.fromEntries(fields.map(name=>[name,[before[name].length,after[name].length]])),

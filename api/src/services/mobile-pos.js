@@ -900,7 +900,8 @@ async function finish(db, intent, c, deps = {}) {
     const amount = sale.total / 100,
       tax = sale.tax / 100,
       at = new Date(sale.createdAt);
-    const number = await repository.generateSalesIdForBranch(c.branchId);
+    const numberingContext = { db, license: c.license };
+    const number = await repository.generateSalesIdForBranch(c.branchId, { numberingContext });
     const doc = new Sale({
       _id: intent.serverId,
       license: c.license,
@@ -969,10 +970,21 @@ async function finish(db, intent, c, deps = {}) {
         'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
       printing_address: c.branch.printing_address || '',
     });
-    try {
-      await doc.save();
-    } catch (e) {
-      if (e.code !== 11000 || !(await Sale.findById(intent.serverId).lean())) throw e;
+    // Counters are per branch, but bill numbers are unique across the licence.
+    // Keep the journal identity fixed, even when a sibling branch took a number.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await doc.save();
+        break;
+      } catch (e) {
+        if (e.code !== 11000 && e.code !== 11001) throw e;
+        if (await Sale.findById(intent.serverId).lean()) break;
+        if (attempt >= 5 || !repository.isDuplicateSalesIdError(e)) throw e;
+        doc.sales_id = await repository.generateSalesIdForBranch(c.branchId, {
+          numberingContext,
+          reseed: true,
+        });
+      }
     }
     document = await Sale.findById(intent.serverId).lean();
   }
