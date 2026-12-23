@@ -1092,7 +1092,19 @@ PosnicPro.sales.view = {
                 $('#receipt_wrapper').removeClass('receipt_small receipt_medium receipt_large receipt_extra_large');
                 let print_size = data.printing_size || PosnicPro.local.get('printing_size');
                 $('#receipt_wrapper').addClass(print_size);
-                $('.print_store_address').html(data.printing_address);
+                var receiptFields = window.PosnicReceiptDesign;
+                var address = receiptFields ? receiptFields.storeAddress(data) : data.printing_address;
+                $('.print_store_address').text(address || '').each(function () {
+                    var field = jQuery(this);
+                    field.next('br').toggle(!!address);
+                    if (field.parent().is('li') && field.siblings().length === 0) field.parent().toggle(!!address);
+                });
+                $('.header-content').each(function () {
+                    var field = jQuery(this);
+                    var header = receiptFields ? receiptFields.optionalStoreText(field.text()) : field.text();
+                    if (!header) field.empty();
+                    if (field.parent().is('li') && field.siblings().length === 0) field.parent().toggle(!!header);
+                });
                 var branchGstin = (data.branch_gstin_number || '').toString().trim();
                 var registrationLabel = window.PosnicReceiptDesign ? window.PosnicReceiptDesign.taxRegistrationLabel(data, PosnicPro.local.get('country_setting')) : 'Tax ID';
                 $('.print_store_gst').text(branchGstin).attr('data-tax-label', registrationLabel);

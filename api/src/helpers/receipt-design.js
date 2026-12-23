@@ -369,7 +369,20 @@
     });
     return out;
   }
+  // Older installs persisted these display markers in optional shop fields.
+  // Only match whole values so a real name such as "Default Market" survives.
+  function optionalStoreText(value) {
+    const text = String(value == null ? '' : value).trim();
+    return /^(default|not provided|not available|not set|n\/a|null|undefined)$/i.test(text)
+      ? ''
+      : text;
+  }
+  function storeAddress(data) {
+    return optionalStoreText(data.printing_address) || optionalStoreText(data.store_address);
+  }
   return {
+    optionalStoreText: optionalStoreText,
+    storeAddress: storeAddress,
     numberLocale: numberLocale,
     countryCode: countryCode,
     taxLabel: taxLabel,
