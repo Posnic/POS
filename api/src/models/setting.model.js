@@ -3601,7 +3601,11 @@ class SettingModel extends BaseModel {
       const mongoDate = new Date();
 
       // Denom collection stores branch_id as string, license as ObjectId
+      // A sync reader must see the legacy fields and their stable ID in the same insert.
+      const lastInsertedId = new ObjectId();
       const insertData = {
+        _id: lastInsertedId,
+        cash_fields: [{ field_id: lastInsertedId, field_value: data.denom_value }],
         branch_id: this.branchId.toString(),
         branch_name: branch_name,
         denom_value: parseFloat(data.denom_value), // Primary field used by getDenomAll
@@ -3615,24 +3619,7 @@ class SettingModel extends BaseModel {
         license: this.normalizeId(this.licenseId),
       };
 
-      // PHP lines 1562-1563: Insert document
-      const insertOneResult = await collection.insertOne(insertData);
-      const lastInsertedId = insertOneResult.insertedId;
-
-      // PHP lines 1565-1575: Push to cash_fields array (two-step process)
-      const field_array_data = {
-        field_id: lastInsertedId,
-        field_value: data.denom_value,
-      };
-
-      await collection.updateOne(
-        {
-          _id: lastInsertedId,
-          branch_id: this.branchId.toString(),
-          license: this.normalizeId(this.licenseId),
-        },
-        { $push: { cash_fields: field_array_data } }
-      );
+      await collection.insertOne(insertData);
 
       // PHP lines 1576-1580: Return success response
       return {
@@ -3723,12 +3710,21 @@ class SettingModel extends BaseModel {
       const collection = await this.getCollection(this.denomCollection);
       if (!id) throw new Error('ID is required');
 
-      // PHP lines 1709-1713: Delete with _id, branch_id, and license filters
-      // Denom collection stores branch_id as string, license as ObjectId
-      const result = await collection.deleteOne({
+      const filter = {
         _id: this.normalizeId(id),
         branch_id: this.branchId.toString(),
         license: this.normalizeId(this.licenseId),
+      };
+      const doc = await collection.findOne(filter);
+      if (!doc) return { status: false, data: null, message: 'Denomination not found' };
+      // Hard deletes never reach other tills. Persist a scoped recycle-bin entry first.
+      const backup = await BaseModel.deletedDocumentBackup(this.denomCollection, doc);
+      if (!backup?.status) {
+        return { status: false, data: null, message: 'Could not record denomination deletion' };
+      }
+      const result = await collection.deleteOne({
+        ...filter,
+        updated_date: Object.hasOwn(doc, 'updated_date') ? doc.updated_date : { $exists: false },
       });
 
       if (result.deletedCount === 0) {

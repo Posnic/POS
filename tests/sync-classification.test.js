@@ -90,6 +90,12 @@ test('the restaurant tables sync, and the tombstone collection with them', () =>
   assert.strictEqual(decisions.synced.recycle_bin, 'branch', 'deletes travel through recycle_bin; without it every delete is undone by the other side');
 });
 
+test('cash denomination definitions use branch sync and scoped deletion records', () => {
+  assert.strictEqual(decisions.synced.denomination, 'branch');
+  assert.strictEqual(decisions.synced.recycle_bin, 'branch');
+  assert.ok(!Object.hasOwn(decisions.undecided, 'denomination'));
+});
+
 test('what is still undecided is visible, not buried', () => {
   /* Not a failure: a decision is the owner's. But the count is printed so it
      cannot quietly stay where it is. */
