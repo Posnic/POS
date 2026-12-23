@@ -264,13 +264,13 @@
 ${
   create
     ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" style="width:140px;height:52px"></svg></div>
-<div class="qs-row qs-fields"><label>Category<select name="category"></select></label><label>Tax<select name="tax"></select></label><label>Unit<select name="unit"></select></label></div>`
+<div class="qs-row qs-fields"><div class="qs-picker"><label>Category<input data-id="category-search" autocomplete="off" maxlength="100"></label><select hidden name="category"></select><div class="qs-options" data-id="categories" hidden></div></div><label>Tax<select name="tax"></select></label><label>Unit<select name="unit"></select></label></div>`
     : ''
 }<div class="qs-receive" ${create ? 'style="margin-top:18px"' : ''}>
 <div class="qs-switch" ${create ? 'hidden' : ''}><button type="button" data-id="add" aria-pressed="true">＋ <lang class="lang_add_stock">Add Stock</lang></button><button type="button" data-id="reduce" aria-pressed="false">− <lang class="lang_reduce_stock">Reduce Stock</lang></button></div>
 <input name="mode" type="hidden" value="receive"><input name="reason" hidden placeholder="Reason" data-t-placeholder="lang_stock_adjust_reason" maxlength="500" style="margin-top:12px;width:100%">
 <div class="qs-math"><div><label for="qs-qty-${dialog ? 'dialog' : 'page'}">${create ? PosnicPro.i18n.t('lang_opening_stock', 'Opening stock') : PosnicPro.i18n.t('lang_quantity', 'Quantity')}</label><div class="qs-step"><button type="button" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" data-id="minus">−</button><input id="qs-qty-${dialog ? 'dialog' : 'page'}" name="qty" type="number" required inputmode="decimal" min="1" max="999999.999"><button type="button" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" data-id="plus">+</button></div></div>
-<div class="qs-totals"><div><small><lang class="lang_current_stock">Current stock</lang></small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small><lang class="lang_new_stock">New stock</lang></small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><div class="qs-supplier-wrap"><label>Supplier<input data-id="supplier-search" autocomplete="off" maxlength="100"></label><select hidden name="supplier"></select><div class="qs-suppliers" data-id="suppliers" hidden></div></div><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
+<div class="qs-totals"><div><small><lang class="lang_current_stock">Current stock</lang></small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small><lang class="lang_new_stock">New stock</lang></small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><div class="qs-picker"><label>Supplier<input data-id="supplier-search" autocomplete="off" maxlength="100"></label><select hidden name="supplier"></select><div class="qs-options" data-id="suppliers" hidden></div></div><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
 ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary><div class="qs-row qs-fields"><label>Item code<input name="sku"></label><label>Brand<input name="brand"></label><label>MRP<input type="number" min="0" step=".01" name="mrp"></label></div><div class="qs-row qs-opts"><label><input name="inclusive" type="checkbox"> Tax inclusive</label><label><input name="weighed" type="checkbox"> Fractional quantities</label>${dialog ? '' : '<a href="#/items/new"><lang class="lang_create_item">Create item</lang></a>'}</div></details>` : ''}<div class="qs-row qs-opts"><label><input type="checkbox" name="after">Print label after saving</label><label><input type="checkbox" name="keep">Keep supplier for next item</label></div>
 <div class="qs-row qs-actions"><button type="button" hidden data-id="priceOnly"><lang class="lang_save_price_only">Save price only</lang></button><button class="qs-flat" type="button" data-id="cancel"><lang class="lang_cancel_title">Cancel</lang></button><button class="qs-save" data-id="save"><span></span><kbd>Enter ↵</kbd></button></div></form>`;
       translate(panel);
@@ -287,7 +287,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         : item.name;
       if (create) {
         f.barcode.value = code;
-        fill(f.category, info.options.categories, 'Select category');
+        fill(f.category, info.options.categories, app.i18n.t('lang_select_category', 'Select category'));
         fill(f.tax, info.options.taxes, 'No tax');
         fill(f.unit, info.options.units, 'piece');
         f.barcode.oninput = () => {
@@ -407,10 +407,8 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
             }
             select.value = record.id;
             section.open = false;
-            if (supplier) {
-              showSupplier();
-              supplierInput.focus();
-            } else select.focus();
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            el(kind + '-search').focus();
             msg.textContent = '';
             dirty = true;
           } catch (err) {
@@ -424,81 +422,85 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
       inline(f.supplier, 'supplier', info.options.suppliers);
       inline(f.category, 'category', info.options.categories);
       f.supplier.value = kept || item?.supplierId || '';
-      const supplierInput = el('supplier-search');
-      const supplierList = el('suppliers');
-      const supplierChoices = choices(supplierInput, supplierList);
-      supplierInput.placeholder = app.i18n.t('lang_search_suppliers', 'Search suppliers');
-      function showSupplier() {
-        supplierChoices.close();
-        supplierInput.value = f.supplier.value ? f.supplier.selectedOptions[0].text : '';
-      }
-      function listSuppliers(query = '') {
-        supplierChoices.close();
-        const terms = query.toLowerCase().trim().split(/\s+/);
-        const options = Array.from(f.supplier.options);
-        let found = false;
-        const add = (option) => supplierChoices.add(option.text, () => {
-          f.supplier.value = option.value;
-          f.supplier.dispatchEvent(new Event('change', { bubbles: true }));
-          showSupplier();
-          dirty = true;
-          if (option.value !== '__new') supplierInput.select();
-        });
-        for (const option of options) {
-          if (option.value === '__new' || (!option.value && query)) continue;
-          const name = option.text.toLowerCase();
-          if (!terms.every((term) => name.includes(term))) continue;
-          found = true;
-          add(option);
+      function picker(select, input, list, placeholder) {
+        if (!select) return;
+        const menu = choices(input, list);
+        input.placeholder = placeholder;
+        function restore() {
+          menu.close();
+          input.value = select.value ? select.selectedOptions[0].text : '';
         }
-        if (!found) {
-          const empty = document.createElement('div');
-          empty.className = 'p-2';
-          empty.setAttribute('role', 'status');
-          empty.textContent = app.i18n.t('lang_no_matches', 'No matches.');
-          supplierList.hidden = false;
-          supplierList.append(empty);
-        }
-        const createOption = options.find((o) => o.value === '__new');
-        if (createOption) add(createOption);
-        const rect = supplierInput.getBoundingClientRect();
-        const bottom = dialog ? dialog.getBoundingClientRect().bottom : window.innerHeight;
-        supplierList.classList.toggle('qs-above', bottom - rect.bottom < supplierList.offsetHeight && rect.top > bottom - rect.bottom);
-        supplierList.scrollTop = 0;
-      }
-      showSupplier();
-      supplierInput.onfocus = () => supplierInput.select();
-      supplierInput.onclick = () => {
-        if (supplierList.hidden) {
-          supplierInput.select();
-          listSuppliers();
-        }
-      };
-      supplierInput.oninput = (e) => {
-        e.stopPropagation();
-        listSuppliers(supplierInput.value);
-      };
-      supplierInput.onblur = showSupplier;
-      supplierInput.onkeydown = (e) => {
-        if (e.isComposing) return;
-        if (e.key === 'Escape' && !supplierList.hidden) {
-          e.preventDefault();
-          showSupplier();
-          supplierInput.select();
-          return;
-        }
-        if (supplierList.hidden && ['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-          listSuppliers();
-          if (e.key === 'Enter') return e.preventDefault();
-        }
-        if (supplierChoices.key(e)) return;
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          if (!e.repeat && supplierList.firstElementChild?.matches('button')) {
-            supplierList.firstElementChild.click();
+        function openList(query = '') {
+          menu.close();
+          const terms = query.toLowerCase().trim().split(/\s+/);
+          const options = Array.from(select.options);
+          let found = false;
+          const add = (option) => menu.add(option.text, () => {
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            dirty = true;
+            if (option.value !== '__new') input.select();
+          });
+          for (const option of options) {
+            if (option.value === '__new' || (!option.value && query)) continue;
+            const name = option.text.toLowerCase();
+            if (!terms.every((term) => name.includes(term))) continue;
+            found = true;
+            add(option);
           }
+          if (!found) {
+            const empty = document.createElement('div');
+            empty.className = 'p-2';
+            empty.setAttribute('role', 'status');
+            empty.textContent = app.i18n.t('lang_no_matches', 'No matches.');
+            list.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+            list.append(empty);
+          }
+          const createOption = options.find((o) => o.value === '__new');
+          if (createOption) add(createOption);
+          const rect = input.getBoundingClientRect();
+          const bottom = dialog ? dialog.getBoundingClientRect().bottom : window.innerHeight;
+          list.classList.toggle('qs-above', bottom - rect.bottom < list.offsetHeight && rect.top > bottom - rect.bottom);
+          list.scrollTop = 0;
         }
-      };
+        restore();
+        input.onfocus = () => input.select();
+        input.onclick = () => {
+          if (list.hidden) {
+            input.select();
+            openList();
+          }
+        };
+        input.oninput = (e) => {
+          e.stopPropagation();
+          openList(input.value);
+        };
+        input.onblur = restore;
+        input.onkeydown = (e) => {
+          if (e.isComposing) return;
+          if (e.key === 'Escape' && !list.hidden) {
+            e.preventDefault();
+            restore();
+            input.select();
+            return;
+          }
+          if (list.hidden && ['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+            openList();
+            if (e.key === 'Enter') return e.preventDefault();
+          }
+          if (menu.key(e)) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (!e.repeat && list.firstElementChild?.matches('button')) {
+              list.firstElementChild.click();
+            }
+          }
+        };
+        select.addEventListener('change', restore);
+      }
+      picker(f.supplier, el('supplier-search'), el('suppliers'), app.i18n.t('lang_search_suppliers', 'Search suppliers'));
+      picker(f.category, el('category-search'), el('categories'), app.i18n.t('lang_search_categories', 'Search categories'));
       f.keep.checked = !!kept;
       for (const field of [f.cost, f.selling, f.mrp]) if (field) field.step = String(1 / factor);
       if (create && app.local.get('default_tax_enable_disable') !== 'false') {
