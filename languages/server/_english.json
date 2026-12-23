@@ -29,6 +29,9 @@
   "A sale id is required": [
     "src/repositories/invoice.repository.js"
   ],
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": [
+    "src/repositories/sale.repository.js"
+  ],
   "A supplier email already exists. Nothing was imported.": [
     "src/services/supplier.service.js"
   ],

@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "עגלה חונה אינה מכירה",
   "A print job needs a branch": "עבודת הדפסה זקוקה לסניף",
   "A sale id is required": "נדרש מזהה מכירה",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "קיים רישום מכירה בסל המיחזור. יש לבדוק תשלומים ומלאי לפני ניסיון נוסף.",
   "A supplier email already exists. Nothing was imported.": "דוא\"ל של ספק כבר קיים. שום דבר לא יובא.",
   "A username and password are both required": "שם משתמש וסיסמה נדרשים",
   "A valid id is required": "נדרש תעודת זהות חוקית",

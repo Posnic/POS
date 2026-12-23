@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "停放的手推车不是销售",
   "A print job needs a branch": "打印作业需要一个分支",
   "A sale id is required": "销售编号为必填项",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "回收站中已有销售记录。请先核对付款和库存再重试。",
   "A supplier email already exists. Nothing was imported.": "供应商电子邮件已经存在。什么都没有进口。",
   "A username and password are both required": "用户名和密码均为必填项",
   "A valid id is required": "需要有效的身份证件",

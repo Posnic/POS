@@ -1760,7 +1760,7 @@ class SalesRepository {
             statusCode: 409,
             data: null,
             message:
-              'A selected sale already has a Recycle Bin record. Nothing was deleted. Ask an administrator to check the backup, payments and stock before retrying.',
+              'A selected sale already has a Recycle Bin record. Check payments and stock before retrying.',
           };
         }
       }

@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "ಪಾರ್ಕ್ ಮಾಡಲಾದ ಕಾರ್ಟ್ ಮಾರಾಟವಲ್ಲ",
   "A print job needs a branch": "ಮುದ್ರಣ ಕೆಲಸಕ್ಕೆ ಶಾಖೆಯ ಅಗತ್ಯವಿದೆ",
   "A sale id is required": "ಮಾರಾಟ ಐಡಿ ಅಗತ್ಯವಿದೆ",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "ಮರುಬಳಕೆ ತೊಟ್ಟಿಯಲ್ಲಿ ಮಾರಾಟದ ದಾಖಲೆ ಈಗಾಗಲೇ ಇದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ಪಾವತಿ ಮತ್ತು ದಾಸ್ತಾನು ಪರಿಶೀಲಿಸಿ.",
   "A supplier email already exists. Nothing was imported.": "ಪೂರೈಕೆದಾರ ಇಮೇಲ್ ಈಗಾಗಲೇ ಅಸ್ತಿತ್ವದಲ್ಲಿದೆ. ಏನೂ ಆಮದು ಮಾಡಲಾಗಿಲ್ಲ.",
   "A username and password are both required": "ಬಳಕೆದಾರ ಹೆಸರು ಮತ್ತು ಪಾಸ್ವರ್ಡ್ ಎರಡೂ ಅಗತ್ಯವಿದೆ",
   "A valid id is required": "ಮಾನ್ಯ ಐಡಿ ಅಗತ್ಯವಿದೆ",

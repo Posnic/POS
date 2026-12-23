@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "Ένα σταθμευμένο καροτσάκι δεν είναι πώληση",
   "A print job needs a branch": "Μια εργασία εκτύπωσης χρειάζεται υποκατάστημα",
   "A sale id is required": "Απαιτείται αναγνωριστικό πώλησης",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Υπάρχει ήδη πώληση στον κάδο. Ελέγξτε πληρωμές και απόθεμα πριν δοκιμάσετε ξανά.",
   "A supplier email already exists. Nothing was imported.": "Υπάρχει ήδη ένα email προμηθευτή. Τίποτα δεν εισήχθη.",
   "A username and password are both required": "Απαιτούνται και τα δύο όνομα χρήστη και κωδικός πρόσβασης",
   "A valid id is required": "Απαιτείται έγκυρη ταυτότητα",
