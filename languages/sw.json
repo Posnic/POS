@@ -6343,5 +6343,7 @@
   "lang_sl_qr_label": "QR · lebo",
   "lang_sl_save": "Hifadhi",
   "lang_supplier_invoices_and_payments": "Msambazaji · Ankara + Malipo",
-  "lang_system_payment": "Mfumo &amp; Malipo"
+  "lang_system_payment": "Mfumo &amp; Malipo",
+  "lang_modern_customer_saved_now": "Taarifa za mteja zitahifadhiwa sasa na zitabaki hata ukighairi mauzo.",
+  "lang_modern_customer_unconfirmed": "Haijathibitishwa kama taarifa zimehifadhiwa. Mtafute mteja kabla ya kujaribu tena."
 }

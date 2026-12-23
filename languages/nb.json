@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · etiketter",
   "lang_sl_save": "Lagre",
   "lang_supplier_invoices_and_payments": "Leverandør · Fakturaer + Betalinger",
-  "lang_system_payment": "Systemet &amp; Betaling"
+  "lang_system_payment": "Systemet &amp; Betaling",
+  "lang_modern_customer_saved_now": "Kunden lagres nå og blir værende selv om du avbryter salget.",
+  "lang_modern_customer_unconfirmed": "Lagringen er ikke bekreftet. Søk etter kunden før du prøver igjen."
 }

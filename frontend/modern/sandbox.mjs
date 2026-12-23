@@ -109,11 +109,11 @@ async function start(client) {
             }
         }:{}),
         ...(session.canCreate?{
-            customerFields:['phone','email','address'],
-            async createCustomer(data){
+            customerFields:session.customerFields ?? ['phone','email','address'],
+            async createCustomer(data,fields){
                 check();
-                const result=await post('customers',data);
-                const id=result.data?._id || result.data?.id;
+                const result=await post('customers',{...data,checkout_form:{branch:session.branch,fields}});
+                const id=result?.data?._id || result?.data?.id;
                 if(!id || !result.data?.name || owner().branch!==session.branch || owner().user!==session.user)
                     throw Object.assign(Error('Check the customer list before trying again.'),{uncertain:true});
                 return {id,name:result.data.name};

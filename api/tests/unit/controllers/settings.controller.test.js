@@ -2452,3 +2452,10 @@ describe('deleteAllSelectedCollection', () => {
     expect(res.status).toHaveBeenCalledWith(500);
   });
 });
+
+test('a cashier cannot configure checkout fields through the common form', async () => {
+  const res = mockRes();
+  const user = { usertype: 'cashier', access: { customer: { write: true } } };
+  await ctrl.updateCommonSettings(mockReq({ user, body: { sales_customer_fields: [] } }), res);
+  expect(res.status).toHaveBeenCalledWith(403);
+});

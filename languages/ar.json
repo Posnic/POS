@@ -6343,5 +6343,7 @@
   "lang_sl_qr_label": "QR · ملصقات",
   "lang_sl_save": "حفظ",
   "lang_supplier_invoices_and_payments": "مورد · الفواتير + المدفوعات",
-  "lang_system_payment": "النظام &amp; الدفع"
+  "lang_system_payment": "النظام &amp; الدفع",
+  "lang_modern_customer_saved_now": "سيُحفظ العميل الآن وسيبقى سجله حتى لو ألغيت البيع.",
+  "lang_modern_customer_unconfirmed": "تعذّر تأكيد الحفظ. ابحث عن العميل قبل المحاولة مرة أخرى."
 }

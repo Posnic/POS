@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · ετικέτες",
   "lang_sl_save": "Αποθήκευση",
   "lang_supplier_invoices_and_payments": "Προμηθευτής · Τιμολόγια + Πληρωμές",
-  "lang_system_payment": "Σύστημα &amp; Πληρωμή"
+  "lang_system_payment": "Σύστημα &amp; Πληρωμή",
+  "lang_modern_customer_saved_now": "Ο πελάτης θα αποθηκευτεί τώρα και θα παραμείνει καταχωρισμένος ακόμη κι αν ακυρώσετε την πώληση.",
+  "lang_modern_customer_unconfirmed": "Η αποθήκευση δεν επιβεβαιώθηκε. Αναζητήστε τον πελάτη πριν δοκιμάσετε ξανά."
 }

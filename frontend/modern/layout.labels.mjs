@@ -26,3 +26,14 @@ export function cashLabels(t) {
         denominations:t('lang_denominations', 'Count denominations')
     };
 }
+
+export function customerLabels(t) {
+    return {
+        save:t('lang_save_title','Save'),
+        saving:t('lang_saving','Saving…'),
+        shared:t('lang_allow_shared_phone_number','Allow shared phone number'),
+        find:t('lang_find_an_existing_customer','Find an existing customer'),
+        uncertain:t('lang_modern_customer_unconfirmed','Save not confirmed. Look up the customer before trying again.'),
+        now:t('lang_modern_customer_saved_now','The customer is saved immediately and stays on file even if you cancel the sale.')
+    };
+}

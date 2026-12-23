@@ -766,6 +766,24 @@ describe('BranchesController — userRegisterBranchSelect', () => {
 // =============================================================================
 
 describe('BranchesController — getOneStore', () => {
+  test.each([
+    ['owner', true, false],
+    ['cashier', false, false],
+    ['super_admin', true, true],
+  ])(
+    'reports effective checkout configuration access for %s',
+    async (usertype, allowed, receipt) => {
+      branchesService.normalizeBranchId.mockReturnValue('b1');
+      bm.getBranchDetails.mockResolvedValue({ status: true, data: { branch_name: 'Main' } });
+      const req = mockReq({ query: { id: 'b1' } });
+      req.user = { ...req.user, usertype, access: {}, branch_access: [{ branch_id: 'b1' }] };
+      const res = mockRes();
+      await ctrl.getOneStore(req, res);
+      expect(res.json.mock.calls[0][0].canConfigureCheckoutFields).toBe(allowed);
+      expect(res.json.mock.calls[0][0].canManageReceiptAutomation).toBe(receipt);
+    }
+  );
+
   test('returns 200 with store data on success', async () => {
     branchesService.normalizeBranchId.mockReturnValue('b1');
     bm.getBranchDetails.mockResolvedValue({ status: true, data: { branch_name: 'Main' } });
