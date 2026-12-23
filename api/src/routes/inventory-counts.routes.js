@@ -17,6 +17,22 @@ const sheetAction = (fn) => async (req, res) => {
   }
 };
 const inventory = require('../services/mobile-inventory');
+const quickStock = require('../services/quick-stock');
+// Never accept the cross-branch selector used by stock count sheets here.
+// A lost acknowledgement needs the original command ID even on server errors.
+const quickAction = (fn) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ type: 'success', data: await fn(req) });
+  } catch (error) {
+    res.status(error.status || 500).json({
+      type: 'error',
+      message: error.status ? error.message : 'Check stock history and retry the same request.',
+    });
+  }
+};
+router.get('/quick-stock', quickAction(quickStock.lookup));
+router.post('/quick-stock', quickAction(quickStock.save));
 const spoilage = require('../services/spoilage');
 const spoilageSheet = require('../services/spoilage-sheet');
 router.get('/spoilage-sheet', sheetAction(spoilageSheet.download));

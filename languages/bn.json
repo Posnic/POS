@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "মজুত যোগ করুন",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "দ্রুত মজুত",
+  "lang_reduce_stock": "মজুত কমান",
+  "lang_save_price_only": "শুধু দাম সংরক্ষণ করুন",
+  "lang_scan_next": "পরেরটি স্ক্যান করুন",
   "lang_sl_move_company_name_up": "কোম্পানির নাম — উপরে চলুন",
   "lang_sl_move_company_name_down": "কোম্পানির নাম — নিচে যান",
   "lang_sl_move_barcode_qr_code_up": "বারকোড / QRকোড — উপরে চলুন",

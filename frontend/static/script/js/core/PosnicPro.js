@@ -3127,6 +3127,7 @@ PosnicPro = {
         /* Manage-sidebar settings entries (the Config layer collapsed into
            them) follow the same switches as the panes they open. */
         // Keep historical logs available by URL; hide stock tools when tracking is off.
+        if (PosnicPro.quickstock) PosnicPro.quickstock.refresh();
         $('#stockModule, #inventoryCountsModule, #itemLowModule').toggle(on('stock_management'));
         $('#manage_li_taxmodule').toggle(on('module_tax_enable'));
         $('#manage_li_tableorder').toggle(PosnicPro.local.get('table_options') === 'enable');

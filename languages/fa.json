@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "افزایش موجودی",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "موجودی سریع",
+  "lang_reduce_stock": "کاهش موجودی",
+  "lang_save_price_only": "فقط ذخیره قیمت",
+  "lang_scan_next": "اسکن بعدی",
   "lang_sl_move_company_name_up": "نام شرکت — حرکت به بالا",
   "lang_sl_move_company_name_down": "نام شرکت — به پایین حرکت کنید",
   "lang_sl_move_barcode_qr_code_up": "بارکد / QRکد — حرکت به بالا",

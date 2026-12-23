@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "Tilføj lager",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Hurtig lagerføring",
+  "lang_reduce_stock": "Reducer lager",
+  "lang_save_price_only": "Gem kun prisen",
+  "lang_scan_next": "Scan næste",
   "lang_sl_move_company_name_up": "Firmanavn — Flyt op",
   "lang_sl_move_company_name_down": "Firmanavn — Flyt ned",
   "lang_sl_move_barcode_qr_code_up": "Stregkode / QRkode — Flyt op",

@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "Készlet növelése",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Gyors készletkezelés",
+  "lang_reduce_stock": "Készlet csökkentése",
+  "lang_save_price_only": "Csak az ár mentése",
+  "lang_scan_next": "Következő beolvasása",
   "lang_sl_move_company_name_up": "Cégnév — Mozogj felfelé",
   "lang_sl_move_company_name_down": "Cégnév — Mozogj lefelé",
   "lang_sl_move_barcode_qr_code_up": "Vonalkód / QRkód — Mozogj felfelé",

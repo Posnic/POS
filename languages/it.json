@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "Aggiungi scorte",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Stock rapido",
+  "lang_reduce_stock": "Riduci scorte",
+  "lang_save_price_only": "Salva solo il prezzo",
+  "lang_scan_next": "Scansiona il prossimo",
   "lang_sl_move_company_name_up": "Nome dell'azienda — Sposta su",
   "lang_sl_move_company_name_down": "Nome dell'azienda — Sposta giù",
   "lang_sl_move_barcode_qr_code_up": "Codice a barre / Codice QR — Sposta su",

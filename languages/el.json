@@ -1,5 +1,10 @@
 {
+  "lang_add_stock": "Προσθήκη αποθέματος",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Γρήγορη απογραφή",
+  "lang_reduce_stock": "Μείωση αποθέματος",
+  "lang_save_price_only": "Αποθήκευση μόνο τιμής",
+  "lang_scan_next": "Σάρωση επόμενου",
   "lang_sl_move_company_name_up": "Όνομα εταιρείας — Μετακίνηση προς τα πάνω",
   "lang_sl_move_company_name_down": "Όνομα εταιρείας — Μετακινήστε προς τα κάτω",
   "lang_sl_move_barcode_qr_code_up": "Γραμμικός κώδικας / QRΚώδικας — Μετακίνηση προς τα πάνω",
