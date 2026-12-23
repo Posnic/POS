@@ -5639,6 +5639,19 @@ test('offline item additions and existence questions give a manual path without 
   assert.equal(check.intent,'help');assert.match(check.answer,/Inventory → Items.*club soda/);
   assert.doesNotMatch(check.answer,/HIDDEN42|already exists|on hand/i);
 });
+test('catalog and catalogue are destinations, not part of the new item name',async()=>{
+  for(const spelling of ['catalog','catalogue']){
+    const review=await ask('Add Lime Soda to our '+spelling+' selling price ₹40 excluding tax');
+    assert.match(review.answer,/Create Lime Soda at INR 40 plus tax/);
+    assert.equal(review.proposal,undefined);
+    await item('OTHER-'+spelling,{name:'Lime Soda',branch_id:otherBranch});
+    const check=await ask('Is Lime Soda in our '+spelling+'?');
+    assert.match(check.answer,/no exact match/i);
+    assert.doesNotMatch(check.answer,/OTHER-/);
+  }
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'we have Lime Soda already?'},{bearer:staffToken,status:403});
+});
 test('inclusive item creation keeps the final price and waits for an outlet tax',async()=>{
   await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
   const start=await ask('add new item coke 45rs including tax');

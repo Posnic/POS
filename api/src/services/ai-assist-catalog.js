@@ -231,8 +231,10 @@ function parse(question) {
   let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
+      .replace(/\s+/g, ' ')
+      .trim()
       .replace(
-        /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalogue?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
+        /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
       )
       .replace(

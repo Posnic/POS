@@ -605,7 +605,7 @@ async function selection(req, res, prefs, question) {
 // An item can exist even when it is out of stock or unavailable for checkout.
 async function catalogPresence(req, text, prefs, question) {
   const match =
-    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|we have (.+)|is (.+?) (?:already )?in (?:the |our |my )?(?:items|products|catalogue?))$/i.exec(
+    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|we have (.+)|is (.+?) (?:already )?in (?:the |our |my )?(?:items|products|catalog(?:ue)?))$/i.exec(
       text
     );
   if (!match || (match[3] && !/\?\s*$/.test(question))) return null;
