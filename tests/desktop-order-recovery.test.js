@@ -118,3 +118,41 @@ test('confirmation in another tab retires the focused retry without submitting a
  assert.equal(a.calls.length,0);
  a.dom.window.close();
 });
+
+test('pending review keeps the original monetary context outside the retry payload',()=>{
+ const a=app();
+ const {document}=a.w;
+ const payload={idempotencyKey:'money',sales_total:'1245.125',items:[]};
+ const original=a.journal.save(payload,{currency:'KWD',digits:3,extra:'do not store'});
+ const retry=a.journal.save(payload,{currency:'EUR',digits:2});
+ assert.deepEqual(retry.money,{currency:'KWD',digits:3});
+ assert.deepEqual(original.payload,payload);
+ a.w.PosnicPro.local={get:key=>({language_code:'ar',currencySign:'€',timezone:'Asia/Kuwait'})[key]};
+ a.recovery.show();
+ const sections=document.querySelectorAll('dialog section');
+ assert.doesNotMatch(sections[0].textContent,/€|KWD/);
+ assert.equal(sections[1].querySelector('bdi').textContent,new Intl.NumberFormat('ar',
+  {style:'currency',currency:'KWD',minimumFractionDigits:3,maximumFractionDigits:3}).format(1245.125));
+ const when=sections[1].querySelector('time');
+ assert.equal(when.dateTime,new Date(original.createdAt).toISOString());
+ assert.equal(when.textContent,new Intl.DateTimeFormat('ar',{dateStyle:'medium',timeStyle:'long',timeZone:'Asia/Kuwait'}).format(original.createdAt));
+ sections[1].querySelector('button').click();
+ assert.deepEqual(JSON.parse(a.calls[0][0].data),payload);
+ a.dom.window.close();
+});
+
+test('zero decimals, bad locale settings and legacy amounts never prevent review',()=>{
+ const a=app();
+ a.w.PosnicPro.local={get:()=> 'invalid / zone'};
+ a.journal.save({idempotencyKey:'yen',sales_total:500},{currency:'JPY',digits:0});
+ a.journal.save({idempotencyKey:'old',sales_total:'1.2345'},{currency:'EUR',digits:2});
+ a.recovery.show();
+ const sections=a.w.document.querySelectorAll('dialog section');
+ assert.equal(sections.length,3);
+ const when=sections[1].querySelector('time');
+ assert.equal(when.textContent,new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long',timeZone:'UTC'}).format(new Date(when.dateTime)));
+ assert.equal(sections[1].querySelector('bdi').textContent,new Intl.NumberFormat(undefined,{style:'currency',currency:'JPY'}).format(500));
+ assert.match(sections[2].textContent,/1\.2345/);
+ assert.equal(a.calls.length,0);
+ a.dom.window.close();
+});

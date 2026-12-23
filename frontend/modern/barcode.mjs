@@ -1,11 +1,50 @@
 import { canSell } from './units.mjs';
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
+// The badge namespace is reserved even on a till without Sales Team.
+// Never send badge identifiers to product search or show them in errors.
+export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
+
 export function mountBarcode(root, { seller, t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
     const queue = [];
+    // Keep missed items visible when a later scan succeeds. A successful
+    // retry of the same label resolves it without interrupting scanning.
+    const missed=new Map();
+    const warning=document.createElement('p');
+    warning.className='missed-scans';
+    warning.hidden=true;
+    const summary=document.createElement('span');
+    summary.setAttribute('role','alert');
+    const dismiss=document.createElement('button');
+    dismiss.type='button';
+    dismiss.textContent=t('lang_setup_dismiss','Dismiss')+' · Esc';
+    warning.append(summary,dismiss);
+    notice.after(warning);
+    function showMissed(){
+        warning.hidden=!missed.size;
+        summary.replaceChildren();
+        for(const [code,message] of missed){
+            const label=document.createElement('bdi');
+            label.textContent=code;
+            if(summary.childNodes.length)summary.append(' / ');
+            summary.append(label,' · ',message);
+        }
+    }
+    function reset(){
+        if(!missed.size)return;
+        missed.clear();
+        showMissed();
+    }
+    on(dismiss,'click',()=>{reset();search.focus();});
+    on(search,'keydown',event=>{
+        if(event.key!=='Escape' || !missed.size || running || search.value || event.defaultPrevented ||
+            event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
+        event.preventDefault();
+        reset();
+    });
     let running = false;
     const exact = () => mode.getAttribute('aria-pressed') === 'true';
     function choose(matches, code) {
@@ -55,31 +94,36 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         running = true;
         busy(true);
         const failures = [];
+        let changed=false;
         try {
             while (queue.length && !signal.aborted) {
                 const code = queue.shift();
-                notice.textContent = 'Looking up ' + code + '…';
+                notice.textContent = t('lang_searching','Searching…');
                 try {
                     if (code.length > 80) throw Error('Barcode too long. Check the code.');
                     const matches = await lookup(code);
                     if (signal.aborted) return;
-                    if (!matches.length) throw Error('No matching barcode. Check the code.');
+                    if (!matches.length) throw Error(t('lang_no_matching_items_try_another_name_or_code','No matching items. Try another name or code.'));
                     const item = matches.length === 1 ? matches[0] : await choose(matches, code);
                     if (!item) {
-                        failures.push(code + ' · Cancelled');
+                        failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
                     } else if (!canSell(item, remaining(item))) {
-                        failures.push(item.name + ' · Not enough stock');
+                        changed=true;
+                        missed.set(code,item.name+' · '+t('lang_out_of_stock_2','Out of stock'));
                     } else {
-                        if (!await add(item)) failures.push(code + ' · Cancelled');
+                        if (await add(item)) { if(missed.delete(code))changed=true; }
+                        else failures.push(code + ' · ' + t('lang_cancelled','Cancelled'));
                     }
                 } catch (error) {
-                    failures.push(code + ' · ' + error.message);
+                    changed=true;
+                    missed.set(code.length>80 ? code.slice(0,80)+'…' : code,error.message);
                 }
             }
         } finally {
             running = false;
             if (!signal.aborted) {
                 notice.textContent = failures.join(' / ');
+                if(changed)showMissed();
                 busy(false);
                 ready();
             }
@@ -90,8 +134,13 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         if (!code) return;
         search.value = '';
         shelf();
-        if(seller && /^PNSELL1-/i.test(code)){
-            seller.scan(code);
+        if(isSellerBadge(code)){
+            if(seller) seller.scan(code);
+            else {
+                missed.set(t('lang_salesperson','Salesperson'),t('lang_unavailable','Unavailable'));
+                showMissed();
+                search.focus();
+            }
             return;
         }
         queue.push(code);
@@ -107,9 +156,10 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     });
     on(find('#lookup-code'),'click',()=>submit());
     return {
-        exact, submit,
+        exact, submit, reset,
+        unresolved:()=>missed.size>0,
         enter() {
-            if (!exact() && !(seller && /^PNSELL1-/i.test(search.value.trim())) && !/^\d{7,}$/.test(search.value.trim())) return false;
+            if (!exact() && !isSellerBadge(search.value) && !/^\d{7,}$/.test(search.value.trim())) return false;
             submit();
             return true;
         }
