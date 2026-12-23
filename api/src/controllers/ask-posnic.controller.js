@@ -2737,6 +2737,31 @@ class AskPosnicController {
           }
         }
       }
+      const windowChoice =
+        req.assistAccess.cloud &&
+        !explicitParts &&
+        !followup.intent &&
+        !followup.clarification &&
+        !namedQuote &&
+        !profile &&
+        !employee &&
+        !invoiceSelector &&
+        !customerName &&
+        routing.calendarChoice(question);
+      if (windowChoice) {
+        const { availableReports } = require('../services/ai-assist-report-capabilities');
+        const granted = availableReports(await currentReports(req, preferences));
+        if (!Object.hasOwn(granted, windowChoice.key))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'Your role needs access to this report.' });
+        followup.clarification = 'Which period should I use for ' + windowChoice.subject + '?';
+        followup.suggestions =
+          preferences.store_conversations === false
+            ? windowChoice.choices.map((day) => 'Show ' + windowChoice.label + ' ' + day)
+            : windowChoice.choices;
+        if (preferences.store_conversations !== false) followup.calendarChoice = windowChoice.key;
+      }
       const gap =
         !explicitParts &&
         !namedQuote &&
@@ -3110,6 +3135,9 @@ class AskPosnicController {
                   branch: String(req.tenantContext.branchId),
                 },
               }
+            : {}),
+          ...(followup.calendarChoice
+            ? { pending_calendar: followup.calendarChoice, period_selection: true }
             : {}),
           ...(followup.pending_profit ? { pending_profit: followup.pending_profit } : {}),
           ...(explicitParts?.components
