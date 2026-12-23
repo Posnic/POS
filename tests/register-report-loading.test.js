@@ -320,3 +320,40 @@ test('an old count callback cannot unlock a different report, and saved zero is 
   assert.deepEqual(close.reviewed_cash, {expected:15, counted:0});
   s.dom.window.close();
 });
+
+test('visible report CSV includes signed cash variance, distinct card and unknown counts', async () => {
+  const s = screen();
+  const { $, dom } = s;
+  const w = dom.window;
+  w.eval(read('frontend/static/script/js/jquery.number.min.js'));
+  const app = w.PosnicPro;
+  const core = read('frontend/static/script/js/core/PosnicPro.js');
+  const report = read('frontend/static/script/js/modules/js/report_registers.js');
+  $('body').html(read('frontend/modules/registerReport.html'));
+  // jsdom has no viewport. Supply layout only for the active report table.
+  Object.defineProperty($('#view_registerreport')[0], 'offsetWidth', { value: 800 });
+  $('#register_report_value').html('<option data-register-id="till" value="till">Test</option>');
+  $('.view_register_report_daterange').val('a-b');
+  $.fn.select2 = () => [{ element: $('#register_report_value option')[0] }];
+  w.eval('Object.assign(PosnicPro, {' +
+    core.slice(core.indexOf('    appendReportTableBody: function'), core.indexOf('    appendViewDataTableBody: function')) +
+    core.slice(core.indexOf('    reportExport: {'), core.indexOf('    reportPages: [')) + '});');
+  w.eval(report.slice(0, report.indexOf('PosnicPro.registerproductreport = {')));
+  app.paging = () => {};
+  app.convertDate = () => 'Today';
+  s.storage.set('currencySign', 'INR');
+  w.Blob = Blob;
+  let file;
+  app.reportExport._download = blob => { file = blob; };
+  app.registerreport.registerreportTable();
+  const row = {id:'one', register_name:'Test', opening_float:100, register_amount:138,
+    counted_cash:136.5, difference:-1.5, digits:2, tenders:[{method:'card',expected:30}]};
+  respond(s, { list:[row, {...row, id:'two', counted_cash:null, difference:null, tenders:[]}],
+    total:2, total_pages:1, current_page:1, per_page:5, data:[] });
+  app.reportExport.csv('#registerreport_new', {filename:'test'});
+  const lines = (await file.text()).split(/\r?\n/).filter(line => line.includes(','));
+  assert.match(lines[0], /Counted,Difference,Card/i);
+  assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
+  assert.match(lines[2], /INR 138\.00,—,—,—$/);
+  dom.window.close();
+});
