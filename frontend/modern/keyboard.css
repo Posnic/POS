@@ -1,4 +1,5 @@
 .modern-sale:not(.keyboard-sale) :is(.kb-scan-key,.kb-cols,.kb-last,.kb-code,.kb-amount,.kb-line,.kb-tools,.kb-foot){display:none}
+.modern-sale:not(.keyboard-sale) .search>.kb-last{padding-block-start:8px;gap:8px}
 .modern-sale #cash-count summary,.modern-sale .kb-extra summary{cursor:pointer;padding:10px;font-weight:600}
 .modern-sale #cash-count fieldset{border:0;padding:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
 .modern-sale #cash-count fieldset label{display:grid;gap:3px;font-size:.9em}
@@ -119,6 +120,8 @@
 .keyboard-sale #sale-cart .kb-menu button svg{max-width:20px}
 .keyboard-sale #sale-cart .kb-menu button{white-space:normal;max-width:240px}
 .keyboard-sale .kb-line,.keyboard-sale .kb-code{direction:ltr;unicode-bidi:isolate}
+/* Align isolated identifiers and mixed-script names with the surrounding column. */
+.keyboard-sale:dir(rtl) .kb-code,.keyboard-sale:dir(rtl) .kb-last bdi{text-align:right}
 
 /* Eye Comfort pairs its warm paper with the preset's sage action colour. */
 :root[data-theme="comfort"] .keyboard-sale{

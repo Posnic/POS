@@ -1,3 +1,4 @@
+import { cartLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
@@ -166,15 +167,14 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     get('#split-due span').textContent = t('lang_modern_cash_due', 'Cash due');
     const walkIn = t('lang_walk_in_customer', 'Walk-in');
     customer.options[0].textContent = walkIn;
-    const viewCart = t('lang_modern_view_cart', 'View cart');
+    const {title:cartTitle,view:viewCart} = cartLabels(t);
     get('.cart-guide strong').textContent=t('lang_no_items','No items');
     get('.cart-guide span').textContent=t('lang_scan_barcode_or_search_products','Scan barcode or search products');
-    const cartTitle = t('lang_modern_cart', 'Cart');
     get('#sale-cart').setAttribute('aria-label', cartTitle);
     get('.cart-heading h1').textContent = cartTitle;
     get('#back-products').textContent = t('lang_modern_back_products', 'Back to products');
     get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
-    search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
+    search.placeholder = t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
     const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
     const notes=mountSaleNotes(root,{on,t});

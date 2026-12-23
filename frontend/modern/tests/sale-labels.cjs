@@ -59,6 +59,19 @@ module.exports=async function saleLabels(page){
         await remap(false);
         await customKey();
         assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+        await page.setViewport({width:683,height:384});
+        await page.waitForSelector('#open-cart',{visible:true,timeout:5000});
+        assert.ok(await page.evaluate(async()=>{
+            await document.fonts.ready;
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            const field=document.querySelector('#product-query').getBoundingClientRect();
+            const last=document.querySelector('.kb-last small').getBoundingClientRect();
+            return !last.height || last.top-field.bottom>=7;
+        }));
+        assert.equal(await page.$eval('#sale-cart',el=>el.getAttribute('aria-label')),labels.lang_modern_cart);
+        assert.equal(await page.$eval('#open-cart span',el=>el.textContent),labels.lang_modern_view_cart+' (1)');
+        assert.equal(await page.$eval('#product-query',el=>el.placeholder),labels.lang_search_or_scan_barcode);
+        await page.setViewport({width:1024,height:768});
         for(const layout of ['keyboard','modern']){
             await page.select('.layout-choice',layout);
             for(const width of [960,1024,1366]){
@@ -80,6 +93,11 @@ module.exports=async function saleLabels(page){
                     const field=search.getBoundingClientRect();
                     const inset=style.direction==='rtl'?field.right-badge.left:badge.right-field.left;
                     const available=search.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+                    const leading=selector=>{
+                        const range=document.createRange();
+                        range.selectNodeContents(get(selector));
+                        return range.getBoundingClientRect()[document.dir==='rtl'?'right':'left'];
+                    };
                     const center=id=>{const r=get(id).getBoundingClientRect();return r.top+r.height/2;};
                     return {
                         overflow:Math.round(textWidth-available),
@@ -88,13 +106,14 @@ module.exports=async function saleLabels(page){
                         page:document.documentElement.scrollWidth-innerWidth,
                         noteFits:get('#sale-note').scrollWidth<=get('#sale-note').clientWidth+1 &&
                             get('#sale-note kbd').getBoundingClientRect().width>1,
+                        codeOffset:Math.abs(leading('.kb-code')-leading('.kb-cols>:nth-child(3)')),
                         rowHeight:get('.lines>div').offsetHeight,
                         quantity:get('.lines [role=spinbutton]').ariaValueNow,
                         height:get('.cart-heading').offsetHeight
                     };
                 });
                 console.log(locale,layout,width,JSON.stringify(info));
-                if(!info.noteFits||info.rowHeight>52||info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
+                if(info.codeOffset>2||!info.noteFits||info.rowHeight>52||info.overflow>0||info.keyGap<5||info.offset>2||info.page>1||info.quantity!=='1')issues.push({locale,layout,width,...info});
             }
         }
         await page.select('.layout-choice','keyboard');

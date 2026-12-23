@@ -10,3 +10,10 @@ export function layoutLabels(t) {
         lastChange:t('lang_last_change','Last change')
     };
 }
+
+export function cartLabels(t) {
+    return {
+        title:t('lang_modern_cart', 'Cart'),
+        view:t('lang_modern_view_cart', 'View cart')
+    };
+}
