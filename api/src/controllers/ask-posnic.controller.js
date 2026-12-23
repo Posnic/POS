@@ -422,7 +422,10 @@ async function reportChoices(req, preferences, payload, session) {
     return {
       ...payload,
       suggestions: [],
-      ...require('../services/ai-assist-workflows').cloudPrompt(req.assistAccess.state, 'run live shop reports in chat'),
+      ...require('../services/ai-assist-workflows').cloudPrompt(
+        req.assistAccess.state,
+        'run live shop reports in chat'
+      ),
     };
   return {
     ...payload,
