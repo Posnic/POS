@@ -193,6 +193,7 @@ async function start(client) {
             },
         } : {}),
         // A label can be reassigned or shared after this till opens.
+        lookupFirst:query=>fetchPage({kind:'barcode',query,firstUnit:'true'}),
         lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog,
         preview(draft){
             check();

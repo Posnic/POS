@@ -29,7 +29,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, lookupFirst, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -768,7 +768,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         else if (!qty) backProducts.focus();
         // Start authoritative pricing before measuring the rebuilt basket.
         // The first line is already at the top. Avoid forcing layout on that scan.
-        update();
+        const firstPrice=firstPrices.get(product);
+        firstPrices.delete(product);
+        update(false,!previous && qty===1 && cart.size===1 ? firstPrice : undefined);
         if (scanning && qty && cart.size > 1) revealLine(cart.get(key)?.row);
         if (delta<0 && shortages.size) stockCorrection()?.focus();
         return true;
@@ -958,7 +960,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             return action;
         }
     }
-    async function update(typing=false) {
+    async function update(typing=false,firstPrice) {
         clearTimeout(discountTimer);
         const version = ++revision;
         keyboard.clear();
@@ -1010,12 +1012,12 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             discountTimer=setTimeout(()=>priceCart(version,draft,discounted),160);
             return;
         }
-        return priceCart(version,draft,discounted);
+        return priceCart(version,draft,discounted,firstPrice);
     }
-    async function priceCart(version,draft,discounted) {
+    async function priceCart(version,draft,discounted,firstPrice) {
         if (version!==revision || life.signal.aborted) return;
         try {
-            const pricing = await preview(draft);
+            const pricing = firstPrice ?? await preview(draft);
             if (version !== revision || life.signal.aborted) return;
             const total = quotedDue(pricing,draft,t);
             if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
@@ -1088,9 +1090,23 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         mode(!!text && selectedPercent, !!text && !hasPercent(text));
     });
     on(customer, 'change', ()=>{points=undefined;update();});
+    // Bind an optional first-unit price to the exact object returned by this
+    // scan. Never reuse it for a rescan, picker choice or later quantity edit.
+    const firstPrices = new WeakMap();
     const barcode = lookup && mountBarcode(root, {
         saving:()=>pending && dialog.open && keyboard.active(),
-        seller, t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
+        async lookup(code) {
+            if (!lookupFirst || cart.size || customer.value || deferred || discount.value ||
+                percentage || points || charges.length || tip || couponCode) return lookup(code);
+            const version=revision;
+            const {catalog,firstPricing}=await lookupFirst(code);
+            if (firstPricing && version===revision && catalog.length===1) {
+                const [item]=catalog;
+                if (!item.weighed && !item.units?.length) firstPrices.set(item,firstPricing);
+            }
+            return catalog;
+        },
+        seller, t, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
