@@ -1695,6 +1695,33 @@ describe('SalesService', () => {
       ).toBe('Pending');
     });
 
+    test.each([{}, { Cash: 200 }])(
+      'saves cash handed over and change separately from the net posting %j',
+      async (multi_payment) => {
+        const result = await salesService.processSale(
+          makeSaleData({
+            register_id: 'reg001',
+            payment_mode: 'Cash',
+            cash_received: '250',
+            multi_payment,
+          }),
+          '',
+          'Add',
+          makeContext({
+            counterCheckout: true,
+            branchSettings: { register: [{ register_id: 'reg001' }] },
+          })
+        );
+        expect(result.status).toBe(true);
+        expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+          cash_received: 250,
+          change_due: 50,
+        });
+        expect(
+          mockRegisterRepositoryInstance.reserveCheckout.mock.calls[0][0].entry.register_amount
+        ).toBe(200);
+      }
+    );
     test('refuses payment without a session when a counter is configured', async () => {
       const result = await salesService.processSale(
         makeSaleData({ register_id: '' }),

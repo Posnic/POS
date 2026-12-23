@@ -4637,6 +4637,11 @@ PosnicPro.sales.addSale = {
                     tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                     payment_descriptiondiscount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                     payment_mode: payment_mode_val,
+                    // The tender field includes change. Payment tiles and the register keep the net amount.
+                    cash_received: String(payment_mode_val).toLowerCase() === 'cash' &&
+                        partial_check === 'false' && $('#unpaid_payment_toggle').is(':checked') &&
+                        !$('#wallet_balance').is(':checked') && $('#tendered_amount').is(':visible')
+                        ? String($('#tendered_amount').val() || '').trim() || undefined : undefined,
                     payment_description: $('#payment_description').val(),
                     sales_description: $('#sales_description').val(),
                     discount_description: $('#discount_description').val(),

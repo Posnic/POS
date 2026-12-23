@@ -1191,7 +1191,8 @@ const processSale = async (
       id === '' &&
       data.cash_received != null &&
       String(data.payment_mode).toLowerCase() === 'cash' &&
-      !Object.keys(data.multi_payment || {}).length &&
+      Object.keys(data.multi_payment || {}).every((mode) => mode.toLowerCase() === 'cash') &&
+      String(data.wallet_check) !== 'true' &&
       String(data.partial_check) !== 'true' &&
       String(data.unpaid) !== 'true' &&
       data.sale_method !== 'Table-Order'
