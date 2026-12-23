@@ -2368,7 +2368,7 @@ class AskPosnicController {
         const last = await platform.previousAnswer(req, req.body.conversation_id);
         const pending = last?.pendingItemTax;
         if (
-          pending?.inclusive &&
+          (pending?.inclusive || pending?.exclusive) &&
           pending.kind === 'create' &&
           (/^\d+(?:\.\d+)?\s*%?$/.test(question) ||
             /^tax\s+/i.test(question) ||

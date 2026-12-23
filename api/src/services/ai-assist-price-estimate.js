@@ -602,6 +602,116 @@ async function selection(req, res, prefs, question) {
   return res.json({ type: 'success', data });
 }
 
+// An item can exist even when it is out of stock or unavailable for checkout.
+async function catalogPresence(req, text, prefs, question) {
+  const match =
+    /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|we have (.+)|is (.+?) (?:already )?in (?:the |our |my )?(?:items|products|catalogue?))$/i.exec(
+      text
+    );
+  if (!match) return null;
+  let name = match.slice(1).find(Boolean).trim();
+  if (!onHandItem('stock for ' + name) || /^(?:enough|any|a customer|a supplier)\b/i.test(name))
+    return null;
+  requireItems(req, prefs);
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const pending = previous?.pendingItemTax;
+  if (/^(?:it|this|that|this item|that item)$/i.test(name)) {
+    name = pending?.name || previous?.catalogItemName;
+    if (!name)
+      return {
+        intent: 'price_estimate_help',
+        answer: 'Which item name or SKU should I check?',
+        conversation_id: req.body.conversation_id,
+      };
+  }
+  await dashboard.ensureContext(req);
+  const { licenseId: license, branchId: branch_id } = req.tenantContext;
+  const items = req.db.collection('items');
+  const filter = { license, branch_id, is_deleted: { $ne: true } };
+  const projection = {
+    name: 1,
+    itemid: 1,
+    track_inventory: 1,
+    available_quantity: 1,
+    unit: 1,
+    items_expiry_date: 1,
+  };
+  const exact = await items
+    .find({ ...filter, $or: [{ name }, { itemid: name }] }, { projection })
+    .collation({ locale: 'en', strength: 2 })
+    .limit(5)
+    .toArray();
+  const { activeCatalog } = require('./ask-posnic-catalog');
+  let data = { intent: 'item_availability', catalogItemName: name };
+  if (exact.length === 1) {
+    const item = exact[0];
+    const active = await items.findOne(
+      { ...filter, ...activeCatalog(), _id: item._id },
+      { projection: { _id: 1 } }
+    );
+    const branch = await req.db
+      .collection('branches')
+      .findOne({ _id: branch_id, license }, { projection: { time_zone: 1, branch_name: 1 } });
+    if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+    const [, amount, state] = stockRow(item, outletDay(branch));
+    data.answer =
+      'Yes, ' +
+      item.name +
+      (item.itemid ? ' (SKU ' + item.itemid + ')' : '') +
+      ' already exists at ' +
+      branch.branch_name +
+      '. ' +
+      (active
+        ? (amount === '—' ? '' : amount + ' on hand. ') + state + '.'
+        : 'It is outside the active catalog.');
+  } else {
+    const similar = exact.length
+      ? exact
+      : await items
+          .find(
+            {
+              ...filter,
+              ...activeCatalog(),
+              name: { $regex: name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
+            },
+            { projection: { name: 1, itemid: 1 } }
+          )
+          .limit(5)
+          .maxTimeMS(2000)
+          .toArray();
+    data.answer = exact.length
+      ? 'Several items match ' + name + '.'
+      : 'I found no exact match for “' + name + '” at this outlet.';
+    if (similar.length)
+      data.answer +=
+        ' Check these items before adding another one. ' +
+        similar
+          .map((row) => row.name + (row.itemid ? ' (SKU ' + row.itemid + ')' : ''))
+          .join(', ') +
+        '.';
+    else if (pending && productLabel(pending.name) === productLabel(name)) {
+      data.pendingItemTax = pending;
+      data.answer +=
+        ' To add ' +
+        pending.name +
+        ' at ' +
+        pending.currency +
+        ' ' +
+        pending.amount +
+        (pending.exclusive ? ' plus tax' : ' including tax') +
+        ', which configured tax should I use?';
+      data.suggestions = previous.suggestions;
+    }
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  return { ...data, conversation_id };
+}
+
 async function fromChat(req, question, prefs, selected) {
   const text = question
     .trim()
@@ -616,6 +726,10 @@ async function fromChat(req, question, prefs, selected) {
       text
     );
   if (!req.assistAccess.cloud) return null;
+  if (!selected && !req.body.cart_review) {
+    const presence = await catalogPresence(req, text, prefs, question);
+    if (presence) return presence;
+  }
   const subject = !selected && !req.body.cart_review && basketSubject(text);
   const local =
     !selected &&

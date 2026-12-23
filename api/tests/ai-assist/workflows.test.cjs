@@ -5606,6 +5606,29 @@ test('unmatched operational questions do not become a shop total or a manual exc
   }
   const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
 });
+test('item requests after sales distinguish catalog presence, opening stock and tax on top',async()=>{
+  await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
+  const sales=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+  const start=await chat('add coke to the items price 40rs plus tax');
+  assert.match(start.answer,/coke at INR 40 plus tax.*Which configured tax/i);
+  assert.equal(start.proposal,undefined);
+  const missing=await chat('we have coke already ?');
+  assert.match(missing.answer,/no exact match for .*coke.*INR 40 plus tax/i);
+  const review=await chat('5%');
+  assert.match(review.answer,/plus Pilot GST/);assert.ok(review.proposal);
+  assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),0);
+  const saved=await post('reviews/'+review.proposal+'/confirm');
+  const row=await db.collection('items').findOne({_id:new ObjectId(saved.itemId),...scope});
+  assert.equal(row.name,'coke');assert.equal(row.selling_price,40);assert.equal(row.tax,5);assert.equal(row.tax_type,'exclusive');
+  const duplicate=await chat('add Coke to the items price 40rs plus tax');
+  assert.equal(duplicate.intent,'catalog_existing');
+  assert.match((await chat('we have it already?')).answer,/yes, coke.*already exists/i);
+  await item('MINT0',{name:'Mint Soda',available_quantity:0});
+  assert.match((await chat('do we already have mint soda?')).answer,/Mint Soda.*0 on hand.*Out of stock/);
+  assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
+  assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
+});
 test('inclusive item creation keeps the final price and waits for an outlet tax',async()=>{
   await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
   const start=await ask('add new item coke 45rs including tax');
