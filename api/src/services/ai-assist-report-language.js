@@ -742,13 +742,30 @@ function combinedSales(question) {
     return true;
   // Require an explicit all-methods ending and consume the entire
   // subject so a date, exclusion or outlet qualifier cannot be lost.
+  // Cash plus cashless covers every method. A closed list such as cash
+  // plus card does not, unless the speaker explicitly includes all sales.
+  if (
+    /^(?:hey,? )?how much (?:cash and cashless|cashless and cash)(?: payments?| sales| stuff)? did we (?:take in|bring in|collect|receive) (?:altogether|in total|overall) (?:today|yesterday)$/.test(
+      text
+    ) ||
+    /^kitn[ai] total (?:cash register|register|till) (?:mein|me) (?:aaya|hua) (?:aaj|today|yesterday) (?:sab|sabhi|saare) payments? (?:ke saath )?(?:mila ke|mila kar|milakar)$/.test(
+      text
+    )
+  )
+    return true;
   const inclusiveTail = text.match(
-    /^(.+?)(?:, | *[\u2014\u2013-] *)(?:cash|card|upi)(?:(?:, |,? and )(?:cash|card|upi)){0,3}(?:, |,? and )(?:everything(?: else| rolled in| included)?|the whole lot|all (?:other )?(?:payment methods|methods|tenders))$/
+    /^(.+?)(?:, | *[\u2014\u2013-] *)(?:cash|cards?|upi)(?:(?:, |,? and )(?:cash|cards?|upi)){0,3}(?: both)?(?:, |,? and )(?:everything(?: else| rolled in| included)?|the whole lot|all sales added up|all (?:other )?(?:payments?|payment (?:methods|types|modes)|methods|tenders|ways)(?: added up| included| combined)?)$/
   );
   if (inclusiveTail) {
     // Normalize spoken framing only on the amount clause, after proving
     // the entire trailing list is inclusive. Preserve date and actor.
     const subject = inclusiveTail[1]
+      .replace(/today so far$/, 'today')
+      .replace(
+        /^how much (?:did we make|we made) (today|yesterday) (?:altogether|overall|in total)$/,
+        'total sales $1'
+      )
+      .replace(/^how much have we taken in /, 'how much did we take in ')
       .replace(/^(?:(?:yo|hey|so),? )?(?:(?:uh|um),? )?/, '')
       .replace(/^(?:what'd|what did) (we|the register) /, 'how much did $1 ')
       .replace(

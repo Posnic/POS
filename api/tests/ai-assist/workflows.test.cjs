@@ -17815,6 +17815,50 @@ test('explicit tender pair after a sales total keeps the requested methods and m
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('inclusive tender wording keeps all receipts while a named pair sums only its portions',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const sales=db.collection('sales');
+  const moment=require('moment-timezone');
+  for(const age of [0,1]){
+    const date=moment.tz('Asia/Kolkata').subtract(age,'days').startOf('day').toDate();
+    const bill=(amount,mode,methods,extra)=>({...scope,date,sale_process:'Add',payment_status:'Paid',sales_total:amount,
+      items_total:amount,payment_mode:mode,multi_payment:methods,currencyCode:'INR',...extra});
+    await sales.insertMany([bill(10+age,'Cash',{Cash:10+age}),bill(20,'Card',{Card:20}),
+      bill(50,'Multi',{Cash:5,Card:10,UPI:35}),bill(99,'Cash',{Cash:99},{branch_id:otherBranch}),
+      bill(88,'Card',{Card:88},{training:true})]);
+  }
+  const before=await sales.find(scope).sort({_id:1}).toArray();
+  let period='today';
+  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+    name:'report',input:{report:'total',period}}})}}));
+  const language=require('../../src/services/ai-assist-report-language');
+  for(const [day,question] of [
+    ['today','What is our total revenue today, card and all other payment types added up?'],
+    ['today','How much have we taken in total today, cash and all other ways included?'],
+    ['today','What’s the total sales for today so far, cash and all other payments included?'],
+    ['today','Hey, how much cash and cashless stuff did we bring in altogether today?'],
+    ['today','How much we made today altogether, cash and cards both, all sales added up?'],
+    ['today','Kitna total cash register mein aaya aaj sab payment ke saath mila ke?'],
+    ['yesterday','How much did we make yesterday altogether, cash and all other payments included?'],
+    ['yesterday','What was the total take yesterday, UPI and all other methods added up?'],
+  ]){
+    period=day;
+    const result=await ask(question);
+    assert.equal(result.intent,'recorded_total',question);
+    assert.equal(result.period,day,question);
+    assert.deepEqual(result.sales_export.totals,[{currency:'INR',digits:2,bills:3,amount:day==='today'?'80.00':'81.00'}],question);
+    assert.doesNotMatch(result.answer,/only receipts/);
+  }
+  const pair=await ask('Hey, just catching up—how much did we pull in total yesterday, cash and cards both?');
+  assert.equal(pair.intent,'payment_mix');
+  assert.match(pair.answer,/Cash \+ Card combined · INR 46\.00\. All methods · INR 81\.00/);
+  for(const suffix of ['except UPI','for Sam','before noon','at East','excluding refunds','by payment method']){
+    assert.equal(language.combinedSales('Total sales today, cash and all other payments included '+suffix),false,suffix);
+  }
+  assert.equal(language.combinedSales('Total sales yesterday, cash and cards both?'),false);
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
   const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
