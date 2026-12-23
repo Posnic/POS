@@ -7260,6 +7260,25 @@ class SalesRepository {
         if (!settled.matchedCount)
           throw new Error(require('../services/captain-payment-guard').message);
 
+        if (saleDetails.payment_status !== 'Paid') {
+          try {
+            const branch = await db
+              .collection('branches')
+              .findOne({ _id: saleDetails.branch_id, license });
+            await require('../services/paid-quick-items').afterPayment(
+              db,
+              {
+                branch,
+                branchId: saleDetails.branch_id,
+                license,
+                userId: loggedUserId,
+              },
+              saleDetails.items
+            );
+          } catch {
+            console.warn('[settlement] Could not check quick item preference.');
+          }
+        }
         // Build transaction filter
         const transactionFilter = {
           sale_id: new ObjectId(saleData.id),

@@ -2225,6 +2225,26 @@ const processSale = async (
       }
     }
     const answer = await savedAnswer(saleId, salePrefixedId);
+    if (
+      pricingBranch.sales_save_quick_items === true &&
+      paymentStatus === 'Paid' &&
+      process !== 'Hold' &&
+      existingSale?.payment_status !== 'Paid' &&
+      !context.invoiceBookingId &&
+      !extensionStock &&
+      itemsale.some(
+        (line) =>
+          line.pricing?.source === 'quick_item' ||
+          line.item_status === 'instant' ||
+          line.priced_at_table != null
+      )
+    ) {
+      await require('./paid-quick-items').afterPayment(
+        itemRepository,
+        { branchId, license: licenseId, branch: pricingBranch, userId },
+        itemsale
+      );
+    }
     if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
       const receipts = require('./automatic-receipt');
       const phone = receipts.recipient(pricingBranch, finalSaleData, customer);

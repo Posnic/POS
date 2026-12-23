@@ -3495,6 +3495,11 @@ class ItemRepository extends BaseModel {
         negative_stock: true,
         ecommerce: false,
         item_status: ITEM_STATUS.INSTANT,
+        ...(context.quickSaleEntry &&
+        branchDoc?.sales_save_quick_items === true &&
+        String(branchDoc.license) === String(licenseObjectId)
+          ? { quick_catalogue_candidate: true }
+          : {}),
       };
 
       const collection = await this.getCollection(this.collectionName);
@@ -3527,7 +3532,7 @@ class ItemRepository extends BaseModel {
 
       const collection = await this.getCollection(this.collectionName);
 
-      const filter = { _id: new ObjectId(id) };
+      const filter = { _id: new ObjectId(id), item_status: ITEM_STATUS.INSTANT };
 
       const branchId = context.branchId || null;
       if (branchId) {

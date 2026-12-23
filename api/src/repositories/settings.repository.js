@@ -98,7 +98,7 @@ class SettingsRepository extends BaseModel {
         // account value the way false would
         // The branch mirror is synchronized to desktop; grouped rows are local.
         if (
-          key === 'menu_dayparts' &&
+          (key === 'menu_dayparts' || key === 'sales_save_quick_items') &&
           has(legacy, key) &&
           has(branchRow, key) &&
           new Date(legacy.updated_date || 0) > new Date(branchRow.updated_date || 0)
@@ -380,6 +380,10 @@ class SettingsRepository extends BaseModel {
           if (value !== null && typeof value !== 'boolean')
             return { status: false, message: 'Quantity prompt must be on or off' };
           accepted[key] = value;
+        } else if (key === 'sales_save_quick_items') {
+          if (value !== null && typeof value !== 'boolean')
+            return { status: false, message: 'Saving quick items must be on or off' };
+          accepted[key] = value;
         } else if (
           ['sales_search_fields', 'sales_search_display_fields', 'sales_customer_fields'].includes(
             key
@@ -469,7 +473,8 @@ class SettingsRepository extends BaseModel {
         $set: {
           license: ids.license,
           branch_id: isAccount ? null : ids.branch,
-          ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+          ...(Object.prototype.hasOwnProperty.call(toSet, 'sales_save_quick_items') ||
+          Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
           Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
           toClear.includes('parcel_cartons')
             ? { updated_date: new Date() }
@@ -501,7 +506,8 @@ class SettingsRepository extends BaseModel {
           {
             $set: {
               ...toSet,
-              ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+              ...(Object.prototype.hasOwnProperty.call(toSet, 'sales_save_quick_items') ||
+              Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
               Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
               toClear.includes('parcel_cartons')
                 ? { updated_date: new Date() }

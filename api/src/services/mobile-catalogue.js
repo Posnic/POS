@@ -35,7 +35,12 @@ async function prepare(db, scope, mapItem) {
   }
   const cursor = db
     .collection('items')
-    .find({ license: scope.license, branch_id: scope.branchId, is_deleted: { $ne: true } })
+    .find({
+      license: scope.license,
+      branch_id: scope.branchId,
+      is_deleted: { $ne: true },
+      item_status: { $ne: 'instant' },
+    })
     .sort({ _id: 1 })
     .batchSize(PAGE_SIZE);
   try {
