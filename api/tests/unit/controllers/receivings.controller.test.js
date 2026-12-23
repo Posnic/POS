@@ -45,6 +45,7 @@ jest.mock('../../../src/models/receiving.model', () => ({
   exportReceivingsOrder: jest.fn(),
   productBasedReceivingReturnReportPage: jest.fn(),
   receivingReportPage: jest.fn(),
+  supplierReceivingReportPage: jest.fn(),
   receivingsGraphicalReports: jest.fn(),
   returnReceivingReportPage: jest.fn(),
   pendingReceivingReportPage: jest.fn(),
@@ -1372,36 +1373,35 @@ describe('supplierReceivingDetails', () => {
 });
 
 // =============================================================================
-// supplierReceivingReportTable  (raw MongoDB aggregation)
+// supplierReceivingReportTable
 // =============================================================================
 
 describe('supplierReceivingReportTable', () => {
-  let col;
-  beforeEach(() => {
-    col = buildCollectionMock();
-    mongoose.connection.collection.mockReturnValue(col);
-  });
-
-  test('returns 200 with aggregated supplier list', async () => {
-    col._aggToArray
-      .mockResolvedValueOnce([
-        {
-          _id: { supplier_name: 'XYZ', supplier_phone: '0', supplier_id: VALID_SUPPLIER },
-          receiving_avg: 100,
-          receiving_total: 500,
-          receiving_count: 5,
-        },
-      ])
-      .mockResolvedValueOnce([{ _id: { supplier_id: VALID_SUPPLIER } }]);
+  test('forwards the permitted scope, date range and supplier to the purchase report model', async () => {
+    const data = {
+      status: true,
+      total: 1,
+      list: [{ supplier_id: VALID_SUPPLIER, receiving_payment: 500 }],
+    };
+    Receiving.supplierReceivingReportPage.mockResolvedValueOnce(data);
     const req = mockReq({
-      query: { branch: VALID_BRANCH, starting_date: '2025-01-01', ending_date: '2025-12-31' },
+      query: {
+        branch: VALID_BRANCH,
+        supplier_id: VALID_SUPPLIER,
+        starting_date: '2025-01-01',
+        ending_date: '2025-12-31',
+      },
       user: adminUser(),
     });
     const res = mockRes();
     await ctrl.supplierReceivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
-    const payload = res.json.mock.calls[0][0];
-    expect(payload.data.list).toHaveLength(1);
+    expect(res.json.mock.calls[0][0].data).toEqual(data);
+    const [filter] = Receiving.supplierReceivingReportPage.mock.calls[0];
+    expect(filter.license).toEqual(req.user.license);
+    expect(filter.branchid.map(String)).toContain(String(VALID_BRANCH));
+    expect(String(filter.supplierId)).toBe(String(VALID_SUPPLIER));
+    expect(filter.ending_date).toBe(req.query.ending_date);
   });
 
   test('returns 403 when branch scope is missing', async () => {
@@ -1440,10 +1440,8 @@ describe('supplierReceivingReportTable', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  test('returns 500 when collection.aggregate throws', async () => {
-    col.aggregate.mockImplementation(() => {
-      throw new Error('crash');
-    });
+  test('returns 500 when the supplier report query fails', async () => {
+    Receiving.supplierReceivingReportPage.mockRejectedValueOnce(new Error('crash'));
     const req = mockReq({
       query: { branch: VALID_BRANCH, starting_date: '2025-01-01', ending_date: '2025-12-31' },
       user: adminUser(),
