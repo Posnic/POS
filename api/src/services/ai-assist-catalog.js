@@ -911,15 +911,18 @@ async function clarifyAvailability(req, question, op, matches) {
     question,
   });
   const action = restore ? 'Restore' : 'Archive';
-  const choices = matches
-    .slice(0, 3)
-    .filter(
-      ({ itemid }) =>
-        typeof itemid === 'string' &&
-        /^[a-z0-9_-]{1,64}$/i.test(itemid) &&
-        matches.filter((m) => String(m.itemid).toLowerCase() === itemid.toLowerCase()).length === 1
-    )
-    .map((m) => ({ sku: m.itemid, id: String(m._id) }));
+  const choices =
+    op.retryChoices ||
+    matches
+      .slice(0, 3)
+      .filter(
+        ({ itemid }) =>
+          typeof itemid === 'string' &&
+          /^[a-z0-9_-]{1,64}$/i.test(itemid) &&
+          matches.filter((m) => String(m.itemid).toLowerCase() === itemid.toLowerCase()).length ===
+            1
+      )
+      .map((m) => ({ sku: m.itemid, id: String(m._id) }));
   const suggestions = choices.map((choice) => action + ' SKU ' + choice.sku);
   const data = {
     intent: 'availability_target',
@@ -928,11 +931,13 @@ async function clarifyAvailability(req, question, op, matches) {
     catalog_branch: String(req.tenantContext.branchId),
     suggestions,
     answer:
-      (matches.length
-        ? 'Several products share that name. '
-        : restore
-          ? 'Which product should go back on sale? '
-          : 'Which product should come off sale? Stock levels alone don’t identify discontinued items. ') +
+      (op.retryChoices
+        ? 'That position is not on the list. '
+        : matches.length
+          ? 'Several products share that name. '
+          : restore
+            ? 'Which product should go back on sale? '
+            : 'Which product should come off sale? Stock levels alone don’t identify discontinued items. ') +
       'Send one SKU at a time, starting with “SKU”. You’ll review the product and any affected bundles before approving.',
   };
   if (conversation_id && choices.length)
@@ -954,7 +959,8 @@ async function resumeAvailability(req, question) {
     /^(?:use\s+)?(?:the\s+)?(first|second|third|1st|2nd|3rd)\s+(?:one|item|product)[.!]?$/i.exec(
       question
     );
-  if (!sku && !position) return;
+  const number = /^(?:number\s+|#)?([1-9]\d?)[.!]?$/i.exec(question);
+  if (!sku && !position && !number) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -969,10 +975,14 @@ async function resumeAvailability(req, question) {
   const explicit = action === 'archive' || action === 'restore';
   if (explicit && action !== last.catalog_kind) return;
   const positions = { first: 0, second: 1, third: 2, '1st': 0, '2nd': 1, '3rd': 2 };
-  const choice = position
-    ? choices[positions[position[1].toLowerCase()]]
+  const byPosition = position || number;
+  if (byPosition && !choices.length) return;
+  const choice = byPosition
+    ? choices[position ? positions[position[1].toLowerCase()] : Number(number[1]) - 1]
     : choices.find((c) => c.sku.toLowerCase() === sku[2].toLowerCase());
-  if ((position || explicit) && !choice) return;
+  if (byPosition && !choice)
+    return { kind: last.catalog_kind, needsTarget: true, retryChoices: choices };
+  if (explicit && !choice) return;
   return {
     kind: last.catalog_kind,
     field: 'itemid',

@@ -2397,6 +2397,8 @@ class AskPosnicController {
       ) {
         const state = req.assistAccess.state;
         const catalogTasks = {
+          archive: 'take a product off sale',
+          restore: 'put a product back on sale',
           create: 'add an item',
           customer: 'add a customer',
           coupon_retire: 'disable expired coupons',
@@ -2424,7 +2426,7 @@ class AskPosnicController {
         let task = 'record sales through AI Assist';
         let offer = 'Sorry, recording a sale through AI Assist is only available in Posnic Cloud.';
         if (op) {
-          task = catalogTasks[op.kind] + ' through AI Assist';
+          task = (catalogTasks[op.kind] || 'manage your catalog') + ' through AI Assist';
           offer = 'You can ' + task + ' with Posnic Cloud.';
         } else if (pdfRequest) {
           task = 'turn PDF line items into a sales quotation or purchase order';
@@ -2460,6 +2462,10 @@ class AskPosnicController {
           answer = 'Your shop’s Cloud subscription has expired. Renew it to ' + task + '.';
         if (state === 'community')
           answer = offer + ' Would you like to try Cloud with your current shop?';
+        if (op?.kind === 'archive' || op?.kind === 'restore')
+          answer =
+            'No product was changed. Open Inventory → Items and check the exact SKU before changing availability. ' +
+            answer;
         if (op?.kind === 'create' && (op.exclusive || op.inclusive))
           answer =
             'Nothing was added. Open Inventory → Items and search for “' +
