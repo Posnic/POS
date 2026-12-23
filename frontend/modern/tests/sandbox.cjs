@@ -116,6 +116,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--scan-retry')){
+            await require('./scan-retry.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--early-scan')){
             await require('./early-scan.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);

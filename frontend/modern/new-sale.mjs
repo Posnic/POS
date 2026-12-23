@@ -1405,6 +1405,8 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     changeSize.observe(feedback);
     on(life.signal,'abort',()=>changeSize.disconnect());
     on(dialog,'close',()=>{
+        // A refused payment can also be cancelled back to the basket.
+        if(!pending && !dialog.open)barcode?.paymentSettled();
         if(!dialog.open && quote?.fromQuotation){
             quote=null;
             get('#quote-to-sale')?.focus();
@@ -1612,7 +1614,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             });
         } finally {
             pending = false;
-            barcode?.paymentSettled();
+            // A retry keeps the payment dialog open. Publishing a missed scan
+            // behind it would let the successful retry clear the unseen alert.
+            if(!dialog.open)barcode?.paymentSettled();
             confirm.disabled = !!saleTime?.rejected;
             notes.lock(uncertain);
             saleTime?.lock(uncertain);
