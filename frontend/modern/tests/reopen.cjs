@@ -25,8 +25,10 @@ module.exports=async function reopen(page,db,open){
     }finally{await page.setOfflineMode(false);}
     const stored=await pending();
     assert.equal(stored.length,1);
+    assert.deepEqual(stored[0].money,{currency:'INR',digits:2});
+    assert.ok(!Object.hasOwn(stored[0].payload,'money'));
     assert.deepEqual(await counts(),[0,0]);
-    for(const [lang,width,height] of [['ar',390,844],['ta',1024,768],['en',1366,768]]){
+    for(const [lang,width,height] of [['ar',390,844],['en',1366,768],['ta',1024,768]]){
         await page.setViewport({width,height});
         await page.evaluate(l=>localStorage.setItem('language_code',l),lang);
         await open();
@@ -52,6 +54,16 @@ module.exports=async function reopen(page,db,open){
     assert.deepEqual(await counts(),[0,0]);
     await press('Tab');
     assert.ok(await page.evaluate(s=>document.activeElement.matches(s),retry));
+    const summary=await page.evaluate(()=>{
+        const section=document.querySelector('#desktop-order-recovery section');
+        return {total:section.querySelector('bdi').textContent,when:section.querySelector('time').dateTime,visible:section.querySelector('time').textContent};
+    });
+    assert.equal(summary.when,new Date(stored[0].createdAt).toISOString());
+    assert.ok(summary.visible && summary.visible!==summary.when);
+    assert.equal(summary.total,new Intl.NumberFormat('ta',{style:'currency',currency:'INR'}).format(40));
+    const tamil=require('../../../languages/ta.json');
+    await page.waitForFunction((title,button)=>document.querySelector('#desktop-recovery-title').textContent===title &&
+        document.activeElement.textContent===button,{timeout:10000},tamil.lang_pending_submissions,tamil.lang_retry);
     await shot('pending-review');
     const request=page.waitForRequest(r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST',{timeout:10000});
     await press('Enter');
