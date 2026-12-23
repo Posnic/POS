@@ -6,6 +6,8 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
+        const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
         const smallSearch=process.argv.includes('--small-search');
         if(smallSearch)await fixture.db.collection('items').updateOne({name:'Croissant'},
@@ -26,6 +28,7 @@ async function run(){
         await page.type('#password',fixture.password);
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
         await page.click('#login_button');
+        if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(process.argv.includes('--count')){
             await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
@@ -89,6 +92,16 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(branchReview){
+            await branchReview.exercise(page,fixture,open,response,outlets);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--reopen')){
+            await require('./reopen.cjs')(page,fixture.db,open);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--compact-cash') || process.argv.includes('--wrapped-cash')){
             const press=k=>page.keyboard.press(k);
             const focus=()=>page.evaluate(()=>document.activeElement.id);

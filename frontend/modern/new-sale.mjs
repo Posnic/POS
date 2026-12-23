@@ -1,6 +1,6 @@
 import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount } from './keyboard.mjs';
-import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
+import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser } from './quote-browser.mjs';
@@ -1132,6 +1132,21 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
         return !invalid;
     }
+    // Tab moves between methods. Enter finishes the split entry, never the sale.
+    on(get('#split-panel'),'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !event.target.matches('input'))return;
+        event.preventDefault();
+        if(event.repeat || pending || uncertain || !quote)return;
+        const invalid=get('#split-panel input[aria-invalid=true]');
+        if(invalid) {
+            invalid.focus();
+            invalid.select();
+        } else if(quote.allocation) {
+            if(!changePanel.hidden)given.focus();
+            else if(!confirm.disabled)confirm.focus();
+        }
+    });
     on(given,'focus',()=>given.select());
     on(given,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
@@ -1220,7 +1235,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
                 return;
             }
             for(const [method,value] of Object.entries(manual.allocation))
-                if(method!=='Cash') tender(method,value);
+                if(method!=='Cash') tender(tenderLabel(t,method),value);
         }
         if(!manual) tender(zero?t('lang_balance_due_2','Total due'):cashText.due,due);
         if(!changePanel.hidden) {
@@ -1385,7 +1400,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     });
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
-    // Enter can move focus from a denomination to Confirm. A held key
+    // Enter can move focus from an amount to Confirm. A held key
     // must never count as a second, deliberate payment action.
     on(confirm, 'keydown', event => {
         if(event.key==='Enter' && event.repeat)event.preventDefault();
@@ -1477,6 +1492,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
             const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
             const forcePrint=quote.printRequested;
+            const recovering=uncertain;
             const priced=quote.pricing;
             const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
@@ -1502,9 +1518,11 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             search.focus();
             search.setSelectionRange(0,0);
             // The sale is confirmed. A preview failure must never retry payment.
-            if(savedPreview && saved?.sale_number && !saved.duplicate){
+            // A journal-confirmed retry can offer the original preview by hand.
+            // Never open or print automatically on a replay.
+            if(savedPreview && saved?.sale_number && (!saved.duplicate || recovering)){
                 try {
-                    savedPreview({saved,priced,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint,root,search,t,money});
+                    savedPreview({saved,priced,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));
                 }
