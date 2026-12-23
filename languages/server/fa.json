@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "گاری پارک شده فروش نیست",
   "A print job needs a branch": "یک کار چاپ نیاز به یک شاخه دارد",
   "A sale id is required": "شناسه فروش مورد نیاز است",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "سابقه فروش در سطل زباله موجود است. پیش از تلاش دوباره پرداخت‌ها و موجودی را بررسی کنید.",
   "A supplier email already exists. Nothing was imported.": "یک ایمیل تامین کننده در حال حاضر وجود دارد. هیچ چیز وارد نشد.",
   "A username and password are both required": "نام کاربری و رمز عبور هر دو مورد نیاز است",
   "A valid id is required": "شناسه معتبر لازم است",

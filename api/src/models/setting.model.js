@@ -1651,6 +1651,9 @@ class SettingModel extends BaseModel {
         printall: printall,
         sales_mail: salesMail,
         customer_print: customerPrint,
+        ...(data.print_savings != null
+          ? { print_savings: this.toBoolean(data.print_savings) }
+          : {}),
         print_url: printUrl,
         print_logoimg: printLogoImg,
         print_sale_notes: printSaleNotes,
@@ -1809,6 +1812,7 @@ class SettingModel extends BaseModel {
         printall: 'printall',
         sales_mail: 'sales_mail',
         customer_print: 'customer_print',
+        print_savings: 'print_savings',
         print_url: 'print_url',
         print_logoimg: 'print_logoimg',
         print_sale_notes: 'print_sale_notes',

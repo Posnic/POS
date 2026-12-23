@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "Zaparkowany wózek to nie wyprzedaż",
   "A print job needs a branch": "Zadanie drukowania wymaga oddziału",
   "A sale id is required": "Wymagany jest identyfikator sprzedaży",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Sprzedaż jest już w koszu. Przed ponowną próbą sprawdź płatności i stan magazynu.",
   "A supplier email already exists. Nothing was imported.": "E-mail dostawcy już istnieje. Nic nie było importowane.",
   "A username and password are both required": "Wymagana jest nazwa użytkownika i hasło",
   "A valid id is required": "Wymagany jest prawidłowy identyfikator",

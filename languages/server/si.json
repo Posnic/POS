@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "නවතා තිබූ කරත්තයක් විකිණීමක් නොවේ",
   "A print job needs a branch": "මුද්රණ රැකියාවකට ශාඛාවක් අවශ්යයි",
   "A sale id is required": "විකුණුම් හැඳුනුම්පතක් අවශ්ය වේ",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "විකිණීමේ සටහනක් දැනටමත් ප්‍රතිචක්‍රීකරණ බඳුනේ ඇත. නැවත උත්සාහ කිරීමට පෙර ගෙවීම් සහ තොග පරීක්ෂා කරන්න.",
   "A supplier email already exists. Nothing was imported.": "සැපයුම්කරු විද්යුත් තැපෑලක් දැනටමත් තිබේ. කිසිම දෙයක් ආනයනය කළේ නැහැ.",
   "A username and password are both required": "පරිශීලක නාමයක් සහ මුරපදයක් අවශ්ය වේ",
   "A valid id is required": "වලංගු හැඳුනුම්පතක් අවශ්ය වේ",

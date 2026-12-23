@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "کھڑی ہوئی ٹوکری فروخت نہیں ہے",
   "A print job needs a branch": "پرنٹ نوکری کو برانچ کی ضرورت ہوتی ہے",
   "A sale id is required": "فروخت کی شناخت درکار ہے",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "فروخت کا ریکارڈ پہلے سے ری سائیکل بن میں ہے۔ دوبارہ کوشش سے پہلے ادائیگیاں اور اسٹاک چیک کریں۔",
   "A supplier email already exists. Nothing was imported.": "ایک سپلائر ای میل پہلے ہی موجود ہے۔ کچھ بھی درآمد نہیں کیا گیا تھا۔",
   "A username and password are both required": "صارف نام اور پاس ورڈ دونوں ضروری ہیں",
   "A valid id is required": "ایک درست شناخت درکار ہے",

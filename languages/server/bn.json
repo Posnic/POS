@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "পার্ক করা কার্ট কোনও বিক্রয় নয়",
   "A print job needs a branch": "মুদ্রণের কাজের জন্য একটি শাখা প্রয়োজন",
   "A sale id is required": "একটি বিক্রয় আইডি প্রয়োজন",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "রিসাইকেল বিনে বিক্রির রেকর্ড আছে। আবার চেষ্টা করার আগে পেমেন্ট ও মজুত দেখুন।",
   "A supplier email already exists. Nothing was imported.": "একটি সরবরাহকারী ইমেল ইতিমধ্যে বিদ্যমান। কিছুই আমদানি করা হয়নি।",
   "A username and password are both required": "একটি ব্যবহারকারীর নাম এবং পাসওয়ার্ড উভয়ই প্রয়োজন",
   "A valid id is required": "একটি বৈধ আইডি প্রয়োজন",

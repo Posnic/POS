@@ -103,6 +103,7 @@ const PREFERENCES = [
   'print_url',
   'print_logoimg',
   'print_sale_notes',
+  'print_savings',
   'receipt_barcode',
   'customer_print',
   'roundOff',

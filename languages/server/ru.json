@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "Припаркованная тележка - это не продажа",
   "A print job needs a branch": "Для печати нужен филиал",
   "A sale id is required": "Требуется идентификатор продавца",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Запись о продаже уже есть в корзине. Проверьте платежи и остатки перед повторной попыткой.",
   "A supplier email already exists. Nothing was imported.": "Адрес электронной почты поставщика уже существует. Ничего не было импортировано.",
   "A username and password are both required": "Требуются имя пользователя и пароль",
   "A valid id is required": "Требуется действительный идентификатор",

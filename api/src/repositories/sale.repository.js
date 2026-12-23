@@ -641,6 +641,7 @@ class SalesRepository {
 
       doc.customer_print = customer_print;
       doc.print_logoimg = print_logoimg;
+      doc.print_savings = branchDoc?.print_savings === true;
       doc.print_sale_notes = print_sale_notes;
       doc.receipt_barcode = receipt_barcode;
       // Read the saved footer for every print, including an explicit removal.
@@ -1846,6 +1847,29 @@ class SalesRepository {
           ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
         })
         .toArray();
+      // A previous attempt or sync may have retained a snapshot while the sale
+      // is still live. Never overwrite it or replay a possibly partial stock
+      // adjustment. Check the entire selection before marking any row deleted.
+      if (requireRecycleBackup && paymentCandidates.length) {
+        const existing = await db.collection('recycle_bin').findOne(
+          {
+            _id: { $in: paymentCandidates.map((sale) => sale._id) },
+            document_name: 'sales',
+            ...(BaseModel.license ? { license: scopedId(BaseModel.license) } : {}),
+            ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
+          },
+          { projection: { _id: 1 } }
+        );
+        if (existing) {
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message:
+              'A selected sale already has a Recycle Bin record. Check payments and stock before retrying.',
+          };
+        }
+      }
       for (const sale of paymentCandidates) {
         if (sale.captain_payment_plan && sale.payment_status === 'Paid' && objectIds.length !== 1)
           throw Object.assign(
@@ -1861,15 +1885,6 @@ class SalesRepository {
           );
         const deletion = await require('../services/restaurant-sale-delete').begin(db, sale);
         captainEdits.push(deletion);
-      }
-
-      // Write change logs for each sale id (PHP BaseModel::changeLog parity)
-      for (const oid of objectIds) {
-        try {
-          await base.changeLog('sales', BaseModel.loggedUser, oid, 'delete');
-        } catch (e) {
-          // changeLog is non-throwing by design; ignore failures.
-        }
       }
 
       const licenseFilter = BaseModel.license ? { license: scopedId(BaseModel.license) } : {};
@@ -1896,11 +1911,22 @@ class SalesRepository {
           if (!backup || backup.status !== true) {
             throw Object.assign(
               new Error(
-                'Sale was not deleted because its Recycle Bin backup could not be saved. Check that Recycle Bin is enabled and retry.'
+                backup?.message === 'Enable Recycle Bin before deleting sales'
+                  ? backup.message
+                  : 'Sale was not deleted. The Recycle Bin backup failed. Ask an administrator to check storage and the existing backups.'
               ),
               { statusCode: 409 }
             );
           }
+        }
+      }
+
+      // Write change logs for each sale id (PHP BaseModel::changeLog parity)
+      for (const { _id: oid } of salesDocs) {
+        try {
+          await base.changeLog('sales', BaseModel.loggedUser, oid, 'delete');
+        } catch (e) {
+          // changeLog is non-throwing by design; ignore failures.
         }
       }
 
@@ -6486,6 +6512,7 @@ class SalesRepository {
             customer_email: '$customer_email',
             customer_address: '$customer_address',
             customer_print: '$customer_print',
+            print_savings: '$print_savings',
             print_sale_notes: '$print_sale_notes',
             sales_description: '$sales_description',
             gst: '$gst',
@@ -6579,6 +6606,7 @@ class SalesRepository {
         customer_email: first.customer_email || '',
         customer_address: first.customer_address || '',
         customer_print: typeof first.customer_print === 'boolean' ? first.customer_print : true,
+        print_savings: first.print_savings === true,
         print_sale_notes: first.print_sale_notes === true,
         sales_description: first.sales_description || '',
         gst: first.gst || '',

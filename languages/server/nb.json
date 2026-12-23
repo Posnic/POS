@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "En parkert vogn er ikke et salg",
   "A print job needs a branch": "En utskriftsjobb trenger en filial",
   "A sale id is required": "En salgs-ID kreves",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Salget finnes allerede i papirkurven. Kontroller betalinger og lager før du prøver igjen.",
   "A supplier email already exists. Nothing was imported.": "Det finnes allerede en leverandør-e-post. Ingenting ble importert.",
   "A username and password are both required": "Både brukernavn og passord er påkrevd",
   "A valid id is required": "Gyldig ID kreves",

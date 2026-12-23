@@ -2370,14 +2370,17 @@ class AskPosnicController {
       ) {
         const last = await platform.previousAnswer(req, req.body.conversation_id);
         const pending = last?.pendingItemTax;
+        const taxChoice = question
+          .replace(/^tax\s+/i, '')
+          .replace(/^(\d+(?:\.\d+)?)\s*per\s*cent$/i, '$1');
         if (
           (pending?.inclusive || pending?.exclusive) &&
           pending.kind === 'create' &&
-          (/^\d+(?:\.\d+)?\s*%?$/.test(question) ||
+          (/^\d+(?:\.\d+)?\s*%?$/.test(taxChoice) ||
             /^tax\s+/i.test(question) ||
             last.answer?.toLowerCase().includes(question.toLowerCase() + ' ('))
         )
-          op = { ...pending, taxChoice: question.replace(/^tax\s+/i, '') };
+          op = { ...pending, taxChoice };
       }
       const walletPrior =
         priorAnswer ||

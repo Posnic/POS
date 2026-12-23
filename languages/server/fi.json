@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "Pysäköity kärry ei ole myynti",
   "A print job needs a branch": "Tulostustyö tarvitsee haaran",
   "A sale id is required": "Myyntitunnus vaaditaan",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Myynti on jo roskakorissa. Tarkista maksut ja varastosaldo ennen uutta yritystä.",
   "A supplier email already exists. Nothing was imported.": "Toimittajan sähköposti on jo olemassa. Mitään ei tuotu.",
   "A username and password are both required": "Käyttäjätunnus ja salasana vaaditaan",
   "A valid id is required": "Voimassa oleva henkilöllisyystodistus vaaditaan",

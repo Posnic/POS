@@ -72,6 +72,11 @@ router.get('/discovery', (_req, res) =>
       ? { owner: 'owner-v1' }
       : {}),
     ...(_req.query.wording === '1' ? { wordingProfiles: 'published-wording-v1' } : {}),
+    ...(_req.query.insights === '1' &&
+    _req.query.customers === '1' &&
+    process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1'
+      ? { customerReporting: 'customer-sales-v1' }
+      : {}),
     ...(_req.query.insights === '1' ? { insightReporting: 'bounded-insights-v1' } : {}),
     ...(_req.query.items === '1' ? { itemReporting: 'bounded-items-v1' } : {}),
     ...(_req.query.stock === '1' ? { stockReporting: 'bounded-stock-v1' } : {}),
@@ -472,7 +477,10 @@ router.get(
     res.json(
       await require('../services/business-insights').readBusinessInsights(
         req.db,
-        await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
+        await req.businessAccess.contextFor(req.businessIdentity.user, {
+          reporting: true,
+          customers: req.query.customers === '1',
+        }),
         req.query
       )
     )

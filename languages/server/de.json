@@ -7,6 +7,7 @@
   "A parked cart cannot be paid": "Ein geparkter Warenkorb kann nicht bezahlt werden",
   "A parked cart is not a sale": "Ein geparkter Warenkorb ist kein Verkauf",
   "A sale id is required": "Eine Verkaufskennung ist erforderlich",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Ein Verkauf liegt bereits im Papierkorb. Vor einem erneuten Versuch Zahlungen und Bestand prüfen.",
   "A valid id is required": "Eine gültige Kennung ist erforderlich",
   "A valid shift id is required": "Eine gültige Schichtkennung ist erforderlich",
   "A valid supplier is required": "Ein gültiger Lieferant ist erforderlich",

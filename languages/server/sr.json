@@ -9,6 +9,7 @@
   "A parked cart is not a sale": "Parkirana kolica nisu prodaja",
   "A print job needs a branch": "Za posao štampanja potrebna je grana",
   "A sale id is required": "Potreban je ID prodaje",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Продаја је већ у корпи. Проверите уплате и залихе пре новог покушаја.",
   "A supplier email already exists. Nothing was imported.": "E-pošta dobavljača već postoji. Ništa nije uvezeno.",
   "A username and password are both required": "Potrebno je i korisničko ime i lozinka",
   "A valid id is required": "Potreban je važeći ID",
