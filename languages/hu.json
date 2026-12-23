@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · címkék",
   "lang_sl_save": "Mentés",
   "lang_supplier_invoices_and_payments": "Beszállító · Számlák + Fizetések",
-  "lang_system_payment": "Rendszer &amp; Fizetés"
+  "lang_system_payment": "Rendszer &amp; Fizetés",
+  "lang_modern_customer_saved_now": "A vevő adatait azonnal mentjük, és az értékesítés megszakításakor is megmaradnak.",
+  "lang_modern_customer_unconfirmed": "A mentés nem igazolható. Újabb próbálkozás előtt keressen rá a vevőre."
 }

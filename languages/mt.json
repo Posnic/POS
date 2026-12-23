@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · tikketti",
   "lang_sl_save": "Issejvja",
   "lang_supplier_invoices_and_payments": "Fornitur · Fatturi + Ħlasijiet",
-  "lang_system_payment": "Sistema &amp; Ħlas"
+  "lang_system_payment": "Sistema &amp; Ħlas",
+  "lang_modern_customer_saved_now": "Il-klijent se jiġi ssejvjat issa u jibqa’ rreġistrat anke jekk tikkanċella l-bejgħ.",
+  "lang_modern_customer_unconfirmed": "Il-ħażna ma ġietx ikkonfermata. Fittex il-klijent qabel terġa’ tipprova."
 }

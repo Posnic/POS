@@ -11,7 +11,11 @@ const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
 const { searchPattern } = require('../utils/safe-search');
-const { conditions, exactNumericCodes } = require('../helpers/sales-search-fields');
+const {
+  conditions,
+  exactNumericCodes,
+  checkoutCustomerFields,
+} = require('../helpers/sales-search-fields');
 const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
@@ -122,6 +126,18 @@ module.exports = async function keyboardSale(req, res, next) {
         return res.status(409).json({ message: 'Too many matching products. Search by name.' });
       if (!paged && rows.length > size)
         return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
+      let canCreate = canFind && sales.checkPermission('customer', 'write', req.user);
+      let customerFields;
+      // Only the opening catalogue needs the branch's checkout form. An empty
+      // selection is intentional (name only). Never return other branch settings.
+      if (canCreate && kind === 'tiles' && start === 0) {
+        try {
+          customerFields = checkoutCustomerFields(branch);
+        } catch {
+          // A damaged field list must not silently drop requirements or block walk-in sales.
+          canCreate = false;
+        }
+      }
       return res.json({
         branch: String(branchId),
         user: String(scope.userId),
@@ -130,7 +146,8 @@ module.exports = async function keyboardSale(req, res, next) {
         currencySymbol: money.currencySymbol,
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
-        canCreate: canFind && sales.checkPermission('customer', 'write', req.user),
+        canCreate,
+        customerFields,
         canPreview: sales.checkPermission('sales', 'read', req.user),
         digits: money.currencyDigits,
         registerName: register?.register_name,

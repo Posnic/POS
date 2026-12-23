@@ -6265,5 +6265,7 @@
   "lang_sl_qr_label": "QR · لیبلز",
   "lang_sl_save": "محفوظ کریں",
   "lang_supplier_invoices_and_payments": "سپلائر · رسیدات + ادائیگیاں",
-  "lang_system_payment": "نظام &amp; ادائیگی"
+  "lang_system_payment": "نظام &amp; ادائیگی",
+  "lang_modern_customer_saved_now": "گاہک کی تفصیلات ابھی محفوظ ہو جائیں گی اور فروخت منسوخ کرنے پر بھی برقرار رہیں گی۔",
+  "lang_modern_customer_unconfirmed": "تفصیلات محفوظ ہونے کی تصدیق نہیں ہوئی۔ دوبارہ کوشش سے پہلے گاہک کو تلاش کریں۔"
 }

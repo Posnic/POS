@@ -24,6 +24,31 @@ module.exports=async function missedScan(page,db) {
     await items.updateOne({name:'Danish Pastry'},{$set:{barcodes:[valid]}});
     await scan('Cro');
     await page.waitForSelector('#kb-save:enabled');
+    // Within a scanner burst the first digit locks payment. Later digits
+    // must not repeatedly announce loading or rewrite the same disabled state.
+    const burst=await page.$eval('#product-query',(input,code)=>{
+        const write=value=>{
+            input.value=value;
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        write(code[0]);
+        const buttons=['#kb-save','#kb-review','#kb-print'].map(id=>document.querySelector(id)).filter(Boolean);
+        const observer=new MutationObserver(()=>{});
+        for(const button of buttons)observer.observe(button,{attributes:true,attributeFilter:['disabled']});
+        observer.observe(document.querySelector('#product-feedback'),{subtree:true,attributes:true,childList:true});
+        const locked=()=>buttons.every(button=>button.disabled);
+        let safe=locked();
+        for(const digit of code.slice(1)){
+            write(input.value+digit);
+            safe=safe && locked();
+        }
+        const mutations=observer.takeRecords().length;
+        observer.disconnect();
+        write('');
+        return {safe,mutations};
+    },valid);
+    assert.deepEqual(burst,{safe:true,mutations:0});
+    await page.waitForSelector('#kb-save:enabled');
     // A badge is not a product lookup, even when Sales Team is disabled.
     const badge='PNSELL1-00000000-0000-4000-8000-000000000000';
     const badgeRequests=[];

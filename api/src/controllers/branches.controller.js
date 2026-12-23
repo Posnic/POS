@@ -667,6 +667,13 @@ class BranchesController extends BaseController {
       return res.status(200).json({
         type: 'success',
         message: 'Get store details successfully',
+        canManageReceiptAutomation: require('../utils/messaging-access').allowed(
+          req.user,
+          'manage_automation'
+        ),
+        canConfigureCheckoutFields: require('../utils/access-resolver').canConfigureCheckoutFields(
+          req.user
+        ),
         data: redactBranchSecrets({
           ...result.data,
           ...(req.tenantContext?.licenseId

@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · etiķetes",
   "lang_sl_save": "Saglabāt",
   "lang_supplier_invoices_and_payments": "Piegādātājs · Rēķini + Maksājumi",
-  "lang_system_payment": "Sistēma &amp; Maksājums"
+  "lang_system_payment": "Sistēma &amp; Maksājums",
+  "lang_modern_customer_saved_now": "Klients tiks saglabāts uzreiz un paliks sistēmā pat tad, ja atcelsiet pārdošanu.",
+  "lang_modern_customer_unconfirmed": "Saglabāšana nav apstiprināta. Pirms mēģināt vēlreiz, sameklējiet klientu."
 }

@@ -567,17 +567,22 @@
 .modern-sale #quantity-hint { margin-block-start: 12px; }
 
 .modern-sale #new-customer { margin-block-start: 12px; margin-inline-end: 10px; }
-.modern-sale #customer-entry { width: min(480px,95vw); max-height: calc(100dvh - 16px); overflow: auto; }
+.modern-sale #customer-entry { width: min(480px,95vw); max-height: calc(100dvh - 16px); overflow: auto; padding-block-end: 0; }
 .modern-sale #customer-entry h2 { margin-block: 0 16px; }
 .modern-sale .customer-fields { display: grid; gap: 14px; }
 .modern-sale .customer-option[hidden] { display: none; }
 .modern-sale .customer-option:not([hidden]) { display: flex; gap: 10px; align-items: center; min-height: 46px; margin-top: 8px; }
 .modern-sale .customer-option input { width: 22px; min-width: 22px; height: 22px; min-height: 22px; accent-color: var(--accent); }
-.modern-sale #customer-error { font-weight: 600; }
+.modern-sale #customer-error { font-weight: 600; white-space: pre-line; }
 .modern-sale #customer-error:empty { display: none; }
 .modern-sale #customer-entry [aria-invalid=true] { border: 2px solid currentColor; }
-.modern-sale #customer-entry footer { position: sticky; bottom: 0; padding-block: 8px; background: var(--paper); }
+.modern-sale #customer-entry footer { position: sticky; bottom: 0; padding-block: 8px 24px; background: var(--paper); }
 .modern-sale #customer-effect { margin-block: 14px 10px; }
+/* Keep the name and recovery instructions together. A sticky button
+   would obscure the warning when the viewport shrinks or text wraps. */
+.modern-sale #customer-entry [data-uncertain] .customer-fields label:not(:first-child),
+.modern-sale #customer-entry [data-uncertain] .customer-option { display: none; }
+.modern-sale #customer-entry [data-uncertain] footer { position: static; }
 .modern-sale #customer-entry input { scroll-margin-block: 48px 110px; }
 .modern-sale :is(#new-customer, #save-customer) { -webkit-tap-highlight-color: transparent; }
 .modern-sale :is(#new-customer, #save-customer):active { outline: 2px solid var(--ink); }
