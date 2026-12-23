@@ -1132,6 +1132,21 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
         return !invalid;
     }
+    // Tab moves between methods. Enter finishes the split entry, never the sale.
+    on(get('#split-panel'),'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !event.target.matches('input'))return;
+        event.preventDefault();
+        if(event.repeat || pending || uncertain || !quote)return;
+        const invalid=get('#split-panel input[aria-invalid=true]');
+        if(invalid) {
+            invalid.focus();
+            invalid.select();
+        } else if(quote.allocation) {
+            if(!changePanel.hidden)given.focus();
+            else if(!confirm.disabled)confirm.focus();
+        }
+    });
     on(given,'focus',()=>given.select());
     on(given,'keydown',event=>{
         if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
@@ -1385,7 +1400,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     });
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
-    // Enter can move focus from a denomination to Confirm. A held key
+    // Enter can move focus from an amount to Confirm. A held key
     // must never count as a second, deliberate payment action.
     on(confirm, 'keydown', event => {
         if(event.key==='Enter' && event.repeat)event.preventDefault();
