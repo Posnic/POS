@@ -712,7 +712,11 @@ PosnicPro.sales = {
                     if (option[0] === 'UPI') item.addClass('branch-upi');
                     tender.append(item);
                 });
-                PosnicPro.settings.refreshRegionalPayments(tender);
+                if (PosnicPro.settings && PosnicPro.settings.refreshRegionalPayments) {
+                    PosnicPro.settings.refreshRegionalPayments(tender);
+                } else {
+                    tender.find('.branch-upi').prop('hidden', true).prop('disabled', true);
+                }
                 if (tender.find('.branch-upi').prop('disabled') && facets.tender === 'UPI') delete facets.tender;
                 tender.val(facets.tender || '').on('change',function(){facets.tender=this.value;self.loadHistory(1);});
                 group('tender', 'Payment method', tender);
