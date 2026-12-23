@@ -1,7 +1,7 @@
 /* Review uncertain submissions using the original payload and request ID. */
 (function () {
     'use strict';
-    var busy = new Set(), dialog;
+    var busy = new Set(), dialog, renderedOrders;
     function t(key, fallback) { return String(PosnicPro.i18n ? PosnicPro.i18n.t(key, fallback) : fallback).replace(/&nbsp;/g, ' '); }
     function node(tag, text, className) {
         var el = document.createElement(tag);
@@ -21,9 +21,10 @@
         var button = document.getElementById('desktop-pending-orders');
         if (!button) return;
         try {
-            var count = entries().length;
+            var saved = entries(), count = saved.length;
             button.hidden = !count;
             button.textContent = t('lang_pending_submissions', 'Pending submissions') + ' (' + count + ')';
+            return saved;
         } catch (error) {
             button.hidden = false;
             button.textContent = t('lang_pending_submissions', 'Pending submissions');
@@ -60,8 +61,14 @@
             });
         } catch (error) { PosnicPro.alert('error', error.message); }
     }
+    function focusTitle() {
+        var heading=dialog.querySelector('#desktop-recovery-title');
+        heading.tabIndex=-1;
+        heading.focus();
+    }
     function render() {
         if (!dialog) return;
+        renderedOrders=undefined;
         dialog.replaceChildren();
         var heading=node('h4',t('lang_pending_submissions','Pending submissions'));
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
@@ -69,6 +76,7 @@
         dialog.appendChild(node('p',t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.'),'text-muted'));
         try {
             var saved=entries();
+            renderedOrders=JSON.stringify(saved.map(identity));
             if (!saved.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
@@ -102,7 +110,24 @@
         var actions=document.getElementById('sale-header-actions');
         if(actions)actions.insertBefore(button,actions.firstChild);else title.appendChild(button);
         refresh();
+        // The keyboard till links here only for an interrupted checkout.
+        // Consume the review request once. Never retry on navigation.
+        var url=new URL(window.location.href);
+        if(url.hash==='#/sales/new' && url.searchParams.get('reviewPending')==='1'){
+            url.searchParams.delete('reviewPending');
+            window.history.replaceState(window.history.state,'',url.href);
+            if(!button.hidden && !document.querySelector('dialog[open]')){
+                show();
+                focusTitle();
+            }
+        }
     });
-    window.addEventListener('storage',function(){refresh();if(dialog && dialog.open)render();});
+    window.addEventListener('storage',function(){
+        var saved=refresh();
+        // Keep the focused control intact unless the scoped pending requests changed.
+        if(!dialog || !dialog.open || (saved && renderedOrders===JSON.stringify(saved.map(identity))))return;
+        render();
+        focusTitle();
+    });
     window.addEventListener('hashchange',function(){if(dialog && dialog.open)dialog.close();refresh();});
 })();
