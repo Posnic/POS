@@ -170,6 +170,10 @@ async function run(){
         }
         if(process.argv.includes('--no-customers')){
             assert.equal(await page.$('#choose-customer,#new-customer'),null);
+            // Startup may already have provisioned the branch's walk-in customer.
+            const snapshot=()=>fixture.db.collection('customers').find().sort({_id:1}).toArray();
+            const before=await snapshot();
+            assert.ok(!before.some(customer=>customer.name==='Denied fixture'));
             const results=await page.evaluate(async()=>{
                 const status=(method,url,data)=>new Promise(resolve=>window.PosnicPro[method]({
                     url,data,quietStatuses:[403]
@@ -178,7 +182,7 @@ async function run(){
                     await status('post','customers',JSON.stringify({name:'Denied fixture'}))];
             });
             assert.deepEqual(results,[403,403]);
-            assert.equal(await fixture.db.collection('customers').countDocuments(),0);
+            assert.deepEqual(await snapshot(),before);
             console.log('Restricted customer actions hidden and denied');
             return;
         }

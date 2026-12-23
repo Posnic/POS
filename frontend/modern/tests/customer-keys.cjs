@@ -9,6 +9,23 @@ module.exports=async function customerKeys(page){
         await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
         await page.waitForSelector(input,{visible:true,timeout:5000});
     };
+    // Cancelling quick creation should leave the scanner ready, or return
+    // to the existing lookup without losing its query.
+    await page.focus('#product-query');
+    await press('F3');
+    await page.waitForSelector('#new-name',{visible:true,timeout:5000});
+    await press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    await find();
+    await page.keyboard.sendCharacter('Pending customer');
+    await press('F3');
+    await page.waitForSelector('#new-name',{visible:true,timeout:5000});
+    assert.equal(await page.$eval('#new-name',el=>el.value),'Pending customer');
+    await press('Escape');
+    assert.equal(await active(),true);
+    assert.equal(await page.$eval(input,el=>el.value),'Pending customer');
+    await press('Escape');
+    console.log('F3 cancellation restored scanner and customer search');
     const path='/customers/getCustomersAjaxList';
     const pending=new Map();
     await page.setRequestInterception(true);
