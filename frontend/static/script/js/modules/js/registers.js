@@ -333,24 +333,31 @@ PosnicPro.registers = {
                     appendcash_out = val.cashout_amount.toFixed(digits);
                     if (appendcash_in > 0) {
                         var trow = '<tr class="cashinout-row" data-type="in" data-amount="' + appendcash_in + '" data-index="' + index + '">' +
-                                '<td><span class="register_cashin_username register_user_fields" id="register_cashin_username">' + data.current_user + '</span></td>' +
+                                '<td><span class="register_cashin_username register_user_fields" id="register_cashin_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
                                 '<td><span class="register_price_fields" name="register_cash_in" id="register_cash_in"> ' + currency + '&nbsp;' + appendcash_in + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Delete" data-t-aria-label="lang_delete"><i class="feather icon-trash"></i></button></td>' +
+                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
                                 '</tr>';
                         $('.cash_Intable').append(trow);
                     }
 
                     if (appendcash_out > 0) {
                         var trow = '<tr class="cashinout-row" data-type="out" data-amount="' + appendcash_out + '" data-index="' + index + '">' +
-                                '<td><span class="register_cashout_username register_user_fields" id="register_cashout_username">' + data.current_user + '</span></td>' +
+                                '<td><span class="register_cashout_username register_user_fields" id="register_cashout_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
                                 '<td><span class="register_price_outfields" name="register_cash_out" id="register_cash_out"> ' + currency + '&nbsp;' + appendcash_out + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Delete" data-t-aria-label="lang_delete"><i class="feather icon-trash"></i></button></td>' +
+                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
                                 '</tr>';
                         $('.cash_Outtable').append(trow);
                     }
 
                 });
 
+                (data.cashInOutDetail || []).forEach(function (entry, index) {
+                    if (entry.reversal_of == null) return;
+                    [index, entry.reversal_of].forEach(function (position) {
+                        $('.cashinout-row').filter(function () { return $(this).data('index') === position; })
+                            .find('.delete-cashinout-btn').parent().text(PosnicPro.i18n.t('lang_entry_reversed','Reversed')).attr('title', entry.reason);
+                    });
+                });
                 // Build Payment Tally dynamically from API data
                 if (data.paymentTally) {
                     $('#payment_tally_tbody').empty();
@@ -681,7 +688,7 @@ PosnicPro.registers = {
         }
         if (!session || !current()) return false;
         var reason = String($('#register_close_reason').val() || '').trim();
-        var difference = Number($('#diffrent_cash_amount').text());
+        var difference = Number($('#payment_tally_tbody').find('.diffrence_cash').text());
         if (Number.isFinite(difference) && difference !== 0 && !reason) {
             $('#register_close_reason').trigger('focus');
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_close_reason', 'Reason for cash difference'));
@@ -839,110 +846,48 @@ PosnicPro.registers = {
     },
     // register in /out detail saved cash register collection
     registerInOutSubmit: function () {
-        let inAmountDescription = $('#cash_button_note').val();
-        let outAmountDescription = $('#cash_outbutton_note').val();
-        let inAmount = $('#cash_button_amount').val() || 0;
-        let outAmount = $('#cash_outbutton_amount').val() || 0;
-        $("#cash_button_amount").click(function () {
-            $('#cash_outbutton_amount').val('');
-            $('#cash_outbutton_note').val('');
-        });
-        $("#cash_outbutton_amount").click(function () {
-            $('#cash_button_amount').val('');
-            $('#cash_button_note').val('');
-        });
-        if (outAmount > parseInt($('#expected_cash_amount').html())) {
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_cash_till_does_not_have_enough_funds', 'The cash till does not have enough funds.'));
-            return false;
-        } else {
-            var inOutAmountType = {
-                in_amount: inAmount,
-                out_amount: outAmount,
-                in_description: inAmountDescription,
-                out_description: outAmountDescription,
-                cash_register_id: $('#reg_upd_id').val()
-            };
-            var method = 'POST';
-            var url = 'registers/registerInDetail';
-            var params = {
-                method: method,
-                url: url,
-                data: JSON.stringify(Object.assign(inOutAmountType))
-            };
-            PosnicPro.request(params, function (response) {
-                if (response.type === 'success') {
-                    var savedInAmount = parseFloat(inAmount) || 0;
-                    var savedOutAmount = parseFloat(outAmount) || 0;
-                    var currency = PosnicPro.local.get('currencySign');
-                    var currentUser = PosnicPro.local.get('userName') || 'User';
-                    
-                    // Get current number of Cash In/Out entries to determine index
-                    var currentIndex = $('.cashinout-row').length;
-                    
-                    // Add Cash In entry to table if amount > 0
-                    if (savedInAmount > 0) {
-                        var trow = '<tr class="cashinout-row" data-type="in" data-amount="' + savedInAmount.toFixed(2) + '" data-index="' + currentIndex + '">' +
-                                '<td><span class="register_cashin_username register_user_fields">' + currentUser + '</span></td>' +
-                                '<td><span class="register_price_fields"> ' + currency + '&nbsp;' + savedInAmount.toFixed(2) + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Delete" data-t-aria-label="lang_delete"><i class="feather icon-trash"></i></button></td>' +
-                                '</tr>';
-                        $('.cash_Intable').append(trow);
-                        
-                        // Update Expected amount for Cash
-                        var currentExpected = parseFloat($('#expected_cash_amount').text()) || 0;
-                        var newExpected = currentExpected + savedInAmount;
-                        $('#expected_cash_amount').text(newExpected.toFixed(2));
-                        
-                        // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
-                    }
-                    
-                    // Add Cash Out entry to table if amount > 0
-                    if (savedOutAmount > 0) {
-                        var trow = '<tr class="cashinout-row" data-type="out" data-amount="' + savedOutAmount.toFixed(2) + '" data-index="' + currentIndex + '">' +
-                                '<td><span class="register_cashout_username register_user_fields">' + currentUser + '</span></td>' +
-                                '<td><span class="register_price_outfields"> ' + currency + '&nbsp;' + savedOutAmount.toFixed(2) + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Delete" data-t-aria-label="lang_delete"><i class="feather icon-trash"></i></button></td>' +
-                                '</tr>';
-                        $('.cash_Outtable').append(trow);
-                        
-                        // Update Expected amount for Cash
-                        var currentExpected = parseFloat($('#expected_cash_amount').text()) || 0;
-                        var newExpected = currentExpected - savedOutAmount;
-                        $('#expected_cash_amount').text(newExpected.toFixed(2));
-                        
-                        // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
-                    }
-                    
-                    // Clear form fields
-                    $('#cash_outbutton_amount').val('');
-                    $('#cash_outbutton_note').val('');
-                    $('#cash_button_amount').val('');
-                    $('#cash_button_note').val('');
-                    $('#hide_show_cashbutton').hide();
-                    
-                    // Show success message
-                    PosnicPro.alert(response.type, response.message);
-                    
-                    // Reload register data to get updated Expected amounts from backend
-                    var register_id = $('#register_id_hidden').val();
-                    if (register_id) {
-                        setTimeout(function() {
-                            PosnicPro.registers.cashReportRegister(register_id);
-                        }, 500);
-                    }
-                }
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
-            });
+        const register = PosnicPro.registers;
+        const session = register.reportSession;
+        const branch = register.reportBranch;
+        const requestId = register.reportRequestId;
+        if (!register.reportReady || register.movementPending || !session ||
+            branch !== PosnicPro.local.get('branch_id_set') || session !== PosnicPro.local.get('cash_register_id')) return false;
+        const incoming = $('#cash_button_Incheck').is(':visible');
+        const amount = Number($(incoming ? '#cash_button_amount' : '#cash_outbutton_amount').val());
+        if (!Number.isFinite(amount) || amount <= 0) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_positive_cash_amount', 'Enter an amount greater than zero.'));
             return false;
         }
+        const input = {
+            cash_register_id: session,
+            in_amount: incoming ? amount : 0, out_amount: incoming ? 0 : amount,
+            in_description: incoming ? $('#cash_button_note').val() : '',
+            out_description: incoming ? '' : $('#cash_outbutton_note').val()
+        };
+        const signature = JSON.stringify(input);
+        if (register.movementSignature !== signature) {
+            register.movementKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+            register.movementSignature = signature;
+        }
+        input.movement_id = register.movementKey;
+        register.movementPending = true;
+        $('#cash_button_Incheck,#cash_button_Outcheck,#register_cloeButton').prop('disabled', true);
+        function finish(response) {
+            register.movementPending = false;
+            $('#cash_button_Incheck,#cash_button_Outcheck').prop('disabled', false);
+            if (requestId !== register.reportRequestId || branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (response && response.type === 'success') {
+                register.movementSignature = null;
+                $('#cash_outbutton_amount,#cash_outbutton_note,#cash_button_amount,#cash_button_note').val('');
+                $('#hide_show_cashbutton').hide();
+            }
+            PosnicPro.alert(response?.type || 'error', response?.message ||
+                PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
+            register.cashReportRegister($('#register_id_hidden').val());
+        }
+        PosnicPro.request({method:'POST', url:'registers/registerInDetail', data:JSON.stringify(input)},
+            finish, function (xhr) { finish(xhr?.responseJSON); });
+        return false;
     },
     //different cash,card calculation
     cashOnRegisterValueCheck: function (val) {
@@ -1429,11 +1374,16 @@ $(document).on('click', '.delete-cashinout-btn', function() {
     $('#cashinout_type_text').text(type === 'in' ? PosnicPro.i18n.t('lang_cash_in_title', 'Cash In') : PosnicPro.i18n.t('lang_cash_out_title', 'Cash Out'));
     
     // Store index and type for confirmation
-    $('#confirm_delete_cashinout').data('index', index);
+    $('#cash_reversal_reason').val('');
+    $('#confirm_delete_cashinout').data('session', PosnicPro.registers.reportSession).data('index', index);
     $('#confirm_delete_cashinout').data('type', type);
     
     // Show modal
-    $('#delete_cashinout_modal').modal('show');
+    $('#cashinout_type_text').append(document.createTextNode(' · ' + $row.children('td').eq(1).text().trim()));
+    // This dialog also serves Settings while the standalone register pane is hidden.
+    $('#delete_cashinout_modal').appendTo(document.body).one('shown.bs.modal', function () {
+        $('#cash_reversal_reason').trigger('focus');
+    }).modal('show');
 });
 
 // Confirm delete Cash In/Out - API based
@@ -1441,13 +1391,11 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
     var index = $(this).data('index');
     var type = $(this).data('type');
     
-    // Get _id from reg_upd_id (MongoDB document _id)
-    var register_id = $('#reg_upd_id').val();
-    
-    // Debug logging
-    console.log('Delete Cash In/Out - Index:', index, 'Type:', type, 'Register ID (_id):', register_id, 'From reg_upd_id:', $('#reg_upd_id').val());
-    
-    if (!register_id || register_id === 'undefined' || register_id === '') {
+    var register_id = $(this).data('session');
+    var reason = String($('#cash_reversal_reason').val() || '').trim();
+    if (!reason) { $('#cash_reversal_reason').trigger('focus'); return; }
+    if (!register_id || !PosnicPro.registers.reportReady || register_id !== PosnicPro.registers.reportSession ||
+        register_id !== PosnicPro.local.get('cash_register_id') || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) {
         PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_not_found_please_reload_the_page', 'Register not found. Please reload the page.'));
         $('#delete_cashinout_modal').modal('hide');
         return;
@@ -1459,6 +1407,7 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
         data: JSON.stringify({
             register_id: register_id,
             index: index,
+            reason: reason,
             type: type
         })
     };
@@ -1468,20 +1417,14 @@ $('#confirm_delete_cashinout').off('click').on('click', function() {
             $('#delete_cashinout_modal').modal('hide');
             PosnicPro.alert(response.type, response.message);
             
-            // Reload register data to refresh all calculations
-            let reload_register_id = PosnicPro.local.get('register_id');
-            if (reload_register_id) {
-                setTimeout(function() {
-                    PosnicPro.registers.cashReportRegister(reload_register_id);
-                }, 500);
-            }
+            if (register_id === PosnicPro.registers.reportSession && PosnicPro.registers.reportBranch === PosnicPro.local.get('branch_id_set'))
+                PosnicPro.registers.cashReportRegister($('#register_id_hidden').val());
         } else {
             $('#delete_cashinout_modal').modal('hide');
             PosnicPro.alert(response.type, response.message);
         }
     }, function(xhr) {
         $('#delete_cashinout_modal').modal('hide');
-        var response = jQuery.parseJSON(xhr.responseText);
-        PosnicPro.alert(response.type, response.message);
+        PosnicPro.alert('error', xhr.responseJSON?.message || PosnicPro.i18n.t('lang_verify_cash_entry', 'Check cash movements before trying again.'));
     });
 });

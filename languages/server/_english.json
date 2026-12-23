@@ -436,6 +436,9 @@
   "Cash added successfully": [
     "src/repositories/register.repository.js"
   ],
+  "Cash entry reversed.": [
+    "src/repositories/register.repository.js"
+  ],
   "Cash flow access at the original outlet is required.": [
     "src/services/ai-assist-cash-flow.js"
   ],
@@ -518,6 +521,9 @@
   "Check Sales History and the register before retrying this payment.": [
     "src/services/sale.service.js"
   ],
+  "Check cash movements before trying again.": [
+    "src/repositories/register.repository.js"
+  ],
   "Check customer availability.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
@@ -547,6 +553,9 @@
   ],
   "Check stock history and retry the same request.": [
     "src/routes/inventory-counts.routes.js"
+  ],
+  "Check the entry and enter a reason for the reversal.": [
+    "src/repositories/register.repository.js"
   ],
   "Check the linked purchase order, supplier and items.": [
     "src/models/receiving.model.js"
@@ -3225,6 +3234,9 @@
   ],
   "The cart or offer changed. Apply the coupon again before payment.": [
     "src/services/sale.service.js"
+  ],
+  "The cash till does not have enough funds.": [
+    "src/repositories/register.repository.js"
   ],
   "The catalog changed during import. ": [
     "src/repositories/item.repository.js"

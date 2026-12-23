@@ -413,3 +413,40 @@ test('recover an interrupted checkout once and fence competing closes', async ()
   assert.equal((await f.repository.registercloseUpdate(close)).data.closing_expected, 142);
   assert.equal(await f.repository.reserveCheckout({ ...args, sale: new ObjectId() }), null);
 });
+
+test('movements retain their original posting and reject racing cash-outs and duplicate corrections', async () => {
+  const f = await fixture();
+  const post = {
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+    movement_id: 'first-movement',
+    in_amount: 5,
+  };
+  assert.equal((await f.repository.registerInOutDetail(post)).status, true);
+  assert.equal((await f.repository.registerInOutDetail(post)).duplicate, true);
+  const reverse = {
+    register_id: f.sessionId,
+    lock_device_id: 'till-a',
+    index: 0,
+    reason: 'Duplicate entry',
+  };
+  const corrections = await Promise.all([0, 1].map(() => f.repository.deleteCashInOut(reverse)));
+  assert.equal(corrections.filter((r) => r.status).length, 1);
+  const paid = await Promise.all(
+    [0, 1].map((i) =>
+      f.repository.registerInOutDetail({
+        ...post,
+        movement_id: 'out-movement-' + i,
+        in_amount: 0,
+        out_amount: '75.25',
+      })
+    )
+  );
+  assert.equal(paid.filter((r) => r.status).length, 1);
+  const session = await db.collection('cashregister').findOne({ _id: new ObjectId(f.sessionId) });
+  assert.equal(session.cashInOutDetail.length, 3);
+  assert.equal(session.cashInOutDetail[0].cashin_amount, 5);
+  assert.equal(session.cashInOutDetail[1].reason, reverse.reason);
+  assert.equal((await f.repository.registercloseUpdate(post)).data.closing_expected, 24.75);
+  assert.equal((await f.repository.deleteCashInOut({ ...reverse, index: 2 })).status, false);
+});

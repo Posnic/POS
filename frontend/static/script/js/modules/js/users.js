@@ -1100,7 +1100,7 @@ PosnicPro.users = {
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
-                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float,#closingopening_float';
+                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float';
                 $(field).closest('.form-group').toggle(!$opt.attr('data-session'));
                 if ($opt.data('inuse') && !$opt.data('mine')) {
                     var who = $opt.data('inuseby');
@@ -1221,42 +1221,6 @@ PosnicPro.users = {
                 PosnicPro.alert(response.type, response.message);
             }
         });
-    },
-    //    register cashregister open again 
-    cashregisterOpenForm: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
-            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#closingopening_float').val()
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                // The sale payload sends cash_register_id, and the server only
-                // accepts the session THIS open created (session locking). The
-                // login-path open sets these; this path forgot to, so sales
-                // went out with a stale session id and were refused with
-                // "register is already open on another device".
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                PosnicPro.users.registerMenuDetails();
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        });
-        return false;
     },
     registerMenuDetails: function () {
         // A browser that has never opened a register here simply has no

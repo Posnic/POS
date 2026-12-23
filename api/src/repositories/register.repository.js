@@ -813,103 +813,126 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
 
-      const cashInOutCollectionData = {
-        cashin_amount: parseFloat(data.in_amount) || 0.0,
-        cashout_amount: parseFloat(data.out_amount) || 0.0,
+      const filter = {
+        _id: new ObjectId(data.cash_register_id),
+        ...this.reportScope(),
+        ...this.activeTillFilter(data),
+      };
+      const conflict = {
+        status: false,
+        statusCode: 409,
+        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+      };
+      const row = await collection.findOne(filter);
+      if (!row) return conflict;
+      const money = snapshot(row);
+      const value = (input) => toMinor(input === '' ? 0 : input, money);
+      const incoming = value(data.in_amount),
+        outgoing = value(data.out_amount);
+      const key = data.movement_id ?? String(new ObjectId());
+      if (
+        typeof key !== 'string' ||
+        !/^[a-z0-9-]{12,64}$/i.test(key) ||
+        incoming < 0 ||
+        outgoing < 0 ||
+        (!incoming && !outgoing)
+      )
+        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
+      const entry = {
+        movement_id: key,
+        actor_id: filter.current_user_id,
+        recorded_at: new Date(),
+        cashin_amount: fromMinor(incoming, money),
+        cashout_amount: fromMinor(outgoing, money),
         cashin_description: (data.in_description || '').trim(),
         cashout_description: (data.out_description || '').trim(),
       };
-
-      const filter = {
-        _id: new ObjectId(data.cash_register_id),
-        register_status: REGISTER_STATUS.OPENED,
-        current_user_id: this.model.user?._id || BaseModel.loggedUser,
-        lock_device_id: String(data.lock_device_id || 'unknown'),
-      };
-
-      // Only add branch_id and license if they exist
-      if (this.model.branchId || BaseModel.currentBranch) {
-        filter.branch_id = new ObjectId(this.model.branchId || BaseModel.currentBranch);
+      const prior = row.cashInOutDetail?.find((item) => item?.movement_id === key);
+      if (prior) {
+        if (
+          ['cashin_amount', 'cashout_amount', 'cashin_description', 'cashout_description'].some(
+            (field) => prior[field] !== entry[field]
+          )
+        )
+          return conflict;
+        return {
+          status: true,
+          duplicate: true,
+          data: prior,
+          message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED,
+        };
       }
-      if (this.model.licenseId || BaseModel.license) {
-        filter.license = new ObjectId(this.model.licenseId || BaseModel.license);
-      }
-
-      const result = await collection.updateOne(filter, {
-        $push: {
-          cashInOutDetail: cashInOutCollectionData,
-        },
-      });
-
-      if (!result.matchedCount) {
+      if (outgoing && outgoing > tally(row, money).get('cash') + incoming)
         return {
           status: false,
           statusCode: 409,
-          data: '',
-          message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          message: 'The cash till does not have enough funds.',
         };
-      }
-
-      return {
-        status: true,
-        data: cashInOutCollectionData,
-        message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED,
-      };
-    } catch (error) {
-      console.error('Error in registerInOutDetail:', error);
+      // Compare both journals so racing paid-outs cannot spend the same cash.
+      for (const field of ['cashInOutDetail', 'register_sales', 'opening_float'])
+        filter[field] = row[field] === undefined ? { $exists: false } : { $eq: row[field] };
+      const result = await collection.updateOne(filter, { $push: { cashInOutDetail: entry } });
+      if (!result.matchedCount) return conflict;
+      return { status: true, data: entry, message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED };
+    } catch {
       return {
         status: false,
-        data: '',
-        message: error.message,
+        statusCode: 409,
+        message: 'Check cash movements before trying again.',
       };
     }
   }
 
+  // The legacy route name is retained. Never remove or re-index a cash posting.
   async deleteCashInOut(data) {
     try {
       const collection = await this.model.getCollection('cashregister');
-
       const filter = {
         _id: new ObjectId(data.register_id),
-        register_status: REGISTER_STATUS.OPENED,
-        current_user_id: this.model.user?._id || BaseModel.loggedUser,
-        lock_device_id: String(data.lock_device_id || 'unknown'),
+        ...this.reportScope(),
+        ...this.activeTillFilter(data),
       };
-
-      // Use $unset to remove the specific array element by index
-      const result = await collection.updateOne(filter, {
-        $unset: {
-          [`cashInOutDetail.${data.index}`]: 1,
-        },
-      });
-
-      if (!result.matchedCount) {
+      const row = await collection.findOne(filter);
+      const index = Number(data.index);
+      const entries = row?.cashInOutDetail;
+      const original = entries?.[index];
+      const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+      if (
+        !Number.isSafeInteger(index) ||
+        index < 0 ||
+        !original ||
+        original.reversal_of != null ||
+        entries.some((entry) => entry?.reversal_of === index) ||
+        !reason ||
+        reason.length > 500
+      )
         return {
           status: false,
           statusCode: 409,
-          data: '',
-          message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          message: 'Check the entry and enter a reason for the reversal.',
         };
-      }
-
-      // Pull null values to compact the array
-      await collection.updateOne(filter, {
-        $pull: {
-          cashInOutDetail: null,
-        },
-      });
-
-      return {
-        status: true,
-        data: {},
-        message: SUCCESS_MESSAGES.REGISTER_CASH_ENTRY_DELETED,
+      const money = snapshot(row);
+      const reversal = {
+        movement_id: String(new ObjectId()),
+        actor_id: filter.current_user_id,
+        recorded_at: new Date(),
+        reversal_of: index,
+        reason,
+        cashin_amount: fromMinor(toMinor(original.cashout_amount, money), money),
+        cashout_amount: fromMinor(toMinor(original.cashin_amount, money), money),
       };
-    } catch (error) {
-      console.error('Error in deleteCashInOut:', error);
+      const result = await collection.updateOne(
+        { ...filter, cashInOutDetail: { $eq: entries } },
+        { $push: { cashInOutDetail: reversal } }
+      );
+      if (!result.matchedCount)
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      return { status: true, data: reversal, message: 'Cash entry reversed.' };
+    } catch {
       return {
         status: false,
-        data: '',
-        message: error.message,
+        statusCode: 409,
+        message: 'Check cash movements before trying again.',
       };
     }
   }

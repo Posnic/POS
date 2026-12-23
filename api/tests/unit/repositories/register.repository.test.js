@@ -457,9 +457,11 @@ describe('RegisterRepository', () => {
 
   describe('registerInOutDetail', () => {
     test('pushes cash detail', async () => {
+      col.findOne.mockResolvedValue({ opening_float: 100 });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerInOutDetail({
         cash_register_id: FAKE_ID,
+        movement_id: 'test-movement-01',
         in_amount: '50',
         out_amount: '20',
         in_description: 'Deposit',
@@ -480,12 +482,17 @@ describe('RegisterRepository', () => {
   });
 
   describe('deleteCashInOut', () => {
-    test('unsets and pulls entry', async () => {
+    test('appends one reversal without deleting the original', async () => {
+      col.findOne.mockResolvedValue({ cashInOutDetail: [{ cashin_amount: 10 }] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
-      const r = await repo.deleteCashInOut({ register_id: FAKE_ID, index: 0 });
+      const r = await repo.deleteCashInOut({
+        register_id: FAKE_ID,
+        index: 0,
+        reason: 'Duplicate entry',
+      });
       expect(r.status).toBe(true);
-      expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_CASH_ENTRY_DELETED);
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(r.data.cashout_amount).toBe(10);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
