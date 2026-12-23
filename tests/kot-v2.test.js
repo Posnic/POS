@@ -423,3 +423,26 @@ for(const count of [4,5]) test('room venue selection and submission with '+count
   assert.equal(h.app.state.draft.venue,'v3');
  }finally{setup.roomVenues=null;h.close();}
 });
+
+test('reconnecting refreshes the open item picker without changing a pending round',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
+  h.app.state.catalogueLoaded=true;
+  h.app.state.catalogue=[{item_id:'tea',item_name:'Tea',selling_price:30}];
+  await h.click('add');
+  const root=h.w.document.getElementById('kot_v2');
+  Object.defineProperty(root,'offsetParent',{value:h.w.document.body});
+  Object.defineProperty(h.w.document,'hidden',{value:false});
+  const before=JSON.stringify(h.app.state.draft);
+  const requests=[];
+  h.w.PosnicPro.get=(opts,done)=>{requests.push(opts.url);done({suggestions:opts.url.startsWith('items/')?[{data:{item_id:'tea',item_name:'Tea',selling_price:65}}]:[]});};
+  h.w.dispatchEvent(new h.w.Event('online'));await flush();
+  assert.match(root.querySelector('.kv2-menu').textContent,/65/);
+  assert.equal(JSON.stringify(h.app.state.draft),before);
+  const tile=root.querySelector('.kv2-product');
+  h.w.dispatchEvent(new h.w.Event('online'));await flush();
+  assert.equal(root.querySelector('.kv2-product'),tile);
+  assert.equal(requests.filter(x=>x.startsWith('items/')).length,2);
+ } finally { h.close(); }
+});
