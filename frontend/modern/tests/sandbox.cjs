@@ -11,6 +11,11 @@ async function run(){
     let browser,page;
     try{
         if(process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(process.argv.includes('--classic-fields') && process.argv.includes('--manage-email')){
+            const account=await fixture.db.collection('users').updateOne({username:'bakery'},
+                {$set:{'access.messaging.manage_settings':true}});
+            assert.equal(account.matchedCount,1);
+        }
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});

@@ -9,6 +9,8 @@ module.exports=async function classicFields(page,fixture){
         if(new URL(req.url()).pathname==='/messaging/email')providerRequests.push(req.method());
     };
     page.on('request',recordProvider);
+    const expectProvider=process.argv.includes('--manage-email');
+    const providerResponse=expectProvider && page.waitForResponse(r=>new URL(r.url()).pathname==='/messaging/email');
     const read=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/branches/getOneStore'));
     await page.evaluate(()=>{location.hash='#/settings/general';});
     const response=await read;
@@ -17,8 +19,11 @@ module.exports=async function classicFields(page,fixture){
     assert.equal(access.canConfigureCheckoutFields,true);
     await page.waitForFunction(()=>window.$('#checkout_customer_settings').data('checkoutPolicy')?.editable);
     const canManage=await page.evaluate(()=>PosnicPro.messaging.can('manage_settings'));
-    if(canManage)await page.waitForSelector('#email_provider',{visible:false});
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    assert.equal(canManage,expectProvider);
+    if(expectProvider){
+        assert.equal((await providerResponse).status(),200);
+        await page.waitForSelector('#email_provider');
+    }else assert.equal(await page.$('#email_provider'),null);
     page.off('request',recordProvider);
     if(canManage)assert.ok(providerRequests.includes('GET'));
     else assert.deepEqual(providerRequests,[]);
