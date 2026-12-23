@@ -52,9 +52,17 @@ module.exports=async function(page,{db}){
    await other.close();
    assert.equal(await page.$eval('#cash',e=>e.open),true);
  }else{
-   const response=page.waitForResponse(r=>r.url().includes('getDenomAll?editor=true'));
-   await page.goto(origin+'/public/keyboard-sale.html?settings=denominations');
-   assert.equal((await response).status(),403);
+   // Never navigate away from an in-progress checkout to test a copied link.
+   const other=await page.browser().newPage();
+   try{
+     const [result]=await Promise.all([
+       other.waitForResponse(r=>new URL(r.url()).pathname==='/setting/getDenomAll'),
+       other.goto(origin+'/public/keyboard-sale.html?settings=denominations',{waitUntil:'domcontentloaded'})
+     ]);
+     assert.equal(result.status(),403);
+     assert.equal(await other.evaluate(()=>!!document.querySelector('main')?.shadowRoot),false);
+   }finally{await other.close();}
+   assert.equal(await page.$eval('#cash',e=>e.open),true);
  }
  assert.equal(await db.collection('sales').countDocuments(),0);
  assert.equal(listed,owner);
