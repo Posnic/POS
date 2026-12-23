@@ -97,7 +97,16 @@ async function run(){
             await page.waitForSelector('#kb-save:enabled',{timeout:5000});
             await page.setViewport({width:675,height:336});
             await page.waitForSelector('#open-cart',{visible:true});
-            await page.click('#open-cart');
+            await press('F2');
+            await page.keyboard.type('ZZpending');
+            await press('F9');
+            assert.equal(await page.$eval('#cash',e=>e.open),false);
+            assert.equal(await focus(),'product-query');
+            assert.equal(await page.$eval('#product-query',e=>e.value.slice(e.selectionStart,e.selectionEnd)),'ZZpending');
+            assert.match(await page.$eval('#scan-notice',e=>e.textContent),/Esc/);
+            await press('Escape');
+            assert.equal(await page.$eval('#product-query',e=>e.value),'');
+            assert.equal(await page.$eval('#scan-notice',e=>e.textContent),'');
             await press('F9');
             await page.waitForSelector('#cash-given',{visible:true,timeout:5000});
             assert.equal(await focus(),'cash-given');

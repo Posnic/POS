@@ -1609,6 +1609,10 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
         review,editCount,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        revealSearch(){
+            cancelPendingSelection();
+            if(compact.matches)showCart(false);
+        },
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;
