@@ -1866,6 +1866,32 @@ async function syncPurchaseMovementOrder(receiving, license, options) {
  * @param {String} id - Receiving ID (null for create, ID for update)
  * @returns {Promise<Object>}
  */
+async function assertPurchaseCorrection(baseModel, original, loggedUser) {
+  const { branch_id: currentBranch, license } = original;
+  const policyBranch = await (
+    await baseModel.getCollection('branches')
+  ).findOne({
+    _id: new ObjectId(currentBranch),
+    license: new ObjectId(license),
+  });
+  if (!policyBranch) throw new Error('Branch not found.');
+  const policy = require('../utils/correction-window');
+  const actor = loggedUser
+    ? await (
+        await baseModel.getCollection('users')
+      ).findOne({
+        _id: new ObjectId(loggedUser),
+        license: new ObjectId(license),
+      })
+    : null;
+  policy.assertAllowed({
+    branch: policyBranch,
+    key: 'purchase_edit_days',
+    record: original,
+    bypass: policy.purchaseAdmin(actor),
+  });
+}
+
 /*
  * Void a purchase (PURCHASE_TAX_PLAN G8). Never a delete: the record stays
  * whole and gains an audit line; stock moved by a Received purchase is
@@ -1898,6 +1924,7 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       return { status: false, message: 'This purchase is already voided' };
     }
 
+    await assertPurchaseCorrection(baseModel, receiving, loggedUser);
     await writeStockMovement(async (options) => {
       const movementToken = await claimPurchaseMovement(collection, receiving, 'void', options);
       if (['Received', 'Partial', 'PartialReturn'].includes(receiving.receiving_status)) {
@@ -1953,6 +1980,7 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
           $unset: { stock_movement_pending: '' },
           $set: {
             receiving_status: 'Cancelled',
+            status: 'cancelled',
             voided_by: loggedUserName,
             voided_by_id: loggedUser ? new ObjectId(String(loggedUser)) : null,
             voided_at: now,
@@ -2324,28 +2352,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       });
       if (!original)
         return { status: false, data: null, message: 'Purchase not found in this branch.' };
-      const policyBranch = await (
-        await baseModel.getCollection('branches')
-      ).findOne({
-        _id: new ObjectId(currentBranch),
-        license: new ObjectId(license),
-      });
-      if (!policyBranch) return { status: false, data: null, message: 'Branch not found.' };
-      const policy = require('../utils/correction-window');
-      const actor = loggedUser
-        ? await (
-            await baseModel.getCollection('users')
-          ).findOne({
-            _id: new ObjectId(loggedUser),
-            license: new ObjectId(license),
-          })
-        : null;
-      policy.assertAllowed({
-        branch: policyBranch,
-        key: 'purchase_edit_days',
-        record: original,
-        bypass: policy.purchaseAdmin(actor),
-      });
+      await assertPurchaseCorrection(baseModel, original, loggedUser);
     }
 
     if (currentBranch && license) {
