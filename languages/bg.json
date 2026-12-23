@@ -1,10 +1,12 @@
 {
   "lang_add_stock": "Добави наличност",
+  "lang_no_matching_items_try_another_name_or_code": "Няма съвпадащи елементи. Опитайте друго име или код.",
   "lang_posnic_2": "POSNIC",
   "lang_quick_stock": "Бърза наличност",
   "lang_reduce_stock": "Намали наличността",
   "lang_save_price_only": "Запази само цената",
   "lang_scan_next": "Сканирай следващия",
+  "lang_search_suppliers": "Търсене на доставчици",
   "lang_sl_move_company_name_up": "Име на фирмата — Движете се нагоре",
   "lang_sl_move_company_name_down": "Име на фирмата — Придвижете се надолу",
   "lang_sl_move_barcode_qr_code_up": "Баркод / QRкод — Движете се нагоре",

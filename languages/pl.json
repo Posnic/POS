@@ -1,10 +1,12 @@
 {
   "lang_add_stock": "Dodaj zapas",
+  "lang_no_matching_items_try_another_name_or_code": "Brak pasujących przedmiotów. Wypróbuj inną nazwę lub kod.",
   "lang_posnic_2": "POSNIC",
   "lang_quick_stock": "Szybki magazyn",
   "lang_reduce_stock": "Zmniejsz zapas",
   "lang_save_price_only": "Zapisz tylko cenę",
   "lang_scan_next": "Skanuj następny",
+  "lang_search_suppliers": "Szukaj dostawców",
   "lang_sl_move_company_name_up": "Nazwa firmy — Poruszaj się w górę",
   "lang_sl_move_company_name_down": "Nazwa firmy — Przesuń w dół",
   "lang_sl_move_barcode_qr_code_up": "Kod kreskowy / QRkod — Poruszaj się w górę",

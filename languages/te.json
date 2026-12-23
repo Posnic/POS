@@ -1,10 +1,12 @@
 {
   "lang_add_stock": "స్టాక్ జోడించండి",
+  "lang_no_matching_items_try_another_name_or_code": "సరిపోలే అంశాలు లేవు. మరొక పేరు లేదా కోడ్ను ప్రయత్నించండి.",
   "lang_posnic_2": "POSNIC",
   "lang_quick_stock": "త్వరిత స్టాక్",
   "lang_reduce_stock": "స్టాక్ తగ్గించండి",
   "lang_save_price_only": "ధర మాత్రమే సేవ్ చేయండి",
   "lang_scan_next": "తదుపరిది స్కాన్ చేయండి",
+  "lang_search_suppliers": "సరఫరాదారులను శోధించండి",
   "lang_sl_move_company_name_up": "కంపెనీ పేరు — పైకి జరపండి",
   "lang_sl_move_company_name_down": "కంపెనీ పేరు — కిందకు జరపండి",
   "lang_sl_move_barcode_qr_code_up": "బార్‌కోడ్ / QR కోడ్ — పైకి జరపండి",

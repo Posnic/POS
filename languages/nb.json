@@ -1,10 +1,12 @@
 {
   "lang_add_stock": "Øk lagerbeholdning",
+  "lang_no_matching_items_try_another_name_or_code": "Ingen matchende elementer. Prøv et annet navn eller kode.",
   "lang_posnic_2": "POSNIC",
   "lang_quick_stock": "Hurtig lagerføring",
   "lang_reduce_stock": "Reduser lagerbeholdning",
   "lang_save_price_only": "Lagre kun pris",
   "lang_scan_next": "Skann neste",
+  "lang_search_suppliers": "Søk etter leverandører",
   "lang_sl_move_company_name_up": "Firmanavn — Flytt opp",
   "lang_sl_move_company_name_down": "Firmanavn — Flytt ned",
   "lang_sl_move_barcode_qr_code_up": "Strekkode / QRkode — Flytt opp",

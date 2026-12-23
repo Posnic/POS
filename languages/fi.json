@@ -1,10 +1,12 @@
 {
   "lang_add_stock": "Lisää varastoon",
+  "lang_no_matching_items_try_another_name_or_code": "Ei vastaavia kohteita. Kokeile toista nimeä tai koodia.",
   "lang_posnic_2": "POSNIC",
   "lang_quick_stock": "Pikakirjaus",
   "lang_reduce_stock": "Vähennä varastosta",
   "lang_save_price_only": "Tallenna vain hinta",
   "lang_scan_next": "Skannaa seuraava",
+  "lang_search_suppliers": "Hae toimittajia",
   "lang_sl_move_company_name_up": "Yrityksen nimi — Siirry ylös",
   "lang_sl_move_company_name_down": "Yrityksen nimi — Siirry alas",
   "lang_sl_move_barcode_qr_code_up": "Viivakoodi / QRkoodi — Siirry ylös",
