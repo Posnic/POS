@@ -236,7 +236,7 @@
         var search = root.querySelector('#sales_search_custom_fields');
         if (search) panels[1].appendChild(search.closest('fieldset'));
         var controls = ['allow_sale_date_edit', 'allow_payment_correction', 'allow_sale_hard_delete', 'pl_include_cashbook'];
-        var sharing = ['sales_sms', 'whatsapp_receipt', 'set_share_customers', 'set_share_suppliers'];
+        var sharing = ['print_savings', 'sales_sms', 'whatsapp_receipt', 'set_share_customers', 'set_share_suppliers'];
         original.forEach(function (block) {
             if (block.parentElement !== root) return;
             if (block.matches('.form-row,.row')) {

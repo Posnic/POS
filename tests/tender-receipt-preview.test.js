@@ -545,6 +545,10 @@ for (const layout of ['58', '80', 'a4']) {
         assert.equal(render({}).find('.receipt-savings').length, 0);
         const shown = render({ print_savings: true });
         assert.match(shown.find('.receipt-savings').text(), /MRP.*Price.*1,?000\.00.*900\.00.*You saved.*250\.00/);
+        const native = preview.rawData(shown.html());
+        assert.equal(native.savings.rows.length, 2);
+        assert.match(native.savings.highlight, /You saved.*250\.00/);
+        assert.doesNotMatch(native.footer, /You saved/);
         for (const changes of [{ items_total: 2000 }, { items_return: [{}] }, { items: data.items }]) {
             assert.equal(render({ print_savings: true, ...changes }).find('.receipt-savings').length, 0);
         }

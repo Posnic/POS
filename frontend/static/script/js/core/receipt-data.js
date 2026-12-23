@@ -474,9 +474,11 @@ PosnicPro.receiptLogo = function (paperWidth) {
         var notes = textOf($root.find('.print-sale-notes'));
         if (notes) footerLines.push(notes);
 
-        $root.find('.receipt-savings').first().find('tr, .receipt-saved-total').each(function () {
-            var cells = $(this).children('th,td');
-            footerLines.push(cells.length ? cells.map(function () { return clean($(this).text()); }).get().join(' | ') : clean($(this).text()));
+        var comparison = $root.find('.receipt-savings').first();
+        var priceRows = [];
+        comparison.find('tr').each(function () {
+            var cells = $(this).children('th,td').map(function () { return clean($(this).text()); }).get();
+            if (cells.length === 3) priceRows.push(cells);
         });
         $root.find('.footer-content').each(function () {
             String($(this).text() || '').split(String.fromCharCode(10)).forEach(function (line) {
@@ -532,6 +534,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
             // balance, item count, and any row this shop added itself.
             extras: pairs,
 
+            ...(priceRows.length > 1 ? { savings: { rows: priceRows, highlight: textOf(comparison.find('.receipt-saved-total')) } } : {}),
             footer: footerLines.join('\n')
         };
     };
