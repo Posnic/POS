@@ -621,6 +621,16 @@ class SettingController extends BaseController {
           data: null,
         });
       }
+      if (
+        data.sales_save_quick_items !== undefined &&
+        typeof data.sales_save_quick_items !== 'boolean'
+      ) {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Saving quick items must be on or off',
+          data: null,
+        });
+      }
 
       /*
        * Prefixes: 1-6 characters. The old exactly-3 rule rejected the

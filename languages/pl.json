@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Zapisuj nazwane pozycje szybkiej sprzedaży po zapłacie",
+  "lang_sales_save_quick_items_hint": "Domyślnie wyłączone. Tylko nowe nazwy po pełnej zapłacie.",
   "lang_sl_box": "Ramka",
   "lang_sl_custom_rows": "Wiersze etykiety",
   "lang_sl_fit_rows": "Zmniejsz tekst lub powiększ etykietę.",

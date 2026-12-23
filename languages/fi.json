@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Tallenna nimetyt pikamyyntituotteet maksun jälkeen",
+  "lang_sales_save_quick_items_hint": "Oletuksena pois. Vain uudet nimet täyden maksun jälkeen.",
   "lang_sl_box": "Kehys",
   "lang_sl_custom_rows": "Etiketin rivit",
   "lang_sl_fit_rows": "Pienennä tekstiä tai suurenna etikettiä.",
