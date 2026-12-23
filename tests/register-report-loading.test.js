@@ -212,7 +212,10 @@ test('an absent count stays unknown and explicit zero requires a discrepancy rea
       s.$('#register_close_reason').val('Count verified twice');
       s.registers.registercloseFormSubmit();
       assert.equal(JSON.parse(s.writes[0][0].data).closing_reason, 'Count verified twice');
-    } else assert.equal(difference, '—');
+    } else {
+      assert.equal(difference, '—');
+      assert.equal(s.$('#counted_cash_amount').text(), '—');
+    }
     s.dom.window.close();
   }
 });

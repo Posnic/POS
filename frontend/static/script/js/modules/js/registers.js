@@ -334,7 +334,7 @@ PosnicPro.registers = {
                     if (appendcash_in > 0) {
                         var trow = '<tr class="cashinout-row" data-type="in" data-amount="' + appendcash_in + '" data-index="' + index + '">' +
                                 '<td><span class="register_cashin_username register_user_fields" id="register_cashin_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
-                                '<td><span class="register_price_fields" name="register_cash_in" id="register_cash_in"> ' + currency + '&nbsp;' + appendcash_in + '</span></td>' +
+                                '<td><span class="register_price_fields" name="register_cash_in" id="register_cash_in"> ' + currency + ' ' + appendcash_in + '</span></td>' +
                                 '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
                                 '</tr>';
                         $('.cash_Intable').append(trow);
@@ -343,7 +343,7 @@ PosnicPro.registers = {
                     if (appendcash_out > 0) {
                         var trow = '<tr class="cashinout-row" data-type="out" data-amount="' + appendcash_out + '" data-index="' + index + '">' +
                                 '<td><span class="register_cashout_username register_user_fields" id="register_cashout_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
-                                '<td><span class="register_price_outfields" name="register_cash_out" id="register_cash_out"> ' + currency + '&nbsp;' + appendcash_out + '</span></td>' +
+                                '<td><span class="register_price_outfields" name="register_cash_out" id="register_cash_out"> ' + currency + ' ' + appendcash_out + '</span></td>' +
                                 '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
                                 '</tr>';
                         $('.cash_Outtable').append(trow);
@@ -351,6 +351,17 @@ PosnicPro.registers = {
 
                 });
 
+                // Cash movement cards are narrow alongside the tally. Keep the
+                // amount and action visible even with a long account name.
+                $('.cash_Intable,.cash_Outtable').each(function () {
+                    const table = $(this).closest('table').css({tableLayout:'fixed',width:'100%'});
+                    table.find('th,td').css({whiteSpace:'normal',overflowWrap:'anywhere',padding:'0.3rem'});
+                    table.find('th:first-child').css('width','24%');
+                    table.find('th:last-child').css('width','32%');
+                    $(this).find('td:first-child').each(function () {
+                        $(this).attr('title', $(this).text()).css({whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'});
+                    });
+                });
                 (data.cashInOutDetail || []).forEach(function (entry, index) {
                     if (entry.reversal_of == null) return;
                     [index, entry.reversal_of].forEach(function (position) {
@@ -399,7 +410,7 @@ PosnicPro.registers = {
                             '<th>' + displayName + '</th>' +
                             '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(digits) + '</span></td>' +
                             '<td><div class="form-group mb-0">' +
-                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedAmount.toFixed(digits) + '</a>' +
+                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + (hasCount ? countedAmount.toFixed(digits) : '—') + '</a>' +
                             '</div></td>' +
                             '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + (hasCount ? difference.toFixed(digits) : '—') + '</span></td>' +
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
@@ -422,7 +433,7 @@ PosnicPro.registers = {
                             pk: 1,
                             mode: 'inline',
                             showbuttons: 'bottom',
-                            emptytext: '..',
+                            emptytext: '—',
                             title: PosnicPro.i18n.t('lang_enter', 'Enter ') + method + ' Amount',
                             inputclass: 'form-control form-control-sm',
                             validate: function (value) {
@@ -479,7 +490,7 @@ PosnicPro.registers = {
                             });
                         });
 
-                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount.toFixed(digits));
+                        $('#counted_' + methodId + '_amount').editable('setValue', hasCount ? countedAmount.toFixed(digits) : null);
                         
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {
