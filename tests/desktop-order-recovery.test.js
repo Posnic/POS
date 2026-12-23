@@ -77,3 +77,44 @@ test('explicit pending review opens once, with no automatic retry or payment',()
  assert.equal(normal.calls.length,0);
  normal.dom.window.close();
 });
+
+test('other tabs changing unrelated preferences do not interrupt a pending review',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ const header=document.activeElement;
+ const retry=document.querySelector('dialog section button');
+ for(const target of [header,retry]){
+  target.focus();
+  a.w.dispatchEvent(new a.w.StorageEvent('storage',{key:'theme',newValue:'dark'}));
+  assert.equal(document.activeElement,target);
+  assert.equal(a.calls.length,0);
+ }
+ a.dom.window.close();
+});
+
+test('a change of branch removes the previous order without focusing another retry',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ document.querySelector('dialog section button').focus();
+ a.scope.branch='other';
+ a.journal.save({idempotencyKey:'two',items:[{item_name:'Tea',item_quantity:1}],sales_total:4});
+ a.w.dispatchEvent(new a.w.StorageEvent('storage',{key:'branch_id_set',newValue:'other'}));
+ assert.doesNotMatch(document.querySelector('dialog').textContent,/no salt/);
+ assert.match(document.querySelector('dialog').textContent,/Tea/);
+ assert.equal(document.activeElement.id,'desktop-recovery-title');
+ assert.equal(a.calls.length,0);
+ a.dom.window.close();
+});
+
+test('confirmation in another tab retires the focused retry without submitting again',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?reviewPending=1#/sales/new');
+ const {document}=a.w;
+ document.querySelector('dialog section button').focus();
+ a.journal.confirm(a.entry,{type:'success',data:{_id:'sale-1'}});
+ a.w.dispatchEvent(new a.w.StorageEvent('storage'));
+ assert.equal(document.querySelector('dialog section button'),null);
+ assert.equal(document.activeElement.id,'desktop-recovery-title');
+ assert.equal(document.querySelector('#desktop-pending-orders').hidden,true);
+ assert.equal(a.calls.length,0);
+ a.dom.window.close();
+});
