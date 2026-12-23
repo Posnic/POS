@@ -5432,6 +5432,46 @@ for(const scenario of ['before-audit','lost-ack','after-expiry','concurrent'])te
     JSON.stringify({scenario,question,review:review.answer,proposal:review.proposal,saved,before,staged,pending,after},null,2));
 });
 
+test('customer onboarding asks for real contact details and reviews each follow-up before saving',async()=>{
+  const question='Create a new customer.';
+  const customers=db.collection('customers');
+  const before=await customers.find(scope).sort({_id:1}).toArray();
+  await setMode('auto');
+  const start=await ask(question);
+  assert.equal(start.pendingCustomerName,undefined);
+  assert.equal(start.pendingCustomerDetails,true);
+  assert.match(start.answer,/customer’s name/);
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const name=await next('A. Mira Rao');
+  assert.equal(name.pendingCustomerName,'A. Mira Rao',name.answer);
+  const review=await next('Phone 2025550186.');
+  assert.ok(review.proposal,review.answer);
+  assert.match(review.answer,/A\. Mira Rao with phone 2025550186/);
+  await post('reviews/'+review.proposal+'/cancel');
+  await post('reviews/'+review.proposal+'/confirm',{},{status:409});
+  assert.deepEqual(await customers.find(scope).sort({_id:1}).toArray(),before);
+  const second=await ask('Register a customer!');
+  const complete=await post('ask',{question:'Mira Rao, phone 2025550186.',conversation_id:second.conversation_id});
+  assert.ok(complete.proposal,complete.answer);
+  assert.deepEqual(await customers.find(scope).sort({_id:1}).toArray(),before);
+  const confirm=()=>post('reviews/'+complete.proposal+'/confirm');
+  const saved=await confirm();
+  assert.equal((await confirm()).customerId,saved.customerId);
+  const records=await customers.find({...scope,phone:'2025550186'}).toArray();
+  assert.equal(records.length,1);
+  assert.equal(records[0].name,'Mira Rao');
+  assert.equal(String(records[0]._id),saved.customerId);
+  await setMode('ask');
+  const parse=require('../../src/services/ai-assist-catalog').parse;
+  for(const value of ['.','---','... 2025550186'])assert.equal(parse('Add customer '+value).name,undefined);
+  const third=await ask(question);
+  const changed=await post('ask',{question:'Show total sales today',conversation_id:third.conversation_id});
+  assert.equal(changed.intent,'sales');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+  const single=await ask(question);
+  assert.equal(single.pendingCustomerDetails,undefined);assert.match(single.answer,/one request/);
+});
+
 test('customer commands review the name and phone and save once through customer service',async()=>{
   const review=await ask('add customer 2025550146 Maya Rao');
   assert.match(review.answer,/Maya Rao with phone 2025550146/);

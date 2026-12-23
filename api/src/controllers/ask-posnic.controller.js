@@ -2353,13 +2353,15 @@ class AskPosnicController {
         )
           op = { kind: 'category', name: question.replace(/^(?:call it|name it)\s+/i, '').trim() };
       }
-      if (!op && req.body.conversation_id && /^\+?\d[\d ()-]{8,20}\d$/.test(question.trim())) {
-        const previous = await platform.previousAnswer(req, req.body.conversation_id);
-        if (previous?.catalog_kind === 'customer' && previous.pendingCustomerName)
-          op = catalog.parse(
-            'Add customer ' + question.trim() + ' ' + previous.pendingCustomerName
-          );
-      }
+      if (
+        !op &&
+        req.body.conversation_id &&
+        !followup.intent &&
+        !followup.clarification &&
+        (!(priorAnswer || categoryPrior) ||
+          (priorAnswer || categoryPrior).catalog_kind === 'customer')
+      )
+        op = await catalog.resumeCustomer(req, question, previousTurn);
       if (
         !op &&
         req.body.conversation_id &&
