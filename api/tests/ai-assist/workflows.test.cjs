@@ -6039,6 +6039,106 @@ test('simultaneous catalog approvals for the same outlet and name create one ite
   assert.equal(existing.intent,'catalog_existing');
   assert.ok(existing.itemId);
 });
+test('named price edits separate the product, outlet currency and requested field',async()=>{
+  const id=await item('BOT-5',{name:'Coca-Cola 500ml',selling_price:40});
+  const literal=await item('TXT',{name:'the price of Coca-Cola 500ml',selling_price:55});
+  const items=db.collection('items');
+  const read=async()=>{const row=await items.findOne({_id:id});return [row.selling_price,row.company_price,row.available_quantity];};
+  const confirm=review=>post('reviews/'+review.proposal+'/confirm');
+  const change=await ask('Update the price of Coca-Cola 500ml to ₹60');
+  assert.equal(change.catalog_kind,'price',change.answer);
+  assert.match(change.answer,/from INR 40 to INR 60/);
+  assert.deepEqual(await read(),[40,25,10]);
+  assert.equal((await confirm(change)).itemId,String(id));
+  assert.equal((await items.findOne({_id:literal})).selling_price,55);
+  const next=await ask('Please set Coca-Cola 500ml selling price to 65');
+  assert.equal(next.catalog_kind,'price',next.answer);
+  await confirm(next);
+  const cost=await ask('Set the purchase cost of Coca-Cola 500ml to 31.50');
+  assert.equal(cost.catalog_kind,'cost',cost.answer);
+  await confirm(cost);
+  assert.deepEqual(await read(),[65,31.5,10]);
+  await post('ask',{question:'Set the price of Coca-Cola 500ml to USD 55'},{status:400});
+  assert.deepEqual(await read(),[65,31.5,10]);
+});
+
+test('price follow-ups after creation and exact lookup use the last item and preserve default tax',async()=>{
+  await setMode('auto');
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  const created=await ask('add coke to the items price 40rs plus tax');
+  assert.equal(created.intent,'catalog_created');
+  const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+  const read=()=>db.collection('items').findOne({_id:new ObjectId(created.itemId)});
+  const review=await follow('change its price to 50rs');
+  assert.equal(review.catalog_kind,'price',review.answer);
+  assert.ok(review.proposal);assert.equal((await read()).selling_price,40);
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm');
+  assert.equal((await confirm(review)).itemId,created.itemId);
+  await confirm(review);
+  const lookup=await follow('we have coke already ?');
+  assert.equal(lookup.intent,'item_availability');
+  const cost=await follow('set its purchase cost to 22');
+  assert.equal(cost.catalog_kind,'cost',cost.answer);
+  assert.equal((await confirm(cost)).itemId,created.itemId);
+  const product=await read();
+  assert.deepEqual([product.selling_price,product.company_price,product.tax,product.tax_type],[50,22,18,'exclusive']);
+  assert.equal((await call('/api/items/priceHistory/'+created.itemId)).length,2);
+});
+
+test('price follow-ups ask for a SKU when product context is missing, ambiguous or superseded',async()=>{
+  await item('ITS',{name:'its'});
+  await item('A',{name:'Green Tea'});
+  await item('B',{name:'Green Tea'});
+  const previous=await ask('we have Green Tea already ?');
+  const follow=question=>post('ask',{question,conversation_id:previous.conversation_id});
+  for(const reply of [await ask('Change its price to Rs80'),await follow('change its price to 70rs')]){
+    assert.equal(reply.intent,'catalog_price_input',reply.answer);
+    assert.ok(!reply.proposal);
+  }
+  const exact=await ask('we have its already ?');
+  await post('ask',{question:'What are sales today?',conversation_id:exact.conversation_id});
+  const after=await post('ask',{question:'change its price to Rs80',conversation_id:exact.conversation_id});
+  assert.equal(after.intent,'catalog_price_input');assert.ok(!after.proposal);
+  assert.equal(await db.collection('items').countDocuments({...scope,selling_price:50}),3);
+});
+
+test('price follow-ups never replace a retired product with its reused SKU or accept a stale review',async()=>{
+  const items=db.collection('items');
+  const id=await item('MINT-1',{name:'Mint Soda'});
+  const locate=()=>ask('we have Mint Soda already ?');
+  const follow=lookup=>post('ask',{conversation_id:lookup.conversation_id,question:'Change its selling price to 65'});
+  const first=await locate();
+  assert.match(first.answer,/Mint Soda/);
+  const pending=await follow(first);
+  assert.equal(pending.catalog_kind,'price',pending.answer);
+  const second=await locate();
+  await items.updateOne({_id:id},{$set:{is_deleted:true}});
+  const replacement=await item('MINT-1',{name:'Mint Tea'});
+  const reply=await follow(second);
+  assert.equal(reply.intent,'catalog_price_input',reply.answer);
+  assert.ok(!reply.proposal);
+  await post('reviews/'+pending.proposal+'/confirm',{},{status:409});
+  for(const _id of [id,replacement])assert.equal((await items.findOne({_id})).selling_price,50);
+  assert.equal((await call('/api/items/priceHistory/'+replacement)).length,0);
+});
+
+test('named price edits retain the amount when a SKU is needed and enforce current permission',async()=>{
+  const id=await item('B7',{name:'Berry Soda'});
+  const intake=await ask('Please set its selling price to 65');
+  assert.equal(intake.intent,'catalog_price_input',intake.answer);
+  const proposal=await post('ask',{conversation_id:intake.conversation_id,question:'SKU B7'});
+  assert.match(proposal.answer,/Berry Soda .*INR 50 to INR 65/);
+  const users=db.collection('users');
+  try{
+    await users.updateOne({_id:owner},{$set:{'access.item.write':false}});
+    await post('reviews/'+proposal.proposal+'/confirm',{},{status:403});
+    assert.equal((await db.collection('items').findOne({_id:id})).selling_price,50);
+  }finally{
+    await users.updateOne({_id:owner},{$set:{'access.item.write':true}});
+  }
+  assert.equal((await post('reviews/'+proposal.proposal+'/confirm')).itemId,String(id));
+});
 test('single-item price edits use the exact active SKU and check price limits again at confirmation',async()=>{
   const id=await item('0007',{name:'Diet Coke'});
   const other=await item('7',{name:'Diet Coke'});
