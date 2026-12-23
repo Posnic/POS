@@ -1,5 +1,28 @@
+// Selected suggestions, ordinary searches and paging share the same branch-scoped list.
+function catalogueCurrency() {
+    return String(PosnicPro.local.get('currencySign') || '').trim();
+}
+function catalogueText(value) {
+    return $('<span>').text(value == null ? '' : String(value)).html();
+}
+// Keep the existing catalogue tax/discount conventions in one place.
+function cataloguePrice(item) {
+    const selling = Number(item.selling_price) || 0;
+    const rate = Number(item.tax) || 0;
+    const amount = Number(item.discount_amount) || 0;
+    const percent = Number(item.discount_percentage) || 0;
+    const included = rate > 0 && item.tax_type !== 'exclusive';
+    if (included && amount <= 0 && percent <= 0) return selling;
+    const base = included ? selling - Number((selling * rate / (100 + rate)).toFixed(2)) : selling;
+    const cut = amount > 0 ? amount : percent > 0 ? base * percent / 100 : 0;
+    const discounted = base - cut;
+    return rate > 0 ? discounted + rate / 100 * discounted : discounted;
+}
 PosnicPro.customersearch = {
+    selectedItem: '',
+    revision: 0,
     productListFunction: function () {
+        var version = ++PosnicPro.customersearch.revision;
         var loader = $(".loader-customer-search");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         var range = $('#range-slider').val();
@@ -8,6 +31,8 @@ PosnicPro.customersearch = {
         var filter_value = $('#filter_customer_search').val();
 
         var data = {
+            item_id: this.selectedItem,
+            search: $('#sales_new_item_name').val().trim(),
             page: perpage,
             limit: "52",
             filter: filter_value,
@@ -20,8 +45,11 @@ PosnicPro.customersearch = {
         };
         PosnicPro.get(params, function (response) {
             loader.find(".loadingSpinner:first").remove();
+            if (version !== PosnicPro.customersearch.revision) return;
             if (response.type === 'success') {
-                var currencySign = PosnicPro.local.get('currencySign');
+                var currencySign = catalogueText(catalogueCurrency());
+                $('.previous').prop('disabled', response.data.current_page <= 1);
+                $('.next').prop('disabled', response.data.current_page >= response.data.total_pages);
                 var getItemdata = response.data.list;
                 $('#view_customersearch_total').html(response.data.total);
                 $('#view_customersearch_total_pages').val(response.data.total_pages);
@@ -33,51 +61,12 @@ PosnicPro.customersearch = {
 
                     for (var i = 0; i < getItemdata.length; i++) {
 
-                        var list_item_name = getItemdata[i]['item_name'];
+                        var list_item_name = catalogueText(getItemdata[i]['item_name']);
                         var image_path = (getItemdata[i]['image'] !== "item.svg") ? getItemdata[i]['image'] : 'static/images/default/item.svg';
 
-                        var price = 0;
-                        let sellingPrice = getItemdata[i]['selling_price'];
-                        let discountAmount = getItemdata[i]['discount_amount'];
-                        let discountPercentage = getItemdata[i]['discount_percentage'];
-                        let tax = getItemdata[i]['tax'];
-                        let taxType = getItemdata[i]['tax_type'];
-                        let taxPrice = (sellingPrice * tax) / (100 + tax);
-                        var inclusive_price = sellingPrice - taxPrice.toFixed(2);
-                        if (discountAmount > 0 && tax > 0) {
-                            var discountValue = 0;
-                            if (taxType === 'exclusive') {
-                                discountValue = sellingPrice - discountAmount;
-                            } else {
-                                discountValue = inclusive_price - discountAmount;
-                            }
-                            price = discountValue + (tax / 100) * discountValue;
-
-                        } else if (discountPercentage > 0 && tax > 0) {
-                            var discountValue = 0;
-                            var taxValue = 0;
-                            if (taxType === 'exclusive') {
-                                discountValue = (sellingPrice * (discountPercentage / 100));
-                                taxValue = sellingPrice - discountValue;
-                            } else {
-                                discountValue = (inclusive_price * (discountPercentage / 100));
-                                taxValue = inclusive_price - discountValue;
-                            }
-                            price = taxValue + (tax / 100) * taxValue;
-                        } else if (discountAmount > 0) {
-                            price = sellingPrice - discountAmount;
-                        } else if (discountPercentage > 0) {
-                            price = sellingPrice - (sellingPrice * (discountPercentage / 100));
-                        } else if (tax > 0) {
-                            if (taxType === 'exclusive') {
-                                price = sellingPrice + (sellingPrice * tax / 100);
-                            } else {
-                                price = inclusive_price + (inclusive_price / 100) * tax;
-                            }
-                        } else {
-                            price = getItemdata[i]['selling_price'];
-                        }
-                        var sellingPriceList = '<strike class="text_light_cl"><sub><span class="text_light_cl">' + currencySign + '&nbsp;</span><span class="number text_light_cl">' + getItemdata[i]['selling_price'] + '</span></sub></strike></span>';
+                        const sellingPrice = Number(getItemdata[i].selling_price) || 0;
+                        const price = cataloguePrice(getItemdata[i]);
+                        var sellingPriceList = '<strike class="text_light_cl"><sub><span class="text_light_cl">' + currencySign + '&nbsp;</span><span class="number text_light_cl">' + sellingPrice.toFixed(2) + '</span></sub></strike></span>';
                         if (sellingPrice.toFixed(2) === price.toFixed(2)) {
                             sellingPriceList = '<span style="display:none;"></span>';
                         }
@@ -91,14 +80,7 @@ PosnicPro.customersearch = {
                                 '<div class="row align-items-center">' +
                                 '<div class="col-12">' +
                                 '<div class="d-inline-block">' +
-                                '<span class="text-uppercase font-12 f-w-6">' + getItemdata[i]['category_name'] + '</span>' +
-                                '</div>' +
-                                '<div class="d-inline-block float-right">' +
-                                '<i class="feather icon-star text-warning"></i>' +
-                                '<i class="feather icon-star text-warning"></i>' +
-                                '<i class="feather icon-star text-warning"></i>' +
-                                '<i class="feather icon-star"></i>' +
-                                '<i class="feather icon-star"></i>' +
+                                '<span class="text-uppercase font-12 f-w-6">' + catalogueText(getItemdata[i]['category_name']) + '</span>' +
                                 '</div>' +
                                 '</div>' +
                                 '</div>' +
@@ -135,6 +117,8 @@ PosnicPro.customersearch = {
             }
             return false;
         }, function (xhr) {
+            loader.find(".loadingSpinner:first").remove();
+            if (version !== PosnicPro.customersearch.revision) return;
             var response = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(response.type, response.message);
         });
@@ -154,53 +138,13 @@ PosnicPro.customersearch = {
                     $('.show-branch-list').append(html);
                 });
                 $('#customer_item_name').text(data.name);
-                let price = 0;
-                let sellingPrice = data.selling_price;
-                let discountAmount = data.discount_amount;
-                let discountPercentage = data.discount_percentage;
-                let tax = data.tax;
-                let taxType = data.tax_type;
-                let taxPrice = (sellingPrice * tax) / (100 + tax);
-                var inclusive_price = sellingPrice - taxPrice.toFixed(2);
-                if (discountAmount > 0 && tax > 0) {
-                    var discountValue = 0;
-                    if (taxType === 'exclusive') {
-                        discountValue = sellingPrice - discountAmount;
-                    } else {
-                        discountValue = inclusive_price - discountAmount;
-                    }
-                    price = discountValue + (tax / 100) * discountValue;
-
-                } else if (discountPercentage > 0 && tax > 0) {
-                    var discountValue = 0;
-                    var taxValue = 0;
-                    if (taxType === 'exclusive') {
-                        discountValue = (sellingPrice * (discountPercentage / 100));
-                        taxValue = sellingPrice - discountValue;
-                    } else {
-                        discountValue = (inclusive_price * (discountPercentage / 100));
-                        taxValue = inclusive_price - discountValue;
-                    }
-                    price = taxValue + (tax / 100) * taxValue;
-                } else if (discountAmount > 0) {
-                    price = sellingPrice - discountAmount;
-                } else if (discountPercentage > 0) {
-                    price = sellingPrice - (sellingPrice * (discountPercentage / 100));
-                } else if (tax > 0) {
-                    if (taxType === 'exclusive') {
-                        price = sellingPrice + (sellingPrice * tax / 100);
-                    } else {
-                        price = inclusive_price + (inclusive_price / 100) * tax;
-                    }
-                } else {
-                    price = data.selling_price;
-                }
+                const sellingPrice = Number(data.selling_price) || 0;
+                const price = cataloguePrice(data);
                 $('.hide-total-customer-search').show();
                 if (sellingPrice.toFixed(2) === price.toFixed(2)) {
                     $('.hide-total-customer-search').hide();
                 }
-                var currency = PosnicPro.local.get('currencySign');
-                $('.current-currency').html(currency);
+                $('.current-currency').text(catalogueCurrency());
                 $('#item_view_sellingprice').number(sellingPrice, 2);
                 $('#item_view_sellingprice_discount').number(price, 2);
                 if (data.available_quantity !== 0) {
@@ -322,30 +266,40 @@ PosnicPro.customersearch = {
         });
     },
     nextPage: function () {
-        var current_page = $('#view_customersearch_page_total').html();
-        var total_pages = $('#view_customersearch_total_pages').val();
-        if ((parseInt(current_page) + 1) <= parseInt(total_pages)) {
-            $('#view_customersearch_page_total').html(parseInt(current_page) + 1);
-            PosnicPro.customersearch.productListFunction();
-        } else if (current_page === 1) {
-            $('.next').attr("disabled", false).css({cursor: 'pointer', color: '#212529'});
-        } else {
-            $('.next').attr("disabled", true).css({cursor: 'not-allowed', color: '#d8d3d3'});
-        }
+        var page = Number($('#view_customersearch_page_total').text());
+        if (page >= Number($('#view_customersearch_total_pages').val())) return;
+        $('#view_customersearch_page_total').text(page + 1);
+        this.productListFunction();
     },
     previousPage: function () {
-        var current_page = $('#view_customersearch_page_total').html();
-        if (parseInt(current_page) - 1 >= 1) {
-            $('#view_customersearch_page_total').html(parseInt(current_page) - 1);
-            PosnicPro.customersearch.productListFunction();
-        } else if (current_page === 1) {
-            $('.previous').attr("disabled", false).css({cursor: 'pointer', color: '#212529'});
-        } else {
-            $('.previous').attr("disabled", true).css({cursor: 'not-allowed', color: '#d8d3d3'});
-        }
-    },
+        var page = Number($('#view_customersearch_page_total').text());
+        if (page <= 1) return;
+        $('#view_customersearch_page_total').text(page - 1);
+        this.productListFunction();
+    }
 };
 $(function () {
+    const field = $('#sales_new_item_name');
+    const catalogue = PosnicPro.customersearch;
+    let timer;
+    function refresh() {
+        clearTimeout(timer);
+        $('#view_customersearch_page_total').text('1');
+        catalogue.productListFunction();
+    }
+    field.closest('form').on('submit', function (event) {
+        event.preventDefault();
+        refresh();
+    });
+    field.on('input', function () {
+        catalogue.selectedItem = '';
+        catalogue.revision++;
+        clearTimeout(timer);
+        timer = setTimeout(refresh, field.val() ? 250 : 0);
+    });
+    $('#clear-catalogue').on('click', function () {
+        field.val('').trigger('input').focus();
+    });
     $('#sales_new_item_name').autocomplete({
         deferRequestBy: 120,
         lookup: function (query, done) {
@@ -353,10 +307,11 @@ $(function () {
             var suggestions = [];
             let params = {
                 url: 'items/getCustomerSearchItemsAjaxList',
-                data: 'query=' + query
+                data: { query: query }
             };
             PosnicPro.get(params, function (response) {
-                suggestions: $.map(response.suggestions, function (dataItem) {
+                if (field.val() !== query) return;
+                $.each(response.suggestions, function (_, dataItem) {
                     suggestions.push({"value": dataItem.item_name, "data": dataItem});
                 });
                 result["suggestions"] = suggestions;
@@ -367,160 +322,16 @@ $(function () {
             });
         },
         onSelect: function (suggestion) {
-
-            var currencySign = PosnicPro.local.get('currencySign');
-            var image_path = (suggestion.data.image !== "item.svg") ? suggestion.data.image : 'static/images/default/item.svg';
-
-            var price = 0;
-            let sellingPrice = suggestion.data.selling_price;
-            let discountAmount = suggestion.data.discount_amount;
-            let discountPercentage = suggestion.data.discount_percentage;
-            let tax = suggestion.data.tax;
-            let taxType = suggestion.data.tax_type;
-            let taxPrice = (sellingPrice * tax) / (100 + tax);
-            var inclusive_price = sellingPrice - taxPrice.toFixed(2);
-            if (discountAmount > 0 && tax > 0) {
-                var discountValue = 0;
-                if (taxType === 'exclusive') {
-                    discountValue = sellingPrice - discountAmount;
-                } else {
-                    discountValue = inclusive_price - discountAmount;
-                }
-                price = discountValue + (tax / 100) * discountValue;
-
-            } else if (discountPercentage > 0 && tax > 0) {
-                var discountValue = 0;
-                var taxValue = 0;
-                if (taxType === 'exclusive') {
-                    discountValue = (sellingPrice * (discountPercentage / 100));
-                    taxValue = sellingPrice - discountValue;
-                } else {
-                    discountValue = (inclusive_price * (discountPercentage / 100));
-                    taxValue = inclusive_price - discountValue;
-                }
-                price = taxValue + (tax / 100) * taxValue;
-            } else if (discountAmount > 0) {
-                price = sellingPrice - discountAmount;
-            } else if (discountPercentage > 0) {
-                price = sellingPrice - (sellingPrice * (discountPercentage / 100));
-            } else if (tax > 0) {
-                if (taxType === 'exclusive') {
-                    price = sellingPrice + (sellingPrice * tax / 100);
-                } else {
-                    price = inclusive_price + (inclusive_price / 100) * tax;
-                }
-            } else {
-                price = suggestion.data.selling_price;
-            }
-            var sellingPriceList = '<strike class="text_light_cl"><sub><span class="text_light_cl">' + currencySign + '&nbsp;</span><span class="number text_light_cl">' + suggestion.data.selling_price + '</span></sub></strike></span>';
-            if (sellingPrice.toFixed(2) === price.toFixed(2)) {
-                sellingPriceList = '<span style="display:none;"></span>';
-            }
-
-            var listItem = '<div class="col-lg-6 col-xl-3">' +
-                    '<div class="product-bar m-b-30">' +
-                    '<div class="product-head">' +
-                    '<a href="javascript:void(0);" id="' + suggestion.data.item_id + '" onclick="return PosnicPro.customersearch.viewCustomerViewItem(this.id);"><img loading="lazy" decoding="async" src="' + image_path + '" class="img-fluid" alt="product"></a>' +
-                    '</div>' +
-                    '<div class="product-body py-3">' +
-                    '<div class="row align-items-center">' +
-                    '<div class="col-12">' +
-                    '<div class="d-inline-block">' +
-                    '<span class="text-uppercase font-12 f-w-6">' + suggestion.data.category_name + '</span>' +
-                    '</div>' +
-                    '<div class="d-inline-block float-right">' +
-                    '<i class="feather icon-star text-warning"></i>' +
-                    '<i class="feather icon-star text-warning"></i>' +
-                    '<i class="feather icon-star text-warning"></i>' +
-                    '<i class="feather icon-star"></i>' +
-                    '<i class="feather icon-star"></i>' +
-                    '</div>' +
-                    '</div>' +
-                    '</div>' +
-                    '<div class="row align-items-center">' +
-                    '<div class="col-12">' +
-                    '<h6 class="mt-1 mb-3">' + suggestion.data.item_name + '</h6>' +
-                    '</div>' +
-                    '</div>' +
-                    '<div class="row align-items-center">' +
-                    '<div class="col-6">' +
-                    '<div class="text-left">' +
-                    '<h5 class="f-w-7 mb-0">' + sellingPriceList + '<h5 class="f-w-7 mb-0"><sup class="font-14 text_dark_cl">' + currencySign + '</sup><span class="discount_total text_dark_cl number">' + price.toFixed(2) + '</span></h5>' +
-                    '</div>' +
-                    '</div>' +
-                    '<div class="col-6">' +
-                    '<div class="text-right">' +
-                    '<button type="button" class="btn btn-primary-rgba font-18" id="' + suggestion.data.item_id + '" onclick="return PosnicPro.customersearch.viewCustomerViewItem(this.id);" aria-label="View details" data-t-aria-label="lang_view_details"><i class="fa fa-eye"></i></button>' +
-                    '</div>' +
-                    '</div>' +
-                    '</div>' +
-                    '</div>' +
-                    '</div>' +
-                    '</div>';
-            $('#list-item').html(listItem);
-            $('#sales_new_item_name').val('').focus();
-            $('span.number').number(true, 2);
+            catalogue.selectedItem = suggestion.data.item_id;
+            field.val(suggestion.value).focus();
+            refresh();
         },
         autoSelectFirst: true,
-        transformResult: function (response) {
-            return {
-                suggestions: $.map(response.suggestions, function (dataItem) {
-                    return {
-                        value: dataItem.item_name,
-                        data: dataItem
-                    };
-                })
-            };
-        },
         formatResult: function (suggestion, currentValue) {
             var data = suggestion.data.image;
-            var price = 0;
-            var currency = PosnicPro.local.get('currencySign');
-            if (suggestion.data === -1 || typeof suggestion.price === undefined) {
-                data = "item.svg";
-                price = "";
-                currency = '';
-            }
-            let sellingPrice = suggestion.data.selling_price;
-            let discountAmount = suggestion.data.discount_amount;
-            let discountPercentage = suggestion.data.discount_percentage;
-            let tax = suggestion.data.tax;
-            let taxType = suggestion.data.tax_type;
-            let taxPrice = (sellingPrice * tax) / (100 + tax);
-            var inclusive_price = sellingPrice - taxPrice.toFixed(2);
-            if (discountAmount > 0 && tax > 0) {
-                var discountValue = 0;
-                if (taxType === 'exclusive') {
-                    discountValue = sellingPrice - discountAmount;
-                } else {
-                    discountValue = inclusive_price - discountAmount;
-                }
-                price = discountValue + (tax / 100) * discountValue;
-
-            } else if (discountPercentage > 0 && tax > 0) {
-                var discountValue = 0;
-                var taxValue = 0;
-                if (taxType === 'exclusive') {
-                    discountValue = (sellingPrice * (discountPercentage / 100));
-                    taxValue = sellingPrice - discountValue;
-                } else {
-                    discountValue = (inclusive_price * (discountPercentage / 100));
-                    taxValue = inclusive_price - discountValue;
-                }
-                price = taxValue + (tax / 100) * taxValue;
-            } else if (discountAmount > 0) {
-                price = sellingPrice - discountAmount;
-            } else if (discountPercentage > 0) {
-                price = sellingPrice - (sellingPrice * (discountPercentage / 100));
-            } else if (tax > 0) {
-                if (taxType === 'exclusive') {
-                    price = sellingPrice + (sellingPrice * tax / 100);
-                } else {
-                    price = inclusive_price + (inclusive_price / 100) * tax;
-                }
-            } else {
-                price = suggestion.data.selling_price;
-            }
+            const currency = catalogueText(catalogueCurrency());
+            const sellingPrice = Number(suggestion.data.selling_price) || 0;
+            const price = cataloguePrice(suggestion.data);
             var final_price = '<span class="suggestion-price pull-right">' + currency + '&nbsp;' + price.toFixed(2) + '</span>';
             var del_price = '<div class="pull-right font-12" style="margin-top:-20px;"><del>' + currency + '&nbsp;' + sellingPrice.toFixed(2) + '</del></div>';
 
@@ -575,7 +386,7 @@ $(document).ready(function () {
         max: 1000000,
         from: 0,
         to: 500000,
-        prefix: "$",
+        prefix: catalogueText(catalogueCurrency()),
         onStart: function () {
             $('#view_customersearch_page_total').html('1');
             PosnicPro.customersearch.productListFunction();

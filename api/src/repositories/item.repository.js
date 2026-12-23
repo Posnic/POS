@@ -7,7 +7,7 @@ const itemText = require('../utils/item-localization');
 const gtin = require('../utils/gtin');
 const { searchPattern } = require('../utils/safe-search');
 const tradingDay = require('../utils/trading-day');
-// src/repositories/item.repository.js
+
 const BaseModel = require('../models/base.model');
 const demoData = require('../services/demo-data');
 const Item = require('../models/item.model');
@@ -169,6 +169,22 @@ async function applyQuantityAdjustment(
   }
 }
 
+// Keep suggestions and the paginated catalogue on the same literal search.
+function catalogueMatch(text) {
+  const pattern = new RegExp(searchPattern(text), 'i');
+  return {
+    $or: [
+      { name: pattern },
+      { stock_locations: pattern },
+      { 'translations.name': pattern },
+      { itemid: pattern },
+      { barcode_id: pattern },
+      { barcodes: pattern },
+    ],
+  };
+}
+
+// src/repositories/item.repository.js
 class ItemRepository extends BaseModel {
   constructor() {
     super('items');
@@ -4332,8 +4348,13 @@ class ItemRepository extends BaseModel {
       const licenseObjectId =
         licenseId && ObjectId.isValid(licenseId) ? new ObjectId(licenseId) : licenseId;
 
-      const startingPrice = params.startingPrice;
-      const endingPrice = params.endingPrice;
+      const bound = (raw, fallback) => {
+        if (raw == null || raw === '') return fallback;
+        const value = Number(raw);
+        return Number.isFinite(value) && value >= 0 ? value : fallback;
+      };
+      const startingPrice = bound(params.startingPrice, 0);
+      const endingPrice = bound(params.endingPrice, 999999);
       const filterValue = params.filterValue;
       const options = params.options || {};
 
@@ -4344,26 +4365,35 @@ class ItemRepository extends BaseModel {
       const filter = {
         $and: [
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { available_for_sale: { $ne: false } },
           {
             selling_price: {
-              $gte: parseInt(startingPrice, 10) || 0,
-              $lte: parseInt(endingPrice, 10) || 999999,
+              $gte: startingPrice,
+              $lte: endingPrice,
             },
           },
           { license: licenseObjectId }, // Required like PHP (line 1901)
         ],
       };
 
+      if (params.itemId) {
+        if (typeof params.itemId !== 'string' || !/^[a-f0-9]{24}$/i.test(params.itemId)) {
+          return { status: true, list: [], total: 0, current_page: page, total_pages: 0, per_page: limit };
+        }
+        filter.$and.push({ _id: new ObjectId(params.itemId) });
+      } else if (params.search) {
+        filter.$and.push(catalogueMatch(params.search));
+      }
+
       // Match PHP sort logic (item_model.php lines 1907-1912)
       let sort = { name: 1 };
       if (filterValue === 'new') {
         sort = { _id: -1 }; // Sort by ObjectId descending = newest first
       } else if (filterValue === 'low') {
-        sort = { selling_price: 1 }; // TODO: Should use calculated price with tax/discount
+        sort = { selling_price: 1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       } else if (filterValue === 'high') {
-        sort = { selling_price: -1 }; // TODO: Should use calculated price with tax/discount
+        sort = { selling_price: -1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       }
 
       const [total, items] = await Promise.all([
@@ -6865,35 +6895,19 @@ class ItemRepository extends BaseModel {
       const branchId = context.branchId || null;
       const licenseId = context.licenseId || null;
 
-      const rawLimit = context.limit;
-      const limit =
-        Number.isFinite(Number(rawLimit)) && Number(rawLimit) > 0 ? Number(rawLimit) : 5;
-
       const branchObjectId =
         branchId && ObjectId.isValid(branchId) ? new ObjectId(branchId) : branchId;
       const licenseObjectId =
         licenseId && ObjectId.isValid(licenseId) ? new ObjectId(licenseId) : licenseId;
 
-      const regex = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
-
       const filter = {
         $and: [
-          regex
-            ? {
-                $or: [
-                  { name: regex },
-                  { stock_locations: regex },
-                  { 'translations.name': regex },
-                  { itemid: regex },
-                  { barcode_id: regex },
-                ],
-              }
-            : {},
+          ...(query ? [catalogueMatch(query)] : []),
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: ITEM_STATUS.INSTANT } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { available_for_sale: { $ne: false } },
-          ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
-        ].filter((f) => Object.keys(f).length > 0),
+          { license: licenseObjectId },
+        ],
       };
 
       const items = await collection.find(filter).limit(5).toArray();
@@ -6903,6 +6917,10 @@ class ItemRepository extends BaseModel {
         item_name: item.name || '',
         ...itemText.snapshot(item),
         parcel_charge: Number(item.parcel_charge) || 0,
+        discount_amount: item.discount_amount || 0,
+        discount_percentage: item.discount_percentage || 0,
+        tax: item.tax || 0,
+        tax_type: item.tax_type || '',
         selling_price: item.selling_price || 0,
         itemid: item.itemid || '',
         available_quantity: String(item.available_quantity || 0),

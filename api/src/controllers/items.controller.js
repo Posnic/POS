@@ -842,6 +842,8 @@ class ItemsController extends BaseController {
         {
           startingPrice,
           endingPrice,
+          itemId: req.query.item_id,
+          search: req.query.search,
           filterValue: filter,
           options,
         },

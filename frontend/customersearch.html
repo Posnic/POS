@@ -161,9 +161,9 @@
                                                         <div class="input-group">
                                                             <input type="search" class="form-control"
                                                                 id="sales_new_item_name" placeholder="Search" data-t-placeholder="lang_search"
-                                                                aria-label="Search" data-t-aria-label="lang_search" aria-describedby="button-addon3">
+                                                                aria-label="Search" data-t-aria-label="lang_search" aria-controls="list-item">
                                                             <div class="input-group-append">
-                                                                <i class="btn"><i class="feather icon-search"></i></i>
+                                                                <button type="button" id="clear-catalogue" class="btn btn-outline-secondary" aria-label="Clear search" data-t-aria-label="lang_assist_clear_search"><i class="feather icon-x" aria-hidden="true"></i></button>
                                                             </div>
                                                         </div>
                                                     </form>
@@ -179,7 +179,7 @@
                                         </div>
                                     </div>
                                     <div class="col-md-12 col-lg-12 col-xl-4">
-                                        <select class="form-control" id="filter_customer_search">
+                                        <select class="form-control" id="filter_customer_search" aria-label="Sort by" data-t-aria-label="lang_sort_by">
                                             <option value="new">
                                                 <lang class="lang_new_search">Newest</lang>
                                             </option>
@@ -213,7 +213,7 @@
                                 <div class="row align-items-center">
 
                                     <div class="col-lg-12 col-xl-6">
-                                        <div class="hint-text">
+                                        <div class="hint-text" role="status">
                                             <lang class="lang_pages">Pages</lang>
                                             <b><span id="view_customersearch_page_total"></span></b>
                                             <lang class="lang_total_of">total of</lang>
