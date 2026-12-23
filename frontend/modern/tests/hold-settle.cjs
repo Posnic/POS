@@ -2,6 +2,16 @@ const assert=require('node:assert/strict');
 
 // Synthetic local Test Bakery only. Never send a print job or a receipt.
 module.exports=async(page,fixture)=>{
+    // Keep the catalogue request pending while the cashier enters cash.
+    const slow=process.argv.includes('--slow-shelf');
+    const deferred=[];
+    if(slow){
+        await page.setRequestInterception(true);
+        page.on('request',request=>{
+            if(new URL(request.url()).pathname==='/items/onlineSalesItemsAjaxLists')deferred.push(request);
+            else request.continue().catch(()=>{});
+        });
+    }
     await require('./hold-retry.cjs')(page,fixture,false);
     assert.match(new URL(page.url()).origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
     const sales=fixture.db.collection('sales');
@@ -27,6 +37,21 @@ module.exports=async(page,fixture)=>{
     }else assert.ok(receipt.width>0&&receipt.height>0);
     assert.equal(await page.evaluate(()=>PosnicPro.tenderReceipt.cartData({}).dine_type),'');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'tendered_amount');
+    if(slow){
+        assert.ok(deferred.length);
+        assert.equal(await page.$$('#sales_new_productList > .loadingSpinner').then(nodes=>nodes.length),1);
+        const accessible=()=>page.$eval('#tendered_amount',input=>{
+            const rect=input.getBoundingClientRect();
+            return document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)===input;
+        });
+        assert.ok(await accessible(),'The catalogue overlay must not cover cash entry');
+        await page.click('#tendered_amount');
+        await Promise.all(deferred.splice(0).map(request=>request.continue()));
+        await page.waitForSelector('#sales_new_productList > .loadingSpinner',{hidden:true});
+        assert.ok(await accessible());
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'tendered_amount');
+        console.log('STATE cash entry reachable while catalogue pending and after refresh');
+    }
     if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/tender.png'});
     await page.keyboard.press('Enter');
     let sale;
