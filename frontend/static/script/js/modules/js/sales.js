@@ -9204,7 +9204,7 @@ PosnicPro.sales.recentMenu = {
             // "table_id": result.table_id,
             "table_number": result.table_number,
             "person_count": result.person_count,
-            "dine_type": result.dine_type || 'Dine-in',
+            "dine_type": result.dine_type || '',
             // Preserve person count (pax) for KOT / dine-in flows
             "person_count": (typeof result.person_count !== 'undefined' && result.person_count !== null)
                 ? result.person_count
@@ -9248,7 +9248,7 @@ PosnicPro.sales.recentMenu = {
             .prop('checked', isPaidForToggle)
             .trigger('change');
 
-        PosnicPro.sales.dineType = PosnicPro.sales.EditRecentSaleParams.dine_type;
+        PosnicPro.sales.dineType = PosnicPro.sales.EditRecentSaleParams.dine_type || 'Dine-in';
         $('#sale_dine_type').val(PosnicPro.sales.dineType);
         if (PosnicPro.sales.dineType === 'Dine-in') {
             $('#dinein_label').addClass('active');

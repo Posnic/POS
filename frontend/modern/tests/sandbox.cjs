@@ -12,7 +12,8 @@ async function run(){
     try{
         const scanSeller=process.argv.includes('--seller-scanner');
         const customerDisplay=process.argv.includes('--customer-display');
-        const holdRetry=process.argv.includes('--hold-retry') || process.argv.includes('--hold-reload');
+        const settleHold=process.argv.includes('--hold-settle');
+        const holdRetry=settleHold || process.argv.includes('--hold-retry') || process.argv.includes('--hold-reload');
         if(scanSeller || customerDisplay || holdRetry || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
@@ -45,7 +46,8 @@ async function run(){
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(holdRetry){
             process.env.DEMO_MODE='true';
-            await require('./hold-retry.cjs')(page,fixture,process.argv.includes('--hold-reload'));
+            if(settleHold)await require('./hold-settle.cjs')(page,fixture);
+            else await require('./hold-retry.cjs')(page,fixture,process.argv.includes('--hold-reload'));
             return;
         }
         if(customerDisplay){
