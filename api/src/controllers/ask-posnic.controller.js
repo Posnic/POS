@@ -351,12 +351,19 @@ function plannerCommands(req, preferences) {
 
 // Apply the same report permissions to new choices and saved chat menus.
 // The selected report still authorizes its own request.
-function reportChoices(req, preferences, payload) {
+async function reportChoices(req, preferences, payload, session) {
   if (!Array.isArray(payload?.suggestions) || !payload.suggestions.length) return payload;
   const { intent, suggestions } = payload;
   const insights =
     req.assistAccess.cloud && platform.capabilityAllowed(preferences, 'insights', req.user);
-  const financials = insights && dashboardController.canSeeFinancials(req.user);
+  const restricted = req.user.access?.sales?.session_filter === true;
+  if (restricted && insights && session === undefined)
+    session = await receiptSessionDates(req, await require('../models/base.model').getDb());
+  const open = !restricted || Boolean(session);
+  const canReport = insights && open;
+  const financials = canReport && dashboardController.canSeeFinancials(req.user);
+  const closed = insights && !open && dashboardController.canSeeFinancials(req.user);
+  const sessionMessage = 'Open a till session to view sales reports.';
   if (intent === 'earnings_choice') {
     const profit = financials && earnings.permitted(req.user, 'profit');
     if (profit) return payload;
@@ -369,16 +376,18 @@ function reportChoices(req, preferences, payload) {
         ? 'You can check total sales for ' +
           label +
           '. Viewing net profit requires sales and expense access.'
-        : 'Your role needs financial access to view sales totals and profit.',
+        : closed
+          ? sessionMessage
+          : 'Your role needs financial access to view sales totals and profit.',
       suggestions: financials ? suggestions.filter((s) => s.startsWith('Show total sales ')) : [],
     };
   }
   if (payload.sales_grouping) {
     const available = {
       customer: financials && visits.canRead(req),
-      employee: insights && employeeDirectory.canCompare(req),
+      employee: canReport && employeeDirectory.canCompare(req),
       branch: financials && req.user.access?.sales?.session_filter !== true,
-      category: insights && ranking.canRead(req.user, 'category_performance'),
+      category: canReport && ranking.canRead(req.user, 'category_performance'),
     };
     const choices = suggestions.filter(
       (s) => available[/^Show sales by (customer|employee|branch|category)\b/.exec(s)?.[1]]
@@ -388,7 +397,9 @@ function reportChoices(req, preferences, payload) {
       suggestions: choices,
       answer: choices.length
         ? payload.answer
-        : 'Your role needs report access to group sales. Ask the shop owner to review your permissions.',
+        : closed
+          ? sessionMessage
+          : 'Your role needs report access to group sales. Ask the shop owner to review your permissions.',
     };
   }
   if (intent !== 'help' && intent !== 'clarification') return payload;
@@ -398,6 +409,7 @@ function reportChoices(req, preferences, payload) {
     if (!report) return true;
     if (!insights) return false;
     if (report === 'low_stock') return allowed(req.user, 'item', 'read');
+    if (!open) return false;
     if (report === 'sales') return financials;
     if (report === 'profit') return earnings.permitted(req.user, 'profit');
     return ranking.canRead(req.user, report);
@@ -408,7 +420,9 @@ function reportChoices(req, preferences, payload) {
     suggestions: choices,
     answer: choices.length
       ? 'Choose an available option or tell me what you want to check.'
-      : 'Your role needs access to these reports. Ask the shop owner to review your permissions.',
+      : closed
+        ? sessionMessage
+        : 'Your role needs access to these reports. Ask the shop owner to review your permissions.',
   };
 }
 
@@ -1254,7 +1268,7 @@ class AskPosnicController {
         const label = ['week', 'month', 'year'].includes(period)
           ? 'this ' + period
           : period.replace('_', ' ');
-        const data = reportChoices(req, preferences, {
+        const data = await reportChoices(req, preferences, {
           intent: 'earnings_choice',
           period,
           answer: 'For ' + label + ', do you mean total sales or net profit after costs?',
@@ -3063,7 +3077,7 @@ class AskPosnicController {
               ...(followup.salesGrouping ? { sales_grouping: true } : {}),
             }
           : conversation.fallback(question);
-        const data = reportChoices(req, preferences, {
+        const data = await reportChoices(req, preferences, {
           ...response,
           ...(followup.pendingReceiptCount
             ? {
@@ -3406,7 +3420,7 @@ class AskPosnicController {
           answer = clarification.answer;
           mode = 'clarification';
         }
-        const data = reportChoices(req, preferences, {
+        const data = await reportChoices(req, preferences, {
           intent: 'help',
           period,
           answer,
@@ -5396,10 +5410,12 @@ class AskPosnicController {
       sessionRestricted &&
       (id ||
         rows.some((row) =>
-          row.messages?.some((m) =>
-            ['cash_sale_action', 'kitchen_action', 'kitchen_preview_action'].includes(
-              m.payload?.intent
-            )
+          row.messages?.some(
+            (m) =>
+              m.payload?.suggestions?.length ||
+              ['cash_sale_action', 'kitchen_action', 'kitchen_preview_action'].includes(
+                m.payload?.intent
+              )
           )
         ))
         ? await receiptSessionDates(req, await require('../models/base.model').getDb())
@@ -5851,7 +5867,7 @@ class AskPosnicController {
           message.role === 'assistant' &&
           ['help', 'clarification', 'earnings_choice'].includes(message.payload?.intent)
         )
-          message.payload = reportChoices(req, preferences, message.payload);
+          message.payload = await reportChoices(req, preferences, message.payload, session);
       }
     }
     await platform.checkoutHistory(req, data, Boolean(id));

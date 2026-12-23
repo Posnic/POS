@@ -44300,11 +44300,23 @@ test('report choices follow current module access in new and reopened chats',asy
   assert.deepEqual((await request(inventory)).suggestions,['Show low stock']);
   await set({'access.item.read':false,'access.sales.read':true,'access.dashboard.financials':true,
     'access.expense.read':false,'access.sales.session_filter':true});
+  const sessions=db.collection('user_sessions');
+  for(const prompt of [inventory,grouping,earnings]){
+    const closed=await request(prompt);
+    assert.deepEqual(closed.suggestions,[]);
+    assert.match(closed.answer,/session/i);
+  }
+  const opened=await sessions.insertOne({...scope,user_id:cashier,is_active:true,logout_time:null,
+    login_time:new Date(Date.now()-3*86400000)});
   const partial=await request(grouping);
   assert.deepEqual(partial.suggestions,['Show sales by category yesterday']);
   assert.deepEqual((await request(earnings)).suggestions,['Show total sales today']);
   const items=await request(inventory);
   assert.deepEqual(items.suggestions,['Show top products this month']);
+  const selected=await post('ask',{question:partial.suggestions[0],conversation_id:partial.conversation_id},auth);
+  assert.equal(selected.intent,'category_performance');
+  await sessions.deleteOne({_id:opened.insertedId});
+  assert.deepEqual((await saved(items)).suggestions||[],[]);
   await set({'access.item.read':true,'access.sales.session_filter':false,'access.report.read':true,
     'access.user.read':true,'access.customer.read':true,'access.expense.read':true});
   const options=await request(grouping);
