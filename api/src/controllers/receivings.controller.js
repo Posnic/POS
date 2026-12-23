@@ -220,6 +220,7 @@ class ReceivingsController extends BaseController {
         req.params.id,
         {
           all: req.body?.all === true,
+          ...(req.body?.add_to_stock !== undefined && { add_to_stock: req.body.add_to_stock }),
           lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
           close_short: req.body?.close_short === true,
         },
@@ -502,6 +503,7 @@ class ReceivingsController extends BaseController {
       // Update the status to "Received"
       const data = {
         ...existingReceiving.data,
+        ...(req.body?.add_to_stock !== undefined && { add_to_stock: req.body.add_to_stock }),
         status: 'Received',
       };
 

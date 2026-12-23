@@ -2491,6 +2491,9 @@
   "Purchase voided - stock reversed, record kept": [
     "src/models/receiving.model.js"
   ],
+  "Purchase voided. Stock unchanged.": [
+    "src/models/receiving.model.js"
+  ],
   "Push unavailable": [
     "app.js"
   ],
@@ -2564,6 +2567,9 @@
   ],
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
+  ],
+  "Receive this purchase in Purchases. Stock is recorded separately.": [
+    "src/models/receiving.model.js"
   ],
   "Receiving Data Exported": [
     "src/models/receiving.model.js"
