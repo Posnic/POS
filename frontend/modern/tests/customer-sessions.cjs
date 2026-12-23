@@ -20,7 +20,7 @@ module.exports=async function customerSessions(manager,{db,origin,password},owne
         cashier=(await users.insertOne({license,branch_id,username,activate:true,
             usertype:'cashier',password:account.password,authVersion:1,
             branch_access:[{branch_id,branch_name}],
-            access:{setting:{read:false,write:false},sales:{read:true,write:true},customer:{read:true,write:true}}})).insertedId;
+            access:{...(process.argv.includes('--legacy-access')?{}:{setting:{read:false,write:false}}),sales:{read:true,write:true},customer:{read:true,write:true}}})).insertedId;
         const page=await browser.newPage();
         await page.setViewport({width:1366,height:768});
         process.env.DEMO_MODE='false';
@@ -46,7 +46,10 @@ module.exports=async function customerSessions(manager,{db,origin,password},owne
             url:'settings/group/preferences',data:JSON.stringify({sales_customer_fields:['address']}),
             quietStatuses:[403]
         },()=>resolve(200),xhr=>resolve(xhr.status))));
-        assert.equal((await result).status(),403);
+        const status=(await result).status();
+        const stored=(await branches.findOne({_id:branch_id})).sales_customer_fields;
+        console.log('Settings response',status,'changed',JSON.stringify(stored)!==JSON.stringify(bakery.sales_customer_fields));
+        assert.equal(status,403);
         assert.deepEqual((await branches.findOne({_id:branch_id})).sales_customer_fields,bakery.sales_customer_fields);
         console.log('Separate cashier login confirmed, settings write denied');
         await require('./customer-changes.cjs')(page,db,session,manager,String(other));
