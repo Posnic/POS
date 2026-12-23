@@ -32270,6 +32270,51 @@ test('checkout resolves product families and deducts only the requested size', a
   }
 });
 
+test('availability replies use the displayed order and require a fresh review for archive and restore',async()=>{
+  await setMode('auto');
+  const ids=new Map();
+  for(const sku of ['LIME-Z','LIME-A','LIME-Q'])ids.set(sku,String(await item(sku,{name:'Fresh Lime'})));
+  const reply=(choice,question,status=200)=>post('ask',{conversation_id:choice.conversation_id,question},{status});
+  const list=await ask('Archive item Fresh Lime');
+  assert.equal(list.suggestions.length,3);
+  assert.ok(list.answer.includes(list.suggestions.map(t=>t.split(' ').at(-1)).join(', ')));
+  const sku=list.suggestions[1].split(' ').at(-1);
+  const review=await reply(list,'the second one');
+  assert.equal(review.catalog_kind,'archive');
+  assert.equal(review.availability_review.itemId,ids.get(sku));
+  const products=db.collection('items');
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm',{});
+  const saved=await confirm(review);
+  assert.equal(saved.itemId,ids.get(sku));
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  const restore=await ask('Restore product Fresh Lime');
+  const selected=await reply(restore,'Use SKU '+sku);
+  assert.equal(selected.catalog_kind,'restore');
+  assert.equal(selected.availability_review.itemId,saved.itemId);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  assert.equal((await confirm(selected)).available_for_sale,true);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+});
+test('availability replies never substitute a reassigned SKU or reuse a superseded choice',async()=>{
+  await item('SAGE-A',{name:'Sage'});
+  await item('SAGE-B',{name:'Sage'});
+  const choose=()=>ask('Stop selling item Sage');
+  const reply=(r,question,status=200)=>post('ask',{conversation_id:r.conversation_id,question},{status});
+  const expired=await choose();
+  await reply(expired,'show sales today');
+  assert.ok(!(await reply(expired,'the first one')).proposal);
+  const missing=await choose();
+  assert.ok(!(await reply(missing,'the third one')).proposal);
+  const pick=await choose();
+  const clicked=await choose();
+  const sku=pick.suggestions[0].split(' ').at(-1);
+  await db.collection('items').updateOne({...scope,itemid:sku},{$set:{itemid:'SAGE-OLD'}});
+  await item(sku,{name:'Sage'});
+  await reply(pick,'the first one',409);
+  await reply(clicked,clicked.suggestions.find(text=>text.endsWith(' '+sku)),409);
+  assert.equal(await db.collection('items').countDocuments({...scope,available_for_sale:false}),0);
+});
 test('availability requests clarify missing and ambiguous targets before reviewing one SKU',async()=>{
   const first=await item('CAT-A',{name:'Green Tea',available_quantity:9});
   const other=await item('CAT-B',{name:'Green Tea',available_quantity:2});
