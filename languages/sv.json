@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Ram",
+  "lang_sl_custom_rows": "Etikettrader",
+  "lang_sl_fit_rows": "Minska texten eller förstora etiketten.",
+  "lang_sl_row_tip": "Fält i följd med samma bredd visas sida vid sida. Streckkoden har en egen rad.",
+  "lang_sl_was": "Förr",
   "lang_receipt_you_saved": "Du sparade",
   "lang_print_savings": "MRP · Pris · Du sparade",
   "lang_print_savings_help": "Du sparade = Totalt MRP − Totalsumma (Ingår i priset (inklusive))",

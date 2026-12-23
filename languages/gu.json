@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "કિનારી",
+  "lang_sl_custom_rows": "લેબલની પંક્તિઓ",
+  "lang_sl_fit_rows": "લખાણ નાનું કરો અથવા મોટું લેબલ લો.",
+  "lang_sl_row_tip": "સમાન પહોળાઈના સળંગ ખાના બાજુબાજુ દેખાય છે. બારકોડ અલગ પંક્તિમાં રહે છે.",
+  "lang_sl_was": "અગાઉ",
   "lang_receipt_you_saved": "તમારી બચત",
   "lang_print_savings": "MRP · કિંમત · તમારી બચત",
   "lang_print_savings_help": "તમારી બચત = કુલ MRP − ગ્રાન્ડ ટોટલ (કિંમતમાં શામેલ છે (સમાવિષ્ટ))",

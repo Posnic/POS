@@ -706,3 +706,41 @@ test('independent label text presets retain custom sizing without changing bars'
     assert.deepEqual([$('#bar-width').val(), $('#bar-height').val(), $('#bar-margin').val()], bars);
     dom.window.close();
 });
+
+test('custom price rows share columns, render marks in print and restore the editor', async () => {
+    const {dom,w,$,next,getPrint}=setup();
+    await w.PosnicShelfLabels.open('0'); await tick(); next();
+    $('#sl-rows-enabled').prop('checked',true).trigger('change');
+    $('[data-sl-columns="2"]').trigger('click');
+    const sample = '#sl-sample ';
+    assert.equal($(sample+'.sl-mrp').closest('.sl-print-row').find('.sl-saving').length,1);
+    assert.equal($(sample+'.sl-price').closest('.sl-print-row').children().length,1);
+    for (const [style,count] of [['none',0],['words',0],['slash',1],['line',1],['cross',2]]) {
+        $('#sl-strike').val(style).trigger('change');
+        assert.equal($(sample+'.sl-mrp svg line').length,count);
+        if(style==='words') assert.match($(sample+'.sl-price').text(),/^Now /);
+    }
+    $('[data-field="price"] [data-style="size"]').val(17).trigger('input');
+    assert.equal($(sample+'.sl-price')[0].style.fontSize,'17px');
+    $('[data-field="name"] [data-shift="-1"]').trigger('click');
+    assert.equal($(sample+'.sl-print-row:first [data-sl-cell]').attr('data-sl-cell'),'name');
+    next();next();await w.PosnicShelfLabels.print(false);
+    assert.match(getPrint().printable,/stroke-width="0.3mm"/);
+    $('#view_print_lable').removeClass('show'); await w.PosnicShelfLabels.open('0');await tick();next();
+    assert.equal($('#sl-strike').val(),'cross');
+    $('#sl-save-row').trigger('click');
+    $('#sl-row-slot').val('2').trigger('change');
+    assert.equal($('#sl-apply-row').prop('disabled'),true);
+    $('#sl-row-slot').val('1').trigger('change');
+    $('#sl-strike').val('none').trigger('change');
+    $('#sl-apply-row').trigger('click');
+    assert.equal($('#sl-strike').val(),'cross');
+    $('[data-sl-columns="3"]').trigger('click');
+    assert.equal($(sample+'.sl-price').closest('.sl-print-row').children().length,3);
+    $('#sl-discount').prop('checked',false).trigger('change');
+    assert.equal($(sample+'.sl-mrp svg').length,0);
+    $('[data-label-template="qr"]').trigger('click');
+    assert.equal($(sample+'.sl-print-row').length,0);
+    assert.equal($(sample+'.sl-qr').length,1);
+    dom.window.close();
+});

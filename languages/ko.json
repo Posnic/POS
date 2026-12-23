@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "테두리",
+  "lang_sl_custom_rows": "라벨 행 편집",
+  "lang_sl_fit_rows": "글자를 줄이거나 더 큰 라벨을 사용하세요.",
+  "lang_sl_row_tip": "같은 너비의 연속 필드는 나란히 표시됩니다. 바코드는 별도 행에 표시됩니다.",
+  "lang_sl_was": "기존",
   "lang_receipt_you_saved": "절약한 금액",
   "lang_print_savings": "MRP · 가격 · 절약한 금액",
   "lang_print_savings_help": "절약한 금액 = 합계 MRP − 총 합계 (가격에 포함됨 (포함))",

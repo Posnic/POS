@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Rahmen",
+  "lang_sl_custom_rows": "Etikettzeilen gestalten",
+  "lang_sl_fit_rows": "Schrift verkleinern oder größeres Etikett wählen.",
+  "lang_sl_row_tip": "Aufeinanderfolgende gleich breite Felder stehen nebeneinander. Der Barcode hat eine eigene Zeile.",
+  "lang_sl_was": "Vorher",
   "lang_receipt_you_saved": "Sie sparen",
   "lang_print_savings": "MRP · Preis · Sie sparen",
   "lang_print_savings_help": "Sie sparen = Gesamt MRP − Gesamtsumme (Im Preis enthalten (inklusive))",

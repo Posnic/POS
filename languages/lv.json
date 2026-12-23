@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Apmale",
+  "lang_sl_custom_rows": "Etiķetes rindas",
+  "lang_sl_fit_rows": "Samaziniet tekstu vai palieliniet etiķeti.",
+  "lang_sl_row_tip": "Secīgi vienāda platuma lauki ir blakus. Svītrkods ir atsevišķā rindā.",
+  "lang_sl_was": "Iepriekš",
   "lang_receipt_you_saved": "Jūs ietaupījāt",
   "lang_print_savings": "MRP · Cena · Jūs ietaupījāt",
   "lang_print_savings_help": "Jūs ietaupījāt = Kopā MRP − Kopējais kopumā (Iekļauts cenā (ieskaitot))",
