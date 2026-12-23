@@ -14,7 +14,29 @@ async function start(client) {
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
     if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
-    if(journal.pending().length)throw Error('Check the pending order in Classic before selling.');
+    const pending=journal.pending();
+    if(pending.length){
+        // Keep the original request in the shared journal. The existing review
+        // in Classic handles reauthorization and retry, never this link.
+        const main=document.querySelector('main');
+        const notice=main.querySelector('#notice');
+        const review=main.querySelector('[data-sale-entry],a[href="dashboard.html#/sales/new"]');
+        review.setAttribute('data-sale-entry','');
+        const target=new URL(review.href);
+        target.searchParams.set('reviewPending','1');
+        review.href=target.href;
+        main.replaceChildren(notice,review,main.querySelector('a[href="login.html"]'));
+        main.classList.add('sale-recovery');
+        const title=document.createElement('h1');
+        const label=t('lang_pending_submissions','Pending submissions');
+        title.textContent=label+' ('+new Intl.NumberFormat(locale).format(pending.length)+')';
+        notice.before(title);
+        notice.textContent=t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.');
+        review.textContent=t('lang_view','View')+' · '+label;
+        review.setAttribute('aria-describedby',notice.id);
+        review.focus();
+        return;
+    }
     // Startup blocks on any pending order. A retry cannot prove that an
     // earlier attempt with a lost response failed to save.
     let pendingKey;

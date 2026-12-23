@@ -48,6 +48,7 @@ export function tenderLabel(t,value) {
         UPI:t('lang_upi','UPI'),
         Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'')
     };
+    if(value==='Upi')return methods.UPI;
     return Object.hasOwn(methods,value)?methods[value]:value;
 }
 
@@ -113,7 +114,7 @@ export function splitEditor(root,{t,on,amounts,scale,money,refresh,prefix='split
             const result=allocateTender(rows,due,amounts,scale);
             for(const [method,input] of inputs)
                 input.setAttribute('aria-invalid',String(method===result.invalid));
-            note.textContent=result.invalid ? t('lang_modern_invalid_method','Check the amount for {method}.').replace('{method}',()=> '\u2068'+result.invalid+'\u2069') :
+            note.textContent=result.invalid ? t('lang_modern_invalid_method','Check the amount for {method}.').replace('{method}',()=> '\u2068'+tenderLabel(t,result.invalid)+'\u2069') :
                 result.excess ? t('lang_modern_reduce_payments','Reduce payments by {amount}.').replace('{amount}',()=>money(result.excess)) :
                 t('lang_modern_record_only','Enter payments already taken. This screen won’t charge a card.');
             return result;
