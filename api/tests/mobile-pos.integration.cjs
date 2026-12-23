@@ -2059,8 +2059,8 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     const first = await returns.preview({ ...req, body });
     assert.equal(first.digital, 1050);
     assert.equal(first.cash, 0);
-    let refunds = [],
-      attempts = 0;
+    const refunds = [];
+    let attempts = 0;
     const payments = {
       fetchMultipleRefund: async () => ({ items: refunds }),
       refund: async (id, payload) => {
