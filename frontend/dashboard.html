@@ -1014,7 +1014,7 @@
                                         for (var i = 0; i < data.length; i++) {
                                             let row = data[i];
                                             PosnicPro.configPaymentType[i] = {
-                                                payment_value: row.payment_value
+                                                payment_value: row.payment_value, enabled: row.enabled !== false
                                             };
                                             let paymentMethod;
                                             paymentMethod = '<option value="' + row.payment_value + '">' + row.payment_value + ' </option>';

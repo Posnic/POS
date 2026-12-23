@@ -1939,6 +1939,7 @@ PosnicPro.sales = {
             '</tr>';
         PosnicPro.sales.SaleTableLineItems[id] = {
             item_id: id,
+            receipt_mrp: Number(params.receipt_mrp || Number(params.mrp_price) * Number(params.unit_conversion?.factor || 1)) || 0,
             product_id: params.product_id || params.item_id || id,
             parcel_charge: Number(params.parcel_charge) || 0,
             item_quantity: item_quantity,
@@ -2731,10 +2732,29 @@ PosnicPro.sales = {
             $('#payment_id').append(paymentMethod);
         }
 
+        PosnicPro.sales.splitHelp();
         if (!$('#payment_id .payment_mode:checked').length) {
             $('#payment_id .payment_mode').first().prop('checked', true).closest('label').addClass('active');
         }
 
+    },
+
+    splitHelp: function () {
+        var group = $('#payment_id');
+        group.find('.split-help').remove();
+        if (!PosnicPro.sales.paymentMethodEnabled('Cash') || !PosnicPro.sales.paymentMethodEnabled('UPI')) return;
+        var cash = group.find('#cash_input');
+        var help = $('<div class="col-12 split-help text-center mb-2"></div>').prependTo(group);
+        if (!cash.length) {
+            $('<small class="text-muted"></small>').text(PosnicPro.i18n.t('lang_split_setup', 'Cash + UPI requires Accept Split Payments in Core Settings → Payments.')).appendTo(help);
+            return;
+        }
+        $('<button type="button" class="btn btn-outline-primary btn-sm"></button>').text(PosnicPro.i18n.t('lang_split_cash_upi', 'Split Cash + UPI')).on('click', function () {
+            if (cash.prop('disabled')) cash.closest('.payment-method-card').find('.btn-payment-method').trigger('click');
+            cash.trigger('focus').trigger('select');
+            help.find('small').show();
+        }).appendTo(help);
+        $('<small class="mt-1"></small>').css('display', 'block').text(PosnicPro.i18n.t('lang_split_cash_upi_help', 'Enter the cash amount, then select UPI for the balance.')).hide().appendTo(help);
     },
 
     increaseDenom: function (denom) {
@@ -3270,6 +3290,7 @@ PosnicPro.sales = {
             PosnicPro.sales.initPaymentValidation();
         });
 
+        PosnicPro.sales.splitHelp();
         // --- Input change handler: Trigger validation when multipayment input changes ---
         $(document).off('input', '.payment-amount-input').on('input', '.payment-amount-input', function () {
             // Skip if this is a programmatic change (from clicking payment button)
@@ -4421,7 +4442,6 @@ PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPendin
         PosnicPro.sales.submissionInProgress = false;
         $('#save_btn').prop('disabled', false).trigger('focus');
         $('#save_submit').removeClass('disabled');
-        $('.loader-sales-balance .loadingSpinner').remove();
     };
     var submit = proceed;
     proceed = function () {
@@ -4586,8 +4606,6 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.submissionInProgress = true;
             $("#save_btn").prop('disabled', true);
             $("#save_submit").addClass('disabled');
-            var loader = $(".loader-sales-balance");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
             PosnicPro.sales.addSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var status = ($('#salesType_' + itemid).text() === 'instant') ? 'instant' : 'Add';
@@ -4754,13 +4772,14 @@ PosnicPro.sales.addSale = {
                 PosnicPro.sales.submissionInProgress = false;
                 $("#save_btn").prop('disabled', false);
                 $("#save_submit").removeClass('disabled');
-                loader.find(".loadingSpinner").remove();
                 PosnicPro.alert('error', error.message);
                 return;
             }
+            // Approval is interactive. Show progress only once the journal accepts the sale.
+            var savingButton = $('#save_btn').attr('aria-busy', 'true');
             PosnicPro.post(params, function (response) {
-                // ✅ Clear submission flag
-    PosnicPro.sales.submissionInProgress = false;
+                savingButton.removeAttr('aria-busy');
+                PosnicPro.sales.submissionInProgress = false;
                 if (response.type === 'success') {
                     try {
                         PosnicPro.sales.submissionJournal().confirm(savedSubmission, response);
@@ -4833,7 +4852,6 @@ PosnicPro.sales.addSale = {
                         .data('sale-id', response.data.sales_id);
                     $('#qr_view').modal('hide');
                     $('#Partial_amount').val('');
-                    loader.find(".loadingSpinner:first").remove();
 
                     PosnicPro.sales.setDefaults();
                     if (!isKotNewSale) PosnicPro.sales.showSavedReceipt(response.data);
@@ -4852,7 +4870,6 @@ PosnicPro.sales.addSale = {
                         }
                     }
                 } else {
-                    loader.find(".loadingSpinner").remove();
                     if (PosnicPro.businessApproval && PosnicPro.businessApproval.failed({ responseJSON: response })) return;
                     // ✅ Re-enable on error response
                     $("#save_btn").prop('disabled', false);
@@ -4860,7 +4877,7 @@ PosnicPro.sales.addSale = {
                     PosnicPro.alert(response.type, response.message);
                 }
             }, function (xhr) {
-                loader.find(".loadingSpinner").remove();
+                savingButton.removeAttr('aria-busy');
                 if (PosnicPro.businessApproval && PosnicPro.businessApproval.failed(xhr)) return;
                 // ✅ Clear submission flag and re-enable button on error
                 PosnicPro.sales.submissionInProgress = false;

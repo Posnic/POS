@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "ਤੁਹਾਡੀ ਬਚਤ",
+  "lang_print_savings": "MRP · ਕੀਮਤ · ਤੁਹਾਡੀ ਬਚਤ",
+  "lang_print_savings_help": "ਤੁਹਾਡੀ ਬਚਤ = ਕੁੱਲ MRP − ਗ੍ਰੈਂਡ ਕੁੱਲ (ਕੀਮਤ ਵਿੱਚ ਸ਼ਾਮਲ (ਸ਼ਾਮਲ))",
+  "lang_split_cash_upi": "ਭੁਗਤਾਨ ਵੰਡ · ਨਕਦ + UPI",
+  "lang_split_cash_upi_help": "1. ਨਕਦ (ਰਕਮ) → 2. UPI (ਸੰਤੁਲਨ)",
+  "lang_split_setup": "ਨਕਦ + UPI · ਭੁਗਤਾਨ → ਸਪਲਿਟ ਅਦਾਇਗੀ ਸਵੀਕਾਰ",
   "lang_resume": "ਮੁੜ ਸ਼ੁਰੂ ਕਰੋ",
   "lang_register_closed_by": "ਬੰਦ ਕਰਨ ਵਾਲਾ",
   "lang_entry_reversed": "ਉਲਟ ਐਂਟਰੀ ਹੋਈ",

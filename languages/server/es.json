@@ -6,6 +6,7 @@
   "A parked cart cannot be paid": "Un carrito en espera no se puede cobrar",
   "A parked cart is not a sale": "Un carrito en espera no es una venta",
   "A sale id is required": "Se necesita un id de venta",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Ya hay una venta en la papelera. Revisa los pagos y las existencias antes de volver a intentarlo.",
   "A valid id is required": "Se necesita un id válido",
   "A valid shift id is required": "Se necesita un id de turno válido",
   "A valid supplier is required": "Se necesita un proveedor válido",
