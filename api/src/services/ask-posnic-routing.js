@@ -2193,6 +2193,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const request = question
       .trim()
       .toLowerCase()
+      .replace(/^(?:hey,? )?(?:just )?catching up[, \u2014\u2013:-]+/, '')
+      .replace(
+        /^how much did we (?:pull in|take in|collect) (?:in total|total|altogether) /,
+        'total takings '
+      )
       .replace(/\s+/g, ' ')
       .replace(/[?.!]+$/, '')
       .replace(
