@@ -1183,12 +1183,30 @@ const processSale = async (
 
     const currencyPolicy = require('../utils/currency').policy(context.branchSettings);
     const cashTender = {};
-    if (context.cashReceivedMinor !== undefined) {
-      const change =
-        context.cashReceivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+    let receivedMinor = context.cashReceivedMinor;
+    if (
+      receivedMinor === undefined &&
+      context.counterCheckout &&
+      process === 'Add' &&
+      id === '' &&
+      data.cash_received != null &&
+      String(data.payment_mode).toLowerCase() === 'cash' &&
+      !Object.keys(data.multi_payment || {}).length &&
+      String(data.partial_check) !== 'true' &&
+      String(data.unpaid) !== 'true' &&
+      data.sale_method !== 'Table-Order'
+    ) {
+      try {
+        receivedMinor = require('../utils/currency').toMinor(data.cash_received, currencyPolicy);
+      } catch {
+        return { status: false, message: 'Check the cash received amount.' };
+      }
+    }
+    if (receivedMinor !== undefined) {
+      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
       if (change < 0)
         return { status: false, message: 'Cash received is below the current sale total.' };
-      cashTender.cash_received = context.cashReceivedMinor / currencyPolicy.factor;
+      cashTender.cash_received = receivedMinor / currencyPolicy.factor;
       cashTender.change_due = change / currencyPolicy.factor;
     }
 

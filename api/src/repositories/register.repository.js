@@ -977,6 +977,12 @@ class RegisterRepository {
         });
         if (!session)
           return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
+        if (session.refund_locks?.length)
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check pending refunds before closing this register.',
+          };
         if (session.checkout_locks?.length) {
           // A crashed writer may have saved the invoice before publishing its tender.
           // Absence alone cannot prove that a delayed insert won't still commit.
@@ -1087,6 +1093,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          'refund_locks.0': { $exists: false },
           'checkout_locks.0': { $exists: false },
           'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },

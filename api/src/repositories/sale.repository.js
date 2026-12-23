@@ -5625,6 +5625,14 @@ class SalesRepository {
           at: now,
         });
 
+      if (
+        !returnRegisterId &&
+        branchSettings?.cash_register_enable !== false &&
+        branchSettings?.register?.length
+      )
+        throw Object.assign(new Error('Resume your register before recording this refund'), {
+          status: 409,
+        });
       const itemsReturnData = {
         returnArray: {
           returnObjId,
@@ -5652,6 +5660,23 @@ class SalesRepository {
         refundSession.startTransaction({ writeConcern: { w: 'majority' } });
       }
       const refundOptions = refundSession ? { session: refundSession } : {};
+      const drawer =
+        returnRegisterId &&
+        (await require('../services/business-return-register').reserveRefund(
+          db,
+          {
+            id: returnRegisterId,
+            actor: BaseModel.loggedUser,
+            device: deviceId,
+            invoice: saleDocument,
+            returnId,
+            amount: round(returnItemsTotalAmount, currencyDigits),
+            digits: currencyDigits,
+            at: now,
+          },
+          refundOptions
+        ));
+      let drawerTotals;
       let fullLoyaltyReturn = false;
       const pushReturnResult = await salesCollection.updateOne(
         {
@@ -5690,6 +5715,7 @@ class SalesRepository {
       );
 
       if (!pushReturnResult.modifiedCount) {
+        if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
           status: false,
@@ -6120,34 +6146,7 @@ class SalesRepository {
         );
         if (!updatedSale.matchedCount) throw new Error('Refund lock lost while updating totals');
 
-        try {
-          const cashregisterCollection = db.collection('cashregister');
-          const net = require('../services/register-return-balance').registerReturnBalance(
-            saleDocument,
-            updateData,
-            currencyDigits
-          );
-          await cashregisterCollection.updateOne(
-            {
-              'register_sales.sales_id': saleObjectId,
-              ...licenseFilter,
-            },
-            {
-              $set: {
-                'register_sales.$.sale_process': updatedSaleProcess,
-                'register_sales.$.register_amount': net.register_amount,
-                'register_sales.$.registerItems_return_total': net.registerItems_return_total,
-                ...(net.multi_payment
-                  ? { 'register_sales.$.multi_payment': net.multi_payment }
-                  : {}),
-              },
-            },
-            refundOptions
-          );
-        } catch (err) {
-          console.error('Error updating cashregister for return sale:', err);
-          throw err;
-        }
+        drawerTotals = updateData;
       } catch (aggErr) {
         console.error('Error updating sale aggregates for return:', aggErr);
         throw Object.assign(new Error(incompleteRefund), { status: 409 });
@@ -6191,6 +6190,7 @@ class SalesRepository {
         refundOptions
       );
       if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), { status: 409 });
+      if (drawer) await drawer.finish(drawerTotals);
 
       const printFlag =
         payload.print === 'on' ||

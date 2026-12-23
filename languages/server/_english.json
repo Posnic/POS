@@ -545,6 +545,9 @@
   "Check outlet stock tracking before receiving.": [
     "src/models/receiving.model.js"
   ],
+  "Check pending refunds before closing this register.": [
+    "src/repositories/register.repository.js"
+  ],
   "Check pending sales and refresh the register before closing.": [
     "src/repositories/register.repository.js"
   ],
@@ -553,6 +556,9 @@
   ],
   "Check stock history and retry the same request.": [
     "src/routes/inventory-counts.routes.js"
+  ],
+  "Check the cash received amount.": [
+    "src/services/sale.service.js"
   ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"

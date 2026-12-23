@@ -1,7 +1,7 @@
 'use strict';
 const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryServer, MongoMemoryReplSet } = require('mongodb-memory-server');
 const { MongoClient, ObjectId } = require('mongodb');
 const BaseModel = require('../src/models/base.model');
 const { createBusinessAccess } = require('../src/services/business-access');
@@ -9,7 +9,10 @@ const { readRegisterClose } = require('../src/services/business-register-close')
 const { prepareDesktopRegisterSummary } = require('../src/services/business-register-summary');
 let mongo, client, db, RegisterRepository;
 before(async () => {
-  mongo = await MongoMemoryServer.create({
+  const replica = process.env.POSNIC_TEST_REPLICA === '1';
+  const Server = replica ? MongoMemoryReplSet : MongoMemoryServer;
+  mongo = await Server.create({
+    ...(replica ? { replSet: { count: 1 } } : {}),
     binary: process.env.MONGOMS_SYSTEM_BINARY
       ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
       : {},
@@ -449,4 +452,46 @@ test('movements retain their original posting and reject racing cash-outs and du
   assert.equal(session.cashInOutDetail[1].reason, reverse.reason);
   assert.equal((await f.repository.registercloseUpdate(post)).data.closing_expected, 24.75);
   assert.equal((await f.repository.deleteCashInOut({ ...reverse, index: 2 })).status, false);
+});
+
+test('a pending refund prevents close and a same-shift split preserves the original tender', async () => {
+  const f = await fixture();
+  const invoice = {
+    _id: new ObjectId(),
+    branch_id: new ObjectId(f.branchId),
+    license: f.user.license,
+    payment_status: 'Paid',
+    payment_mode: 'Cash, Card',
+    sales_total: 90,
+    multi_payment: { Cash: 40, Card: 50 },
+  };
+  const entry = {
+    sales_id: invoice._id,
+    register_paymentmode: invoice.payment_mode,
+    multi_payment: invoice.multi_payment,
+    register_amount: 90,
+  };
+  const where = { _id: new ObjectId(f.sessionId) };
+  await db.collection('cashregister').updateOne(where, { $push: { register_sales: entry } });
+  const lock = await require('../src/services/business-return-register').reserveRefund(
+    db,
+    {
+      id: f.sessionId,
+      actor: f.user._id,
+      device: 'till-a',
+      invoice,
+      returnId: 'qa-partial',
+      amount: 36,
+      digits: 2,
+      at: new Date(),
+    },
+    {}
+  );
+  const close = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
+  await lock.finish({ items_return_total: 36, sale_process: 'PartialReturn' });
+  const saved = await db.collection('cashregister').findOne(where);
+  assert.deepEqual(saved.refund_postings[0].original, entry);
+  assert.deepEqual(saved.register_sales[0].multi_payment, { Cash: 24, Card: 30 });
+  assert.equal((await f.repository.registercloseUpdate(close)).data.closing_expected, 124);
 });
