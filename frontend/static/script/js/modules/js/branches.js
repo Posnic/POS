@@ -214,6 +214,9 @@ PosnicPro.branches = {
                 PosnicPro.listDoc.body('branches', '<div class="text-danger p-3"><lang class="lang_could_not_open_this_branch">Could not open this branch.</lang></div>');
                 return;
             }
+            var clean = window.PosnicReceiptDesign.optionalStoreText;
+            var printAddress = clean(d.printing_address);
+            var locationAddress = clean(d.store_address);
             PosnicPro.listDoc.title('branches', d.branch_name || 'Branch');
             var registers = $.map(d.register || [], function (r) {
                 return (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : null);
@@ -242,7 +245,7 @@ PosnicPro.branches = {
                         d.website ? '<div class="q-muted">' + esc(d.website) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_location', 'Location'), lines: [
-                        d.store_address ? '<div>' + esc(d.store_address) + '</div>' : '',
+                        locationAddress ? '<div>' + esc(locationAddress) + '</div>' : '',
                         (d.city || d.pincode) ? '<div class="q-muted">' + esc([d.city, d.pincode].filter(Boolean).join(' - ')) + '</div>' : '',
                         (d.state || d.country) ? '<div class="q-muted">' + esc([d.state, d.country].filter(Boolean).join(', ')) + '</div>' : ''
                     ] },
@@ -255,7 +258,7 @@ PosnicPro.branches = {
                         d.client_dateformat ? '<div class="q-muted">Dates: ' + esc(d.dateformat_text || d.client_dateformat) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_printing', 'Printing'), lines: [
-                        d.printing_address ? '<div class="q-muted">' + esc(d.printing_address) + '</div>' : ''
+                        printAddress ? '<div class="q-muted">' + esc(printAddress) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_registers_title', 'Registers'), lines: [
                         registers.length

@@ -118,7 +118,7 @@
         $('<div id="receipt_wrapper" class="row manage-table">').html(template).appendTo(body);
         var fields = {
             print_store_name: branch.branch_name, print_store_gst: branch.branch_gstin_number,
-            print_store_address: branch.printing_address, print_store_email: branch.store_email,
+            print_store_email: branch.store_email,
             print_store_telephone: branch.store_telephone, print_store_alternativephone: branch.store_alternativephone,
             print_store_city: branch.city, print_store_country: branch.country,
             print_store_state: branch.state, print_store_pincode: branch.pincode
@@ -126,7 +126,8 @@
         Object.keys(fields).forEach(function (key) { root.find('.' + key).text(fields[key] || ''); });
         // Settings stores the editor's text as encoded HTML. Decode it exactly
         // as Settings does, preserving the shop's line breaks.
-        root.find('.header-content').text($('<div>').html(branch.header_print || '').text());
+        var header = $('<div>').html(branch.header_print || '').text();
+        root.find('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(header));
         root.find('.footer-content').text($('<div>').html(branch.footer_print || 'Thank you for shopping...!').text());
         PosnicPro.sales.view.renderSaleDocument(data, 'sale', true, root, layout);
         if (!data.sales_id) { root.find('.print_view_id, .invoice-policy, .barcodeValue').hide(); }

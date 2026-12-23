@@ -671,7 +671,7 @@ PosnicPro.settings = {
                     return;
                 }
                 if (response.type === 'success') {
-                    $('.print_store_address').text(response.data['printing_address']);
+                    $('.print_store_address').text(window.PosnicReceiptDesign.storeAddress(response.data));
                     $('.print_store_telephone').text(response.data['store_telephone']);
                     $('.print_store_alternativephone').text(response.data['store_alternativephone']);
                     $('.print_store_email').text(response.data['store_email']);
@@ -1540,7 +1540,7 @@ if ($wrapper.length) {
                 var htmlHeaderView = $('#header_print').text();
                 PosnicPro.settings._printDocs.header = htmlHeaderView;
                 if (PosnicPro.settings._editorsReady) { $('#header_print').summernote('code', htmlHeaderView); }
-                $('.header-content').text(htmlHeaderView);
+                $('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(htmlHeaderView));
 
                 let footerContent = (data.footer_print !== '') ? data.footer_print : 'Thank you for shopping...!';
                 $('#footer_print').html('').append(footerContent);
@@ -1565,7 +1565,7 @@ if ($wrapper.length) {
 
                 $('.print_store_name').text(data.branch_name);
                 $('.print_store_gst').text(data.branch_gstin_number);
-                $('.print_store_address').text(data.printing_address);
+                $('.print_store_address').text(window.PosnicReceiptDesign.storeAddress(data));
                 $('.print_store_city').text(data.city);
                 $('.print_store_email').text(data.store_email);
                 $('.print_store_telephone').text(data.store_telephone);
@@ -2471,7 +2471,7 @@ if ($wrapper.length) {
                 PosnicPro.local.set('allow_sale_hard_delete', $('#allow_sale_hard_delete').is(':checked') ? 'true' : 'false');
                 $('.footer-content').text(htmlView);
                 let htmlHeaderView = $('#header_print').text();
-                $('.header-content').text(htmlHeaderView);
+                $('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(htmlHeaderView));
                 if (_taxId) {
                     $(".items_tax").val(_taxId).trigger("change");
                     PosnicPro.local.set('default_tax_id', _taxId);
