@@ -71,13 +71,18 @@ test('approval scope changes with the branch, basket, customer or retry identity
     items: [{ item_id: 'a', item_quantity: 2 }],
     extra_discount: 30,
   };
-  const key = scope('a', payload);
-  expect(scope('b', payload)).not.toBe(key);
+  const branch = 'a'.repeat(24);
+  const key = scope(branch, payload);
+  expect(key).toMatch(/^a{24}\.[a-f0-9]{64}$/);
+  expect(scope('b'.repeat(24), payload)).not.toBe(key);
+  expect(scope(null, payload)).toBeNull();
+  expect(scope({ branch_id: branch }, payload)).toBeNull();
+  expect(scope(branch, { ...payload, email: 'sample@example.org' })).toBe(key);
   for (const change of [
     { idempotencyKey: 'two' },
     { customer_id: 'new' },
     { extra_discount: 31 },
     { items: [{ item_id: 'a', item_quantity: 1 }] },
   ])
-    expect(scope('a', { ...payload, ...change })).not.toBe(key);
+    expect(scope(branch, { ...payload, ...change })).not.toBe(key);
 });
