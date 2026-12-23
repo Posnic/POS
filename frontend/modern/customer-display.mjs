@@ -72,9 +72,21 @@ function render(data){
             fact.append(element('bdi',value));
             main.append(fact);
         }
-        main.scrollTop=main.scrollHeight;
     }else return notice(data.kind==='empty'?labels[6]:labels[7]);
     foot.replaceChildren(element('span',labels[data.kind==='saved'?13:5]),element('b',data.total));
+    // Measure after the total has taken its space. A repeated scan can update
+    // an earlier row without moving it to the end of the customer's basket.
+    if(data.kind==='basket'){
+        const recent=main.querySelector('.recent');
+        const end=main.scrollHeight-main.clientHeight;
+        let target=end;
+        if(recent && end>0){
+            const row=recent.getBoundingClientRect();
+            const top=main.scrollTop+row.top-main.getBoundingClientRect().top;
+            if(top<end)target=Math.max(0,top-Math.max(0,(main.clientHeight-row.height)/2));
+        }
+        main.scrollTop=target;
+    }
 }
 if(/^[0-9a-f-]{36}$/.test(key)&&window.BroadcastChannel){
     channel=new BroadcastChannel('posnic-display-v1-'+key);
