@@ -52,6 +52,17 @@ const aliases = new Map([
   ['£', 'GBP'],
 ]);
 
+// A second monetary amount must not become part of a new product's name.
+function containsPrice(name) {
+  const money =
+    /(?:\b(rs\.?|rupees?|[a-z]{3})|([$₹€£]))\s*\d+(?:\.\d+)?\b|\b\d+(?:\.\d+)?\s*(?:(rs\.?|rupees?|[a-z]{3})\b|([$₹€£]))/gi;
+  for (const match of name.matchAll(money)) {
+    const token = (match[1] || match[2] || match[3] || match[4]).toUpperCase();
+    if (token === '$' || aliases.has(token) || knownCurrencies.has(token)) return true;
+  }
+  return false;
+}
+
 function parse(question) {
   const command = require('./ai-assist-catalog-language').catalogCommand(question);
   if (command) return command;
@@ -221,10 +232,13 @@ function parse(question) {
     text.match(
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
-  if (tax) return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const taxSuffix = text.match(
     /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
   );
+  if (taxSuffix?.[3] && taxSuffix[4] && /^(?:add|create) /i.test(text))
+    return { kind: 'create', setup: true, conflictingTax: true };
+  if (tax && !containsPrice(tax[1]))
+    return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
     taxSuffix && /^(?:plus|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
   let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
@@ -271,6 +285,7 @@ function parse(question) {
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
+  if (kind === 'create' && containsPrice(name)) return { kind, setup: true };
   if (
     kind === 'create' &&
     (/\b(?:to|on) (?:(?:my|the|this|current|a|an) )*(?:cart|basket|bill|sale|order|invoice|ticket|table|kot)\b/i.test(
@@ -622,7 +637,7 @@ async function lookup(db, req, op, allowChoice = false) {
     .collection('branches')
     .findOne(
       { _id: scope.branch_id, license: scope.license },
-      { projection: { currency: 1, branch_name: 1 } }
+      { projection: { currency: 1, branch_name: 1, default_tax: 1 } }
     );
   if (!branch) fail('The current outlet is unavailable.');
   if (op.kind === 'category') {
@@ -772,7 +787,7 @@ async function lookup(db, req, op, allowChoice = false) {
         )
     );
   }
-  return { branch: branch.branch_name, currency, item };
+  return { branch: branch.branch_name, currency, item, defaultTax: branch.default_tax };
 }
 
 function existingItem(req, item, branch, currency, op, conversation_id) {
@@ -798,7 +813,26 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
   };
 }
 
-async function itemTax(db, req, choice) {
+function taxLabel(op) {
+  return op.useDefaultTax
+    ? 'Default tax (' + op.taxRate + '%)'
+    : op.taxName + ' (' + op.taxRate + '%)';
+}
+
+function usableItemTax(tax) {
+  return (
+    tax &&
+    typeof tax.name === 'string' &&
+    tax.name.trim() &&
+    ['number', 'string'].includes(typeof tax.rate) &&
+    String(tax.rate).trim() &&
+    Number.isFinite(Number(tax.rate)) &&
+    Number(tax.rate) >= 0 &&
+    Number(tax.rate) <= 100
+  );
+}
+
+async function itemTax(db, req, choice, defaultId) {
   const filter = {
     ...outlet(req),
     is_deleted: { $ne: true },
@@ -808,6 +842,9 @@ async function itemTax(db, req, choice) {
     const value = String(choice).trim().replace(/\s*%$/, '');
     if (/^\d+(?:\.\d+)?$/.test(value)) filter.rate = { $in: [Number(value), value] };
     else filter.name = value;
+  } else if (defaultId) {
+    if (!ObjectId.isValid(String(defaultId))) return [];
+    filter._id = new ObjectId(String(defaultId));
   }
   return db
     .collection('grouptax')
@@ -855,9 +892,9 @@ function reviewDetails(op, branch, item, currency) {
         amount: op.amount,
         stock: 0,
         ...(op.exclusive
-          ? { additionalTax: op.taxName + ' (' + op.taxRate + '%)' }
+          ? { additionalTax: taxLabel(op) }
           : op.inclusive
-            ? { includedTax: op.taxName + ' (' + op.taxRate + '%)' }
+            ? { includedTax: taxLabel(op) }
             : {}),
       };
     default:
@@ -1018,6 +1055,9 @@ async function propose(req, question, op) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
+      create: op.conflictingTax
+        ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+        : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
       group_pricing:
         'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
       seasonal_coupon:
@@ -1225,9 +1265,12 @@ async function propose(req, question, op) {
     return data;
   }
   if (op.inclusive || op.exclusive) {
-    const rates = await itemTax(db, req, op.taxChoice);
-    if (!op.taxChoice || rates.length !== 1) {
-      const available = op.taxChoice ? await itemTax(db, req, null) : rates;
+    const rates =
+      op.taxChoice || result.defaultTax
+        ? await itemTax(db, req, op.taxChoice, result.defaultTax)
+        : [];
+    if (rates.length !== 1 || !usableItemTax(rates[0])) {
+      const available = (await itemTax(db, req, null)).filter(usableItemTax);
       const options = available.map((row) => row.name + ' (' + row.rate + '%)');
       const data = {
         intent: 'catalog_review',
@@ -1261,6 +1304,7 @@ async function propose(req, question, op) {
     }
     op = {
       ...op,
+      useDefaultTax: !op.taxChoice,
       taxId: String(rates[0]._id),
       taxRate: Number(rates[0].rate),
       taxName: rates[0].name,
@@ -1307,7 +1351,7 @@ async function propose(req, question, op) {
     expires: new Date(Date.now() + 600000),
   });
   if (
-    !op.exclusive &&
+    (!op.exclusive || op.useDefaultTax) &&
     !op.contactReply &&
     ['create', 'customer'].includes(op.kind) &&
     (await access.get(req)) === 'auto'
@@ -1358,11 +1402,7 @@ async function propose(req, question, op) {
                     ' ' +
                     op.amount +
                     (op.inclusive || op.exclusive
-                      ? (op.exclusive ? ' plus ' : ' including ') +
-                        op.taxName +
-                        ' (' +
-                        op.taxRate +
-                        '%)'
+                      ? (op.exclusive ? ' plus ' : ' including ') + taxLabel(op)
                       : '') +
                     ' with zero opening stock'
                   : (op.kind === 'cost' ? 'Change purchase cost for ' : 'Change ') +
@@ -2130,7 +2170,12 @@ async function applyReview(req, id, automatic) {
         is_deleted: { $ne: true },
         del_status: { $nin: [1, '1', true] },
       });
-      if (!currentTax || Number(currentTax.rate) !== op.taxRate || currentTax.name !== op.taxName) {
+      if (
+        (op.useDefaultTax && String(current.defaultTax) !== op.taxId) ||
+        !usableItemTax(currentTax) ||
+        Number(currentTax.rate) !== op.taxRate ||
+        currentTax.name !== op.taxName
+      ) {
         await rows.updateOne(filter, { $set: { state: 'invalidated' } });
         fail('The reviewed tax changed. Request a fresh item review.');
       }
@@ -2211,7 +2256,16 @@ async function applyReview(req, id, automatic) {
     answer:
       op.kind === 'tax'
         ? op.name + ' tax created at ' + op.amount + '% in ' + branch + '.'
-        : op.name + ' created.',
+        : op.taxId
+          ? op.name +
+            ' created at ' +
+            op.currency +
+            ' ' +
+            op.amount +
+            (op.exclusive ? ' plus ' : ' including ') +
+            op.taxRate +
+            (op.useDefaultTax ? '% default tax.' : '% tax.')
+          : op.name + ' created.',
     ...(itemId ? { itemId } : {}),
     ...(op.kind === 'tax' ? { taxId: result.data } : {}),
   };
