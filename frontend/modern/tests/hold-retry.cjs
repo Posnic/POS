@@ -39,6 +39,11 @@ module.exports=async(page,{db},reload=false)=>{
         await wait('#hold-sale:not(:disabled)');
         await page.keyboard.press('F4');
         await wait('#park-cart[open]');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#park-cart[open]',{hidden:true});
+        assert.equal(attempts.length,0);
+        await page.keyboard.press('F4');
+        await wait('#park-cart[open]');
         await snap('confirm');
         await page.keyboard.press('Enter');
         await page.waitForFunction(()=>document.querySelector('#park-cart [role=alert]').textContent.length>0,{timeout:30000});
@@ -53,6 +58,13 @@ module.exports=async(page,{db},reload=false)=>{
         const after=await stock.findOne({_id:initial._id});
         console.log('STATE held',held.sale_process,held.payment_status,held.sales_total,initial.available_quantity,after.available_quantity);
         assert.equal(after.available_quantity,initial.available_quantity-1);
+        for(let i=0;i<4;i++){
+            await page.keyboard.press('Escape');
+            await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,60)));
+            assert.ok(await page.$('#park-cart[open] #park-confirm:enabled'));
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'park-confirm');
+        }
+        console.log('Escape before submission and repeated Escape during recovery passed');
         await snap('retry');
         if(reload){
             await page.reload({waitUntil:'domcontentloaded'});

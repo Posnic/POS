@@ -148,6 +148,10 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         if(!issue)confirm.focus();
     });
     on(back,'click',()=>panel.close());
+    // Repeated Escape can produce a non-cancelable native close request.
+    on(panel,'keydown',e=>{
+        if(e.key==='Escape' && (saving || unknown))e.preventDefault();
+    });
     on(panel,'cancel',e=>{if(saving || unknown)e.preventDefault();});
     on(confirm,'click',async()=>{
         if(saving || confirm.hidden || !attempt) return;
@@ -156,6 +160,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             error.textContent=t('lang_hold_cart_changed','Cart changed. Go back and review it.');
             return;
         }
+        panel.setAttribute('closedby','none');
         saving=confirm.disabled=back.disabled=true;
         busy(true,unknown);
         try{
@@ -182,6 +187,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             }
         }finally{
             saving=confirm.disabled=false;
+            if(!unknown)panel.removeAttribute('closedby');
             back.disabled=unknown;
             busy(false,unknown);
             if(panel.open)(confirm.hidden?back:confirm).focus();
