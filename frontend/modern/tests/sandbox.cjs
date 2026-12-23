@@ -12,7 +12,7 @@ async function run(){
     try{
         const scanSeller=process.argv.includes('--seller-scanner');
         const customerDisplay=process.argv.includes('--customer-display');
-        if(scanSeller || customerDisplay || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(scanSeller || customerDisplay || process.argv.includes('--hold-retry') || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
@@ -42,6 +42,11 @@ async function run(){
         await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--hold-retry')){
+            process.env.DEMO_MODE='true';
+            await require('./hold-retry.cjs')(page,fixture);
+            return;
+        }
         if(customerDisplay){
             process.env.DEMO_MODE='true';
             await require('./customer-display.cjs')(page,fixture);
