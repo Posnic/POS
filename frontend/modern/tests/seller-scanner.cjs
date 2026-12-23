@@ -44,14 +44,12 @@ module.exports=async(page,{db})=>{
         await page.waitForSelector(classic?'#classic-salesperson select:enabled':'.seller-query input:not([readonly])');
         if(layout==='keyboard'){
             await page.waitForFunction(()=>document.querySelector('#product-query').placeholder.includes('seller badge'));
-            const mode=await page.$('#barcode-mode');
-            if(mode && await mode.evaluate(el=>!el.hidden && !el.disabled)){
+            // Toggling a mode returns focus to the scanner and closes More actions.
+            for(const hint of ['Scan a barcode or seller badge','Scan an item or seller badge, or type an item name']){
                 await page.click('.kb-extra summary');
                 await page.click('#barcode-mode');
-                await page.waitForFunction(()=>document.querySelector('#product-query').placeholder==='Scan a barcode or seller badge');
-                await page.click('#barcode-mode');
-                await page.waitForFunction(()=>document.querySelector('#product-query').placeholder.includes('item name'));
-                await page.click('.kb-extra summary');
+                await page.waitForFunction(text=>document.querySelector('#product-query').placeholder===text,{timeout:5000},hint);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
             }
             assert.match(await page.$eval(input,el=>el.getAttribute('aria-description')),/seller badge/);
         }
