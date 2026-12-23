@@ -307,7 +307,7 @@
   "lang_after_how_long": "Pas sa kohësh",
   "lang_ai_anthropic": "Anthropic Claude - llogaria juaj",
   "lang_ai_assistant_greeting": "Gjëja e parë që thotë",
-  "lang_ai_assistant_greeting_hint": "Flet së pari në një telefonatë të drejtpërdrejtë dhe shfaqet së pari në bisedë. Lëreni bosh për linjën standarde, e cila përdor emrin e dyqanit tuaj: “Mirë se vini në Azure Coastal Kitchen, tabela 5. Çfarë mund t'ju jap sot?” Ky emër është emri i dyqanit në faqen tuaj të Degës, kurrë kodi i degës. Shkruani atë në gjuhën që përdorin shumica e klientëve tuaj; asistenti i përgjigjet secilit klient në çfarëdo gjuhë që përdorin.",
+  "lang_ai_assistant_greeting_hint": "Flet së pari në një telefonatë të drejtpërdrejtë dhe shfaqet së pari në bisedë. Lëreni bosh për linjën standarde, e cila përdor emrin e dyqanit tuaj: “Mirë se vini në [Emri i dyqanit], tabela 5. Çfarë mund t'ju jap sot?” Ky emër është emri i dyqanit në faqen tuaj të Degës, kurrë kodi i degës. Shkruani atë në gjuhën që përdorin shumica e klientëve tuaj; asistenti i përgjigjet secilit klient në çfarëdo gjuhë që përdorin.",
   "lang_ai_assistant_greeting_placeholder": "Përshëndetje! Më tregoni se si ndiheni, ose pyesni se çfarë është mirë këtu.",
   "lang_ai_assistant_how_1": "Një klient në faqen tuaj të porosisë prek shkëndijën dhe pyet me fjalët e tij: çfarë është e mirë, diçka vegjetale dhe pikante, një vakt për dy, “shtoni dy nga ato, më pak pikante”.",
   "lang_ai_assistant_how_2": "Modeli i ofruesit tuaj lexon menunë tuaj (emrat, përshkrimet, çmimet, shenjat e vegjeteve, çfarë është fikur tani), shënimet e shtëpisë tuaj dhe porosinë e klientit deri më tani dhe përgjigjet në gjuhën e klientit.",

@@ -1,10 +1,12 @@
 // Only a confirmed manual receipt changes money. Recovery sends the original ID alone.
-export function offerInvoicePayment({q,detail,t,amount,amounts,node,record}) {
+export function offerInvoicePayment({q,detail,branchCountry,t,amount,amounts,node,record}) {
     const methods=new Map([
         ['Cash',t('lang_cash_title','Cash')],['Bank transfer',t('lang_bank_transfer','Bank transfer')],
         ['UPI',t('lang_upi','UPI')],['Card',t('lang_card','Card')],
         ['Cheque',t('lang_cheque_title','Cheque')],['Other',t('lang_other','Other')]
     ]);
+    // A pending payment must remain readable even after a change of region.
+    if(!/^(in|ind|india)$/i.test(String(branchCountry || '').trim()) && !q.check)methods.delete('UPI');
     const section=node('div','');
     section.className='invoice-payment';
     detail.append(section);

@@ -307,7 +307,7 @@
   "lang_after_how_long": "Kui kaua pärast",
   "lang_ai_anthropic": "Anthropic Claude - teie enda konto",
   "lang_ai_assistant_greeting": "Esimene asi, mida see ütleb",
-  "lang_ai_assistant_greeting_hint": "Kõigepealt räägitakse reaalajas kõnes ja näidatakse kõigepealt vestluses. Jätke see tühjaks tavalise rea jaoks, mis kasutab teie enda poe nime: „Tere tulemast Azure Coastal Kitchenisse, tabel 5. Mida ma võin sulle täna saada?” See nimi on teie filiaali lehel olev poe nimi, mitte kunagi filiaali kood. Kirjutage see keeles, mida enamik teie kliente kasutab; assistent vastab igale kliendile ükskõik millises keeles nad kasutavad.",
+  "lang_ai_assistant_greeting_hint": "Kõigepealt räägitakse reaalajas kõnes ja näidatakse kõigepealt vestluses. Jätke see tühjaks tavalise rea jaoks, mis kasutab teie enda poe nime: „Tere tulemast [Kaupluse nimi]isse, tabel 5. Mida ma võin sulle täna saada?” See nimi on teie filiaali lehel olev poe nimi, mitte kunagi filiaali kood. Kirjutage see keeles, mida enamik teie kliente kasutab; assistent vastab igale kliendile ükskõik millises keeles nad kasutavad.",
   "lang_ai_assistant_greeting_placeholder": "Tere! Ütle mulle, mida tunned, või küsi, mis siin hea on.",
   "lang_ai_assistant_how_1": "Teie tellimislehel olev klient koputab sädet ja küsib oma sõnadega: mis on hea, midagi köögiviljast ja vürtsikat, söögikord kahele, „lisage sellest kaks, vähem vürtsikas”.",
   "lang_ai_assistant_how_2": "Teie teenusepakkuja mudel loeb teie menüüd (nimed, kirjeldused, hinnad, köögiviljamärgid, mis praegu välja lülitatud), teie maja märkmeid ja kliendi senist tellimust ning vastab kliendi keeles.",
