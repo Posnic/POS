@@ -5732,6 +5732,27 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('outlet default tax yields to explicit percent words in the request and follow-up',async()=>{
+  await setMode('ask');
+  const standard=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:standard.insertedId}});
+  await db.collection('grouptax').insertOne({...scope,name:'Reduced GST',rate:2.5});
+  const review=await ask('add coke to the items price 40rs plus 2.5 percent tax');
+  assert.equal(review.review_details?.additionalTax,'Reduced GST (2.5%)');
+  const saved=await post('reviews/'+review.proposal+'/confirm');
+  assert.match(saved.answer,/created at INR 40 plus 2\.5% tax/);
+  assert.equal((await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)})).tax,2.5);
+  const included=await ask('Add Soda Rs40 including GST 2.5 per cent');
+  assert.equal(included.review_details?.includedTax,'Reduced GST (2.5%)');
+  const missing=await ask('Add Lime Rs40 plus 7 percent tax');
+  assert.equal(missing.proposal,undefined);
+  assert.match(missing.answer,/Which configured tax/);
+  const corrected=await post('ask',{question:'2.5 percent',conversation_id:missing.conversation_id});
+  assert.equal(corrected.review_details?.additionalTax,'Reduced GST (2.5%)');
+  const conflict=await ask('Add Cola Rs40 plus 5 percent tax 18%');
+  assert.equal(conflict.proposal,undefined);
+  assert.match(conflict.answer,/Nothing was added/);
+});
 test('outlet default tax respects review mode, explicit rates and changes before confirmation',async()=>{
   await setMode('ask');
   const taxes=db.collection('grouptax');
