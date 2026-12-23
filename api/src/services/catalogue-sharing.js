@@ -158,6 +158,7 @@ async function distribute(req, ids, requested = 'all', expectedSource, expectedD
       _id: oid(value),
       license: oid(c.licenseId),
       branch_id: oid(c.branchId),
+      item_status: { $ne: 'instant' },
       is_deleted: { $ne: true },
       del_status: { $nin: [1, '1', true] },
     });
@@ -469,6 +470,7 @@ async function drain(db) {
       const cursor = db.collection('items').find({
         branch_id: branch._id,
         license: branch.license,
+        item_status: { $ne: 'instant' },
         is_deleted: { $ne: true },
         del_status: { $nin: [1, '1', true] },
       });
