@@ -2153,6 +2153,8 @@
   "lang_ps_margin_category": "Marge : catégorie",
   "lang_ps_margin_scope": "Marge : portée",
   "lang_purchase": "Achat",
+  "lang_purchase_stock_hint": "Décochez si vous avez déjà ajouté ces articles dans Stock rapide ou Inventaire.",
+  "lang_purchase_stock_separate": "Stock enregistré séparément",
   "lang_purchase_2": "N° d'achat",
   "lang_purchase_3": "ACHAT",
   "lang_purchase_4": "achat",

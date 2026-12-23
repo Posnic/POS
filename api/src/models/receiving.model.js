@@ -107,6 +107,7 @@ const receivingSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    add_to_stock: { type: Boolean, default: true },
     receiving_status: {
       type: String,
       default: 'Open',
@@ -246,7 +247,7 @@ receivingSchema.post('save', async function (doc) {
     const Supplier = getModel('Supplier');
 
     // Update item quantities
-    for (const item of doc.items) {
+    for (const item of doc.add_to_stock === false ? [] : doc.items) {
       await Item.findByIdAndUpdate(item.item, {
         $inc: { quantity: item.quantity },
         $set: {
@@ -1713,6 +1714,18 @@ receivingSchema.statics.getReceivingOrder = async function (receiving_id) {
   }
 };
 
+// Receipt quantities still settle orders and supplier invoices when the
+// physical goods have already been counted. Never infer this choice from
+// branch stock-log settings or accept a client switching it retroactively.
+function purchaseStockChoice(input, receipt) {
+  const saved = receipt?.add_to_stock !== false;
+  if (input === undefined) return saved;
+  if (typeof input !== 'boolean') throw new Error('Choose whether to add stock.');
+  if (receipt && input !== saved && !['Open', 'Ordered'].includes(receipt.receiving_status))
+    throw new Error('The stock choice cannot change after receiving goods.');
+  return input;
+}
+
 async function claimPurchaseMovement(collection, receipt, action, options, delivery) {
   const token = new ObjectId();
   const result = await collection.updateOne(
@@ -1721,7 +1734,8 @@ async function claimPurchaseMovement(collection, receipt, action, options, deliv
       license: receipt.license,
       branch_id: receipt.branch_id,
       receiving_status: receipt.receiving_status ?? null,
-      ...(action === 'receive'
+      add_to_stock: receipt.add_to_stock ?? null,
+      ...(action === 'receive' || action === 'edit'
         ? {
             updated_date: receipt.updated_date ?? null,
             supplier_id: receipt.supplier_id ?? null,
@@ -1896,7 +1910,10 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
 
     await writeStockMovement(async (options) => {
       const movementToken = await claimPurchaseMovement(collection, receiving, 'void', options);
-      if (['Received', 'Partial', 'PartialReturn'].includes(receiving.receiving_status)) {
+      if (
+        receiving.add_to_stock !== false &&
+        ['Received', 'Partial', 'PartialReturn'].includes(receiving.receiving_status)
+      ) {
         for (const line of receiving.items || []) {
           if (!line.item_id || !ObjectId.isValid(String(line.item_id))) continue;
           const itemId = new ObjectId(String(line.item_id));
@@ -1962,7 +1979,13 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       if (!settled.matchedCount) throw new Error('Purchase void needs reconciliation.');
       await syncPurchaseMovementOrder(receiving, license, options);
     });
-    return { status: true, message: 'Purchase voided - stock reversed, record kept' };
+    return {
+      status: true,
+      message:
+        receiving.add_to_stock === false
+          ? 'Purchase voided. Stock unchanged.'
+          : 'Purchase voided - stock reversed, record kept',
+    };
   } catch (error) {
     console.error('Error in voidReceiving:', error);
     return { status: false, message: error.message };
@@ -2009,6 +2032,13 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       return { status: false, message: 'This purchase is already fully received' };
     }
 
+    const addToStock = purchaseStockChoice(payload.add_to_stock, receiving);
+    if (context.delivery && !addToStock)
+      return {
+        status: false,
+        statusCode: 409,
+        message: 'Receive this purchase in Purchases. Stock is recorded separately.',
+      };
     if (context.delivery && context.delivery.verify(receiving) !== context.delivery.signature)
       return {
         status: false,
@@ -2129,7 +2159,7 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
         context.delivery
       );
       const posted = [];
-      for (const key of selected) {
+      for (const key of addToStock ? selected : []) {
         const delta = stockDelta[key];
         const itemDoc = await moveTrackedPurchaseStock(
           itemsCollection,
@@ -2230,6 +2260,7 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       const set = {
         items: lines,
         receiving_status: newStatus,
+        add_to_stock: addToStock,
         ...(context.delivery?.eventId
           ? { last_assist_delivery: context.delivery.eventId, last_delivery_claim: movementToken }
           : receiving.last_assist_delivery
@@ -2260,10 +2291,12 @@ receivingSchema.statics.receivePartial = async function (id, payload = {}, conte
       message:
         payload.close_short === true && movedTotal === 0
           ? 'Remaining quantities cancelled - the purchase is closed'
-          : newStatus === 'Received'
-            ? 'All goods received into stock'
-            : 'Received into stock - the rest stays expected',
-      data: { receiving_status: newStatus },
+          : !addToStock
+            ? 'Goods received. Stock unchanged.'
+            : newStatus === 'Received'
+              ? 'All goods received into stock'
+              : 'Received into stock - the rest stays expected',
+      data: { receiving_status: newStatus, add_to_stock: addToStock },
     };
   } catch (error) {
     if (context.delivery && error.statusCode === 403)
@@ -2344,12 +2377,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     // today's catalog cost is evidence of the supplier price on the order.
     let orderedCosts;
     const wall = { license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
-    const prior =
-      id &&
-      (await collection.findOne(
-        { _id: new ObjectId(id), ...wall },
-        { projection: { source_po_id: 1, supplier_id: 1 } }
-      ));
+    const prior = id && (await collection.findOne({ _id: new ObjectId(id), ...wall }));
+    if (id && !prior) return { status: false, data: null, message: 'Receiving not found' };
+    const addToStock = purchaseStockChoice(data.add_to_stock, prior);
     const source = prior?.source_po_id || data.source_po_id;
     if (source) {
       const invalid = {
@@ -2661,6 +2691,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       supplier_gst_number: (data.supplier_gst_number || '').trim(),
       payment_mode: (data.payment_mode || '').trim(),
       receiving_status: (data.status || '').trim(),
+      add_to_stock: addToStock,
       tax: Math.round(receivingTaxAmount * 100) / 100,
       gst: 'enable', // Should check settings
       return_tax: 0.0,
@@ -2823,7 +2854,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       // Update item quantities and create stock logs if status is 'Received'
       // PHP: if ($_SESSION['PosnicPro']['settings']['stock_management'] === true && $documents['track_inventory'] === true && $data['status'] === 'Received')
-      if (data.status === 'Received' && stockManagement) {
+      if (addToStock && data.status === 'Received' && stockManagement) {
         for (const item of items) {
           const itemId = new ObjectId(item.item_id);
           const itemQuantity = parseFloat(item.item_quantity || 0);
@@ -2879,7 +2910,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
             );
           }
         }
-      } else if (data.status === 'Received') {
+      } else if (addToStock && data.status === 'Received') {
         console.log('[RECEIVING MODEL DEBUG] Stock management disabled, skipping stock logs');
 
         // Still update quantities even if stock_management is off
@@ -2917,18 +2948,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       const receivingId = new ObjectId(id);
 
       // Fetch existing receiving to preserve original date
-      const existingReceiving = await collection.findOne({
-        _id: receivingId,
-        license: new ObjectId(license),
-      });
-
-      if (!existingReceiving) {
-        return {
-          status: false,
-          data: null,
-          message: 'Receiving not found',
-        };
-      }
+      const existingReceiving = prior;
 
       /* A voided purchase is a closed book: its stock reversal and audit
          line are already written, and an edit would contradict both. */
@@ -3037,7 +3057,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         }
       }
       const touchedIds = new Set([...Object.keys(countedBefore), ...Object.keys(countedAfter)]);
-      if (touchedIds.size > 0) {
+      // Serialize edits with partial receipts and voids before applying a delta.
+      const movementToken = await claimPurchaseMovement(collection, prior, 'edit', {});
+      if (addToStock && touchedIds.size > 0) {
         const stockLogsCollection = await baseModel.getCollection('stocklogs');
         for (const key of touchedIds) {
           const delta = (countedAfter[key] || 0) - (countedBefore[key] || 0);
@@ -3086,10 +3108,11 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       }
 
       const updateResult = await collection.updateOne(
-        { _id: receivingId, license: new ObjectId(license) },
-        { $set: updateData }
+        { _id: receivingId, ...wall, 'stock_movement_pending.token': movementToken },
+        { $set: updateData, $unset: { stock_movement_pending: '' } }
       );
 
+      if (!updateResult.matchedCount) throw new Error('Purchase edit needs reconciliation.');
       return {
         status: true,
         data: updateResult.modifiedCount,
@@ -3198,7 +3221,11 @@ receivingSchema.statics.deleteReceivingCollectionData = async function (ids) {
     // Process each receiving
     for (const receiving of receivings) {
       // Update inventory if status is 'Received'
-      if (receiving.receiving_status === 'Received' && receiving.items) {
+      if (
+        receiving.add_to_stock !== false &&
+        receiving.receiving_status === 'Received' &&
+        receiving.items
+      ) {
         for (const item of receiving.items) {
           const itemId = new ObjectId(item.item_id);
           const itemQuantity = parseFloat(item.item_quantity || 0);

@@ -2142,6 +2142,8 @@
   "lang_ps_margin_category": "Categoría de margen de precios",
   "lang_ps_margin_scope": "Alcance de margen de precios",
   "lang_purchase": "Compra",
+  "lang_purchase_stock_hint": "Desmarca esta opción si ya añadiste estos artículos en Stock rápido o Inventario.",
+  "lang_purchase_stock_separate": "Stock registrado por separado",
   "lang_purchase_2": "Compra n.º",
   "lang_purchase_3": "COMPRA",
   "lang_purchase_4": "compra",

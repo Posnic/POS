@@ -1,4 +1,9 @@
 PosnicPro.receivings = {
+    setStockChoice: function (record) {
+        var locked = !!record && !['Open', 'Ordered'].includes(record.receiving_receiving_status);
+        $('#receiving_add_stock').prop('checked', !record || record.add_to_stock !== false).prop('disabled', locked);
+        $('#receiving_add_stock_hint').toggle(!locked);
+    },
     addLineReceivingTable: [],
     returnLineReceivingTable: [],
     suggestionParam: [],
@@ -50,6 +55,7 @@ PosnicPro.receivings = {
         }
         PosnicPro.receivings.ReceivingFormadd();
         PosnicPro.receivings.receivingReturnAction = 'add';
+        PosnicPro.receivings.setStockChoice();
         $('.page_loader,#osk-container,.hide-add-page').hide();
         $(".popup_closed").css("display", "none");
         $('.page-title-box,#receivings_new,#receiving-status-open,.chat-search,.receving-return-hide').show();
@@ -449,6 +455,7 @@ PosnicPro.receivings = {
            flow, not the edit page: it shows, locked, and rides through the
            save untouched (the server keeps what arrived as fact). */
         $('#receiving_status_select option[value="Partial"]').remove();
+        PosnicPro.receivings.setStockChoice(ep);
         if (ep.receiving_receiving_status === 'Partial') {
             $('#receiving_status_select')
                 .append('<option value="Partial" data-t="lang_partially_received">Partially received</option>')
@@ -693,6 +700,7 @@ PosnicPro.receivings = {
         PosnicPro.receivings.receivingAddId = '';
     },
     clearReceivingForm: function () {
+        PosnicPro.receivings.setStockChoice();
         $('#receiving_print tbody').children("tr").remove();
         $("#receiving_print").find("tr:not(:first)").remove();
         $('#receving_tab_list').hide();
@@ -956,6 +964,7 @@ PosnicPro.receivings = {
                     supplier_gst_number: $('#receiving_add_supplier_gst_number').val(),
                     payment_mode: $('#receiving_add_payment_mode').val(),
                     status: $('.receiving-status').val(),
+                    add_to_stock: $('#receiving_add_stock').prop('checked'),
                     tax: $('.tax-receiving-value').text(),
                     discount: $('.discount-receiving-value').text(),
                     payment_description: $('#receiving_add_payment_description').val(),
@@ -1043,6 +1052,7 @@ PosnicPro.receivings = {
                     receiving_payment_description: result.payment_description,
                     receiving_payment_mode: result.payment_mode,
                     receiving_receiving_status: result.receiving_status,
+                    add_to_stock: result.add_to_stock,
                     receiving_itc_eligible: result.itc_eligible,
                     receiving_expected_date: result.expected_date,
                     receiving_invoice_total_declared: result.invoice_total_declared,
@@ -1223,6 +1233,7 @@ PosnicPro.receivings = {
                 supplier_gst_number: $('#receiving_add_supplier_gst_number').val(),
                 payment_mode: $('#receiving_add_payment_mode').val(),
                 status: $('.receiving-status').val(),
+                add_to_stock: PosnicPro.receivings.receivingReturnAction === 'return' ? undefined : $('#receiving_add_stock').prop('checked'),
                 payment_description: $('#receiving_add_payment_description').val(),
                 tax: $('.tax-receiving-value').text(),
                 discount: $('.discount-receiving-value').text(),
@@ -1291,6 +1302,7 @@ PosnicPro.receivings = {
         }
     },
     resetReceivingsForm: function () {
+        PosnicPro.receivings.setStockChoice();
         $('#receiving_add_item_name').val('');
         $('#receiving_discount_amount').val(PosnicPro.local.get('setting-discount-amount'));
         $("#receiving_add_payment_mode").val('Cash');
@@ -1715,6 +1727,10 @@ $(function () {
     });
 });
 /* Expected-on only matters while the order is still out (status Ordered). */
+$(document).on('change', '#po_add_stock', function () {
+    $('#po_receive_save .lang_po_receive_save').prop('hidden', !this.checked);
+    $('#po_receive_save .lang_receive').prop('hidden', this.checked);
+});
 $(document).on('change', '#receiving_status_select', function () {
     $('#receiving_expected_wrap').toggle($(this).val() === 'Open');
 });
@@ -2264,15 +2280,23 @@ PosnicPro.purchaseorders = {
             + more
             + '<button type="button" class="btn btn-sm btn-light" title="Close this purchase and show the full list" data-t-title="lang_close_this_purchase_and_show_the_full_list" aria-label="Close" data-t-aria-label="lang_close_title" onclick="PosnicPro.purchaseorders.closeDoc();"><i class="feather icon-x"></i></button>'
             + '</div>';
+        var stockChoice = '';
+        if (open && !cancelled) {
+            stockChoice = '<div class="px-3 py-2"><label class="mb-0"><input id="purchase_add_stock" type="checkbox" '
+                + (d.add_to_stock === false ? '' : 'checked') + '> ' + esc(PosnicPro.i18n.t('lang_add_stock', 'Add Stock')) + '</label> '
+                + '<small class="text-muted">' + esc(PosnicPro.i18n.t('lang_purchase_stock_hint', 'Uncheck if you already added these items in Quick Stock or Inventory.')) + '</small></div>';
+        } else if (d.add_to_stock === false) {
+            stockChoice = '<div class="px-3 py-2 text-muted">' + esc(PosnicPro.i18n.t('lang_purchase_stock_separate', 'Stock recorded separately')) + '</div>';
+        }
         var voidStrip = '<div class="p-void-strip" id="p_void_strip" style="display:none;">'
-            + '<span>Void <b>' + esc(d.receiving_id) + '</b> \u2014 stock reverses, the record stays, the tax leaves the input credit.</span>'
+            + '<span>Void <b>' + esc(d.receiving_id) + '</b> \u2014 ' + (d.add_to_stock === false || open ? 'stock stays unchanged' : 'stock reverses') + ', the record stays, the tax leaves the input credit.</span>'
             + '<input type="text" class="form-control form-control-sm" id="p_void_reason" maxlength="200" placeholder="Reason (required)" data-t-placeholder="lang_reason_required" aria-label="Void reason" data-t-aria-label="lang_void_reason">'
             + '<button type="button" class="btn btn-sm btn-danger" onclick="PosnicPro.purchaseorders.voidConfirm(\'' + esc(d._id) + '\');">Void purchase</button>'
             + '<button type="button" class="btn btn-sm btn-light" onclick="$(\'#p_void_strip\').slideUp(120);">Cancel</button>'
             + '</div>';
         var sheet = PosnicPro.purchaseorders.buildPurchaseSheet(d);
         var receiveStrip = '<div class="p-receive-strip" id="p_receive_strip" style="display:none;"></div>';
-        $('#purchases_doc').html(toolbar + voidStrip + receiveStrip + '<div class="doc-scroll">' + sheet + '</div>');
+        $('#purchases_doc').html(toolbar + stockChoice + voidStrip + receiveStrip + '<div class="doc-scroll">' + sheet + '</div>');
     },
     /* Void asks its reason inline, in the pane - no native prompt. */
     /* ---- Partial receiving (owner: "received 5 items but remaining will
@@ -2327,6 +2351,9 @@ PosnicPro.purchaseorders = {
         ).slideDown(120);
     },
     _postReceive: function (id, payload) {
+        if (!payload.close_short && $('#purchase_add_stock').length) {
+            payload.add_to_stock = $('#purchase_add_stock').prop('checked');
+        }
         PosnicPro.post({ url: 'receivings/' + id + '/receive', data: JSON.stringify(payload) }, function (r) {
             PosnicPro.alert(r.type || 'success', r.message || 'Received');
             PosnicPro.purchaseorders.loadList();
@@ -2666,6 +2693,7 @@ PosnicPro.purchaseorders = {
             + String(d.getDate()).padStart(2, '0'));
         $('#po_receive_note').val('');
         $('#po_receive_excl').prop('checked', false);
+        $('#po_add_stock').prop('checked', true).trigger('change');
         var sel = $('#po_receive_payment').empty();
         sel.append('<option value="Cash" selected="selected" data-t="lang_cash_title">Cash</option>');
         $.each(PosnicPro.configPaymentType || [], function (i, val) {
@@ -2750,6 +2778,7 @@ PosnicPro.purchaseorders = {
                 supplier_gst_number: po.supplier_gst_number || '',
                 payment_mode: $('#po_receive_payment').val(),
                 status: 'Received',
+                add_to_stock: $('#po_add_stock').prop('checked'),
                 tax: headerTax.toFixed(2),
                 discount: '0',
                 payment_description: $('#po_receive_note').val(),

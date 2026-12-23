@@ -170,6 +170,13 @@
                                         </select>
                                     </div>
                                 </div>
+                                <div class="receving-return-hide mb-3">
+                                    <label class="d-inline-flex align-items-center mb-0" for="receiving_add_stock">
+                                        <input type="checkbox" class="mr-2" style="width:18px;height:18px" id="receiving_add_stock" checked aria-describedby="receiving_add_stock_hint">
+                                        <lang class="lang_add_stock">Add Stock</lang>
+                                    </label>
+                                    <small class="d-block text-muted" id="receiving_add_stock_hint"><lang class="lang_purchase_stock_hint">Uncheck if you already added these items in Quick Stock or Inventory.</lang></small>
+                                </div>
 
                                 <div class="row">
                                     <div class="form-group col-lg-6 col-xl-6">
@@ -302,7 +309,7 @@
                                     <div class="row mt-5" id="show_last_created_receiving" style="display: none;">
                                         <div class="col-md-12 col-lg-12 col-xl-12">
                                             <div class="text-center">
-                                                <h6><lang class="lang_saved_a_stock_entry">Saved a stock entry.</lang> <a href="#" id="last_created_receiving"><lang class="lang_open_it">Open it</lang></a></h6>
+                                                <h6><lang class="lang_saved">Saved.</lang> <a href="#" id="last_created_receiving"><lang class="lang_open_it">Open it</lang></a></h6>
                                             </div>
                                         </div>
                                     </div>

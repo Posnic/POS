@@ -87,3 +87,14 @@ test('receive happens IN the purchases page - the old-design detour is gone', ()
     /* every sibling section hides the panel, so it cannot linger */
     assert.match(receivingJs, /#po_form_section,#po_view_section,#po_receive_section'\)\.hide/);
 });
+
+test('purchase and order delivery default to adding stock and submit explicit choices', () => {
+    const purchase = read('modules/receivings_write.html');
+    assert.match(purchase, /type="checkbox"[^>]*id="receiving_add_stock"[^>]*checked/);
+    assert.match(poPage, /type="checkbox"[^>]*id="po_add_stock"[^>]*checked/);
+    assert.ok(receivingJs.includes("add_to_stock: $('#receiving_add_stock').prop('checked')"));
+    assert.ok(receivingJs.includes("add_to_stock: $('#po_add_stock').prop('checked')"));
+    assert.ok(receivingJs.includes("payload.add_to_stock = $('#purchase_add_stock').prop('checked')"));
+    assert.ok(receivingJs.includes("$('#po_add_stock').prop('checked', true)"));
+    assert.ok(receivingJs.includes('add_to_stock: result.add_to_stock'));
+});
