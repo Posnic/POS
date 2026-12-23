@@ -285,3 +285,13 @@ test("branch registration stays editable offline and ignores stale country respo
   }
   dom.window.close();
 });
+
+test("every translated assistant example uses its localized shop placeholder", () => {
+  const locales = fs.readdirSync("languages").filter(name => /^[^_].*\.json$/.test(name));
+  assert.ok(locales.length > 0);
+  for (const name of locales) {
+    const language = JSON.parse(read("languages/" + name));
+    assert.ok(language.lang_shop_name, name);
+    assert.ok(language.lang_ai_assistant_greeting_hint.includes("[" + language.lang_shop_name + "]"), name);
+  }
+});
