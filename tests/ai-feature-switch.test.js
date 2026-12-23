@@ -111,15 +111,11 @@ test('the settings themselves live on their own page', () => {
 });
 
 test('the switch is in the payload the save actually sends', () => {
-  /*
-   * The bug the owner hit. _moduleToggleIds is only used by the REMOTE-branch
-   * path; saving your own branch goes through updateCommonSetting, which
-   * builds its body key by key by hand. The captured request had no
-   * ai_enabled in it at all, so the checkbox moved, the server never heard,
-   * and a refresh showed the truth.
-   */
-  assert.match(settingsJs, /ai_enabled:\s*\$\('#ai_enabled'\)\.is\(':checked'\)/,
-    'ai_enabled is not in the payload updateCommonSetting sends');
+  // Both local and remote feature saves now use the same switch registry.
+  const keys = settingsJs.split('_moduleToggleIds: [')[1].split(']')[0];
+  assert.match(keys, /'ai_enabled'/);
+  assert.match(settingsJs, /payload\[key\] = \$\('#' \+ key\)\.is\(':checked'\)/);
+
 });
 
 test('the switch is read back when the page loads', () => {

@@ -6265,5 +6265,7 @@
   "lang_sl_qr_label": "QR · लेबल",
   "lang_sl_save": "जतन करा",
   "lang_supplier_invoices_and_payments": "सप्लायर · पातळणी + देयके",
-  "lang_system_payment": "प्रणाली &amp; पेमेंट"
+  "lang_system_payment": "प्रणाली &amp; पेमेंट",
+  "lang_modern_customer_saved_now": "ग्राहकाची माहिती आत्ताच जतन केली जाईल. विक्री रद्द केली तरी ती कायम राहील.",
+  "lang_modern_customer_unconfirmed": "माहिती जतन झाल्याची पुष्टी झाली नाही. पुन्हा प्रयत्न करण्यापूर्वी ग्राहक शोधा."
 }

@@ -135,3 +135,50 @@ test('New customer is visible directly on New Sale and opens the full form with 
     assert.equal(button.prop('hidden'),true);
     dom.window.close();
 });
+
+test('checkout form review preserves name-only choices and rejects stale or incomplete fields', () => {
+    const {checkoutCustomerFields, matchesCheckoutForm}=require('../api/src/helpers/sales-search-fields');
+    assert.deepEqual(checkoutCustomerFields({}),['phone','email','address']);
+    assert.deepEqual(checkoutCustomerFields({sales_customer_fields:[]}),[]);
+    assert.equal(matchesCheckoutForm([],[],{name:'Sample'}),true);
+    assert.equal(matchesCheckoutForm([],[],{name:'Sample',city:'Kyoto'}),false);
+    const fields=checkoutCustomerFields({sales_customer_fields:['email','city:required']});
+    assert.equal(matchesCheckoutForm(fields,['city:required','email'],{city:'Kyoto'}),true);
+    for(const invalid of [undefined,null,'Kyoto',{},[],['email','city'],['email','email']]){
+        assert.equal(matchesCheckoutForm(fields,invalid,{city:'Kyoto'}),false);
+    }
+    for(const city of [undefined,null,0,[],{},'', '   ']){
+        assert.equal(matchesCheckoutForm(fields,fields,{city}),false);
+    }
+});
+
+test('Classic protects checkout controls across branch and permission changes', () => {
+    const dom = new JSDOM(read('modules/settings_write.html'), { runScripts: 'outside-only' });
+    const w = dom.window, $ = w.$ = jquery(w);
+    const src = read('static/script/js/modules/js/settings.js');
+    const methods = src.slice(src.indexOf('    checkoutChoices:'), src.indexOf('    viewSettings: function (id)'));
+    const settings = w.eval('({' + methods + '})');
+    const changes = () => settings.checkoutChanges($('#checkout_customer_settings').data('checkoutPolicy'));
+    assert.equal(changes(), undefined);
+    for (const access of [true, false, undefined, true]) {
+        settings.loadCheckoutFields(['city:required'], access);
+        assert.equal($('#sale_ask_phone').prop('disabled'), !access);
+        assert.equal(changes(), undefined);
+        $('#sale_ask_phone').val('required');
+        if (access) assert.deepEqual(Array.from(changes()), ['phone:required', 'city:required']);
+        else assert.equal(changes(), undefined);
+    }
+    settings.loadCheckoutFields(['phone'], true);
+    $('#sale_ask_phone').val('hidden');
+    assert.deepEqual(Array.from(changes()), []);
+    const sms = $('#sales_sms').prop('checked', true);
+    assert.equal(sms.length, 1);
+    assert.deepEqual(Object.keys(settings.receiptPreferenceChanges()), []);
+    sms.data('receiptPreference', false).prop('disabled', true);
+    assert.deepEqual(Object.keys(settings.receiptPreferenceChanges()), []);
+    sms.prop('disabled', false);
+    assert.deepEqual({ ...settings.receiptPreferenceChanges() }, { sales_sms: 'true' });
+    sms.prop('checked', false);
+    assert.deepEqual(Object.keys(settings.receiptPreferenceChanges()), []);
+    dom.window.close();
+});

@@ -435,7 +435,8 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     next.textContent=t('lang_next','Next');
     let page=firstPage, paging=false;
     function pager() {
-        pages.hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
+        const hidden=!page || !!search.value.trim() || (!page.offset && page.next===null);
+        if (pages.hidden!==hidden) pages.hidden=hidden;
         if (pages.hidden) return;
         previous.disabled=paging || !page.offset;
         next.disabled=paging || page.next===null;
@@ -498,6 +499,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     on(retryProducts,'click',()=>{ search.focus(); shelf(); });
     on(resetProducts,'click',()=>{ search.value=''; search.focus(); search.dispatchEvent(new Event('input',{bubbles:true})); });
     function searchState(state, text='') {
+        // Keep a live status stable while the scanner sends successive digits.
+        if (productFeedback.dataset.state===state && message.textContent===text &&
+            state==='loading') return;
         productFeedback.dataset.state=state;
         message.textContent=text;
         grid.setAttribute('aria-busy',String(state==='loading'));
@@ -514,7 +518,8 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         waiting = acceptUnique = false;
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
-        get('#lookup-code').hidden = !barcode?.exact();
+        const findCode=get('#lookup-code'), hideLookup=!barcode?.exact();
+        if (findCode.hidden!==hideLookup) findCode.hidden=hideLookup;
         if ((barcode?.exact() || isSellerBadge(term)) && term) {
             searchState('idle');
             grid.textContent = 'Press Enter or Find to check this barcode.';
@@ -1075,6 +1080,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     });
     on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
+        saving:()=>pending && dialog.open && keyboard.active(),
         seller, t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
@@ -1399,6 +1405,8 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     changeSize.observe(feedback);
     on(life.signal,'abort',()=>changeSize.disconnect());
     on(dialog,'close',()=>{
+        // A refused payment can also be cancelled back to the basket.
+        if(!pending && !dialog.open)barcode?.paymentSettled();
         if(!dialog.open && quote?.fromQuotation){
             quote=null;
             get('#quote-to-sale')?.focus();
@@ -1606,6 +1614,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             });
         } finally {
             pending = false;
+            // A retry keeps the payment dialog open. Publishing a missed scan
+            // behind it would let the successful retry clear the unseen alert.
+            if(!dialog.open)barcode?.paymentSettled();
             confirm.disabled = !!saleTime?.rejected;
             notes.lock(uncertain);
             saleTime?.lock(uncertain);

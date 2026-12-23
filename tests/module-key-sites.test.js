@@ -79,14 +79,14 @@ function blobBlocks(clientSource) {
   const blocks = [];
   let from = 0;
   for (;;) {
-    const open = clientSource.indexOf('generalSettings = {', from);
+    const open = clientSource.indexOf('var generalSettings = {', from);
     if (open < 0) break;
     const close = clientSource.indexOf("PosnicPro.local.set('general_settings'", open);
     assert.ok(close > open, 'generalSettings block without its localStorage write');
     blocks.push(clientSource.slice(open, close));
     from = close + 1;
   }
-  assert.strictEqual(blocks.length, 3, `expected the 3 known blob builders, found ${blocks.length}`);
+  assert.strictEqual(blocks.length, 2, `expected the two complete cache builders, found ${blocks.length}`);
   return blocks;
 }
 
@@ -96,9 +96,25 @@ test('every moduleToggleMap key is wired through every client site', () => {
   const html = fs.readFileSync(SETTINGS_HTML, 'utf8');
   const keys = mapKeys(model);
 
-  const payloadStart = client.indexOf("'setting/updateCommonSettings'");
-  assert.ok(payloadStart >= 0, 'updateCommonSettings payload not found');
-  const payload = client.slice(payloadStart, client.indexOf('PosnicPro.put', payloadStart));
+  // Exercise the actual local Features save. Core updates patch the cache
+  // and must not serialize these switches.
+  const { blockAt } = require('./helpers/source-lookup');
+  const dom = new (require('jsdom').JSDOM)(html, { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.$ = require('jquery')(w);
+  const ids = client.slice(client.indexOf('_moduleToggleIds: [')).split(']')[0].split('[')[1];
+  let payload;
+  w.PosnicPro = {
+    settings: { _moduleToggleIds: w.eval('[' + ids + ']'), _modulesRemoteBranch: () => null },
+    put(params) {
+      assert.equal(params.url, 'setting/updateCommonSettings');
+      payload = JSON.parse(params.data);
+    },
+  };
+  const fn = blockAt(client, '    saveModulesTab: function (');
+  w.eval('(' + fn.slice(fn.indexOf('function')) + ')()');
+  assert.equal(payload.modules_only, true);
+  w.close();
 
   const togglesStart = client.indexOf('_moduleToggleIds: [');
   assert.ok(togglesStart >= 0, '_moduleToggleIds not found');
@@ -117,7 +133,7 @@ test('every moduleToggleMap key is wired through every client site', () => {
         }
       });
     }
-    if (!payload.includes(key)) {
+    if (!Object.hasOwn(payload, key)) {
       failures.push(`${key}: missing from the updateCommonSettings payload - never saved, refresh restores default`);
     }
     if (!exempt.control && !html.includes(`id="${key}"`)) {

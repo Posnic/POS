@@ -6345,5 +6345,7 @@
   "lang_sl_qr_label": "QR · लेबल",
   "lang_sl_save": "सहेजें",
   "lang_supplier_invoices_and_payments": "आपूर्तिकर्ता · इनवॉइस + भुगतान",
-  "lang_system_payment": "सिस्टम &amp; भुगतान"
+  "lang_system_payment": "सिस्टम &amp; भुगतान",
+  "lang_modern_customer_saved_now": "ग्राहक की जानकारी अभी सेव होगी और बिक्री रद्द करने पर भी बनी रहेगी।",
+  "lang_modern_customer_unconfirmed": "जानकारी सेव होने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले ग्राहक को खोजें।"
 }

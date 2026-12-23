@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · etikete",
   "lang_sl_save": "Сачувај",
   "lang_supplier_invoices_and_payments": "Dobavljač · Fakture + Плаћања",
-  "lang_system_payment": "Sistem &amp; Plaćanje"
+  "lang_system_payment": "Sistem &amp; Plaćanje",
+  "lang_modern_customer_saved_now": "Купац ће бити сачуван одмах и остаће сачуван чак и ако откажете продају.",
+  "lang_modern_customer_unconfirmed": "Чување није потврђено. Потражите купца пре него што покушате поново."
 }

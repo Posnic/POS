@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · etiketira",
   "lang_sl_save": "Sačuvaj",
   "lang_supplier_invoices_and_payments": "Dobavljač · Fakture + Plaćanja",
-  "lang_system_payment": "Sistem &amp; Plaćanje"
+  "lang_system_payment": "Sistem &amp; Plaćanje",
+  "lang_modern_customer_saved_now": "Kupac će biti spremljen odmah i ostat će spremljen čak i ako otkažete prodaju.",
+  "lang_modern_customer_unconfirmed": "Spremanje nije potvrđeno. Potražite kupca prije ponovnog pokušaja."
 }

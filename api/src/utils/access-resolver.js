@@ -96,6 +96,14 @@ function isShopAdmin(user) {
   return ['admin', 'owner', 'super_admin'].includes(effectiveType(user));
 }
 
+// Existing store managers can configure checkout unless explicitly restricted.
+// Selling or creating customers alone never grants control over required fields.
+function canConfigureCheckoutFields(user) {
+  const grant = resolveAccess(user).setting?.write;
+  if (grant !== undefined) return grant === true;
+  return require('./account-authority').storeManagerType(effectiveType(user));
+}
+
 function moduleAccessAllowed(user, module, verb) {
   if (!user) return false;
   const acl = resolveAccess(user);
@@ -216,6 +224,7 @@ module.exports = {
   isShopAdmin,
   canSeeFinancials,
   reportPermissionError,
+  canConfigureCheckoutFields,
   moduleAccessAllowed,
   resolveAccess,
   mergeAccess,

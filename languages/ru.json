@@ -6265,5 +6265,7 @@
   "lang_sl_qr_label": "QR · этикетки",
   "lang_sl_save": "Сохранить",
   "lang_supplier_invoices_and_payments": "Поставщик · Счета + Платежи",
-  "lang_system_payment": "Система &amp; Оплата"
+  "lang_system_payment": "Система &amp; Оплата",
+  "lang_modern_customer_saved_now": "Клиент будет сохранён сразу и останется в базе даже при отмене продажи.",
+  "lang_modern_customer_unconfirmed": "Сохранение не подтверждено. Перед повторной попыткой найдите клиента в списке."
 }

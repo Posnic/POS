@@ -573,6 +573,12 @@ class SettingController extends BaseController {
 
   async updateCommonSettings(req, res) {
     try {
+      if (
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'sales_customer_fields') &&
+        !require('../utils/access-resolver').canConfigureCheckoutFields(req.user)
+      ) {
+        return this.error(res, 'Settings permission required.', 403);
+      }
       // A failed outlet selection must never fall back to editing this till.
       if (
         req.body?.target_branch_id !== undefined &&

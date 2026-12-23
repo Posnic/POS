@@ -6265,5 +6265,7 @@
   "lang_sl_qr_label": "QR · label",
   "lang_sl_save": "Simpan",
   "lang_supplier_invoices_and_payments": "Pembekal · Invois + Pembayaran",
-  "lang_system_payment": "Sistem &amp; Pembayaran"
+  "lang_system_payment": "Sistem &amp; Pembayaran",
+  "lang_modern_customer_saved_now": "Maklumat pelanggan akan disimpan sekarang dan kekal walaupun jualan dibatalkan.",
+  "lang_modern_customer_unconfirmed": "Penyimpanan belum disahkan. Cari pelanggan sebelum mencuba lagi."
 }

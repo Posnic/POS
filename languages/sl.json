@@ -6262,5 +6262,7 @@
   "lang_sl_qr_label": "QR · nalepke",
   "lang_sl_save": "Shrani",
   "lang_supplier_invoices_and_payments": "Dobavitelj · Računi + Plačila",
-  "lang_system_payment": "Sistem &amp; Plačilo"
+  "lang_system_payment": "Sistem &amp; Plačilo",
+  "lang_modern_customer_saved_now": "Stranka bo shranjena takoj in bo ostala shranjena tudi po preklicu prodaje.",
+  "lang_modern_customer_unconfirmed": "Shranjevanje ni potrjeno. Pred ponovnim poskusom poiščite stranko."
 }

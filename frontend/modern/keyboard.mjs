@@ -299,9 +299,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         else qty()?.focus({preventScroll:true});
     });
     function sync(){
-        payment.disabled=save.disabled=review.disabled || !!search.value.trim();
-        if(print)print.disabled=save.disabled;
-        root.classList.toggle('kb-searching',!!search.value.trim());
+        const searching=!!search.value.trim();
+        const disabled=review.disabled || searching;
+        if(payment.disabled!==disabled)payment.disabled=disabled;
+        if(save.disabled!==disabled)save.disabled=disabled;
+        if(print && print.disabled!==disabled)print.disabled=disabled;
+        root.classList.toggle('kb-searching',searching);
     }
     // A premature shortcut gives feedback only. Never queue a payment.
     let pricing=false;
