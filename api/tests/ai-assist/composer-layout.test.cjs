@@ -104,6 +104,7 @@ test('long drafts and send controls stay reachable through keyboard opening and 
               field: hit(field),
               send: hit(send),
               draft: field.value === draft,
+              fontSize: parseFloat(window.getComputedStyle(field).fontSize),
               focus: document.activeElement === field,
               overflow:
                 document.documentElement.scrollWidth > innerWidth ||
@@ -140,6 +141,7 @@ test('long drafts and send controls stay reachable through keyboard opening and 
   assert.deepEqual(
     results.filter(
       (r) =>
+        (r.width <= 1024 && r.fontSize < 16) ||
         !r.header ||
         !r.field ||
         !r.send ||
