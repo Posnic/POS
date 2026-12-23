@@ -186,7 +186,11 @@ function parse(question) {
     /^(?:add|create|register)\s+(?:(?:a|the)\s+)?(?:new\s+)?customer\b\s*(.*)$/i
   );
   if (customer || registration) {
-    const details = customer?.[1].trim() || '';
+    const details =
+      customer?.[1]
+        .trim()
+        .replace(/[.!?]+$/, '')
+        .trim() || '';
     // Segment and group requests are not instructions to register a person.
     if (/^(?:segments?|groups?|reports?|lists?)\b/i.test(details)) return null;
     const phone = registration
@@ -204,14 +208,9 @@ function parse(question) {
           .replace(/^[,:\s]+|[,:\s]+$/g, '');
     const number = phone?.[1].replace(/[ ()-]/g, '') || '';
     const valid = require('../constants/customers.constants');
-    if (!phone && name.length <= valid.FIELD_LIMITS.NAME_MAX && /^[\p{L}\p{M} .'’-]+$/u.test(name))
-      return { kind: 'customer', incomplete: true, name };
-    if (
-      !valid.VALIDATION_PATTERNS.PHONE.test(number) ||
-      !name ||
-      name.length > valid.FIELD_LIMITS.NAME_MAX ||
-      !/^[\p{L}\p{M} .'’-]+$/u.test(name)
-    )
+    if (!validCustomerName(name)) return { kind: 'customer', incomplete: true };
+    if (!phone) return { kind: 'customer', incomplete: true, name };
+    if (!valid.VALIDATION_PATTERNS.PHONE.test(number))
       return { kind: 'customer', incomplete: true };
     return { kind: 'customer', name, phone: number };
   }
@@ -294,6 +293,54 @@ function parse(question) {
     amount: Number(match[4] || match[5]),
     currency,
   };
+}
+
+function validCustomerName(name) {
+  const { FIELD_LIMITS } = require('../constants/customers.constants');
+  return (
+    typeof name === 'string' &&
+    name.length <= FIELD_LIMITS.NAME_MAX &&
+    /\p{L}/u.test(name) &&
+    /^[\p{L}\p{M} .'’-]+$/u.test(name)
+  );
+}
+
+// Only continue the last customer prompt in the same shop and outlet. A bare
+// contact reply should always reach a review before creating the record.
+async function resumeCustomer(req, question, previousTurn) {
+  const text = question
+    .trim()
+    .replace(/[.!]+$/, '')
+    .trim();
+  if (!req.body.conversation_id || !text || text.length > 150 || /[?\r\n]/.test(text)) return null;
+  const phone = /^(?:(?:phone|mobile)(?: number)?\s*[:=]?\s*)?(\+?\d[\d ()-]{8,20}\d)$/i.exec(text);
+  if (
+    !phone &&
+    (!/^[\p{L}\p{M}][\p{L}\p{M} .'’+(),:0-9-]*$/u.test(text) ||
+      /^(?:cancel|stop|skip|no|yes|never mind|forget|show|check|list|open|how|what|why|who|do|is|we|sales?|give|tell|remove|delete|edit|change|update|make|sell|buy|add|create|register|refund|return|stock|total|find|search|today|yesterday|help|send)\b/i.test(
+        text
+      ))
+  )
+    return null;
+  const previous =
+    previousTurn ||
+    (await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    }));
+  if (
+    previous?.catalog_kind !== 'customer' ||
+    previous.catalog_branch !== String(req.tenantContext.branchId)
+  )
+    return null;
+  let op;
+  if (phone && validCustomerName(previous.pendingCustomerName)) {
+    op = parse('Add customer ' + phone[1] + ' ' + previous.pendingCustomerName);
+  } else if (previous.pendingCustomerDetails && !phone) {
+    op = parse('Add customer ' + text);
+  }
+  return op?.kind === 'customer' && validCustomerName(op.name)
+    ? { ...op, contactReply: true }
+    : null;
 }
 
 function fail(message, statusCode = 400) {
@@ -936,7 +983,7 @@ async function priceInput(req, db, question, op) {
 }
 
 async function propose(req, question, op) {
-  await authorize(req, op.kind);
+  const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
   if (op.setup && (op.kind === 'bundle' || op.kind === 'branch_share')) {
     const sharing = op.kind === 'branch_share';
@@ -1220,15 +1267,22 @@ async function propose(req, question, op) {
     };
   }
   if (op.incomplete) {
+    const canResume = conversation_id && preferences.store_conversations;
     const data = {
       intent: 'catalog_review',
       catalog_kind: 'customer',
       catalog_branch: String(req.tenantContext.branchId),
       conversation_id,
-      ...(op.name ? { pendingCustomerName: op.name } : {}),
-      answer: op.name
-        ? 'What phone number should I use for ' + op.name + '?'
-        : 'Enter the customer’s name and phone together, for example “Add customer Maya Rao, phone 2025550146”.',
+      ...(canResume
+        ? op.name
+          ? { pendingCustomerName: op.name }
+          : { pendingCustomerDetails: true }
+        : {}),
+      answer: !canResume
+        ? 'Enter the customer’s name and phone together in one request, for example “Add customer Maya Rao, phone 2025550146”.'
+        : op.name
+          ? 'What phone number should I use for ' + op.name + '?'
+          : 'What is the customer’s name? You can include the phone number in the same reply.',
     };
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
@@ -1254,6 +1308,7 @@ async function propose(req, question, op) {
   });
   if (
     !op.exclusive &&
+    !op.contactReply &&
     ['create', 'customer'].includes(op.kind) &&
     (await access.get(req)) === 'auto'
   ) {
@@ -2300,6 +2355,7 @@ function canReadHistory(req, payload, preferences, destinations) {
 }
 
 module.exports = {
+  resumeCustomer,
   resumePrice,
   parse,
   propose,
