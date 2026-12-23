@@ -1187,14 +1187,37 @@ async function receipts(req) {
   pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1, returnIds: 1 } });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
+  const canReturn = (row) =>
+    row.sale.payment.method === 'cash' ||
+    (req.query?.digital === '1' &&
+      require('./mobile-digital-refunds').refundable(row.sale.payment) &&
+      row.sale.payment.gatewayId === c.config.gateway?.id);
+  const refunds =
+    req.query?.digital === '1'
+      ? await req.db
+          .collection('mobile_return_reviews')
+          .find(
+            {
+              license: c.license,
+              branchId: c.branchId,
+              userId: c.userId,
+              device: req.handsetDevice,
+              journal: { $in: page.map((r) => r._id) },
+              state: 'settling',
+            },
+            { projection: { outcome: 1, journal: 1 } }
+          )
+          .toArray()
+      : [];
+  const pending = new Map(refunds.map((r) => [r.journal, r.outcome]));
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
-      ...(row.sale.payment.method === 'cash' &&
-      require('./mobile-returns').eligible(req.user, c.branch)
+      ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
+      ...(canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
         ? { returnJournal: row._id, returnIds: (row.returnIds || []).map(String) }
         : {}),
       receipt: row.sale.receipt,
@@ -1205,6 +1228,9 @@ async function receipts(req) {
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.status === 'verified'
+        ? { verifiedUpi: row.sale.payment.reference }
+        : {}),
       ...(row.sale.payment.method === 'split'
         ? { cashAmount: row.sale.payment.cashAmount, upiAmount: row.sale.payment.upiAmount }
         : {}),
@@ -1217,7 +1243,7 @@ async function receipts(req) {
         price: line.price,
         ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
         ...(line.itemId &&
-        row.sale.payment.method === 'cash' &&
+        canReturn(row) &&
         require('./mobile-returns').eligible(req.user, c.branch)
           ? { returnKey: line.modifiers ? line.id : String(line.itemId) }
           : {}),

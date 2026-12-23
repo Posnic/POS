@@ -2042,6 +2042,65 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     assert.equal(creates, 1);
     const stored = await db.collection('sales').findOne({ _id: row.serverId });
     assert.equal(stored.payment_description, 'Razorpay UPI: pay_Sample1');
+    const returns = require('../src/services/mobile-returns');
+    const lookup = async () =>
+      (await mobile.receipts({ ...req, query: { q: draft.receipt, split: '1', digital: '1' } }))
+        .receipts[0];
+    const receipt = await lookup();
+    assert.equal(receipt.verifiedUpi, payment.id);
+    assert.ok(receipt.returnJournal);
+    const body = {
+      journal: receipt.returnJournal,
+      count: 0,
+      reason: 'Wrong size',
+      destination: 'original',
+      selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: false }],
+    };
+    const first = await returns.preview({ ...req, body });
+    assert.equal(first.digital, 1050);
+    assert.equal(first.cash, 0);
+    const refunds = [];
+    let attempts = 0;
+    const payments = {
+      fetchMultipleRefund: async () => ({ items: refunds }),
+      refund: async (id, payload) => {
+        assert.equal(id, payment.id);
+        attempts++;
+        const refund = {
+          ...payload,
+          payment_id: id,
+          currency: 'INR',
+          id: 'rfnd_Test' + attempts,
+          status: 'processed',
+        };
+        refunds.push(refund);
+        if (attempts === 1) throw Error('Lost response');
+        return refund;
+      },
+    };
+    const confirm = (review) =>
+      returns.confirm(
+        { ...req, body: { review, destination: 'original' } },
+        { razorpay: { payments } }
+      );
+    assert.equal((await confirm(first.review)).status, 'pending');
+    assert.equal((await lookup()).pendingRefund.review, first.review);
+    const settled = await confirm(first.review);
+    assert.equal(settled.status, 'processed');
+    assert.equal(settled.reference, 'rfnd_Test1');
+    assert.deepEqual(await confirm(first.review), settled);
+    assert.equal(attempts, 1);
+    const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
+    assert.equal(second.digital, 50);
+    assert.equal(second.cash, 1000);
+    const other = await confirm(second.review);
+    assert.equal(other.status, 'processed');
+    assert.equal(other.cash, 1000);
+    assert.equal(attempts, 2);
+    assert.equal(
+      refunds.reduce((s, r) => s + r.amount, 0),
+      1100
+    );
     const delayed = { ...draft, id: crypto.randomUUID() };
     assert.equal((await send(delayed, { cancel: true })).status, 'cancelled');
     assert.equal((await send(delayed)).status, 'cancelled');
