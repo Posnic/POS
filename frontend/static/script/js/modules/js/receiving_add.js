@@ -1703,8 +1703,9 @@ $(function () {
                 // straight away (rapid entry). Previously the picked item name
                 // stayed stuck in the box with no easy way to clear it.
                 var $box = $('#receiving_add_item_name');
+                // Reset the remembered query too so the same item can be picked again.
                 $box.val('');
-                if ($box.data('autocomplete')) { $box.autocomplete('clear'); }
+                if ($box.data('autocomplete')) { $box.autocomplete('onValueChange'); }
                 setTimeout(function () { $box.focus(); }, 0);
             }
         },
@@ -2904,7 +2905,7 @@ $(document).ready(function () {
             if (suggestion.data && suggestion.data.item_id) { PosnicPro.purchaseorders.addLine(suggestion.data); }
             var $box = $('#po_item_search');
             $box.val('');
-            if ($box.data('autocomplete')) { $box.autocomplete('clear'); }
+            if ($box.data('autocomplete')) { $box.autocomplete('onValueChange'); }
             setTimeout(function () { $box.focus(); }, 0);
         },
         autoSelectFirst: true,

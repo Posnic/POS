@@ -98,3 +98,9 @@ test('purchase and order delivery default to adding stock and submit explicit ch
     assert.ok(receivingJs.includes("$('#po_add_stock').prop('checked', true)"));
     assert.ok(receivingJs.includes('add_to_stock: result.add_to_stock'));
 });
+
+test('purchase and order searches reset the previous selection using the bundled autocomplete API', () => {
+    const plugin = read('static/script/js/jQuery-Autocomplete.min.js');
+    assert.ok(plugin.includes('onValueChange:function'));
+    assert.equal(receivingJs.split("$box.autocomplete('onValueChange')").length - 1, 2);
+});
