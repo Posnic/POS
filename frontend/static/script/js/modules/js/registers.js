@@ -336,24 +336,28 @@ PosnicPro.registers = {
                 var appendcash_out = 0;
 
                 $.each(data.cashInOutDetail, function (index, val) {
+                    // A legacy total is not an individual movement by the current cashier.
+                    var actor = $('<span>').text(val.legacy_summary ? PosnicPro.i18n.t('lang_total', 'Total') : data.current_user).html();
+                    var action = val.legacy_summary ? '<td>—</td>' :
+                        '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>';
                     cash_inData += parseFloat(val.cashin_amount);
                     cash_outData += parseFloat(val.cashout_amount);
                     appendcash_in = val.cashin_amount.toFixed(digits);
                     appendcash_out = val.cashout_amount.toFixed(digits);
                     if (appendcash_in > 0) {
                         var trow = '<tr class="cashinout-row" data-type="in" data-amount="' + appendcash_in + '" data-index="' + index + '">' +
-                                '<td><span class="register_cashin_username register_user_fields" id="register_cashin_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
+                                '<td><span class="register_cashin_username register_user_fields" id="register_cashin_username">' + actor + '</span></td>' +
                                 '<td><span class="register_price_fields" name="register_cash_in" id="register_cash_in"> ' + currency + ' ' + appendcash_in + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
+                                action +
                                 '</tr>';
                         $('.cash_Intable').append(trow);
                     }
 
                     if (appendcash_out > 0) {
                         var trow = '<tr class="cashinout-row" data-type="out" data-amount="' + appendcash_out + '" data-index="' + index + '">' +
-                                '<td><span class="register_cashout_username register_user_fields" id="register_cashout_username">' + $('<span>').text(data.current_user).html() + '</span></td>' +
+                                '<td><span class="register_cashout_username register_user_fields" id="register_cashout_username">' + actor + '</span></td>' +
                                 '<td><span class="register_price_outfields" name="register_cash_out" id="register_cash_out"> ' + currency + ' ' + appendcash_out + '</span></td>' +
-                                '<td><button type="button" class="btn btn-outline-danger btn-sm delete-cashinout-btn" aria-label="Reverse cash entry" data-t-aria-label="lang_reverse_movement"><i class="feather icon-rotate-ccw"></i></button></td>' +
+                                action +
                                 '</tr>';
                         $('.cash_Outtable').append(trow);
                     }
