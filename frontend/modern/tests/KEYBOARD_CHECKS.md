@@ -30,3 +30,20 @@ The original mode passes a 35 ms delay to Puppeteer for each character. Its tota
 The benchmark watches the actual Save button for the enabled state after Enter. It checks immediately as well, in case pricing finished before the observer was installed. A 30-second timeout fails a stalled run. Hidden Electron windows can delay automation selector polling after the control is ready. Keep earlier selector-based runs separate when comparing latency. Neither method bypasses the button state, presses the key early, subtracts delays from wall time, or alters the application.
 
 For diagnosis, compare Enter, lookup and price request timings, the enabled state and the automation response on the same clock. Record every miss. A scheduled one-start-per-second run measures whether checkout keeps pace with that workload. It does not measure maximum throughput or prove human or hardware performance.
+
+## Branch cash denominations
+
+Use the same local sandbox and a fresh database for each run. To save screenshots, set BOARD to a new private test output directory for that process.
+
+```sh
+node frontend/modern/tests/sandbox.cjs --denomination-editor
+node frontend/modern/tests/sandbox.cjs --denomination-editor --retry-editor
+node frontend/modern/tests/sandbox.cjs --denomination-access
+node frontend/modern/tests/sandbox.cjs --denomination-access --no-customers
+```
+
+The owner opens Cash denominations in All with Ctrl+K and Enter. Focus lands on Add denomination with no write. In a sale, F9 opens payment. Expand Count denominations to reach the same settings in a separate window. The original basket stays open. The restricted cashier can count, but the search result and management action are hidden. A copied editor link must show a permission message and a way back. A dedicated outlet window cannot launch the separate editor.
+
+The editor test saves 20 and 50. Pressing F9 in the preview starts at the largest denomination. Two 50s and three 20s give 160 received and 20 change on a sample sale of 140. Invalid counts must suppress the totals. The test checks duplicate rejection, editing the same record, reload, cancellation, and confirmed removal. The retry case simulates a single unavailable read and recovers with Enter. No example count or sale should be saved.
+
+Repeat with two authorized tills and a separate branch before rollout. Confirm the same definitions appear after reconnect, a deleted value stays removed after stale retries, and an in-progress cash count stays local. Do not enable service-wide deletion propagation as a side effect of this check. Verify the installed agent separately.
