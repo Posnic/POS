@@ -417,18 +417,24 @@ router.post(
         .collection('sales')
         .findOne({ _id: intent.serverId, license: c.license, branch_id: c.branchId });
       payload = require('../helpers/bill-payload').buildBillPayload(sale, c.branch);
-      payload.payments = [
-        {
-          label:
-            intent.sale.payment.method === 'upi'
-              ? 'UPI (staff confirmed)'
-              : sale.payment_mode || intent.sale.payment.method,
-          amount:
-            intent.sale.payment.method === 'cash'
-              ? intent.sale.payment.received / 100
-              : intent.sale.total / 100,
-        },
-      ];
+      payload.payments =
+        intent.sale.payment.method === 'split'
+          ? [
+              { label: 'Cash', amount: intent.sale.payment.cashAmount / 100 },
+              { label: 'UPI (staff confirmed)', amount: intent.sale.payment.upiAmount / 100 },
+            ]
+          : [
+              {
+                label:
+                  intent.sale.payment.method === 'upi'
+                    ? 'UPI (staff confirmed)'
+                    : sale.payment_mode || intent.sale.payment.method,
+                amount:
+                  intent.sale.payment.method === 'cash'
+                    ? intent.sale.payment.received / 100
+                    : intent.sale.total / 100,
+              },
+            ];
       if (intent.sale.payment.method === 'cash') payload.change = intent.sale.payment.change / 100;
       payload.title = 'RECEIPT';
       if (payload.receiptDocument)
