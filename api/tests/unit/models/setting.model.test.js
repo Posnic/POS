@@ -7,6 +7,7 @@ jest.mock('dotenv', () => ({ config: jest.fn() }));
 
 class MockObjectId {
   constructor(val) {
+    if (!arguments.length) val = '507f1f77bcf86cd799439099';
     if (val === undefined || val === null || val === '') {
       throw new Error('Invalid ObjectId: ' + val);
     }
@@ -1727,6 +1728,15 @@ describe('deletePaymentFiledModel', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // 32. addDenomFiledModel
 // ─────────────────────────────────────────────────────────────────────────────
+test.each(['branchId', 'licenseId'])('denomination reads require %s', async key => {
+  const model = makeModel();
+  const collection = makeMockCollection();
+  jest.spyOn(model, 'getCollection').mockResolvedValue(collection);
+  model[key] = null;
+  expect(await model.getDenomAllModel()).toMatchObject({ status: false, data: [] });
+  expect(collection.aggregate).not.toHaveBeenCalled();
+});
+
 describe('addDenomFiledModel', () => {
   let m, col;
   beforeEach(() => {
@@ -1747,6 +1757,8 @@ describe('addDenomFiledModel', () => {
     col.findOne.mockResolvedValue(null);
     await m.addDenomFiledModel({ denom_value: 100 });
     const [insertArg] = col.insertOne.mock.calls[0];
+    expect(insertArg.cash_fields).toEqual([{ field_id: insertArg._id, field_value: 100 }]);
+    expect(col.updateOne).not.toHaveBeenCalled();
     expect(typeof insertArg.branch_id).toBe('string');
   });
 
@@ -1789,10 +1801,28 @@ describe('deleteDenomFiledModel', () => {
     expect(r.message).toMatch(/not found/i);
   });
 
-  test('returns status:true on success', async () => {
+  test('keeps the original when the deletion cannot be propagated', async () => {
+    col.findOne.mockResolvedValue({ _id: BRANCH_ID });
+    const backup = jest.spyOn(BaseModel, 'deletedDocumentBackup').mockResolvedValue({ status: false });
+    try {
+      expect((await m.deleteDenomFiledModel(BRANCH_ID)).status).toBe(false);
+      expect(col.deleteOne).not.toHaveBeenCalled();
+    } finally { backup.mockRestore(); }
+  });
+
+  test('records the scoped tombstone before deleting only the captured revision', async () => {
+    const doc = { _id: BRANCH_ID, updated_date: new Date() };
+    col.findOne.mockResolvedValue(doc);
     col.deleteOne.mockResolvedValue({ deletedCount: 1 });
-    const r = await m.deleteDenomFiledModel(BRANCH_ID);
-    expect(r.status).toBe(true);
+    const backup = jest.spyOn(BaseModel, 'deletedDocumentBackup').mockResolvedValue({ status: true });
+    try {
+      expect((await m.deleteDenomFiledModel(BRANCH_ID)).status).toBe(true);
+      expect(backup).toHaveBeenCalledWith('denomination', doc);
+      expect(backup.mock.invocationCallOrder[0]).toBeLessThan(col.deleteOne.mock.invocationCallOrder[0]);
+      expect(col.deleteOne).toHaveBeenCalledWith({
+        ...col.findOne.mock.calls[0][0], updated_date: doc.updated_date,
+      });
+    } finally { backup.mockRestore(); }
   });
 });
 
