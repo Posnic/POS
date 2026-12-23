@@ -96,6 +96,13 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--first-scan')){
+            assert.ok(large,'--first-scan requires --large');
+            await page.waitForSelector('.keyboard-sale');
+            await require('./first-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(large && !process.argv.includes('--minute')){
             await page.waitForSelector('.keyboard-sale');
             await require('./catalogue.cjs').exercise(page,fixture.db,session);
