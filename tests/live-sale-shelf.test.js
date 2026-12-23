@@ -48,7 +48,7 @@ test('new sale refreshes a changed price without touching the draft, focus, page
 });
 test('failure retries, removal and addition sync, stale branch response ignored', () => {
     const {requests,tick,respond,$,switchShop} = setup();
-    tick(); requests.shift().fail();
+    tick(); assert.equal(requests[0].params.timeout,12000); requests.shift().fail();
     assert.match($('.price').text(),/40\.00/);
     tick(); respond(null);
     assert.equal($('.price').length,0);
