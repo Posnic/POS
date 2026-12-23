@@ -7866,20 +7866,18 @@ PosnicPro.sales.clear.cartItems = function (isFalse) {
  * in the product. A rush hour is the same few items tapped over and over,
  * so a short cache turns everything after the first tap instant.
  *
- * 60 seconds, then re-fetched; cleared outright when a sale is saved,
- * edited or returned, because those change stock. Staleness within the
- * window is no worse than what already existed: stock moves between
- * add-to-cart and save regardless, and the server enforces stock at save.
+ * Reuse rapid taps only until the next shelf refresh window. A refreshed
+ * shelf invalidates old detail prices without modifying existing lines.
  *
  * Serves a deep copy - addSalesLineItems and friends mutate what they are
  * given, and a second tap must not inherit the first tap's mutations.
  * Edit-mode stock checks deliberately bypass this and stay live.
  */
 PosnicPro.sales.itemCache = {
-    TTL_MS: 60 * 1000,
+    TTL_MS: 15000,
     _map: {},
     get: function (id, onData) {
-        if ((PosnicPro.sales.hiddenProducts || []).includes(String(id))) { PosnicPro.alert('error', 'This product is hidden from sales. Refresh the catalogue or ask an authorised user to restore it.'); return; }
+        var cache = PosnicPro.sales.itemCache._map;
         var hit = PosnicPro.sales.itemCache._map[id];
         if (hit && (Date.now() - hit.at) < PosnicPro.sales.itemCache.TTL_MS) {
             onData(JSON.parse(hit.json));
@@ -7888,7 +7886,7 @@ PosnicPro.sales.itemCache = {
         PosnicPro.get('items/' + id, function (response) {
             if (response.type === 'success') {
                 if (response.data.available_for_sale === false) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_this_product_is_hidden_from_sales_your_bas', 'This product is hidden from sales. Your basket has not been changed.')); return; }
-                PosnicPro.sales.itemCache._map[id] = { at: Date.now(), json: JSON.stringify(response.data) };
+                cache[id] = { at: Date.now(), json: JSON.stringify(response.data) };
                 onData(JSON.parse(JSON.stringify(response.data)));
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -7902,6 +7900,7 @@ PosnicPro.sales.itemCache = {
         PosnicPro.sales.itemCache._map = {};
         PosnicPro.sales._billingCatalogue = null;
         PosnicPro.sales._catalogueRefreshing = false;
+        if (PosnicPro.sales._visibleShelf) PosnicPro.sales._visibleShelf.pending = false;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
     },
 };
@@ -8036,18 +8035,38 @@ PosnicPro.sales.categoryPicture = function (name, image) {
 
 PosnicPro.sales.itemsMenu = {
     /*sales Product Display*/
-    onlineProductList: function (categoryId, offset) {
+    onlineProductList: function (categoryId, offset, background) {
         categoryId = typeof categoryId === "string" ? categoryId : "";
         offset = offset || 0;
         /* crash-hunt probe gate: skippable render */
         if (window.__posnicSkip === 'menu' || window.__posnicSkip === 'all') { return; }
         var loader = $(".loader-product");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
-        $('#sales_new_productList').show();
-        $('#sales_new_categoryList').hide();
-        PosnicPro.sales.loadSalesTilePage(offset, categoryId, function (response) {
-            loader.find(".loadingSpinner:first").remove();
+        var sales = PosnicPro.sales;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var shelf = sales._visibleShelf;
+        if (!background) {
+            sales._visibleShelf = null;
+            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            $('#sales_new_productList').show();
+            $('#sales_new_categoryList').hide();
+        }
+        sales.loadSalesTilePage(offset, categoryId, function (response) {
+            if (!background) loader.find(".loadingSpinner:first").remove();
+            if (branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (background) {
+                shelf.pending = false;
+                if (response.type !== 'success' || !sales.shelfVisible(shelf)) return;
+                if (!response.data.length && offset) {
+                    sales.itemsMenu.onlineProductList(categoryId, 0);
+                    return;
+                }
+            }
             if (response.type === 'success') {
+                var snapshot = JSON.stringify([response.data, response.nextOffset]);
+                if (background && snapshot === shelf.snapshot) return;
+                var scroll = background ? $('#sales_new_productList').scrollTop() : 0;
+                sales.itemCache._map = {};
+                sales._visibleShelf = { branch: branch, category: categoryId, offset: offset, snapshot: snapshot };
                 var getItemdata = response.data;
                 /* The panel lives on <body>, so removing the grid does not take
                    it with it - a category change would otherwise leave a list
@@ -8169,6 +8188,8 @@ PosnicPro.sales.itemsMenu = {
                     app = "<div class='row'></div><div class='row'></div><div class='text-center text-dark'><p><lang class='lang_there_are_no_items_available'>There are no items available ...!!!</lang></p><a href='#/items/new'>Add New Item</a></div>";
                     $('#item-lists').append(app);
                 }
+                sales._visibleShelf.node = $('#item-lists')[0];
+                if (background) $('#sales_new_productList').scrollTop(scroll);
                 $('span.number').number(true, 2);
                 PosnicPro.sales.itemsMenu.clickEffect();
             } else {
@@ -8811,6 +8832,7 @@ PosnicPro.sales.categoryMenu = {
      * GET SALES CATEGORY TAGS (OLD FORMAT)
      * -------------------------- */
     listCategories: function () {
+        PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
         var loader = $(".loader-category");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
@@ -8881,6 +8903,7 @@ PosnicPro.sales.categoryMenu = {
 PosnicPro.sales.recentMenu = {
     /*Touchsale recent Sales details*/
     salesList: function () {
+        PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
@@ -9369,6 +9392,7 @@ PosnicPro.sales.parkedMenu = {
             ? true : previousToggle;
     },
     list: function () {
+        PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
@@ -14310,25 +14334,28 @@ $(document).on('focusin click', '#sales_new input[name="addSalesLineItemQty"], #
 });
 
 
-// Read-only invalidation; never remove or alter existing basket lines.
+// Poll only the displayed page, including an empty catalogue. Category,
+// parked and recent views share the container but replace the shelf node.
+PosnicPro.sales.shelfVisible = function (shelf) {
+    return shelf && shelf === PosnicPro.sales._visibleShelf && !document.hidden &&
+        shelf.branch === PosnicPro.local.get('branch_id_set') &&
+        shelf.node && shelf.node === $('#sales_new:visible #sales_new_productList:visible #item-lists')[0] &&
+        !PosnicPro.sales.itemsMenu.variantPop._gid;
+};
+
 (function () {
-    var pending = false, revision = null;
-    function checkAvailability() {
-        if (pending || document.hidden || !PosnicPro.sales || !PosnicPro.sales.itemCache || !$('#sales:visible').length) return;
-        pending = true;
-        PosnicPro.get('mobile/v1/availability-status', function (r) {
-            pending = false;
-            if (!Array.isArray(r.hidden) || typeof r.revision !== 'string') return;
-            PosnicPro.sales.hiddenProducts = r.hidden;
-            if (revision !== r.revision) {
-                revision = r.revision;
-                PosnicPro.sales.itemCache.clear();
-                if (PosnicPro.sales.itemsMenu) PosnicPro.sales.itemsMenu.onlineProductList('');
-            }
-        }, function () { pending = false; });
+    function refreshShelf() {
+        var sales = PosnicPro.sales;
+        var shelf = sales._visibleShelf;
+        if (!sales.shelfVisible(shelf) || shelf.pending) return;
+        sales.itemCache._map = {};
+        shelf.pending = true;
+        sales.itemsMenu.onlineProductList(shelf.category, shelf.offset, true);
     }
-    setInterval(checkAvailability, 15000);
-    window.addEventListener('focus', checkAvailability);
+    setInterval(refreshShelf, 15000);
+    window.addEventListener('focus', refreshShelf);
+    window.addEventListener('online', refreshShelf);
+    document.addEventListener('visibilitychange', refreshShelf);
 })();
 
 $(window).on('focus.saleDrawer', function () {
