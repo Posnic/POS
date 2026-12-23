@@ -188,8 +188,8 @@ describe('RegisterModel — fields schema definition', () => {
     expect(model.fields).not.toBeNull();
   });
 
-  test('fields has exactly 25 entries', () => {
-    expect(Object.keys(model.fields)).toHaveLength(25);
+  test('fields has exactly 26 entries', () => {
+    expect(Object.keys(model.fields)).toHaveLength(26);
   });
 
   test('all expected field names are present', () => {
@@ -216,6 +216,7 @@ describe('RegisterModel — fields schema definition', () => {
       'cashInOutDetail',
       'cashDenomDetail',
       'countedAmount',
+      'closing_tenders',
       'closing_expected',
       'closing_counted',
       'over_short',
@@ -369,14 +370,15 @@ describe('RegisterModel — fields select:true', () => {
     'cashInOutDetail',
     'cashDenomDetail',
     'countedAmount',
+    'closing_tenders',
     'closing_expected',
     'closing_counted',
     'over_short',
   ];
 
-  test('exactly 19 fields have select:true', () => {
+  test('exactly 20 fields have select:true', () => {
     const count = Object.values(fields).filter((f) => f.select === true).length;
-    expect(count).toBe(19);
+    expect(count).toBe(20);
   });
 
   selectTrueFields.forEach((fieldName) => {
@@ -422,9 +424,9 @@ describe('RegisterModel — getSelectFields integration', () => {
     model = new RegisterModel();
   });
 
-  test('static getSelectFields returns 19-field projection when showAll=false', () => {
+  test('static getSelectFields returns 20-field projection when showAll=false', () => {
     const result = BaseModel.getSelectFields(model.fields, false);
-    expect(Object.keys(result)).toHaveLength(19);
+    expect(Object.keys(result)).toHaveLength(20);
   });
 
   test('all returned projection values are 1 (MongoDB projection format)', () => {

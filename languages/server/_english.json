@@ -515,6 +515,9 @@
   "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
     "src/services/ask-posnic-routing.js"
   ],
+  "Check Sales History and the register before retrying this payment.": [
+    "src/services/sale.service.js"
+  ],
   "Check customer availability.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
@@ -535,6 +538,9 @@
   ],
   "Check outlet stock tracking before receiving.": [
     "src/models/receiving.model.js"
+  ],
+  "Check pending sales and refresh the register before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Check quantities and discounts.": [
     "src/controllers/keyboard-sale.controller.js"
@@ -810,6 +816,9 @@
   ],
   "Could not read what needs attention": [
     "src/repositories/print-job.repository.js"
+  ],
+  "Could not reconcile this register. Check payments and counts before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Could not register webhook": [
     "app.js"

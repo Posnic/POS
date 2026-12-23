@@ -327,9 +327,13 @@ class SalesRepository {
     );
   }
 
-  async create(data, { SaleModel } = {}) {
+  async create(data, { SaleModel, reservedSaleId } = {}) {
     const Model = this.getModel(SaleModel);
-    const doc = new Model({ ...data, origin: require('../utils/sale-origin').stamp(data) });
+    const doc = new Model({
+      ...(reservedSaleId ? { _id: reservedSaleId } : {}),
+      ...data,
+      origin: require('../utils/sale-origin').stamp(data),
+    });
     try {
       await doc.save();
     } catch (error) {
@@ -15251,7 +15255,7 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert, reservedSaleId } = {}) {
     // Cross this boundary once, even if assigning a unique bill number retries.
     if (beforeInsert) {
       const owned = await beforeInsert().catch(() => false);
@@ -15262,7 +15266,9 @@ class SalesRepository {
     }
     for (let i = 0; ; i++) {
       try {
-        return await this.create(data);
+        return reservedSaleId
+          ? await this.create(data, { reservedSaleId })
+          : await this.create(data);
       } catch (err) {
         if (i >= attempts - 1 || !this.isDuplicateSalesIdError(err)) throw err;
         const sid = await nextId();

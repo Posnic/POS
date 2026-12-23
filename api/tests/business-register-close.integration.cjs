@@ -55,6 +55,7 @@ async function fixture() {
     licenseId: license,
     user,
     getCollection: async (name) => db.collection(name),
+    getSelectFields: () => ({}),
   });
   const opened = await repository.registeraddInsert({
     register_Id: String(new ObjectId()),
@@ -285,6 +286,17 @@ test('20 consecutive shifts reconcile net tender and admit only one close each',
     const results = await Promise.all([0, 1].map(() => f.repository.registercloseUpdate(close)));
     assert.equal(results.filter((r) => r.status).length, 1);
     const saved = await rows.findOne(filter);
+    const history = await f.repository.registerSaleDetailsPage({ id }, {});
+    assert.equal(history.paymentTally['cash-expected-amount'], 138);
+    assert.equal(history.paymentTally['cash-counted-amount'], 136.5);
+    assert.equal(history.paymentTally['cash-difference-amount'], -1.5);
+    assert.equal(history.paymentTally['card-expected-amount'], 30);
+    assert.equal(history.paymentTally['card-counted-amount'], null);
+    const reprint = await f.repository.getCashRegisterModel(id);
+    assert.deepEqual(reprint.data.reconciliation.rows, [
+      { method: 'cash', expected: 138, counted: 136.5, difference: -1.5 },
+      { method: 'card', expected: 30, counted: null, difference: null },
+    ]);
     assert.equal(saved.closing_expected, 138);
     assert.equal(saved.closing_counted, 136.5);
     assert.equal(saved.over_short, -1.5);
@@ -347,4 +359,37 @@ test('a device transfer preserves zero float and rejects old-device and post-clo
   const saved = await rows.findOne({ _id: new ObjectId(opened.data) });
   assert.equal(saved.payment_note, 'Verified');
   assert.equal(saved.opening_float, 0);
+});
+
+test('recover an interrupted checkout once and fence competing closes', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const session = await rows.findOne(key);
+  const args = {
+    registerId: f.sessionId,
+    branchId: session.branch_id,
+    licenseId: session.license,
+    userId: f.user._id,
+    deviceId: 'till-a',
+    sale: new ObjectId(),
+    entry: { register_amount: 42, register_paymentmode: 'Cash' },
+  };
+  const close = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  const writer = await f.repository.reserveCheckout(args);
+  assert.ok(writer);
+  assert.equal(await f.repository.reserveCheckout(args), null);
+  assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
+  await db.collection('sales').insertOne({
+    _id: args.sale,
+    license: session.license,
+    branch_id: session.branch_id,
+    cashregister_id: f.sessionId,
+    sales_id: 'S1',
+  });
+  assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
+  assert.equal((await writer.finish('S1')).matchedCount, 0);
+  assert.equal((await rows.findOne(key)).register_sales.length, 1);
+  assert.equal((await f.repository.registercloseUpdate(close)).data.closing_expected, 142);
+  assert.equal(await f.repository.reserveCheckout({ ...args, sale: new ObjectId() }), null);
 });

@@ -128,7 +128,7 @@ PosnicPro.registers = {
             $('#register_open_modal').modal('hide');
             PosnicPro.registers.renderOverview();
             PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
-                'Check the register status before trying again.');
+                PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.'));
         });
         return false;
     },
@@ -494,6 +494,7 @@ PosnicPro.registers = {
                 if (data.paymentTally) {
                     $.each(data.paymentTally, function(method, amount) {
                         var methodLower = method.toLowerCase();
+                        if (methodLower === 'pending') return;
                         if (methodLower === 'cash') {
                             // For cash, subtract opening float and cash in/out to get actual sales
                             total_amount += amount - parseFloat(data.opening_float) - cash_inData + cash_outData;
@@ -710,7 +711,7 @@ PosnicPro.registers = {
             $('.register_details_data,.register_details_visibledata').hide();
             PosnicPro.registers.renderOverview();
             PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
-                'Close not confirmed. Check the register status and history before continuing.');
+                PosnicPro.i18n.t('lang_register_close_unknown', 'Close not confirmed. Check the register status and history before continuing.'));
         });
         return false;
     },
@@ -751,53 +752,34 @@ PosnicPro.registers = {
             }
         };
         PosnicPro.get(params, function (response) {
-            PosnicPro.local.set('cash_register_id', '');
             var data = response.data;
-            var cash_inData = 0;
-            var cash_outData = 0;
-            $.each(data.cashInOutDetail, function (index, val) {
-                cash_inData += parseFloat(val.cashin_amount);
-                cash_outData += parseFloat(val.cashout_amount);
+            var summary = data && data.reconciliation;
+            if (!summary || String(data._id) !== String(id)) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_print_unknown', 'Check the saved register report before printing.'));
+                return;
+            }
+            if (PosnicPro.local.get('cash_register_id') === id) PosnicPro.local.set('cash_register_id', '');
+            $('.print_register_name').text(data.register_name);
+            $('.print_registeropendate').text(data.register_opendate);
+            $('.print_registerclosedate').text(data.register_closedate);
+            var body = $('#payment_types_print_tbody').empty();
+            summary.rows.forEach(function (row) {
+                var tr = $('<tr>');
+                $('<td>').text(row.method).appendTo(tr);
+                [row.expected, row.counted, row.difference].forEach(function (value) {
+                    $('<td>').attr('align', 'right').text(value == null ? '—' : value.toFixed(summary.digits)).appendTo(tr);
+                });
+                body.append(tr);
             });
-            $('.print_register_name').html(data.register_name);
-            $('.print_registeropendate').html(data.register_opendate);
-            $('.print_registerclosedate').html(data.register_closedate);
-
-            // Dynamically populate payment types from payment tally
-            var $paymentTypesBody = $('#payment_types_print_tbody').empty();
-            console.log('=== Payment Tally Print Debug ===');
-            $('#payment_tally_tbody tr').each(function() {
-                var $row = $(this);
-                var paymentType = $row.find('th').text().trim();
-                var expectedAmount = $row.find('span[id^="expected_"]').text().trim();
-                var countedAmount = $row.find('a[id^="counted_"]').text().trim() || '0';
-                var diffAmount = $row.find('span[id^="diffrent_"]').text().trim();
-                
-                if (paymentType && paymentType !== '') {
-                    var $printRow = $('<tr></tr>').css('border-bottom', '1px solid #eee');
-                    [paymentType, expectedAmount, countedAmount, diffAmount].forEach(function (value, index) {
-                        $('<td class="print-deatils-size-family"></td>')
-                            .toggleClass('article', index === 0)
-                            .attr('align', index === 0 ? 'left' : 'right')
-                            .css({ color: '#333', fontSize: '13px', padding: '8px 5px', fontWeight: index === 0 ? 500 : (index === 3 ? 600 : 400) })
-                            .text(value)
-                            .appendTo($printRow);
-                    });
-                    $paymentTypesBody.append($printRow);
-                }
-            });
-
-            $paymentTypesBody.append('<tr><td height="20"></td></tr><tr><td height="1" colspan="4" style="border-bottom:1px solid #000"></td></tr><tr><td height="20"></td></tr>');
-
             $('.currentUser').text(data.current_user);
-            $('#opening_Amount').text(data.opening_float);
-            $('#in_Amount').text(cash_inData);
-            $('#out_Amount').text(cash_outData);
-            $('#received_Amount').text($('#payment_receive').text());
-            $('#refund_Amount').text($('#register_refund').text());
-            $('#net_Amount').text($('#net_receipt').text());
-            $('#total_sale').text($('#register_total_sales').text());
-            $('#total_transaction').text($('#register_transaction').text());
+            $('#opening_Amount').text(Number(data.opening_float).toFixed(summary.digits));
+            $('#in_Amount').text(summary.cashIn.toFixed(summary.digits));
+            $('#out_Amount').text(summary.cashOut.toFixed(summary.digits));
+            $('#received_Amount').text(summary.received.toFixed(summary.digits));
+            $('#refund_Amount').text(summary.refunds.toFixed(summary.digits));
+            $('#net_Amount').text(summary.net.toFixed(summary.digits));
+            $('#total_sale').text(summary.total.toFixed(summary.digits));
+            $('#total_transaction').text(summary.transactions);
 
             var contents = $("#printRegister_a4_form").html();
             var frame1 = $('<iframe />');

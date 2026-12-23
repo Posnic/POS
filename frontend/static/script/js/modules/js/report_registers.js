@@ -195,50 +195,23 @@ PosnicPro.registerreport = {
 
                 // Build Payment Tally dynamically
                 $('#view_payment_tally_tbody').empty();
-                if (response.data.paymentTally) {
-                    // Parse payment tally to extract unique payment methods
-                    var paymentMethods = {};
-                    $.each(response.data.paymentTally, function(key, value) {
-                        // Extract method name from keys like "cash-expected-amount", "card-counted-amount"
-                        var parts = key.split('-');
-                        if (parts.length >= 2) {
-                            var method = parts[0]; // cash, card, upi, etc.
-                            var type = parts[1]; // expected, counted, difference
-                            
-                            if (!paymentMethods[method]) {
-                                paymentMethods[method] = {};
-                            }
-                            paymentMethods[method][type] = value;
-                        }
-                    });
-                    
-                    // Build rows for each payment method
-                    $.each(paymentMethods, function(method, amounts) {
-                        var displayName = method.charAt(0).toUpperCase() + method.slice(1);
-                        if (method.toLowerCase() === 'cash') {
-                            displayName = 'Cash(net cash payment)';
-                        }
-                        
-                        var expectedAmount = amounts.expected || 0;
-                        var countedAmount = amounts.counted || 0;
-                        var difference = amounts.difference || 0;
-                        
-                        var trow = '<tr>' +
-                            '<td>' + displayName + '</td>' +
-                            '<td>' + currency + '' + expectedAmount.toFixed(2) + '</td>' +
-                            '<td>' + currency + '' + countedAmount.toFixed(2) + '</td>' +
-                            '<td>' + currency + '' + difference.toFixed(2) + '</td>' +
-                            '</tr>';
-                        
-                        $('#view_payment_tally_tbody').append(trow);
+                var summary = response.data.reconciliation;
+                var digits = summary ? summary.digits : 2;
+                if (summary) {
+                    summary.rows.forEach(function (row) {
+                        var tr = $('<tr>');
+                        $('<td>').text(row.method).appendTo(tr);
+                        [row.expected, row.counted, row.difference].forEach(function (value) {
+                            $('<td>').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
+                        });
+                        $('#view_payment_tally_tbody').append(tr);
                     });
                 }
-
                 $('#view_registerdetails').children('tbody').text('');
                 for (var i = 0; i < response.data.list.length; i++) {
                     var row = response.data.list[i];
                     var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(2) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(2) + '</td></tr>';
+                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(digits) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(digits) + '</td></tr>';
                     $('#view_registerdetails').children('tbody').append(trow);
                 }
             }

@@ -730,6 +730,25 @@ describe('RegisterRepository', () => {
   });
 
   describe('registerSaleDetailsPage', () => {
+    test.each([
+      ['JPY', 0, 10, 9, -1],
+      ['INR', 2, 10.05, 10, -0.05],
+      ['KWD', 3, 10.005, 10, -0.005],
+    ])(
+      'reports %s at its saved precision',
+      async (currencyCode, currencyDigits, expected, counted, difference) => {
+        col.findOne.mockResolvedValue({
+          currencyCode,
+          currencyDigits,
+          opening_float: expected,
+          countedAmount: [{ paymenttype: 'Cash', value: counted }],
+        });
+        const result = await repo.registerSaleDetailsPage({ id: FAKE_ID }, {});
+        expect(result.reconciliation.digits).toBe(currencyDigits);
+        expect(result.paymentTally['cash-difference-amount']).toBe(difference);
+      }
+    );
+
     test('returns paginated sales', async () => {
       const reg = {
         _id: FAKE_ID,

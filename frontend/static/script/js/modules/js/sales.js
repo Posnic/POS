@@ -4302,6 +4302,27 @@ PosnicPro.kotorder = {
 // On PosnicPro.sales itself, NOT inside addSale: cartOrderSubmit and every
 // helper call resolve these as PosnicPro.sales.* - defined anywhere else,
 // the Tender button dies with "guardDiscountApproval is not a function".
+// Only the first successful payment response carries this marker. The server
+// omits it on replay. Claim locally before IPC, including when the printer fails.
+PosnicPro.sales.openPaidDrawer = async function (data) {
+    var drawer = window.electronAPI && window.electronAPI.cashDrawer;
+    if (!drawer || !data || data.duplicate || !data.drawerSale ||
+        data.drawerSale !== String(data.sales_id) || !/^[a-f0-9]{24}$/i.test(data.drawerSale)) return;
+    var seen = PosnicPro.sales.drawerRequests || (PosnicPro.sales.drawerRequests = new Set());
+    if (seen.has(data.drawerSale)) return;
+    seen.add(data.drawerSale);
+    try {
+        var config = await drawer.loadConfig();
+        if (!config || config.autoOpenOnSale !== true) return;
+        if (config.method === 'serial' || !config.printerName) throw new Error('Missing drawer printer');
+        var result = await drawer.openViaPrinter(config.printerName, Number(config.pin) === 1 ? 1 : 0);
+        if (!result || !result.success) throw new Error('Drawer command failed');
+    } catch (error) {
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_drawer_sale_unconfirmed',
+            'Sale saved. Check the cash drawer and printer. Do not take payment again.'));
+    }
+};
+
 PosnicPro.sales._num = function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; };
 PosnicPro.sales._manualDiscountOn = function (data) {
     var num = PosnicPro.sales._num;
@@ -4669,6 +4690,7 @@ PosnicPro.sales.addSale = {
                         // reconciliation if storage or the signed-in account changed.
                         console.warn('Order journal confirmation remains pending:', error.message);
                     }
+                    PosnicPro.sales.openPaidDrawer(response.data);
                     PosnicPro.sales.resetOrderRequest();
                     if (PosnicPro.businessApproval) PosnicPro.businessApproval.saved();
                     // Stock just changed on the server; cached items are stale.
@@ -5307,6 +5329,7 @@ PosnicPro.sales.editSale = {
             var submitEditSale = function () {
             PosnicPro.request(paramsEdit, function (response) {
                 if (response.type === 'success') {
+                    if (isKotPaymentOnlyFlow || completingParkedSale) PosnicPro.sales.openPaidDrawer(response.data);
                     // An edit moves stock; cached items are stale.
                     PosnicPro.sales.itemCache.clear();
                     // Normalise sale id for both legacy (string) and new (object) responses

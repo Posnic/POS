@@ -1,6 +1,6 @@
 'use strict';
 
-const { toMinor } = require('../utils/currency');
+const { toMinor, fromMinor, snapshot } = require('../utils/currency');
 
 function tender(value) {
   const label = String(value || '')
@@ -57,4 +57,58 @@ function tally(session, money) {
   return totals;
 }
 
-module.exports = { tender, tally };
+// The detail report and reprint share the close snapshot. Historical shifts
+// without tender snapshots retain their stored cash figures when available.
+function reconciliation(session) {
+  const money = snapshot(session);
+  const units = (value) => toMinor(value, money);
+  const major = (value) => fromMinor(value, money);
+  const totals = Array.isArray(session.closing_tenders)
+    ? new Map(session.closing_tenders.map((row) => [tender(row.method), units(row.amount)]))
+    : tally(session, money);
+  if (session.closing_expected != null) totals.set('cash', units(session.closing_expected));
+  const counts = new Map();
+  for (const row of session.countedAmount || []) {
+    if (row.value != null) counts.set(tender(row.paymenttype), units(row.value));
+  }
+  if (session.closing_counted !== undefined) {
+    if (session.closing_counted === null) counts.delete('cash');
+    else counts.set('cash', units(session.closing_counted));
+  }
+  const pending = totals.get('pending') || 0;
+  totals.delete('pending');
+  const rows = [];
+  for (const method of new Set([...totals.keys(), ...counts.keys()])) {
+    const expected = totals.get(method) || 0;
+    const counted = counts.get(method);
+    rows.push({
+      method,
+      expected: major(expected),
+      counted: counted == null ? null : major(counted),
+      difference: counted == null ? null : major(counted - expected),
+    });
+  }
+  const moves = session.cashInOutDetail || [];
+  const cashIn = moves.reduce((sum, move) => sum + units(move.cashin_amount ?? 0), 0);
+  const cashOut = moves.reduce((sum, move) => sum + units(move.cashout_amount ?? 0), 0);
+  const net =
+    [...totals.values()].reduce((sum, amount) => sum + amount, 0) -
+    units(session.opening_float ?? 0) -
+    cashIn +
+    cashOut;
+  const sales = session.register_sales || [];
+  const refunds = sales.reduce((sum, sale) => sum + units(sale.registerItems_return_total ?? 0), 0);
+  return {
+    rows,
+    digits: money.currencyDigits,
+    cashIn: major(cashIn),
+    cashOut: major(cashOut),
+    net: major(net),
+    received: major(net + refunds),
+    refunds: major(refunds),
+    total: major(net + pending),
+    transactions: sales.length,
+  };
+}
+
+module.exports = { tender, tally, reconciliation };

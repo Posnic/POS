@@ -1,5 +1,5 @@
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
-const { tally, tender } = require('../helpers/register-tally');
+const { tally, tender, reconciliation } = require('../helpers/register-tally');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
@@ -18,13 +18,18 @@ class RegisterRepository {
     this.model = model || new RegisterModel();
   }
 
-  async validateSessionOwner(registerId, userId, deviceId, { acquire = true } = {}) {
+  async validateSessionOwner(
+    registerId,
+    userId,
+    deviceId,
+    { acquire = true, branchId, licenseId } = {}
+  ) {
     if (!registerId || !ObjectId.isValid(registerId)) {
       return { status: false, message: ERROR_MESSAGES.INVALID_REGISTER_ID };
     }
     const collection = await this.model.getCollection('cashregister');
-    const branch = this.model.branchId || BaseModel.currentBranch;
-    const license = this.model.licenseId || BaseModel.license;
+    const branch = branchId || this.model.branchId || BaseModel.currentBranch;
+    const license = licenseId || this.model.licenseId || BaseModel.license;
     if (!branch || !license || !userId)
       return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
     const scope = {
@@ -975,6 +980,28 @@ class RegisterRepository {
         });
         if (!session)
           return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
+        if (session.checkout_locks?.length) {
+          // A crashed writer may have saved the invoice before publishing its tender.
+          // Absence alone cannot prove that a delayed insert won't still commit.
+          const sales = await this.model.getCollection('sales');
+          for (const lock of session.checkout_locks) {
+            const sale = await sales.findOne(
+              {
+                _id: lock.sale,
+                branch_id: session.branch_id,
+                license: session.license,
+                cashregister_id: String(session._id),
+              },
+              { projection: { sales_id: 1 } }
+            );
+            if (sale) await this.finishCheckout(session, lock, sale.sales_id);
+          }
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check pending sales and refresh the register before closing.',
+          };
+        }
         journal = {};
         for (const field of [
           'register_sales',
@@ -1052,6 +1079,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          'checkout_locks.0': { $exists: false },
           'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },
           // Keep the close conditional on the exact journal read, even on standalone MongoDB.
@@ -1154,7 +1182,14 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const fields = this.model.getSelectFields(this.model.fields);
 
-      const document = await collection.findOne({ _id: new ObjectId(id) }, { projection: fields });
+      const document = await collection.findOne(
+        {
+          _id: new ObjectId(id),
+          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+        },
+        { projection: fields }
+      );
 
       if (!document) {
         throw new Error(ERROR_MESSAGES.DOCUMENT_NOT_FOUND);
@@ -1162,7 +1197,7 @@ class RegisterRepository {
 
       return {
         status: true,
-        data: BaseModel.simplifyFields(document),
+        data: { ...BaseModel.simplifyFields(document), reconciliation: reconciliation(document) },
         message: SUCCESS_MESSAGES.REGISTER_FETCHED,
       };
     } catch (error) {
@@ -1308,6 +1343,8 @@ class RegisterRepository {
       // Find the register by ID
       const register = await collection.findOne({
         _id: new ObjectId(data.id),
+        branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+        license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
       });
 
       if (!register) {
@@ -1403,7 +1440,11 @@ class RegisterRepository {
           const salesCollection = await salesModel.getCollection('sales');
           const salesDocs = await salesCollection
             .find(
-              { _id: { $in: uniqueObjectIds } },
+              {
+                _id: { $in: uniqueObjectIds },
+                branch_id: register.branch_id,
+                license: register.license,
+              },
               { projection: { _id: 1, sales_id: 1, invoice_number: 1 } }
             )
             .toArray();
@@ -1469,93 +1510,16 @@ class RegisterRepository {
         };
       });
 
-      // Calculate payment tally - DYNAMIC for all payment types
-      const expectedAmounts = {};
-      const countedAmounts = {};
-
-      const normalizePaymentMethod = (method) => {
-        const normalized = method.toLowerCase().trim();
-        if (normalized === 'creditcard' || normalized === 'credit card') return 'card';
-        return normalized;
-      };
-
-      // Expected amounts from sales
-      if (register.register_sales && Array.isArray(register.register_sales)) {
-        register.register_sales.forEach((sale, idx) => {
-          let hasMultiPayment = false;
-
-          if (sale.multi_payment) {
-            let multiPayment = sale.multi_payment;
-
-            if (typeof multiPayment === 'string') {
-              try {
-                multiPayment = JSON.parse(multiPayment);
-              } catch (e) {
-                multiPayment = {};
-              }
-            }
-
-            if (
-              typeof multiPayment === 'object' &&
-              multiPayment !== null &&
-              Object.keys(multiPayment).length > 0
-            ) {
-              hasMultiPayment = true;
-
-              for (const [method, amount] of Object.entries(multiPayment)) {
-                const amt = parseFloat(amount) || 0;
-                const methodNormalized = normalizePaymentMethod(method);
-                if (amt > 0) {
-                  expectedAmounts[methodNormalized] =
-                    (expectedAmounts[methodNormalized] || 0) + amt;
-                }
-              }
-            }
-          }
-
-          if (!hasMultiPayment) {
-            const paymentMode = sale.register_paymentmode || '';
-            const amount = parseFloat(sale.register_amount || 0);
-            const methodNormalized = normalizePaymentMethod(paymentMode);
-
-            if (amount > 0 && methodNormalized) {
-              expectedAmounts[methodNormalized] = (expectedAmounts[methodNormalized] || 0) + amount;
-            }
-          }
-        });
-      }
-
-      // Counted amounts from countedAmount array
-      if (register.countedAmount && Array.isArray(register.countedAmount)) {
-        register.countedAmount.forEach((counted) => {
-          const paymentType = counted.paymenttype || '';
-          const value = parseFloat(counted.value || 0);
-          const methodNormalized = normalizePaymentMethod(paymentType);
-          if (value > 0 && methodNormalized) {
-            countedAmounts[methodNormalized] = (countedAmounts[methodNormalized] || 0) + value;
-          }
-        });
-      }
-
+      const summary = reconciliation(register);
       const paymentTally = {};
-      const allPaymentMethods = new Set([
-        ...Object.keys(expectedAmounts),
-        ...Object.keys(countedAmounts),
-      ]);
-
-      allPaymentMethods.forEach((method) => {
-        const expected = expectedAmounts[method] || 0;
-        const counted = countedAmounts[method] || 0;
-
-        if (expected > 0 || counted > 0) {
-          paymentTally[`${method}-expected-amount`] = parseFloat(expected.toFixed(2));
-          paymentTally[`${method}-counted-amount`] = parseFloat(counted.toFixed(2));
-          paymentTally[`${method}-difference-amount`] = parseFloat((expected - counted).toFixed(2));
-        }
-      });
+      for (const row of summary.rows) {
+        for (const field of ['expected', 'counted', 'difference'])
+          paymentTally[row.method + '-' + field + '-amount'] = row[field];
+      }
 
       return {
         status: true,
+        reconciliation: summary,
         total: totalCount,
         current_page: page,
         total_pages: limit ? Math.ceil(totalCount / limit) : 0,
@@ -2161,15 +2125,71 @@ class RegisterRepository {
     }
   }
 
+  async reserveCheckout({ registerId, branchId, licenseId, userId, deviceId, sale, entry }) {
+    const collection = await this.model.getCollection('cashregister');
+    const session = { _id: new ObjectId(registerId), branch_id: branchId, license: licenseId };
+    const lock = { sale, entry, started: new Date(), attempt: new ObjectId() };
+    const ids = [sale, String(sale)];
+    const result = await collection.updateOne(
+      {
+        ...session,
+        register_status: REGISTER_STATUS.OPENED,
+        current_user_id: userId,
+        lock_device_id: String(deviceId || 'unknown'),
+        'checkout_locks.sale': { $nin: ids },
+        'register_sales.sales_id': { $nin: ids },
+        'register_sales.sale_id': { $nin: ids },
+      },
+      { $push: { checkout_locks: lock } }
+    );
+    if (!result.matchedCount) return null;
+    return {
+      finish: (number) => this.finishCheckout(session, lock, number),
+      cancel: () => this.finishCheckout(session, lock, null),
+    };
+  }
+
+  async finishCheckout(session, lock, number) {
+    const collection = await this.model.getCollection('cashregister');
+    const update = { $pull: { checkout_locks: { attempt: lock.attempt } } };
+    if (number !== null) {
+      update.$push = { register_sales: { ...lock.entry, sales_id: lock.sale, sale_no: number } };
+    }
+    // The unique attempt disappears in the same write that publishes the tender.
+    // A recovery reader and the original writer can race safely.
+    return collection.updateOne(
+      {
+        _id: session._id,
+        license: session.license,
+        branch_id: session.branch_id,
+        register_status: REGISTER_STATUS.OPENED,
+        'checkout_locks.attempt': lock.attempt,
+      },
+      update
+    );
+  }
+
   async addSaleRegisterEntry({ registerId, licenseId, registerData }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const _id = new ObjectId(registerId);
 
-      await collection.updateOne(
-        { _id, license: licenseId },
+      const id = registerData.sales_id || registerData.sale_id;
+      const ids = id && ObjectId.isValid(id) ? [new ObjectId(id), String(id)] : [id];
+      const result = await collection.updateOne(
+        {
+          _id,
+          license: licenseId,
+          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          register_status: REGISTER_STATUS.OPENED,
+          ...(id
+            ? { 'register_sales.sales_id': { $nin: ids }, 'register_sales.sale_id': { $nin: ids } }
+            : {}),
+        },
         { $push: { register_sales: registerData } }
       );
+      if (!result.matchedCount)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
       return {
         status: true,
