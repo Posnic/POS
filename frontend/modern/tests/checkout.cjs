@@ -62,8 +62,60 @@ module.exports=async function checkout(page,db){
     assert.equal(await page.$eval('#choose-customer',e=>e.textContent),name);
     await press('F9');
     await wait('#split-toggle');
-    await tabTo('#split-toggle');await press('Enter');
-    await type('15');
+    // A counted note must survive corrections to the card amount.
+    await tabTo('#cash-count summary');await press('Enter');await press('Tab');
+    await page.waitForFunction(()=>document.activeElement.matches('#cash-count input'),{timeout:5000});
+    await press('1');
+    assert.equal(await page.$eval('#cash-given',e=>e.value),'500.00');
+    await page.keyboard.down('Shift');
+    for(let i=0;i<12 && !await page.evaluate(()=>document.activeElement.id==='split-toggle');i++)await press('Tab');
+    await page.keyboard.up('Shift');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'split-toggle');
+    await press('Enter');await type('15');
+    await page.evaluate(()=>document.fonts.ready);
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    const layout=await page.evaluate(()=>{
+        const rect=s=>document.querySelector(s).getBoundingClientRect();
+        return {
+            field:rect('.tender-body').bottom-rect('#split-panel input').bottom,
+            footer:rect('#cash').bottom-rect('#confirm').bottom,
+            count:rect('#cash-count').width/rect('#change-panel').width
+        };
+    });
+    assert.ok(layout.field>=3 && layout.footer>=4 && layout.count>0.95,JSON.stringify(layout));
+    await shot('counted-split');
+    for(const [width,height] of [[675,336],[390,844]]){
+        await page.setViewport({width,height});
+        await page.waitForFunction(()=>document.querySelector('#cash').open);
+        assert.ok(await page.evaluate(()=>{
+            const dialog=document.querySelector('#cash');
+            return dialog.scrollWidth<=dialog.clientWidth+1 &&
+                ['.tender-body','#split-panel > div','#cash-count fieldset'].every(sel=>{
+                    const e=dialog.querySelector(sel);
+                    return e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1;
+                });
+        }));
+        if(width===390)assert.ok(await page.evaluate(()=>{
+            const rect=s=>document.querySelector(s).getBoundingClientRect();
+            return rect('#confirm').bottom+4<=rect('#cash').bottom;
+        }));
+        await shot('counted-'+width);
+    }
+    await page.setViewport({width:1366,height:768});
+    await page.waitForSelector('.keyboard-sale');
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('#split-panel input')));
+    const replace=async text=>{
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await type(text);
+    };
+    await replace('41');
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),true);
+    await replace('40');
+    assert.equal(await page.$eval('#change-panel',e=>e.hidden),true);
+    assert.equal(await page.$eval('#confirm',e=>e.disabled),false);
+    await replace('15');
+    assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
     await tabTo('#cash-given');
     await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await type('100');
