@@ -22,7 +22,8 @@
             var sheet = !!contract.formats[format].height;
             var blocks = [];
             if (on(branch.print_logoimg)) blocks.push(block('logo', { align: sheet ? 'left' : 'center' }));
-            if (branch.header_print && branch.header_print !== 'default') blocks.push(block('text', { text: plain(branch.header_print), align: 'center' }));
+            var header = contract.optionalStoreText(plain(branch.header_print));
+            if (header) blocks.push(block('text', { text: header, align: 'center' }));
             blocks.push(block('store', { align: sheet ? 'left' : 'center', fssaiInHeader: !sheet }), block('transaction', sheet ? {} : { showTitle: false, fontSize: 10 }));
             if (branch.customer_print == null || on(branch.customer_print)) ['customer_name', 'customer_phone', 'customer_address'].forEach(function (field) { blocks.push(block('field', { field: field })); });
             Object.keys({ table: 1, order_type: 1, covers: 1, steward: 1, session: 1, fssai: 1, source: 1 }).forEach(function (field) {
@@ -252,11 +253,9 @@
             if (b.type === 'store') {
                 function storeText(key, fallback) { return String(b[key] || '').trim() || fallback || ''; }
                 var storeName = storeText('nameText', data.branch_name || data.store_name || PosnicPro.local.get('branchname'));
-                function addressText(value) {
-                    var text = plain(value || '').trim();
-                    return /^(not provided|not available|not set|n\/a|null|undefined)$/i.test(text) ? '' : text;
-                }
-                var storeAddress = addressText(b.addressText) || addressText(data.printing_address) || addressText(data.store_address);
+                var storeAddress = contract.optionalStoreText(plain(b.addressText)) ||
+                    contract.optionalStoreText(plain(data.printing_address)) ||
+                    contract.optionalStoreText(plain(data.store_address));
                 var storePhone = storeText('phoneText', data.store_telephone);
                 var storeEmail = storeText('emailText', data.store_email);
                 var storeRegistration = storeText('registrationText', data.branch_gstin_number);
