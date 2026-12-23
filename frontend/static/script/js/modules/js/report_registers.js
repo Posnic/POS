@@ -120,9 +120,22 @@ PosnicPro.registerreport = {
                             if (row.close_date) {
                                 closeDate = PosnicPro.convertDate(row.close_date);
                             }
-                            let trow = '<tr> <td scope="row">' + row_no + '</td> <td><a href="#/registerreport/' + row.id + '/details"><i data-toggle="tooltip" class="table_model_item">' + row.register_name + '</i></a></td> <td>' + openDate + '</td> <td>' + closeDate + '</td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.opening_float + '</span></td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.register_amount + '</span></td></tr>';
-                            $('#view_registerreport').children('tbody').append(trow);
-                            table.children('tbody').children('tr').last().find('span.number').number(true, row.digits ?? 2);
+                            // The report toolbar exports these cells. Never turn an absent count into zero.
+                            var line = $('<tr>');
+                            $('<td scope="row">').text(row_no).appendTo(line);
+                            var details = $('<a>').attr('href', '#/registerreport/' + row.id + '/details')
+                                .append($('<i class="table_model_item">').text(row.register_name));
+                            $('<td>').append(details).appendTo(line);
+                            $('<td>').text(openDate).appendTo(line);
+                            $('<td>').text(closeDate).appendTo(line);
+                            var card = (row.tenders || []).find(function (item) { return item.method === 'card'; });
+                            [row.opening_float, row.register_amount, row.counted_cash, row.difference, card?.expected]
+                                .forEach(function (amount) {
+                                    var cell = $('<td class="text-right text-nowrap">').appendTo(line);
+                                    if (amount == null) cell.text('—');
+                                    else cell.text(currency + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                });
+                            table.children('tbody').append(line);
                         }
                     } else {
                         var registerreport = [];

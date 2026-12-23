@@ -1,4 +1,6 @@
 {
+  "Cash totals changed. Refresh and review the count before closing.": "Kontantbeløbene er ændret. Opdater og kontrollér optællingen før lukning.",
+  "Enter a reason for closing another till.": "Angiv en grund til at lukke en anden kasse.",
   "Saving quick items must be on or off": "Slå lagring til eller fra",
   "A \"from\" date is required": "En „fra“ -dato er påkrævet",
   "A branch cannot copy its catalogue from itself": "En filial kan ikke kopiere sit katalog fra sig selv",

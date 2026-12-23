@@ -1,4 +1,6 @@
 {
+  "Cash totals changed. Refresh and review the count before closing.": "现金总额已变更。请刷新并核对清点金额后再结账。",
+  "Enter a reason for closing another till.": "请输入关闭其他收银台的原因。",
   "Saving quick items must be on or off": "请开启或关闭保存功能",
   "A \"from\" date is required": "“起始” 日期为必填日期",
   "A branch cannot copy its catalogue from itself": "分支机构无法自行复制其目录",
