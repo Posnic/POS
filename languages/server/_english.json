@@ -3661,6 +3661,12 @@
   "UID is missing": [
     "src/controllers/customer-categories.controller.js"
   ],
+  "UPI (Razorpay verified)": [
+    "src/routes/mobile-pos.routes.js"
+  ],
+  "UPI (staff confirmed)": [
+    "src/routes/mobile-pos.routes.js"
+  ],
   "Unable to cancel this review. Check its status.": [
     "src/controllers/ask-posnic.controller.js"
   ],
