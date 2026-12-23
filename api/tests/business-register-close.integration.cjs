@@ -495,3 +495,42 @@ test('a pending refund prevents close and a same-shift split preserves the origi
   assert.deepEqual(saved.register_sales[0].multi_payment, { Cash: 24, Card: 30 });
   assert.equal((await f.repository.registercloseUpdate(close)).data.closing_expected, 124);
 });
+
+test('overnight close belongs once to the closing day in list, export and totals', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  f.repository.model.timeZone = 'America/New_York';
+  const active = await f.repository.registerReportPage({
+    starting_date: new Date(0),
+    ending_date: new Date(Date.now() + 60000),
+  });
+  assert.equal(active.list[0].id, String(f.sessionId));
+  await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+  });
+  await rows.updateOne(filter, {
+    $set: {
+      register_opendate: new Date('2026-11-01T03:59:00Z'),
+      register_closedate: new Date('2026-11-02T04:59:59.999Z'),
+    },
+  });
+  const range = {
+    register_id: (await rows.findOne(filter)).register_id,
+    starting_date: new Date('2026-11-01T04:00:00Z'),
+    ending_date: new Date('2026-11-02T04:59:59.999Z'),
+  };
+  const detail = await f.repository.getRegisterReportDetailsPage(range);
+  assert.equal(detail.data.common_details.expected_cash, 100);
+  const list = await f.repository.registerReportPage(range);
+  assert.equal(list.list[0].close_date, '11/01/2026 11:59 pm');
+  const history = await f.repository.registerSaleDetailsPage({ id: f.sessionId }, {});
+  assert.equal(history.details.register_closedate, list.list[0].close_date);
+  const prior = await f.repository.registerReportPage({
+    ...range,
+    starting_date: new Date(0),
+    ending_date: new Date(+range.starting_date - 1),
+  });
+  assert.equal(prior.list.length, 0);
+});

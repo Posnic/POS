@@ -5,7 +5,7 @@ const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
 const { ObjectId } = require('mongodb');
-const { formatRegisterDate } = require('../helpers/registers.helper');
+const { formatDate } = require('../utils/helpers');
 const {
   ERROR_MESSAGES,
   SUCCESS_MESSAGES,
@@ -180,14 +180,9 @@ class RegisterRepository {
     try {
       const baseModel = new BaseModel('registers');
 
-      const fromDate = baseModel.startingDate(
-        data.starting_date,
-        BaseModel.currentTimeZone || 'Asia/Kolkata'
-      );
-      const toDate = baseModel.endingDate(
-        data.ending_date,
-        BaseModel.currentTimeZone || 'Asia/Kolkata'
-      );
+      const timeZone = this.model.timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
+      const fromDate = baseModel.startingDate(data.starting_date, timeZone);
+      const toDate = baseModel.endingDate(data.ending_date, timeZone);
 
       const filters = [];
 
@@ -196,10 +191,11 @@ class RegisterRepository {
         filters.push({ register_id: new ObjectId(data.register_id) });
       }
 
-      // Add date filter
+      // The close is the financial event. Do not export an overnight shift twice.
       const dateFilter = {
         $or: [
           {
+            register_closedate: { $in: [null, ''] },
             register_opendate: {
               $gte: new Date(fromDate),
               $lte: new Date(toDate),
@@ -238,44 +234,8 @@ class RegisterRepository {
       const list = registers.map((register) => {
         const summary = reconciliation(register);
         const cash = summary.rows.find((row) => row.method === 'cash');
-        // Format dates
-        const openDate = register.register_opendate
-          ? new Date(register.register_opendate)
-              .toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              })
-              .replace(/\//g, '/') +
-            ' ' +
-            new Date(register.register_opendate)
-              .toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-              })
-              .toLowerCase()
-              .replace(' ', ' ')
-          : '';
-
-        const closeDate = register.register_closedate
-          ? new Date(register.register_closedate)
-              .toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              })
-              .replace(/\//g, '/') +
-            ' ' +
-            new Date(register.register_closedate)
-              .toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-              })
-              .toLowerCase()
-              .replace(' ', ' ')
-          : '';
+        const openDate = formatDate(register.register_opendate, { timeZone });
+        const closeDate = formatDate(register.register_closedate, { timeZone });
 
         return {
           open_date: openDate,
@@ -400,8 +360,10 @@ class RegisterRepository {
       const endingDate = agg.endingDate || null;
 
       const responseData = {
-        starting_date: startingDate ? formatRegisterDate(startingDate) : null,
-        ending_date: endingDate ? formatRegisterDate(endingDate) : null,
+        starting_date: startingDate
+          ? formatDate(startingDate, { timeZone: this.model.timeZone })
+          : null,
+        ending_date: endingDate ? formatDate(endingDate, { timeZone: this.model.timeZone }) : null,
         register_name: agg.register_name || data.registername || '',
         branch_name: agg.branch_name || '',
       };
@@ -1366,42 +1328,9 @@ class RegisterRepository {
         };
       }
 
-      // Format register details
-      const openDate = register.register_opendate
-        ? new Date(register.register_opendate)
-            .toLocaleDateString('en-US', {
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            })
-            .replace(/\//g, '/') +
-          ' ' +
-          new Date(register.register_opendate)
-            .toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase()
-        : '';
-
-      const closeDate = register.register_closedate
-        ? new Date(register.register_closedate)
-            .toLocaleDateString('en-US', {
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            })
-            .replace(/\//g, '/') +
-          ' ' +
-          new Date(register.register_closedate)
-            .toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase()
-        : '';
+      const timeZone = this.model.timeZone;
+      const openDate = formatDate(register.register_opendate, { timeZone });
+      const closeDate = formatDate(register.register_closedate, { timeZone });
 
       const details = {
         current_user: register.current_user || '',
@@ -1476,23 +1405,7 @@ class RegisterRepository {
 
       // Format sales data
       const list = paginatedSales.map((sale) => {
-        const saleDate = sale.date
-          ? new Date(sale.date)
-              .toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              })
-              .replace(/\//g, '/') +
-            ' ' +
-            new Date(sale.date)
-              .toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-              })
-              .toLowerCase()
-          : '';
+        const saleDate = formatDate(sale.date, { timeZone });
 
         // Prefer human-readable sale number stored on the
         // register_sales entry; fall back to lookup from the
@@ -1562,8 +1475,7 @@ class RegisterRepository {
 
       const filters = {
         $and: [
-          { register_opendate: { $gte: new Date(fromDate) } },
-          { register_closedate: { $lte: new Date(toDate) } },
+          { register_closedate: { $gte: new Date(fromDate), $lte: new Date(toDate) } },
           { register_id: new ObjectId(data.register_id) },
         ],
       };
@@ -1589,9 +1501,10 @@ class RegisterRepository {
       if (sessions.length) {
         const first = sessions[0];
         Object.assign(responseValue.common_details, {
-          starting_date: formatRegisterDate(first.register_opendate),
-          close_date: formatRegisterDate(
-            new Date(Math.max(...sessions.map((row) => Number(row.register_closedate))))
+          starting_date: formatDate(first.register_opendate, { timeZone: this.model.timeZone }),
+          close_date: formatDate(
+            new Date(Math.max(...sessions.map((row) => Number(row.register_closedate)))),
+            { timeZone: this.model.timeZone }
           ),
           branch_name: first.branch_name,
           register_name: first.register_name,

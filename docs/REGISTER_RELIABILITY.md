@@ -14,7 +14,7 @@ Only permitted roles may view financial reports or adjust a till. A manager over
 
 ## Reconciliation
 
-Use integer minor units at the opening currency scale. Legacy records without a scale retain hundredths. Use the outlet time zone for reporting and its rounding policy for the actual tender. For every payment include only cash received less change, plus paid-ins, less cash refunds and paid-outs. Include drops and expenses once when physical money leaves. Count collections when received. Keep card, UPI, transfer and custom tenders distinct. Variance equals counted minus expected.
+Use integer minor units at the opening currency scale. Legacy records without a scale retain hundredths. Assign a closed shift once to its closing date, including overnight shifts. An open shift appears by opening date. Include the full final minute selected in the date picker. Use the outlet time zone for reporting and its rounding policy for the actual tender. For every payment include only cash received less change, plus paid-ins, less cash refunds and paid-outs. Include drops and expenses once when physical money leaves. Count collections when received. Keep card, UPI, transfer and custom tenders distinct. Variance equals counted minus expected.
 
 Example in hundredths: 100 + (50 − 8) + 10 + 5 − 7 − 12 = 138. Counted 136.50 gives −1.50. The split also contributes 30 to card. Do not subtract change again from a net posting.
 

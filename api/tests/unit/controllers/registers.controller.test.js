@@ -330,6 +330,22 @@ describe('getcashField', () => {
 // =============================================================================
 
 describe('registerReportTable', () => {
+  test.each([
+    ['America/New_York', '2026/11/01', '2026-11-01T04:00:00Z', '2026-11-02T04:59:59.999Z'],
+    ['America/New_York', '2026/03/08', '2026-03-08T05:00:00Z', '2026-03-09T03:59:59.999Z'],
+    ['Asia/Kolkata', '2026/03/08', '2026-03-07T18:30:00Z', '2026-03-08T18:29:59.999Z'],
+    ['UTC', '2026/03/08', '2026-03-08T00:00:00Z', '2026-03-08T23:59:59.999Z'],
+  ])('resolve the entire outlet day in %s on %s', async (zone, day, first, last) => {
+    branchesService.getBranchById.mockResolvedValueOnce({ time_zone: zone });
+    sessionFilterUtil.applySessionFilter.mockImplementationOnce(async (_, range) => range);
+    const result = await ctrl.reportRange(
+      mockReq({
+        query: { starting_date: day + ' 12:00 AM ', ending_date: ' ' + day + ' 11:59 PM' },
+      })
+    );
+    expect(result).toEqual({ starting_date: new Date(first), ending_date: new Date(last) });
+  });
+
   const successResult = {
     status: true,
     list: [{ _id: VALID_REG_ID, register_name: 'POS-1', updated_date: new Date() }],
@@ -1040,8 +1056,8 @@ describe('getRegisterReportDetails', () => {
     await ctrl.getRegisterReportDetails(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.getRegisterReportDetailsPage).toHaveBeenCalledWith({
-      starting_date: '2025-01-01',
-      ending_date: '2025-12-31',
+      starting_date: new Date('2025-01-01'),
+      ending_date: new Date('2025-12-31'),
       register_id: VALID_REG_ID,
       see_all: true, // admin requester: managers see every session
     });
@@ -1098,8 +1114,8 @@ describe('getRegisterReportPdfDetails', () => {
     await ctrl.getRegisterReportPdfDetails(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(ctrl.service.getRegisterReportPdfDetails).toHaveBeenCalledWith({
-      starting_date: '2025-01-01',
-      ending_date: '2025-12-31',
+      starting_date: new Date('2025-01-01'),
+      ending_date: new Date('2025-12-31'),
       register_id: VALID_REG_ID,
       see_all: true, // admin requester: managers see every session
     });
