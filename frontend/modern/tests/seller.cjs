@@ -113,11 +113,14 @@ exports.exercise=async(page,db,session)=>{
             return [left,right,top,bottom,el.scrollWidth-el.clientWidth];
         });
         assert.ok(bounds[0]>=0 && bounds[1]<=width && bounds[2]>=0 && bounds[3]<=768 && bounds[4]<=1);
+        assert.ok(bounds[3]-bounds[2]<560);
         console.log('Seller picker',width,bounds);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/picker-'+width+'.png'});
         await page.keyboard.type('s014');
         assert.equal((await names()).length,1);
-        await press('Escape');
+        if(layout==='keyboard')await press('Enter');
+        else if(layout==='modern')await page.click(option);
+        else await press('Escape');
         await page.waitForSelector('.seller-picker:not([open])');
         assert.match(await page.$eval('.seller-trigger',el=>el.textContent),/Meena/);
     }

@@ -93,9 +93,30 @@
         },
       };
     }
-    const control = view ? view({ picker, input, message, clear, choose, scan, t }) : classicRoster();
+    // Only an explicit scan in this dialog can be cancelled by dismissing it.
+    // An item-field badge remains authoritative even if checkout opens the dialog.
+    let dialogScan;
+    function scanInDialog(code) {
+      scan(code);
+      if (pending && mode) dialogScan = generation;
+    }
+    const control = view
+      ? view({ picker, input, message, clear, choose, scan: scanInDialog, t })
+      : classicRoster();
     control.disabled = true;
-    const close = () => { if (picker.open) picker.close(); };
+    const close = () => {
+      if (!picker.open) return;
+      if (view && pending && dialogScan === generation) {
+        generation++;
+        pending = false;
+        control.disabled = false;
+        if (invalid) error(t("lang_choose_seller", "Choose salesperson"));
+        else apply(selected);
+      }
+      input.value = "";
+      control.close?.();
+      picker.close();
+    };
     picker.querySelector("button").onclick = close;
     if (view) picker.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !event.isComposing) {
@@ -110,11 +131,18 @@
       const r = picker.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
     };
-    picker.onclose = () => { if (!picker.open) { input.value = ""; control.close?.(); } };
+    picker.oncancel = (event) => {
+      event.preventDefault();
+      close();
+    };
     function openPicker() {
       if (!mount.isConnected || mount.hidden) return;
       if (!picker.open) picker.showModal();
-      if (view) { control.open(); input.focus(); return; }
+      if (view) {
+        control.open();
+        input.focus();
+        return;
+      }
       const r = trigger.getBoundingClientRect();
       picker.style.left = Math.max(8, Math.min(innerWidth - picker.offsetWidth - 8, r.right - picker.offsetWidth)) + "px";
       picker.style.top = Math.max(8, r.bottom + 8 + picker.offsetHeight < innerHeight ? r.bottom + 8 : r.top - picker.offsetHeight - 8) + "px";
@@ -123,7 +151,6 @@
     trigger.onclick = openPicker;
     mount.replaceChildren(trigger, picker);
     mount.hidden = false;
-
     function apply(p) {
       selected = p;
       const label = view ? t("lang_seller", "Seller") : host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
@@ -142,6 +169,11 @@
       message.textContent = "";
     }
     function selectPerson(p) {
+      // Picking the current name must not replace a scanned badge with a code.
+      if (selected?.badge && p && selected.id === p.id && !p.badge) {
+        apply(selected);
+        return;
+      }
       if (
         selected &&
         selected.code !== p?.code &&

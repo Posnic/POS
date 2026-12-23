@@ -1778,12 +1778,12 @@
 .modern-sale #seller-selection .seller-guide,
 .modern-sale #seller-selection .seller-help {
     display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between;
-    margin:13px 20px; font-size:.9rem; line-height:1.4; gap:6px;
+    flex-direction:row; padding:0; overflow:visible; margin:13px 20px; font-size:.9rem; line-height:1.4; gap:6px;
 }
 .modern-sale #seller-selection .seller-guide small { font-size:inherit; color:inherit; }
 .modern-sale #seller-selection .seller-options {
-    display:block; max-height:min(260px,38dvh); overflow:auto; overscroll-behavior:contain;
-    padding-inline:8px; border-block:var(--edge);
+    display:block; max-height:min(262px,38dvh); overflow:auto; overscroll-behavior:contain;
+    padding:0 8px; border-block:var(--edge);
 }
 .modern-sale #seller-selection .seller-options [role=option] {
     display:flex; align-items:center; flex-wrap:wrap; gap:6px 13px; padding:6px 14px; min-height:52px;
