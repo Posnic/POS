@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Umeokoa",
+  "lang_print_savings": "MRP · Bei · Umeokoa",
+  "lang_print_savings_help": "Umeokoa = Jumla MRP − Jumla kuu (Imejumuishwa kwenye bei (ndani ya bei))",
+  "lang_split_cash_upi": "Malipo ya kugawanya · Taslimu + UPI",
+  "lang_split_cash_upi_help": "1. Taslimu (Kiasi) → 2. UPI (Salio)",
+  "lang_split_setup": "Taslimu + UPI · Malipo → Kubali malipo ya kugawanya",
   "lang_add_stock": "Ongeza bidhaa",
   "lang_no_matching_items_try_another_name_or_code": "Hakuna vitu vinavyofanana. Jaribu jina lingine au msimbo.",
   "lang_posnic_2": "POSNIC",

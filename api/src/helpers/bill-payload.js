@@ -779,12 +779,44 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
      * needs the table before anything else. `extras` stays what it was - rows
      * a shop's own template added, which belong after the total.
      */
+    savings: undefined,
     serviceRows: extraRows(sale, branch, items),
     extras: [],
   };
   // Transfer documents have their own exact-allocation presentation, shared
   // with desktop history. Do not reconstruct them from rounded unit prices.
   if (!allocation) payload.receiptDocument = receiptDocument(sale, branch, payload);
+  if (
+    payload.receiptDocument &&
+    branch.print_savings === true &&
+    (sale.sales_total ?? sale.total) != null
+  ) {
+    const summary = require('./receipt-design').savings({
+      print_savings: true,
+      items: sale.items,
+      items_return: sale.items_return,
+      items_total: payload.total,
+      currencyDigits: payload.currencyDigits,
+    });
+    if (summary) {
+      const price = (amount) =>
+        (
+          payload.currency +
+          ' ' +
+          amount.toLocaleString(payload.numberLocale || 'en', {
+            minimumFractionDigits: payload.currencyDigits,
+            maximumFractionDigits: payload.currencyDigits,
+          })
+        ).trim();
+      payload.savings = {
+        rows: [
+          ['Product', 'MRP', 'Price'],
+          ...summary.rows.map((line) => [line.name, price(line.mrp), price(line.price)]),
+        ],
+        highlight: 'You saved ' + price(summary.saved),
+      };
+    }
+  }
   return payload;
 }
 
@@ -882,6 +914,7 @@ function receiptDocument(sale, branch, bill) {
       }))
     : [];
   doc.items = (sale.items || []).filter(billable).map((item) => ({
+    ...(item.receipt_mrp > 0 ? { receipt_mrp: item.receipt_mrp } : {}),
     item_name: item.item_name || item.name,
     item_quantity: num(item.item_quantity ?? item.quantity ?? item.qty),
     item_price: num(item.item_price ?? item.unit_price ?? item.item_base_price ?? item.price),

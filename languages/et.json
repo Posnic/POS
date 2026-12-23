@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Säästsite",
+  "lang_print_savings": "MRP · Hind · Säästsite",
+  "lang_print_savings_help": "Säästsite = Kokku MRP − Kokku kokku (Hinnas sisaldub (kaasa arvatud))",
+  "lang_split_cash_upi": "Jagatud makse · Sularaha + UPI",
+  "lang_split_cash_upi_help": "1. Sularaha (Kogus) → 2. UPI (Tasakaal)",
+  "lang_split_setup": "Sularaha + UPI · Maksed → Aktsepteeri jagatud makseid",
   "lang_add_stock": "Lisa laovaru",
   "lang_no_matching_items_try_another_name_or_code": "Sobivaid esemeid pole. Proovige mõnda muud nime või koodi.",
   "lang_posnic_2": "POSNIC",

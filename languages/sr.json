@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Уштедели сте",
+  "lang_print_savings": "MRP · Цена · Уштедели сте",
+  "lang_print_savings_help": "Уштедели сте = Укупно MRP − Veliki ukupan (Uključeno u cenu (uključeno))",
+  "lang_split_cash_upi": "Podeljeno plaćanje · Готовина + UPI",
+  "lang_split_cash_upi_help": "1. Готовина (Iznos) → 2. UPI (Balans)",
+  "lang_split_setup": "Готовина + UPI · Плаћања → Prihvatite podeljena plaćanja",
   "lang_add_stock": "Додај залихе",
   "lang_no_matching_items_try_another_name_or_code": "Nema odgovarajućih stavki. Pokušajte sa drugim imenom ili kodom.",
   "lang_posnic_2": "POSNIC",

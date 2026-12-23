@@ -410,8 +410,10 @@
       retail += mrp * qty;
       rows.push({ name: item.item_name || item.name || '', mrp, price: amount / qty });
     }
-    const saved = Math.round(retail * 100) - Math.round(total * 100);
-    return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / 100 } : null;
+    const digits = data.currencyDigits;
+    const scale = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? 10 ** digits : 100;
+    const saved = Math.round(retail * scale) - Math.round(total * scale);
+    return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / scale } : null;
   }
   function savingsHtml(data, translate, money, escape) {
     const summary = savings(data);
@@ -420,7 +422,7 @@
     const heading = [
       label('lang_product', 'Product'),
       label('lang_mrp', 'MRP'),
-      label('lang_receipt_price', 'Price'),
+      label('lang_price_title', 'Price'),
     ];
     const row = (cells, tag) =>
       '<tr>' +

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Εξοικονομήσατε",
+  "lang_print_savings": "MRP · Τιμή · Εξοικονομήσατε",
+  "lang_print_savings_help": "Εξοικονομήσατε = Σύνολο MRP − Γενικό Σύνολο (Περιλαμβάνεται στην τιμή (συμπεριλαμβάνεται))",
+  "lang_split_cash_upi": "Διαχωρισμένη πληρωμή · Μετρητά + UPI",
+  "lang_split_cash_upi_help": "1. Μετρητά (Ποσό) → 2. UPI (Ισορροπία)",
+  "lang_split_setup": "Μετρητά + UPI · Πληρωμές → Αποδοχή διαχωρισμένων πληρωμών",
   "lang_add_stock": "Προσθήκη αποθέματος",
   "lang_no_matching_items_try_another_name_or_code": "Δεν υπάρχουν αντίστοιχα αντικείμενα. Δοκιμάστε άλλο όνομα ή κωδικό.",
   "lang_posnic_2": "POSNIC",

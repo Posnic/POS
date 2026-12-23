@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "آپ کی بچت",
+  "lang_print_savings": "MRP · قیمت · آپ کی بچت",
+  "lang_print_savings_help": "آپ کی بچت = کل MRP − گرینڈ ٹوٹ (قیمت میں شامل (شامل))",
+  "lang_split_cash_upi": "تقسیم کی ادائیگی · نقد + UPI",
+  "lang_split_cash_upi_help": "1. نقد (رقم) → 2. UPI (توازن)",
+  "lang_split_setup": "نقد + UPI · ادائیگیاں → اسپلٹ ادائیگی قبول",
   "lang_add_stock": "اسٹاک شامل کریں",
   "lang_no_matching_items_try_another_name_or_code": "کوئی مماثل اشیاء نہیں۔ دوسرا نام یا کوڈ آزمائیں۔",
   "lang_posnic_2": "POSNIC",

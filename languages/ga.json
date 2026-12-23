@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Shábháil tú",
+  "lang_print_savings": "MRP · Praghas · Shábháil tú",
+  "lang_print_savings_help": "Shábháil tú = Iomlán MRP − Iomlán Mór (San áireamh sa phraghas (san áireamh))",
+  "lang_split_cash_upi": "Íocaíocht Roinnte · Airgead tirim + UPI",
+  "lang_split_cash_upi_help": "1. Airgead tirim (Méid) → 2. UPI (Cothromaíocht)",
+  "lang_split_setup": "Airgead tirim + UPI · Íocaíochtaí → Glac le híocaíochtaí scoil",
   "lang_add_stock": "Cuir stoc leis",
   "lang_no_matching_items_try_another_name_or_code": "Gan aon earraí meaitseála. Bain triail as ainm nó cód eile.",
   "lang_posnic_2": "POSNIC",

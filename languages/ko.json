@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "절약한 금액",
+  "lang_print_savings": "MRP · 가격 · 절약한 금액",
+  "lang_print_savings_help": "절약한 금액 = 합계 MRP − 총 합계 (가격에 포함됨 (포함))",
+  "lang_split_cash_upi": "분할 지급 · 현금 + UPI",
+  "lang_split_cash_upi_help": "1. 현금 (금액) → 2. UPI (밸런스)",
+  "lang_split_setup": "현금 + UPI · 결제 → 분할 결제 수락",
   "lang_add_stock": "재고 추가",
   "lang_no_matching_items_try_another_name_or_code": "일치하는 항목이 없습니다.다른 이름이나 코드를 입력해 보세요.",
   "lang_posnic_2": "POSNIC",

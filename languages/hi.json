@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "आपकी बचत",
+  "lang_print_savings": "रसीद पर MRP, बिक्री मूल्य और कुल बचत दिखाएँ",
+  "lang_print_savings_help": "हर उत्पाद का कर सहित MRP होना चाहिए। बचत होने पर ही राशि दिखेगी।",
+  "lang_split_cash_upi": "विभाजित भुगतान · नकद + UPI",
+  "lang_split_cash_upi_help": "नकद राशि दर्ज करें और बाकी के लिए UPI चुनें।",
+  "lang_split_setup": "नकद + UPI · भुगतान → विभाजित भुगतान स्वीकार करें",
   "lang_add_stock": "स्टॉक जोड़ें",
   "lang_no_matching_items_try_another_name_or_code": "मेल खाने वाला कोई आइटम नहीं। कोई दूसरा नाम या कोड आज़माएँ।",
   "lang_posnic_2": "POSNIC",

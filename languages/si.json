@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "ඔබේ ඉතිරිය",
+  "lang_print_savings": "MRP · මිල · ඔබේ ඉතිරිය",
+  "lang_print_savings_help": "ඔබේ ඉතිරිය = එකතුව MRP − මුළු එකතුව (මිලට ඇතුළත් වේ (බදු සහිත මිල))",
+  "lang_split_cash_upi": "බෙදූ ගෙවීම · මුදල් + UPI",
+  "lang_split_cash_upi_help": "1. මුදල් (මුදල) → 2. UPI (ශේෂය)",
+  "lang_split_setup": "මුදල් + UPI · ගෙවීම් → බෙදූ ගෙවීම් පිළිගන්න",
   "lang_add_stock": "තොග එකතු කරන්න",
   "lang_no_matching_items_try_another_name_or_code": "ගැලපෙන අයිතම නොමැත. වෙනත් නමක් හෝ කේතයක් උත්සාහ කරන්න.",
   "lang_posnic_2": "POSNIC",

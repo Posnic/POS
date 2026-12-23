@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Kursyet",
+  "lang_print_savings": "MRP · Çmimi · Kursyet",
+  "lang_print_savings_help": "Kursyet = Gjithsej MRP − Totali i madh (Përfshirë në çmim (përfshirë))",
+  "lang_split_cash_upi": "Pagesa e ndarë · Para në dorë + UPI",
+  "lang_split_cash_upi_help": "1. Para në dorë (Shuma) → 2. UPI (Bilanci)",
+  "lang_split_setup": "Para në dorë + UPI · Pagesat → Pranoni pagesa të ndarë",
   "lang_add_stock": "Shto stok",
   "lang_no_matching_items_try_another_name_or_code": "Nuk ka artikuj që përputhen. Provoni një emër ose kod tjetër.",
   "lang_posnic_2": "POSNIC",
