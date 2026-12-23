@@ -12,6 +12,14 @@
         if (tag === 'li') el.dir = 'auto';
         return el;
     }
+    // The recovery link can open before the language pack finishes loading.
+    // Let the existing translator update only text, without replacing focused controls.
+    // Keep the key and English fallback first for the translation catalog.
+    function text(key, fallback, tag, className) {
+        var el=node(tag, PosnicPro.i18n && PosnicPro.i18n.apply ? fallback : t(key,fallback), className);
+        el.setAttribute('data-t',key);
+        return el;
+    }
     function entries() { return PosnicPro.sales.submissionJournal().pending(); }
     function identity(entry) { return entry.owner + ':' + entry.id; }
     function current(entry) {
@@ -61,6 +69,43 @@
             });
         } catch (error) { PosnicPro.alert('error', error.message); }
     }
+    function setting(name) {
+        try { return PosnicPro.local && PosnicPro.local.get(name) || undefined; }
+        catch (error) { return undefined; }
+    }
+    function reviewLocale() {
+        var language=setting('language_code') || document.documentElement.lang;
+        try { return language ? Intl.getCanonicalLocales(language.replace(/_/g,'-'))[0] : undefined; }
+        catch (error) { return undefined; }
+    }
+    function timestamp(createdAt, locale) {
+        var date=new Date(createdAt);
+        if (!Number.isFinite(date.getTime())) return node('span','');
+        var time=node('time');
+        time.dateTime=date.toISOString();
+        var zone=setting('timezone');
+        var options={dateStyle:'medium',timeStyle:'long'};
+        if (zone && zone!=='null' && zone!=='undefined') options.timeZone=zone;
+        try { time.textContent=new Intl.DateTimeFormat(locale,options).format(date); }
+        catch (error) {
+            // A malformed branch setting must not block review or silently imply branch time.
+            options.timeZone='UTC';
+            time.textContent=new Intl.DateTimeFormat(locale,options).format(date);
+        }
+        return time;
+    }
+    function amount(entry, locale) {
+        var raw=String(entry.payload.sales_total), money=entry.money;
+        // Older requests have no currency snapshot. Never guess from the current branch.
+        if (!money || !Number.isInteger(money.digits) || money.digits<0 || money.digits>6 ||
+            typeof money.currency!=='string' || !/^[A-Z]{3}$/.test(money.currency) || !/^-?\d+(\.\d+)?$/.test(raw)) return raw;
+        var fraction=raw.split('.')[1] || '';
+        if (/[1-9]/.test(fraction.slice(money.digits)) || raw.replace(/[-.]/g,'').length>15) {
+            return money.currency+' '+raw;
+        }
+        return new Intl.NumberFormat(locale,{style:'currency',currency:money.currency,
+            minimumFractionDigits:money.digits,maximumFractionDigits:money.digits}).format(Number(raw));
+    }
     function focusTitle() {
         var heading=dialog.querySelector('#desktop-recovery-title');
         heading.tabIndex=-1;
@@ -70,28 +115,38 @@
         if (!dialog) return;
         renderedOrders=undefined;
         dialog.replaceChildren();
-        var heading=node('h4',t('lang_pending_submissions','Pending submissions'));
+        var heading=text('lang_pending_submissions','Pending submissions','h4');
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
         dialog.dir=document.documentElement.dir || 'ltr';
-        dialog.appendChild(node('p',t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.'),'text-muted'));
+        dialog.appendChild(text('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','p','text-muted'));
         try {
-            var saved=entries();
+            var saved=entries(), locale=reviewLocale();
             renderedOrders=JSON.stringify(saved.map(identity));
-            if (!saved.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
+            if (!saved.length) dialog.appendChild(text('lang_no_pending_submissions','No pending submissions.','p'));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                section.appendChild(node('h5',entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
-                section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
+                if (entry.payload.table_number) {
+                    var table=node('h5');
+                    table.append(text('lang_table','Table','span'),' ',node('bdi',entry.payload.table_number));
+                    section.appendChild(table);
+                } else section.appendChild(text('lang_printsale','Sale','h5'));
+                var when=node('p');
+                when.appendChild(timestamp(entry.createdAt,locale));
+                section.appendChild(when);
                 var list=node('ul');
                 (entry.payload.items||[]).forEach(function(item){
                     list.appendChild(node('li',String(item.item_quantity||item.quantity||1)+' × '+String(item.item_name||item.name||item.item_id||'')+(item.item_description||item.item_note ? ' · '+String(item.item_description||item.item_note) : '')));
                 });section.appendChild(list);
-                section.appendChild(node('p',t('lang_total','Total')+': '+String(entry.payload.sales_total)));
-                var send=node('button',t('lang_retry','Retry'),'btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
+                var total=node('p');
+                total.append(text('lang_total','Total','span'),': ');
+                total.appendChild(node('bdi',amount(entry,locale)));
+                section.appendChild(total);
+                var send=text('lang_retry','Retry','button','btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
                 send.addEventListener('click',function(){retry(entry);});section.appendChild(send);dialog.appendChild(section);
             });
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }
-        var close=node('button',t('lang_close','Close'),'btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        var close=text('lang_close','Close','button','btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
     }
     function show() {
         if(!dialog){
