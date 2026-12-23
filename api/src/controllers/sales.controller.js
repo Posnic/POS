@@ -168,16 +168,17 @@ const estimateManualDiscountPct = (payload) => {
   return maxPct;
 };
 
-const collectSaleAuditChanges = async (payload, existingSale = null) => {
+const collectSaleAuditChanges = (payload, existingSale = null) => {
   const incoming = auditItems(payload);
   const oldItems = auditItems(existingSale);
-  const oldById = new Map(oldItems.map((item) => [auditItemId(item), item]));
+  const key = (item) => String(item.line_id || auditItemId(item));
+  const oldById = new Map(oldItems.map((item) => [key(item), item]));
   const priceChanges = [];
   const discounts = [];
 
   incoming.forEach((item) => {
     const id = auditItemId(item);
-    const oldItem = oldById.get(id);
+    const oldItem = oldById.get(key(item));
     const oldPrice = oldItem
       ? auditItemPrice(oldItem)
       : auditFirstNumber(item?.audit_original_price);
@@ -216,7 +217,10 @@ const collectSaleAuditChanges = async (payload, existingSale = null) => {
 
   const oldExtra = auditNumber(existingSale?.extra_discount);
   const newExtra = auditNumber(payload?.extra_discount);
-  if (newExtra > 0 && newExtra !== oldExtra) {
+  if (
+    newExtra > 0 &&
+    (newExtra !== oldExtra || payload.extra_discount_type !== existingSale?.extra_discount_type)
+  ) {
     discounts.push({
       type: 'extra_discount',
       old_value: oldExtra,
@@ -780,11 +784,41 @@ class SalesController extends BaseController {
       // Allowed to discount - but the role may cap how deep (0 = no cap).
       const pos = (req.user && req.user.access && req.user.access.pos) || {};
       const cap = Number(pos.discount_max_percent) || 0;
-      if (cap <= 0 || estimateManualDiscountPct(payload) <= cap) return false;
+      if (
+        cap <= 0 ||
+        (auditChanges.manualPercent ?? estimateManualDiscountPct(payload)) <= cap + 1e-9
+      )
+        return false;
     }
     const token =
       (payload && payload.approval_token) || (req.body && req.body.approval_token) || null;
-    return !isApprovedFor(token, 'discount_apply', req.user && req.user._id);
+    if (!isApprovedFor(token, 'discount_apply', req.user && req.user._id)) return true;
+    const proof = require('../utils/approval-token.util').verifyApproval(token);
+    return !proof?.discount_scope || proof.discount_scope !== auditChanges.approvalScope;
+  }
+
+  reviewDiscounts(req, payload, auditChanges, previous) {
+    // Snapshot the submitted basket before the coupon and loyalty handlers
+    // normalize the mutable payload. A token never authorizes another branch.
+    if (payload.approval_token || req.body?.approval_token) {
+      auditChanges.approvalScope = require('../services/checkout-discounts').scope(
+        this.resolveBranchContext(req).branch_id,
+        payload
+      );
+    }
+    return (lines) => {
+      const review = require('../services/checkout-discounts').review(lines, payload, previous);
+      auditChanges.discounts = review.changes;
+      auditChanges.manualPercent = review.percent;
+      if (this.discountNeedsApproval(req, payload, auditChanges)) {
+        return {
+          status: false,
+          accessRejected: true,
+          message: ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL,
+        };
+      }
+      return null;
+    };
   }
 
   canOverrideCounterPrice(req, payload = {}) {
@@ -938,12 +972,8 @@ class SalesController extends BaseController {
       if (payload.business_decision_id && processValue !== 'Add') {
         return res.status(422).json({ error: { code: 'unsupported_discount_combination' } });
       }
-      if (
-        processValue !== 'Hold' &&
-        !payload.business_decision_id &&
-        this.discountNeedsApproval(req, payload, auditChanges)
-      ) {
-        return this.error(res, ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL, 403);
+      if (processValue !== 'Hold' && !payload.business_decision_id) {
+        context.reviewDiscounts = this.reviewDiscounts(req, payload, auditChanges);
       }
 
       // Validate any loyalty redemption and coupon BEFORE the sale is priced, so
@@ -1096,6 +1126,7 @@ class SalesController extends BaseController {
               : 'Stock changed during checkout.',
           });
         }
+        if (result.accessRejected) return this.error(res, result.message, 403);
         if (decisionOptions && result.decisionError) {
           return res
             .status(result.decisionError.status)
@@ -1184,6 +1215,10 @@ class SalesController extends BaseController {
 
   // Create a new sale
   async create(req, res, next) {
+    // The discount grant only governs reductions. It cannot authorize a sale.
+    if (!this.checkPermission('sales', 'write', req.user)) {
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    }
     return this.createOrHoldInternal(req, res, next, {
       processOverride: null,
       successMessage: SUCCESS_MESSAGES.SALE_ADDED,
@@ -1266,9 +1301,7 @@ class SalesController extends BaseController {
         );
       const auditChanges = await collectSaleAuditChanges(payload, existingSale);
 
-      if (this.discountNeedsApproval(req, payload, auditChanges)) {
-        return this.error(res, ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL, 403);
-      }
+      context.reviewDiscounts = this.reviewDiscounts(req, payload, auditChanges, existingSale);
 
       // Delegate Edit business logic to salesService.processSale (PHP
       // salesInsertUpdate parity for $process = 'Edit').
@@ -1288,7 +1321,7 @@ class SalesController extends BaseController {
         return this.error(
           res,
           result.message || ERROR_MESSAGES.SALES_NOT_UPDATED,
-          400,
+          result.accessRejected ? 403 : 400,
           result.data
         );
       }

@@ -1190,6 +1190,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "A kampány költségvetése és a visszaváltási szabályok rögzítve vannak. Hozzon létre egy új kódot a módosításhoz.",
   "The cart or offer changed. Apply the coupon again before payment.": "A kosár vagy az ajánlat megváltozott. Fizetés előtt alkalmazza újra a kupont.",
   "The catalog changed during import. ": "A katalógus megváltozott az importálás során.",
+  "The catalogue discount changed. Refresh the item before saving.": "A katalóguskedvezmény megváltozott. Mentés előtt frissítse a tételt.",
   "The customer report changed. Run it again before downloading.": "Megváltozott az ügyféljelentés. A letöltés előtt futtassa újra.",
   "The figures changed. Run the health report again before downloading.": "A számok megváltoztak. A letöltés előtt futtassa újra az állapotjelentést.",
   "The invoice balance changed. Refresh and review the payment.": "A számla egyenlege megváltozott. Frissítse és tekintse át a fizetést.",
