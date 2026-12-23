@@ -25,6 +25,8 @@ module.exports=async function customerKeys(page){
     assert.equal(await active(),true);
     assert.equal(await page.$eval(input,el=>el.value),'Pending customer');
     await press('Escape');
+    assert.equal(await page.evaluate(()=>document.querySelector('#customer-picker').open),false);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
     console.log('F3 cancellation restored scanner and customer search');
     const path='/customers/getCustomersAjaxList';
     const pending=new Map();
