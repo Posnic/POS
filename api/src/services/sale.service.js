@@ -334,12 +334,19 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    // Apply the outlet policy only to counter sales, after idempotent replay.
+    // Invoice booking and extension orders have their own payment authorities.
+    const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterBranch = context.branchSettings;
+    if (counter && counterBranch?.cash_register_enable === false) {
+      data = { ...data, register_id: '' };
+    }
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { acquire: !(preview || preparePaidEdit), branchId, licenseId }
       );
       if (!registerSession.status) {
         return {
@@ -1272,12 +1279,31 @@ const processSale = async (
 
     const currencyPolicy = require('../utils/currency').policy(context.branchSettings);
     const cashTender = {};
-    if (context.cashReceivedMinor !== undefined) {
-      const change =
-        context.cashReceivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+    let receivedMinor = context.cashReceivedMinor;
+    if (
+      receivedMinor === undefined &&
+      context.counterCheckout &&
+      process === 'Add' &&
+      id === '' &&
+      data.cash_received != null &&
+      String(data.payment_mode).toLowerCase() === 'cash' &&
+      Object.keys(data.multi_payment || {}).every((mode) => mode.toLowerCase() === 'cash') &&
+      String(data.wallet_check) !== 'true' &&
+      String(data.partial_check) !== 'true' &&
+      String(data.unpaid) !== 'true' &&
+      data.sale_method !== 'Table-Order'
+    ) {
+      try {
+        receivedMinor = require('../utils/currency').toMinor(data.cash_received, currencyPolicy);
+      } catch {
+        return { status: false, message: 'Check the cash received amount.' };
+      }
+    }
+    if (receivedMinor !== undefined) {
+      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
       if (change < 0)
         return { status: false, message: 'Cash received is below the current sale total.' };
-      cashTender.cash_received = context.cashReceivedMinor / currencyPolicy.factor;
+      cashTender.cash_received = receivedMinor / currencyPolicy.factor;
       cashTender.change_due = change / currencyPolicy.factor;
     }
 
@@ -1421,6 +1447,22 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    if (
+      counter &&
+      !preview &&
+      counterBranch?.cash_register_enable !== false &&
+      counterBranch?.register?.length &&
+      !data.register_id &&
+      (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid')
+    ) {
+      return {
+        status: false,
+        accessRejected: true,
+        data: { code: 'register_unavailable' },
+        message: 'Open or resume a register at this outlet before taking payment.',
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;
@@ -1946,6 +1988,19 @@ const processSale = async (
     // have been validated. Return the exact core document before any sale write.
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
+    const parking = process === 'Hold' && data.billing_transaction_id?.startsWith('assist-hold-');
+    const registerEntry = {
+      date: mongo_date,
+      register_amount: paymentStatus === 'Partialy Paid' ? paidAmount : salesTotalForDoc,
+      register_discount: parseFloat(sale_discount_amount),
+      register_tax: parseFloat(sale_tax_amount),
+      registerItems_return_total: 0,
+      register_paymentmode:
+        paymentStatus === 'Unpaid' || process === 'Hold' ? 'Pending' : data.payment_mode,
+      multi_payment:
+        paymentStatus === 'Unpaid' || process === 'Hold' ? [] : data.multi_payment || [],
+    };
+    let checkout;
     let result;
     if (id === '') {
       if (assistPosting && verifyAssistCheckout) {
@@ -2027,15 +2082,49 @@ const processSale = async (
           }
           beforeInsert = creditReservation.beginInsert;
         }
+        let reservedSaleId;
+        if (data.register_id && !parking) {
+          reservedSaleId = finalSaleData._id || new ObjectId();
+          checkout = await registerRepository.reserveCheckout({
+            registerId: data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            sale: reservedSaleId,
+            entry: registerEntry,
+          });
+          if (!checkout)
+            throw Object.assign(new Error('Register changed before payment.'), {
+              registerChanged: true,
+            });
+        }
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
             const pv = context.salesPrefix || 'INV';
             return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
           },
-          { beforeInsert }
+          { beforeInsert, reservedSaleId }
         );
       } catch (error) {
+        if (checkout) {
+          if (
+            error.code === 11000 ||
+            error.code === 121 ||
+            error.name === 'ValidationError' ||
+            error.reservationInterrupted
+          ) {
+            await checkout.cancel();
+          } else {
+            // A lost response can follow a successful insert. Preserve both reservations.
+            return {
+              status: false,
+              stockUncertain: true,
+              message: 'Check Sales History and the register before retrying this payment.',
+            };
+          }
+        }
         if (error.reservationInterrupted) return { status: false, reservationInterrupted: true };
         if (error.checkoutUncertain)
           return {
@@ -2064,6 +2153,7 @@ const processSale = async (
             await itemRepository.updateStock(reservation.itemId, reservation.quantity);
           }
         }
+        if (error.registerChanged) return { status: false, message: error.message };
         if (error.code === 11000 && error.keyPattern?.single_use_coupon) {
           return {
             status: false,
@@ -2396,39 +2486,23 @@ const processSale = async (
     // On an ambiguous save, the register keeps its reservation until the
     // close workflow has checked the actual persisted sale.
     if (settlement) await settlement.finish();
-    const parking = process === 'Hold' && data.billing_transaction_id?.startsWith('assist-hold-');
-    if (data.register_id && !parking && !resumingParked) {
-      const registerData = {
-        // Internal Mongo ObjectId reference for cleanup / linkage
-        sales_id: saleId,
-        // Human-readable sale number for UI (e.g. SDS000123)
-        sale_no: salePrefixedId,
-        date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
-        registerItems_return_total: 0.0,
-        register_paymentmode: data.payment_mode,
-        multi_payment: data.multi_payment || [],
-      };
-
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
-        });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          registerId: data.register_id,
-          branchId,
-          licenseId,
-          registerData,
-        });
+    if (checkout) {
+      // A committed bill must not be charged again on a posting timeout.
+      // The durable reservation also allows close to replay this publication.
+      try {
+        await checkout.finish(salePrefixedId);
+      } catch {
+        console.warn('Register publication pending reconciliation.');
       }
+    } else if (data.register_id && !parking && !resumingParked && id !== '') {
+      const registerData = { ...registerEntry, sales_id: saleId, sale_no: salePrefixedId };
+      await registerRepository.updateSaleRegisterEntry({
+        saleId: id,
+        registerId: data.register_id,
+        branchId,
+        licenseId,
+        registerData,
+      });
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
@@ -2654,6 +2728,16 @@ const processSale = async (
         };
     }
     const answer = await savedAnswer(saleId, salePrefixedId, false, cashTender);
+    // Duplicate submissions return earlier via savedAnswer. Receipts, reprints,
+    // holds and edits to a previously paid invoice never authorize a pulse.
+    if (
+      !extensionStock &&
+      process !== 'Hold' &&
+      paymentStatus !== 'Unpaid' &&
+      paidAmount > 0 &&
+      (id === '' || resumingParked || existingSale?.payment_status === 'Unpaid')
+    )
+      answer.data.drawerSale = String(saleId);
     if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
       const receipts = require('./automatic-receipt');
       const phone = receipts.recipient(pricingBranch, finalSaleData, customer);
