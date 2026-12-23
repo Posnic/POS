@@ -288,6 +288,15 @@ test('20 consecutive shifts reconcile net tender and admit only one close each',
     const close = { cash_register_id: id, lock_device_id: 'till-a', require_close_reason: true };
     assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
     close.closing_reason = 'Count verified twice';
+    for (const reviewed_cash of [
+      { expected: 138, counted: null },
+      { expected: 138, counted: 0 },
+      { expected: 137, counted: 136.5 },
+    ]) {
+      const stale = await f.repository.registercloseUpdate({ ...close, reviewed_cash });
+      assert.equal(stale.statusCode, 409);
+    }
+    close.reviewed_cash = { expected: 138, counted: 136.5 };
     const results = await Promise.all([0, 1].map(() => f.repository.registercloseUpdate(close)));
     assert.equal(results.filter((r) => r.status).length, 1);
     const saved = await rows.findOne(filter);
@@ -533,4 +542,206 @@ test('overnight close belongs once to the closing day in list, export and totals
     ending_date: new Date(+range.starting_date - 1),
   });
   assert.equal(prior.list.length, 0);
+});
+
+test('manager recovery needs a reason and preserves the cashier and device history', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const original = await rows.findOne(filter);
+  const transfer = {
+    register_Id: String(original.register_id),
+    resume_session_id: f.sessionId,
+    lock_device_id: 'till-b',
+  };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await f.repository.registeraddInsert(transfer)).status, true);
+  const manager = { ...f.user, _id: new ObjectId(), usertype: 'manager' };
+  f.repository.model.user = manager;
+  const close = {
+    cash_register_id: f.sessionId,
+    lock_device_id: 'office',
+    request_user_role: 'manager',
+    closing_reason: '  ',
+  };
+  assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
+  close.closing_reason = 'Till offline, counted with cashier';
+  assert.equal((await f.repository.registercloseUpdate(close)).status, true);
+  const saved = await rows.findOne(filter);
+  assert.equal(String(saved.current_user_id), String(f.user._id));
+  assert.equal(String(saved.register_closed_by), String(manager._id));
+  assert.equal(saved.closing_reason, close.closing_reason);
+  assert.equal(saved.closing_override, true);
+  assert.equal(saved.device_transfers.length, 1);
+  assert.equal(saved.device_transfers[0].from, 'till-a');
+  assert.equal(saved.device_transfers[0].to, 'till-b');
+  assert.equal(String(saved.device_transfers[0].actor), String(f.user._id));
+  assert.equal(saved.opening_float, 100);
+});
+
+test('manager close cannot race a device transfer after reading the journal', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const id = new ObjectId(f.sessionId);
+  f.repository.model.user = { ...f.user, usertype: 'manager', _id: new ObjectId() };
+  f.repository.model.getCollection = async () => ({
+    findOne: (...args) => rows.findOne(...args),
+    updateOne: async (...args) => {
+      await rows.updateOne({ _id: id }, { $set: { lock_device_id: 'till-b' } });
+      return rows.updateOne(...args);
+    },
+  });
+  const result = await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'office',
+    request_user_role: 'manager',
+    closing_reason: 'Count verified',
+  });
+  assert.equal(result.statusCode, 409);
+  assert.equal((await rows.findOne({ _id: id })).register_status, 'Opened');
+});
+
+test('deleting a receipt leaves posted cash and the frozen close history intact', async () => {
+  const f = await fixture();
+  const scope = { license: f.user.license, branch_id: new ObjectId(f.branchId) };
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const sales = db.collection('sales');
+  const repository = require('../src/repositories/sale.repository');
+  BaseModel.currentBranch = scope.branch_id;
+  BaseModel.license = scope.license;
+  BaseModel.loggedUser = f.user._id;
+  await db
+    .collection('branches')
+    .updateOne({ _id: scope.branch_id }, { $set: { module_recyclebin_enable: true } });
+  const ids = [new ObjectId(), new ObjectId()];
+  const entries = ids.map((sales_id) => ({
+    sales_id,
+    register_paymentmode: 'Cash',
+    register_amount: 21,
+  }));
+  await sales.insertMany(
+    ids.map((_id) => ({
+      ...scope,
+      _id,
+      payment_status: 'Paid',
+      cashregister_id: f.sessionId,
+      sales_total: 21,
+      items: [],
+    }))
+  );
+  await rows.updateOne(filter, { $set: { register_sales: entries } });
+  const remove = async (id) => {
+    const result = await repository.deleteSales([String(id)], { requireRecycleBackup: true });
+    assert.equal(result.status, true, result.message);
+    assert.equal(await sales.countDocuments({ _id: id }), 0);
+    assert.equal(await db.collection('recycle_bin').countDocuments({ _id: id }), 1);
+  };
+  await remove(ids[0]);
+  const open = await rows.findOne(filter);
+  const close = await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+  });
+  assert.equal(close.status, true);
+  const before = await f.repository.getCashRegisterModel(f.sessionId);
+  await remove(ids[1]);
+  const after = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.deepEqual(after.data.reconciliation, before.data.reconciliation);
+  assert.deepEqual(open.register_sales, entries);
+  assert.deepEqual((await rows.findOne(filter)).register_sales, entries);
+  assert.equal(close.data.closing_expected, 142);
+  assert.equal(after.data.reconciliation.transactions, 2);
+});
+
+test('legacy paid-ins and paid-outs survive the first new movement, retry and close', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const where = { _id: new ObjectId(f.sessionId) };
+  const legacy = { cashin_amount: '15.75', cashout_amount: 4.25 };
+  await rows.updateOne(where, { $set: legacy, $unset: { cashInOutDetail: '' } });
+  const before = await rows.findOne(where);
+  const model = new (require('../src/models/register.model'))();
+  f.repository.model.getSelectFields = () => model.getSelectFields(model.fields);
+  const report = async () =>
+    (await f.repository.cashRegisterOpenManualModel(String(before.register_id))).data;
+  const view = await report();
+  const balance = await require('../src/services/ai-assist-registers').read(
+    { db, tenantContext: { branchId: before.branch_id, licenseId: before.license } },
+    { timeZone: 'Asia/Kolkata' },
+    'cash_balance',
+    'today'
+  );
+  assert.equal(balance.presentation.stats[1][1], '111.50');
+  const reprint = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.equal(reprint.data.reconciliation.rows[0].expected, 111.5);
+  assert.deepEqual(await rows.findOne(where), before);
+  assert.equal(view.paymentTally.Cash, 111.5);
+  assert.equal(view.cashInOutDetail[0].legacy_summary, true);
+  const post = {
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+    movement_id: 'legacy-out-001',
+    out_amount: 10,
+  };
+  assert.equal((await f.repository.registerInOutDetail(post)).status, true);
+  assert.equal((await f.repository.registerInOutDetail(post)).duplicate, true);
+  assert.equal((await report()).paymentTally.Cash, 101.5);
+  const correction = {
+    register_id: f.sessionId,
+    lock_device_id: 'till-a',
+    reason: 'Verified count',
+  };
+  assert.equal((await f.repository.deleteCashInOut({ ...correction, index: 0 })).statusCode, 409);
+  assert.equal((await f.repository.deleteCashInOut({ ...correction, index: 1 })).status, true);
+  const closed = await f.repository.registercloseUpdate(post);
+  assert.equal(closed.data.closing_expected, 111.5);
+  const saved = await rows.findOne(where);
+  assert.equal(saved.cashin_amount, legacy.cashin_amount);
+  assert.equal(saved.cashout_amount, legacy.cashout_amount);
+  assert.equal(saved.cashInOutDetail.length, 3);
+  const summary = require('../src/helpers/register-tally').reconciliation(saved);
+  assert.equal(summary.cashIn, 25.75);
+  assert.equal(summary.cashOut, 14.25);
+});
+
+test('legacy totals remain in the close after an immediate paid-out without a report read', async () => {
+  for (const detail of [undefined, null, []]) {
+    const f = await fixture();
+    const rows = db.collection('cashregister');
+    const filter = { _id: new ObjectId(f.sessionId) };
+    const update = { $set: { cashin_amount: 20, cashout_amount: 8 } };
+    if (detail === undefined) update.$unset = { cashInOutDetail: '' };
+    else update.$set.cashInOutDetail = detail;
+    await rows.updateOne(filter, update);
+    const request = { cash_register_id: f.sessionId, lock_device_id: 'till-a', out_amount: 5 };
+    assert.equal((await f.repository.registerInOutDetail(request)).status, true);
+    // An existing journal is authoritative even when empty.
+    assert.equal(
+      (await f.repository.registercloseUpdate(request)).data.closing_expected,
+      detail ? 95 : 107
+    );
+  }
+});
+
+test('an old writer changing legacy totals invalidates a racing movement or close', async () => {
+  for (const action of ['registerInOutDetail', 'registercloseUpdate']) {
+    const f = await fixture();
+    const rows = db.collection('cashregister');
+    const filter = { _id: new ObjectId(f.sessionId) };
+    await rows.updateOne(filter, { $set: { cashin_amount: 3 }, $unset: { cashInOutDetail: '' } });
+    f.repository.model.getCollection = async () => ({
+      findOne: async (...args) => {
+        const row = await rows.findOne(...args);
+        await rows.updateOne(filter, { $set: { cashout_amount: 12 } });
+        return row;
+      },
+      updateOne: (...args) => rows.updateOne(...args),
+    });
+    const request = { cash_register_id: f.sessionId, lock_device_id: 'till-a', out_amount: 100 };
+    assert.equal((await f.repository[action](request)).statusCode, 409);
+    const saved = await rows.findOne(filter);
+    assert.equal(saved.register_status, 'Opened');
+    assert.equal(saved.cashInOutDetail, undefined);
+  }
 });

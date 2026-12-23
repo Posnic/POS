@@ -30,6 +30,10 @@ test('scan, create and continuously receive through the browser and inventory se
       _id: new ObjectId(), name, license, branch_id: branch,
     }))
   );
+  const categories = Array.from({ length: 15 }, (_, i) => ({
+    _id: new ObjectId(), name: 'Aisle ' + i + ' pantry', license, branch_id: branch,
+  }));
+  await db.collection('categories').insertMany(categories);
   const browser = await require('playwright').chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
@@ -134,10 +138,30 @@ test('scan, create and continuously receive through the browser and inventory se
   }
   assert.equal(await page.inputValue('[name=cost]'), '2');
   assert.equal(await db.collection('items').countDocuments(), 0);
+  const category = page.locator('[data-id=category-search]');
+  const options = page.locator('[data-id=categories] [role=option]');
+  await category.click();
+  assert.equal(await options.count(), 17);
+  await options.nth(12).click();
+  assert.equal(await category.inputValue(), categories[11].name);
+  await category.fill('unmatched');
+  assert.equal(await options.count(), 1);
+  await category.press('Escape');
+  assert.equal(await category.inputValue(), categories[11].name);
+  await category.fill('AnTr 1');
+  await category.press('ArrowDown');
+  await category.press('ArrowDown');
+  await screenshot('category');
+  await category.press('Enter');
+  assert.equal(await category.inputValue(), categories[10].name);
+  assert.equal(await page.inputValue('[name=category]'), String(categories[10]._id));
+  assert.equal(await page.inputValue('[name=title]'), 'Bottled Water 1 L bottle');
+  await page.focus('[name=qty]');
   const preview = await page.locator('[data-id=preview]').boundingBox();
   assert.ok(preview.width >= 140 && preview.height >= 40);
   await screenshot('create');
   await enter('24');
+  assert.equal(String((await db.collection('items').findOne({})).category_id), String(categories[10]._id));
   lookups.length = 0;
   await scan.pressSequentially('bottle');
   const match = page.getByRole('option', { name: /Bottled Water/ });

@@ -293,6 +293,7 @@ class RegistersController extends BaseController {
           entity: 'cashregister',
           entity_id: result.data,
           device_id: req.body.lock_device_id,
+          details: { resumed: !!result.resumed, transferred: !!result.transferred },
         });
         return this.success(res, result.data, result.message);
       } else {
@@ -413,6 +414,7 @@ class RegistersController extends BaseController {
             closing_counted: result.data?.closing_counted,
             over_short: result.data?.over_short,
             closing_reason: result.data?.closing_reason,
+            closing_override: !!result.data?.closing_override,
           },
         });
         return this.success(res, result.data, result.message);

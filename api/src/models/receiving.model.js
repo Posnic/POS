@@ -495,6 +495,19 @@ const returnCurrencyFields = Object.fromEntries(
   ])
 );
 
+// The report picker specifies an inclusive minute. Preserve the exact
+// boundary for callers supplying precise timestamps instead.
+function reportEnd(baseModel, value, zone) {
+  const end = baseModel.endingDate(value, zone);
+  if (
+    typeof value === 'string' &&
+    /^\s*\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}\s+(?:AM|PM)\s*$/i.test(value)
+  ) {
+    end.setUTCSeconds(59, 999);
+  }
+  return end;
+}
+
 async function supplierReturnQuery(value, options, byItem = false) {
   const BaseModel = require('./base.model');
   const baseModel = new BaseModel('receivings');
@@ -504,7 +517,8 @@ async function supplierReturnQuery(value, options, byItem = false) {
     value.starting_date,
     BaseModel.currentTimeZone || 'Asia/Kolkata'
   );
-  const toDate = baseModel.endingDate(
+  const toDate = reportEnd(
+    baseModel,
     value.ending_date,
     BaseModel.currentTimeZone || 'Asia/Kolkata'
   );
@@ -531,7 +545,8 @@ async function supplierReturnQuery(value, options, byItem = false) {
   matchFilter.branch_id = { $in: branchIds };
   matchFilter.license = licenseId;
 
-  if (value.supplierId) matchFilter.supplier_id = value.supplierId;
+  if (value.supplierId)
+    matchFilter.supplier_id = { $in: [value.supplierId, String(value.supplierId)] };
   const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
   const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
   const skip = (page - 1) * limit;
@@ -1084,144 +1099,131 @@ receivingSchema.statics.productBasedReceivingReturnReportPage = async function (
   }
 };
 
-/**
- * PHP: supplierReceivingReportPage()
- * Get supplier-based receiving report with aggregation
- * @param {Object} value - { branchid, starting_date, ending_date, supplier_id }
- * @param {Object} options - { page, limit }
- * @returns {Promise<Object>}
- */
-receivingSchema.statics.supplierReceivingReportPage = async function (value, options = {}) {
-  try {
-    const BaseModel = require('./base.model');
-    const { ObjectId } = require('mongodb');
+async function purchaseReportQuery(value, options) {
+  const BaseModel = require('./base.model');
+  const { ObjectId } = require('mongodb');
+  const baseModel = new BaseModel('receivings');
+  const fromDate = baseModel.startingDate(
+    value.starting_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
+  const toDate = reportEnd(
+    baseModel,
+    value.ending_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
+  const branchIds = [];
+  if (Array.isArray(value.branchid)) {
+    value.branchid.forEach((id) => {
+      if (id && ObjectId.isValid(id)) branchIds.push(new ObjectId(id));
+    });
+  }
+  let licenseId = value.license || BaseModel.license;
+  if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
+    licenseId = new ObjectId(licenseId);
+  }
 
-    const baseModel = new BaseModel('receivings');
-
-    // Parse dates
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-
-    // Convert branch IDs to ObjectId
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) {
-          branchIds.push(new ObjectId(id));
-        }
-      });
-    }
-
-    // Build filters - ensure license is ObjectId
-    let licenseId = BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
-
-    const filters = {
-      $and: [
-        {
-          branch_id: { $in: branchIds },
-          // Supplier receiving summary should only include fully/partially
-          // received documents; exclude Open receivings.
-          /* Deny-list, not allow-list. Legacy and imported rows carry other
+  // The detail and supplier tabs cover the same set of purchase invoices.
+  //   - Filter by primary business date field `date` (not updated_date)
+  //   - Exclude rows where all item quantities are zero
+  //   - Always scope to current license
+  const andConditions = [
+    {
+      branch_id: { $in: branchIds },
+      /* Deny-list, not allow-list. Legacy and imported rows carry other
            spellings ('completed', absent entirely) and an allow-list of two
            words silently dropped them from every purchase report and
            dashboard number - the owner's "purchase not showing report".
            Goods are IN unless the status says they never arrived. */
-          receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
-        },
-        {
-          updated_date: { $gte: new Date(fromDate), $lte: new Date(toDate) },
-          license: licenseId,
-        },
-      ],
-    };
+      receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
+    },
+    {
+      date: { $gte: fromDate, $lte: toDate },
+      'items.item_quantity': { $gt: 0 },
+    },
+  ];
+  if (!licenseId || !branchIds.length) throw new Error('Branch access required');
+  andConditions[1].license = licenseId;
+  const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  if (value.search)
+    andConditions.push({
+      $or: ['receiving_id', 'receiving_number', 'supplier_name'].map((key) => ({
+        [key]: literal(value.search),
+      })),
+    });
+  if (value.supplierId)
+    andConditions.push({ supplier_id: { $in: [value.supplierId, String(value.supplierId)] } });
+  else if (value.supplier) andConditions.push({ supplier_name: literal(value.supplier) });
+  const filters = { $and: andConditions };
 
-    // Add supplier filter if provided
-    if (value.supplier_id && value.supplier_id !== '') {
-      if (ObjectId.isValid(value.supplier_id)) {
-        filters.supplier_id = new ObjectId(value.supplier_id);
-      }
-    }
+  const limit = parseInt(options.limit) || 5;
+  const page = parseInt(options.page) || 1;
+  const skip = (page - 1) * limit;
+  const collection = await baseModel.getCollection('receivings');
+  const numeric = (input) => ({ $convert: { input, to: 'double', onNull: null, onError: null } });
+  // Native line totals include item tax. Freight and other invoice charges
+  // are stored separately from those lines.
+  const invoiceAmount = {
+    $round: [
+      {
+        $ifNull: [
+          {
+            $add: [numeric('$items_total'), { $ifNull: [numeric('$additional_charges_total'), 0] }],
+          },
+          numeric({ $ifNull: ['$total_amount', '$total'] }),
+        ],
+      },
+      2,
+    ],
+  };
+  return { collection, filters, invoiceAmount, numeric, limit, page, skip };
+}
 
-    // Pagination
-    const limit = parseInt(options.limit) || 5;
-    const page = parseInt(options.page) || 1;
-    const skip = (page - 1) * limit;
-
-    const collection = await baseModel.getCollection('receivings');
-
-    // DEBUG: Log filters and check collection
-
-    const totalInCollection = await collection.countDocuments({});
-
-    const matchingDocs = await collection.countDocuments(filters);
-
-    // Get sample doc to check structure
-    const sampleDoc = await collection.findOne({});
-    if (sampleDoc) {
-    }
-
-    // Aggregation pipeline
-    const pipeline = [
+receivingSchema.statics.supplierReceivingReportPage = async function (value, options = {}) {
+  const { collection, filters, invoiceAmount, limit, page, skip } = await purchaseReportQuery(
+    value,
+    options
+  );
+  const [result] = await collection
+    .aggregate([
       { $match: filters },
+      // Use the latest receipt for the contact snapshot. Older receipts may
+      // store the same supplier ID as text or carry an earlier phone number.
+      { $sort: { date: -1, _id: -1 } },
       {
         $group: {
-          _id: {
-            supplier_id: '$supplier_id',
-            supplier_name: '$supplier_name',
-            supplier_phone: '$supplier_phone',
-          },
-          receiving_avg: { $avg: { $toDouble: { $ifNull: ['$items_total', 0] } } },
-          receiving_total: { $sum: { $toDouble: { $ifNull: ['$items_total', 0] } } },
+          _id: { $convert: { input: '$supplier_id', to: 'string', onNull: '', onError: '' } },
+          supplier_name: { $first: '$supplier_name' },
+          supplier_phone: { $first: '$supplier_phone' },
+          receiving_avg: { $avg: invoiceAmount },
+          receiving_payment: { $sum: invoiceAmount },
           receiving_count: { $sum: 1 },
         },
       },
-      { $sort: { receiving_total: -1 } },
-    ];
-
-    // Get total count
-    const countPipeline = [...pipeline];
-    const countResult = await collection.aggregate(countPipeline).toArray();
-    const total = countResult.length;
-
-    // Get paginated results
-    const paginatedPipeline = [...pipeline, { $skip: skip }, { $limit: limit }];
-    const results = await collection.aggregate(paginatedPipeline).toArray();
-
-    // Format results
-    const receivingValues = results.map((doc) => ({
-      supplier_name: doc._id.supplier_name || '',
-      supplier_phone: doc._id.supplier_phone || '',
-      supplier_id: doc._id.supplier_id ? doc._id.supplier_id.toString() : '',
-      receiving_payment: Math.round(doc.receiving_total * 100) / 100,
-      receiving_count: doc.receiving_count || 0,
-      receiving_avg: Math.round(doc.receiving_avg * 100) / 100,
-    }));
-
-    return {
-      status: true,
-      total: total,
-      current_page: page,
-      total_pages: Math.ceil(total / limit),
-      per_page: limit,
-      list: receivingValues,
-    };
-  } catch (error) {
-    console.error('Error in supplierReceivingReportPage:', error);
-    return {
-      status: false,
-      data: null,
-      message: error.message,
-    };
-  }
+      {
+        $facet: {
+          count: [{ $count: 'total' }],
+          list: [{ $sort: { receiving_payment: -1, _id: 1 } }, { $skip: skip }, { $limit: limit }],
+        },
+      },
+    ])
+    .toArray();
+  const total = result.count[0]?.total || 0;
+  return {
+    status: true,
+    total,
+    current_page: page,
+    total_pages: Math.ceil(total / limit),
+    per_page: limit,
+    list: result.list.map((row) => ({
+      supplier_id: row._id,
+      supplier_name: row.supplier_name || '',
+      supplier_phone: row.supplier_phone || '',
+      receiving_count: row.receiving_count,
+      receiving_payment: Math.round(row.receiving_payment * 100) / 100,
+      receiving_avg: Math.round(row.receiving_avg * 100) / 100,
+    })),
+  };
 };
 
 /**
@@ -1233,86 +1235,8 @@ receivingSchema.statics.supplierReceivingReportPage = async function (value, opt
  */
 receivingSchema.statics.receivingReportPage = async function (value, options = {}) {
   try {
-    const BaseModel = require('./base.model');
-    const { ObjectId } = require('mongodb');
-    const baseModel = new BaseModel('receivings');
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) branchIds.push(new ObjectId(id));
-      });
-    }
-    let licenseId = value.license || BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
-
-    // Match PHP receivingReportPage behaviour:
-    //   - Only include receiving_status in ['Received', 'PartialReturn']
-    //   - Filter by primary business date field `date` (not updated_date)
-    //   - Exclude rows where all item quantities are zero
-    //   - Always scope to current license
-    const andConditions = [
-      {
-        branch_id: { $in: branchIds },
-        /* Deny-list, not allow-list. Legacy and imported rows carry other
-           spellings ('completed', absent entirely) and an allow-list of two
-           words silently dropped them from every purchase report and
-           dashboard number - the owner's "purchase not showing report".
-           Goods are IN unless the status says they never arrived. */
-        receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
-      },
-      {
-        date: { $gte: fromDate, $lte: toDate },
-        'items.item_quantity': { $gt: 0 },
-      },
-    ];
-    if (licenseId) {
-      andConditions[1].license = licenseId;
-    }
-    const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    if (value.search)
-      andConditions.push({
-        $or: ['receiving_id', 'receiving_number', 'supplier_name'].map((key) => ({
-          [key]: literal(value.search),
-        })),
-      });
-    if (value.supplierId)
-      andConditions.push({ supplier_id: { $in: [value.supplierId, String(value.supplierId)] } });
-    else if (value.supplier) andConditions.push({ supplier_name: literal(value.supplier) });
-    const filters = { $and: andConditions };
-
-    const limit = parseInt(options.limit) || 5;
-    const page = parseInt(options.page) || 1;
-    const skip = (page - 1) * limit;
-    const collection = await baseModel.getCollection('receivings');
-    const numeric = (input) => ({ $convert: { input, to: 'double', onNull: null, onError: null } });
-    // Native line totals include item tax. Freight and other invoice charges
-    // are stored separately from those lines.
-    const invoiceAmount = {
-      $round: [
-        {
-          $ifNull: [
-            {
-              $add: [
-                numeric('$items_total'),
-                { $ifNull: [numeric('$additional_charges_total'), 0] },
-              ],
-            },
-            numeric({ $ifNull: ['$total_amount', '$total'] }),
-          ],
-        },
-        2,
-      ],
-    };
+    const { collection, filters, invoiceAmount, numeric, limit, page, skip } =
+      await purchaseReportQuery(value, options);
     const [summary = { count: 0, purchased: 0, paid: 0, outstanding: 0, unknown: 0 }] =
       await collection
         .aggregate([
@@ -1412,7 +1336,8 @@ receivingSchema.statics.receivingsGraphicalReports = async function (value) {
       value.starting_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
-    const toDate = baseModel.endingDate(
+    const toDate = reportEnd(
+      baseModel,
       value.ending_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );

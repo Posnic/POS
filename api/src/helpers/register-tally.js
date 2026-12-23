@@ -112,11 +112,16 @@ function reconciliation(session) {
 }
 
 function movements(session) {
-  return (
-    session.cashInOutDetail ?? [
-      { cashin_amount: session.cashin_amount, cashout_amount: session.cashout_amount },
-    ]
-  );
+  // A detailed journal supersedes the old aggregate fields, including when empty.
+  if (session.cashInOutDetail != null) return session.cashInOutDetail;
+  if (session.cashin_amount == null && session.cashout_amount == null) return [];
+  return [
+    {
+      legacy_summary: true,
+      cashin_amount: session.cashin_amount ?? 0,
+      cashout_amount: session.cashout_amount ?? 0,
+    },
+  ];
 }
 
 // Each close contributes its own cash snapshot. Never allocate a split invoice
@@ -175,4 +180,4 @@ function rangeSummary(sessions) {
   };
 }
 
-module.exports = { tender, tally, reconciliation, rangeSummary };
+module.exports = { tender, tally, movements, reconciliation, rangeSummary };
