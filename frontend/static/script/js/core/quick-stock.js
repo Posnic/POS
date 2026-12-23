@@ -219,6 +219,7 @@
     root.addEventListener('keypress', (e) => e.stopPropagation());
     root.addEventListener('keyup', (e) => e.stopPropagation());
     function reset() {
+      clearTimeout(suggestionTimer);
       clearMatches();
       dirty = false;
       pending = null;
@@ -263,15 +264,15 @@
       panel.innerHTML = `<form><div class="qs-row qs-item"><div class="qs-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5V13"/></svg></div><div class="qs-grow"><strong data-id="name"></strong><span class="qs-meta" data-id="meta"></span></div><button ${create ? 'hidden' : ''} class="qs-print" type="button" aria-label="Print labels" data-t-aria-label="lang_print_labels" data-id="print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg><span><lang class="lang_print_labels">Print labels</lang></span></button></div>
 ${
   create
-    ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" style="width:140px;height:52px"></svg></div>
+    ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" enterkeyhint="next" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" aria-hidden="true"></svg></div>
 <div class="qs-row qs-fields"><label>Category<select name="category"></select></label><label>Tax<select name="tax"></select></label><label>Unit<select name="unit"></select></label></div>`
     : ''
 }<div class="qs-receive" ${create ? 'style="margin-top:18px"' : ''}>
 <div class="qs-switch" ${create ? 'hidden' : ''}><button type="button" data-id="add" aria-pressed="true">＋ <lang class="lang_add_stock">Add Stock</lang></button><button type="button" data-id="reduce" aria-pressed="false">− <lang class="lang_reduce_stock">Reduce Stock</lang></button></div>
-<input name="mode" type="hidden" value="receive"><input name="reason" hidden placeholder="Reason" data-t-placeholder="lang_stock_adjust_reason" maxlength="500" style="margin-top:12px;width:100%">
-<div class="qs-math"><div><label for="qs-qty-${dialog ? 'dialog' : 'page'}">${create ? PosnicPro.i18n.t('lang_opening_stock', 'Opening stock') : PosnicPro.i18n.t('lang_quantity', 'Quantity')}</label><div class="qs-step"><button type="button" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" data-id="minus">−</button><input id="qs-qty-${dialog ? 'dialog' : 'page'}" name="qty" type="number" required inputmode="decimal" min="1" max="999999.999"><button type="button" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" data-id="plus">+</button></div></div>
-<div class="qs-totals"><div><small><lang class="lang_current_stock">Current stock</lang></small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small><lang class="lang_new_stock">New stock</lang></small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><div class="qs-supplier-wrap"><label>Supplier<input data-id="supplier-search" autocomplete="off" maxlength="100"></label><select hidden name="supplier"></select><div class="qs-suppliers" data-id="suppliers" hidden></div></div><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
-${create ? `<details style="margin-top:16px"><summary>More Item Details</summary><div class="qs-row qs-fields"><label>Item code<input name="sku"></label><label>Brand<input name="brand"></label><label>MRP<input type="number" min="0" step=".01" name="mrp"></label></div><div class="qs-row qs-opts"><label><input name="inclusive" type="checkbox"> Tax inclusive</label><label><input name="weighed" type="checkbox"> Fractional quantities</label>${dialog ? '' : '<a href="#/items/new"><lang class="lang_create_item">Create item</lang></a>'}</div></details>` : ''}<div class="qs-row qs-opts"><label><input type="checkbox" name="after">Print label after saving</label><label><input type="checkbox" name="keep">Keep supplier for next item</label></div>
+<input name="mode" type="hidden" value="receive"><input name="reason" enterkeyhint="next" hidden placeholder="Reason" data-t-placeholder="lang_stock_adjust_reason" maxlength="500" style="margin-top:12px;width:100%">
+<div class="qs-math"><div><label for="qs-qty-${dialog ? 'dialog' : 'page'}">${create ? PosnicPro.i18n.t('lang_opening_stock', 'Opening stock') : PosnicPro.i18n.t('lang_quantity', 'Quantity')}</label><div class="qs-step"><button type="button" aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" data-id="minus">−</button><input id="qs-qty-${dialog ? 'dialog' : 'page'}" name="qty" enterkeyhint="done" type="number" required inputmode="decimal" min="1" max="999999.999"><button type="button" aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" data-id="plus">+</button></div></div>
+<div class="qs-totals"><div><small><lang class="lang_current_stock">Current stock</lang></small><b data-id="current"></b></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg><div><small><lang class="lang_new_stock">New stock</lang></small><b data-id="balance"></b></div></div></div></div><div class="qs-row qs-fields"><div class="qs-supplier-wrap"><label>Supplier<input data-id="supplier-search" autocomplete="off" maxlength="100"></label><select hidden name="supplier"></select><div class="qs-suppliers" data-id="suppliers" hidden></div></div><label ${info.prices ? '' : 'hidden'}>Cost price<input type="number" inputmode="decimal" enterkeyhint="next" name="cost" min="0" step=".01" ${create ? '' : 'readonly'}></label><label>Selling price<input type="number" inputmode="decimal" enterkeyhint="next" name="selling" min="0" step=".01"  required ${info.prices ? '' : 'readonly'}></label><label ${info.prices ? '' : 'hidden'}>Margin<output data-id="margin"></output></label></div>
+${create ? `<details style="margin-top:16px"><summary>More Item Details</summary><div class="qs-row qs-fields"><label>Item code<input name="sku"></label><label>Brand<input name="brand"></label><label>MRP<input type="number" min="0" step=".01" inputmode="decimal" enterkeyhint="next" name="mrp"></label></div><div class="qs-row qs-opts"><label><input name="inclusive" type="checkbox"> Tax inclusive</label><label><input name="weighed" type="checkbox"> Fractional quantities</label>${dialog ? '' : '<a href="#/items/new"><lang class="lang_create_item">Create item</lang></a>'}</div></details>` : ''}<div class="qs-row qs-opts"><label><input type="checkbox" name="after">Print label after saving</label><label><input type="checkbox" name="keep">Keep supplier for next item</label></div>
 <div class="qs-row qs-actions"><button type="button" hidden data-id="priceOnly"><lang class="lang_save_price_only">Save price only</lang></button><button class="qs-flat" type="button" data-id="cancel"><lang class="lang_cancel_title">Cancel</lang></button><button class="qs-save" data-id="save"><span></span><kbd>Enter ↵</kbd></button></div></form>`;
       translate(panel);
       const form = panel.querySelector('form'),
@@ -294,7 +295,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
           el('preview').replaceChildren();
           if (f.barcode.value && window.JsBarcode)
             try {
-              window.JsBarcode(el('preview'), f.barcode.value, { height: 36 });
+              window.JsBarcode(el('preview'), f.barcode.value, { height: 60, displayValue: false, margin: 6 });
             } catch {
               el('preview').replaceChildren();
             }
@@ -359,9 +360,9 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         const [input, phone] = section.querySelectorAll('input');
         const button = section.querySelector('button');
         section.onkeydown = (e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && !e.isComposing) {
             e.preventDefault();
-            button.click();
+            if (!e.repeat) button.click();
           }
         };
         button.onclick = async () => {
@@ -409,7 +410,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
             section.open = false;
             if (supplier) {
               showSupplier();
-              supplierInput.focus();
+              resumeEntry();
             } else select.focus();
             msg.textContent = '';
             dirty = true;
@@ -442,7 +443,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
           f.supplier.dispatchEvent(new Event('change', { bubbles: true }));
           showSupplier();
           dirty = true;
-          if (option.value !== '__new') supplierInput.select();
+          if (option.value !== '__new') resumeEntry();
         });
         for (const option of options) {
           if (option.value === '__new' || (!option.value && query)) continue;
@@ -535,7 +536,11 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         el('balance').textContent = Number(
           (start + (reducing ? -1 : 1) * Number(f.qty.value)).toFixed(3)
         );
-        if (f.cost) {
+        if (f.cost && !f.selling.value) {
+          el('margin').textContent = '—';
+          el('margin').title = '';
+          el('margin').classList.remove('text-danger');
+        } else if (f.cost) {
           const tax = create
             ? info.options.taxes.find((t) => t.id === f.tax.value)?.rate || 0
             : item.taxBps / 100;
@@ -560,14 +565,34 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
         el('save').disabled = true;
         return;
       }
-      (create ? f.title : f.qty).focus();
+      function focusField(field) {
+        field.focus();
+        field.select();
+        field.scrollIntoView({ block: 'nearest' });
+      }
+      function resumeEntry() {
+        if (create && !f.title.value.trim()) return focusField(f.title);
+        if (create && !f.selling.value) return focusField(f.cost);
+        if (f.mode.value === 'loss' && !f.reason.value.trim()) return focusField(f.reason);
+        focusField(f.qty);
+      }
+      focusField(create ? f.title : f.qty);
       let beforeScan = '';
       let last = 0,
         burst = 0;
+      form.addEventListener('focusin', () => {
+        burst = 0;
+      });
       form.onkeydown = (e) => {
-        if (e.repeat && e.key === 'Enter') e.preventDefault();
-        if (!['qty', 'selling', 'cost', 'mrp'].includes(e.target.name)) return;
-        if (e.key.length === 1) {
+        if (e.defaultPrevented || e.isComposing) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          el('cancel').click();
+          return;
+        }
+        if (e.repeat && e.key === 'Enter') return e.preventDefault();
+        const field = e.target;
+        if (['qty', 'selling', 'cost', 'mrp'].includes(field.name) && e.key.length === 1) {
           burst = e.timeStamp - last < 45 ? burst + 1 : 1;
           if (burst === 1) beforeScan = e.target.value;
           last = e.timeStamp;
@@ -578,7 +603,26 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
           update();
           msg.textContent = 'Check the field. Use Cancel to scan another item.';
           burst = 0;
+          return;
         }
+        // Enter advances through the common fields. Only quantity submits
+        // a receipt. Keep native button activation and Tab navigation.
+        if (e.key !== 'Enter' || !field.matches('input')) return;
+        if (field === f.qty) {
+          if (create && !f.selling.value) {
+            e.preventDefault();
+            focusField(f.selling);
+          }
+          return;
+        }
+        e.preventDefault();
+        if (!field.reportValidity()) return;
+        if (create && (field === f.title || field === f.barcode)) {
+          if (!f.title.value.trim()) return focusField(f.title);
+          return focusField(f.cost);
+        }
+        if (field === f.cost && !field.readOnly) return focusField(f.selling);
+        resumeEntry();
       };
       el('priceOnly').onclick = () => {
         if (f.selling.reportValidity() && !f.qty.value) submit(true);
