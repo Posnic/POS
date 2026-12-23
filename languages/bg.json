@@ -6236,5 +6236,6 @@
   "lang_sl_qr_label": "QR · етикети",
   "lang_sl_save": "Запазване",
   "lang_supplier_invoices_and_payments": "Доставчик · Фактури + Плащания",
-  "lang_system_payment": "Система &amp; Плащане"
+  "lang_system_payment": "Система &amp; Плащане",
+  "lang_modern_customer_saved_now": "Клиентът се записва сега и остава записан дори ако отмените продажбата."
 }

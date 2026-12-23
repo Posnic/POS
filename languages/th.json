@@ -6317,5 +6317,6 @@
   "lang_sl_qr_label": "QR · ฉลาก",
   "lang_sl_save": "บันทึก",
   "lang_supplier_invoices_and_payments": "ผู้จัดจำหน่าย · ใบแจ้งหนี้ + การชำระเงิน",
-  "lang_system_payment": "ระบบ &amp; การชำระเงิน"
+  "lang_system_payment": "ระบบ &amp; การชำระเงิน",
+  "lang_modern_customer_saved_now": "ระบบจะบันทึกข้อมูลลูกค้าทันทีและเก็บไว้แม้คุณจะยกเลิกการขาย"
 }

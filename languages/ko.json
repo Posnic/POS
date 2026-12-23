@@ -6239,5 +6239,6 @@
   "lang_sl_qr_label": "QR · 레이블",
   "lang_sl_save": "저장",
   "lang_supplier_invoices_and_payments": "공급업체 · 청구서 + 결제",
-  "lang_system_payment": "시스템 &amp; 결제"
+  "lang_system_payment": "시스템 &amp; 결제",
+  "lang_modern_customer_saved_now": "고객 정보는 즉시 저장되며 판매를 취소해도 유지됩니다."
 }

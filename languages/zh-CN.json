@@ -6239,5 +6239,6 @@
   "lang_sl_qr_label": "QR · 标签",
   "lang_sl_save": "保存",
   "lang_supplier_invoices_and_payments": "供应商 · 发票 + 付款",
-  "lang_system_payment": "系统 &amp; 付款"
+  "lang_system_payment": "系统 &amp; 付款",
+  "lang_modern_customer_saved_now": "客户信息将立即保存，即使取消销售也会保留。"
 }

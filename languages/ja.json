@@ -6239,5 +6239,6 @@
   "lang_sl_qr_label": "QR · ラベルに貼り付けます",
   "lang_sl_save": "保存",
   "lang_supplier_invoices_and_payments": "サプライヤ · 請求書 + 支払い",
-  "lang_system_payment": "システム &amp; 支払い"
+  "lang_system_payment": "システム &amp; 支払い",
+  "lang_modern_customer_saved_now": "顧客情報はすぐに保存され、販売をキャンセルしても削除されません。"
 }

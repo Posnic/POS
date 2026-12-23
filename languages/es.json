@@ -6329,5 +6329,6 @@
   "lang_sl_qr_label": "QR · etiquetas",
   "lang_sl_save": "Guardar",
   "lang_supplier_invoices_and_payments": "Proveedor · Facturas + Pagos",
-  "lang_system_payment": "Sistema &amp; Pago"
+  "lang_system_payment": "Sistema &amp; Pago",
+  "lang_modern_customer_saved_now": "El cliente se guardará ahora y seguirá registrado aunque canceles la venta."
 }

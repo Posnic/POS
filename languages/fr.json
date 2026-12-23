@@ -6317,5 +6317,6 @@
   "lang_sl_qr_label": "QR · étiquettes",
   "lang_sl_save": "Enregistrer",
   "lang_supplier_invoices_and_payments": "Fournisseur · Factures + Paiements",
-  "lang_system_payment": "Système &amp; Paiement"
+  "lang_system_payment": "Système &amp; Paiement",
+  "lang_modern_customer_saved_now": "Le client sera enregistré immédiatement et sa fiche sera conservée même si vous annulez la vente."
 }

@@ -6236,5 +6236,6 @@
   "lang_sl_qr_label": "QR · ярлики",
   "lang_sl_save": "Зберегти",
   "lang_supplier_invoices_and_payments": "Постачальник · рахунки-фактури + Платежі",
-  "lang_system_payment": "Система &amp; Оплата"
+  "lang_system_payment": "Система &amp; Оплата",
+  "lang_modern_customer_saved_now": "Клієнта буде збережено одразу, і запис залишиться навіть після скасування продажу."
 }

@@ -1,3 +1,5 @@
+import { customerLabels } from './layout.labels.mjs';
+
 const optionalFields = ['phone','email','date_of_birth','address','city'];
 
 export function fieldsForCheckout(fields) {
@@ -22,17 +24,19 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
     dialog.innerHTML=`<form novalidate autocomplete="off">
         <h2 id="new-person">Add customer</h2>
         <div class="customer-fields"></div>
-        <label class="customer-option" hidden><input type="checkbox" id="shared-phone">Allow a shared phone number</label>
+        <label class="customer-option" hidden><input type="checkbox" id="shared-phone"></label>
         <label class="customer-option" hidden><input type="checkbox" id="defer-customer">Save with this sale</label>
         <p id="customer-effect"></p>
         <p role="alert" id="customer-error"></p>
         <footer><button id="cancel-customer" type="button">Cancel</button>
-            <button id="save-customer" class="primary">Save customer</button></footer>
+            <button id="save-customer" class="primary"></button></footer>
     </form>`;
     root.append(dialog);
     const get=selector=>dialog.querySelector(selector);
     const form=get('form'),save=get('#save-customer'),cancel=get('#cancel-customer');
     const shared=get('#shared-phone'),defer=get('#defer-customer'),effect=get('#customer-effect'),error=get('#customer-error');
+    const labels=customerLabels(t);
+    shared.after(document.createTextNode(labels.shared));
     const config=fieldsForCheckout(fields);
     const names={
         name:t('lang_name_title','Name'),phone:t('lang_phone_title','Phone'),email:t('lang_email_title','Email'),
@@ -68,8 +72,8 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         }
         save.disabled=false;
         effect.textContent=defer.checked ? 'This customer will be created when the sale is recorded.' :
-            'Saving creates a customer now, even if you cancel the sale.';
-        save.textContent=defer.checked?'Use for this sale':'Save customer';
+            labels.now;
+        save.textContent=defer.checked?'Use for this sale':labels.save;
     }
     function invalid(input,message) {
         input.closest('label').after(error);
@@ -169,7 +173,7 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         pending=true;
         error.textContent='';
         lock(true);
-        save.textContent=deferred?'Adding…':'Saving…';
+        save.textContent=deferred?'Adding…':labels.saving;
         try {
             const person=deferred ? {id:'',name:data.name,draft:data} : await create(data);
             dialog.close();

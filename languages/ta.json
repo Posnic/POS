@@ -6321,5 +6321,6 @@
   "lang_sl_qr_label": "QR · விபரச்சீட்டுகள்",
   "lang_sl_save": "சேமி",
   "lang_supplier_invoices_and_payments": "சப்ளையர் · விலைப்பட்டியல்கள் + பணம் செலுத்துதல்",
-  "lang_system_payment": "சிஸ்டம் &amp; கட்டணம்"
+  "lang_system_payment": "சிஸ்டம் &amp; கட்டணம்",
+  "lang_modern_customer_saved_now": "வாடிக்கையாளர் விவரங்கள் இப்போதே சேமிக்கப்படும். விற்பனையை ரத்து செய்தாலும் அவை நீக்கப்படாது."
 }
