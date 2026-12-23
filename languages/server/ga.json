@@ -1188,6 +1188,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "Socraítear buiséad an fheachtais agus rialacha fuascailte. Cruthaigh cód nua chun iad a athrú.",
   "The cart or offer changed. Apply the coupon again before payment.": "Athraigh an cart nó an tairiscint. Cuir an cúpón i bhfeidhm arís roimh íoc.",
   "The catalog changed during import. ": "Athraigh an chatalóg le linn allmhairithe.",
+  "The catalogue discount changed. Refresh the item before saving.": "Tá lascaine na catalóige athraithe. Athnuaigh an mhír sula sábhálann tú í.",
   "The customer report changed. Run it again before downloading.": "Athraigh tuarascáil an chustaiméara Rith é arís sula ndéanann tú íoslódáil.",
   "The figures changed. Run the health report again before downloading.": "D'athraigh na figiúirí. Rith an tuarascáil sláinte arís sula n-íoslódálann tú",
   "The invoice balance changed. Refresh and review the payment.": "D'athraigh iarmhéid an sonraisc. Athnuachan agus athbhreithniú ar an íoc",

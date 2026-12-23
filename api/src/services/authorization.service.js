@@ -65,7 +65,7 @@ class AuthorizationService {
    * record a MANAGER_APPROVAL audit event and return the approver. Fails closed
    * (403) if no allowed manager's PIN matches.
    */
-  async verifyManagerPin({ pin, action, license, actor, entityId, approverScope = {} }) {
+  async verifyManagerPin({ pin, action, license, actor, entityId, approverScope = {}, discountScope }) {
     const raw = String(pin || '').trim();
     if (!raw) return { status: false, statusCode: 400, message: 'PIN is required' };
     if (!action) return { status: false, statusCode: 400, message: 'action is required' };
@@ -103,6 +103,7 @@ class AuthorizationService {
           action,
           approval_token: signApproval({
             entity_id: entityId ? String(entityId) : null,
+            ...(discountScope && { discount_scope: discountScope }),
             action,
             approved_by_user_id: String(m._id),
             cashier_user_id: cashierId ? String(cashierId) : null,
@@ -168,7 +169,7 @@ class AuthorizationService {
    * Verify a swiped card belongs to a manager allowed to perform `action`; on
    * success record a MANAGER_APPROVAL audit event. Fails closed (403).
    */
-  async verifyManagerCard({ card_uid, action, license, actor, entityId, approverScope = {} }) {
+  async verifyManagerCard({ card_uid, action, license, actor, entityId, approverScope = {}, discountScope }) {
     if (!card_uid) return { status: false, statusCode: 400, message: 'Card is required' };
     if (!action) return { status: false, statusCode: 400, message: 'action is required' };
     const m = await this.findUserByCard(card_uid, license, approverScope);
@@ -202,6 +203,7 @@ class AuthorizationService {
         method: 'rfid',
         approval_token: signApproval({
           entity_id: entityId ? String(entityId) : null,
+          ...(discountScope && { discount_scope: discountScope }),
           action,
           approved_by_user_id: String(m._id),
           cashier_user_id: cashierId ? String(cashierId) : null,

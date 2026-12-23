@@ -1188,6 +1188,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "Бюджетът на кампанията и правилата за обратно изкупуване са фиксирани. Създайте нов код, за да ги промените.",
   "The cart or offer changed. Apply the coupon again before payment.": "Количката или офертата са променени. Приложете купона отново преди плащане.",
   "The catalog changed during import. ": "Каталогът се промени по време на импортирането.",
+  "The catalogue discount changed. Refresh the item before saving.": "Отстъпката в каталога е променена. Обновете артикула преди запис.",
   "The customer report changed. Run it again before downloading.": "Докладът на клиента се промени. Стартирайте го отново, преди да изтеглите.",
   "The figures changed. Run the health report again before downloading.": "Цифрите се промениха. Стартирайте отново здравния доклад преди изтегляне.",
   "The invoice balance changed. Refresh and review the payment.": "Салдото на фактурата се промени. Освежете и прегледайте плащането.",

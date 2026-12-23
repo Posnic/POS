@@ -56,6 +56,7 @@ PosnicPro.sales = {
     },
     resetOrderRequest: function () {
         PosnicPro.sales._orderRequestId = null;
+        if (PosnicPro.sales.lineEdit) PosnicPro.sales.lineEdit._priceApprovalToken = null;
     },
     submissionJournal: function () {
         return window.PosnicOrderJournal.create(window.localStorage, function () {
@@ -4350,47 +4351,60 @@ PosnicPro.kotorder = {
 // helper call resolve these as PosnicPro.sales.* - defined anywhere else,
 // the Tender button dies with "guardDiscountApproval is not a function".
 PosnicPro.sales._num = function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; };
-PosnicPro.sales._manualDiscountOn = function (data) {
+// UI hint only. The API runs both prices through the tax engine using the
+// scoped product after resolving customer, unit and outlet prices.
+PosnicPro.sales._discountReview = function (data) {
     var num = PosnicPro.sales._num;
-    var items = data.items || [];
-    for (var i = 0; i < items.length; i++) {
-        var it = items[i] || {};
-        if (num(it.sale_inline_discount_value) > 0 || num(it.item_discount) > 0 ||
-            num(it.discount_amount) > 0 || num(it.sale_inline_discount_pervalue) > 0 ||
-            num(it.item_discount_percentage) > 0 || num(it.discount_percentage) > 0) {
-            return true;
-        }
-    }
-    return num(data.extra_discount) > 0;
-};
-// Best-effort percent estimate for the role's discount cap: the larger of
-// (total discount amount / subtotal) and any raw percent entered.
-PosnicPro.sales._manualDiscountPct = function (data) {
-    var num = PosnicPro.sales._num;
-    var subtotal = num(data.sales_sub_total) || num(data.sales_total);
-    var amount = 0, maxPct = 0;
-    (data.items || []).forEach(function (raw) {
-        var it = raw || {};
-        amount += num(it.sale_inline_discount_value) || num(it.item_discount) || num(it.discount_amount);
-        var p = num(it.sale_inline_discount_pervalue) || num(it.item_discount_percentage) || num(it.discount_percentage);
-        if (p > maxPct) maxPct = p;
+    var extra = num(data.extra_discount), manual = extra > 0, peak = 0, basis = 0, after = 0;
+    var cache = PosnicPro.sales.SaleTableLineItems || {};
+    (data.items || []).forEach(function (it) {
+        var row = cache[it.line_id || it.item_id] || {};
+        var amount = num(it.sale_inline_discount_value) || num(it.item_discount) || num(it.discount_amount);
+        var pct = num(it.sale_inline_discount_pervalue) || num(it.item_discount_percentage) || num(it.discount_percentage);
+        var expected = it.expected_catalogue_discount;
+        var fixed = num(expected ? expected.amount : row.addSalesLineItemDiscountAmount);
+        var rate = num(expected ? expected.percentage : row.addSalesLineItemDiscountPercentage);
+        var price = num(it.item_price_total) || num(row.addSalesLineItemPrice);
+        var qty = num(it.item_quantity) || 1;
+        var net = price - (fixed || price * rate / 100);
+        var charged = price - (amount || price * pct / 100);
+        basis += net * qty;
+        after += charged * qty;
+        if (amount ? amount === fixed : !pct || (!fixed && pct === rate)) return;
+        manual = true;
+        peak = Math.max(peak, net > 0 ? (net - charged) * 100 / net : pct || 100);
     });
-    var extra = num(data.extra_discount);
-    if (extra > 0) {
-        if (data.extra_discount_type === 'percent') { if (extra > maxPct) maxPct = extra; }
-        else { amount += extra; }
-    }
-    if (subtotal > 0) {
-        var pctOfBill = (amount / subtotal) * 100;
-        if (pctOfBill > maxPct) maxPct = pctOfBill;
-    }
-    return maxPct;
+    var cart = data.extra_discount_type === 'percent' ? extra : extra * 100 / (after || num(data.sales_sub_total) || 1);
+    return { manual: manual, percent: Math.max(peak, cart, basis > 0 ? (basis - after * (1 - cart / 100)) * 100 / basis : 0) };
 };
+PosnicPro.sales._manualDiscountOn = function (data) { return PosnicPro.sales._discountReview(data).manual; };
+PosnicPro.sales._manualDiscountPct = function (data) { return PosnicPro.sales._discountReview(data).percent; };
 // Wraps a sale submit. proceed() runs immediately when there is no manual
 // discount, or this user may apply it within their cap; otherwise the
 // manager PIN/card modal runs first and the token is attached to the
 // payload for the server-side check.
 PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPending) {
+    var scope = function () {
+        return JSON.stringify([PosnicPro.local && PosnicPro.local.get('userid'),
+            PosnicPro.local && PosnicPro.local.get('branch_id_set'), PosnicPro.sales._orderRequestId,
+            PosnicPro.sales.addSalesLineTable]);
+    };
+    var initial = scope();
+    var release = function () {
+        PosnicPro.sales.submissionInProgress = false;
+        $('#save_btn').prop('disabled', false).trigger('focus');
+        $('#save_submit').removeClass('disabled');
+        $('.loader-sales-balance .loadingSpinner').remove();
+    };
+    var submit = proceed;
+    proceed = function () {
+        if (initial !== scope()) {
+            release();
+            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_business_bill_changed', 'The bill has changed. Cancel this request and review the updated bill before asking again.'));
+            return;
+        }
+        submit();
+    };
     if (!checkedPending && PosnicPro.businessApproval && PosnicPro.businessApproval.hasPending()) {
         PosnicPro.businessApproval.offer(params, proceed, function () {
             PosnicPro.sales.guardDiscountApproval(params, proceed, true);
@@ -4399,7 +4413,9 @@ PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPendin
     }
     var data;
     try { data = JSON.parse(params.data); } catch (e) { proceed(); return; }
-    if (data && PosnicPro.sales.lineEdit._priceApprovalToken) {
+    if (data && PosnicPro.sales.lineEdit._priceApprovalToken &&
+        (!PosnicPro.sales.lineEdit._priceScope || PosnicPro.sales.lineEdit._priceScope ===
+            JSON.stringify([PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set'), data.idempotencyKey]))) {
         data.price_override_approval_token = PosnicPro.sales.lineEdit._priceApprovalToken;
         params.data = JSON.stringify(data);
     }
@@ -4407,24 +4423,22 @@ PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPendin
     if (PosnicPro.posCan('discount_apply')) {
         var pos = PosnicPro.userACL && PosnicPro.userACL.pos;
         var cap = pos ? PosnicPro.sales._num(pos.discount_max_percent) : 0;
-        if (cap <= 0 || PosnicPro.sales._manualDiscountPct(data) <= cap) {
+        if (cap <= 0 || PosnicPro.sales._manualDiscountPct(data) <= cap + 1e-9) {
             proceed();
             return;
         }
     }
     var localApproval = function () { PosnicPro.requireManagerApproval('discount_apply',
-        { prompt: "This discount needs a manager's approval.", force: true },
+        { checkout: data, prompt: PosnicPro.i18n.t('lang_apply_discount', 'Apply discount') + ' · ' +
+            PosnicPro.i18n.t('lang_needs_manager_approval', 'Needs manager approval') +
+            (cap > 0 ? ' · ' + PosnicPro.i18n.t('lang_max_discount', 'Max discount %') + ' ' + cap : ''), force: true },
         function (approval) {
             if (approval && approval.approval_token) {
                 data.approval_token = approval.approval_token;
                 params.data = JSON.stringify(data);
             }
             proceed();
-        }, function () {
-            PosnicPro.sales.submissionInProgress = false;
-            $('#save_btn').prop('disabled', false);
-            $('#save_submit').removeClass('disabled');
-        }); };
+        }, release); };
     if (PosnicPro.businessApproval) PosnicPro.businessApproval.offer(params, proceed, localApproval);
     else localApproval();
 };
@@ -4435,21 +4449,12 @@ PosnicPro.sales.addSale = {
     /*Save Sales Order*/
     cartOrderSubmit: function (payment) {
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('submit')) return false;
-        // // ✅ Prevent duplicate submissions
-        // if (PosnicPro.sales.submissionInProgress || $("#save_btn").prop('disabled') || $("#save_submit").hasClass('disabled')) {
-        //     console.log('⚠️ Submission already in progress');
-        //     return false;
-        // }
-        
+        if (PosnicPro.sales.submissionInProgress && PosnicPro.sales.SaleAction === 'add' && !PosnicPro.sales.paymentOnlyMode) return false;
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.SaleAction !== 'return' &&
             PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.sales.seller && !PosnicPro.sales.seller.valid()) {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_choose_a_valid_salesperson_before_payment', 'Choose a valid salesperson before payment.'));
             return false;
         }
-        // ✅ Mark submission as in progress
-        PosnicPro.sales.submissionInProgress = true;
-        $("#save_btn").prop('disabled', true);
-        $("#save_submit").addClass('disabled');
         if (PosnicPro.sales.saleProcess === 'KOT') {
             $('#infobar-settings-sidebar-tender-details').hide();
         } else {
@@ -4489,6 +4494,9 @@ PosnicPro.sales.addSale = {
         
         // In payment-only mode or non-add flows, always delegate to editSale
         if (PosnicPro.sales.paymentOnlyMode || PosnicPro.sales.SaleAction !== 'add') {
+            PosnicPro.sales.submissionInProgress = true;
+            $("#save_btn").prop('disabled', true);
+            $("#save_submit").addClass('disabled');
             /*This Function Call For Edit and Return ,Exchange sales Action*/
             PosnicPro.sales.editSale.cartOrderSubmit(payment);
             return false;
@@ -4548,6 +4556,9 @@ PosnicPro.sales.addSale = {
             $('#sales_new_item_name').focus();
             return false;
         } else {
+            PosnicPro.sales.submissionInProgress = true;
+            $("#save_btn").prop('disabled', true);
+            $("#save_submit").addClass('disabled');
             var loader = $(".loader-sales-balance");
             $("<div class='loadingSpinner'></div>").appendTo(loader);
             PosnicPro.sales.addSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
@@ -4565,6 +4576,11 @@ PosnicPro.sales.addSale = {
 
                 return {
                     item_status: status,
+                    // An optimistic check only. The API independently prices and authorizes the line.
+                    expected_catalogue_discount: cachedItem && !cachedItem.unit_conversion && !PosnicPro.sales.recentSaleAction ? {
+                        amount: PosnicPro.sales._num(cachedItem.addSalesLineItemDiscountAmount),
+                        percentage: PosnicPro.sales._num(cachedItem.addSalesLineItemDiscountPercentage)
+                    } : undefined,
                     sale_inline_item_price: $('#saleInlineItemPrice_' + itemid).text(),
                     sale_inline_discount_value: $('#saleInlineDiscount_' + itemid).text(),
                     sale_inline_discount_pervalue: $('#saleInlineDiscountPer_' + itemid).text(),
@@ -4828,6 +4844,11 @@ PosnicPro.sales.addSale = {
                 } catch (error) { console.warn('Order rejection remains pending:', error.message); }
                 // A dropped connection has no stock correction payload. Keep
                 // the cart and retry identity intact instead of throwing here.
+                if (response && response.data && response.data.state === 'catalogue_discount_changed') {
+                    PosnicPro.sales.itemCache.clear();
+                    PosnicPro.alert('warning', response.message || PosnicPro.i18n.t('lang_item_price_unavailable', 'Price preview unavailable. Check the price and tax before saving.'));
+                    return;
+                }
                 var corrections = response && Array.isArray(response.data) ? response.data : [];
                 $.each(corrections, function (key, val) {
                     if (!val || !val.item_id || val.item_quantity == null ||
@@ -5529,7 +5550,9 @@ PosnicPro.sales.editSale = {
                     PosnicPro.sales._editDiscountRetried = true;
                     loader.find(".loadingSpinner:first").remove();
                     PosnicPro.requireManagerApproval('discount_apply',
-                        { prompt: "This discount needs a manager's approval." },
+                        { checkout: JSON.parse(paramsEdit.data), force: true,
+                          prompt: PosnicPro.i18n.t('lang_apply_discount', 'Apply discount') + ' · ' +
+                              PosnicPro.i18n.t('lang_needs_manager_approval', 'Needs manager approval') },
                         function (approval) {
                             try {
                                 var d = JSON.parse(paramsEdit.data);
@@ -5537,6 +5560,11 @@ PosnicPro.sales.editSale = {
                                 paramsEdit.data = JSON.stringify(d);
                             } catch (e) { /* resubmit unchanged; server decides */ }
                             submitEditSale();
+                        }, function () {
+                            PosnicPro.sales._editDiscountRetried = false;
+                            PosnicPro.sales.submissionInProgress = false;
+                            $('#save_btn').prop('disabled', false).trigger('focus');
+                            $('#save_submit').removeClass('disabled');
                         });
                     return;
                 }
@@ -7027,6 +7055,9 @@ PosnicPro.sales.lineEdit = {
         if (PosnicPro.local.get('sale_quick_edit') === 'disable') { return; }
         var go = function (approval) {
             PosnicPro.sales.lineEdit._priceApprovalToken = approval && approval.approval_token;
+            PosnicPro.sales.lineEdit._priceScope = approval && JSON.stringify([
+                PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set'), PosnicPro.sales.orderRequestId()
+            ]);
             PosnicPro.sales.lineEdit._show(itemId);
         };
         if (PosnicPro.posCan && !(PosnicPro.posCan('price_override') && PosnicPro.posCan('discount_apply'))) {
@@ -7343,6 +7374,8 @@ $(document).on('click', '#sale_add_discount', function () {
             setTimeout(function () { $('.editable-input input').focus().select(); }, 120);
         }, 60);
     };
+    // New sales request approval once the manager can see the actual amount.
+    if (PosnicPro.sales.SaleAction === 'add' && PosnicPro.sales.saleProcess !== 'KOT') { open(); return; }
     if (PosnicPro.posCan && !PosnicPro.posCan('discount_apply')) {
         var local = function () { PosnicPro.requireManagerApproval('discount_apply',
             { prompt: "Applying a discount needs a manager's approval." }, open); };
@@ -11923,6 +11956,7 @@ PosnicPro.sales.quickSale = {
 document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('#extraDisc, #percentIcon, #rupeeIcon, #click_discount_description');
     if (!t) { return; }
+    if (PosnicPro.sales.SaleAction === 'add' && PosnicPro.sales.saleProcess !== 'KOT') return;
     if (PosnicPro._discountApproved) { PosnicPro._discountApproved = false; return; }
     if (PosnicPro.posCan && !PosnicPro.posCan('discount_apply')) {
         e.preventDefault();
