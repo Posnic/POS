@@ -57458,7 +57458,7 @@ test('category revenue preserves sale snapshots, reconciles adjustments and isol
   assert.deepEqual(initial.presentation.stats.map(r=>r[1]),['335.00',2,'-33.50','301.50']);
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',items_total:25,
     items:[{category_id:String(beverages),category_name:'Drinks',item_quantity:1,total_amount:25}]};
-  const records=[{...sale,sale_process:'PartialReturn',items_return_total:15,sales_total:40},
+  const records=[{...sale,currency_code:'₹',sale_process:'PartialReturn',items_return_total:15,sales_total:40},
     {...sale,sale_process:'PartialReturn',items_total:5,items_return_total:20,sales_total:25},
     {...sale,currency_code:'KWD',items_total:1.235,items:[{total_amount:1.235,item_quantity:1}]},
     {...sale,branch_id:otherBranch},{...sale,license:new ObjectId()},{...sale,training:true},
@@ -57466,6 +57466,7 @@ test('category revenue preserves sale snapshots, reconciles adjustments and isol
     ...Array.from({length:10},(_,i)=>({...sale,items_total:1,items:[{category_name:'Shelf '+i,total_amount:1,item_quantity:1}]}))];
   await db.collection('sales').insertMany(records);
   const result=await ask('Sales by category today');
+  assert.equal(result.presentations.length,2);
   const [inr,kwd]=result.presentations;
   assert.equal(inr.rows.length,12);
   assert.deepEqual(inr.ranking,{start:0,count:12,total:370,preferPareto:false});
