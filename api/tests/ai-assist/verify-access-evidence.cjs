@@ -166,6 +166,9 @@ function verifyApprovals(reviews, source) {
     'price',
     'tax',
     'cash',
+    'card',
+    'upi',
+    'split',
     'receipt-footer',
     'receipt-auto-print',
     'response-language',
@@ -178,6 +181,10 @@ function verifyApprovals(reviews, source) {
   assert.deepEqual(rows.map((row) => row.kind).sort(), expected, 'Approval evidence coverage');
   for (const {
     kind,
+    operation,
+    permission,
+    total,
+    stock,
     approvalStatuses,
     snapshots,
     records,
@@ -186,6 +193,7 @@ function verifyApprovals(reviews, source) {
     settlement,
     catalog,
   } of rows) {
+    const mode = { cash: 'Cash', card: 'Card', upi: 'Upi', split: 'Mixed' }[kind];
     const retry = !['receipt-footer', 'receipt-auto-print', 'response-language'].includes(kind);
     assert.equal(result, 'success', kind);
     assert.equal(retried, retry, kind);
@@ -204,7 +212,8 @@ function verifyApprovals(reviews, source) {
       items: Number(kind.startsWith('create')),
       categories: Number(kind === 'category'),
       customers: Number(kind === 'customer'),
-      sales: Number(kind === 'cash'),
+      sales: Number(Boolean(mode)),
+      stocklogs: Number(Boolean(mode)),
       grouptax: Number(kind === 'tax'),
     })) {
       const [before, after] = records[table];
@@ -238,12 +247,32 @@ function verifyApprovals(reviews, source) {
         { amount: kind === 'price' ? 75 : 50, cost: kind === 'cost' ? 32 : 25, stock: 10 },
         kind
       );
-    if (kind === 'cash') {
-      assert.equal(settlement.paid, 2 * 50 + (2 * 50 * 10) / 100);
-      assert.equal(settlement.paymentCount, 1);
-      assert.equal(settlement.receiptMatched, true);
-      assert.equal(settlement.opening - settlement.closing, 2);
-      assert.equal(Number(settlement.pending), 0);
+    if (mode) {
+      assert.equal(snapshots.cancelled, snapshots.before, kind + ' cancellation');
+      assert.equal(permission, 'sales');
+      assert.equal(operation, 'cash-sales');
+      const amount = 2 * 50 + (2 * 50 * 10) / 100;
+      const allocation = { Cash: 40, Card: 50, Upi: amount - 40 - 50 };
+      assert.equal(total, amount);
+      assert.equal(stock, 8);
+      assert.deepEqual(
+        settlement,
+        {
+          mode,
+          registerMode: mode,
+          expected: amount,
+          paid: amount,
+          pending: 0,
+          auditAmount: amount,
+          auditCount: 1,
+          paymentCount: 1,
+          receiptMatched: true,
+          opening: 10,
+          closing: 8,
+          ...(kind === 'split' ? { allocation, registerAllocation: allocation } : {}),
+        },
+        kind
+      );
     }
   }
 }
