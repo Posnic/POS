@@ -1215,6 +1215,10 @@ class SalesController extends BaseController {
 
   // Create a new sale
   async create(req, res, next) {
+    // The discount grant only governs reductions. It cannot authorize a sale.
+    if (!this.checkPermission('sales', 'write', req.user)) {
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    }
     return this.createOrHoldInternal(req, res, next, {
       processOverride: null,
       successMessage: SUCCESS_MESSAGES.SALE_ADDED,
