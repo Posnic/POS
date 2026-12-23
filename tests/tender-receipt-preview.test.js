@@ -12,6 +12,20 @@ const a4 = read('api/src/json/print_a4html.txt');
 const logo = 'data:image/png;base64,logo';
 const qr = 'data:image/png;base64,qr';
 
+test('branch selection reaches printed totals and raw thermal reprints', () => {
+    const { dom, $, branch, data, preview } = till();
+    data.items_total = 1234567.89;
+    data.country = 'Kenya';
+    for (const [format, expected] of [['auto', '1,234,567.89'], ['indian', '12,34,567.89']]) {
+        data.number_format = format;
+        const html = preview.documentFor(branch, data, '80');
+        assert.ok($('<div>').html(html).find('.print-total').text().includes(expected));
+        assert.equal(preview.rawData(html).total, 1234567.89);
+        assert.equal(preview.rawData(html).numberLocale, format === 'indian' ? 'en-IN' : 'en-KE');
+    }
+    dom.window.close();
+});
+
 function till() {
     const dom = new JSDOM('<!doctype html><div id="tender_receipt_preview"></div><ul id="tender_amount_list"></ul>' +
         '<div class="print-modal-body"><span class="print-title">Existing receipt</span></div>' +
@@ -463,4 +477,33 @@ test('completed receipt keeps the billed customer and total when the next cart r
     requests[1]({ type:'success', data:branch });
     await new Promise(resolve => setTimeout(resolve, 60));
     assert.equal(rendered[1].customer_name, 'Walk-in');
+});
+
+test('offscreen payment sidebar ignores pending and subsequent cart changes', async () => {
+    const { dom, win, $, preview } = till();
+    try {
+        $.expr.pseudos.visible = () => true;
+        $('body').append('<div class="sidebarview" id="infobar-settings-sidebar-tender-details"><div id="tenderpage"></div></div><input id="sales_description">');
+        let reads = 0;
+        win.PosnicPro.get = () => { reads++; };
+        preview.show();
+        $('#sales_description').trigger('input');
+        $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+        $('.tendered_total').text('42');
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(reads, 1);
+    } finally { dom.window.close(); }
+});
+
+test('legacy thermal receipt sends one discount and zero rounding to the printer', () => {
+    const { dom, win, branch, data, preview } = till();
+    const html = preview.documentFor(branch, {...data, items_subtotal:8760, items_total:7884, discount:0,
+        sale_extra_discount:1314, round_off:0}, '80');
+    const raw = win.PosnicPro.receiptData(html);
+    assert.equal(raw.discount,1314);
+    assert.equal(Number(raw.roundOff),0);
+    const printed = require('../src/escpos-receipt').renderSale(raw).toString('latin1');
+    assert.match(printed,/Discount[^\n]*1,?314/);
+    assert.doesNotMatch(printed,/Extra discount|Round off|Adjustments/i);
+    dom.window.close();
 });

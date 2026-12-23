@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
 const { currentConnection } = require('../db/tenant-context');
@@ -68,8 +69,7 @@ const userSchema = new mongoose.Schema(
       validate: {
         validator: function (email) {
           if (!email) return true; // Allow empty for API users
-          const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-          return emailRegex.test(email);
+          return typeof email === 'string' && require('validator').isEmail(email);
         },
         message: 'Please provide a valid email address',
       },
@@ -513,9 +513,16 @@ userSchema.pre('save', function () {
 userSchema.pre('save', function () {
   const now = new Date();
   this.updatedAt = now;
+  this.updated_date = now;
   if (!this.createdAt) {
     this.createdAt = now;
   }
+});
+
+// Query updates bypass save middleware. Profiles, permissions and password
+// changes must advance the same checkpoint that connected tills consume.
+userSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate'], function () {
+  if (!this.getUpdate()?.$set?.updated_date) this.set({ updated_date: new Date() });
 });
 
 // CRITICAL: Pre-save validation to prevent empty branch_access
@@ -1038,19 +1045,47 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const BaseModel = require('./base.model');
     const baseModel = new BaseModel('users');
 
+    const {
+      assignedBranches,
+      includesBranch,
+      employeeScope,
+    } = require('../utils/assigned-branches');
+    const allowedBranches = assignedBranches(context.user, context.tenantContext);
+    const isOwner = allowedBranches === null;
+    if (
+      !isOwner &&
+      (accountAuthority.companyOwnerType(data.usertype) ||
+        !(data.branch_data || []).every((row) =>
+          includesBranch(allowedBranches, row.branch_id || row.id)
+        ))
+    ) {
+      return {
+        status: false,
+        message: 'This account or branch assignment requires the company owner.',
+      };
+    }
+    if (
+      id &&
+      String(context.user._id) === String(id) &&
+      accountAuthority.installationOwnerType(context.user.usertype) &&
+      data.user_status !== 'active'
+    ) {
+      return { status: false, message: 'The signed-in owner must remain active.' };
+    }
+
     // PHP lines 115-120: Password handling
     const verify_password = data.check_password;
     let password = '';
     if (verify_password === 'yes' && data.usertype !== 'api') {
       if (
         typeof data.password !== 'string' ||
-        data.password.length < 5 ||
+        Array.from(data.password).length < 8 ||
         data.password.length > 20
       ) {
         return {
           status: false,
           data: null,
-          message: 'Password must contain between 5 and 20 characters',
+          message: 'Password must contain between 8 and 20 characters',
         };
       }
       if (data.retype_password !== undefined && data.retype_password !== data.password) {
@@ -1153,7 +1188,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const selfEdit = userType === id;
     const selfElevate =
       selfEdit &&
-      ['super_admin', 'owner'].includes(String(context.user.usertype || '').toLowerCase());
+      accountAuthority.companyOwnerType(String(context.user.usertype || '').toLowerCase());
     // PHP uses isset() which checks if key exists AND is not null
     // JavaScript equivalent: check if property exists and is truthy
     const constructAccess = (readKey, writeKey, deleteKey) => ({
@@ -1403,10 +1438,16 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
       // PHP lines 334-360: Edit existing user
       const objectId = new ObjectId(id);
       const updateResult = await this.updateOne(
-        { _id: objectId, license: context.license },
-        { $set: updateData }
+        {
+          _id: objectId,
+          license: context.license,
+          ...employeeScope(allowedBranches),
+          ...(isOwner ? {} : { usertype: { $nin: ['owner', 'super_admin'] } }),
+        },
+        { $set: updateData, $inc: { authVersion: 1 } }
       );
 
+      if (!updateResult.matchedCount) return { status: false, message: 'Employee unavailable.' };
       // Change log
       await baseModel.changeLog('users', context.user._id, objectId, 'update');
 
@@ -1461,7 +1502,7 @@ User.getUserByEmail = async function (email) {
  * @param {String} license - License ID for filtering
  * @returns {Promise<Object>} - Response with user data
  */
-User.exportUserOrder = async function (data, license) {
+User.exportUserOrder = async function (data, license, assignedBranches = null) {
   try {
     // PHP lines 1043-1045: Convert IDs to ObjectIDs
     const arrayMerge = [];
@@ -1486,6 +1527,9 @@ User.exportUserOrder = async function (data, license) {
     // PHP lines 1046-1049: Find users with specific fields
     // Export fields from PHP: firstname, lastname, username, email, usertype
     const cursor = await this.find({
+      ...(assignedBranches === null
+        ? {}
+        : { 'branch_access.branch_id': { $in: assignedBranches } }),
       _id: { $in: arrayMerge },
       license: new mongoose.Types.ObjectId(license),
     })

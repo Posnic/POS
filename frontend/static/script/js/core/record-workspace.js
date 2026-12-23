@@ -120,7 +120,7 @@
         panel.setAttribute('aria-modal', 'true');
         panel.addEventListener('keydown', function (event) {
             if (event.key !== 'Tab') return;
-            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea')).filter(function (node) {
+            var focusable = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea,summary')).filter(function (node) {
                 return !node.disabled && node.tabIndex !== -1 && node.getClientRects().length;
             });
             var first = focusable[0], last = focusable[focusable.length - 1];
@@ -160,7 +160,9 @@
         var form = document.getElementById(formId);
         if (!form) return;
         var basics = section(form, kind === 'customer' ? 'lang_newcustomer_title' : 'lang_newsupplier_title', kind === 'customer' ? PosnicPro.i18n.t('lang_newcustomer_title', 'Customer') : PosnicPro.i18n.t('lang_newsupplier_title', 'Supplier'));
-        moveFields(form, basics, [kind + '_name', kind + '_phone', kind + '_email']);
+        moveFields(form, basics, [kind + '_name', kind + '_phone']);
+        if (kind === 'customer') moveFields(form, basics, ['customer_date_of_birth']);
+        moveFields(form, basics, [kind + '_email']);
         var address = section(form, 'lang_address_title', 'Address');
         moveFields(form, address, [kind + '_address', kind + '_country', kind + '_state', kind + '_city']);
         if (kind === 'customer') details(form, 'lang_choosecategory_title', 'Category', ['customer_category', 'customer_referrer_name']);
@@ -271,7 +273,7 @@
         var basics = section(form, 'lang_shopinfo', 'Branch / Outlet Info');
         moveFields(form, basics, ['store_name', 'store_email', 'store_telephone', 'store_alternativephone', 'store_address', 'setting_country', 'setting_state', 'city', 'pincode']);
         var regional = section(form, 'lang_record_regional', 'Regional & tax');
-        moveFields(form, regional, ['currency_setting', 'currency_type', 'time_zone', 'storedate', 'branch_gstin_number']);
+        moveFields(form, regional, ['currency_setting', 'currency_type', 'number_format', 'time_zone', 'storedate', 'branch_gstin_number']);
         details(form, 'lang_record_print_details', 'Printing details', ['printing_address', 'website']);
         form.prepend(basics.parentElement, regional.parentElement);
         var submit = form.querySelector('button[type="submit"]');

@@ -10,7 +10,7 @@
             </div>
             <div class="mobile-togglebar">
                 <ul class="list-inline mb-0">
-                    <li class="list-inline-item"><button type="button" id="posnic-mobile-search" class="global-search-trigger" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" aria-haspopup="dialog"><i class="feather icon-search" aria-hidden="true"></i></button></li>
+                    <li class="list-inline-item"><button type="button" id="posnic-mobile-search" class="global-search-trigger" aria-label="Search anything in POSNIC" data-t-aria-label="lang_search_anything_in_posnic" aria-haspopup="dialog"><i class="feather icon-search" aria-hidden="true"></i></button></li>
                     <li class="list-inline-item">
                         <div class="topbar-toggle-icon">
                             <a class="topbar-toggle-hamburger" href="javascript:void(0)">
@@ -80,7 +80,7 @@
                                 </a>
                                 <a class="dropdown-item receiving_new_shortcut" data-module="receiving"
                                     data-access="write" href="#/receivings/new">
-                                    <lang class="lang_newpurchase_title">Purchase</lang>
+                                    <lang class="lang_receive_stock">Receive stock</lang>
                                 </a>
                                 <a hidden class="qs-entry dropdown-item" data-module="item" data-access="write" href="#/quickstock" data-search-aliases="receive stock|scan barcode|stock adjustment"><i class="feather icon-package mr-2"></i><lang class="lang_quick_stock">Quick Stock</lang></a>
                                 <a class="dropdown-item item_new_shortcut" data-module="item" data-access="write"
@@ -122,7 +122,7 @@
                 </ul>
             </div>
             <div class="header-search-slot">
-                <button type="button" id="posnic-header-search" class="global-search-trigger" aria-label="Search POSNIC" data-t-aria-label="lang_search_posnic" aria-haspopup="dialog"><i class="feather icon-search" aria-hidden="true"></i><span><lang class="lang_search_anything">Search anything</lang></span><kbd><lang class="lang_ctrl_k">Ctrl K</lang></kbd></button>
+                <button type="button" id="posnic-header-search" class="global-search-trigger" aria-label="Search anything in POSNIC" data-t-aria-label="lang_search_anything_in_posnic" aria-haspopup="dialog"><i class="feather icon-search" aria-hidden="true"></i><span><lang class="lang_search_anything">Search anything</lang></span><kbd><lang class="lang_ctrl_k">Ctrl K</lang></kbd></button>
             </div>
             <div class="infobar">
                 <ul class="list-inline mb-0">
@@ -201,17 +201,6 @@
                             } catch (e) { /* fail open */ }
                         })();
                     </script>
-                    <li class="list-inline-item" data-toggle="tooltip" title="Shortcut Keys" data-t-title="lang_shortcut_title" data-module="dashboard"
-                        data-access="read">
-                        <div class="offlinebar">
-                            <a href="javascript:void(0)" id="shortcut" class="infobar-icon offline-mode"
-                                data-action="add" data-target="#shortcutpage" role="button"
-                                onclick="PosnicPro.settings.showShortcut();">
-                                <img src="static/images/svg-icon/shortcut.svg" class="img-fluid icon-svg"
-                                    alt="shortcut" loading="lazy" decoding="async">
-                            </a>
-                        </div>
-                    </li>
                     <li class="list-inline-item" data-toggle="tooltip" title="Theme" data-t-title="lang_theme">
                         <div class="themebar">
                             <div class="dropdown" id="dropdown-theme">
@@ -383,6 +372,24 @@
                                                     <lang class="lang_password_title">Password</lang>
                                                 </a>
                                             </li>
+                                            <li class="media dropdown-item align-items-center">
+                                                <button type="button" class="btn btn-link btn-sm d-flex align-items-center p-0 text-left text-wrap flex-grow-1" data-key-guide
+                                                    data-toggle="tooltip" data-container="body" data-placement="auto"
+                                                    title="View shortcut keys" data-t-title="lang_view_shortcut_keys">
+                                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                                        stroke-width="1.7" stroke-linecap="round" class="mr-2 flex-shrink-0" aria-hidden="true">
+                                                        <rect x="2" y="5" width="20" height="14" rx="2"/>
+                                                        <path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/>
+                                                    </svg>
+                                                    <span><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt+/</kbd></span>
+                                                </button>
+                                                <button type="button" class="btn btn-link btn-sm p-2 ml-1 flex-shrink-0" data-key-settings style="min-width:36px;min-height:36px"
+                                                    data-toggle="tooltip" data-container="body" data-placement="auto"
+                                                    aria-label="Edit shortcuts" data-t-aria-label="lang_edit_shortcuts"
+                                                    title="Edit shortcuts" data-t-title="lang_edit_shortcuts">
+                                                    <i class="feather icon-settings" aria-hidden="true"></i>
+                                                </button>
+                                            </li>
                                             <!--
                                                 Hidden until the lock is known to work here: it is desktop only, and
                                                 only when the shop has switched it on. lock-screen.js reveals it.
@@ -433,8 +440,9 @@
 -->
 <div id="demo_data_bar" class="demo-data-bar" style="display:none;">
     <span class="demo-data-bar-tag"><i class="feather icon-package mr-1"></i><lang class="lang_demo_bar_tag">Sample data</lang></span>
-    <span class="demo-data-bar-text"><lang class="lang_demo_bar_text">Some products, sales and purchases here are samples to try the till with, not your own records.</lang></span>
-    <button type="button" class="btn btn-sm btn-outline-danger" id="demo_data_bar_remove"><lang class="lang_demoremove_button">Remove the sample data</lang></button>
-    <a href="#/settings/demodata" class="demo-data-bar-link" id="demo_data_bar_manage"><lang class="lang_demo_bar_manage">or manage them</lang></a>
+    <span class="demo-data-bar-text"><lang class="lang_demo_bar_text">Try Posnic with sample records or start fresh with your own data.</lang></span>
+    <button type="button" class="btn btn-sm pos-compact-action pos-compact-primary" id="demo_data_bar_remove"><lang class="lang_demo_start_fresh">Start fresh</lang></button>
+    <button type="button" class="btn btn-sm pos-compact-action" id="demo_bar_keep"><lang class="lang_demo_card_keep">Keep exploring</lang></button>
+    <a href="#/settings/demodata" data-module="branch" data-access="write" class="demo-data-bar-link" id="demo_data_bar_manage"><lang class="lang_demo_bar_manage">Demo settings</lang></a>
     <button type="button" class="demo-data-bar-hide" id="demo_data_bar_hide" aria-label="Hide" data-t-aria-label="lang_hide"><i class="feather icon-x"></i></button>
 </div>

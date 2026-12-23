@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('./account-authority');
 const { ObjectId } = require('mongodb');
 const fail = (message, status = 422) => {
   const e = new Error(message);
@@ -6,9 +7,7 @@ const fail = (message, status = 422) => {
   throw e;
 };
 const owner = (u) =>
-  ['owner', 'admin', 'super_admin', 'superadmin', 'manager', 'store_manager'].includes(
-    String(u.usertype || u.role).toLowerCase()
-  );
+  accountAuthority.legacyStoreManagerType(String(u.usertype || u.role).toLowerCase());
 const allowed = (u, module, action = 'write') => owner(u) || u.access?.[module]?.[action] === true;
 async function context(req) {
   const t = req.tenantContext;

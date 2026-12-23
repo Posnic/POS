@@ -698,7 +698,6 @@
   "Template saved successfully": "บันทึกเทมเพลตเรียบร้อยแล้ว",
   "Template updated successfully": "อัปเดตแม่แบบเรียบร้อยแล้ว",
   "Templates retrieved successfully": "ดึงเทมเพลตได้สำเร็จ",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "ขอขอบคุณสำหรับการร้องขอรหัสผ่านที่ลืมของคุณหากที่อยู่อีเมลนั้นอยู่ในฐานข้อมูลของเรา คุณจะได้รับอีเมลไปยังที่อยู่นั้นในไม่ช้าหากคุณไม่ได้รับข้อความรีเซ็ตรหัสผ่านภายในไม่กี่นาที โปรดตรวจสอบโฟลเดอร์สแปมของคุณ",
   "Thanks for the feedback.": "ขอบคุณสำหรับข้อเสนอแนะ",
   "That AI Assist action is disabled.": "การกระ AI Assist ทำนั้นถูกปิดใช้งาน",
   "That branch already has items - nothing was copied": "สาขานั้นมีรายการอยู่แล้ว - ไม่มีอะไรคัดลอก",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "ไม่พบสินค้า หรือราคาขายถูกเก็บไว้ตรวจสอบในแก้ไขราคา",
   "Branch access required": "ต้องเข้าถึงสาขา ต้อง",
   "Branch and supported language required": "ใช้สาขาและภาษาที่รองรับ",
-  "Password must contain between 5 and 20 characters": "รหัสผ่านต้องมีอักขระหว่าง 5 ถึง 20 อักขระ",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "รองรับหน่วยอื่นสำหรับการขายเคาน์เตอร์ทั่วไปใช้หน่วยพื้นฐานสำหรับช่องทางการขายนี้",
   "Audience choices": "ทางเลือกของผู้ชม",
   "Choose a table first.": "เลือกตารางก่อน",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "เซสชันปัจจุบันของคุณไม่ครอบคลุมทั้งสองช่วงการเปรียบเทียบ",
   "Your role needs sales and receipt reprint permission.": "บทบาทของคุณต้องการการขายและการอนุญาตพิมพ์ใบเสร็จซ้ำ",
   "AI Assist access changed.": "AI Assist การเข้าถึงเปลี่ยนแปลง",
-  "Invalid knowledge page.": "หน้าความรู้ไม่ถูกต้อง"
+  "Invalid knowledge page.": "หน้าความรู้ไม่ถูกต้อง",
+  "Password must contain between 8 and 20 characters": "รหัสผ่านต้องมีอักขระหว่าง 8 ถึง 20 อักขระ",
+  "This reset link has expired or was already used. Request a new link.": "ลิงก์รีเซ็ตนี้หมดอายุหรือใช้แล้วขอลิงก์ใหม่",
+  "Use 8-20 characters, without spaces at the beginning or end.": "ใช้อักขระ 8-20 โดยไม่มีช่องว่างที่จุดเริ่มต้นหรือตอนท้าย",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "หากบัญชีใช้ที่อยู่อีเมลนี้เราจะส่งลิงก์รีเซ็ตรหัสผ่านตรวจสอบกล่องจดหมายและโฟลเดอร์สแปมของคุณ",
+  "Supplier invoice number must be text of at most 100 characters.": "หมายเลขใบแจ้งหนี้ซัพพลายเออร์ต้องเป็นข้อความไม่เกิน 100 อักขระ",
+  "Branch settings unavailable. Refresh before returning stock.": "การตั้งค่าสาขาไม่พร้อมใช้งานรีเฟรชก่อนส่งคืนสต็อก",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ผลิตภัณฑ์สาธิตและการขายที่เกี่ยวข้องถูกนำออก รวมถึงการขายแบบผสมผสานคุณสามารถเริ่มต้นด้วยผลิตภัณฑ์ของคุณเอง",
+  "Enter a valid non-negative purchase rate.": "ป้อนอัตราการซื้อที่ไม่ใช่เชิงลบที่ถูกต้อง",
+  "Purchase not found in this branch.": "ไม่พบการซื้อในสาขานี้"
 }

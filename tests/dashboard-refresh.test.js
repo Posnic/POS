@@ -3,15 +3,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
-function setup() {
+function setup(realMoney = false) {
     const dom = new JSDOM('<button id="dashboard_refresh"></button><span id="dashboard_refresh_status"></span><span id="kpi_sales"></span>', { runScripts: 'outside-only' });
     const w = dom.window, calls = [], renders = [];
     w.$ = require('jquery')(w);
     w.PosnicPro = { local: { get: () => 'branch1' }, i18n: { t: (_, fallback) => fallback }, get: (params, ok, fail) => calls.push({ params, ok, fail }) };
     const source = fs.readFileSync('frontend/static/script/js/modules/js/dashboard.js', 'utf8');
     w.eval(source.slice(0, source.indexOf('\n};') + 3));
+    w.PosnicReceiptDesign = require('../api/src/helpers/receipt-design');
     const d = w.PosnicPro.dashboard;
-    Object.assign(d, { greeting() {}, money: String, renderBestSellers() {}, renderProfit: (_, period) => renders.push(period), syncDuesHeight() {} });
+    Object.assign(d, { greeting() {}, money: realMoney ? d.money : String, renderBestSellers() {}, renderProfit: (_, period) => renders.push(period), syncDuesHeight() {} });
     return { w, d, calls, renders, close: () => dom.window.close() };
 }
 const result = value => ({ type: 'success', data: { kpis: { total_sales: value }, profit: {}, topItems: [] } });
@@ -28,6 +29,17 @@ test('dashboard refresh preserves the selected period, updates totals and avoids
     assert.equal(h.w.document.querySelector('#kpi_sales').textContent, '550');
     assert.match(h.w.document.querySelector('#dashboard_refresh_status').textContent, /^Refreshed /);
     assert.equal(h.w.document.querySelector('button').disabled, false);
+    h.close();
+});
+test('dashboard reads the active branch format from each overview response', () => {
+    const h = setup(true);
+    for (const [locale, expected] of [['en-KE', '1,234,567.89'], ['en-IN', '12,34,567.89'], [null, '12,34,567.89']]) {
+        h.d.loadOverview('day');
+        const response = result(1234567.89);
+        response.data.numberLocale = locale;
+        h.calls.at(-1).ok(response);
+        assert.ok(h.w.document.querySelector('#kpi_sales').textContent.endsWith(expected));
+    }
     h.close();
 });
 test('late dashboard responses cannot overwrite a newer period, and failure permits retry', () => {

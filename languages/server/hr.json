@@ -698,7 +698,6 @@
   "Template saved successfully": "Predložak je uspješno spreman",
   "Template updated successfully": "Predložak je uspješno ažuriran",
   "Templates retrieved successfully": "Predlošci su uspješno preuzeti",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Hvala vam na zahtjevu za zaboravljenu lozinku. Ako ta adresa e-pošte postoji u našoj bazi podataka, uskoro ćete primiti e-poštu na tu adresu. Ako u roku od nekoliko trenutaka ne primite poruku o resetiranju lozinke, provjerite mapu neželjene pošte.",
   "Thanks for the feedback.": "Hvala na povratnim informacijama.",
   "That AI Assist action is disabled.": "Ta AI Assist akcija je onemogućena.",
   "That branch already has items - nothing was copied": "Ta grana već ima stavke - ništa nije kopirano",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Artikal nije pronađen ili se zadržava prodajna cijena. Pregledajte ga u Uredi cijene.",
   "Branch access required": "Potreban je pristup podruž",
   "Branch and supported language required": "nici Podružnica i podržani jezik",
-  "Password must contain between 5 and 20 characters": "Lozinka mora sadržavati između 5 i 20 znakova",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Alternativne jedinice podržane su za običnu prodaju šaltera. Koristite osnovnu jedinicu za ovaj prodajni kanal.",
   "Audience choices": "Izbor publike",
   "Choose a table first.": "Prvo odaberite stol.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Vaša trenutna sesija ne pokriva oba razdoblja usporedbe.",
   "Your role needs sales and receipt reprint permission.": "Za vašu ulogu je potrebna dozvola za prodaju i ponovni ispis računa.",
   "AI Assist access changed.": "AI Assist pristup je promijenjen.",
-  "Invalid knowledge page.": "Nevažeća stranica znanja."
+  "Invalid knowledge page.": "Nevažeća stranica znanja.",
+  "Password must contain between 8 and 20 characters": "Lozinka mora sadržavati između 8 i 20 znakova",
+  "This reset link has expired or was already used. Request a new link.": "Ova veza za resetiranje je istekla ili je već korištena. Zatražite novu vezu.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Koristite 8-20 znakova, bez razmaka na početku ili na kraju.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako račun koristi ovu adresu e-pošte, poslat ćemo vezu za resetiranje lozinke. Provjerite svoju pristiglu poštu i mapu neželjene pošte.",
+  "Supplier invoice number must be text of at most 100 characters.": "Broj računa dobavljača mora biti tekst od najviše 100 znakova.",
+  "Branch settings unavailable. Refresh before returning stock.": "Postavke podružnice nisu dostupne. Osvježite prije vraćanja zaliha.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Uklonjeni su demo proizvodi i srodna prodaja, uključujući mješovitu prodaju. Možete početi s vlastitim proizvodima.",
+  "Enter a valid non-negative purchase rate.": "Unesite valjanu ne-negativnu stopu kupovine.",
+  "Purchase not found in this branch.": "Kupnja nije pronađena u ovoj podružnici."
 }

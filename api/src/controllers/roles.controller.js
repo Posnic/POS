@@ -2,7 +2,7 @@
 //
 // HTTP layer for reusable roles (Phase 1). Gated by the `user` permission
 // (managing roles ≈ managing staff); super_admin/admin/manager bypass as usual.
-// GET /roles lazily seeds the 8 default roles the first time a tenant looks.
+// GET /roles also fills in missing system presets for existing companies.
 
 const BaseController = require('./base.controller');
 const RoleModel = require('../models/role.model');
@@ -36,8 +36,15 @@ class RolesController extends BaseController {
         return this.error(res, 'You do not have permission to view roles', 403);
       }
       let result = await this.service.listRoles();
-      // Lazily seed the default roles the first time a tenant has none.
-      if (result.status && Array.isArray(result.data) && result.data.length === 0) {
+      const existing = new Set(
+        (result.data || []).filter((role) => role.is_system).map((role) => role.key)
+      );
+      if (
+        result.status &&
+        require('../constants/roles.constants').DEFAULT_ROLES.some(
+          (role) => !existing.has(role.key)
+        )
+      ) {
         await this.service.seedDefaultRoles();
         result = await this.service.listRoles();
       }

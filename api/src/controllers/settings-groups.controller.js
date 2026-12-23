@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 /*
  * One endpoint per settings group (SETTINGS_AND_BRANCH_SCOPE_DESIGN, D2/S3).
@@ -48,17 +49,20 @@ function contextOf(req) {
    business setting the shop's outgoing mail password. */
 const canRead = (req) => req.user?.access?.setting?.read !== false;
 const canWrite = (req) => req.user?.access?.setting?.write !== false;
-const OWNER_TYPES = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
 const isOwnerClass = (req) =>
-  OWNER_TYPES.includes(String(req.user?.usertype || req.user?.role || '').toLowerCase());
+  accountAuthority.storeManagerType(
+    String(req.user?.usertype || req.user?.role || '').toLowerCase()
+  );
 
 /* Which branches this user may act on. A copy touches TWO of them, and the
-   destination is the dangerous one - it is the branch being overwritten. An
-   account with no branch_access list is an unrestricted one (owner/admin), so
-   an empty list means "all", not "none". */
+   destination is the branch being overwritten. A missing assignment on staff
+   restricts the operation to a validated active branch. */
 const branchesAllowed = (req) => {
   const list = req.user?.branch_access;
-  if (!Array.isArray(list) || !list.length) return null; // null = unrestricted
+  if (!Array.isArray(list) || !list.length) {
+    if (accountAuthority.companyOwnerType(req.user?.usertype || req.user?.role)) return null;
+    return new Set(req.tenantContext?.validated ? [String(req.tenantContext.branchId)] : []);
+  }
   return new Set(list.map((b) => String(b?.branch_id || b)));
 };
 const mayTouchBranch = (req, branchId) => {
@@ -174,7 +178,7 @@ module.exports = {
       const { level, ...values } = body;
       if (
         Object.hasOwn(values, 'allow_sale_hard_delete') &&
-        String(req.user?.usertype || req.user?.role || '').toLowerCase() !== 'super_admin'
+        !require('../utils/account-authority').installationOwner(req.user)
       ) {
         return fail(res, 'Only super admins can change the sale hard-delete setting', 403);
       }

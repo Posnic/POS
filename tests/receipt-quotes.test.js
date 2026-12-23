@@ -27,3 +27,16 @@ test('saved selection survives settings changes, disablement and retries', () =>
   assert.equal(select(p, 'S123', null), null); // old bills stay unchanged
   assert.equal(select({ ...p, order: 'sequential' }, 'S2').text, 'Second');
 });
+
+test('ordinary checkouts and text quotes never load the image catalog', () => {
+  const images = require.resolve('../api/src/data/thirukkural/qr.json');
+  select(undefined, 'A1');
+  select({ source: 'custom', quotes: ['Welcome'] }, 'A2');
+  const policy = { source: 'thirukkural', order: 'sequential' };
+  const text = select(policy, 'A3');
+  assert.equal(text.text, verses[2].lines.join('\n'));
+  assert.equal(require.cache[images], undefined);
+  const withCode = select({ ...policy, showQr: true }, 'A3');
+  assert.equal(withCode.text, text.text);
+  assert.match(withCode.qr, /^data:image\/png;base64,/);
+});

@@ -568,7 +568,6 @@
   "Template saved successfully": "Plantilla guardada correctamente",
   "Template updated successfully": "Plantilla actualizada correctamente",
   "Templates retrieved successfully": "Plantillas obtenidas correctamente",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Gracias por su solicitud de contraseña olvidada. Si esa dirección de correo electrónico existe en nuestra base de datos, recibirá un correo en esa dirección en breve. Si no recibe el mensaje de restablecimiento de contraseña en unos momentos, revise su carpeta de correo no deseado.",
   "That branch already has items - nothing was copied": "Esa sucursal ya tiene artículos: no se copió nada",
   "That card is already assigned to another user": "Esa tarjeta ya está asignada a otro usuario",
   "That is more than the ": "Eso es más que los ",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "No se encontró el artículo o se retuvo el precio de venta. Revísalo en Editar precios.",
   "Branch access required": "Se requiere acceso a",
   "Branch and supported language required": "sucursal y el idioma admitido",
-  "Password must contain between 5 and 20 characters": "La contraseña debe contener entre 5 y 20 caracteres",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Se admiten unidades alternativas para las ventas de mostrador ordinarias. Usa la unidad base para este canal de venta.",
   "Audience choices": "Opciones de audiencia",
   "Choose a table first.": "Elige primero una mesa.",
@@ -1236,5 +1234,14 @@
   "Use version 3 with 1 to 12 distinct, comma-separated report, action or basket IDs.": "Usa la versión 3 con entre 1 y 12 identificadores distintos de informes, acciones o carritos, separados por comas.",
   "Prepare campaign draft": "Preparar borrador de campaña",
   "I can prepare a customer campaign draft. You will review its channel, audience, and message before anything is sent.": "Puedo preparar un borrador de campaña para clientes. Podrás revisar el canal, el público y el mensaje antes de enviar nada.",
-  "This review expired. Check Sales History before retrying.": "La revisión ha caducado. Consulta el historial de ventas antes de volver a intentarlo."
+  "This review expired. Check Sales History before retrying.": "La revisión ha caducado. Consulta el historial de ventas antes de volver a intentarlo.",
+  "Password must contain between 8 and 20 characters": "La contraseña debe contener entre 8 y 20 caracteres",
+  "This reset link has expired or was already used. Request a new link.": "Este enlace de restablecimiento ha caducado o ya se utilizó. Solicita un enlace nuevo.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Usa de 8 a 20 caracteres, sin espacios al principio ni al final.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Si una cuenta usa esta dirección de correo electrónico, le enviaremos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada y tu carpeta de correo no deseado.",
+  "Supplier invoice number must be text of at most 100 characters.": "El número de factura del proveedor debe ser un texto de 100 caracteres como máximo.",
+  "Branch settings unavailable. Refresh before returning stock.": "La configuración de sucursal no está disponible. Actualiza antes de devolver el stock.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Se han eliminado los productos de demostración y las ventas relacionadas, incluidas las ventas mixtas. Puedes empezar con tus propios productos.",
+  "Enter a valid non-negative purchase rate.": "Introduce una tarifa de compra válida que no sea negativa.",
+  "Purchase not found in this branch.": "No se encontró la compra en esta sucursal."
 }

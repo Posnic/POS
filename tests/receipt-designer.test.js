@@ -426,7 +426,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     for (const format of ['58', '80']) {
         const output = $('<div>').html(engine.render(sale, format, false));
         assert.equal(output.find('tbody td').first().text(), 'Cup <em>large</em> × 2');
-        assert.equal(output.find('tbody td').last().text(), '$ 24.00');
+        assert.equal(output.find('tbody td').last().text(), '$24.00');
         assert.equal(output.find('.rd-line-detail,em').length, 0);
         assert.equal(output.find('th').first().text(), 'Item × Qty');
         const detail = $('<div>').html(engine.render({ ...sale, items: [{ ...sale.items[0], hsn_code: '1234', item_discount_percentage: 10 }] }, format, false));
@@ -440,7 +440,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     }
     delete design.layouts['80'].blocks.find(b => b.type === 'items').itemLayout;
     sale.receipt_designs = contract.normalize(JSON.parse(JSON.stringify(design)));
-    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$ 12.00/);
+    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$12.00/);
     dom.window.close();
 });
 
@@ -1732,4 +1732,186 @@ test('foreign saved receipt layouts suppress HSN while retaining normal country 
   $('.rd-block-card').filter((_i,node)=>$(node).find('.rd-select').text().startsWith('Items')).find('.rd-select').trigger('click');
   assert.equal($('[data-prop="hsn"]').length,1);
   dom.window.close();
+});
+
+test('one print save keeps paper edits local and only submits changed shop options', async t => {
+    const {dom,w,$,branch}=setup();
+    t.after(()=>dom.window.close());
+    $('body').append('<div id="document-print-settings"></div><section hidden><div id="receipt-print-behaviour"></div></section>');
+    const sent=[];
+    w.PosnicPro.put=(request,done)=>{sent.push(JSON.parse(request.data));done({type:'success'});};
+    w.eval(read('frontend/static/script/js/core/print-settings.js'));
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    await w.PosnicPro.printSettings.mount({});
+    assert.equal($('#document-print-settings #printall').length,1);
+    const click=async selector=>{ $(selector).trigger('click'); await new Promise(resolve=>setImmediate(resolve)); };
+    $('[data-profile=sales] [data-setting=paper]').val('58mm').trigger('change');
+    await click('[data-print-save]');
+    assert.equal(sent.length,0);
+    assert.equal(w.PosnicPro.printSettings.get('sales')[0].pageSize,'58mm');
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-reset-print]');
+    assert.equal($('#printall').prop('checked'),false);
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-print-save]');
+    await click('[data-print-save]');
+    assert.deepEqual(sent,[{printall:'true',bill_print_copies:'1'}]);
+});
+
+test('saved bill-level discount prints as Discount in thermal and sheet layouts', () => {
+    const { dom, engine, sale, $ } = setup();
+    for (const format of ['80','a4']) {
+        const text = $('<div>').html(engine.render({...sale, discount:0, sale_extra_discount:1314, round_off:0}, format, false)).text();
+        assert.match(text, /Discount/);
+        assert.match(text, /1,?314/);
+        assert.doesNotMatch(text, /Extra discount|Adjustments|Round Off/i);
+    }
+    dom.window.close();
+});
+
+test('rapid checkouts queue distinct receipts, skip duplicate clicks and survive a failed job', async () => {
+    const { dom, w, engine, sale } = setup();
+    const ids = [], options = { propagateFailure: true, preserveWorkspace: true };
+    let release;
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    w.electronAPI = { printer: { print: async (_, opts) => {
+        ids.push(opts.receiptLog.saleId);
+        if (ids.length === 1) await new Promise(resolve => { release = resolve; });
+        if (ids.length === 2) throw new Error('Paper out');
+        return { success: true };
+    } } };
+    const send = id => engine.printSale({ ...sale, sales_id: id }, '80', false, options);
+    const first = send('A'), second = assert.rejects(send('B'), /Paper out/);
+    const duplicate = send('B'), third = send('C');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(ids, ['A']);
+    release();
+    await Promise.all([first, second, duplicate, third]);
+    assert.deepEqual(ids, ['A', 'B', 'C']);
+    dom.window.close();
+});
+
+test('fast rolls align headers, numbers and totals without dropping long descriptions', () => {
+    const { dom, engine } = setup();
+    try {
+        for (const [paper, width] of [['58',32],['80',45],['112',69]]) {
+            const name = 'Very long item name with size and description for display on a thermal receipt';
+            const html = `<article class="rd-document" data-receipt-design="${paper}">
+              <section style="text-align:center"><h1>SHOP</h1></section>
+              <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead>
+              <tbody><tr><td>Rice<div class="rd-line-detail">2 × $6</div></td><td>2</td><td>$12.00</td></tr>
+              <tr><td>${name}</td><td>100</td><td>$1,200.00</td></tr></tbody></table>
+              <div class="rd-total-row"><span>Total</span><span>$ 1,212.00</span></div></article>`;
+            const lines = engine.fastLines(html);
+            assert.equal(lines[0].indexOf('SHOP'), Math.floor((width - 4) / 2));
+            for (const end of ['Amount','$12.00','$1,200.00','$1,212.00']) {
+                assert.equal(lines.find(l => l.endsWith(end)).length, width);
+            }
+            assert.equal(lines.find(l => l.startsWith('Rice')).indexOf('2'), lines[1].indexOf('Qty') + 2);
+            assert.ok(lines.join(' ').includes(name));
+            assert.ok(lines.includes('2 x $6'));
+            assert.ok(lines.every(l => l.length <= width));
+            const bytes = require('../src/receipt-fast').renderFastReceipt(lines,paper);
+            assert.ok(bytes.includes(Buffer.from(lines.at(-1))));
+        }
+    } finally { dom.window.close(); }
+});
+
+test('receipt names restore encoded angle brackets once as printable text', () => {
+    const {dom, engine, sale, $} = setup();
+    try {
+        sale.items[0].item_name = 'Wrap &lt;silver&gt; & "gold" &lt;em&gt; &amp;lt;';
+        for (const size of ['58','80','112','a4']) {
+            const cell = $('<div>').html(engine.render(sale, size, false)).find('tbody td').first();
+            assert.ok(cell.text().startsWith('Wrap <silver> & "gold" <em> &amp;lt;'));
+            assert.equal(cell.find('silver,em').length,0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        const layout = design.layouts['80'];
+        layout.fontSize = 16;
+        Object.assign(layout.blocks.find(b => b.type === 'items'), {itemLayout:'columns', fontSize:14});
+        sale.currency_type = '$ ';
+        const output = $('<div>').html(engine.render(sale, '80', false));
+        assert.equal(output.find('.rd-grand-total span').last().text(),'$26.00');
+        assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em/);
+        const widths = output.find('col').toArray().map(col => parseInt(col.style.width,10));
+        assert.equal(widths.reduce((a,b) => a+b),100);
+        assert.equal(widths.at(-2),14);
+        sale.currency_type = 'USD';
+        assert.match(engine.render(sale, '80', false), /USD 26\.00/);
+    } finally { dom.window.close(); }
+});
+
+test('Fast preserves designer typography and requires ink and an end marker before dispatch', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        const calls = [];
+        const pixels = new Uint8Array(384 * 4 * 4).fill(255);
+        let svg;
+        w.Image = class { async decode() { svg = decodeURIComponent(this.src); } };
+        w.HTMLCanvasElement.prototype.getContext = () => ({
+            drawImage() {}, fillRect() {}, getImageData: () => ({data:pixels})
+        });
+        w.electronAPI = { printer: { print: async (_, options) => { calls.push(options); return {success:true}; } } };
+        const html = '<style>.rd-document{font:16px/1.25 monospace}</style>' +
+            '<article class="rd-document" data-receipt-design="58"><p style="font-size:14px">Cash</p></article>';
+        const print = () => engine.print(html, '58', {sample:true,target:{name:'Till',copies:1,printMode:'fast'}});
+        for (const x of [0,192,383]) pixels[(384*2+x)*4+1] = 0;
+        await print();
+        assert.equal(calls[0].fastReceiptDesign,null);
+        pixels.fill(0,0,3);
+        await print();
+        assert.match(svg,/16px\/1\.25 monospace/);
+        assert.match(svg,/font-size:14px/);
+        const slip = calls[1].fastReceiptDesign;
+        assert.equal(slip.width,384);
+        assert.equal(slip.height,2);
+        assert.equal(Buffer.from(slip.data,'base64')[0],128);
+        pixels[384*2*4+1] = 255;
+        await print();
+        assert.equal(calls[2].fastReceiptDesign,null);
+        assert.equal(calls.length,3);
+    } finally { dom.window.close(); }
+});
+
+test('thermal totals follow Bold text in the rendered design and fast text output', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        for (const size of ['58', '80', '112']) {
+            const layout = design.layouts[size];
+            layout.blocks = layout.blocks.filter(b => b.type === 'totals');
+            for (const bold of [false, true]) {
+                layout.blocks[0].bold = bold;
+                const html = engine.render(sale, size, false);
+                const output = $('<div>').html(html);
+                assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em;font-weight:inherit;/);
+                assert.equal(output.find('.rd-block-totals')[0].style.fontWeight, bold ? 'bold' : '');
+                const rows = [];
+                const lines = engine.fastLines(html, rows);
+                const total = lines.findIndex(line => line.includes('26.00'));
+                assert.ok(total >= 0);
+                assert.equal(rows.includes(total), bold);
+            }
+        }
+    } finally { dom.window.close(); }
+});
+
+test('fast emphasis follows the design and never guesses from the product name', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        let sent;
+        w.electronAPI = { printer: { print: async (_, options) => { sent = options; return {success:true}; } } };
+        const html = '<article class="rd-document" data-receipt-design="80"><h1>Shop</h1>' +
+            '<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>' +
+            '<tbody><tr><td>TOTAL</td><td>5.00</td></tr></tbody></table>' +
+            '<section class="rd-block-totals" style="font-weight:bold"><div class="rd-total-row rd-grand-total"><span>Sum</span><span>5.00</span></div></section></article>';
+        await engine.print(html, '80', { sample: true, target: {name:'Counter', copies:1, printMode:'fast'} });
+        assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
+        assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
+    } finally { dom.window.close(); }
 });

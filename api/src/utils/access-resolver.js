@@ -69,6 +69,9 @@ function sanitizePosInput(input) {
   const src = input && typeof input === 'object' ? input : {};
   const out = {};
   Object.values(POS_PERMISSIONS).forEach((k) => {
+    // Older forms omit purchasing stages and retain their receiving module permissions.
+    if ((k === 'purchase_order_write' || k === 'purchase_receive') && !Object.hasOwn(src, k))
+      return;
     out[k] = src[k] === true || src[k] === 'true';
   });
   const cap = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);

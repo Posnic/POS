@@ -7,7 +7,7 @@ function setup(branches = [{id:'a',name:'Main'},{id:'b',name:'City'}]) {
   const state = {revision:1,profiles:[{id:'p',draft:{name:'Shop',locale:'en',rules:[{from:'Item',to:'Product'}],overrides:{'posnic.a':'Special'}},revisions:[]}],assignments:{a:{en:{profileId:'p'}},b:{en:{profileId:'p'}}}};
   const requests=[];
   dom.window.confirm=()=>true;
-  dom.window.PosnicPro={local:{get:()=> 'super_admin'},i18n:{t:(_,v)=>v},get:(url,cb)=>{
+  dom.window.PosnicPro={ authority: require('./helpers/ui-authority'),local:{get:()=> 'super_admin'},i18n:{t:(_,v)=>v},get:(url,cb)=>{
     requests.push(url);
     cb({type:'success',data:url.endsWith('/labels')?[{id:'posnic.a',english:'A',module:'Core'}]:{state,writable:true,locales:['en','ta'],branches}});
   },put:(req,cb)=>{

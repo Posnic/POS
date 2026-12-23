@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const { ObjectId } = require('mongodb');

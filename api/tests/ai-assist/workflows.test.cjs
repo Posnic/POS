@@ -2185,7 +2185,7 @@ for(const batch of [0,1,2])test('registered Assist outlet boundary batch '+batch
       assert.deepEqual(dispatches.splice(0),allowed?[[method,route.path,true,String(license),String(branch),String(owner)]]:[],method+' '+pattern);
       if(allowed)assert.equal(reply.data.reached,true);
       else if(name==='invalid')assert.equal(reply.code,'ASSIST_OUTLET_REQUIRED');
-      else assert.match(reply.message,/branch is not available/);
+      else assert.match(reply.message,/selected branch is unavailable/);
       record[name]={status,handlerReached:allowed};
     }
     results.push(record);
@@ -3826,12 +3826,18 @@ test('Features saves reconcile first-run AI settings and preserve other outlets 
   }
   await verify('first run',true,false);
   await save(null,false,{bearer:staffToken,status:403,envelope:true});
-  await save('missing-outlet',false,{status:400,envelope:true});
-  await save(foreign,true,{status:404,envelope:true});
+  await save('missing-outlet',false,{status:403,envelope:true});
+  await save(foreign,true,{status:403,envelope:true});
   assert.equal(await flags.countDocuments({branch_id:foreign}),0);
   await verify('denied writes',true,false);
   await save(null,false);
   await verify('session off',false,false);
+  await save(other,true,{status:403,envelope:true});
+  await verify('unassigned outlet denied',false,false);
+  const users=db.collection('users');
+  const priorAccess=(await users.findOne({_id:owner})).branch_access;
+  t.after(()=>users.updateOne({_id:owner},{$set:{branch_access:priorAccess}}));
+  await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:other}}});
   await save(other,true);
   await verify('second on',false,true);
   await save(null,true);
@@ -7719,6 +7725,61 @@ test('the highest sales hour ranks amounts within an individual local hour, incl
   await post('ask',{question},{bearer:staffToken,status:403});
   cloud=false;
   assert.equal((await ask(question)).cloud_offer,'signup');
+});
+async function useReportTestZone(t,zone){
+  const branches=db.collection('branches');
+  const key={_id:branch,license};
+  const original=await branches.findOne(key,{projection:{time_zone:1}});
+  await branches.updateOne(key,{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne(key,Object.hasOwn(original,'time_zone')
+    ?{$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+}
+test('alternative periods keep the selected report until the operator picks one window',async t=>{
+  await useReportTestZone(t,'UTC');
+  const day=require('moment-timezone').utc().startOf('day');
+  const sale={...scope,sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertMany([30,70,210,900].map((amount,index)=>({
+    ...sale,...(index===3?{branch_id:otherBranch}:{}),items_total:amount,sales_total:amount,
+    date:index===2?day.clone().subtract(1,'day').add(12,'hours').toDate():day.toDate()
+  })));
+  for(const [question,key,answer,intent,period,value] of [
+    ['Show total sales today or yesterday','total','today','recorded_total','today',100],
+    ['What was the average per receipt today or yesterday?','averageTransactionValue','yesterday','receipt_average','yesterday',210],
+    ['Average bill for today or yesterday','averageTransactionValue','இன்று','receipt_average','today',50],
+    ['Show sales today or yesterday','total','ayer','recorded_total','yesterday',210],
+    ['Total revenue today or yesterday','total','आज','recorded_total','today',100]
+  ]){
+    const choice=await ask(question);
+    assert.equal(choice.intent,'clarification',question);
+    assert.equal(choice.pending_calendar,key,JSON.stringify(choice));
+    assert.deepEqual(choice.suggestions,['today','yesterday']);
+    assert.equal(choice.metrics,undefined);
+    const report=await post('ask',{question:answer,conversation_id:choice.conversation_id});
+    assert.equal(report.intent,intent,JSON.stringify(report));assert.equal(report.period,period);
+    assert.ok(report.answer.includes(value.toFixed(2))||report.metrics?.some(m=>m.value.endsWith(value.toFixed(2))),JSON.stringify(report));
+  }
+  for(const [subject,intent] of [['gross profit','gross_profit'],['net profit','profit']]){
+    const reply=await ask('Show '+subject+' this week or last week');
+    assert.equal(reply.intent,'clarification');assert.deepEqual(reply.suggestions,['this week','last week']);
+    const report=await post('ask',{question:'last week',conversation_id:reply.conversation_id});
+    assert.equal(report.intent,intent,JSON.stringify(report));assert.equal(report.period,'last_week');
+  }
+  const restricted='Show total sales today or yesterday';
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+  await post('ask',{question:restricted},{bearer:staffToken,status:403});
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+  for(const [subject,intent] of [['total sales','sales'],['average per receipt','receipt_average']]){
+    const reply=await ask('Show '+subject+' today or yesterday');
+    assert.equal(reply.intent,'clarification');assert.equal(reply.pending_calendar,undefined);
+    assert.deepEqual(reply.suggestions,['Show '+subject+' today','Show '+subject+' yesterday']);
+    const next=await ask(reply.suggestions[1]);
+    assert.equal(next.intent,intent,JSON.stringify(next));assert.equal(next.period,'yesterday');
+  }
+  const {calendarChoice}=require('../../src/services/ask-posnic-routing');
+  assert.deepEqual(calendarChoice('Show gross profit this month or previous month?').choices,['this month','last month']);
+  for(const q of ['Compare sales today or yesterday','Sales for Maya today or yesterday','Average cash receipt today or yesterday','Show sales today and yesterday','Show sales yesterday or today before 11','Sales today or yesterday in USD'])
+    assert.equal(calendarChoice(q),null,q);
 });
 test('weekly averages use sale and calendar-day denominators and retain the metric on follow-up',async()=>{
   const sale={...scope,date:new Date(Date.now()-2000),sale_process:'Add',payment_status:'Paid'};
@@ -15497,7 +15558,7 @@ async function namedTaxFixture(){
   await db.collection('sales').insertMany([
     at(first.clone().subtract(1,'ms'),700),at(first,80),at(march.clone().subtract(1,'ms'),10.25),
     at(march,200),at(first,900,{branch_id:otherBranch}),at(first,600,{license:new ObjectId()})]);
-  await db.collection('receivings').insertMany([at(first,30),at(march,60),at(first,300,{itc_eligible:false})]);
+  await db.collection('receivings').insertMany([at(first,30,{receiving_status:'Received'}),at(march,60,{receiving_status:'Received'}),at(first,300,{receiving_status:'Received',itc_eligible:false})]);
   const question='Generate a GST report for February 2024';
   return {first,march,question,at};
 }
@@ -15635,7 +15696,7 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const date=new Date(),record={...scope,date,items:[{igst_tax:80}],sale_process:'Add',items_total:1080};
   await db.collection('sales').insertOne(record);
-  await db.collection('receivings').insertMany([{...scope,date,items:[{igst_tax:30}]},{...scope,date,itc_eligible:false,items:[{igst_tax:400}]}]);
+  await db.collection('receivings').insertMany([{...scope,date,receiving_status:'Received',items:[{igst_tax:30}]},{...scope,date,receiving_status:'Received',itc_eligible:false,items:[{igst_tax:400}]},{...scope,date,receiving_status:'Open',items:[{igst_tax:900}]}]);
   const previous=await ask('total sales this month');
   const reply=await post('ask',{question:'this month tax need to pay ?',conversation_id:previous.conversation_id});
   assert.equal(reply.intent,'tax_payable');assert.match(reply.answer,/50\.00/);
@@ -17455,6 +17516,7 @@ test('daily sales presentation agrees with recorded outlet sales and excludes ot
 
 if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const width of (client==='web'?[320,390,768,1440]:[320,390,667,768]))test('selecting a shared date on '+client+' at '+width,async t=>{
   const ai=require('../../src/services/ai.service'),sales=db.collection('sales');
+  await useReportTestZone(t,'Asia/Kolkata');
   const clock=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const transaction=(offset,amount,payment_mode,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',payment_mode,
     date:clock.clone().subtract(offset,'days').add(1,'hour').toDate(),items_total:amount,sales_total:amount,...extra});
@@ -17479,12 +17541,16 @@ if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const widt
     const buttons=await page.$$('.assist-period-selection button');
     assert.deepEqual(await Promise.all(buttons.map(b=>b.evaluate(n=>n.textContent))),['Today','Yesterday']);
     await panel.screenshot({path:base+'-choices.png'});
-    await buttons[1].click();
+    if(width===1440){
+      await buttons[1].focus();
+      await page.keyboard.press('Enter');
+    }else await buttons[1].click();
     await page.waitForFunction(()=>window.events.filter(e=>e.question).length===2&&!document.querySelector('.assist-period-selection'));
     await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('79'));
     assert.equal(await page.$eval('#ai-assist-chat textarea',n=>n.value),draft);
     calls.push(...await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({question:e.question,reply:e.response}))));
     await panel.screenshot({path:base+'-result.png'});
+    assert.ok(await page.$eval('#ai-assist-chat textarea',el=>document.activeElement===el));
     const cards=await page.$$('.assist-business-report');
     assert.equal(cards.length,2);
     for(const [i,card] of cards.entries()){
@@ -19870,7 +19936,9 @@ test('linked receiving follows approved PO costs across catalog changes and quan
   await db.collection('items').updateOne({_id:id},{$set:{company_price:31}});
   await call('/api/receivings/'+receipt.receiving_id,{method:'PUT',body:{...body,items:[{...line,item_quantity:3}]}});
   assert.equal((await read()).total_amount,51);
-  const standalone=await call('/api/receivings',{method:'POST',body});
+  const priced=await call('/api/receivings',{method:'POST',body});
+  assert.equal((await db.collection('receivings').findOne({_id:new ObjectId(priced.receiving_id)})).total_amount,198);
+  const standalone=await call('/api/receivings',{method:'POST',body:{...body,items:[{...line,item_price:undefined}]}});
   assert.equal((await db.collection('receivings').findOne({_id:new ObjectId(standalone.receiving_id)})).total_amount,62);
 });
 
@@ -52111,7 +52179,7 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   await db.collection('receivings').deleteMany(scope);
   const purchases=[record(20,50,15),record(900,0,0,{itc_eligible:false}),
     record(300,0,0,{is_training:true}),record(200,0,0,{branch_id:otherBranch}),
-    record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})];
+    record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})].map(row=>({receiving_status:'Received',...row}));
   await db.collection('sales').insertMany(sales);
   await db.collection('receivings').insertMany(purchases);
   const question='Generate a GST report this month';

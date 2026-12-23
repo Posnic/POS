@@ -698,7 +698,6 @@
   "Template saved successfully": "ഫലകം വിജയകരമായി സംരക്ഷിച്ചു",
   "Template updated successfully": "ഫലകം വിജയകരമായി അപ്ഡേറ്റ് ചെയ്തു",
   "Templates retrieved successfully": "ഫലകങ്ങൾ വിജയകരമായി വീണ്ടെടുത്തു",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "നിങ്ങളുടെ മറന്നുപോയ പാസ്വേഡ് അഭ്യർത്ഥനയ്ക്ക് നന്ദി. ആ ഇമെയിൽ വിലാസം ഞങ്ങളുടെ ഡാറ്റാബേസിൽ നിലവിലുണ്ടെങ്കിൽ, ഉടൻ തന്നെ ആ വിലാസത്തിലേക്ക് നിങ്ങൾക്ക് ഒരു ഇമെയിൽ ലഭിക്കും. കുറച്ച് നിമിഷങ്ങൾക്കുള്ളിൽ പാസ്വേഡ് റീസെറ്റ് സന്ദേശം നിങ്ങൾക്ക് ലഭിക്കുന്നില്ലെങ്കിൽ, ദയവായി നിങ്ങളുടെ സ്പാം ഫോൾഡർ പരിശോധിക്കുക.",
   "Thanks for the feedback.": "ഫീഡ്ബാക്കിന് നന്ദി.",
   "That AI Assist action is disabled.": "ആ പ്രവർത്തനം AI Assist പ്രവർത്തനരഹിതമാണ്.",
   "That branch already has items - nothing was copied": "ആ ബ്രാഞ്ചിന് ഇതിനകം ഇനങ്ങൾ ഉണ്ട് - ഒന്നും പകർത്തിയില്ല",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "ഇനം കണ്ടെത്തുകയോ വിൽപന വില കൈവശം വയ്ക്കുകയോ ചെയ്തിട്ടില്ല. വിലകൾ എഡിറ്റ് ചെയ്യുന്നതിൽ ഇത് അവലോകനം ചെയ്യുക.",
   "Branch access required": "ബ്രാഞ്ച് ആക്സസ് ആവശ്യമാണ്",
   "Branch and supported language required": "ബ്രാഞ്ചും പിന്തുണയ്ക്കുന്ന ഭാഷയും ആവശ്യമാണ്",
-  "Password must contain between 5 and 20 characters": "പാസ്വേഡിൽ 5 മുതൽ 20 വരെ പ്രതീകങ്ങൾ അടങ്ങിയിരിക്കണം",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "സാധാരണ കൗണ്ടർ വിൽപ്പനയ്ക്കായി ഇതര യൂണിറ്റുകൾ പിന്തുണയ്ക്കുന്നു. ഈ വിൽപ്പന ചാനലിനായി അടിസ്ഥാന യൂണിറ്റ് ഉപയോഗിക്കുക.",
   "Audience choices": "പ്രേക്ഷക തിരഞ്ഞെടുപ്പുകൾ",
   "Choose a table first.": "ആദ്യം ഒരു പട്ടിക തിരഞ്ഞെടുക്കുക.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "നിങ്ങളുടെ നിലവിലെ സെഷൻ രണ്ട് താരതമ്യപ്പെടുത്തൽ കാലയളവുകളും ഉൾക്കൊള്ളുന്നില്ല.",
   "Your role needs sales and receipt reprint permission.": "നിങ്ങളുടെ റോളിന് വിൽപ്പനയും രസീത് റീപ്രിന്റ് അനുമതിയും ആവശ്യമാണ്.",
   "AI Assist access changed.": "AI Assist ആക്സസ് മാറ്റി.",
-  "Invalid knowledge page.": "അസാധുവായ അറിവ് പേജ്."
+  "Invalid knowledge page.": "അസാധുവായ അറിവ് പേജ്.",
+  "Password must contain between 8 and 20 characters": "പാസ്വേഡിൽ 8 മുതൽ 20 വരെ പ്രതീകങ്ങൾ അടങ്ങിയിരിക്കണം",
+  "This reset link has expired or was already used. Request a new link.": "ഈ റീസെറ്റ് ലിങ്ക് കാലഹരണപ്പെട്ടു അല്ലെങ്കിൽ ഇതിനകം ഉപയോഗിച്ചു. ഒരു പുതിയ ലിങ്ക് അഭ്യർത്ഥിക്കുക.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "തുടക്കത്തിലോ അവസാനത്തിലോ ഇടങ്ങളില്ലാതെ 8-20 പ്രതീകങ്ങൾ ഉപയോഗിക്കുക.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ഒരു അക്കൗണ്ട് ഈ ഇമെയിൽ വിലാസം ഉപയോഗിക്കുകയാണെങ്കിൽ, ഞങ്ങൾ ഒരു പാസ്വേഡ് റീസെറ്റ് ലിങ്ക് അയയ്ക്കും. നിങ്ങളുടെ ഇൻബോക്സും സ്പാം ഫോൾഡറും പരിശോധിക്കുക.",
+  "Supplier invoice number must be text of at most 100 characters.": "വിതരണക്കാരന്റെ ഇൻവോയ്സ് നമ്പർ ഏറ്റവും കൂടുതൽ 100 പ്രതീകങ്ങളുടെ വാചകമായിരിക്കണം.",
+  "Branch settings unavailable. Refresh before returning stock.": "ബ്രാഞ്ച് ക്രമീകരണങ്ങൾ ലഭ്യമല്ല. സ്റ്റോക്ക് തിരികെ നൽകുന്നതിന് മുമ്പ് പുതുക്കുക.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "മിക്സഡ് സെയില്സ് ഉള്പ്പെടെ ഡെമോ ഉല്പ്പന്നങ്ങളും അനുബന്ധ വില്പ്പനയും നീക്കം ചെയ്തു. നിങ്ങളുടെ സ്വന്തം ഉൽപ്പന്നങ്ങൾ ഉപയോഗിച്ച് നിങ്ങൾക്ക് ആരംഭിക്കാം.",
+  "Enter a valid non-negative purchase rate.": "സാധുവായ നോൺ-നെഗറ്റീവ് വാങ്ങൽ നിരക്ക് നൽകുക.",
+  "Purchase not found in this branch.": "ഈ ബ്രാഞ്ചിൽ വാങ്ങൽ കണ്ടെത്തിയിട്ടില്ല."
 }

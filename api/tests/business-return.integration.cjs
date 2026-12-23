@@ -43,6 +43,7 @@ async function returned({
   submit = (payload, options) => repository.returnSalesOrder(payload, options),
   unitConversion,
   submittedReturnUnit,
+  returnDays,
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -54,7 +55,7 @@ async function returned({
   BaseModel.loggedUserName = 'Test manager';
   await db
     .collection('branches')
-    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata' });
+    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata', sales_return_days: returnDays });
   await db.collection('items').insertOne({
     _id: itemId,
     license,
@@ -129,7 +130,7 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, !registerMode || registerMode === 'valid', JSON.stringify(result));
+  assert.equal(result.status, returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
   return {
     result,
@@ -145,6 +146,20 @@ async function returned({
     },
   };
 }
+
+test('returning the only sold unit records one return and one matching register refund', async () => {
+  const { stored, registerId } = await returned({ amount: 125, quantity: 1, registerMode: 'valid' });
+  assert.equal(stored.items.length, 0);
+  assert.equal(stored.items_return.length, 1);
+  const receipt = stored.items_return[0].returnArray;
+  assert.equal(receipt.returnValue.length, 1);
+  assert.equal(Number(receipt.returnValue[0].item_quantity), 1);
+  assert.equal(stored.return_refund_transactions.length, 1);
+  const refund = stored.return_refund_transactions[0];
+  assert.equal(refund.return_id, receipt.returnId);
+  assert.equal(refund.amount, 125);
+  assert.equal(refund.cashregister_id, registerId);
+});
 
 test('partial return restores base stock and preserves the selling-unit snapshot', async () => {
   const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
@@ -416,4 +431,14 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
   assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 10.6096);
   await repository.returnSalesOrder(payload, {});
   assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 10.6096);
+});
+
+
+test('configured return cutoff refuses an old invoice before stock or refund writes', async () => {
+  const outcome = await returned({ returnDays: 1 });
+  assert.equal(outcome.result.status, false);
+  assert.match(outcome.result.message, /outside this branch/);
+  assert.equal(outcome.item.available_quantity, 10);
+  assert.equal(outcome.stored.return_refund_lock, undefined);
+  assert.equal(outcome.stored.return_refund_transactions, undefined);
 });

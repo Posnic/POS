@@ -1,0 +1,33 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId, BSON } = require('mongodb');
+const BaseModel = require('../../../src/models/base.model');
+const CustomerRepository = require('../../../src/repositories/customer.repository');
+let server, client, repo;
+before(async () => {
+  server = await MongoMemoryServer.create();
+  client = await MongoClient.connect(server.getUri());
+  BaseModel.database = client.db('dob_isolated');
+  BaseModel.license = new ObjectId();
+  BaseModel.currentBranch = new ObjectId();
+  repo = new CustomerRepository();
+});
+after(async () => { await client?.close(); await server?.stop(); });
+test('birth date creates, updates, survives document transport and clears without changing identity', async () => {
+  const record = await repo.create({ name: 'Fictional DOB Test', branch_id: BaseModel.currentBranch, date_of_birth: '2000-02-29' });
+  assert.equal(record.date_of_birth, '2000-02-29');
+  assert(record.updated_date instanceof Date);
+  await repo.update(record._id, { name: 'Fictional Renamed' });
+  assert.equal((await repo.findById(record._id)).date_of_birth, '2000-02-29');
+  await repo.update(record._id, { date_of_birth: '1990-12-31' });
+  const transported = BSON.deserialize(BSON.serialize(await repo.findById(record._id)));
+  assert.equal(transported.date_of_birth, '1990-12-31');
+  assert.equal(String(transported._id), String(record._id));
+  await assert.rejects(repo.update(record._id, { date_of_birth: '2001-02-29' }), /Date of birth/);
+  assert.equal((await repo.findById(record._id)).date_of_birth, '1990-12-31');
+  await repo.update(record._id, { date_of_birth: '' });
+  assert.equal((await repo.findById(record._id)).date_of_birth, '');
+  BaseModel.currentBranch = new ObjectId();
+  assert.equal(await repo.findById(record._id), null);
+});
