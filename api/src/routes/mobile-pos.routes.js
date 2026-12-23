@@ -190,6 +190,7 @@ router.post('/returns/preview', wrap(require('../services/mobile-returns').previ
 const managerLimit = rateLimit({
   windowMs: 5 * 60000,
   limit: 5,
+  skipSuccessfulRequests: true,
   skip: (req) => !req.body?.managerPin,
   standardHeaders: true,
   legacyHeaders: false,

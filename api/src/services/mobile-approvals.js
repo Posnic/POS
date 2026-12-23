@@ -41,7 +41,12 @@ async function authorize(req, c, action, entity, details) {
     .find(managerScope(c), { projection: { username: 1, manager_pin: 1, access: 1, usertype: 1 } })
     .toArray();
   for (const row of rows) {
-    if (required(row, action) || !(await bcrypt.compare(pin, row.manager_pin))) continue;
+    if (
+      required(row, action) ||
+      (action === 'price_override' && required(row, 'discount_apply')) ||
+      !(await bcrypt.compare(pin, row.manager_pin))
+    )
+      continue;
     const result = await new AuditService(undefined, req.db).record(AUDIT_EVENTS.MANAGER_APPROVAL, {
       actor_user_id: c.userId,
       actor_name: req.user.username,
@@ -140,16 +145,14 @@ async function checkPrices(req, c, sale) {
       !canRequestPrice(req.user)
     )
       fail('Price approval invalid.', 403);
-    const row = await req.db
-      .collection('mobile_price_approvals')
-      .findOne({
-        _id: new ObjectId(approval),
-        license: c.license,
-        branchId: c.branchId,
-        userId: c.userId,
-        device: req.handsetDevice,
-        expires: { $gt: new Date() },
-      });
+    const row = await req.db.collection('mobile_price_approvals').findOne({
+      _id: new ObjectId(approval),
+      license: c.license,
+      branchId: c.branchId,
+      userId: c.userId,
+      device: req.handsetDevice,
+      expires: { $gt: new Date() },
+    });
     if (
       !row ||
       !Object.entries(priceDetails(sale.id, line)).every(([k, v]) => row[k] === v) ||

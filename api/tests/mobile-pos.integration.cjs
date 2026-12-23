@@ -2149,3 +2149,96 @@ test('restricted cashier needs a different active branch manager for the exact p
     await users.deleteOne({ _id: manager._id });
   }
 });
+
+test(
+  'manager PIN authorises only reviewed handset price and return, without persisting credentials',
+  { skip: process.env.MOBILE_MANAGER !== '1', timeout: 105000 },
+  async () => {
+    const { chromium, expect } = require(
+      process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+    );
+    const browser = await chromium.launch({ headless: true });
+    const users = db.collection('users');
+    const pin = String(crypto.randomInt(100000, 999999));
+    const managerId = new ObjectId();
+    const cashierId = new ObjectId();
+    try {
+      await users.insertOne({
+        _id: managerId,
+        license: branch.license,
+        activate: true,
+        branch_id: branch._id,
+        usertype: 'manager',
+        username: 'approver',
+        manager_pin: await require('bcryptjs').hash(pin, 4),
+      });
+      await users.insertOne({
+        ...user,
+        _id: cashierId,
+        username: 'restricted',
+        email: 'restricted@example.test',
+        usertype: 'staff',
+        access: {
+          sales: { read: true, write: true },
+          pos: { discount_apply: true },
+          pos_manager_approval: ['price_override', 'refund'],
+        },
+      });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(10000);
+      await page.goto(base.slice(0, -4));
+      await page
+        .getByRole('button', { name: 'Connect a local or Community shop', exact: true })
+        .click();
+      await page.getByTestId('manual-server').click();
+      await page.getByTestId('server-input').fill(base);
+      await page.getByTestId('choose-server-next').click();
+      await page.getByRole('textbox', { name: 'Username', exact: true }).fill('restricted');
+      await page.getByRole('textbox', { name: 'Password', exact: true }).fill('test-password');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByTestId('item-' + String(item._id)).click();
+      await page.getByTestId('view-cart').click();
+      await page.getByLabel('Selling price · Tea', { exact: true }).click();
+      await page.getByTestId('adjust-price').fill('9');
+      await page.getByTestId('price-reason').fill('Shelf label');
+      await expect(page.getByTestId('save-price')).toBeDisabled();
+      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-price.png') });
+      await page.getByTestId('price-pin').fill(pin);
+      await page.getByTestId('save-price').click();
+      await expect(page.getByTestId('take-payment')).toContainText('9.45');
+      await page.getByTestId('take-payment').click();
+      await page.getByRole('button', { name: /^Cash ·/ }).click();
+      await page.getByTestId('finish-cash').click();
+      const receiptNumber = await page.getByTestId('receipt-number').innerText();
+      await expect
+        .poll(
+          async () =>
+            db.collection('mobile_sales').countDocuments({ userId: cashierId, state: 'complete' }),
+          { timeout: 30000 }
+        )
+        .toBe(1);
+      const entry = await db.collection('mobile_sales').findOne({ userId: cashierId });
+      assert.ok(!JSON.stringify(entry).includes('managerPin'));
+      await page.getByRole('tab', { name: 'Receipts', exact: true }).click();
+      await page.getByText('Find an older receipt', { exact: true }).click();
+      await page.getByRole('textbox').fill(receiptNumber);
+      await page.getByRole('button', { name: 'Find an older receipt', exact: true }).click();
+      await page.getByRole('button', { name: receiptNumber, exact: true }).click();
+      await page.getByTestId('return-open').click();
+      await page.getByTestId('return-qty-0').fill('1');
+      await page.getByTestId('return-reason').fill('Wrong size');
+      await page.getByTestId('return-preview').click();
+      await expect(page.getByTestId('return-confirm')).toBeDisabled();
+      await page.screenshot({ path: path.resolve(__dirname, '../../tmp/manager-refund.png') });
+      await page.getByTestId('refund-pin').fill(pin);
+      await page.getByTestId('return-confirm').click();
+      await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
+      await page.screenshot({
+        path: path.resolve(__dirname, '../../tmp/manager-refund-saved.png'),
+      });
+    } finally {
+      await browser.close();
+      await users.deleteMany({ _id: { $in: [cashierId, managerId] } });
+    }
+  }
+);
