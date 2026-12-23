@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Kursyet",
+  "lang_print_savings": "MRP · Çmimi · Kursyet",
+  "lang_print_savings_help": "Kursyet = Gjithsej MRP − Totali i madh (Përfshirë në çmim (përfshirë))",
+  "lang_split_cash_upi": "Pagesa e ndarë · Para në dorë + UPI",
+  "lang_split_cash_upi_help": "1. Para në dorë (Shuma) → 2. UPI (Bilanci)",
+  "lang_split_setup": "Para në dorë + UPI · Pagesat → Pranoni pagesa të ndarë",
   "lang_resume": "Vazhdo",
   "lang_register_closed_by": "Mbyllur nga",
   "lang_entry_reversed": "Anuluar",

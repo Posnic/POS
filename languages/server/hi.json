@@ -6,6 +6,7 @@
   "A parked cart cannot be paid": "होल्ड पर रखी कार्ट का भुगतान नहीं हो सकता",
   "A parked cart is not a sale": "होल्ड पर रखी कार्ट बिक्री नहीं है",
   "A sale id is required": "बिक्री की आईडी ज़रूरी है",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "बिक्री का रिकॉर्ड रीसायकल बिन में पहले से है। दोबारा कोशिश करने से पहले भुगतान और स्टॉक जाँचें।",
   "A valid id is required": "मान्य आईडी ज़रूरी है",
   "A valid shift id is required": "मान्य शिफ़्ट आईडी ज़रूरी है",
   "A valid supplier is required": "मान्य आपूर्तिकर्ता ज़रूरी है",

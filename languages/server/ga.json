@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Ní díol é cart páirceáilte",
   "A print job needs a branch": "Teastaíonn brainse ó phost priontála",
   "A sale id is required": "Tá aitheantas díola ag teastáil",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Tá díol sa bhruscar cheana. Seiceáil na híocaíochtaí agus an stoc sula mbainfidh tú triail eile as.",
   "A supplier email already exists. Nothing was imported.": "Tá ríomhphost soláthróra ann cheana féin. Ní iompórtáilíodh aon rud.",
   "A username and password are both required": "Teastaíonn ainm úsáideora agus pasfhocal araon",
   "A valid id is required": "Tá aitheantas bailí ag teastáil",

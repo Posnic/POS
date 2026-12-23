@@ -688,7 +688,7 @@ PosnicPro.settings = {
                     return;
                 }
                 if (response.type === 'success') {
-                    $('.print_store_address').text(response.data['printing_address']);
+                    $('.print_store_address').text(window.PosnicReceiptDesign.storeAddress(response.data));
                     $('.print_store_telephone').text(response.data['store_telephone']);
                     $('.print_store_alternativephone').text(response.data['store_alternativephone']);
                     $('.print_store_email').text(response.data['store_email']);
@@ -1392,6 +1392,7 @@ if ($wrapper.length) {
                 (data.sales_mail === true) ? $('#sales_mail').prop("checked", true).attr('checked', 'checked') : $('#sales_mail').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.customer_print === true) ? $('#customer_print').prop("checked", true).attr('checked', 'checked') : $('#customer_print').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.print_logoimg === true) ? $('#print_logoimg').prop("checked", true).attr('checked', 'checked') : $('#print_logoimg').prop("checked", false).attr('unchecked', 'unchecked');
+                $('#print_savings').prop('checked', data.print_savings === true);
                 (data.print_sale_notes === true) ? $('#print_sale_notes').prop("checked", true).attr('checked', 'checked') : $('#print_sale_notes').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.whatsapp_receipt === true) ? $('#whatsapp_receipt').prop("checked", true).attr('checked', 'checked') : $('#whatsapp_receipt').prop("checked", false).attr('unchecked', 'unchecked');
                 /*
@@ -1558,7 +1559,7 @@ if ($wrapper.length) {
                 var htmlHeaderView = $('#header_print').text();
                 PosnicPro.settings._printDocs.header = htmlHeaderView;
                 if (PosnicPro.settings._editorsReady) { $('#header_print').summernote('code', htmlHeaderView); }
-                $('.header-content').text(htmlHeaderView);
+                $('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(htmlHeaderView));
 
                 let footerContent = (data.footer_print !== '') ? data.footer_print : 'Thank you for shopping...!';
                 $('#footer_print').html('').append(footerContent);
@@ -1583,7 +1584,7 @@ if ($wrapper.length) {
 
                 $('.print_store_name').text(data.branch_name);
                 $('.print_store_gst').text(data.branch_gstin_number);
-                $('.print_store_address').text(data.printing_address);
+                $('.print_store_address').text(window.PosnicReceiptDesign.storeAddress(data));
                 $('.print_store_city').text(data.city);
                 $('.print_store_email').text(data.store_email);
                 $('.print_store_telephone').text(data.store_telephone);
@@ -2426,6 +2427,7 @@ if ($wrapper.length) {
                 customer_print: ($('#customer_print').is(":checked")) ? 'true' : 'false',
                 print_url: ($('#print_url').is(":checked")) ? 'true' : 'false',
                 print_logoimg: ($('#print_logoimg').is(":checked")) ? 'true' : 'false',
+                print_savings: $('#print_savings').is(':checked') ? 'true' : 'false',
                 print_sale_notes: ($('#print_sale_notes').is(":checked")) ? 'true' : 'false',
                 bill_print_table: ($('#bill_print_table').is(":checked")) ? 'true' : 'false',
                 bill_print_dine_type: ($('#bill_print_dine_type').is(":checked")) ? 'true' : 'false',
@@ -2519,7 +2521,7 @@ if ($wrapper.length) {
                 PosnicPro.local.set('allow_sale_hard_delete', $('#allow_sale_hard_delete').is(':checked') ? 'true' : 'false');
                 $('.footer-content').text(htmlView);
                 let htmlHeaderView = $('#header_print').text();
-                $('.header-content').text(htmlHeaderView);
+                $('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(htmlHeaderView));
                 if (_taxId) {
                     $(".items_tax").val(_taxId).trigger("change");
                     PosnicPro.local.set('default_tax_id', _taxId);

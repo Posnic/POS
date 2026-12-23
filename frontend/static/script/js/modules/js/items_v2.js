@@ -322,7 +322,11 @@
         P.get({url:'items/getItemDetails',data:{id:id}}, function(r) {
             if(sequence!==editSequence || branch!==P.local.get('branch_id_set'))return;
             if(!r || r.type!=='success' || !r.data)return failed(r&&r.message);
-            var item = r.data; existingItem = item;
+            // The legacy details endpoint uses zero for an absent HSN. Normalize
+            // before both form hydration and the baseline used by partial edits.
+            var item = Object.assign({}, r.data);
+            if (String(item.hsncode).trim() === '0') item.hsncode = '';
+            existingItem = item;
             function set(id,v){var e=document.getElementById('iv2-'+id);if(e)e.value=v==null?'':v;}
             function choice(name,v){document.querySelectorAll('#items_v2 [name="iv2-'+name+'"]').forEach(function(e){e.checked=e.value===v;});}
             choice('kind',item.item_kind==='service'?'service':'product');choice('stock',item.track_inventory?'tracked':'untracked');choice('zero-stock',item.negative_stock?'negative':'later');

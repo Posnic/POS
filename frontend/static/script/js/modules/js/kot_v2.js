@@ -42,14 +42,14 @@
         error.details = response?.data || response?.error?.details || {};
         return error;
     }
-    function api(method, url, data) {
+    function api(method, url, data, timeout = 0) {
         if (activeScope && activeScope !== scopeKey())
             return Promise.reject(
                 new Error('Branch or user changed. Reopen Table orders before continuing.'),
             );
         return new Promise((resolve, reject) =>
             P[method](
-                { url, data: method === 'get' ? data : JSON.stringify(data), processData: method === 'get' },
+                { url, timeout, data: method === 'get' ? data : JSON.stringify(data), processData: method === 'get' },
                 (r) => {
                     if (activeScope && activeScope !== scopeKey()) {
                         reject(new Error('Branch or user changed. Reopen Table orders before continuing.'));
@@ -496,25 +496,36 @@
     function categoriesHTML() {
         return button(PosnicPro.i18n.t('lang_all_items', 'All items'), 'category', 'data-category="" class="' + (!state.category ? 'selected' : '') + '"') + state.categories.map(c => button(c.name, 'category', 'data-category="' + esc(c.id) + '" class="' + (state.category === String(c.id) ? 'selected' : '') + '"')).join('');
     }
-    async function loadCatalogue() {
+    function refreshOpenMenu() {
+        if (document.hidden || !state.draft || !root()?.offsetParent || !root().querySelector('.kv2-menu')) return;
+        loadCatalogue(true);
+    }
+    setInterval(refreshOpenMenu, 15000);
+    window.addEventListener('online', refreshOpenMenu);
+    document.addEventListener('visibilitychange', refreshOpenMenu);
+    async function loadCatalogue(background = false) {
         if (state.loadingMenu) return;
         state.loadingMenu = true;
         const scope = scopeKey(), category = state.category;
         try {
-            const r = await api('get', 'items/getOnlineItemsAjaxList', {query: '', limit: 50, ...(category ? {categoryId: category} : {})});
+            const r = await api('get', 'items/getOnlineItemsAjaxList', {query: '', limit: 50, ...(category ? {categoryId: category} : {})}, 12000);
             if (scope !== scopeKey() || category !== state.category) return;
-            state.catalogue = (r.suggestions || []).map(v => v.data || v).filter(v => !window.PosnicBillingSearch?.expired(v.items_expiry_date));
+            if (!Array.isArray(r.suggestions)) return;
+            const catalogue = r.suggestions.map(v => v.data || v).filter(v => !window.PosnicBillingSearch?.expired(v.items_expiry_date));
+            const changed = JSON.stringify(catalogue) !== JSON.stringify(state.catalogue);
+            state.catalogue = catalogue;
             state.catalogueLoaded = true;
             const menu = root()?.querySelector('.kv2-menu');
-            if (menu) menu.innerHTML = catalogueHTML();
-            if (!state.categories.length) {
-                const cats = await api('get', 'categories/getCategoryAjaxList', {query: ''});
+            if (menu && (!background || changed)) menu.innerHTML = catalogueHTML();
+            if (!state.categories.length || background) {
+                const cats = await api('get', 'categories/getCategoryAjaxList', {query: ''}, 12000);
                 if (scope !== scopeKey()) return;
-                state.categories = cats.suggestions || [];
+                if (!Array.isArray(cats.suggestions) || JSON.stringify(state.categories) === JSON.stringify(cats.suggestions)) return;
+                state.categories = cats.suggestions;
                 const chips = root()?.querySelector('.kv2-category-chips');
                 if (chips) chips.innerHTML = categoriesHTML();
             }
-        } catch (e) { P.alert('error', e.message); }
+        } catch (e) { if (!background) P.alert('error', e.message); }
         finally { state.loadingMenu = false; if (scope === scopeKey() && category !== state.category) loadCatalogue(); }
     }
     function chooseProduct(data, quantity = 1) {

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Hai risparmiato",
+  "lang_print_savings": "MRP · Prezzo · Hai risparmiato",
+  "lang_print_savings_help": "Hai risparmiato = Totale MRP − Totale generale (Compresa nel prezzo (inclusa))",
+  "lang_split_cash_upi": "Pagamento diviso · Contanti + UPI",
+  "lang_split_cash_upi_help": "1. Contanti (Importo) → 2. UPI (Saldo)",
+  "lang_split_setup": "Contanti + UPI · Pagamenti → Accetta pagamenti divisi",
   "lang_resume": "Riprendi",
   "lang_register_closed_by": "Chiusa da",
   "lang_entry_reversed": "Stornato",

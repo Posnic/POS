@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "您已节省",
+  "lang_print_savings": "MRP · 价格 · 您已节省",
+  "lang_print_savings_help": "您已节省 = 合计 MRP − 总计 (包含在价格中（包含）)",
+  "lang_split_cash_upi": "分期付款 · 现金 + UPI",
+  "lang_split_cash_upi_help": "1. 现金 (金额) → 2. UPI (平衡)",
+  "lang_split_setup": "现金 + UPI · 付款 → 接受分期付款",
   "lang_resume": "继续",
   "lang_register_closed_by": "关闭人",
   "lang_entry_reversed": "已冲销",

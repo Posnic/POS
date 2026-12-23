@@ -128,6 +128,7 @@ module.exports = async function keyboardSale(req, res, next) {
         shop: branch.branch_name,
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
+        salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
         canCreate: canFind && sales.checkPermission('customer', 'write', req.user),
         canPreview: sales.checkPermission('sales', 'read', req.user),
