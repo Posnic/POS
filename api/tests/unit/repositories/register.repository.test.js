@@ -369,6 +369,18 @@ describe('RegisterRepository', () => {
   });
 
   describe('registeraddInsert', () => {
+    test('rejects non-scalar opening identities before looking up a shift', async () => {
+      for (const field of ['branchId', 'licenseId', 'user', 'register_Id']) {
+        const invalid = { value: FAKE_ID };
+        const data = { register_Id: FAKE_ID };
+        const original = modelMock[field];
+        if (field === 'register_Id') data.register_Id = invalid;
+        else modelMock[field] = field === 'user' ? { _id: invalid } : invalid;
+        expect((await repo.registeraddInsert(data)).statusCode).toBe(403);
+        modelMock[field] = original;
+      }
+      expect(col.findOne).not.toHaveBeenCalled();
+    });
     test('creates new register', async () => {
       modelMock.getCollection = jest.fn(async (name) =>
         name === 'branches'

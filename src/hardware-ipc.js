@@ -755,6 +755,10 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
   });
 
   // ── Cash Drawer Handlers ─────────────────────────────
+  const drawerActions = require('./cash-drawer-actions')(hardwareManager, path.join(app.getPath('userData'), 'drawer-sale-claims'));
+  ipcMain.handle('cashDrawer:after-sale', (_event, id) => drawerActions.afterSale(id));
+  ipcMain.handle('cashDrawer:manual', () => drawerActions.manual());
+
   ipcMain.handle('cashDrawer:load-config', () => {
     return hardwareManager.loadCashDrawerConfig();
   });

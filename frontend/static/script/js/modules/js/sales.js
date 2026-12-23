@@ -4312,10 +4312,16 @@ PosnicPro.sales.openPaidDrawer = async function (data) {
     if (seen.has(data.drawerSale)) return;
     seen.add(data.drawerSale);
     try {
-        var config = await drawer.loadConfig();
-        if (!config || config.autoOpenOnSale !== true) return;
-        if (config.method === 'serial' || !config.printerName) throw new Error('Missing drawer printer');
-        var result = await drawer.openViaPrinter(config.printerName, Number(config.pin) === 1 ? 1 : 0);
+        var result;
+        if (drawer.afterSale) {
+            // The desktop claims this ID on disk before dispatch, even across restarts.
+            result = await drawer.afterSale(data.drawerSale);
+        } else {
+            var config = await drawer.loadConfig();
+            if (!config || config.autoOpenOnSale !== true) return;
+            if (config.method === 'serial' || !config.printerName) throw new Error('Missing drawer printer');
+            result = await drawer.openViaPrinter(config.printerName, Number(config.pin) === 1 ? 1 : 0);
+        }
         if (!result || !result.success) throw new Error('Drawer command failed');
     } catch (error) {
         PosnicPro.alert('warning', PosnicPro.i18n.t('lang_drawer_sale_unconfirmed',

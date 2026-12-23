@@ -39,3 +39,36 @@ test('a disconnected printer warns once and never retries a pulse', async () => 
   assert.equal(warnings.length, 1);
   assert.match(warnings[0][1], /Sale saved/);
 });
+
+test('classic, modern and a restarted host share one recorded sale claim', async t => {
+  const create = require('../src/cash-drawer-actions');
+  const path = require('node:path');
+  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'posnic-claim-'));
+  const calls = [];
+  const manager = {
+    loadCashDrawerConfig: () => ({ method: 'serial', pin: 1, autoOpenOnSale: true }),
+    openCashDrawer: async pin => { calls.push(pin); return { success: true }; },
+  };
+  const bridge = create(manager, directory);
+  const PosnicPro = { sales: {} };
+  vm.runInNewContext(method, { PosnicPro, window: { electronAPI: { cashDrawer: bridge } } });
+  const { mountDrawer } = await import('../frontend/modern/drawer.mjs');
+  const dom = new (require('jsdom').JSDOM)('<main><header></header></main>');
+  const previous = global.document;
+  global.document = dom.window.document;
+  t.after(() => {
+    if (previous) global.document = previous;
+    else delete global.document;
+    dom.window.close();
+    for (const file of fs.readdirSync(directory)) fs.unlinkSync(path.join(directory, file));
+    fs.rmdirSync(directory);
+  });
+  const modern = mountDrawer(document.querySelector('main'), { on() {}, t: (_, x) => x, bridge });
+  const data = { _id: id, drawerSale: id, sales_id: id };
+  await modern.afterSale({ ...data, duplicate: true });
+  await modern.afterSale({ _id: id });
+  assert.deepEqual(calls, []);
+  await Promise.all([modern.afterSale(data), PosnicPro.sales.openPaidDrawer(data)]);
+  await create(manager, directory).afterSale(id);
+  assert.deepEqual(calls, [1]);
+});

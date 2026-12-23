@@ -505,24 +505,19 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
 
-      let branchIdToSave = this.model.branchId || BaseModel.currentBranch;
-      if (typeof branchIdToSave === 'string' && ObjectId.isValid(branchIdToSave))
-        branchIdToSave = new ObjectId(branchIdToSave);
-      let licenseToSave = this.model.licenseId || BaseModel.license;
-      if (typeof licenseToSave === 'string' && ObjectId.isValid(licenseToSave))
-        licenseToSave = new ObjectId(licenseToSave);
-      let currentUserIdToSave = this.model.user?._id || BaseModel.loggedUser || null;
-      if (typeof currentUserIdToSave === 'string' && ObjectId.isValid(currentUserIdToSave))
-        currentUserIdToSave = new ObjectId(currentUserIdToSave);
-      if (
-        !branchIdToSave ||
-        !licenseToSave ||
-        !currentUserIdToSave ||
-        !data.register_Id ||
-        !ObjectId.isValid(data.register_Id)
-      )
+      // Only typed identifiers may reach membership, lock and session filters.
+      const identifier = (value) => {
+        const hex = value instanceof ObjectId ? value.toHexString() : value;
+        return typeof hex === 'string' && /^[0-9a-f]{24}$/i.test(hex)
+          ? new ObjectId(String(hex))
+          : null;
+      };
+      const branchIdToSave = identifier(this.model.branchId || BaseModel.currentBranch);
+      const licenseToSave = identifier(this.model.licenseId || BaseModel.license);
+      const currentUserIdToSave = identifier(this.model.user?._id || BaseModel.loggedUser);
+      const registerId = identifier(data.register_Id);
+      if (!branchIdToSave || !licenseToSave || !currentUserIdToSave || !registerId)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
-      const registerId = new ObjectId(data.register_Id);
       const deviceId = String(data.lock_device_id || 'unknown');
 
       const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();
