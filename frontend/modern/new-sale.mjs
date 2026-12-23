@@ -22,7 +22,7 @@ import { mountDrawer } from './drawer.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
-import { mountBarcode } from './barcode.mjs';
+import { isSellerBadge, mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
@@ -238,7 +238,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
         if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
     },t);
-    seller?.applyCode.classList.add('primary');
+    seller?.applyCode?.classList.add('primary');
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     let points;
@@ -512,7 +512,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
         get('#lookup-code').hidden = !barcode?.exact();
-        if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
+        if ((barcode?.exact() || isSellerBadge(term)) && term) {
             searchState('idle');
             grid.textContent = 'Press Enter or Find to check this barcode.';
             return;
@@ -760,6 +760,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         return true;
     }
     function resetCart() {
+        barcode?.reset();
         seller?.reset();
         cart.clear();
         shortages.clear();
@@ -1301,7 +1302,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     }
     // Keyboard activation (including a remapped F9) has no pointer clicks.
     // Preserve direct cash entry when zoom switches to the compact layout.
-    on(review, 'click', event=>openReview(event.detail===0));
+    on(review, 'click', event=>{
+        if(!keyboard.unfinishedSearch())openReview(event.detail===0);
+    });
     function openReview(byKey=false) {
         if (!quote || pending || (keyboard.active() && search.value.trim())) return;
         if(seller && !seller.valid())return;
@@ -1639,13 +1642,14 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
         review,editCount,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        missedScan:()=>barcode?.unresolved(),
         revealSearch(){
             cancelPendingSelection();
             if(compact.matches)showCart(false);
         },
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
-                search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;
+                get('dialog[open]') || quote.fromQuotation || keyboard.unfinishedSearch())return;
             const current=quote;
             openReview();
             if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||

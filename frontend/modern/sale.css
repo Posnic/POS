@@ -403,6 +403,23 @@
 .modern-sale .search > div:first-child { margin-block-end: 6px; }
 .modern-sale #barcode-mode { flex-shrink: 0; max-inline-size: 48%; padding: 6px 12px; }
 .modern-sale #barcode-mode[aria-pressed=true] { background: var(--ink); color: var(--paper); box-shadow: none; }
+.modern-sale .missed-scans:not([hidden]) {
+    grid-column:1 / -1;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:4px 0;
+    padding-inline-start:10px;
+    border-inline-start:4px solid var(--theme-danger-color, currentColor);
+}
+.modern-sale .missed-scans span {
+    flex:1;
+    min-width:0;
+    overflow-wrap:anywhere;
+    max-height:4.5em;
+    overflow:auto;
+}
+.modern-sale #products .missed-scans button { max-inline-size:45%; min-height:44px; white-space:normal; overflow-wrap:anywhere; }
 .modern-sale #scan-notice:not(:empty) { padding-block-start: 8px; }
 .modern-sale :is(#scan-notice,#stock-notice) { font-weight: 600; }
 .modern-sale :is(#scan-notice,#stock-notice):empty { display: none; }
