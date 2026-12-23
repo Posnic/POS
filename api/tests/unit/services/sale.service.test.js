@@ -22,6 +22,7 @@ jest.mock('../../../src/repositories/customer.repository', () =>
 );
 
 const mockRegisterRepositoryInstance = {
+  reserveCheckout: jest.fn(),
   addSaleRegisterEntry: jest.fn(),
   updateSaleRegisterEntry: jest.fn(),
   validateSessionOwner: jest.fn(),
@@ -211,6 +212,10 @@ describe('SalesService', () => {
       })
     );
     mockStockLogsRepositoryInstance.createStockLog.mockResolvedValue({ status: true });
+    mockRegisterRepositoryInstance.reserveCheckout.mockResolvedValue({
+      finish: jest.fn(),
+      cancel: jest.fn(),
+    });
     mockRegisterRepositoryInstance.addSaleRegisterEntry.mockResolvedValue({});
     mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValue({ status: true });
   });
@@ -1082,7 +1087,11 @@ describe('SalesService', () => {
         data.register_id,
         makeContext().userId,
         makeContext().deviceId,
-        { acquire: false }
+        expect.objectContaining({
+          acquire: false,
+          branchId: expect.anything(),
+          licenseId: expect.anything(),
+        })
       );
       expect(salesRepository.generateSalesIdForBranch).not.toHaveBeenCalled();
       expect(salesRepository.create).not.toHaveBeenCalled();
@@ -1660,6 +1669,12 @@ describe('SalesService', () => {
       expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
     });
 
+    test('a fresh paid checkout authorizes a drawer action without printing', async () => {
+      const result = await salesService.processSale(makeSaleData(), '', 'Add', makeContext());
+      expect(result.data.print).toBe(false);
+      expect(result.data.drawerSale).toBe(String(result.data.sales_id));
+    });
+
     test('adds register entry when register_id provided', async () => {
       await salesService.processSale(
         makeSaleData({ register_id: 'reg001' }),
@@ -1667,11 +1682,92 @@ describe('SalesService', () => {
         'Add',
         makeContext()
       );
-      expect(mockRegisterRepositoryInstance.addSaleRegisterEntry).toHaveBeenCalledWith(
+      expect(mockRegisterRepositoryInstance.reserveCheckout).toHaveBeenCalledWith(
         expect.objectContaining({ registerId: 'reg001' })
       );
+      const reservation =
+        await mockRegisterRepositoryInstance.reserveCheckout.mock.results[0].value;
+      expect(reservation.finish).toHaveBeenCalledTimes(1);
     });
 
+    test('a close winning before insert refuses checkout and never creates an invoice', async () => {
+      mockRegisterRepositoryInstance.reserveCheckout.mockResolvedValueOnce(null);
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'reg001' }),
+        '',
+        'Add',
+        makeContext()
+      );
+      expect(result.status).toBe(false);
+      expect(salesRepository.createSaleUnique).not.toHaveBeenCalled();
+    });
+
+    test('an unpaid table order with a default cash method posts no cash', async () => {
+      await salesService.processSale(
+        makeSaleData({ register_id: 'reg001', sale_method: 'Table-Order', payment_mode: 'Cash' }),
+        '',
+        'Add',
+        makeContext()
+      );
+      expect(
+        mockRegisterRepositoryInstance.reserveCheckout.mock.calls[0][0].entry.register_paymentmode
+      ).toBe('Pending');
+    });
+
+    test.each([{}, { Cash: 200 }])(
+      'saves cash handed over and change separately from the net posting %j',
+      async (multi_payment) => {
+        const result = await salesService.processSale(
+          makeSaleData({
+            register_id: 'reg001',
+            payment_mode: 'Cash',
+            cash_received: '250',
+            multi_payment,
+          }),
+          '',
+          'Add',
+          makeContext({
+            counterCheckout: true,
+            branchSettings: { register: [{ register_id: 'reg001' }] },
+          })
+        );
+        expect(result.status).toBe(true);
+        expect(salesRepository.create.mock.calls[0][0]).toMatchObject({
+          cash_received: 250,
+          change_due: 50,
+        });
+        expect(
+          mockRegisterRepositoryInstance.reserveCheckout.mock.calls[0][0].entry.register_amount
+        ).toBe(200);
+      }
+    );
+    test('refuses payment without a session when a counter is configured', async () => {
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: '' }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result).toMatchObject({ status: false, data: { code: 'register_unavailable' } });
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    });
+    test('a disabled outlet ignores stale cached sessions on new sales', async () => {
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'stale' }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { cash_register_enable: false, register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(true);
+      expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    });
     test('skips register update when register_id not provided', async () => {
       await salesService.processSale(
         makeSaleData({ register_id: undefined }),
