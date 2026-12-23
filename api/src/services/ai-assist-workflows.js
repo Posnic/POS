@@ -512,11 +512,18 @@ async function answer(req, question, prefs) {
     /\b(?:scanned|scan|photos?|images?|pdfs?)\b/.test(q) &&
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
+  const invoicePhoto =
+    /\b(?:import|extract|add|create|load)\b/.test(q) &&
+    /\b(?:products?|items?|skus?)\b/.test(q) &&
+    /\b(?:invoices?|bills?|receipts?)\b/.test(q) &&
+    /\b(?:photos?|pictures?|images?|scans?|scanned|jpg|png)\b/.test(q) &&
+    !/\b(?:pdf|never|not|don't|without|cancel|gallery)\b/.test(q);
   const supplierItems =
     /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(
       q
     );
   const file =
+    invoicePhoto ||
     supplierItems ||
     chooseFile ||
     scannedOrderHelp ||
@@ -626,7 +633,15 @@ async function answer(req, question, prefs) {
     data.answer =
       'The chat importer supports items and item prices. Which records do you need to import, and which columns does your file contain?';
   } else if (file) {
-    if (scannedOrderHelp) {
+    if (invoicePhoto) {
+      data.guides = [];
+      data.answer = mobile
+        ? 'Open AI Assist on the web or desktop and attach a JPG or PNG supplier invoice.'
+        : 'Attach a JPG or PNG supplier invoice.';
+      data.answer +=
+        ' Choose Import invoice products, check each SKU and price, then choose Review products. Only new items can be added. Receive the delivery separately to record stock.';
+      if (!mobile) data.tool = 'attach';
+    } else if (scannedOrderHelp) {
       const action = req.assistAccess.restaurant ? 'Kitchen order' : 'Cash sale';
       data.answer =
         'In AI Assist select +, attach the photo or PDF, then choose ' +
