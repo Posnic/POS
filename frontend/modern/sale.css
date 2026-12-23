@@ -681,6 +681,27 @@
 .modern-sale .has-note { border-color:var(--accent); }
 .modern-sale #cash-notes { max-height:8em; overflow:auto; margin-block:10px; overflow-wrap:anywhere; }
 .modern-sale #cash-notes div { white-space:pre-wrap; }
+/* Keep a counted split, payment instructions and notes visible together. */
+.modern-sale #cash:has(#split-panel:not([hidden])) #cash-notes {
+    flex:none;
+    max-height:none;
+    overflow:visible;
+    margin-block:4px 10px;
+}
+@media (min-width:1000px) {
+    .modern-sale #cash[open]:has(#split-panel:not([hidden])):has(#cash-count[open]) {
+        width:min(976px,96vw);
+        padding-block:16px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count fieldset {
+        grid-template-columns:repeat(auto-fit,minmax(88px,1fr));
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-notes:not([hidden]) {
+        display:grid;
+        grid-template-columns:fit-content(35%) minmax(0,1fr);
+        gap:4px 12px;
+    }
+}
 .modern-sale #note-editor textarea {
     box-sizing:border-box; width:100%; max-height:40dvh; resize:vertical;
     padding:12px; color:var(--ink); background:var(--paper); font:inherit;

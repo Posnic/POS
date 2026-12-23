@@ -116,6 +116,24 @@ module.exports=async function checkout(page,db){
     await replace('15');
     assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
     assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    await tabTo('#payment-note');await press('Enter');
+    await page.waitForSelector('#note-editor[open]');
+    await page.keyboard.type('Card slip 0123');
+    await page.keyboard.down('Control');await press('Enter');await page.keyboard.up('Control');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
+    await press('Enter');await page.keyboard.type('discard');await press('Escape');
+    await page.waitForSelector('#note-editor:not([open])');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
+    assert.equal(await page.$eval('#cash-notes div',e=>e.textContent),'Card slip 0123');
+    assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    const fit=await page.evaluate(()=>Object.fromEntries(['#cash','.tender-body','#cash-notes'].map(selector=>{
+        const el=document.querySelector(selector);
+        return [selector,Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth)];
+    })));
+    assert.ok(Object.values(fit).every(px=>px<=1),JSON.stringify(fit));
+    assert.equal(await page.$$eval('#cash-count input',fields=>new Set(fields.map(e=>e.offsetTop)).size),1);
+    await shot('counted-payment-note');
     await tabTo('#cash-given');
     await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await type('100');
@@ -136,6 +154,7 @@ module.exports=async function checkout(page,db){
     assert.equal(sales.length,2);
     const customer=await db.collection('customers').findOne({name});
     for(const sale of sales)assert.equal(String(sale.customer_id),String(customer._id));
+    assert.equal(sales[1].payment_description,'Card slip 0123');
     assert.equal(Number(sales[1].multi_payment.Card),15);
     assert.equal(Number(sales[1].multi_payment.Cash),25);
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
