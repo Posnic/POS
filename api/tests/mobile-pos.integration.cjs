@@ -1517,6 +1517,57 @@ test('new mobile product gets a signed sale catalogue; opening stock and sale ea
   assert.equal(job.payload.receiptDocument.payment_mode, 'Cash');
 });
 
+test('mobile UPI excludes other acceptance markets, non-INR and stale grants', async () => {
+  const branches = db.collection('branches');
+  const scope = { _id: branch._id };
+  const original = await branches.findOne(scope);
+  try {
+    await branches.updateOne(scope, { $set: { enable_multi_payment: true } });
+    const good = (await mobile.bootstrap(req)).shop;
+    assert.equal(good.countryCode, 'IN');
+    assert.equal(good.permissions.splitUpi, true);
+    const account = good.upiAccounts[0];
+    assert.ok(account);
+    for (const [country, code] of [
+      ['Singapore', 'INR'],
+      ['United Arab Emirates', 'INR'],
+      ['France', 'EUR'],
+      ['India', 'USD'],
+      ['India', ''],
+      ['', 'INR'],
+    ]) {
+      await branches.updateOne(scope, {
+        $set: { country, currency_value: [{ currency_text: code }], currency_text: '' },
+        $unset: { sortname: '', country_id: '' },
+      });
+      const current = (await mobile.bootstrap(req)).shop;
+      assert.equal(current.paymentMethods.includes('upi'), false, country + code);
+      assert.equal(current.permissions.manualUpi, false);
+      assert.equal(current.permissions.splitUpi, false);
+      assert.deepEqual(current.upiAccounts, []);
+      assert.equal(current.defaultUpiAccountId, undefined);
+      for (const method of ['upi', 'split']) {
+        const paid = sale({
+          snapshotVersion: good.snapshotVersion,
+          payment: {
+            method,
+            status: 'staff-confirmed',
+            account,
+            reference: 'test-removed',
+            ...(method === 'split' ? { cashAmount: 1000, upiAmount: 1100 } : {}),
+          },
+        });
+        await assert.rejects(
+          mobile.ingest({ ...req, body: { sale: paid, idempotencyKey: paid.id } }),
+          /disabled/
+        );
+      }
+    }
+  } finally {
+    await branches.replaceOne(scope, original);
+  }
+});
+
 test('a foreign branch cannot expose or save Indian UPI accounts', async () => {
   const previous = await db.collection('branches').findOne({ _id: branch._id });
   try {
@@ -1774,6 +1825,22 @@ test('branch-enabled cash and staff-confirmed UPI split balances, replays once a
     assert.equal((await send(paid)).serverId, ack.serverId);
     const stored = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
     assert.equal(stored.payment_mode, 'Multiple');
+    const print = await call('/mobile/v1/print-jobs', {
+      id: 'receipt:' + paid.id,
+      saleId: paid.id,
+      document: 'receipt',
+    });
+    assert.equal(print.status, 200, JSON.stringify(print.data));
+    const job = await db.collection('printjobs').findOne({ _id: new ObjectId(print.data.id) });
+    assert.deepEqual(job.payload.payments, [
+      { label: 'Cash', amount: 10 },
+      { label: 'UPI (staff confirmed)', amount: 11 },
+    ]);
+    if (process.env.MOBILE_PRINT_EVIDENCE === '1')
+      require('node:fs').writeFileSync(
+        require('node:path').resolve(__dirname, '../../tmp/mobile-test-print.json'),
+        JSON.stringify(job.payload)
+      );
     assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
     const history = await mobile.receipts({ ...req, query: { split: '1', q: 'split-demo' } });
     assert.equal(history.receipts[0].upiAmount, 1100);
