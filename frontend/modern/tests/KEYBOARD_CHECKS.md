@@ -24,3 +24,9 @@ node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-int
 ```
 
 The original mode passes a 35 ms delay to Puppeteer for each character. Its total time also includes browser automation overhead. The comparison sends one digit at a time and waits out the remainder of 35 ms from the start of each dispatch. A late digit delays the following digit. Both use real keyboard events, Enter and Shift+F9. Both require confirmed responses, empty baskets, restored focus, unique sales and correct stock and totals. Compare inputMode and completedInMinute, including misses. Keep the two results separate. Neither measures a physical scanner or a human cashier.
+
+### Timing Save readiness
+
+The benchmark watches the actual Save button for the enabled state after Enter. It checks immediately as well, in case pricing finished before the observer was installed. A 30-second timeout fails a stalled run. Hidden Electron windows can delay automation selector polling after the control is ready. Keep earlier selector-based runs separate when comparing latency. Neither method bypasses the button state, presses the key early, subtracts delays from wall time, or alters the application.
+
+For diagnosis, compare Enter, lookup and price request timings, the enabled state and the automation response on the same clock. Record every miss. A scheduled one-start-per-second run measures whether checkout keeps pace with that workload. It does not measure maximum throughput or prove human or hardware performance.

@@ -304,7 +304,7 @@
                                 localStorage.setItem(K + '_cdeaths', '0');
                                 localStorage.setItem('posnic_fn_probe', '0');
                                 localStorage.setItem('posnic_fresh_boot', '1');
-                                beaconMsg('FRESH BUILD ' + buildId.slice(-30) + ' - streak and probes reset');
+                                // A new build is normal startup, not a crash report.
                             }
                         } catch (efb) { }
                     });

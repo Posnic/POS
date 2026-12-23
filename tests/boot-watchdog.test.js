@@ -132,3 +132,34 @@ test('no partial ships a phantom image - //:0 and src="" fetch the page itself',
     path.join(__dirname, '..', 'frontend', 'static', 'script', 'js', 'modules', 'js', 'settings.js'), 'utf8');
   assert.ok(!settings.includes('//:0'), 'settings.js sets the //:0 phantom again');
 });
+
+test('a routine build change resets the local watchdog without posting an error', () => {
+  const vm = require('node:vm');
+  const start = html.indexOf("document.addEventListener('DOMContentLoaded'", html.indexOf('A fresh build resets'));
+  const end = html.indexOf('/* Twenty seconds alive', start);
+  assert.ok(start > 0 && end > start);
+  const values = new Map([['boot_cdeaths', '3'], ['posnic_fn_probe', '2']]);
+  const reports = [];
+  let ready;
+  let asset = 'dashboard.a.js';
+  vm.runInNewContext(html.slice(start, end), {
+    K: 'boot',
+    document: {
+      addEventListener: (event, handler) => { if (event === 'DOMContentLoaded') ready = handler; },
+      querySelector: () => ({ getAttribute: () => asset }),
+    },
+    localStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+    beaconMsg: message => reports.push(message),
+  });
+  ready();
+  assert.equal(values.get('boot_cdeaths'), '0');
+  assert.equal(values.get('posnic_fn_probe'), '0');
+  assert.equal(values.get('posnic_fresh_boot'), '1');
+  values.set('boot_cdeaths', '1');
+  ready();
+  assert.equal(values.get('boot_cdeaths'), '1');
+  asset = 'dashboard.b.js';
+  ready();
+  assert.equal(values.get('boot_cdeaths'), '0');
+  assert.deepEqual(reports, []);
+});
