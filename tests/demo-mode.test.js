@@ -119,3 +119,54 @@ test('Develop never guesses missing demo fields and ordinary shops have no short
     submits: ['admin', 'manager', 'cashier'].map(role => [role, role]), banners: 1,
   });
 });
+
+test('signup waits for a clear dashboard and cannot take over a till or editor', () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<button id="edit">Edit</button>', {
+    url: 'https://example.invalid/public/dashboard.html#/settings/denom/new',
+    runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  const d = w.document;
+  const queue = [];
+  const nudge = () => d.getElementById('posnic_demo_nudge');
+  const fire = () => {
+    const next = queue.shift();
+    assert.ok(next);
+    next();
+  };
+  try {
+    w.XMLHttpRequest = class {
+      open() {}
+      send() { this.responseText = '{"demo":true}'; this.onload(); }
+    };
+    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    w.setTimeout = fn => queue.push(fn);
+    w.eval(read('frontend/static/script/js/core/demo-mode.js'));
+    fire();
+    assert.equal(nudge(), null);
+    assert.equal(w.localStorage.getItem('posnic_demo_nudge_done'), null);
+    w.location.hash = '#/sales/new';
+    fire();
+    assert.equal(nudge(), null);
+    w.location.hash = '#/dashboard';
+    const modal = d.createElement('dialog');
+    modal.open = true;
+    d.body.appendChild(modal);
+    fire();
+    assert.equal(nudge(), null);
+    modal.remove();
+    d.getElementById('edit').focus();
+    fire();
+    assert.equal(nudge(), null);
+    d.activeElement.blur();
+    fire();
+    assert.equal(nudge().open, true);
+    assert.equal(d.activeElement.id, 'posnic_demo_nudge_close');
+    assert.equal(w.localStorage.getItem('posnic_demo_nudge_done'), '1');
+    w.location.hash = '#/settings';
+    w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+    assert.equal(nudge(), null);
+  } finally { w.close(); }
+});
