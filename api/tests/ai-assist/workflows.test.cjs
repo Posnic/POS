@@ -57745,6 +57745,10 @@ test('recorded sales reconcile rupee aliases in totals and averages without comb
   assert.deepEqual(mixed.sales_export.totals.map(t=>[t.currency,t.amount,t.bills]).sort(),[
     ['$', '9.00',1],['INR','44.20',2],['KWD','1.231',1],['USD','8.00',1]
   ]);
+  const csv=await post('reports/sales',{report_branch:mixed.scope.branch_id,...mixed.scope,...mixed.sales_export});
+  assert.deepEqual(csv.rows.map(r=>[r.currencyCode||csv.currency,r.amount]).sort(),[
+    ['$',9],['INR',12.05],['INR',32.15],['KWD',1.231],['USD',8]
+  ]);
   assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
 });
 
