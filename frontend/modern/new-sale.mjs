@@ -1357,14 +1357,22 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         dialog.showModal();
         if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation){
             given.focus();
-            // At high zoom keep the cash label and both actions in view together when they fit.
-            const bottom=confirm.getBoundingClientRect().bottom;
-            if(bottom-changePanel.getBoundingClientRect().top+16 <= dialog.clientHeight){
-                const overflow=bottom+8-dialog.getBoundingClientRect().bottom;
-                if(overflow>0)dialog.scrollTop+=Math.ceil(overflow);
-            }
+            revealCashActions();
         }
     }
+    // Translated change amounts can wrap after typing. Avoid scrolling while
+    // the cashier is inspecting the order or counting denominations.
+    function revealCashActions(){
+        if(!dialog.open || document.activeElement!==given)return;
+        const bottom=confirm.getBoundingClientRect().bottom;
+        if(bottom-changePanel.getBoundingClientRect().top+16 <= dialog.clientHeight){
+            const overflow=bottom+8-dialog.getBoundingClientRect().bottom;
+            if(overflow>0)dialog.scrollTop+=Math.ceil(overflow);
+        }
+    }
+    const changeSize=new ResizeObserver(revealCashActions);
+    changeSize.observe(feedback);
+    on(life.signal,'abort',()=>changeSize.disconnect());
     on(dialog,'close',()=>{
         if(!dialog.open && quote?.fromQuotation){
             quote=null;
@@ -1609,6 +1617,10 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
         review,editCount,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        revealSearch(){
+            cancelPendingSelection();
+            if(compact.matches)showCart(false);
+        },
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
                 search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;

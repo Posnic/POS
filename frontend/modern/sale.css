@@ -600,6 +600,11 @@
 .modern-sale :is(#credit-cash,#cash-given) { display: block; width: 100%; margin-block: 6px; font-variant-numeric: tabular-nums; }
 .modern-sale :is(#credit-cash,#cash-given)[aria-invalid=true] { border-color: var(--ink); border-style: dashed; }
 .modern-sale #change-panel { margin-block-end: 16px; }
+@media (max-height:420px) {
+    .modern-sale #cash dl { margin-block-end:6px; }
+    .modern-sale #cash dl :is(dt,dd):nth-last-child(-n+2) { padding-block:4px; }
+    .modern-sale #change-panel { margin-block-end:6px; }
+}
 .modern-sale .register-warning { display:block; border-inline-start:4px solid var(--theme-primary-color); padding-inline-start:10px; margin-block-end:6px; }
 .modern-sale #change-result { font-size: 1.1em; font-weight: 700; text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .modern-sale #credit-help { font-size: .9em; }
