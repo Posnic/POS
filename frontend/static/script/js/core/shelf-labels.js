@@ -85,6 +85,189 @@
         }
         return { price: format(now), saving: format(units - now) };
     }
+    // Text can share a line. Machine-readable symbols always get a separate row.
+    function fieldNames() {
+        return {
+            shop: t('lang_shop_name', 'Shop name'), name: t('lang_product_name_2', 'Product name'),
+            price: t('lang_price_title', 'Price'), mrp: t('lang_mrp', 'MRP'),
+            saving: t('lang_sl_save', 'Save'), code: t('lang_barcode_title', 'Barcode') + ' / QR',
+            details: t('lang_sl_type_foot', 'Additional details')
+        };
+    }
+    function normalizeRows(value) {
+        var keys = Object.keys(fieldNames()), fields = [];
+        if (!value || !Array.isArray(value.fields)) return null;
+        value.fields.forEach(function (field) {
+            if (!field || !keys.includes(field.key) || fields.some(function (f) { return f.key === field.key; })) return;
+            fields.push({
+                key: field.key, columns: ['code', 'details'].includes(field.key) ? 1 : [2, 3].includes(field.columns) ? field.columns : 1,
+                align: ['left', 'center', 'right'].includes(field.align) ? field.align : 'center',
+                size: Number.isFinite(field.size) && field.size >= 5 && field.size <= 72 ? field.size : 0,
+                bold: field.bold === true, box: field.box === true
+            });
+        });
+        if (fields.length !== keys.length) return null;
+        return { fields: fields, strike: ['none', 'slash', 'cross', 'words'].includes(value.strike) ? value.strike : 'line' };
+    }
+    function rowPreset(count) {
+        var order = count === 3 ? ['shop','name','mrp','price','saving','code','details'] : Object.keys(fieldNames());
+        return { strike: 'line', fields: order.map(function (key) {
+            var price = key === 'price', pair = key === 'mrp' || key === 'saving';
+            return { key: key, columns: pair || (price && count === 3) ? count : 1,
+                size: price ? (count === 3 ? 14 : 21) : key === 'shop' ? 14 : key === 'name' ? 12 : 10,
+                align: 'center', bold: key !== 'details' && key !== 'mrp', box: price };
+        }) };
+    }
+    function arrangeRows(doc, div, layout, discounted) {
+        var parts = Array.from(div.children), row, count;
+        function keyFor(node) {
+            if (node.matches('svg')) return 'code';
+            if (node.matches('.sl-original,.sl-mrp')) return 'mrp';
+            if (node.matches('.sl-saving')) return 'saving';
+            if (node.matches('.sl-name')) return 'name';
+            if (node.matches('.sl-shop')) return 'shop';
+            if (node.matches('.sl-price,.sl-offer')) return 'price';
+            return 'details';
+        }
+        layout.fields.forEach(function (field) {
+            var nodes = parts.filter(function (node) { return keyFor(node) === field.key; });
+            if (!nodes.length) return;
+            if (field.key === 'code') { row = null; div.appendChild(nodes[0]); return; }
+            if (!row || count !== field.columns || row.children.length === count) {
+                row = doc.createElement('div'); row.className = 'sl-print-row';
+                count = field.columns;
+                row.style.cssText = 'display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:center;gap:1mm;flex:none;width:100%';
+                div.appendChild(row);
+            }
+            var cell = doc.createElement('div');
+            cell.dataset.slCell = field.key;
+            cell.style.cssText = 'min-width:0;text-align:' + field.align;
+            if (field.box) cell.style.border = '0.3mm solid currentColor';
+            row.appendChild(cell);
+            nodes.forEach(function (node) {
+                cell.appendChild(node);
+                if (field.size) node.style.fontSize = field.size + 'px';
+                node.style.fontWeight = field.bold ? '700' : '400';
+                node.style.textAlign = field.align;
+                if (node.matches('.sl-price')) node.style.border = 'none';
+                if (!discounted) return;
+                if (layout.strike === 'words' && node.matches('.sl-price')) node.prepend(t('lang_now', 'Now') + ' ');
+                if (field.key !== 'mrp') return;
+                node.style.textDecoration = 'none';
+                if (layout.strike === 'words') { node.textContent = t('lang_sl_was', 'Was') + ' ' + node.textContent.replace(/^MRP /, ''); return; }
+                if (layout.strike === 'none') return;
+                var span = doc.createElement('span');
+                span.style.cssText = 'display:inline-block;position:relative;max-width:100%';
+                span.textContent = node.textContent; node.replaceChildren(span);
+                // Keep the mark in the rendered image, independent of printer text commands.
+                var ns = 'http://www.w3.org/2000/svg', mark = doc.createElementNS(ns, 'svg');
+                mark.setAttribute('aria-hidden', 'true');
+                mark.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+                function stroke(y1, y2) {
+                    var line = doc.createElementNS(ns, 'line');
+                    line.setAttribute('x1','0%'); line.setAttribute('x2','100%');
+                    line.setAttribute('y1',y1); line.setAttribute('y2',y2);
+                    line.setAttribute('stroke','currentColor'); line.setAttribute('stroke-width','0.3mm');
+                    mark.appendChild(line);
+                }
+                if (layout.strike === 'line') stroke('50%','50%');
+                else { stroke('88%','12%'); if (layout.strike === 'cross') stroke('12%','88%'); }
+                span.appendChild(mark);
+            });
+        });
+    }
+    function slotKey() {
+        return 'posnic.shelf-label-rows.' + $('#sl-row-slot').val();
+    }
+    function rowSlot() {
+        var layout;
+        try { layout = normalizeRows(JSON.parse(root.localStorage.getItem(slotKey()))); } catch (_) { /* Empty or unavailable. */ }
+        $('#sl-slot-status').empty();
+        $('#sl-save-row').text(layout ? t('lang_replace','Replace') : t('lang_save_title','Save'));
+        $('#sl-apply-row').prop('disabled', !layout);
+        return layout;
+    }
+    function showRows(value) {
+        rowSlot();
+        var layout = normalizeRows(value), host = $('#sl-row-fields').empty();
+        $('#sl-name-size').closest('fieldset').prop('hidden', !!layout);
+        $('#sl-row-editor').prop('hidden', !layout);
+        $('#sl-content-order').prop('hidden', !!layout);
+        $('#sl-rows-enabled').prop('checked', !!layout);
+        if (!layout) return;
+        ['line','slash','cross','none'].forEach(function (key, i) {
+            $('#sl-strike option[value=' + key + ']').text(t('lang_mrp','MRP') + [' ━',' ╱',' ✕',''][i]);
+        });
+        $('#sl-strike option[value=words]').text(t('lang_sl_was','Was') + ' / ' + t('lang_now','Now'));
+        $('#sl-strike').val(layout.strike);
+        var names = fieldNames();
+        layout.fields.forEach(function (field) {
+            var key = field.key, title = names[key];
+            var line = $('<div class="sl-row-field">').attr('data-field', key).appendTo(host);
+            var head = $('<div class="sl-row-head">').appendTo(line);
+            $('<strong>').text(title).appendTo(head);
+            [-1,1].forEach(function (dir) {
+                var action = dir < 0 ? t('lang_rd_move_up','Move up') : t('lang_rd_move_down','Move down');
+                $('<button type="button" class="sl-button">').attr({'data-shift':dir,'aria-label':title+' · '+action,title:action}).text(dir < 0 ? '↑' : '↓').appendTo(head);
+            });
+            if (key === 'code') return;
+            var controls = $('<div class="sl-row-options">').appendTo(line);
+            function input(markup, name, label) {
+                return $(markup).attr({'data-style':name,'aria-label':title+' · '+label,title:label}).appendTo(controls);
+            }
+            function select(name, label, choices) {
+                var picker = input('<select class="sl-input">',name,label);
+                choices.forEach(function (choice) { $('<option>').val(choice[0]).text(choice[1]).appendTo(picker); });
+                picker.val(field[name]);
+            }
+            if (key !== 'details') select('columns',t('lang_rd_field_width','Field width'),[[1,'100%'],[2,'50%'],[3,'33⅓%']]);
+            select('align',t('lang_rd_alignment','Alignment'),[['left',t('lang_left','Left')],['center',t('lang_center','Center')],['right',t('lang_right','Right')]]);
+            input('<input class="sl-input" type="number" min="5" max="72" placeholder="px">','size',t('lang_font_size_px','Font Size (px)')).val(field.size || '');
+            [['bold','B',t('lang_bold','Bold')],['box','▣',t('lang_sl_box','Border')]].forEach(function (option) {
+                var button = input('<button type="button" class="sl-button">',option[0],option[2]);
+                button.text(option[1]).attr('aria-pressed',String(field[option[0]]));
+            });
+        });
+        moveLimits();
+    }
+    function moveLimits() {
+        $('#sl-row-fields [data-shift]').prop('disabled',false);
+        $('#sl-row-fields > :first-child [data-shift="-1"],#sl-row-fields > :last-child [data-shift="1"]').prop('disabled',true);
+    }
+    function readRows() {
+        if (!$('#sl-rows-enabled').is(':checked')) return null;
+        var fields = $('#sl-row-fields > [data-field]').map(function () {
+            var field = { key: this.dataset.field };
+            $(this).find('[data-style]').each(function () {
+                var key = this.dataset.style;
+                field[key] = this.tagName === 'BUTTON' ? this.getAttribute('aria-pressed') === 'true' :
+                    key === 'align' ? this.value : Number(this.value);
+            });
+            return field;
+        }).get();
+        return normalizeRows({ fields: fields, strike: $('#sl-strike').val() });
+    }
+    function checkFit(page) {
+        var labels = page.querySelectorAll('.sl-label');
+        for (var i = 0; i < labels.length; i++) {
+            var label = labels[i];
+            if (!label.clientHeight) continue;
+            var code = label.querySelector('.sl-barcode');
+            if (label.scrollHeight > label.clientHeight + 1 || label.scrollWidth > label.clientWidth + 1 ||
+                (code && code.clientHeight < 12)) {
+                throw Error(label.querySelector('.sl-name').textContent + ' · ' + t('lang_sl_fit_rows','Reduce the text size or use a larger label.'));
+            }
+        }
+    }
+    function checkBatch(page, s, g) {
+        if (!s.rows) return;
+        var scope = root.document.createElement('div'), style = root.document.createElement('style');
+        scope.id = 'sl-measure'; scope.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden';
+        var rules = css(s,g);
+        style.textContent = rules.slice(rules.indexOf('.sl-sheet')).replace(/(^|})(\.sl-[^{]+)/g, '$1#sl-measure $2');
+        scope.append(style,page); root.document.body.appendChild(scope);
+        try { checkFit(page); } finally { scope.remove(); }
+    }
     function label(doc, item, s, barcode) {
         if (!Number.isFinite(item.label_price)) throw Error(item.name + ': ' + (item.label_price_error || 'A fixed price is required.'));
         var div = doc.createElement('div'); div.className = 'sl-label';
@@ -138,7 +321,9 @@
             price.style.fontWeight = '700'; price.style.border = '1px solid currentColor';
             text(t('lang_sl_save', 'Save') + ' ' + prefix + (mrp - item.label_price).toFixed(item.label_currency_digits ?? 2), 'sl-foot sl-saving');
         }
-        var parts = Array.from(div.children);
+        var custom = normalizeRows(s.rows);
+        if (custom) arrangeRows(doc, div, custom, discounted || (offer && s.offerStyle === 'compare'));
+        var parts = custom ? [] : Array.from(div.children);
         labelOrder(s.contentOrder).forEach(function (key) {
             parts.filter(function (node) {
                 if (key === 'name') return node.classList.contains('sl-name');
@@ -200,7 +385,7 @@
             barWidth: Number($('#bar-width').val()), barHeight: Number($('#bar-height').val()), barMargin: Number($('#bar-margin').val()), textMargin: Number($('#bar-text-margin').val()),
             top: Number($('#margin_top').val()), bottom: Number($('#margin_bottom').val()), left: Number($('#margin_left').val()), right: Number($('#margin_right').val()),
             codeKind: $('#sl-code-kind').val(), qrSource: $('#sl-qr-source').val(), qrCustom: String($('#sl-qr-custom').val() || '').trim(), qrSize: Number($('#sl-qr-size').val()),
-            contentOrder: $('#sl-content-order > [data-label-part]').map(function () { return this.dataset.labelPart; }).get(), discount: $('#sl-discount').is(':checked'),
+            rows: readRows(), contentOrder: $('#sl-content-order > [data-label-part]').map(function () { return this.dataset.labelPart; }).get(), discount: $('#sl-discount').is(':checked'),
             photo: $('#sl-photo').is(':checked'), photoSide: $('#sl-photo-side').val(), photoWidth: Number($('#sl-photo-width').val()),
             barcode: $('#sl-show-barcode').is(':checked'), barText: $('#sl-bar-text').is(':checked'), mrp: $('#sl-mrp').is(':checked'), mfg: $('#mfg_checkbox').is(':checked'), exp: $('#exp_checkbox').is(':checked'),
             message: String($('#sl-message').val() || '').trim(), messageBelow: $('#sl-message-below').is(':checked'),
@@ -328,6 +513,12 @@
             content.appendChild(page); box.appendChild(content); page = box;
         }
         var $host = $(host).append(style, page);
+        if (s.rows) {
+            try { checkFit(page); } catch (e) {
+                if (host !== '#sl-sample') throw e;
+                $host.prepend($('<p role="alert">').text(e.message));
+            }
+        }
         var thermal = s.paper === 'roll' && $('#sl-print-method').val() === 'thermal';
         var previewWidth = thermal ? 80 : placement ? placement.width : g.width;
         var available = $host.parent().width() || 400;
@@ -437,7 +628,7 @@
             var s = settings(), g = geometry(s), amount = Number($('#sl-batch').val()), from = Number($('#sl-from').val());
             $('#sl-capacity').text(s.paper === 'a4' ? capacityText(g) : t('lang_label_roll_one_label_per_page', 'Label roll · one label per page'));
             $('#sl-start').attr('max', g.capacity); $('#sl-dimensions').text(s.width + ' × ' + s.height + ' mm');
-            try { root.localStorage.setItem('posnic.shelf-label-layout', JSON.stringify({ paper: s.paper, width: s.width, height: s.height, margin: s.margin, gap: s.gap, start: s.start, guides: s.guides, codeKind: s.codeKind, qrSource: s.qrSource, qrCustom: s.qrCustom, qrSize: s.qrSize, photo: s.photo, photoSide: s.photoSide, photoWidth: s.photoWidth, barcode: s.barcode, barText: s.barText, shop: !!s.shop, date: s.date, mrp: s.mrp, discount: s.discount, contentOrder: s.contentOrder, mfg: s.mfg, exp: s.exp,
+            try { root.localStorage.setItem('posnic.shelf-label-layout', JSON.stringify({ paper: s.paper, width: s.width, height: s.height, margin: s.margin, gap: s.gap, start: s.start, guides: s.guides, codeKind: s.codeKind, qrSource: s.qrSource, qrCustom: s.qrCustom, qrSize: s.qrSize, photo: s.photo, photoSide: s.photoSide, photoWidth: s.photoWidth, barcode: s.barcode, barText: s.barText, shop: !!s.shop, date: s.date, mrp: s.mrp, discount: s.discount, rows: s.rows, contentOrder: s.contentOrder, mfg: s.mfg, exp: s.exp,
                 design: { nameSize: s.nameSize, priceSize: s.priceSize, shopSize: s.shopSize, footSize: s.footSize, nameBold: s.nameBold, priceBold: s.priceBold, shopBold: s.shopBold, footBold: s.footBold, font: s.font, fontSize: s.fontSize, align: s.align, ink: s.ink, background: s.background, format: s.format, barWidth: s.barWidth, barHeight: s.barHeight, barMargin: s.barMargin, textMargin: s.textMargin, top: s.top, bottom: s.bottom, left: s.left, right: s.right, fontOptions: s.fontOptions } })); } catch (_) { /* Optional storage. */ }
             if (state.step === 1) {
                 var sampleGeometry = geometry(Object.assign({}, s, { paper: 'roll' }));
@@ -592,11 +783,11 @@
         state.filters = {};
         $('#sl-search').val(''); $('#sl-category').val(''); $('#sl-from').val(1); $('#sl-batch').val(1); state.manualBatch = false; state.batchSelection = null; $('#sl-copies').val(1);
         $('#sl-paper').val('roll'); $('#sl-width').val(72); $('#sl-height').val(33); $('#sl-start').val(1);
-        setOrder(defaultOrder); $('#sl-discount').prop('checked', false);
+        showRows(null); setOrder(defaultOrder); $('#sl-discount').prop('checked', false);
         try {
             var saved = JSON.parse(root.localStorage.getItem('posnic.shelf-label-layout') || 'null');
             if (saved) {
-                setOrder(saved.contentOrder); $('#sl-discount').prop('checked', saved.discount === true);
+                showRows(saved.rows); setOrder(saved.contentOrder); $('#sl-discount').prop('checked', saved.discount === true);
                 if (['a4', 'roll'].includes(saved.paper)) $('#sl-paper').val(saved.paper);
                 ['width', 'height', 'margin', 'gap', 'start'].forEach(function (key) { if (Number.isFinite(saved[key])) $('#sl-' + key).val(saved[key]); });
                 ['guides', 'date', 'mrp', 'shop'].forEach(function (key) { if (typeof saved[key] === 'boolean') $('#sl-' + key).prop('checked', saved[key]); });
@@ -674,7 +865,9 @@
             var first = slots(entries, g, 0, from, amount), html = '';
             var placement = currentPlacement(s), paper = placement || g;
             for (var i = 0; i < first.pages; i++) {
-                var pageHtml = sheet(root.document, slots(entries, g, i, from, amount).cells, s, root.JsBarcode).outerHTML;
+                var page = sheet(root.document, slots(entries, g, i, from, amount).cells, s, root.JsBarcode);
+                checkBatch(page, s, g);
+                var pageHtml = page.outerHTML;
                 html += placement ? placement.wrap(pageHtml) : pageHtml;
             }
             var printer = root.electronAPI && root.electronAPI.printer;
@@ -820,7 +1013,44 @@
             if (direction < 0) row.prev().before(row); else row.next().after(row);
             setOrder($('#sl-content-order > [data-label-part]').map(function () { return this.dataset.labelPart; }).get()); refresh();
         });
+        $(root.document).on('change', '#sl-rows-enabled', function () {
+            if (this.checked && !$('#sl-row-fields').children().length) showRows(rowPreset(1));
+            $('#sl-name-size').closest('fieldset').prop('hidden', this.checked);
+            $('#sl-row-editor').prop('hidden', !this.checked);
+            $('#sl-content-order').prop('hidden', this.checked);
+            refresh();
+        });
+        $(root.document).on('change', '#sl-row-slot', rowSlot);
+        $(root.document).on('click', '#sl-save-row', function () {
+            try {
+                root.localStorage.setItem(slotKey(), JSON.stringify(readRows()));
+                rowSlot();
+                $('#sl-slot-status').text(t('lang_saved','Saved.'));
+            } catch (_) { $('#sl-slot-status').text(t('lang_changes_not_saved','Changes were not saved.')); }
+        });
+        $(root.document).on('click', '#sl-apply-row', function () {
+            var layout = rowSlot();
+            if (!layout) return;
+            showRows(layout);
+            state.furthestStep = 1; refresh();
+        });
+        $(root.document).on('click', '[data-sl-columns]', function () {
+            showRows(rowPreset(Number(this.dataset.slColumns)));
+            $('#sl-shop,#sl-mrp,#sl-discount').prop('checked', true);
+            state.furthestStep = 1; refresh();
+        });
+        $(root.document).on('click', '#sl-row-fields button', function () {
+            var button = $(this), line = button.closest('[data-field]');
+            if (this.dataset.shift) {
+                if (this.dataset.shift === '-1') line.prev().before(line);
+                else line.next().after(line);
+                moveLimits();
+                (this.disabled ? line.find('button:enabled').first() : button).trigger('focus');
+            } else button.attr('aria-pressed', String(button.attr('aria-pressed') !== 'true'));
+            state.furthestStep = 1; refresh();
+        });
         $(root.document).on('click', '[data-label-template]', function () {
+            showRows(null);
             var kind = this.dataset.labelTemplate;
             $('#sl-promo').prop('checked', false);
             setOrder(kind === 'standard' ? defaultOrder : ['shop', 'name', 'price', 'code', 'details']);
