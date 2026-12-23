@@ -135,3 +135,19 @@ test('New customer is visible directly on New Sale and opens the full form with 
     assert.equal(button.prop('hidden'),true);
     dom.window.close();
 });
+
+test('checkout form review preserves name-only choices and rejects stale or incomplete fields', () => {
+    const {checkoutCustomerFields, matchesCheckoutForm}=require('../api/src/helpers/sales-search-fields');
+    assert.deepEqual(checkoutCustomerFields({}),['phone','email','address']);
+    assert.deepEqual(checkoutCustomerFields({sales_customer_fields:[]}),[]);
+    assert.equal(matchesCheckoutForm([],[],{name:'Sample'}),true);
+    assert.equal(matchesCheckoutForm([],[],{name:'Sample',city:'Kyoto'}),false);
+    const fields=checkoutCustomerFields({sales_customer_fields:['email','city:required']});
+    assert.equal(matchesCheckoutForm(fields,['city:required','email'],{city:'Kyoto'}),true);
+    for(const invalid of [undefined,null,'Kyoto',{},[],['email','city'],['email','email']]){
+        assert.equal(matchesCheckoutForm(fields,invalid,{city:'Kyoto'}),false);
+    }
+    for(const city of [undefined,null,0,[],{},'', '   ']){
+        assert.equal(matchesCheckoutForm(fields,fields,{city}),false);
+    }
+});

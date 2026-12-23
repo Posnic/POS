@@ -11,7 +11,11 @@ const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
 const { searchPattern } = require('../utils/safe-search');
-const { conditions, exactNumericCodes, validate } = require('../helpers/sales-search-fields');
+const {
+  conditions,
+  exactNumericCodes,
+  checkoutCustomerFields,
+} = require('../helpers/sales-search-fields');
 const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
@@ -126,9 +130,9 @@ module.exports = async function keyboardSale(req, res, next) {
       let customerFields;
       // Only the opening catalogue needs the branch's checkout form. An empty
       // selection is intentional (name only). Never return other branch settings.
-      if (canCreate && kind === 'tiles' && start === 0 && branch.sales_customer_fields != null) {
+      if (canCreate && kind === 'tiles' && start === 0) {
         try {
-          customerFields = validate('sales_customer_fields', branch.sales_customer_fields);
+          customerFields = checkoutCustomerFields(branch);
         } catch {
           // A damaged field list must not silently drop requirements or block walk-in sales.
           canCreate = false;
