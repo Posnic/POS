@@ -1492,6 +1492,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
             const documented=quote.fromQuotation?attributed:{...attributed,...notes.fields()};
             const forcePrint=quote.printRequested;
+            const recovering=uncertain;
             const priced=quote.pricing;
             const saved=await pay(saleTime?.apply(documented) ?? documented,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             quote.done?.();
@@ -1517,9 +1518,11 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             search.focus();
             search.setSelectionRange(0,0);
             // The sale is confirmed. A preview failure must never retry payment.
-            if(savedPreview && saved?.sale_number && !saved.duplicate){
+            // A journal-confirmed retry can offer the original preview by hand.
+            // Never open or print automatically on a replay.
+            if(savedPreview && saved?.sale_number && (!saved.duplicate || recovering)){
                 try {
-                    savedPreview({saved,priced,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint,root,search,t,money});
+                    savedPreview({saved,priced,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));
                 }

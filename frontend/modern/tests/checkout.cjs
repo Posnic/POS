@@ -21,6 +21,17 @@ module.exports=async function checkout(page,db){
         await ready();
     };
     await scan();
+    if(process.argv.includes('--write-only')){
+        await press('F9');await wait('#cash[open]');
+        await press('Enter');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+        await recoverSplit(page,db,()=>{},1);
+        assert.equal(await page.$('.sandbox-preview,.sandbox-receipt'),null);
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        console.log('Write-only cashier recovered one sale without access to preview');
+        return;
+    }
     await press('F3');
     await wait('#new-name');
     await type(name);
@@ -172,7 +183,9 @@ module.exports=async function checkout(page,db){
     await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await type('100');
     await shot('split');
-    await tabTo('#confirm');await press('Enter');
+    await tabTo('#confirm');
+    if(process.argv.includes('--lost-reply'))await recoverSplit(page,db,shot);
+    else await press('Enter');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount,{timeout:8000});
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     await tabTo('.sandbox-preview');await press('Enter');
@@ -196,3 +209,37 @@ module.exports=async function checkout(page,db){
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };
+
+// Lose only the first response, after the real server has committed the order.
+async function recoverSplit(page,db,shot,expected=2){
+    const session=await page.createCDPSession();
+    const attempts=[];
+    await session.send('Fetch.enable',{patterns:[{urlPattern:'*/sales',requestStage:'Response'}]});
+    session.on('Fetch.requestPaused',async ({requestId,request,responseStatusCode})=>{
+        if(request.method==='POST' && new URL(request.url).pathname==='/sales'){
+            attempts.push({payload:JSON.parse(request.postData),status:responseStatusCode});
+            if(attempts.length===1)return session.send('Fetch.failRequest',{requestId,errorReason:'ConnectionClosed'});
+        }
+        await session.send('Fetch.continueRequest',{requestId});
+    });
+    try{
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#cash[data-retrying]',{timeout:12000});
+        await shot('lost-response');
+        assert.equal(await db.collection('sales').countDocuments(),expected);
+        assert.equal(await db.collection('stocklogs').countDocuments(),expected);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'confirm');
+        assert.ok(await page.evaluate(()=>['#payment-note','#cancel','#cash-given','#split-toggle','#split-panel input']
+            .every(s=>document.querySelector(s).disabled)));
+        await page.keyboard.press('Escape');
+        assert.equal(await page.$eval('#cash',e=>e.open),true);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>!document.querySelector('#cash').open,{timeout:12000});
+        assert.equal(attempts.length,2);
+        assert.ok(attempts[0].payload.idempotencyKey);
+        assert.deepEqual(attempts[0].payload,attempts[1].payload);
+        assert.ok(attempts.every(a=>a.status>=200 && a.status<300));
+        assert.equal(await page.$('.sandbox-receipt'),null);
+        console.log('Identical retry after lost response, no automatic preview');
+    }finally{await session.detach();}
+}
