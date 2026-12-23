@@ -3250,6 +3250,9 @@
   "The catalog changed. Validate and review the file again.": [
     "src/repositories/item.repository.js"
   ],
+  "The catalogue discount changed. Refresh the item before saving.": [
+    "src/services/sale.service.js"
+  ],
   "The customer report changed. Run it again before downloading.": [
     "src/services/ai-assist-customer-purchases.js"
   ],

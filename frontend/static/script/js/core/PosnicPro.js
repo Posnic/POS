@@ -2261,6 +2261,14 @@ PosnicPro = {
         var payload = byCard
             ? { card_uid: value.trim(), action: pending.action, sale_id: pending.opts.saleId || pending.opts.entityId || null }
             : { pin: value, action: pending.action, sale_id: pending.opts.saleId || pending.opts.entityId || null };
+        if (pending.action === 'discount_apply' && pending.opts.checkout) {
+            var bill = pending.opts.checkout;
+            payload.checkout = {};
+            ['idempotencyKey', 'sales_id', 'customer_id', 'register_id', 'extra_discount', 'extra_discount_type',
+                'sales_total', 'coupon_code', 'redeem_points', 'items'].forEach(function (key) {
+                payload.checkout[key] = bill[key];
+            });
+        }
         PosnicPro.post({
             url: byCard ? 'authorizations/verify-card' : 'authorizations/verify-pin',
             data: JSON.stringify(payload),

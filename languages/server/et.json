@@ -1190,6 +1190,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "Kampaania eelarve ja lunastuseeskirjad on fikseeritud. Nende muutmiseks looge uus kood.",
   "The cart or offer changed. Apply the coupon again before payment.": "Ostukorv või pakkumine on muutunud. Enne maksmist rakendage kupongi uuesti.",
   "The catalog changed during import. ": "Kataloog muutus importimise ajal.",
+  "The catalogue discount changed. Refresh the item before saving.": "Kataloogi allahindlus muutus. Värskenda toodet enne salvestamist.",
   "The customer report changed. Run it again before downloading.": "Kliendi aruanne on muutunud. Käivitage see enne allalaadimist uuesti.",
   "The figures changed. Run the health report again before downloading.": "Arvud muutusid. Enne allalaadimist käivitage tervisearuanne uuesti.",
   "The invoice balance changed. Refresh and review the payment.": "Arve saldo muutus. Värskendage ja vaadake makse üle.",

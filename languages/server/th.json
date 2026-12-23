@@ -1190,6 +1190,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "งบประมาณแคมเปญและกฎการแลกของแคมเปญได้รับการแก้ไขแล้วสร้างรหัสใหม่เพื่อเปลี่ยน",
   "The cart or offer changed. Apply the coupon again before payment.": "เปลี่ยนรถเข็นหรือข้อเสนอใช้คูปองอีกครั้งก่อนชำระเงิน",
   "The catalog changed during import. ": "แคตตาล็อกมีการเปลี่ยนแปลงระหว่างการนำเข้า",
+  "The catalogue discount changed. Refresh the item before saving.": "ส่วนลดในแค็ตตาล็อกเปลี่ยนไป โปรดรีเฟรชสินค้าก่อนบันทึก",
   "The customer report changed. Run it again before downloading.": "รายงานลูกค้าเปลี่ยนแปลงเรียกใช้อีกครั้งก่อนดาวน์โหลด",
   "The figures changed. Run the health report again before downloading.": "ตัวเลขเปลี่ยนไปเรียกใช้รายงานสุขภาพอีกครั้งก่อนดาวน์โหลด",
   "The invoice balance changed. Refresh and review the payment.": "ยอดคงเหลือใบแจ้งหนี้เปลี่ยนไปรีเฟรชและตรวจสอบการชำระเงิน",
