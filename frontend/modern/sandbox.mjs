@@ -106,10 +106,9 @@ async function start(client) {
                 const page=await fetchPage({offset});
                 return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next};
             },
-            lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog
-        } : {
-            lookup:async code=>session.catalog.filter(item=>item.sku===code||item.barcodes.includes(code))
-        }),
+        } : {}),
+        // A label can be reassigned or shared after this till opens.
+        lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog,
         preview(draft){
             check();
             return post('sales/keyboard-preview',{...draft,...shift});

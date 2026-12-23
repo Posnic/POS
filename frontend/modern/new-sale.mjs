@@ -363,6 +363,13 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         on(window,'blur',()=>{ acceptCustomer=false; });
         on(picker,'keydown',event=>{
             if(event.repeat || event.isComposing)return;
+            // A filled search input otherwise consumes Escape to clear its text
+            // and leaves the scanner trapped inside the customer picker.
+            if(event.key==='Escape'){
+                event.preventDefault();
+                picker.close();
+                return;
+            }
             const options=[...results.querySelectorAll('button')];
             if(event.target===input && event.key==='Enter' && pendingCustomer){
                 event.preventDefault();

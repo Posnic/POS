@@ -88,7 +88,11 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
     function leave() {
         if (pending) return;
         dialog.close();
-        if (!fromPicker && !picker.open) root.querySelector('#choose-customer').focus();
+        // Native dialog close restores the control that opened it, including
+        // the scanner for F3. Fall back only if the control disappeared.
+        if (!root.contains(document.activeElement)) {
+            (picker.open ? search : root.querySelector('#choose-customer')).focus();
+        }
     }
     function open(draft) {
         if (dialog.open || pending) return;
