@@ -307,7 +307,7 @@
   "lang_after_how_long": "Po koliko časa",
   "lang_ai_anthropic": "Anthropic Claude - vaš račun",
   "lang_ai_assistant_greeting": "Prva stvar, ki jo piše",
-  "lang_ai_assistant_greeting_hint": "Najprej govorim v klicu v živo in se najprej prikaže v klepetu. Pustite ga prazno za standardno vrstico, ki uporablja ime vaše trgovine: »Dobrodošli v Azure Coastal Kitchen, tabela 5. Kaj ti lahko dobim danes?« To ime je ime trgovine na strani podružnice, nikoli koda podružnice. Napišite ga v jeziku, ki ga uporablja večina vaših strank; pomočnik odgovori vsaki stranki v katerem koli jeziku, ki ga uporablja.",
+  "lang_ai_assistant_greeting_hint": "Najprej govorim v klicu v živo in se najprej prikaže v klepetu. Pustite ga prazno za standardno vrstico, ki uporablja ime vaše trgovine: »Dobrodošli v [Ime trgovine], tabela 5. Kaj ti lahko dobim danes?« To ime je ime trgovine na strani podružnice, nikoli koda podružnice. Napišite ga v jeziku, ki ga uporablja večina vaših strank; pomočnik odgovori vsaki stranki v katerem koli jeziku, ki ga uporablja.",
   "lang_ai_assistant_greeting_placeholder": "Živjo! Povejte mi, kako se počutite, ali pa vprašajte, kaj je tukaj dobro.",
   "lang_ai_assistant_how_1": "Stranka na vaši strani za naročanje dotakne iskre in z lastnimi besedami vpraša: kaj je dobro, nekaj zelenjavnega in pikantnega, obrok za dva, »dodajte dva od tega, manj začinjeno«.",
   "lang_ai_assistant_how_2": "Model vašega ponudnika bere vaš meni (imena, opise, cene, oznake zelenjave, kaj je trenutno izklopljeno), opombe vaše hiše in doslej naročilo stranke ter odgovore v jeziku stranke.",

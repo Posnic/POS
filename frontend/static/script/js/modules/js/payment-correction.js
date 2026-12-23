@@ -1,7 +1,7 @@
 /* global PosnicPro, jQuery */
 (function ($) {
     'use strict';
-    const reasons = ['Wrong method selected', 'Cash recorded as UPI', 'UPI recorded as cash',
+    const correctionReasons = ['Wrong method selected', 'Cash recorded as UPI', 'UPI recorded as cash',
         'Card recorded incorrectly', 'Mixed payment missed', 'Split amounts entered wrongly', 'Other reason'];
     const messages = [
         { label: 'Correct recorded bill', t: 'lang_paid_bill_review' },
@@ -61,6 +61,8 @@
         const money = n => (PosnicPro.local.get('currencySign') || '') + ' ' + (n / factor).toFixed(digits);
         const breakdown = rows => rows.map(r => esc(r.method) + ' ' + esc(money(Math.round(r.amount * factor)))).join(' + ');
         let selected = data.payments.length > 1 ? 'Mixed' : (data.methods.find(m => m.toLowerCase() === data.payments[0].method.toLowerCase()) || data.payments[0].method);
+        const hasUpi = data.methods.concat(data.payments.map(row => row.method)).some(m => /^upi$/i.test(m));
+        const reasons = correctionReasons.filter(label => hasUpi || !label.includes('UPI'));
         let reason = '', request = null, busy = false;
         const amounts = Object.fromEntries(data.payments.map(r => [data.methods.find(m => m.toLowerCase() === r.method.toLowerCase()) || r.method, String(r.amount)]));
         const button = (label, attr) => '<button type="button" class="btn btn-outline-primary pc-choice" ' + attr + '>' + esc(t(label)) + '</button>';
