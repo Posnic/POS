@@ -19,7 +19,10 @@ async function plan(req, entry, sale, minor) {
   const history = sale.return_refund_transactions || [];
   const previous = await req.db
     .collection('mobile_return_reviews')
-    .find({ journal: entry._id, state: { $in: ['complete', 'processing', 'settling'] } })
+    .find({
+      journal: entry._id,
+      state: { $in: ['complete', 'processing', 'settling', 'exchanging'] },
+    })
     .toArray();
   if (
     previous.some((r) => r.state !== 'complete') ||

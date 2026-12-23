@@ -693,7 +693,27 @@ test(
       await page.getByRole('button', { name: 'Find an older receipt', exact: true }).click();
       await page.getByRole('button', { name: receiptNumber, exact: true }).click();
       await expect(page.getByRole('heading', { name: receiptNumber, exact: true })).toBeVisible();
-      if (process.env.MOBILE_CASH_RETURNS === '1') {
+      if (process.env.MOBILE_EXCHANGE === '1') {
+        await page.getByTestId('exchange-open').click({ timeout: 5000 });
+        await page.getByTestId('return-qty-0').fill('1');
+        await page.getByTestId('exchange-query').fill('Tea');
+        await page.getByTestId('exchange-search').click();
+        await page.getByTestId('exchange-add-' + String(item._id)).click({ timeout: 5000 });
+        await page.getByTestId('return-reason').fill('Different size');
+        const previewResponse = page.waitForResponse(
+          (r) => r.url().endsWith('/mobile/v1/returns/preview'),
+          { timeout: 15000 }
+        );
+        const started = Date.now();
+        await page.getByTestId('return-preview').click();
+        assert.equal((await previewResponse).status(), 200);
+        process.stdout.write('Exchange review ms ' + (Date.now() - started) + '\n');
+        await expect(page.getByText('Even exchange', { exact: true })).toBeVisible();
+        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-preview.png') });
+        await page.getByTestId('return-confirm').click();
+        await expect(page.getByText(/Exchange recorded/)).toBeVisible();
+        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/exchange-saved.png') });
+      } else if (process.env.MOBILE_CASH_RETURNS === '1') {
         await page.getByTestId('return-open').click({ timeout: 5000 });
         await page.getByTestId('return-qty-0').fill('1');
         await page.getByTestId('return-reason').fill('Wrong size');
@@ -2423,4 +2443,78 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
     await db.collection('items').deleteMany({ _id: { $in: [small._id, large._id] } });
     await db.collection('modifier_groups').deleteOne({ _id: set });
   }
+});
+
+test('linked exchange validates the replacement, recovers lost stock response and posts only once', async () => {
+  const returns = require('../src/services/mobile-returns');
+  const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };
+  const grant = await mobile.bootstrap(req);
+  const paid = sale({ snapshotVersion: grant.shop.snapshotVersion, receipt: 'exchange-test' });
+  await mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
+  const [r] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+  const replacement = {
+    snapshotVersion: paid.snapshotVersion,
+    lines: paid.cart.lines,
+    total: paid.total,
+    tax: paid.tax,
+  };
+  const body = {
+    journal: r.returnJournal,
+    count: 0,
+    reason: 'Size',
+    selection: [{ key: r.lines[0].returnKey, quantity: 1, damaged: false }],
+    replacement,
+  };
+  const stock = async () =>
+    (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const before = await stock();
+  await assert.rejects(
+    returns.preview({ ...actor, body: { ...body, replacement: { ...replacement, total: 1 } } }),
+    /totals/
+  );
+  const review = await returns.preview({ ...actor, body });
+  assert.equal(review.amount, 1050);
+  assert.equal(review.replacement.total, 2100);
+  const confirm = (deps) =>
+    returns.confirm(
+      { ...actor, body: { review: review.review, exchange: review.replacement.receipt } },
+      deps
+    );
+  await assert.rejects(
+    returns.confirm({ ...actor, body: { review: review.review } }),
+    /replacement/
+  );
+  assert.equal(await stock(), before);
+  await assert.rejects(
+    confirm({
+      afterReturn() {
+        throw Error('lost ledger response');
+      },
+    }),
+    /lost ledger response/
+  );
+  assert.equal(await stock(), before + 1);
+  const [recoverable] = (
+    await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } })
+  ).receipts;
+  assert.equal(recoverable.pendingRefund.review, review.review);
+  await assert.rejects(
+    confirm({
+      afterEffects() {
+        throw Error('interrupted');
+      },
+    }),
+    /interrupted/
+  );
+  const [pending] = (await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } }))
+    .receipts;
+  assert.equal(pending.pendingRefund.replacement.receipt, review.replacement.receipt);
+  const outcome = await confirm();
+  assert.deepEqual(await confirm(), outcome);
+  assert.equal(await stock(), before - 1);
+  const replaced = (await mobile.receipts({ ...actor, query: { q: review.replacement.receipt } }))
+    .receipts;
+  assert.equal(replaced.length, 1);
+  assert.equal(replaced[0].exchangeReturn, outcome.returnId);
+  assert.equal(replaced[0].exchangeFor, paid.receipt);
 });
