@@ -91,15 +91,16 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     function refresh() {
         const map = keys();
         keyboard?.hints(map);
-        if(parked){
-            parked.querySelector('kbd')?.remove();
-            const chord=map.get(parkedId);
+        for(const [button,id] of [[parked,parkedId],[get('#hold-sale'),'F4']]){
+            if(!button)continue;
+            button.querySelector('kbd')?.remove();
+            const chord=map.get(id);
             if(chord){
                 const hint=document.createElement('kbd');
                 hint.dir='ltr';
                 hint.textContent=chord;
-                parked.append(hint);
-            }else parked.removeAttribute('aria-keyshortcuts');
+                button.append(hint);
+            }else button.removeAttribute('aria-keyshortcuts');
         }
         const list = get('.guide-list');
         list.replaceChildren();

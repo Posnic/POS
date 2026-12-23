@@ -394,7 +394,7 @@
 .modern-sale #shortcut-actions [aria-current] { background:var(--ink); color:var(--paper); }
 .modern-sale #shortcut-actions div button + button { margin-block-start:5px; }
 .modern-sale #shortcut-actions p:empty { display:none; }
-.modern-sale #parked kbd { margin-inline-start:8px; }
+.modern-sale :is(#parked,#hold-sale) kbd { margin-inline-start:8px; }
 .modern-sale #key-back { margin-block-start: 14px; }
 .modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
 .modern-sale kbd {
