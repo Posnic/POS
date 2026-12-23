@@ -697,6 +697,7 @@ class BranchModel {
               row.in_use_by_me = user._id
                 ? String(open.current_user_id || '') === String(user._id)
                 : false;
+              if (row.in_use_by_me) row.resume_session_id = String(open._id);
               row.open_since = open.register_opendate || null;
               row.resume_required = !deviceId || open.lock_device_id !== deviceId;
             } else {

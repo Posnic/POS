@@ -1,6 +1,9 @@
 'use strict';
 
 jest.mock('../../../src/controllers/registers.controller', () => ({
+  forRequest() {
+    return this;
+  },
   getDataChanges: jest.fn(),
   getcashField: jest.fn(),
   registerReportTable: jest.fn(),

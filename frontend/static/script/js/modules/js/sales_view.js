@@ -1092,7 +1092,36 @@ PosnicPro.sales.view = {
                 $('#receipt_wrapper').removeClass('receipt_small receipt_medium receipt_large receipt_extra_large');
                 let print_size = data.printing_size || PosnicPro.local.get('printing_size');
                 $('#receipt_wrapper').addClass(print_size);
-                $('.print_store_address').html(data.printing_address);
+                var receiptFields = window.PosnicReceiptDesign;
+                var address = receiptFields ? receiptFields.storeAddress(data) : data.printing_address;
+                $('.print_store_address').text(address || '').each(function () {
+                    var field = jQuery(this);
+                    field.next('br').toggle(!!address);
+                    if (field.parent().is('li') && field.siblings().length === 0) field.parent().toggle(!!address);
+                });
+                // Only collapse the dedicated contact rows in the stock thermal and A4 layouts.
+                $('.print_store_telephone, .print_store_email').each(function () {
+                    var field = jQuery(this);
+                    var row = field.parent('li, span');
+                    if (!row.length || row.children().not('.print_store_telephone, .print_store_alternativephone, .print_store_email').length) return;
+                    var label = row.clone().children().remove().end().text().trim();
+                    if (!/^(Tel:|CELL NO:|EMAIL:)?$/i.test(label)) return;
+                    var email = field.hasClass('print_store_email');
+                    var clean = receiptFields ? receiptFields.optionalStoreText : jQuery.trim;
+                    var value = clean(email ? data.store_email : data.store_telephone);
+                    var alternate = email ? '' : clean(data.store_alternativephone);
+                    var second = row.find('.print_store_alternativephone');
+                    field.text(value || (second.length ? '' : alternate));
+                    second.text(alternate);
+                    row.toggle(!!(value || alternate));
+                    if (row.is('span')) row.next('br').toggle(!!(value || alternate));
+                });
+                $('.header-content').each(function () {
+                    var field = jQuery(this);
+                    var header = receiptFields ? receiptFields.optionalStoreText(field.text()) : field.text();
+                    if (!header) field.empty();
+                    if (field.parent().is('li') && field.siblings().length === 0) field.parent().toggle(!!header);
+                });
                 var branchGstin = (data.branch_gstin_number || '').toString().trim();
                 var registrationLabel = window.PosnicReceiptDesign ? window.PosnicReceiptDesign.taxRegistrationLabel(data, PosnicPro.local.get('country_setting')) : 'Tax ID';
                 $('.print_store_gst').text(branchGstin).attr('data-tax-label', registrationLabel);

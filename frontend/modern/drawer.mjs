@@ -56,7 +56,8 @@ export function mountDrawer(root,{on,t,authorizeDrawer,bridge}) {
     }
     return {
         async afterSale(saved){
-            if(!saved?._id || !bridge.afterSale)return;
+            if(!saved?._id || saved.duplicate || !bridge.afterSale ||
+                saved.drawerSale!==String(saved._id))return;
             try {
                 const result=await bridge.afterSale(String(saved._id));
                 if(!result?.success)problem(saved.sale_number);

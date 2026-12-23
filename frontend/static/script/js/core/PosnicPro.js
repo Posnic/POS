@@ -3598,8 +3598,8 @@ PosnicPro = {
                 throw new Error('No receipt printer is set, and the Windows default is your kitchen printer. '
                     + 'Choose one in Hardware Manager, Receipt Printer.');
             }
-            // Printing/reprinting must never open a drawer. Sale completion owns it.
-            return Promise.resolve().then(function () {
+            // Printing and reprinting never authorize a drawer pulse.
+            {
                 var opts = {
                     printerName: printerName,
                     paperWidth: width,
@@ -3644,17 +3644,8 @@ PosnicPro = {
                 opts.symbolGlyphs = PosnicPro.local.get('receipt_symbol_glyphs') !== 'false';
 
                 printedTo = opts.printerName || '';
-                var bridge = window.electronAPI.cashDrawer;
-                // Cloud-served frontend can reach an older desktop bridge.
-                // Preserve its existing print-linked behavior until it upgrades.
-                if (bridge && !bridge.afterSale && bridge.loadConfig) {
-                    return Promise.resolve(bridge.loadConfig()).catch(function () { return null; }).then(function (cfg) {
-                        if (cfg && cfg.autoOpenOnSale) { opts.openDrawer = true; opts.drawerPin = cfg.pin || 0; }
-                        return window.electronAPI.printer.printReceipt(sale, opts);
-                    });
-                }
                 return window.electronAPI.printer.printReceipt(sale, opts);
-            });
+            }
         })
         .then(function (result) {
             if (result && result.success) {

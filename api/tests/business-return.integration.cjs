@@ -1,14 +1,17 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryServer, MongoMemoryReplSet } = require('mongodb-memory-server');
 const { MongoClient, ObjectId } = require('mongodb');
 const { saleContribution, businessDate } = require('../src/services/business-metrics');
 const { itemSaleContribution } = require('../src/services/business-item-metrics');
 const { registerSaleContribution } = require('../src/services/business-register-metrics');
 let mongo, client, db, BaseModel, repository;
 before(async () => {
-  mongo = await MongoMemoryServer.create({
+  const replica = process.env.POSNIC_TEST_REPLICA === '1';
+  const Server = replica ? MongoMemoryReplSet : MongoMemoryServer;
+  mongo = await Server.create({
+    ...(replica ? { replSet: { count: 1 } } : {}),
     binary: process.env.MONGOMS_SYSTEM_BINARY
       ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
       : {},
@@ -81,6 +84,7 @@ async function returned({
     branch_id: branchId,
     sale_process: 'Add',
     payment_status: 'Paid',
+    payment_mode: 'Cash',
     date: invoiceDate,
     updated_date: invoiceDate,
     sales_total: original,
@@ -100,6 +104,16 @@ async function returned({
       lock_device_id: 'refund-till',
       register_status: registerMode === 'closed' ? 'Closed' : 'Opened',
       register_opendate: new Date(Date.now() - 60000),
+    });
+  if (registerMode === 'valid')
+    await db.collection('cashregister').insertOne({
+      license,
+      branch_id: branchId,
+      register_status: 'Closed',
+      closing_expected: original,
+      register_sales: [
+        { sales_id: saleId, register_paymentmode: 'Cash', register_amount: original },
+      ],
     });
   const result = await submit(
     {
@@ -176,12 +190,16 @@ test('partial return restores base stock and preserves the selling-unit snapshot
   assert.deepEqual(f.stored.items[0].unit_conversion, conversion);
   assert.equal(f.stored.items_return[0].returnArray.returnValue[0].item_unit, 'ft');
 });
-test('a retry during refund processing leaves the original writer in control', async t => {
+test('a retry during refund processing leaves the original writer in control', async (t) => {
   const registerService = require('../src/services/business-return-register');
   const verify = registerService.verifiedReturnRegister;
   let enter, resume;
-  const entered = new Promise(resolve => { enter = resolve; });
-  const resumed = new Promise(resolve => { resume = resolve; });
+  const entered = new Promise((resolve) => {
+    enter = resolve;
+  });
+  const resumed = new Promise((resolve) => {
+    resume = resolve;
+  });
   let first = true;
   t.mock.method(registerService, 'verifiedReturnRegister', async (...args) => {
     if (first) {
@@ -197,7 +215,12 @@ test('a retry during refund processing leaves the original writer in control', a
     async submit(payload, options) {
       const original = repository.returnSalesOrder(payload, options);
       try {
-        await Promise.race([entered, original.then(() => { throw Error('Refund ended before register validation'); })]);
+        await Promise.race([
+          entered,
+          original.then(() => {
+            throw Error('Refund ended before register validation');
+          }),
+        ]);
         const duplicate = await repository.returnSalesOrder(payload, options);
         assert.equal(duplicate.statusCode, 409);
       } finally {
@@ -219,13 +242,23 @@ test('a retry during refund processing leaves the original writer in control', a
 
 test('separate visits can return identical units while retries preserve balances', async () => {
   const f = await returned({
-    quantity: 3, unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+    quantity: 3,
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
     async submit(payload, options) {
-      const first = await repository.returnSalesOrder({ ...payload, expected_return_count: 0 }, options);
+      const first = await repository.returnSalesOrder(
+        { ...payload, expected_return_count: 0 },
+        options
+      );
       assert.equal(first.status, true);
-      const second = { ...payload, expected_return_count: 1,
-        items: [{ ...payload.items[0], item_quantity: 1, total_amount: 100 }] };
-      const stale = await repository.returnSalesOrder({ ...second, expected_return_count: 0 }, options);
+      const second = {
+        ...payload,
+        expected_return_count: 1,
+        items: [{ ...payload.items[0], item_quantity: 1, total_amount: 100 }],
+      };
+      const stale = await repository.returnSalesOrder(
+        { ...second, expected_return_count: 0 },
+        options
+      );
       assert.equal(stale.statusCode, 409);
       const result = await repository.returnSalesOrder(second, options);
       assert.equal(result.status, true);
@@ -277,6 +310,14 @@ test('actual partial/full return writes reconcile with Business and preserve the
 
 test('the actual refund writer persists only verified register attribution and rejects foreign or stale sessions', async () => {
   const f = await returned({ registerMode: 'valid' });
+  const old = await db
+    .collection('cashregister')
+    .findOne({ license: f.stored.license, register_status: 'Closed' });
+  assert.equal(old.register_sales[0].register_amount, 200);
+  const active = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.equal(active.register_sales.length, 1);
+  assert.equal(active.register_sales[0].register_amount, -100);
+  assert.equal(active.refund_locks.length, 0);
   const refund = f.stored.items_return[0].returnArray;
   assert.equal(refund.cashregister_id, f.registerId);
   assert.equal(f.stored.return_refund_transactions[0].cashregister_id, f.registerId);
@@ -332,9 +373,14 @@ test('a later return retains the original snapshot and pre-existing ambiguous hi
 });
 test('a partial refund uses the percentage on the paid invoice when the client sends a stale discount', async () => {
   const f = await returned({
-    amount: 45, quantity: 3, returnedQuantity: 1, original: 121.5,
-    extra: 10, storedExtra: { extra_discount_type: 'percent' },
-    submittedDiscount: 0, submittedDiscountType: 'price',
+    amount: 45,
+    quantity: 3,
+    returnedQuantity: 1,
+    original: 121.5,
+    extra: 10,
+    storedExtra: { extra_discount_type: 'percent' },
+    submittedDiscount: 0,
+    submittedDiscountType: 'price',
   });
   assert.equal(f.result.data.return_amount, 40.5);
   assert.equal(f.stored.items_return_total, 40.5);
@@ -368,15 +414,13 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
   BaseModel.currentBranch = branch;
   BaseModel.loggedUser = new ObjectId();
   await db.collection('branches').insertOne({ _id: branch, license, currency: 'INR' });
-  await db
-    .collection('items')
-    .insertOne({
-      _id: item,
-      license,
-      available_quantity: 10,
-      company_price: 70,
-      track_inventory: true,
-    });
+  await db.collection('items').insertOne({
+    _id: item,
+    license,
+    available_quantity: 10,
+    company_price: 70,
+    track_inventory: true,
+  });
   const full = {
     line_id: 'full',
     item_id: String(item),
@@ -398,20 +442,18 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
     total_amount: 320,
     unit_conversion: { unit: 'ft', base_unit: 'm', factor: 0.3048 },
   };
-  await db
-    .collection('sales')
-    .insertOne({
-      _id: sale,
-      license,
-      branch_id: branch,
-      date: new Date(),
-      sale_process: 'Add',
-      payment_status: 'Paid',
-      sales_total: 870,
-      items: [full, feet],
-      items_return: [],
-      items_return_total: 0,
-    });
+  await db.collection('sales').insertOne({
+    _id: sale,
+    license,
+    branch_id: branch,
+    date: new Date(),
+    sale_process: 'Add',
+    payment_status: 'Paid',
+    sales_total: 870,
+    items: [full, feet],
+    items_return: [],
+    items_return_total: 0,
+  });
   const payload = {
     sales_id: String(sale),
     items: [full, { ...feet, item_quantity: 8, total_amount: 256 }],

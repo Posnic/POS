@@ -507,3 +507,30 @@ test('legacy thermal receipt sends one discount and zero rounding to the printer
     assert.doesNotMatch(printed,/Extra discount|Round off|Adjustments/i);
     dom.window.close();
 });
+for (const layout of ['58', '80', 'a4']) {
+    test(layout + ': legacy preview hides setup markers and keeps real shop details', () => {
+        const { dom, $, branch, data, preview } = till();
+        function render(header, print, location, contacts = {}) {
+            const details = { ...contacts, header_print: header, printing_address: print, store_address: location };
+            return $('<div>').html(preview.documentFor({ ...branch, ...details }, { ...data, ...details }, layout));
+        }
+        const empty = render(' default ', ' Not provided ', '');
+        assert.doesNotMatch(empty.text(), /not provided|default/i);
+        assert.equal(empty.find('.print_store_address').text(), '');
+        const phone = empty.find('.print_store_telephone').parent();
+        assert.equal(phone.css('display'), 'none');
+        assert.equal(empty.find('.print_store_email').parent().css('display'), 'none');
+        const populated = render('', '', '', { store_alternativephone: '5550123', store_email: 'shop@example.org' });
+        const telephone = populated.find('.print_store_telephone').parent();
+        assert.notEqual(telephone.css('display'), 'none');
+        assert.match(telephone.text(), /5550123/);
+        assert.equal(populated.find('.print_store_email').text(), 'shop@example.org');
+        const fallback = render('<p>DEFAULT</p>', 'Not provided', '12 Market Road');
+        assert.equal(fallback.find('.header-content').text(), '');
+        assert.equal(fallback.find('.print_store_address').text(), '12 Market Road');
+        const custom = render('Default Market', '8 Default Lane', 'Other');
+        assert.equal(custom.find('.header-content').text(), 'Default Market');
+        assert.equal(custom.find('.print_store_address').text(), '8 Default Lane');
+        dom.window.close();
+    });
+}

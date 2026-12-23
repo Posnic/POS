@@ -4350,6 +4350,33 @@ PosnicPro.kotorder = {
 // On PosnicPro.sales itself, NOT inside addSale: cartOrderSubmit and every
 // helper call resolve these as PosnicPro.sales.* - defined anywhere else,
 // the Tender button dies with "guardDiscountApproval is not a function".
+// Only the first successful payment response carries this marker. The server
+// omits it on replay. Claim locally before IPC, including when the printer fails.
+PosnicPro.sales.openPaidDrawer = async function (data) {
+    var drawer = window.electronAPI && window.electronAPI.cashDrawer;
+    if (!drawer || !data || data.duplicate || !data.drawerSale ||
+        data.drawerSale !== String(data.sales_id) || !/^[a-f0-9]{24}$/i.test(data.drawerSale)) return;
+    var seen = PosnicPro.sales.drawerRequests || (PosnicPro.sales.drawerRequests = new Set());
+    if (seen.has(data.drawerSale)) return;
+    seen.add(data.drawerSale);
+    try {
+        var result;
+        if (drawer.afterSale) {
+            // The desktop claims this ID on disk before dispatch, even across restarts.
+            result = await drawer.afterSale(data.drawerSale);
+        } else {
+            var config = await drawer.loadConfig();
+            if (!config || config.autoOpenOnSale !== true) return;
+            if (config.method === 'serial' || !config.printerName) throw new Error('Missing drawer printer');
+            result = await drawer.openViaPrinter(config.printerName, Number(config.pin) === 1 ? 1 : 0);
+        }
+        if (!result || !result.success) throw new Error('Drawer command failed');
+    } catch (error) {
+        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_drawer_sale_unconfirmed',
+            'Sale saved. Check the cash drawer and printer. Do not take payment again.'));
+    }
+};
+
 PosnicPro.sales._num = function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; };
 // UI hint only. The API runs both prices through the tax engine using the
 // scoped product after resolving customer, unit and outlet prices.
@@ -4679,6 +4706,11 @@ PosnicPro.sales.addSale = {
                     tax: parseFloat(String($("#tax").text() || '').replace(/,/g, '')),
                     payment_descriptiondiscount: String($("#discount_sale_amount").text() || '').replace(/,/g, ''),
                     payment_mode: payment_mode_val,
+                    // The tender field includes change. Payment tiles and the register keep the net amount.
+                    cash_received: String(payment_mode_val).toLowerCase() === 'cash' &&
+                        partial_check === 'false' && $('#unpaid_payment_toggle').is(':checked') &&
+                        !$('#wallet_balance').is(':checked') && $('#tendered_amount').is(':visible')
+                        ? String($('#tendered_amount').val() || '').trim() || undefined : undefined,
                     payment_description: $('#payment_description').val(),
                     sales_description: $('#sales_description').val(),
                     discount_description: $('#discount_description').val(),
@@ -4738,7 +4770,9 @@ PosnicPro.sales.addSale = {
                         // reconciliation if storage or the signed-in account changed.
                         console.warn('Order journal confirmation remains pending:', error.message);
                     }
-                    if (String(PosnicPro.sales.saleProcess).toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openDrawer(String(response.data.sales_id));
+                    // Classic leaves saleProcess unset on a normal counter sale. As on the server,
+                    // default to Add. openPaidDrawer still requires the fresh response marker.
+                    if (String(PosnicPro.sales.saleProcess || 'Add').toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openPaidDrawer(response.data);
                     PosnicPro.sales.resetOrderRequest();
                     if (PosnicPro.businessApproval) PosnicPro.businessApproval.saved();
                     // Stock just changed on the server; cached items are stale.
@@ -5378,6 +5412,7 @@ PosnicPro.sales.editSale = {
             var submitEditSale = function () {
             PosnicPro.request(paramsEdit, function (response) {
                 if (response.type === 'success') {
+                    if (isKotPaymentOnlyFlow || completingParkedSale) PosnicPro.sales.openPaidDrawer(response.data);
                     // An edit moves stock; cached items are stale.
                     PosnicPro.sales.itemCache.clear();
                     // Normalise sale id for both legacy (string) and new (object) responses
@@ -5392,7 +5427,6 @@ PosnicPro.sales.editSale = {
                     if (!saleId) {
                         saleId = String(SalesDocumentId || '');
                     }
-                    if ((isKotPaymentOnlyFlow || completingParkedSale) && saleId) PosnicPro.sales.openDrawer(String(saleId));
 
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
@@ -7716,7 +7750,12 @@ PosnicPro.sales.setSaleDefaults = function () {
     var branchHasNoRegisters = PosnicPro.local.get('branch_has_no_registers');
     // Local 'Open' state can outlive a restart or a resume on another till.
     // Verify ownership before checkout; never silently take over a device lock.
-    if (registerModuleOn && branchHasNoRegisters !== 'true') {
+    // The sales form is also initialized in the background on the settings page.
+    // Its blocking selector must never cover another module or replace a later open.
+    var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
+    PosnicPro.sales.registerCheckId = checkId;
+    var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
+    if (registerModuleOn && branchHasNoRegisters !== 'true' && !onSettings()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7724,7 +7763,7 @@ PosnicPro.sales.setSaleDefaults = function () {
         };
         
         PosnicPro.get(params, function (response) {
-            if (PosnicPro.local.get('branch_id_set') !== branchId) { return; }
+            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onSettings()) return;
             if (response.type === 'success') {
                 if (PosnicPro.users.restoreRegisterSession(response.data)) {
                     // This device already holds the open session.
@@ -13921,7 +13960,8 @@ PosnicPro.sales.openRegisterFromSales = function () {
     let registerNameType = {
         register_name: registerName,
         register_Id: registerId,
-        opening_float: $('#sales_opening_float').val()
+        resume_session_id: $('#sales_choose_register_model option:selected').attr('data-session') || undefined,
+        opening_float: $('#sales_choose_register_model option:selected').attr('data-session') ? 0 : $('#sales_opening_float').val()
     };
     
     let params = {
@@ -13938,6 +13978,7 @@ PosnicPro.sales.openRegisterFromSales = function () {
             PosnicPro.local.set('register_name', registerName);
             PosnicPro.local.set('userRegisterStatus', 'Open');
             
+            PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
             $('#salesRegisterModal').modal('hide');
             PosnicPro.alert('success', 'Register opened: ' + registerName);
         } else {
