@@ -96,7 +96,10 @@
 #qs-dialog::backdrop{background:rgba(10,20,40,.5)}
 .qs-box .qs-item svg,.qs-box .qs-scan svg{stroke:currentColor}
 .qs-box .qs-save:hover,.qs-box .qs-save:focus{color:white}
-.qs-box [data-id=preview]{fill:currentColor;stroke:none}
+.qs-box [data-id=preview]{fill:currentColor;stroke:none;width:160px;max-width:100%;height:44px}
+.qs-box [data-id=preview]:empty{display:none}
+.qs-box input{scroll-margin-block:90px}
+@media(max-width:650px){.qs-box [data-id=preview]{width:100%}}
 .qs-box .qs-step button{flex-shrink:0}
 .qs-box .qs-receive small{font-size:13px}
 .qs-box .qs-log{gap:10px}
