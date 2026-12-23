@@ -4,6 +4,13 @@ const assert=require('node:assert/strict');
 module.exports=async function classicFields(page,fixture){
     await page.waitForFunction(()=>location.hash==='#/dashboard');
     await page.setCacheEnabled(false);
+    const providerRequests=[];
+    const recordProvider=req=>{
+        if(new URL(req.url()).pathname==='/messaging/email')providerRequests.push(req.method());
+    };
+    page.on('request',recordProvider);
+    const expectProvider=process.argv.includes('--manage-email');
+    const providerResponse=expectProvider && page.waitForResponse(r=>new URL(r.url()).pathname==='/messaging/email');
     const read=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/branches/getOneStore'));
     await page.evaluate(()=>{location.hash='#/settings/general';});
     const response=await read;
@@ -11,6 +18,16 @@ module.exports=async function classicFields(page,fixture){
     const access=await response.json();
     assert.equal(access.canConfigureCheckoutFields,true);
     await page.waitForFunction(()=>window.$('#checkout_customer_settings').data('checkoutPolicy')?.editable);
+    const canManage=await page.evaluate(()=>PosnicPro.messaging.can('manage_settings'));
+    assert.equal(canManage,expectProvider);
+    if(expectProvider){
+        assert.equal((await providerResponse).status(),200);
+        await page.waitForSelector('#email_provider');
+    }else assert.equal(await page.$('#email_provider'),null);
+    page.off('request',recordProvider);
+    if(canManage)assert.ok(providerRequests.includes('GET'));
+    else assert.deepEqual(providerRequests,[]);
+    console.log('Provider reads matched messaging access',canManage);
     const field='#sale_ask_phone';
     await page.waitForSelector(field,{visible:true});
     const disabled=await page.$$eval('#sales_sms,#sales_mail,#whatsapp_receipt',nodes=>nodes.map(n=>n.disabled));
@@ -90,6 +107,7 @@ module.exports=async function classicFields(page,fixture){
                 if(params.url==='setting/updateCommonSettings'){
                     const data=JSON.parse(params.data);
                     result={fields:data.sales_customer_fields,
+                        providerKeys:Object.keys(data).filter(key=>key.startsWith('email_smtp_')),
                         receiptKeys:['sales_sms','sales_mail','whatsapp_receipt'].filter(key=>key in data)};
                 }
             };
@@ -99,11 +117,13 @@ module.exports=async function classicFields(page,fixture){
     });
     const initial=await payload();
     assert.ok(initial);
+    assert.deepEqual(initial.providerKeys,[]);
     assert.equal(initial.fields,undefined);
     assert.deepEqual(initial.receiptKeys,[]);
     await page.select(field,'required');
     const changed=await payload();
     assert.deepEqual(changed.receiptKeys,[]);
+    assert.deepEqual(changed.providerKeys,[]);
     assert.ok(changed.fields.includes('phone:required'));
     console.log('Classic unrelated save omitted fields and edited save included required phone');
 };

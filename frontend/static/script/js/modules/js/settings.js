@@ -1019,12 +1019,7 @@ PosnicPro.settings = {
                 PosnicPro.settings.fillFinancialYearMonths();
                 $('#bill_number_fy_start_month').val(String(Number(data.bill_number_fy_start_month) || 4));
                 PosnicPro.settings.showFinancialYearMonth();
-                $('#email_smtp_host').val(data.email_smtp_host || '');
-                $('#email_smtp_port').val(data.email_smtp_port || '');
-                $('#email_smtp_secure').prop('checked', data.email_smtp_secure === true || data.email_smtp_secure === 'true');
-                $('#email_smtp_username').val(data.email_smtp_username || '');
-                $('#email_smtp_password').val(data.email_smtp_password || '');
-                $('#email_smtp_from').val(data.email_smtp_from || '');
+                // Provider settings belong to Messaging and have a separate permission and save path.
                 if (PosnicPro.emailProviders) PosnicPro.emailProviders.fetch();
                 PosnicPro.settings.markSavedSecrets(data.secrets_configured);
                 $('#quote_pricing_mode').val(data.quote_pricing_mode === 'markup' ? 'markup' : 'discount');
@@ -2412,12 +2407,6 @@ if ($wrapper.length) {
                     ? $('[name="sales_search_display_fields"]:checked').map(function () { return this.value; }).get() : null,
                 bill_number_reset: $('#bill_number_reset').val() || '',
                 bill_number_fy_start_month: $('#bill_number_fy_start_month').val() || '4',
-                email_smtp_host: $('#email_smtp_host').val() || '',
-                email_smtp_port: $('#email_smtp_port').val() || '',
-                email_smtp_secure: $('#email_smtp_secure').is(':checked') ? 'true' : 'false',
-                email_smtp_username: $('#email_smtp_username').val() || '',
-                email_smtp_password: $('#email_smtp_password').val() || '',
-                email_smtp_from: $('#email_smtp_from').val() || '',
                 quote_pricing_mode: $('#quote_pricing_mode').val() || 'discount',
                 quote_show_markup: $('#quote_show_markup').prop('checked'),
                 quote_default_payment_method: $('#quote_default_payment_method').val() || '',
