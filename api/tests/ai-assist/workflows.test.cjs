@@ -2328,6 +2328,8 @@ for(const [kind,question,permission] of [
   ['create','Add Apricot Soda Rs70','item'],
   ['create-inclusive','Add Apricot Soda Rs70 including 5% tax','item'],
   ['create-exclusive','Add Apricot Soda to the items price 70rs plus 5% tax','item'],
+  ['archive','Stop selling SKU 0007','item'],
+  ['restore','Restore SKU 0007','item'],
   ['create-default-inclusive','Add Apricot Soda Rs70 including tax','item'],
   ['create-default-exclusive','Add Apricot Soda Rs70 plus tax','item'],
   ['customer','Add customer Mira Jones phone 2025550168','customer'],
@@ -2354,6 +2356,9 @@ for(const [kind,question,permission] of [
   await customers.insertOne({...scope,_id:customer,name:'Walk-in'});
   await branches.updateOne({_id:branch},{$set:{default_customer:customer,printall:false,footer_print:'Original'}});
   const id=await item('0007',{name:'Coke 300 ml',tax:10,tax_type:'exclusive'});
+  const availability=kind==='archive'||kind==='restore';
+  const restoring=kind==='restore';
+  if(restoring)await db.collection('items').updateOne({...scope,_id:id},{$set:{available_for_sale:false}});
   const useDefault=kind.startsWith('create-default-');
   const taxType=kind.startsWith('create-')?kind.split('-').at(-1):null;
   const rate=useDefault?18:5;
@@ -2438,6 +2443,24 @@ for(const [kind,question,permission] of [
     assert.equal(Number(bill.payment_pending),0);
     settlement={expected,paid:payments[0].register_amount,pending:bill.payment_pending,
       paymentCount:payments.length,receiptMatched:true,opening:movement.opening_balance,closing:movement.closing_balance};
+  }else if(availability){
+    assert.equal(preview.catalog_kind,kind);
+    assert.equal(saved.data.itemId,String(id));
+    assert.equal(saved.data.available_for_sale,restoring);
+    assert.equal(product.available_for_sale,restoring);
+    assert.equal(product.availability_history.length,1);
+    const [event]=product.availability_history;
+    assert.equal(event.id,preview.proposal);
+    assert.equal(event.actor,String(owner));
+    assert.equal(event.from,!restoring);
+    assert.equal(event.to,restoring);
+    assert.equal(product.availability_revision,event.id);
+    const original=before.items.find(i=>i._id.equals(id));
+    assert.deepEqual(product,{...original,available_for_sale:restoring,availability_history:[event],
+      availability_revision:event.id,updated_date:event.at});
+    for(const field of fields)if(field!=='items')assert.deepEqual(after[field],before[field],field);
+    catalog={from:event.from,to:event.to,changes:product.availability_history.length,
+      amount:product.selling_price,stock:product.available_quantity};
   }else if(kind==='create'||taxType){
     const added=after.items.filter(i=>i.name==='Apricot Soda');
     assert.equal(added.length,1);
