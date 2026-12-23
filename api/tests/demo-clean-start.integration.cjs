@@ -60,14 +60,14 @@ const { MongoClient, ObjectId } = require('mongodb');
     const failedId = new ObjectId();
     await db.collection('sales').insertOne({ ...mixed, _id: failedId, partial_check: false });
     const { Collection } = require('mongodb');
-    const updateOne = Collection.prototype.updateOne;
-    Collection.prototype.updateOne = function(filter, update, ...args) {
-      if (this.collectionName === 'items' && update.$inc) throw new Error('Injected stock write failure');
-      return updateOne.call(this, filter, update, ...args);
+    const findOneAndUpdate = Collection.prototype.findOneAndUpdate;
+    Collection.prototype.findOneAndUpdate = function(filter, update, ...args) {
+      if (this.collectionName === 'items' && String(filter._id?.$eq) === String(realId)) throw new Error('Injected stock write failure');
+      return findOneAndUpdate.call(this, filter, update, ...args);
     };
     try {
       await assert.rejects(repo.purgeDemoData({ branchId: branch, licenseId: license, clearRelatedSales: true }), /interrupted/);
-    } finally { Collection.prototype.updateOne = updateOne; }
+    } finally { Collection.prototype.findOneAndUpdate = findOneAndUpdate; }
     assert.equal((await db.collection('sales').findOne({ _id: failedId })).demo_cleanup_pending, true);
     await assert.rejects(repo.purgeDemoData({ branchId: branch, licenseId: license, clearRelatedSales: true }), /interrupted/);
     assert.equal((await db.collection('items').findOne({ _id: realId })).available_quantity, 10);

@@ -282,6 +282,48 @@ function recordView(plan, c, input) {
       : {}),
   };
 }
+// Only counter-linked orders affect a register. A floor-only collection
+// remains attributed to the collecting staff member. Never infer a till.
+const writableDrawer = {
+  register_status: { $in: ['Opened', null] },
+  register_closedate: { $in: [null, ''] },
+  closing_tenders: { $exists: false },
+  closing_expected: { $exists: false },
+};
+// Older counter and parked receipts used sale_id. Both spellings can
+// contain an ObjectId or its string representation.
+function drawerLink(sales, prefix = 'register_sales') {
+  const ids = sales.flatMap((sale) => [sale._id, String(sale._id)]);
+  return {
+    $or: [{ [prefix + '.sales_id']: { $in: ids } }, { [prefix + '.sale_id']: { $in: ids } }],
+  };
+}
+async function reserveDrawer(db, c, plan) {
+  const rows = db.collection('cashregister');
+  const scope = {
+    ...baseFilter(c),
+    ...drawerLink(plan.sales),
+  };
+  const linked = await rows
+    .find(scope, { projection: { _id: 1 } })
+    .limit(2)
+    .toArray();
+  if (!linked.length) return;
+  if (linked.length !== 1) fail('Ask the cashier to settle this bill.', 409);
+  const result = await rows.updateOne(
+    { ...scope, ...writableDrawer, _id: linked[0]._id },
+    { $addToSet: { captain_payment_locks: plan._id } }
+  );
+  if (!result.matchedCount) fail('Ask the cashier to settle this bill.', 409);
+}
+async function releaseDrawer(db, c, id) {
+  await db
+    .collection('cashregister')
+    .updateMany(
+      { ...baseFilter(c), ...writableDrawer, captain_payment_locks: id },
+      { $pull: { captain_payment_locks: id } }
+    );
+}
 async function reconcile(db, c, plan) {
   const latest = await db
     .collection('captain_payment_plans')
@@ -423,19 +465,22 @@ async function reconcile(db, c, plan) {
     await db.collection('cashregister').updateMany(
       {
         ...baseFilter(c),
-        'register_sales.sales_id': sale._id,
+        ...writableDrawer,
+        ...drawerLink([sale]),
       },
       {
         $set: {
           'register_sales.$[entry].register_paymentmode': Object.keys(multi).join(','),
-          'register_sales.$[entry].multi_payment': multi,
+          'register_sales.$[entry].multi_payment': due
+            ? { ...multi, Pending: due / factor }
+            : multi,
           'register_sales.$[entry].captain_payment_version': plan.version,
         },
       },
       {
         arrayFilters: [
           {
-            'entry.sales_id': sale._id,
+            $and: [drawerLink([sale], 'entry')],
             'entry.payment_correction_id': { $exists: false },
             $or: [
               { 'entry.captain_payment_version': { $exists: false } },
@@ -456,6 +501,10 @@ async function reconcile(db, c, plan) {
       /* Periodic sync also discovers changed sales. */
     }
   }
+  // A printer fault cannot keep a fully projected till locked. Partial
+  // collections stay reserved until the remaining guests have settled.
+  const paid = payments.reduce((sum, p) => sum + p.amountMinor, 0);
+  if (paid === plan.snapshot.totalMinor) await releaseDrawer(db, c, plan._id);
   let receiptPending = false;
   if (payments.some((p) => p.printReceipt && p.receiptDelivery !== 'browser')) {
     const queue = require('../repositories/print-job.repository').queuePrintJob;
@@ -481,7 +530,6 @@ async function reconcile(db, c, plan) {
     });
   }
   if (receiptPending) throw new Error('Payment saved; receipt is pending.');
-  const paid = payments.reduce((sum, p) => sum + p.amountMinor, 0);
   await db.collection('captain_payment_plans').updateOne(
     { _id: plan._id, version: plan.version, state: { $nin: ['deleting', 'deleted'] } },
     {
@@ -603,6 +651,7 @@ async function release(req) {
         { ...baseFilter(c), captain_payment_plan: planId },
         { $unset: { captain_payment_plan: '' } }
       );
+    await releaseDrawer(db, c, planId);
     await db.collection('captain_payment_plans').deleteOne({ _id: planId, state: 'releasing' });
   }
   return { released: Boolean(plan?._id) };
@@ -727,6 +776,7 @@ async function record(req) {
     staffId: String(req.user._id || req.user.id),
     staffName: String(req.user.name || req.user.username || req.user.email || ''),
   };
+  await reserveDrawer(db, c, plan);
   const result = await plans
     .updateOne(
       {
@@ -744,9 +794,17 @@ async function record(req) {
     });
   if (!result.modifiedCount) {
     plan = await plans.findOne({ _id: plan._id, ...baseFilter(c) });
+    if (!plan || plan.state === 'releasing' || plan.state === 'paid') {
+      await releaseDrawer(db, c, String(input.planId));
+      if (!plan || plan.state === 'releasing') fail('Refresh the table payment details.', 409);
+    }
     const same = plan.payments.find((p) => p.id === input.request_id);
-    if (!same || same.signature !== signature)
+    if (!same || same.signature !== signature) {
+      // A competing final payment may already have projected the drawer
+      // before our reservation, but still be waiting for its receipt.
+      if (plan.state === 'open' && plan.payments.length) await reconcile(db, c, plan);
       fail('Another payment changed this bill. Refresh before collecting more.', 409);
+    }
   } else plan = await plans.findOne({ _id: plan._id, ...baseFilter(c) });
   await reconcile(db, c, plan);
   return recordView(plan, c, input);
