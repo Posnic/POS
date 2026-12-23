@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Raam",
+  "lang_sl_custom_rows": "Sildi read",
+  "lang_sl_fit_rows": "Vähenda kirja või suurenda silti.",
+  "lang_sl_row_tip": "Järjestikused sama laiusega väljad on kõrvuti. Vöötkood on eraldi real.",
+  "lang_sl_was": "Enne",
   "lang_receipt_you_saved": "Säästsite",
   "lang_print_savings": "MRP · Hind · Säästsite",
   "lang_print_savings_help": "Säästsite = Kokku MRP − Kokku kokku (Hinnas sisaldub (kaasa arvatud))",

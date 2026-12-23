@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Hangganan",
+  "lang_sl_custom_rows": "Mga hanay ng label",
+  "lang_sl_fit_rows": "Liitan ang teksto o lakihan ang label.",
+  "lang_sl_row_tip": "Magkatabi ang magkakasunod na field na magkasinglapad. May sariling hanay ang barcode.",
+  "lang_sl_was": "Dati",
   "lang_receipt_you_saved": "Natipid mo",
   "lang_print_savings": "MRP · Presyo · Natipid mo",
   "lang_print_savings_help": "Natipid mo = Kabuuan MRP − Malaking Kabuuan (Kasama sa presyo (kasama))",

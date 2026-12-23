@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "מסגרת",
+  "lang_sl_custom_rows": "עיצוב שורות התווית",
+  "lang_sl_fit_rows": "יש להקטין את הטקסט או להגדיל את התווית.",
+  "lang_sl_row_tip": "שדות רצופים ברוחב זהה יופיעו זה לצד זה. הברקוד בשורה נפרדת.",
+  "lang_sl_was": "קודם",
   "lang_receipt_you_saved": "חסכת",
   "lang_print_savings": "MRP · מחיר · חסכת",
   "lang_print_savings_help": "חסכת = סך הכול MRP − סה\"כ גרנד (כלול במחיר (כולל))",

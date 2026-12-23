@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Imlíne",
+  "lang_sl_custom_rows": "Sraitheanna lipéid",
+  "lang_sl_fit_rows": "Laghdaigh an téacs nó méadaigh an lipéad.",
+  "lang_sl_row_tip": "Tá réimsí comhleanúnacha den leithead céanna taobh le taobh. Tá líne ar leith ag an mbarrachód.",
+  "lang_sl_was": "Roimhe",
   "lang_receipt_you_saved": "Shábháil tú",
   "lang_print_savings": "MRP · Praghas · Shábháil tú",
   "lang_print_savings_help": "Shábháil tú = Iomlán MRP − Iomlán Mór (San áireamh sa phraghas (san áireamh))",
