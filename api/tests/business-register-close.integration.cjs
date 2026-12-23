@@ -299,6 +299,23 @@ test('20 consecutive shifts reconcile net tender and admit only one close each',
       { method: 'cash', expected: 138, counted: 136.5, difference: -1.5 },
       { method: 'card', expected: 30, counted: null, difference: null },
     ]);
+    const range = {
+      register_id: first.register_id,
+      starting_date: new Date(0),
+      ending_date: new Date(Date.now() + 60000),
+    };
+    const report = await f.repository.getRegisterReportDetailsPage(range);
+    const totals = report.data.common_details;
+    assert.equal(totals.expected_cash, 138 * (i + 1));
+    assert.equal(totals.counted_amount, 136.5 * (i + 1));
+    assert.equal(totals.difference, -1.5 * (i + 1));
+    assert.equal(
+      report.data.sale_details.find((r) => r.payment_mode === 'CreditCard').sale_total,
+      30 * (i + 1)
+    );
+    const list = await f.repository.registerReportPage(range);
+    assert.equal(list.list[0].register_amount, 138);
+    assert.equal(list.list[0].difference, -1.5);
     assert.equal(saved.closing_reason, 'Count verified twice');
     assert.equal(saved.closing_expected, 138);
     assert.equal(saved.closing_counted, 136.5);

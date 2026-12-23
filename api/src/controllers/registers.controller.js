@@ -75,6 +75,10 @@ class RegistersController extends BaseController {
       this.registerModel.licenseId;
 
     this.registerModel.user = user;
+    this.registerModel.ownSessionsOnly =
+      !['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) && !this.checkPermission('user', 'read', user);
     let branchName =
       req.tenantContext?.branchName ||
       branchAccessEntry?.branch_name ||

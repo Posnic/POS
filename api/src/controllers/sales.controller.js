@@ -812,6 +812,7 @@ class SalesController extends BaseController {
       branchSettings: {},
       branchState: '',
       seatingProtocol: true,
+      counterCheckout: true,
     });
   }
 

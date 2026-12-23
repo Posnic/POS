@@ -1695,6 +1695,33 @@ describe('SalesService', () => {
       ).toBe('Pending');
     });
 
+    test('refuses payment without a session when a counter is configured', async () => {
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: '' }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result).toMatchObject({ status: false, data: { code: 'register_unavailable' } });
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    });
+    test('a disabled outlet ignores stale cached sessions on new sales', async () => {
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'stale' }),
+        '',
+        'Add',
+        makeContext({
+          counterCheckout: true,
+          branchSettings: { cash_register_enable: false, register: [{ register_id: 'reg001' }] },
+        })
+      );
+      expect(result.status).toBe(true);
+      expect(mockRegisterRepositoryInstance.validateSessionOwner).not.toHaveBeenCalled();
+      expect(mockRegisterRepositoryInstance.reserveCheckout).not.toHaveBeenCalled();
+    });
     test('skips register update when register_id not provided', async () => {
       await salesService.processSale(
         makeSaleData({ register_id: undefined }),

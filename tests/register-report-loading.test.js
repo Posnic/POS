@@ -216,3 +216,24 @@ test('an absent count stays unknown and explicit zero requires a discrepancy rea
     s.dom.window.close();
   }
 });
+
+test('range CSV keeps cash variance separate from split card and cheque', () => {
+  const s = screen();
+  const w = s.dom.window;
+  const $ = s.$;
+  $('#register_report_value,.view_register_report_daterange').remove();
+  $('body').append('<input id="register_report_value" value="till"><input class="view_register_report_daterange" value="a-b">');
+  $.fn.select2 = () => [{element:{attributes:{'data-register-id':{value:'till'}}}}];
+  let csv;
+  w.PosnicPro.JSONToCSVConvertor = rows => { csv = rows[0]; };
+  const report = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(report.slice(report.indexOf('PosnicPro.registerproductreport = {'), report.indexOf('    registerProductTabClick: function')) + '};');
+  w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+  s.requests[0].success({type:'success',data:{
+    common_details:{opening_float:100,expected_cash:138,counted_amount:136.5,difference:-1.5,digits:2,transactions:3,refunds:7},
+    cash_details:[{cashin_amount:5,cashout_amount:12}],
+    sale_details:[{payment_mode:'Cash',sale_total:45},{payment_mode:'CreditCard',sale_total:30}]
+  }});
+  assert.deepEqual([csv.expectedAmount,csv.actualAmount,csv.difference,csv.cash,csv.card,csv.cheque,csv['no.of.transaction']],[138,136.5,-1.5,45,30,0,3]);
+  s.dom.window.close();
+});

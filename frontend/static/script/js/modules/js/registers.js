@@ -781,6 +781,10 @@ PosnicPro.registers = {
             $('.print_register_name').text(data.register_name);
             $('.print_registeropendate').text(data.register_opendate);
             $('.print_registerclosedate').text(data.register_closedate);
+            $('.print_register_session').text(data._id);
+            $('.print_register_actor').text(data.register_closed_by || '—');
+            $('.print_register_note').text(data.payment_note || '—');
+            $('.print_register_reason').text(data.closing_reason || '—');
             var body = $('#payment_types_print_tbody').empty();
             summary.rows.forEach(function (row) {
                 var tr = $('<tr>');

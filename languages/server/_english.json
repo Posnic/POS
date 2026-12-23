@@ -2147,6 +2147,9 @@
   "Open an outlet session to view this report.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Open or resume a register at this outlet before taking payment.": [
+    "src/services/sale.service.js"
+  ],
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],

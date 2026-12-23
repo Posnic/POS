@@ -333,6 +333,13 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    // Apply the outlet policy only to counter sales, after idempotent replay.
+    // Invoice booking and extension orders have their own payment authorities.
+    const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterBranch = context.branchSettings;
+    if (counter && counterBranch?.cash_register_enable === false) {
+      data = { ...data, register_id: '' };
+    }
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
@@ -1325,6 +1332,22 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    if (
+      counter &&
+      !preview &&
+      counterBranch?.cash_register_enable !== false &&
+      counterBranch?.register?.length &&
+      !data.register_id &&
+      (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid')
+    ) {
+      return {
+        status: false,
+        accessRejected: true,
+        data: { code: 'register_unavailable' },
+        message: 'Open or resume a register at this outlet before taking payment.',
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;

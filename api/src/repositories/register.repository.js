@@ -1,5 +1,5 @@
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
-const { tally, tender, reconciliation } = require('../helpers/register-tally');
+const { tally, tender, reconciliation, rangeSummary } = require('../helpers/register-tally');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
@@ -163,6 +163,18 @@ class RegisterRepository {
     }
   }
 
+  reportScope() {
+    const scope = {
+      branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+      license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+    };
+    if (this.model.ownSessionsOnly) {
+      const actor = String(this.model.user?._id);
+      scope.current_user_id = { $in: [new ObjectId(actor), actor] };
+    }
+    return scope;
+  }
+
   async registerReportPage(data = {}, options = {}) {
     try {
       const baseModel = new BaseModel('registers');
@@ -178,12 +190,9 @@ class RegisterRepository {
 
       const filters = [];
 
-      console.log('registerReportPage - Input data:', data);
-
       // Add register ID filter if provided (using register_id field)
       if (data.register_id && ObjectId.isValid(data.register_id)) {
         filters.push({ register_id: new ObjectId(data.register_id) });
-        console.log('Added register_id filter:', data.register_id);
       }
 
       // Add date filter
@@ -204,33 +213,18 @@ class RegisterRepository {
         ],
       };
       filters.push(dateFilter);
-      console.log('Date range:', { fromDate, toDate });
 
-      // Add license filter only (don't filter by branch - show all branches)
-      if (BaseModel.license) {
-        const licenseId = ObjectId.isValid(BaseModel.license)
-          ? new ObjectId(BaseModel.license)
-          : BaseModel.license;
-        filters.push({ license: licenseId });
-        console.log('Added license filter:', licenseId);
-      }
-
-      console.log('Final filters:', filters);
-
+      filters.push(this.reportScope());
       const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
       const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
       const skip = Math.max(0, (page - 1) * limit);
 
       const collection = await baseModel.getCollection('cashregister');
 
-      // First, let's check what registers exist without filters
-      const allRegisters = await collection.find({}).toArray();
-
       // Get total count with filters
       const totalCount = await collection.countDocuments({
         $and: filters,
       });
-      console.log('Total count with filters:', totalCount);
 
       // Get register data
       const registers = await collection
@@ -240,33 +234,9 @@ class RegisterRepository {
         .limit(limit)
         .toArray();
 
-      console.log('Found registers:', registers.length);
-      if (registers.length > 0) {
-        console.log('First register:', registers[0]);
-      }
-
       const list = registers.map((register) => {
-        // Calculate register_amount from register_sales dynamically
-        let calculatedRegisterAmount = 0;
-
-        if (register.register_sales && Array.isArray(register.register_sales)) {
-          register.register_sales.forEach((sale, index) => {
-            // Only use register_amount (it already includes returns)
-            const saleAmount = parseFloat(sale.register_amount || 0);
-
-            calculatedRegisterAmount += saleAmount;
-          });
-        }
-
-        // Add opening float to the calculated amount
-        calculatedRegisterAmount += parseFloat(register.opening_float || 0);
-
-        // Add cash in amounts
-        calculatedRegisterAmount += parseFloat(register.cashin_amount || 0);
-
-        // Subtract cash out amounts
-        calculatedRegisterAmount -= parseFloat(register.cashout_amount || 0);
-
+        const summary = reconciliation(register);
+        const cash = summary.rows.find((row) => row.method === 'cash');
         // Format dates
         const openDate = register.register_opendate
           ? new Date(register.register_opendate)
@@ -327,59 +297,26 @@ class RegisterRepository {
             : null,
           opening_float: register.opening_float || 0,
           register_status: register.register_status || '',
-          cashin_amount: register.cashin_amount || 0,
-          cashout_amount: register.cashout_amount || 0,
-          // Use dynamically calculated register_amount
-          register_amount: parseFloat(calculatedRegisterAmount.toFixed(2)),
+          cashin_amount: summary.cashIn,
+          cashout_amount: summary.cashOut,
+          register_amount: cash.expected,
+          counted_cash: cash.counted,
+          difference: cash.difference,
+          digits: summary.digits,
+          tenders: summary.rows,
           countedAmount: register.countedAmount || [],
         };
       });
 
-      // Calculate payment data from register sales
-      const paymentData = [];
-      if (registers.length > 0) {
-        // Aggregate payment data from all registers
-        const paymentTotals = {};
-
-        registers.forEach((register) => {
-          if (register.register_sales && Array.isArray(register.register_sales)) {
-            register.register_sales.forEach((sale) => {
-              const paymentMode = sale.payment_mode || 'Cash';
-              if (!paymentTotals[paymentMode]) {
-                paymentTotals[paymentMode] = {
-                  sale_total: 0,
-                  return_total: 0,
-                  count: 0,
-                };
-              }
-              paymentTotals[paymentMode].sale_total += sale.grand_total || 0;
-              paymentTotals[paymentMode].return_total += sale.return_total || 0;
-              paymentTotals[paymentMode].count += 1;
-            });
-          }
-        });
-
-        // Convert to array format
-        Object.keys(paymentTotals).forEach((mode) => {
-          paymentData.push({
-            payment_mode: mode,
-            sale_total: parseFloat(paymentTotals[mode].sale_total.toFixed(2)),
-            return_total: parseFloat(paymentTotals[mode].return_total.toFixed(2)),
-            count: paymentTotals[mode].count,
-          });
-        });
-      }
-
-      // If no payment data, provide default
-      if (paymentData.length === 0 && list.length > 0) {
-        paymentData.push({
+      const paymentData = rangeSummary(registers).sale_details;
+      if (list.length && !registers.some((register) => register.register_sales?.length)) {
+        paymentData.splice(0, paymentData.length, {
           payment_mode: 'Cash',
           sale_total: 0,
           return_total: 0,
           count: 0,
         });
       }
-
       return {
         status: true,
         total: totalCount,
@@ -1177,8 +1114,7 @@ class RegisterRepository {
       const document = await collection.findOne(
         {
           register_id: new ObjectId(id),
-          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
-          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+          ...this.reportScope(),
           register_status: REGISTER_STATUS.OPENED,
         },
         {
@@ -1233,10 +1169,13 @@ class RegisterRepository {
       const document = await collection.findOne(
         {
           _id: new ObjectId(id),
-          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
-          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+          ...this.reportScope(),
         },
-        { projection: fields }
+        {
+          projection: Object.keys(fields).length
+            ? { ...fields, closing_reason: 1, register_closed_by: 1 }
+            : fields,
+        }
       );
 
       if (!document) {
@@ -1348,8 +1287,7 @@ class RegisterRepository {
       const result = await collection.updateOne(
         {
           _id: new ObjectId(data.id),
-          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
-          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+          ...this.reportScope(),
           ...this.activeTillFilter(data),
         },
         { $set: { payment_note: data.note } }
@@ -1391,8 +1329,7 @@ class RegisterRepository {
       // Find the register by ID
       const register = await collection.findOne({
         _id: new ObjectId(data.id),
-        branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
-        license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+        ...this.reportScope(),
       });
 
       if (!register) {
@@ -1447,6 +1384,7 @@ class RegisterRepository {
         register_status: register.register_status || '',
         register_opendate: openDate,
         register_closedate: closeDate,
+        closing_reason: register.closing_reason || '',
       };
 
       // Get sales from register_sales array
@@ -1601,7 +1539,6 @@ class RegisterRepository {
           { register_opendate: { $gte: new Date(fromDate) } },
           { register_closedate: { $lte: new Date(toDate) } },
           { register_id: new ObjectId(data.register_id) },
-          { license: this.model.licenseId || BaseModel.license },
         ],
       };
       // Visibility is a role decision made by the controller (see_all is set
@@ -1609,110 +1546,31 @@ class RegisterRepository {
       // this register, a cashier only their own.
       if (!data.see_all) {
         filters.$and.push({
-          current_user_id: this.model.loggedUserId || BaseModel.loggedUser,
+          current_user_id: {
+            $in: [
+              new ObjectId(
+                String(this.model.user?._id || this.model.loggedUserId || BaseModel.loggedUser)
+              ),
+              String(this.model.user?._id || this.model.loggedUserId || BaseModel.loggedUser),
+            ],
+          },
         });
       }
 
-      // Sales aggregation
-      const salesList = await collection
-        .aggregate([
-          { $unwind: '$register_sales' },
-          { $match: filters },
-          {
-            $group: {
-              _id: {
-                register_id: '$register_sales.register_id',
-                register_paymentmode: '$register_sales.register_paymentmode',
-              },
-              register_amount: {
-                $sum: '$register_sales.register_amount',
-              },
-              register_return_total: {
-                $sum: '$register_sales.registerItems_return_total',
-              },
-              count: { $sum: 1 },
-            },
-          },
-          { $sort: { register_amount: 1 } },
-        ])
-        .toArray();
-
-      const tableData = salesList.map((doc) => ({
-        payment_mode: doc._id.register_paymentmode,
-        sale_total: doc.register_amount,
-        return_total: doc.register_return_total,
-        count: doc.count,
-      }));
-
-      // Cash in/out aggregation
-      const cashList = await collection
-        .aggregate([
-          { $unwind: '$cashInOutDetail' },
-          { $match: filters },
-          {
-            $group: {
-              _id: { register_id: '$register_id' },
-              cashin_amount: {
-                $sum: '$cashInOutDetail.cashin_amount',
-              },
-              cashout_amount: {
-                $sum: '$cashInOutDetail.cashout_amount',
-              },
-            },
-          },
-          { $sort: { cashin_amount: 1 } },
-        ])
-        .toArray();
-
-      const cashData = cashList.map((doc) => ({
-        cashin_amount: doc.cashin_amount,
-        cashout_amount: doc.cashout_amount,
-      }));
-
-      // Common details aggregation
-      const commonList = await collection
-        .aggregate([
-          { $match: filters },
-          // Counted cash lives in the countedAmount[] array ({paymenttype, value}),
-          // not a top-level `counted_amount` field. Total it per register first
-          // (the old `$sum: '$counted_amount'` always resolved to 0), then sum
-          // across the matched registers.
-          { $addFields: { _counted_total: { $sum: '$countedAmount.value' } } },
-          {
-            $group: {
-              _id: {
-                register_id: '$register_id',
-                register_name: '$register_name',
-                branch_name: '$branch_name',
-                current_user: '$current_user',
-              },
-              counted_amount: { $sum: '$_counted_total' },
-              opening_float: { $sum: '$opening_float' },
-              mindate: { $first: '$register_opendate' },
-              maxdate: { $last: '$register_closedate' },
-            },
-          },
-        ])
-        .toArray();
-
-      let commonData = {};
-      if (commonList.length > 0) {
-        const aggData = commonList[0];
-        commonData = {
-          opening_float: aggData.opening_float,
-          starting_date: formatRegisterDate(aggData.mindate),
-          close_date: formatRegisterDate(aggData.maxdate),
-          branch_name: aggData._id.branch_name,
-          register_name: aggData._id.register_name,
-          counted_amount: aggData.counted_amount,
-        };
+      filters.$and.push(this.reportScope(), { register_status: REGISTER_STATUS.CLOSED });
+      const sessions = await collection.find(filters).sort({ register_opendate: 1 }).toArray();
+      const responseValue = rangeSummary(sessions);
+      if (sessions.length) {
+        const first = sessions[0];
+        Object.assign(responseValue.common_details, {
+          starting_date: formatRegisterDate(first.register_opendate),
+          close_date: formatRegisterDate(
+            new Date(Math.max(...sessions.map((row) => Number(row.register_closedate))))
+          ),
+          branch_name: first.branch_name,
+          register_name: first.register_name,
+        });
       }
-
-      const responseValue = {
-        common_details: commonData,
-        cash_details: cashData,
-        sale_details: tableData,
-      };
 
       return {
         status: true,
