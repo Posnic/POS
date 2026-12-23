@@ -142,7 +142,8 @@
 "{page}/{module}/{id}/delete"
 ],
 "views":[
-{"source":"/customersearch.html","form":"","fields":[{"key":"sales_new_item_name","label":"Search","type":"search"},{"key":"range-slider","label":"range slider","type":"text"},{"key":"filter_customer_search","label":"filter customer search","type":"choice"}]},
+{"source":"/customersearch.html","form":"catalogue-search","fields":[{"key":"sales_new_item_name","label":"Search","type":"text"}]},
+{"source":"/customersearch.html","form":"","fields":[{"key":"range-slider","label":"range slider","type":"text"},{"key":"filter_customer_search","label":"Sort by","type":"choice"}]},
 {"source":"/forgotpassword.html","form":"forgotpassword_form","fields":[]},
 {"source":"/login.html","form":"Branch_selection_form","fields":[]},
 {"source":"/login.html","form":"login_form","fields":[{"key":"username","label":"Enter username (or) email here","type":"text","required":true},{"key":"rememberme","label":"Remember Me","type":"checkbox"}]},
