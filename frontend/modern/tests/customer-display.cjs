@@ -10,6 +10,13 @@ module.exports=async(page,{db})=>{
         const result=await db.collection('items').updateOne({name},{$set:{barcodes:[code]}});
         assert.equal(result.matchedCount,1);
     }
+    const template=await db.collection('items').findOne({name:'Croissant'});
+    delete template._id;
+    const extras=Array.from({length:8},(_,i)=>({
+        ...template,name:'Roll '+i,item_name:'Roll '+i,itemid:'ROLL-'+i,short_code:'ROLL-'+i,
+        selling_price:10,barcodes:['812300000121'+i]
+    }));
+    await db.collection('items').insertMany(extras);
     await page.setViewport({width:1366,height:768});
     await page.goto(origin+'/public/keyboard-sale.html#customer-display',{waitUntil:'domcontentloaded'});
     const button='#open-customer-display';
@@ -65,6 +72,27 @@ module.exports=async(page,{db})=>{
         assert.equal(await db.collection('sales').countDocuments(),1);
         await scan(first);
         await waitTotal('40.00');
+        // The customer needs to see an earlier line change even when the basket is long.
+        await screen.setViewport({width:480,height:360});
+        for(const [i,item] of extras.entries()){
+            await scan(item.barcodes[0]);
+            await waitTotal((50+10*i)+'.00');
+        }
+        await scan(first);
+        await waitTotal('160.00');
+        const bounds=await screen.evaluate(()=>{
+            const main=document.querySelector('main');
+            const view=main.getBoundingClientRect();
+            const recent=main.querySelector('.recent');
+            const row=recent.getBoundingClientRect();
+            return {top:row.top-view.top,bottom:view.bottom-row.bottom,
+                text:recent.innerText,overflow:main.scrollHeight-main.clientHeight};
+        });
+        console.log('Earlier line',JSON.stringify(bounds));
+        if(process.env.BOARD)await screen.screenshot({path:process.env.BOARD+'/earlier.png'});
+        assert.match(bounds.text,/Croissant/);
+        assert.ok(bounds.overflow>0 && bounds.top>=-1 && bounds.bottom>=-1);
+        assert.equal(await db.collection('sales').countDocuments(),1);
         await page.evaluate(()=>localStorage.setItem('branch_id_set','synthetic-closed'));
         await waitFor(()=>document.body.innerText.includes('disconnected'));
         assert.doesNotMatch(await screen.evaluate(()=>document.body.innerText),/Croissant|40\.00/i);
