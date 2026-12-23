@@ -125,7 +125,7 @@
                 key: field.key, columns: ['code', 'details'].includes(field.key) ? 1 : [2, 3].includes(field.columns) ? field.columns : 1,
                 align: ['left', 'center', 'right'].includes(field.align) ? field.align : 'center',
                 size: Number.isFinite(field.size) && field.size >= 5 && field.size <= 72 ? field.size : 0,
-                bold: field.bold === true, box: field.box === true
+                bold: field.bold === true, box: field.box === true, autoSize: field.autoSize === true
             });
         });
         if (fields.length !== keys.length) return null;
@@ -141,6 +141,22 @@
                 align: 'center', bold: key !== 'details' && key !== 'mrp', box: price && style.box };
         }) });
     }
+    function smallStock(width, height) {
+        return width <= 42 || height <= 27;
+    }
+    function presetSizes(key, small) {
+        if (small) return { shop:10, name:9, price:key === 'compact' ? 11 : 16, mrp:9, saving:9 };
+        return { shop:12, name:11, price:key === 'compact' ? 16 : key === 'framed' ? 20 : 22, mrp:10, saving:11 };
+    }
+    function fitPresetSizes() {
+        var key = retailPreset($('#sl-row-fields').attr('data-retail'));
+        if (!key || !$('#sl-rows-enabled').is(':checked')) return;
+        var sizes = presetSizes(key, smallStock(Number($('#sl-width').val()), Number($('#sl-height').val())));
+        $('#sl-row-fields [data-auto-size="true"]').each(function () {
+            var size = sizes[this.closest('[data-field]').dataset.field];
+            if (size && Number(this.value) !== size) this.value = size;
+        });
+    }
     function retailRows(key) {
         var compact = key === 'compact', layout = rowPreset(compact ? 3 : 2);
         layout.retail = key;
@@ -150,7 +166,8 @@
         layout.fields.forEach(function (field) {
             field.box = field.key === 'price' && key === 'framed';
             field.bold = ['shop','price','saving'].includes(field.key);
-            field.size = ({shop:12, name:11, price:compact ? 16 : key === 'framed' ? 20 : 22, mrp:10, saving:11})[field.key] || field.size;
+            field.autoSize = true;
+            field.size = presetSizes(key, false)[field.key] || field.size;
         });
         return layout;
     }
@@ -195,7 +212,7 @@
         if (layout.strike === 'cross') stroke('12%','88%');
         span.appendChild(mark);
     }
-    function arrangeRows(doc, div, layout) {
+    function arrangeRows(doc, div, layout, small) {
         var parts = Array.from(div.children), row, count;
         function keyFor(node) {
             if (node.matches('svg')) return 'code';
@@ -210,7 +227,7 @@
             var nodes = parts.filter(function (node) { return keyFor(node) === field.key; });
             if (!nodes.length) return;
             if (field.key === 'code') {
-                if (layout.retail && row) nodes[0].style.marginTop = '0.85mm';
+                if (layout.retail && row) nodes[0].style.marginTop = small ? '0.4mm' : '0.85mm';
                 row = null; div.appendChild(nodes[0]); return;
             }
             if (!row || count !== field.columns || row.children.length === count) {
@@ -224,21 +241,26 @@
             cell.style.cssText = 'min-width:0;text-align:' + field.align;
             if (layout.retail) {
                 cell.style.fontFamily = 'Arial, sans-serif';
-                if (field.key === 'shop') cell.style.letterSpacing = '0.08em';
-                if (field.key === 'name') row.style.marginBottom = '0.55mm';
+                if (field.key === 'shop') cell.style.letterSpacing = small ? 'normal' : '0.08em';
+                if (field.key === 'name') row.style.marginBottom = small ? '0.25mm' : '0.55mm';
                 if (field.columns === 2 && ['mrp','saving'].includes(field.key)) {
-                    row.style.width = '88%';
+                    row.style.width = small ? '100%' : '88%';
                     row.style.alignSelf = 'center';
                 }
             }
             if (field.box && field.key === 'price' && nodes.length === 1) {
                 framePrice(cell, field.align);
+                if (small) {
+                    cell.style.marginBottom = '0.75mm';
+                    cell.style.padding = '0.2mm 1mm';
+                }
                 cell.style.justifySelf = field.align === 'left' ? 'start' : field.align === 'right' ? 'end' : 'center';
                 cell.style.alignSelf = 'start';
             } else if (field.box && field.key !== 'price') cell.style.border = '0.3mm solid currentColor';
             row.appendChild(cell);
             nodes.forEach(function (node) {
                 cell.appendChild(node);
+                if (small) node.style.lineHeight = '1.05';
                 if (field.size) node.style.fontSize = field.size + 'px';
                 node.style.fontWeight = field.bold ? '700' : '400';
                 node.style.textAlign = field.align;
@@ -297,7 +319,7 @@
             }
             if (key !== 'details') select('columns',t('lang_rd_field_width','Field width'),[[1,'100%'],[2,'50%'],[3,'33⅓%']]);
             select('align',t('lang_rd_alignment','Alignment'),[['left',t('lang_left','Left')],['center',t('lang_center','Center')],['right',t('lang_right','Right')]]);
-            input('<input class="sl-input" type="number" min="5" max="72" placeholder="px">','size',t('lang_font_size_px','Font Size (px)')).val(field.size || '');
+            input('<input class="sl-input" type="number" min="5" max="72" placeholder="px">','size',t('lang_font_size_px','Font Size (px)')).attr('data-auto-size', String(field.autoSize)).val(field.size || '');
             [['bold','B',t('lang_bold','Bold')],['box','▣',t('lang_sl_box','Border')]].forEach(function (option) {
                 if (key === 'price' && option[0] === 'box') return;
                 var button = input('<button type="button" class="sl-button">',option[0],option[2]);
@@ -319,6 +341,7 @@
                 field[key] = this.tagName === 'BUTTON' ? this.getAttribute('aria-pressed') === 'true' :
                     key === 'align' ? this.value : Number(this.value);
             });
+            field.autoSize = $(this).find('[data-auto-size=true]').length > 0;
             if (field.key === 'price') field.box = $('#sl-price-box').is(':checked');
             return field;
         }).get();
@@ -408,7 +431,7 @@
                 else div.querySelector('.sl-price').style.border = 'none';
             }
         }
-        if (custom) arrangeRows(doc, div, custom);
+        if (custom) arrangeRows(doc, div, custom, !!custom.retail && smallStock(s.width, s.height));
         var parts = custom ? [] : Array.from(div.children);
         labelOrder(s.contentOrder).forEach(function (key) {
             parts.filter(function (node) {
@@ -671,6 +694,7 @@
         if (s.paper === 'a4') $('#sl-plan-batch').append($('<small style="display:block">').text(capacityText(g)));
     }
     function refresh() {
+        fitPresetSizes();
         var rawRoll = $('#sl-paper').val() === 'roll' && $('#sl-print-method').val() === 'thermal';
         $('#sl-placement').prop('hidden', $('#sl-paper').val() !== 'roll');
         $('#sl-head-width').closest('label').prop('hidden', rawRoll);
@@ -1064,6 +1088,7 @@
             } catch (e) { error(e); }
         });
         $(root.document).on('input change', '#view_print_lable input:not(#sl-search):not(#sl-all):not(#sl-page-all):not(#sl-category),#view_print_lable select:not(#sl-category):not(#sl-preset),#view_print_lable textarea', function () {
+            if (this.dataset.style === 'size') this.dataset.autoSize = 'false';
             if (this.id === 'sl-batch') state.manualBatch = true;
             if (this.id === 'sl-width' || this.id === 'sl-height') { $('#document_width').val(Number($('#sl-width').val()) / 25.4); $('#document_height').val(Number($('#sl-height').val()) / 25.4); }
             if (state.step === 1) state.furthestStep = 1;
