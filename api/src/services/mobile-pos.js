@@ -647,6 +647,8 @@ async function ingest(req, dependencies = {}) {
     localId = req.body?.idempotencyKey;
   if (typeof localId !== 'string' || !/^[A-Za-z0-9_-]{6,80}$/.test(localId) || sale?.id !== localId)
     fail('Invalid sale identity.');
+  if (localId.startsWith('exchange_') && !dependencies.prepareExchange)
+    fail('Reserved sale identity.', 409);
   const automatic =
     ['upi', 'split'].includes(sale.payment?.method) && sale.payment.status === 'awaiting-provider';
   if (automatic !== (dependencies.collectUpi === true))
@@ -659,6 +661,7 @@ async function ingest(req, dependencies = {}) {
   const digest = hash(canonical(immutable));
   const journal = req.db.collection('mobile_sales');
   let intent = await journal.findOne({ _id: key });
+  if (intent && dependencies.prepareExchange) fail('Exchange already submitted.', 409);
   if (intent && id(intent.userId) !== id(c.userId))
     fail('Sale belongs to another staff member.', 403);
   if (intent && intent.digest !== digest)
@@ -782,6 +785,7 @@ async function ingest(req, dependencies = {}) {
       branchId: c.branchId,
       userId: c.userId,
     };
+    if (dependencies.prepareExchange) return intent;
     try {
       await journal.insertOne(intent);
     } catch (e) {
@@ -964,7 +968,8 @@ async function finish(db, intent, c, deps = {}) {
           : sale.payment.method === 'card'
             ? 'Staff-confirmed Card: ' + String(sale.payment.reference || '').slice(0, 100)
             : '',
-      sales_description: 'Mobile POS ' + sale.receipt,
+      sales_description:
+        'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
       printing_address: c.branch.printing_address || '',
     });
     try {
@@ -1148,6 +1153,7 @@ async function receipts(req) {
             $project: {
               _id: 0,
               sales_id: 1,
+              mobileReviews: '$return_refund_transactions.mobile_review_id',
               returnIds: {
                 $map: {
                   input: { $ifNull: ['$items_return', []] },
@@ -1163,6 +1169,7 @@ async function receipts(req) {
     },
     {
       $set: {
+        mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
       },
@@ -1184,7 +1191,18 @@ async function receipts(req) {
       { $limit: 51 }
     );
   }
-  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1, returnIds: 1 } });
+  pipeline.push({
+    $project: {
+      sale: 1,
+      mobileReviews: 1,
+      exchangeFor: 1,
+      exchangeReturn: 1,
+      lines: 1,
+      created: 1,
+      billNumber: 1,
+      returnIds: 1,
+    },
+  });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
   const canReturn = (row) =>
@@ -1203,22 +1221,42 @@ async function receipts(req) {
               userId: c.userId,
               device: req.handsetDevice,
               journal: { $in: page.map((r) => r._id) },
-              state: 'settling',
+              $or: [
+                { state: { $in: ['settling', 'exchanging'] } },
+                {
+                  state: 'processing',
+                  _id: {
+                    $in: page
+                      .flatMap((r) => r.mobileReviews || [])
+                      .filter((v) => typeof v === 'string' && /^[a-f0-9]{24}$/.test(v))
+                      .map(oid),
+                  },
+                },
+              ],
             },
-            { projection: { outcome: 1, journal: 1 } }
+            { projection: { outcome: 1, journal: 1, recovery: 1 } }
           )
           .toArray()
       : [];
-  const pending = new Map(refunds.map((r) => [r.journal, r.outcome]));
+  const pending = new Map(
+    refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
+  );
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
+      ...(row.exchangeReturn
+        ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
+        : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
-        ? { returnJournal: row._id, returnIds: (row.returnIds || []).map(String) }
+        ? {
+            canExchange: true,
+            returnJournal: row._id,
+            returnIds: (row.returnIds || []).map(String),
+          }
         : {}),
       receipt: row.sale.receipt,
       ...(row.billNumber ? { billNumber: row.billNumber } : {}),
