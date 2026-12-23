@@ -760,6 +760,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         return true;
     }
     function resetCart() {
+        barcode?.reset();
         seller?.reset();
         cart.clear();
         shortages.clear();
@@ -1641,13 +1642,14 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
         review,editCount,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        missedScan:()=>barcode?.unresolved(),
         revealSearch(){
             cancelPendingSelection();
             if(compact.matches)showCart(false);
         },
         finish(print){
             if(!keyboard.active() || !quote || pending || scanning || cameraOpen || review.disabled ||
-                search.value.trim() || get('dialog[open]') || quote.fromQuotation)return;
+                get('dialog[open]') || quote.fromQuotation || keyboard.unfinishedSearch())return;
             const current=quote;
             openReview();
             if(!dialog.open || quote!==current || confirm.disabled || changePanel.hidden ||

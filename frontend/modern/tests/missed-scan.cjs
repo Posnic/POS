@@ -1,0 +1,76 @@
+const assert=require('node:assert/strict');
+
+module.exports=async function missedScan(page,db) {
+    const press=key=>page.keyboard.press(key);
+    const quick=async()=>{
+        await page.keyboard.down('Shift');
+        await press('F9');
+        await page.keyboard.up('Shift');
+    };
+    const shot=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    const scan=async code=>{
+        await press('F2');
+        await page.keyboard.type(code);
+        await press('Enter');
+    };
+    let sends=0;
+    page.on('request',request=>{
+        if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')sends++;
+    });
+    const missing='0000999912345',valid='8123000001123';
+    const items=db.collection('items');
+    await items.updateOne({name:'Danish Pastry'},{$set:{barcodes:[valid]}});
+    await scan('Cro');
+    await page.waitForSelector('#kb-save:enabled');
+    await scan(missing);
+    await page.waitForSelector('.missed-scans button',{visible:true,timeout:8000});
+    assert.ok(await page.$eval('.missed-scans button',el=>el.offsetHeight>=44));
+    await shot('missed');
+    const blocked=async()=>{
+        assert.equal(await page.$eval('#cash',el=>el.open),false);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+        assert.ok(await page.$eval('.missed-scans',el=>!el.hidden && !document.querySelector('#product-query').value));
+        assert.equal(sends,0);
+    };
+    for(const action of [quick,()=>press('F7'),()=>press('F9'),()=>page.click('#kb-save'),()=>page.click('#kb-print')]){
+        await action();
+        await blocked();
+    }
+    await scan(valid);
+    await page.waitForFunction(()=>document.querySelectorAll('.lines > div').length===2 && !document.querySelector('#kb-save').disabled);
+    await quick();
+    await blocked();
+    await page.select('.layout-choice','grid');
+    await page.setViewport({width:390,height:780});
+    await page.click('#open-cart');
+    await page.click('#review');
+    await blocked();
+    assert.ok(await page.$eval('.missed-scans button',el=>el.offsetHeight>=44));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await shot('missed-compact');
+    await page.click('.missed-scans button');
+    assert.equal(await page.$eval('.missed-scans',el=>el.hidden),true);
+    await page.setViewport({width:1366,height:768});
+    await page.select('.layout-choice','modern');
+    await scan(missing);
+    await page.waitForSelector('.missed-scans button',{visible:true});
+    await press('Escape');
+    assert.equal(await page.$eval('.missed-scans',el=>el.hidden),true);
+    await scan(missing);
+    await page.waitForSelector('.missed-scans button',{visible:true});
+    await items.updateOne({name:'Cinnamon Roll'},{$set:{barcodes:[missing]}});
+    await scan(missing);
+    await page.waitForFunction(()=>document.querySelector('.missed-scans').hidden && !document.querySelector('#kb-save').disabled);
+    assert.equal(await page.$$eval('.lines > div',els=>els.length),3);
+    assert.equal(sends,0);
+    await press('F9');
+    await page.waitForSelector('#cash[open]',{timeout:5000});
+    assert.match(await page.$eval('#cash',el=>el.innerText),/170[.]00/);
+    await press('Escape');
+    assert.equal(sends,0);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
+    console.log('Missed scan protected keyboard, pointer, compact Touch and Modern. Corrected label accepted. No writes.');
+};

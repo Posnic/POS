@@ -2,7 +2,7 @@ import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,revealSearch,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -310,10 +310,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         search.dispatchEvent(new Event('input',{bubbles:true}));
     });
     function unfinishedSearch(){
-        if(!search.value.trim())return false;
+        if(!search.value.trim() && !missedScan?.())return false;
         revealSearch();
         search.focus();
         search.select();
+        if(!search.value.trim())return true;
         if(active())help.textContent=clearQuery.textContent+' · Esc';
         else get('#scan-notice').replaceChildren(clearQuery,' · Esc');
         return true;

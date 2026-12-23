@@ -92,6 +92,11 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--missed-scan')){
+            await require('./missed-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--layout-search')){
             const press=k=>page.keyboard.press(k);
             const chord=async(m,k)=>{await page.keyboard.down(m);await press(k);await page.keyboard.up(m);};
