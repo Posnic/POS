@@ -4,13 +4,19 @@ const mobile = require('./mobile-pos');
 const { allowed, fail } = mobile;
 const orderLine = require('../utils/order-line');
 const controller = require('../controllers/sales.controller');
+const approvals = require('./mobile-approvals');
+function needsApproval(user, amount) {
+  const cap = Number(user.access?.pos?.refund_max_amount || 0);
+  return approvals.required(user, 'refund') || (cap > 0 && amount > cap);
+}
 function eligible(user, branch) {
   return (
     user?.access?.sales?.write === true &&
     allowed(user, 'sales', 'read') &&
     allowed(user, 'sales') &&
-    allowed(user, 'pos', 'refund') &&
-    require('../utils/pos-permission.util').canPos(user, 'refund') &&
+    (approvals.required(user, 'refund') ||
+      (allowed(user, 'pos', 'refund') &&
+        require('../utils/pos-permission.util').canPos(user, 'refund'))) &&
     !(branch.cash_register_enable !== false && branch.register?.length)
   );
 }
@@ -113,6 +119,7 @@ async function preview(req) {
     expires: new Date(Date.now() + 5 * 60000),
   });
   return {
+    managerRequired: needsApproval(req.user, amount),
     review: String(_id),
     journal,
     amount: minor,
@@ -143,14 +150,20 @@ async function confirm(req) {
     !allowed(req.user, 'item')
   )
     fail('Stock permission required.', 403);
+  const approval = needsApproval(req.user, row.amount)
+    ? await approvals.authorize(req, filter, 'refund', row.payload.sales_id, {
+        review,
+        amount: row.amount,
+      })
+    : null;
   const claimed = await db.updateOne(
     { ...identity, state: 'ready', expires: { $gt: new Date() } },
-    { $set: { state: 'processing' } }
+    { $set: { state: 'processing', ...(approval ? { approvedBy: approval.manager } : {}) } }
   );
   if (!claimed.modifiedCount) fail('Review already submitted.', 409);
   // Use the same controller and audit path as Sales History. No handset amount or price is accepted.
   const request = Object.create(req);
-  request.body = row.payload;
+  request.body = { ...row.payload, ...(approval ? { approval_token: approval.token } : {}) };
   request.assistExpectedRefund = row.amount;
   request.assistRefundVersion = row.version;
   request.assistRefundExpires = row.expires;

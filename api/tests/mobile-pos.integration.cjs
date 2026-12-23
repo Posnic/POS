@@ -2065,3 +2065,87 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     await branches.replaceOne(scope, old);
   }
 });
+
+test('restricted cashier needs a different active branch manager for the exact price and refund', async () => {
+  const approvals = require('../src/services/mobile-approvals');
+  const returns = require('../src/services/mobile-returns');
+  const pin = String(crypto.randomInt(100000, 999999));
+  const manager = {
+    _id: new ObjectId(),
+    activate: true,
+    license: branch.license,
+    branch_id: new ObjectId(),
+    usertype: 'manager',
+    username: 'Mobile approval QA',
+    manager_pin: await require('bcryptjs').hash(pin, 4),
+  };
+  const users = db.collection('users');
+  const actor = {
+    ...req,
+    user: {
+      ...req.user,
+      usertype: 'staff',
+      access: {
+        sales: { write: true, read: true },
+        pos: { discount_apply: true, discount_max_percent: 5 },
+        pos_manager_approval: ['price_override', 'refund'],
+      },
+    },
+  };
+  await users.insertOne(manager);
+  try {
+    const { shop } = await mobile.bootstrap(actor);
+    assert.equal(shop.permissions.priceOverride, false);
+    assert.equal(shop.permissions.managerPrice, true);
+    const paid = sale({
+      receipt: 'manager-qa',
+      snapshotVersion: shop.snapshotVersion,
+      total: 1890,
+      tax: 90,
+      payment: { method: 'cash', received: 2000, change: 110 },
+    });
+    paid.cart.id = paid.id;
+    const line = paid.cart.lines[0];
+    line.price = 900;
+    line.snapshotVersion = shop.snapshotVersion;
+    line.adjustment = { original: 1000, reason: 'Shelf label' };
+    const approve = (managerPin) =>
+      approvals.approvePrice({ ...actor, body: { cartId: paid.id, line, managerPin } });
+    const submit = () => mobile.ingest({ ...actor, body: { sale: paid, idempotencyKey: paid.id } });
+    await assert.rejects(submit(), /approval/);
+    await assert.rejects(approve(pin), /denied/);
+    await users.updateOne({ _id: manager._id }, { $set: { branch_id: branch._id } });
+    await assert.rejects(approve('0000'), /denied/);
+    const ticket = await approve(pin);
+    line.adjustment.approval = ticket.approval;
+    line.adjustment.reason = 'Wrong reason';
+    await assert.rejects(submit(), /approval/);
+    line.adjustment.reason = 'Shelf label';
+    const ack = await submit();
+    assert.ok(ack.serverId);
+    const [receipt] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+    const quote = await returns.preview({
+      ...actor,
+      body: {
+        journal: receipt.returnJournal,
+        count: 0,
+        reason: 'Exchange size',
+        selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: false }],
+      },
+    });
+    assert.equal(quote.managerRequired, true);
+    const confirm = (managerPin) =>
+      returns.confirm({ ...actor, body: { review: quote.review, managerPin } });
+    await assert.rejects(confirm(), /PIN/);
+    await assert.rejects(confirm('0000'), /denied/);
+    const outcome = await confirm(pin);
+    assert.equal(outcome.amount, quote.amount);
+    assert.deepEqual(await confirm(), outcome);
+    assert.equal(
+      await db.collection('audit_log').countDocuments({ approved_by_user_id: manager._id }),
+      2
+    );
+  } finally {
+    await users.deleteOne({ _id: manager._id });
+  }
+});

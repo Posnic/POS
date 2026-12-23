@@ -1,4 +1,5 @@
 'use strict';
+const approvals = require('./mobile-approvals');
 const provider = require('./mobile-razorpay');
 const inventoryEnabled = require('../utils/mobile-inventory-policy');
 
@@ -318,6 +319,7 @@ async function bootstrap(req) {
       customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: canAdjust(req.user),
+      managerPrice: approvals.canRequestPrice(req.user),
       splitUpi:
         c.branch.enable_multi_payment === true &&
         c.config.paymentMethods.includes('cash') &&
@@ -411,7 +413,7 @@ async function cataloguePage(req) {
     items: saved.items,
   };
 }
-function validateSale(sale, grant, c, grants = new Map()) {
+function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) {
   if (grant.shop.permissions.sell !== true) fail('Selling is not permitted.', 403);
   if (
     !sale ||
@@ -466,10 +468,12 @@ function validateSale(sale, grant, c, grants = new Map()) {
         typeof a.reason !== 'string' ||
         !a.reason.trim() ||
         a.reason.length > 120 ||
-        !grant.shop.permissions.priceOverride ||
-        !lineGrant.shop.permissions.priceOverride ||
-        !allowedPrice(line, grant.shop.discountLimit) ||
-        !allowedPrice(line, lineGrant.shop.discountLimit)
+        (approved.has(a.approval)
+          ? !grant.shop.permissions.managerPrice || !lineGrant.shop.permissions.managerPrice
+          : !grant.shop.permissions.priceOverride ||
+            !lineGrant.shop.permissions.priceOverride ||
+            !allowedPrice(line, grant.shop.discountLimit) ||
+            !allowedPrice(line, lineGrant.shop.discountLimit))
       )
         fail('Price adjustment requires approval at the till.', 403);
     }
@@ -675,10 +679,17 @@ async function ingest(req, dependencies = {}) {
       (!c.config.quickSale || !allowed(req.user, 'pos', 'quick_sale'))
     )
       fail('Quick sales are not permitted for this user.', 403);
+    const approved =
+      Array.isArray(sale.cart?.lines) && sale.cart.lines.length <= 500
+        ? await approvals.checkPrices(req, c, sale)
+        : new Set();
     if (
       Array.isArray(sale.cart?.lines) &&
       sale.cart.lines.some(
-        (l) => l?.adjustment && (!canAdjust(req.user) || !allowedPrice(l, maxDiscount(req.user)))
+        (l) =>
+          l?.adjustment &&
+          !approved.has(l.adjustment.approval) &&
+          (!canAdjust(req.user) || !allowedPrice(l, maxDiscount(req.user)))
       )
     )
       fail('Price adjustment requires approval at the till.', 403);
@@ -723,7 +734,7 @@ async function ingest(req, dependencies = {}) {
     const catalogue = require('./mobile-catalogue');
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
-    const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])));
+    const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])), approved);
     let selectedCustomer;
     if (sale.cart.customer?.id.startsWith('branch_')) {
       if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
@@ -829,6 +840,7 @@ async function finish(db, intent, c, deps = {}) {
               original: line.adjustment.original / 100,
               price: line.price / 100,
               reason: line.adjustment.reason.trim(),
+              ...(line.adjustment.approval ? { approval: line.adjustment.approval } : {}),
               staff: c.userId,
             },
           }
