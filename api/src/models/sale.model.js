@@ -1023,6 +1023,9 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
+        ...(String(this.billing_transaction_id || '').startsWith('mobile:')
+          ? require('../utils/order-line').identity(src)
+          : {}),
         ...(src.mobile_price_review ? { mobile_price_review: src.mobile_price_review } : {}),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing

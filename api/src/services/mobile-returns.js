@@ -1,16 +1,24 @@
 'use strict';
 const { ObjectId } = require('mongodb');
+const digital = require('./mobile-digital-refunds');
 const mobile = require('./mobile-pos');
+const exchange = require('./mobile-exchanges');
 const { allowed, fail } = mobile;
 const orderLine = require('../utils/order-line');
 const controller = require('../controllers/sales.controller');
+const approvals = require('./mobile-approvals');
+function needsApproval(user, amount) {
+  const cap = Number(user.access?.pos?.refund_max_amount || 0);
+  return approvals.required(user, 'refund') || (cap > 0 && amount > cap);
+}
 function eligible(user, branch) {
   return (
     user?.access?.sales?.write === true &&
     allowed(user, 'sales', 'read') &&
     allowed(user, 'sales') &&
-    allowed(user, 'pos', 'refund') &&
-    require('../utils/pos-permission.util').canPos(user, 'refund') &&
+    (approvals.required(user, 'refund') ||
+      (allowed(user, 'pos', 'refund') &&
+        require('../utils/pos-permission.util').canPos(user, 'refund'))) &&
     !(branch.cash_register_enable !== false && branch.register?.length)
   );
 }
@@ -36,14 +44,24 @@ async function preview(req) {
     fail('Choose items and give a reason.', 400);
   const entry = await req.db
     .collection('mobile_sales')
-    .findOne({ ...filter, _id: journal, state: 'complete', 'sale.payment.method': 'cash' });
-  if (!entry) fail('Cash receipt unavailable.', 404);
+    .findOne({ ...filter, _id: journal, state: 'complete' });
+  if (
+    !entry ||
+    !digital.refundable(entry.sale.payment) ||
+    (entry.sale.payment.method !== 'cash' && req.body.destination !== 'original')
+  )
+    fail('Receipt unavailable.', 404);
   const sale = await req.db.collection('sales').findOne({
     _id: entry.serverId,
     license: filter.license,
     branch_id: filter.branchId,
     user_id: filter.userId,
-    payment_mode: 'Cash',
+    payment_mode:
+      entry.sale.payment.method === 'split'
+        ? 'Multiple'
+        : entry.sale.payment.method === 'upi'
+          ? 'Upi'
+          : 'Cash',
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
@@ -93,7 +111,12 @@ async function preview(req) {
     minor > entry.sale.total
   )
     fail('Review amount at the till.', 409);
+  const transfer = await digital.plan(req, entry, sale, minor);
   const _id = new ObjectId();
+  const replacement =
+    req.body.replacement === undefined
+      ? null
+      : await exchange.prepare(req, entry, _id, req.body.replacement);
   // Keep only the current, short-lived review per handset and invoice.
   const drafts = req.db.collection('mobile_return_reviews');
   await drafts.createIndex(
@@ -107,12 +130,17 @@ async function preview(req) {
     device: req.handsetDevice,
     journal,
     payload,
+    transfer,
+    ...(replacement ? { replacement } : {}),
     amount,
     version,
     state: 'ready',
     expires: new Date(Date.now() + 5 * 60000),
   });
   return {
+    ...(transfer ? { digital: transfer.digital, cash: transfer.cash } : {}),
+    ...(replacement ? { replacement: exchange.describe(replacement) } : {}),
+    managerRequired: needsApproval(req.user, amount),
     review: String(_id),
     journal,
     amount: minor,
@@ -126,7 +154,7 @@ async function preview(req) {
     })),
   };
 }
-async function confirm(req) {
+async function confirm(req, deps = {}) {
   const filter = await scope(req);
   const { review } = req.body || {};
   if (typeof review !== 'string' || !/^[a-f0-9]{24}$/.test(review))
@@ -136,6 +164,42 @@ async function confirm(req) {
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
   if (row.state === 'complete') return row.outcome;
+  if (row.state === 'processing') {
+    // Recover only a fully reconciled ledger entry carrying this server-issued review.
+    const sale = await req.db.collection('sales').findOne(
+      {
+        _id: new ObjectId(row.payload.sales_id),
+        license: filter.license,
+        branch_id: filter.branchId,
+        user_id: filter.userId,
+        'return_refund_transactions.mobile_review_id': review,
+      },
+      {
+        projection: {
+          return_refund_transactions: 1,
+          refund_reconciliation_pending: 1,
+          return_refund_lock: 1,
+        },
+      }
+    );
+    const transaction = sale?.return_refund_transactions?.find(
+      (t) => t.mobile_review_id === review
+    );
+    if (!transaction || sale.refund_reconciliation_pending || sale.return_refund_lock)
+      fail('Check refund history at the till before retrying.', 409);
+    return finalize(req, row, deps, {
+      returnId: transaction.return_id,
+      amount: Math.round(transaction.amount * 100),
+      review,
+    });
+  }
+  if (row.state === 'exchanging') return exchange.post(req, row, deps);
+  if (row.state === 'settling') return digital.settle(req, row, deps);
+  if (row.transfer) {
+    const c = await mobile.context(req);
+    if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
+      fail('Review the original payment before refunding.', 409);
+  }
   if (row.expires <= new Date() || row.state !== 'ready')
     fail('Check refund history at the till before retrying.', 409);
   if (
@@ -143,14 +207,49 @@ async function confirm(req) {
     !allowed(req.user, 'item')
   )
     fail('Stock permission required.', 403);
+  if (row.replacement) {
+    if (req.body.exchange !== row.replacement.sale.receipt)
+      fail('Review replacement before exchanging.', 409);
+    const { cart, snapshotVersion, total, tax } = row.replacement.sale;
+    row.replacement = await exchange.prepare(
+      req,
+      { sale: { receipt: row.replacement.exchangeFor, currency: row.replacement.sale.currency } },
+      row._id,
+      { lines: cart.lines, snapshotVersion, total, tax }
+    );
+  }
+  const approval = needsApproval(req.user, row.amount)
+    ? await approvals.authorize(req, filter, 'refund', row.payload.sales_id, {
+        review,
+        amount: row.amount,
+      })
+    : null;
   const claimed = await db.updateOne(
     { ...identity, state: 'ready', expires: { $gt: new Date() } },
-    { $set: { state: 'processing' } }
+    {
+      $set: {
+        state: 'processing',
+        ...(row.transfer || row.replacement
+          ? {
+              recovery: {
+                review,
+                amount: Math.round(row.amount * 100),
+                cash: row.transfer?.cash ?? Math.round(row.amount * 100),
+                digital: row.transfer?.digital ?? 0,
+                ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
+              },
+            }
+          : {}),
+        ...(row.replacement ? { replacement: row.replacement } : {}),
+        ...(approval ? { approvedBy: approval.manager } : {}),
+      },
+    }
   );
   if (!claimed.modifiedCount) fail('Review already submitted.', 409);
   // Use the same controller and audit path as Sales History. No handset amount or price is accepted.
   const request = Object.create(req);
-  request.body = row.payload;
+  request.body = { ...row.payload, ...(approval ? { approval_token: approval.token } : {}) };
+  request.mobileReviewId = review;
   request.assistExpectedRefund = row.amount;
   request.assistRefundVersion = row.version;
   request.assistRefundExpires = row.expires;
@@ -171,9 +270,43 @@ async function confirm(req) {
       fail('Check return status at the till.', 409);
     },
   });
+  if (deps.afterReturn) await deps.afterReturn();
+  return finalize(req, row, deps, outcome);
+}
+async function finalize(req, row, deps, outcome) {
+  const db = req.db.collection('mobile_return_reviews');
+  const identity = { _id: row._id, state: 'processing' };
   if (!outcome?.returnId || outcome.amount !== Math.round(row.amount * 100))
     fail('Review refund history at the till.', 409);
-  await db.updateOne(identity, { $set: { state: 'complete', outcome }, $unset: { payload: 1 } });
+  if (row.replacement) {
+    const saved = {
+      ...outcome,
+      replacement: exchange.describe(row.replacement),
+      cash: row.transfer?.cash ?? outcome.amount,
+      digital: row.transfer?.digital ?? 0,
+      status: row.transfer?.digital ? 'pending' : 'processed',
+    };
+    const result = await db.updateOne(identity, {
+      $set: { state: 'exchanging', outcome: saved },
+      $unset: { payload: 1, recovery: 1 },
+    });
+    if (!result.modifiedCount) return confirm(req, deps);
+    return exchange.post(req, { ...row, outcome: saved }, deps);
+  }
+  if (row.transfer) {
+    const { cash, digital: amount } = row.transfer;
+    const saved = { ...outcome, cash, digital: amount, status: amount ? 'pending' : 'processed' };
+    const result = await db.updateOne(identity, {
+      $set: { state: amount ? 'settling' : 'complete', outcome: saved },
+      $unset: { payload: 1, recovery: 1 },
+    });
+    if (!result.modifiedCount) return confirm(req, deps);
+    return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
+  }
+  await db.updateOne(identity, {
+    $set: { state: 'complete', outcome },
+    $unset: { payload: 1, recovery: 1 },
+  });
   return outcome;
 }
 module.exports = { eligible, preview, confirm };
