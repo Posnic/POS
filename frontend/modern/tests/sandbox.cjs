@@ -70,6 +70,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
+        if(process.argv.includes('--wrapped-cash'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         const [first]=await Promise.all([response(),open()]);
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
@@ -88,7 +89,7 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
-        if(process.argv.includes('--compact-cash')){
+        if(process.argv.includes('--compact-cash') || process.argv.includes('--wrapped-cash')){
             const press=k=>page.keyboard.press(k);
             const focus=()=>page.evaluate(()=>document.activeElement.id);
             await page.focus('#product-query');
@@ -97,16 +98,21 @@ async function run(){
             await page.waitForSelector('#kb-save:enabled',{timeout:5000});
             await page.setViewport({width:675,height:336});
             await page.waitForSelector('#open-cart',{visible:true});
-            await press('F2');
-            await page.keyboard.type('ZZpending');
-            await press('F9');
-            assert.equal(await page.$eval('#cash',e=>e.open),false);
-            assert.equal(await focus(),'product-query');
-            assert.equal(await page.$eval('#product-query',e=>e.value.slice(e.selectionStart,e.selectionEnd)),'ZZpending');
-            assert.match(await page.$eval('#scan-notice',e=>e.textContent),/Esc/);
-            await press('Escape');
-            assert.equal(await page.$eval('#product-query',e=>e.value),'');
-            assert.equal(await page.$eval('#scan-notice',e=>e.textContent),'');
+            if(process.argv.includes('--wrapped-cash')){
+                await page.evaluate(()=>document.fonts.ready);
+                await page.click('#open-cart');
+            }else{
+                await press('F2');
+                await page.keyboard.type('ZZpending');
+                await press('F9');
+                assert.equal(await page.$eval('#cash',e=>e.open),false);
+                assert.equal(await focus(),'product-query');
+                assert.equal(await page.$eval('#product-query',e=>e.value.slice(e.selectionStart,e.selectionEnd)),'ZZpending');
+                assert.match(await page.$eval('#scan-notice',e=>e.textContent),/Esc/);
+                await press('Escape');
+                assert.equal(await page.$eval('#product-query',e=>e.value),'');
+                assert.equal(await page.$eval('#scan-notice',e=>e.textContent),'');
+            }
             await press('F9');
             await page.waitForSelector('#cash-given',{visible:true,timeout:5000});
             assert.equal(await focus(),'cash-given');
@@ -120,6 +126,18 @@ async function run(){
             assert.equal(await focus(),'cash-given');
             await page.keyboard.type('00');
             assert.match(await page.$eval('#change-result',e=>e.textContent),/60/);
+            if(process.argv.includes('--wrapped-cash')){
+                await page.keyboard.type('000');
+                await page.evaluate(()=>document.fonts.ready);
+                await page.waitForFunction(()=>{
+                    const bounds=id=>document.getElementById(id).getBoundingClientRect();
+                    return bounds('change-result').height>36 &&
+                        document.querySelector('#cash dl dd:last-child').getBoundingClientRect().top>=bounds('cash').top &&
+                        bounds('confirm').bottom+4<=bounds('cash').bottom;
+                },{timeout:3000});
+                assert.match(await page.$eval('#change-result',e=>e.textContent),/99,960/);
+                assert.equal(await focus(),'cash-given');
+            }
             await page.keyboard.down('Enter');await page.keyboard.down('Enter');await page.keyboard.up('Enter');
             assert.equal(await focus(),'confirm');
             await press('Escape');
