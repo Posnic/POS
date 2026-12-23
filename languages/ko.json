@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "결제 후 이름이 있는 빠른 판매 상품 저장",
+  "lang_sales_save_quick_items_hint": "기본값은 꺼짐입니다. 완납 후 새 이름만 추가됩니다.",
   "lang_resume": "재개",
   "lang_register_closed_by": "마감 담당자",
   "lang_entry_reversed": "역분개됨",

@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Zapisuj nazwane pozycje szybkiej sprzedaży po zapłacie",
+  "lang_sales_save_quick_items_hint": "Domyślnie wyłączone. Tylko nowe nazwy po pełnej zapłacie.",
   "lang_resume": "Wznów",
   "lang_register_closed_by": "Zamknięte przez",
   "lang_entry_reversed": "Wystornowano",

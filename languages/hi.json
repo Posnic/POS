@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "भुगतान के बाद त्वरित बिक्री के नाम वाले आइटम सहेजें",
+  "lang_sales_save_quick_items_hint": "डिफ़ॉल्ट रूप से बंद। पूरा भुगतान होने पर केवल नए नाम जुड़ते हैं।",
   "lang_resume": "फिर शुरू करें",
   "lang_register_closed_by": "बंद करने वाले",
   "lang_entry_reversed": "उलटी प्रविष्टि हुई",

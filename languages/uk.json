@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Зберігати іменовані товари швидкого продажу після оплати",
+  "lang_sales_save_quick_items_hint": "Типово вимкнено. Лише нові назви після повної оплати.",
   "lang_resume": "Продовжити",
   "lang_register_closed_by": "Касу закрив(-ла)",
   "lang_entry_reversed": "Сторновано",

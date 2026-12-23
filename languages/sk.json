@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Po zaplatení uložiť pomenované položky rýchleho predaja",
+  "lang_sales_save_quick_items_hint": "Predvolene vypnuté. Len nové názvy po úplnom zaplatení.",
   "lang_resume": "Pokračovať",
   "lang_register_closed_by": "Uzavrel(a)",
   "lang_entry_reversed": "Stornované",

@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "บันทึกรายการขายด่วนที่มีชื่อหลังชำระเงิน",
+  "lang_sales_save_quick_items_hint": "ปิดไว้ตามค่าเริ่มต้น เพิ่มเฉพาะชื่อใหม่เมื่อชำระครบแล้ว",
   "lang_resume": "ดำเนินการต่อ",
   "lang_register_closed_by": "ปิดโดย",
   "lang_entry_reversed": "กลับรายการแล้ว",

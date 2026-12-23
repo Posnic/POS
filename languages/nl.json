@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Benoemde snelverkoopartikelen na betaling opslaan",
+  "lang_sales_save_quick_items_hint": "Standaard uit. Alleen nieuwe namen na volledige betaling.",
   "lang_cash_reversal_reason": "Waarom boek je deze kasmutatie tegen? De oorspronkelijke boeking blijft in het kasregister staan.",
   "lang_drawer_sale_unconfirmed": "Verkoop opgeslagen. Controleer de kassalade en de printer. Laat de klant niet opnieuw betalen.",
   "lang_entry_reversed": "Tegengeboekt",

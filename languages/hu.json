@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Névvel ellátott gyorsértékesítési tételek mentése fizetés után",
+  "lang_sales_save_quick_items_hint": "Alapból kikapcsolva. Csak új nevek teljes fizetés után.",
   "lang_resume": "Folytatás",
   "lang_register_closed_by": "Lezárta",
   "lang_entry_reversed": "Sztornózva",
