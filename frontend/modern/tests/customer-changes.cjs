@@ -1,11 +1,11 @@
 const assert=require('node:assert/strict');
 
-module.exports=async function customerChanges(page,db,session){
+module.exports=async function customerChanges(page,db,session,manager=page,foreign='000000000000000000000000'){
     const branches=db.collection('branches'),people=db.collection('customers');
     const branch=await branches.findOne({branch_name:'Test Bakery'});
     assert.equal(String(branch._id),session.branch);
     const update=async fields=>{
-        const status=await page.evaluate(fields=>new Promise(resolve=>window.PosnicPro.put({
+        const status=await manager.evaluate(fields=>new Promise(resolve=>window.PosnicPro.put({
             url:'settings/group/preferences',data:JSON.stringify({sales_customer_fields:fields}),
             quietStatuses:[400,403,409,422]
         },res=>resolve(res?.type==='error'?'error':'saved'),xhr=>resolve(xhr.status))),fields);
@@ -25,17 +25,17 @@ module.exports=async function customerChanges(page,db,session){
     };
     try{
         await update(['city:required']);
-        const rejected=await page.evaluate(async({branch,name})=>{
+        const rejected=await page.evaluate(async({branch,name,foreign})=>{
             const submit=(scope,extra)=>new Promise(resolve=>window.PosnicPro.post({
                 url:'customers',quietStatuses:[403,409],
                 data:JSON.stringify({name,...extra,checkout_form:{branch:scope,fields:['city:required']}})
             },()=>resolve(201),xhr=>resolve(xhr.status)));
             return [
-                await submit('000000000000000000000000',{city:'Kyoto'}),
+                await submit(foreign,{city:'Kyoto'}),
                 await submit(branch,{}),
                 await submit(branch,{city:'Kyoto',address:'Removed field'})
             ];
-        },{branch:session.branch,name});
+        },{branch:session.branch,name,foreign});
         assert.deepEqual(rejected,[403,409,409]);
         assert.equal(await people.countDocuments({name}),0);
         console.log('Wrong branch, missing required and hidden field all refused before customer creation');
