@@ -137,10 +137,11 @@ test('manual double click coalesces while a command is pending', async () => {
   await first;
   assert.equal(f.calls.length, 1);
 });
-test('print-linked compatibility is limited to an older bridge without sale completion', () => {
+test('printing and reprinting never dispatch a second drawer command, including older bridges', () => {
   const s = fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/PosnicPro.js'), 'utf8');
   const printing = s.slice(s.indexOf('printReceiptRaw:'), s.indexOf('printView:'));
-  assert(printing.includes('bridge && !bridge.afterSale && bridge.loadConfig'));
+  assert(printing.includes('printer.printReceipt(sale, opts)'));
+  assert.doesNotMatch(printing, /opts\.openDrawer|cashDrawer\./);
 });
 
 test('sale-success hooks open independently of printing, excluding KOT edits and returns', () => {
@@ -155,21 +156,21 @@ test('sale-success hooks open independently of printing, excluding KOT edits and
       line.includes("toLowerCase() === 'add' && response.data.sales_id"),
     );
   assert(hook);
-  for (const process of ['Add', 'add', 'KOT', 'PartialReturn', 'FullReturn', 'Edit']) {
+  for (const process of [undefined, null, '', 'Add', 'add', 'KOT', 'PartialReturn', 'FullReturn', 'Edit']) {
     const opened = [];
     vm.runInNewContext(hook, {
       PosnicPro: {
-        sales: { saleProcess: process, openDrawer: (id) => opened.push(id) },
+        sales: { saleProcess: process, openPaidDrawer: (data) => opened.push(data.sales_id) },
       },
       response: { data: { sales_id: 'saved-sale', print: false } },
     });
-    assert.equal(opened.length, process.toLowerCase() === 'add' ? 1 : 0, process);
+    assert.equal(opened.length, !process || process.toLowerCase() === 'add' ? 1 : 0, String(process));
   }
   const settlement = code
     .split('\n')
     .find((line) =>
       line.includes(
-        'completingParkedSale) && saleId) PosnicPro.sales.openDrawer',
+        'completingParkedSale) PosnicPro.sales.openPaidDrawer',
       ),
     );
   assert(settlement);
@@ -180,10 +181,10 @@ test('sale-success hooks open independently of printing, excluding KOT edits and
   ]) {
     const opened = [];
     vm.runInNewContext(settlement, {
-      PosnicPro: { sales: { openDrawer: (id) => opened.push(id) } },
+      PosnicPro: { sales: { openPaidDrawer: (data) => opened.push(data.sales_id) } },
       isKotPaymentOnlyFlow: mode[0],
       completingParkedSale: mode[1],
-      saleId: 'settled',
+      response: { data: { sales_id: 'settled' } },
     });
     assert.equal(opened.length, mode.some(Boolean) ? 1 : 0);
   }

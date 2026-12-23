@@ -52269,6 +52269,10 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
 });
 
 test('register report permissions follow the current employee across questions, history and exports',async t=>{
+  const branches=db.collection('branches');
+  const original=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>branches.updateOne({_id:branch},Object.hasOwn(original,'time_zone')
+    ? {$set:{time_zone:original.time_zone}} : {$unset:{time_zone:''}}));
   const store=db.collection('cashregister'),users=db.collection('users');
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const register_id=new ObjectId();
@@ -52359,6 +52363,11 @@ test('register report permissions follow the current employee across questions, 
 
 test('register count edits preserve one cash amount through refresh, close and Assist',async t=>{
   const registers=db.collection('cashregister'),branches=db.collection('branches');
+  const index='one_open_session_per_register';
+  const indexed=await db.listCollections({name:'cashregister'}).hasNext() && await registers.indexExists(index);
+  t.after(async()=>{
+    if(!indexed && await registers.indexExists(index))await registers.dropIndex(index);
+  });
   const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
   t.after(async()=>{
     const patch={$set:{},$unset:{}};
@@ -52380,8 +52389,14 @@ test('register count edits preserve one cash amount through refresh, close and A
       countedAmount:[{paymenttype:'Cash',value:1}],register_sales:[],cashInOutDetail:[]});
     const read=()=>call('/api/registers/cashRegisterOpenManual?id='+register_id);
     const save=(body,status=200)=>call('/api/registers/registerCountedAmount',{method:'POST',body,status,envelope:true});
-    const before=await read();
     const body={register_row_Id:String(_id),payment_Type:'cash',countedAmount:amount};
+    // Old rows without a device lock must be resumed before the first count.
+    await save(body,409);
+    const resumed=await call('/api/registers/registerAdd',{method:'POST',body:{
+      register_Id:String(register_id),resume_session_id:String(_id),opening_float:0
+    }});
+    assert.equal(String(resumed),String(_id));
+    const before=await read();
     if(process.env.ASSIST_EDIT_COUNT){
       await require('./register-currency.cjs')(t,before,currencyCode,{read,save,body});
     }else await save(body);
@@ -52431,15 +52446,15 @@ test('register currency follows the session from live cash through close and var
   const Base=require('../../src/models/base.model');
   const registers=db.collection('cashregister'),branches=db.collection('branches');
   // Opening a real register creates an index. Restore only the index and
-  // currency fields introduced by this test in the disposable workflow DB.
+  // outlet fields introduced by this test in the disposable workflow DB.
   const index='one_open_session_per_register';
   const exists=await db.listCollections({name:'cashregister'}).hasNext();
   const indexed=exists && await registers.indexExists(index);
-  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1}});
+  const original=await branches.findOne({_id:branch},{projection:{currency:1,currencyCode:1,currencyDigits:1,register:1}});
   t.after(async()=>{
     if(!indexed && await registers.indexExists(index))await registers.dropIndex(index);
     const restore={$set:{},$unset:{}};
-    for(const key of ['currency','currencyCode','currencyDigits']){
+    for(const key of ['currency','currencyCode','currencyDigits','register']){
       if(Object.hasOwn(original,key))restore.$set[key]=original[key];
       else restore.$unset[key]='';
     }
@@ -52460,6 +52475,8 @@ test('register currency follows the session from live cash through close and var
     await branches.updateOne({_id:branch},{$set:{currency,currencyCode:currency,currencyDigits}});
     const [opening_float,cash,refund,split,cashin_amount,cashout_amount]=parts;
     const register_Id=String(new ObjectId());
+    // Exercise a configured till regardless of earlier tests' outlet settings.
+    await branches.updateOne({_id:branch},{$set:{register:[{register_id:new ObjectId(register_Id),register_name:'Main'}]}});
     const opened=await repo.registeraddInsert({register_Id,register_name:'Main',opening_float});
     assert.equal(opened.status,true);
     const _id=new ObjectId(opened.data);
