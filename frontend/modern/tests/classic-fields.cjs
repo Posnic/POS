@@ -53,6 +53,35 @@ module.exports=async function classicFields(page,fixture){
         assert.deepEqual(saved.sales_customer_fields,['city:required']);
         console.log('Classic persisted prefix without replacing newer checkout policy');
     }
+    // Confirm a second unchanged Core save does not refresh unrelated UI.
+    if(fixture){
+        const writes=await page.evaluate(async()=>{
+            const app=window.PosnicPro;
+            const commit=()=>new Promise((resolve,reject)=>{
+                const timer=setTimeout(()=>reject(Error('No Core save confirmation')),15000);
+                app.settings.updateCommonSetting('Saved',()=>{clearTimeout(timer);resolve();});
+            });
+            const set=app.local.set, nav=app.settings.applyModuleNav;
+            const touched=[];
+            try{
+                app.local.set=function(key,...args){
+                    if(['table_options','general_settings'].includes(key))touched.push(key);
+                    return set.call(this,key,...args);
+                };
+                app.settings.applyModuleNav=function(...args){
+                    touched.push('navigation');
+                    return nav.apply(this,args);
+                };
+                await commit();
+                return touched;
+            }finally{
+                app.local.set=set;
+                app.settings.applyModuleNav=nav;
+            }
+        });
+        assert.deepEqual(writes,[]);
+        console.log('Unchanged Core save left the general cache and Features navigation untouched');
+    }
     const payload=()=>page.evaluate(()=>{
         const put=PosnicPro.put;
         let result;

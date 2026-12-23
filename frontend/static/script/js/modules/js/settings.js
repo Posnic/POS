@@ -2596,7 +2596,9 @@ if ($("#sale_quick_edit").is(":checked")) {
                     PosnicPro.checkoutCustomerFields?.(checkoutChanges);
                 }
                 var generalNow = JSON.stringify(generalSettings);
-                PosnicPro.local.set('general_settings', generalNow);
+                if (generalNow !== was.general) {
+                    PosnicPro.local.set('general_settings', generalNow);
+                }
             }
             if (response.type !== 'success' || !done) PosnicPro.alert(response.type,
                 (response.type === 'success' && successLabel) ? successLabel : response.message);

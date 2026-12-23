@@ -88,10 +88,12 @@ test('the settings save PATCHES - it does not repaint the world', () => {
         path.join(__dirname, '..', 'frontend', 'static', 'script', 'js', 'modules', 'js', 'settings.js'), 'utf8');
     const start = settings.indexOf('var was = {');
     const handler = settings.slice(start, settings.indexOf('PosnicPro.alert(response.type,', start));
-    assert.match(handler, /tableNow !== was\.table_options/);
+    // Table orders belong to Features. Core must not touch the switch,
+    // update its cached value or rebuild navigation, even for a pending edit.
+    assert.doesNotMatch(handler, /table_options|applyModuleNav|applyModuleSidebar/);
     assert.match(handler, /keyboardNow !== was\.keyboard/);
     assert.match(handler, /notificationNow !== was\.notification/);
-    assert.match(handler, /generalNow !== was\.general/);
+    assert.match(handler, /if \(generalNow !== was\.general\) \{\s*PosnicPro\.local\.set\('general_settings', generalNow\);\s*\}/);
     /* the fetch lives INSIDE its gate */
     const fetchAt = handler.indexOf('viewLowStockDashboard');
     const gateAt = handler.indexOf('notificationNow !== was.notification');
