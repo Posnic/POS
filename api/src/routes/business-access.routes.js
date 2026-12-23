@@ -476,19 +476,18 @@ router.get(
     )
   )
 );
-router.get(
-  ['/sales', '/sales/:id'],
-  wrap(async (req, res) =>
-    res.json(
-      await require('../services/business-receipts').readReceipts(
-        req.db,
-        await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
-        req.query,
-        req.params.id
-      )
+const listBusinessReceipts = wrap(async (req, res) =>
+  res.json(
+    await require('../services/business-receipts').readReceipts(
+      req.db,
+      await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
+      req.query,
+      req.params.id
     )
   )
 );
+router.get('/sales', listBusinessReceipts);
+router.get('/sales/:id', listBusinessReceipts);
 router.get(
   '/insights',
   wrap(async (req, res) =>
