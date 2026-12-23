@@ -187,7 +187,7 @@ PosnicPro.registers = {
             $('#register_cloeButton').prop('disabled', true);
             var notice = $('<div class="alert alert-danger register-load-error" role="alert"></div>');
             notice.append($('<span>').text(uncertainCount
-                ? PosnicPro.i18n.t('lang_register_open_unknown', 'Count not confirmed. Retry to check the saved amount before closing. ')
+                ? PosnicPro.i18n.t('lang_counted', 'Counted') + ' — ' + PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.')
                 : PosnicPro.i18n.t('lang_register_load_failed',
                 'Unable to load this register. No changes were made. Retry, or select an open register from the list. ')));
             if (detail) notice.append($('<span class="d-block register-load-detail"></span>').text(detail));
