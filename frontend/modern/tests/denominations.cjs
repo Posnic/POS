@@ -75,7 +75,20 @@ module.exports=async function count(page,db){
     if(process.env.BOARD)await page.screenshot({path:require('node:path').join(process.env.BOARD,'count-fixed.png')});
     await press('x');
     assert.equal(await page.$eval('#confirm',e=>e.disabled),true);
-    await press('Backspace');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/500.*valid quantity/);
+    await press('Tab');await press('2');await press('x');await press('Enter');
+    assert.deepEqual(await page.evaluate(()=>{
+        const input=document.activeElement;
+        return [input.dataset.minor,input.selectionStart,input.selectionEnd,input.getAttribute('aria-describedby')];
+    }),['50000',0,2,'change-result']);
+    await press('3');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/200.*valid quantity/);
+    await press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.minor),'20000');
+    await press('2');
+    assert.equal(await page.$eval('#cash-given',e=>e.value),'1900.00');
+    assert.match(await page.$eval('#change-result',e=>e.textContent),/1,860/);
+    assert.equal(await page.$eval('#cash-count input',e=>e.hasAttribute('aria-describedby')),false);
     let payments=0;
     page.on('request',request=>{
         if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')payments++;
