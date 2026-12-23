@@ -468,6 +468,8 @@
 ["get","/business/v1/reporting/publishers/{branchId}","get_business_v1_reporting_publishers_branchId"],
 ["post","/business/v1/reporting/publishers/{branchId}","post_business_v1_reporting_publishers_branchId"],
 ["get","/business/v1/overview","get_business_v1_overview"],
+["get","/business/v1/sales","get_business_v1_sales"],
+["get","/business/v1/sales/{id}","get_business_v1_sales_id"],
 ["get","/business/v1/insights","get_business_v1_insights"],
 ["get","/business/v1/items","get_business_v1_items"],
 ["get","/business/v1/wording","get_business_v1_wording"],
