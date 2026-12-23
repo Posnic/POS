@@ -2185,7 +2185,7 @@ for(const batch of [0,1,2])test('registered Assist outlet boundary batch '+batch
       assert.deepEqual(dispatches.splice(0),allowed?[[method,route.path,true,String(license),String(branch),String(owner)]]:[],method+' '+pattern);
       if(allowed)assert.equal(reply.data.reached,true);
       else if(name==='invalid')assert.equal(reply.code,'ASSIST_OUTLET_REQUIRED');
-      else assert.match(reply.message,/branch is not available/);
+      else assert.match(reply.message,/selected branch is unavailable/);
       record[name]={status,handlerReached:allowed};
     }
     results.push(record);
@@ -3790,12 +3790,18 @@ test('Features saves reconcile first-run AI settings and preserve other outlets 
   }
   await verify('first run',true,false);
   await save(null,false,{bearer:staffToken,status:403,envelope:true});
-  await save('missing-outlet',false,{status:400,envelope:true});
-  await save(foreign,true,{status:404,envelope:true});
+  await save('missing-outlet',false,{status:403,envelope:true});
+  await save(foreign,true,{status:403,envelope:true});
   assert.equal(await flags.countDocuments({branch_id:foreign}),0);
   await verify('denied writes',true,false);
   await save(null,false);
   await verify('session off',false,false);
+  await save(other,true,{status:403,envelope:true});
+  await verify('unassigned outlet denied',false,false);
+  const users=db.collection('users');
+  const priorAccess=(await users.findOne({_id:owner})).branch_access;
+  t.after(()=>users.updateOne({_id:owner},{$set:{branch_access:priorAccess}}));
+  await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:other}}});
   await save(other,true);
   await verify('second on',false,true);
   await save(null,true);
@@ -15414,7 +15420,7 @@ async function namedTaxFixture(){
   await db.collection('sales').insertMany([
     at(first.clone().subtract(1,'ms'),700),at(first,80),at(march.clone().subtract(1,'ms'),10.25),
     at(march,200),at(first,900,{branch_id:otherBranch}),at(first,600,{license:new ObjectId()})]);
-  await db.collection('receivings').insertMany([at(first,30),at(march,60),at(first,300,{itc_eligible:false})]);
+  await db.collection('receivings').insertMany([at(first,30,{receiving_status:'Received'}),at(march,60,{receiving_status:'Received'}),at(first,300,{receiving_status:'Received',itc_eligible:false})]);
   const question='Generate a GST report for February 2024';
   return {first,march,question,at};
 }
@@ -15552,7 +15558,7 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const date=new Date(),record={...scope,date,items:[{igst_tax:80}],sale_process:'Add',items_total:1080};
   await db.collection('sales').insertOne(record);
-  await db.collection('receivings').insertMany([{...scope,date,items:[{igst_tax:30}]},{...scope,date,itc_eligible:false,items:[{igst_tax:400}]}]);
+  await db.collection('receivings').insertMany([{...scope,date,receiving_status:'Received',items:[{igst_tax:30}]},{...scope,date,receiving_status:'Received',itc_eligible:false,items:[{igst_tax:400}]},{...scope,date,receiving_status:'Open',items:[{igst_tax:900}]}]);
   const previous=await ask('total sales this month');
   const reply=await post('ask',{question:'this month tax need to pay ?',conversation_id:previous.conversation_id});
   assert.equal(reply.intent,'tax_payable');assert.match(reply.answer,/50\.00/);
@@ -19787,7 +19793,9 @@ test('linked receiving follows approved PO costs across catalog changes and quan
   await db.collection('items').updateOne({_id:id},{$set:{company_price:31}});
   await call('/api/receivings/'+receipt.receiving_id,{method:'PUT',body:{...body,items:[{...line,item_quantity:3}]}});
   assert.equal((await read()).total_amount,51);
-  const standalone=await call('/api/receivings',{method:'POST',body});
+  const priced=await call('/api/receivings',{method:'POST',body});
+  assert.equal((await db.collection('receivings').findOne({_id:new ObjectId(priced.receiving_id)})).total_amount,198);
+  const standalone=await call('/api/receivings',{method:'POST',body:{...body,items:[{...line,item_price:undefined}]}});
   assert.equal((await db.collection('receivings').findOne({_id:new ObjectId(standalone.receiving_id)})).total_amount,62);
 });
 
@@ -52020,7 +52028,7 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   await db.collection('receivings').deleteMany(scope);
   const purchases=[record(20,50,15),record(900,0,0,{itc_eligible:false}),
     record(300,0,0,{is_training:true}),record(200,0,0,{branch_id:otherBranch}),
-    record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})];
+    record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})].map(row=>({receiving_status:'Received',...row}));
   await db.collection('sales').insertMany(sales);
   await db.collection('receivings').insertMany(purchases);
   const question='Generate a GST report this month';

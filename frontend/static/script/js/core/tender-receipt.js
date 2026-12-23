@@ -12,10 +12,10 @@
         return !panel || (panel.classList.contains('sidebarview') && $('#tenderpage').is(':visible'));
     }
     function refreshVisible() {
-        if (!tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
+        if ($('#newsalespage').is(':visible') || !tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
         ++revision; // Invalidate an older response as soon as the cart changes.
         clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(function () { if (tenderOpen()) PosnicPro.tenderReceipt.show(); }, 120);
+        refreshTimer = setTimeout(function () { if (tenderOpen() && !$('#newsalespage').is(':visible')) PosnicPro.tenderReceipt.show(); }, 120);
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',

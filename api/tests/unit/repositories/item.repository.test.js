@@ -1734,8 +1734,23 @@ describe('ItemRepository', () => {
       const r = await repo.updateStock(FAKE_ID, 5);
       expect(r.modifiedCount).toBe(1);
       expect(col.updateOne).toHaveBeenCalledWith(
-        { _id: FAKE_ID },
-        { $inc: { available_quantity: 5 }, $set: { updated_date: expect.any(Date) } }
+        {
+          _id: FAKE_ID,
+          $or: [
+            { available_quantity: { $exists: false } },
+            { $expr: { $isNumber: '$available_quantity' } },
+          ],
+        },
+        [
+          {
+            $set: {
+              available_quantity: {
+                $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 5] }, 9],
+              },
+              updated_date: expect.any(Date),
+            },
+          },
+        ]
       );
     });
     test('rethrows error', async () => {
@@ -1750,8 +1765,27 @@ describe('ItemRepository', () => {
       const result = await repo.deductStockIfAvailable(FAKE_ID, 2);
       expect(result.available_quantity).toBe(8);
       expect(col.findOneAndUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: FAKE_ID, available_quantity: { $gte: 2 } }),
-        { $inc: { available_quantity: -2 }, $set: { updated_date: expect.any(Date) } },
+        {
+          _id: FAKE_ID,
+          track_inventory: { $in: [true, 'true'] },
+          negative_stock: { $ne: true },
+          $expr: {
+            $let: {
+              vars: { stock: expect.any(Object) },
+              in: {
+                $and: [{ $gte: ['$$stock', 2] }, { $lte: ['$$stock', Number.MAX_SAFE_INTEGER] }],
+              },
+            },
+          },
+        },
+        [
+          {
+            $set: {
+              available_quantity: { $round: [{ $add: [expect.any(Object), -2] }, 9] },
+              updated_date: expect.any(Date),
+            },
+          },
+        ],
         { returnDocument: 'after' }
       );
     });

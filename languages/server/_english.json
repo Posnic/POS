@@ -304,6 +304,9 @@
   "Bill saved. Restore the missing stock history without taking payment again.": [
     "src/services/sale.service.js"
   ],
+  "Birthday sending permission required": [
+    "src/services/customer-messaging-options.js"
+  ],
   "Branch Data Exported": [
     "src/models/branch.model.js"
   ],
@@ -400,6 +403,12 @@
   "Branch not found.": [
     "src/models/receiving.model.js",
     "src/services/install.service.js"
+  ],
+  "Branch settings unavailable. Refresh before returning stock.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Branch unavailable": [
+    "src/utils/assigned-branches.js"
   ],
   "Branch updated successfully": [
     "src/models/branch.model.js"
@@ -626,6 +635,9 @@
   "Choose a valid action filter.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Choose a valid number format.": [
+    "src/models/setting.model.js"
+  ],
   "Choose a valid receipt.": [
     "src/services/ai-assist-receipts.js"
   ],
@@ -699,6 +711,15 @@
   "Common settings updated": [
     "src/controllers/settings.controller.js"
   ],
+  "Company role administration required.": [
+    "src/routes/roles.routes.js"
+  ],
+  "Company settings access required.": [
+    "src/routes/settings-groups.routes.js"
+  ],
+  "Complete Add customer before taking payment.": [
+    "src/services/sale.service.js"
+  ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
   ],
@@ -771,6 +792,9 @@
   "Could not list webhooks": [
     "app.js"
   ],
+  "Could not load Sales Team.": [
+    "src/routes/sales-team.routes.js"
+  ],
   "Could not load branch payments.": [
     "src/routes/branch-payments.routes.js"
   ],
@@ -839,6 +863,9 @@
   ],
   "Could not verify the adjustment. Retry this review to reconcile its stock log.": [
     "src/services/ai-assist-physical-stock.js"
+  ],
+  "Could not verify the salesperson.": [
+    "src/services/sale.service.js"
   ],
   "Coupon already redeemed. Review payment before retrying.": [
     "src/services/sale.service.js"
@@ -1003,6 +1030,9 @@
   "Deletion of this collection is not allowed": [
     "src/models/setting.model.js"
   ],
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": [
+    "src/services/demo-clean-start.js"
+  ],
   "Denomination list retrieved": [
     "src/models/setting.model.js"
   ],
@@ -1081,6 +1111,9 @@
   "Employee and financial report access are required.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Employee unavailable.": [
+    "src/models/user.model.js"
+  ],
   "Enable Recycle Bin before deleting sales": [
     "src/models/base.model.js"
   ],
@@ -1107,6 +1140,12 @@
   ],
   "Enter a valid email address": [
     "app.js"
+  ],
+  "Enter a valid non-negative parcel charge.": [
+    "src/repositories/item.repository.js"
+  ],
+  "Enter a valid non-negative purchase rate.": [
+    "src/models/receiving.model.js"
   ],
   "Enter a valid phone number including country code.": [
     "src/services/whatsapp.service.js"
@@ -1344,6 +1383,9 @@
   "Handsets": [
     "src/routes/handsets.routes.js"
   ],
+  "Happy birthday, {name}! Best wishes from our team.": [
+    "src/services/customer-messaging-options.js"
+  ],
   "Health report access is required at the original outlet.": [
     "src/services/ai-assist-business-health.js"
   ],
@@ -1379,6 +1421,9 @@
   ],
   "Id is Required": [
     "src/controllers/settings.controller.js"
+  ],
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": [
+    "src/models/setting.model.js"
   ],
   "Image update successfully": [
     "src/controllers/settings.controller.js"
@@ -1472,6 +1517,9 @@
   ],
   "Invalid customer IDs": [
     "src/services/customer.service.js"
+  ],
+  "Invalid customer tax number": [
+    "src/models/customer.model.js"
   ],
   "Invalid email format": [
     "src/models/customer.model.js"
@@ -2219,6 +2267,9 @@
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
+  "Password must contain between 8 and 20 characters": [
+    "src/models/user.model.js"
+  ],
   "Password reset is not configured for this shop. Please contact support.": [
     "src/models/setting.model.js"
   ],
@@ -2378,6 +2429,9 @@
   "Purchase not found": [
     "src/models/receiving.model.js"
   ],
+  "Purchase not found in this branch.": [
+    "src/models/receiving.model.js"
+  ],
   "Purchase order cancelled": [
     "src/repositories/purchase-order.repository.js"
   ],
@@ -2419,6 +2473,11 @@
   ],
   "QR status retrieved successfully": [
     "src/models/sale.model.js"
+  ],
+  "Quantity prompt must be on or off": [
+    "src/controllers/settings.controller.js",
+    "src/models/setting.model.js",
+    "src/repositories/settings.repository.js"
   ],
   "Quantity updated": [
     "src/repositories/item.repository.js"
@@ -2878,6 +2937,9 @@
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
+  "Settings permission required": [
+    "src/services/customer-messaging-options.js"
+  ],
   "Several customers share that phone number. Search by customer name to choose the right receipts.": [
     "src/services/ai-assist-largest-bill.js"
   ],
@@ -2998,6 +3060,9 @@
   "Supplier deleted successfully": [
     "src/models/supplier-legacy.model.js",
     "src/services/supplier.service.js"
+  ],
+  "Supplier invoice number must be text of at most 100 characters.": [
+    "src/models/receiving.model.js"
   ],
   "Supplier name is required": [
     "src/services/supplier.service.js"
@@ -3307,6 +3372,9 @@
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"
   ],
+  "The signed-in owner must remain active.": [
+    "src/models/user.model.js"
+  ],
   "The signed-in shop, outlet or employee has changed. Reconnect before using AI Assist.": [
     "src/services/ai-assist-operator.js"
   ],
@@ -3355,6 +3423,12 @@
   ],
   "This Branch details already exist in our system": [
     "src/models/branch.model.js"
+  ],
+  "This account is disabled.": [
+    "src/middleware/auth.js"
+  ],
+  "This account or branch assignment requires the company owner.": [
+    "src/models/user.model.js"
   ],
   "This action is not enabled for your account. Ask an owner to review AI Assist Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
@@ -3510,6 +3584,10 @@
   "This request would exceed the remaining monthly AI budget, including pending calls.": [
     "src/services/ai.service.js"
   ],
+  "This reset link has expired or was already used. Request a new link.": [
+    "src/controllers/users.controller.js",
+    "src/repositories/user.repository.js"
+  ],
   "This returned purchase has no outstanding delivery.": [
     "src/models/receiving.model.js"
   ],
@@ -3658,6 +3736,9 @@
   "Unable to cancel this review. Check its status.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Unable to complete the update. Your installed extension is unchanged. Please try again.": [
+    "src/routes/extensions.routes.js"
+  ],
   "Unable to load backup records": [
     "src/controllers/settings.controller.js"
   ],
@@ -3742,6 +3823,10 @@
   ],
   "Update info": [
     "src/models/setting.model.js"
+  ],
+  "Use 8-20 characters, without spaces at the beginning or end.": [
+    "src/controllers/users.controller.js",
+    "src/repositories/user.repository.js"
   ],
   "Use Classic for a large catalogue.": [
     "src/controllers/keyboard-sale.controller.js"
@@ -3994,6 +4079,9 @@
   "Your password was recently changed. Please log in again.": [
     "src/middleware/auth.js"
   ],
+  "Your role cannot change goods receipts.": [
+    "src/routes/receivings.routes.js"
+  ],
   "Your role cannot prepare that action.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -4212,84 +4300,5 @@
   ],
   "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
     "src/services/ask-posnic-routing.js"
-  ],
-  "Birthday sending permission required": [
-    "src/services/customer-messaging-options.js"
-  ],
-  "Branch settings unavailable. Refresh before returning stock.": [
-    "src/repositories/sale.repository.js"
-  ],
-  "Branch unavailable": [
-    "src/utils/assigned-branches.js"
-  ],
-  "Choose a valid number format.": [
-    "src/models/setting.model.js"
-  ],
-  "Company role administration required.": [
-    "src/routes/roles.routes.js"
-  ],
-  "Company settings access required.": [
-    "src/routes/settings-groups.routes.js"
-  ],
-  "Complete Add customer before taking payment.": [
-    "src/services/sale.service.js"
-  ],
-  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": [
-    "src/services/demo-clean-start.js"
-  ],
-  "Employee unavailable.": [
-    "src/models/user.model.js"
-  ],
-  "Enter a valid non-negative parcel charge.": [
-    "src/repositories/item.repository.js"
-  ],
-  "Enter a valid non-negative purchase rate.": [
-    "src/models/receiving.model.js"
-  ],
-  "Happy birthday, {name}! Best wishes from our team.": [
-    "src/services/customer-messaging-options.js"
-  ],
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": [
-    "src/models/setting.model.js"
-  ],
-  "Invalid customer tax number": [
-    "src/models/customer.model.js"
-  ],
-  "Password must contain between 8 and 20 characters": [
-    "src/models/user.model.js"
-  ],
-  "Purchase not found in this branch.": [
-    "src/models/receiving.model.js"
-  ],
-  "Quantity prompt must be on or off": [
-    "src/controllers/settings.controller.js",
-    "src/models/setting.model.js",
-    "src/repositories/settings.repository.js"
-  ],
-  "Settings permission required": [
-    "src/services/customer-messaging-options.js"
-  ],
-  "Supplier invoice number must be text of at most 100 characters.": [
-    "src/models/receiving.model.js"
-  ],
-  "The signed-in owner must remain active.": [
-    "src/models/user.model.js"
-  ],
-  "This account is disabled.": [
-    "src/middleware/auth.js"
-  ],
-  "This account or branch assignment requires the company owner.": [
-    "src/models/user.model.js"
-  ],
-  "This reset link has expired or was already used. Request a new link.": [
-    "src/controllers/users.controller.js",
-    "src/repositories/user.repository.js"
-  ],
-  "Use 8-20 characters, without spaces at the beginning or end.": [
-    "src/controllers/users.controller.js",
-    "src/repositories/user.repository.js"
-  ],
-  "Your role cannot change goods receipts.": [
-    "src/routes/receivings.routes.js"
   ]
 }

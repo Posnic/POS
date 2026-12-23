@@ -32,7 +32,8 @@ function screen(realHelpers = false) {
     }
     w.PosnicPro.sales = {};
     const sales = read('frontend/static/script/js/modules/js/sales.js');
-    w.eval(sales.slice(sales.indexOf('var POSNIC_DENOMINATION_SETS ='), sales.indexOf('/* A sale carries a register session')));
+    w.eval(read('frontend/static/script/js/modules/js/cash-denominations.js'));
+    w.eval(sales.slice(sales.indexOf('PosnicPro.sales.defaultDenominations = function'), sales.indexOf('/* A sale carries a register session')));
     w.eval(source);
   }
   return { $, requests, writes, storage, registers: w.PosnicPro.registers, dom };

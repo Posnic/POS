@@ -2485,7 +2485,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const rawRate = orderedCosts
         ? orderedCosts.get(String(itemId))
-        : item.item_price === undefined ? itemDoc.company_price || 0 : item.item_price;
+        : item.item_price === undefined
+          ? itemDoc.company_price || 0
+          : item.item_price;
       const unitCost = Number(rawRate);
       if (
         typeof rawRate === 'boolean' ||
@@ -2725,12 +2727,18 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       supplier_gst_number: (data.supplier_gst_number || '').trim(),
       payment_mode: (data.payment_mode || '').trim(),
       receiving_status: (data.status || '').trim(),
-      status:
-        data.status === 'Received'
-          ? 'received'
-          : data.status === 'Cancelled'
-            ? 'cancelled'
-            : 'draft',
+      // Open supplier orders are actionable. A draft is excluded from
+      // receiving, supplier payments and tax reporting.
+      ...(['Open', 'Ordered', 'Partial'].includes(data.status)
+        ? {}
+        : {
+            status:
+              data.status === 'Received'
+                ? 'received'
+                : data.status === 'Cancelled'
+                  ? 'cancelled'
+                  : 'draft',
+          }),
       tax: Math.round(receivingTaxAmount * 100) / 100,
       gst: 'enable', // Should check settings
       return_tax: 0.0,

@@ -2370,6 +2370,7 @@ PosnicPro.sales.view = {
                 // even when the original flat invoice discount is zero.
                 const gross = response.data.return_data.reduce((sum, line) => sum + line.item_total_amount, 0);
                 const allocated = Number((gross + roundOffValue - grandTotal).toFixed(digits));
+                extraDisValue = Number(extraDisValue ?? 0);
                 if (allocated > extraDisValue) extraDisValue = allocated;
                 let extraDiscPrintView = '';
                 let extraDiscStandardPrint = '';

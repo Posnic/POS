@@ -8823,6 +8823,7 @@ class ItemRepository extends BaseModel {
       [
         {
           $set: {
+            updated_date: new Date(),
             available_quantity: require('../helpers/selling-units').stockBalanceExpression(
               { $ifNull: ['$available_quantity', 0] },
               quantityChange
@@ -8972,7 +8973,7 @@ class ItemRepository extends BaseModel {
     const identity = marker
       ? { _id: objectId, license: checkoutScope.license, branch_id: checkoutScope.branch_id }
       : { _id: objectId };
-    const fields = { available_quantity: closing };
+    const fields = { available_quantity: closing, updated_date: new Date() };
     if (marker) {
       // Keep a bounded set of recent writes so an overlapping checkout cannot
       // hide this attempt's closing balance. Never infer it from current stock.

@@ -705,11 +705,6 @@
     async function printSaleBatch(data, requested, kitchenBill, options) {
         options = options || {};
         var diagnostic = function (fields) { window.electronAPI?.diagnostics?.event('renderer', fields).catch(function () {}); };
-        if (activeSale) {
-            if (options.propagateFailure) throw new Error('Another receipt is being printed.');
-            return;
-        }
-        activeSale = true;
         var accepted = 0;
         var finish = printProgress();
         diagnostic({ stage: 'sale-print-start', format: requested || 'configured' });
@@ -763,7 +758,7 @@
             if (options.propagateFailure) throw error;
             PosnicPro.alert('error', error.message || label('Print failed'));
         }
-        finally { activeSale = false; finish(); }
+        finally { finish(); }
     }
     PosnicPro.receiptDesigner = { contract: contract, defaults: defaults, standardLayout: standardLayout, render: render, css: css, print: print, printSale: printSale, block: block, fastLines: fastLines, label: label, copy: copy, formatFor: formatFor };
 }());

@@ -5712,8 +5712,15 @@ class SalesRepository {
           saleDocument,
           {
             $set: {
-              ...(saleDocument.salesperson_credit && !saleDocument.salesperson_origin && !saleDocument.items_return?.length
-                ? { salesperson_origin: require('../services/sales-team-report').original(saleDocument) } : {}),
+              ...(saleDocument.salesperson_credit &&
+              !saleDocument.salesperson_origin &&
+              !saleDocument.items_return?.length
+                ? {
+                    salesperson_origin: require('../services/sales-team-report').original(
+                      saleDocument
+                    ),
+                  }
+                : {}),
               refund_reconciliation_pending: {
                 return_id: itemsReturnData.returnArray.returnId,
                 started_at: now,
