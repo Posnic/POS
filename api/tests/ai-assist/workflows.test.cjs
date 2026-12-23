@@ -44422,6 +44422,35 @@ test('sales investigations retain the breakdown on period changes and explain a 
   },null,2));
 });
 
+test('calendar comparison groups both rupee labels without hiding currency precision conflicts',async()=>{
+  const start=require('moment-timezone').tz('Asia/Kolkata').startOf('month');
+  const prior=start.clone().subtract(1,'month');
+  const bill=(when,total,extra)=>({...scope,date:when.toDate(),sale_process:'Add',payment_status:'Paid',sales_total:total,...extra});
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    bill(start,32.15,{currency_code:'₹'}),bill(start,12.05,{currencyCode:'INR'}),
+    bill(prior,20.10,{currency_code:'INR'}),bill(prior,2,{currencyCode:'₹'}),
+    bill(start,99,{currencyCode:'INR',branch_id:otherBranch}),bill(prior,77,{currencyCode:'₹',training:true}),
+    bill(prior.clone().subtract(1,'day'),59,{currencyCode:'₹'})
+  ]);
+  const question='Compare this month with last month.';
+  const single=await ask(question);
+  assert.equal(single.intent,'comparison');
+  assert.equal(single.scope.previous_from,prior.toISOString());
+  assert.equal(single.scope.from,start.toISOString());
+  const expected=[['Previous period',22.10],['Current period',44.20]];
+  assert.deepEqual(single.presentation?.rows,expected);
+  assert.match(single.answer,/Sales increased 100\.0%.*Both periods had 2 bills.*11\.05 to 22\.10/);
+  await sales.insertMany([bill(start,5,{currencyCode:'USD'}),bill(start,7,{currencyCode:'$'})]);
+  const mixed=await ask(question);
+  assert.equal(mixed.presentations.length,3);
+  assert.deepEqual(mixed.presentations.map(p=>p.rows[1][1]).sort((a,b)=>a-b),[5,7,44.2]);
+  await sales.insertMany([bill(start,1.001,{currencyCode:'₹',currencyDigits:3}),bill(start,1,{currencyCode:'INR',currencyDigits:2})]);
+  const before=await sales.find(scope).sort({_id:1}).toArray();
+  await post('ask',{question},{status:409});
+  assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+});
+
 test('calendar comparison uses month-to-date sales for both orders of the requested months',async()=>{
   const now=require('moment-timezone').tz('Asia/Kolkata');
   const start=now.clone().startOf('month'),prior=start.clone().subtract(1,'month');

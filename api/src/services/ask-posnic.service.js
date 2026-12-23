@@ -1374,6 +1374,7 @@ async function compareReceiptSales(model, currentRange, previousRange, explainCh
   const { postedSales } = require('../helpers/reportable-sales');
   const {
     recordedCode,
+    salesCurrencyGroup,
     receiptValueStages,
     invalidReceiptValue,
     checkedAmount,
@@ -1396,7 +1397,7 @@ async function compareReceiptSales(model, currentRange, previousRange, explainCh
         {
           $group: {
             _id: {
-              code: recordedCode(defaultCode),
+              code: salesCurrencyGroup(recordedCode(defaultCode)),
               period: { $cond: [{ $gte: ['$date', currentRange.$gte] }, 'current', 'previous'] },
             },
             amount: { $sum: '$receiptAmount' },
