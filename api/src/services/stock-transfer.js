@@ -255,4 +255,4 @@ async function decide(ctx, id, cancel, snapshot, verify) {
     return { plan, replay: false };
   });
 }
-module.exports = { preview, decide };
+module.exports = { preview, decide, scope };
