@@ -1,4 +1,6 @@
 {
+  "Cash totals changed. Refresh and review the count before closing.": "현금 합계가 변경되었습니다. 새로 고침 후 금액을 확인하고 마감하세요.",
+  "Enter a reason for closing another till.": "다른 계산대를 마감하는 이유를 입력하세요.",
   "Saving quick items must be on or off": "저장을 켜거나 끄세요",
   "A \"from\" date is required": "“시작” 날짜가 필요합니다.",
   "A branch cannot copy its catalogue from itself": "지점은 자체적으로 카탈로그를 복사할 수 없습니다.",

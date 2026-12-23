@@ -23,6 +23,15 @@ async function mutable(db, sale) {
         { captain_payment_plan: id, branch_id: sale.branch_id, license: sale.license },
         { $unset: { captain_payment_plan: '' } }
       );
+    await db.collection('cashregister').updateMany(
+      {
+        branch_id: sale.branch_id,
+        license: sale.license,
+        captain_payment_locks: id,
+        register_closedate: { $in: [null, ''] },
+      },
+      { $pull: { captain_payment_locks: id } }
+    );
     await plans.deleteOne({ _id: id, state: 'releasing' });
     if (typeof sale.set === 'function') sale.set('captain_payment_plan', undefined);
     else delete sale.captain_payment_plan;
