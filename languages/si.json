@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "මුදල් ගෙවීම",
+  "lang_modern_cash_due": "ගෙවිය යුතු මුදල",
+  "lang_modern_confirm_cash": "මුදල් ලැබීම තහවුරු කරන්න",
   "lang_modern_cart": "කරත්තය",
   "lang_modern_view_cart": "කරත්තය බලන්න",
   "lang_sale_layout": "විකුණුම් තිර සැකැස්ම",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "නව ආදර්ශ වෙත යළි සකසන්න",
   "lang_demopack_title": "ඔබේ වෙළඳ ක්ෂේත්‍රය සඳහා ආදර්ශ දත්ත",
   "lang_denomination": "නෝට්ටු වර්ගය",
+  "lang_denominations": "නෝට්ටු සහ කාසි ගණන් කරන්න",
   "lang_denomination_fields": "මුදල් නෝට්ටු වර්ග",
   "lang_denomination_fields_2": "නෝට්ටු වර්ග ක්ෂේත්‍ර",
   "lang_description": "විස්තරය",

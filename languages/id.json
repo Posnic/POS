@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Pembayaran tunai",
+  "lang_modern_cash_due": "Dibayar tunai",
+  "lang_modern_confirm_cash": "Konfirmasi tunai",
   "lang_modern_cart": "Keranjang",
   "lang_modern_view_cart": "Lihat keranjang",
   "lang_sale_layout": "Tata letak penjualan",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "Atur ulang ke contoh baru",
   "lang_demopack_title": "Data contoh untuk jenis usaha Anda",
   "lang_denomination": "PECAHAN",
+  "lang_denominations": "Hitung per pecahan",
   "lang_denomination_fields": "Pecahan uang tunai",
   "lang_denomination_fields_2": "Kolom pecahan uang",
   "lang_description": "Deskripsi",

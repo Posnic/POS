@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Contante betaling",
+  "lang_modern_cash_due": "Contant te betalen",
+  "lang_modern_confirm_cash": "Contante betaling bevestigen",
   "lang_modern_cart": "Winkelwagen",
   "lang_modern_view_cart": "Winkelwagen bekijken",
   "lang_sale_layout": "Verkoopweergave",
@@ -1314,6 +1317,7 @@
   "lang_demoremove_text": "De voorbeeldproducten, -verkopen, -inkopen, -offertes, -klanten en -leveranciers gaan weg. Niets dat u zelf hebt gemaakt wordt verwijderd, en een voorbeeld dat u hebt bewerkt, verkocht of ontvangen blijft - dat is nu uw record.",
   "lang_demoremove_title": "Klaar met de voorbeelden?",
   "lang_denomination": "COUPURES",
+  "lang_denominations": "Biljetten en munten tellen",
   "lang_denomination_fields": "Coupures",
   "lang_denomination_fields_2": "Coupurevelden",
   "lang_description": "Omschrijving",

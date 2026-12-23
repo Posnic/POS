@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Pago en efectivo",
+  "lang_modern_cash_due": "A pagar en efectivo",
+  "lang_modern_confirm_cash": "Confirmar efectivo",
   "lang_modern_cart": "Carrito",
   "lang_modern_view_cart": "Ver carrito",
   "lang_sale_layout": "Diseño de venta",
@@ -809,6 +812,7 @@
   "lang_demopack_reset": "Restablecer con muestras nuevas",
   "lang_demopack_title": "Datos de muestra para su tipo de negocio",
   "lang_denomination": "DENOMINACIÓN",
+  "lang_denominations": "Contar billetes y monedas",
   "lang_denomination_fields": "Denominaciones de efectivo",
   "lang_denomination_fields_2": "Campos de denominación",
   "lang_description": "Descripción",

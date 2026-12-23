@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Πληρωμή με μετρητά",
+  "lang_modern_cash_due": "Ποσό σε μετρητά",
+  "lang_modern_confirm_cash": "Επιβεβαίωση μετρητών",
   "lang_modern_cart": "Καλάθι",
   "lang_modern_view_cart": "Προβολή καλαθιού",
   "lang_sale_layout": "Διάταξη πώλησης",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Τα δείγματα προϊόντων, οι πωλήσεις, οι αγορές, οι προσφορές, οι πελάτες και οι προμηθευτές πηγαίνουν.",
   "lang_demoremove_title": "Τελείωσες με τα δείγματα;",
   "lang_denomination": "ΟΝΟΜΑΣΊΑ",
+  "lang_denominations": "Καταμέτρηση ανά αξία",
   "lang_denomination_fields": "Ονομαστικές αξίες μετρητών",
   "lang_denomination_fields_2": "Πεδία ονομαστικής αξίας",
   "lang_description": "ΠΕΡΙΓΡΑΦΗ",

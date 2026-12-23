@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "नगद भुक्तानी",
+  "lang_modern_cash_due": "तिर्नुपर्ने नगद",
+  "lang_modern_confirm_cash": "नगद पुष्टि गर्नुहोस्",
   "lang_modern_cart": "कार्ट",
   "lang_modern_view_cart": "कार्ट हेर्नुहोस्",
   "lang_sale_layout": "बिक्री स्क्रिनको ढाँचा",
@@ -833,6 +836,7 @@
   "lang_demopack_reset": "नयाँ नमुनामा रिसेट गर्नुहोस्",
   "lang_demopack_title": "तपाईंको व्यवसायका लागि नमुना डेटा",
   "lang_denomination": "मूल्यवर्ग",
+  "lang_denominations": "नोट र सिक्का गन्नुहोस्",
   "lang_denomination_fields": "नगद मूल्यवर्ग",
   "lang_denomination_fields_2": "मूल्यवर्ग फिल्डहरू",
   "lang_description": "विवरण",

@@ -35,7 +35,7 @@ export function savedPreview({root,search,saved,priced,status,mobileStatus,total
             append(paid,'dd',money(value));
         }
         if(change>0 && payments.Cash>0){
-            append(paid,'dt',t('lang_modern_cash_received','Cash received'));
+            append(paid,'dt',t('lang_cash_received','Cash received'));
             append(paid,'dd',money(payments.Cash+change));
             append(paid,'dt',t('lang_captain_change_to_return','Change to return'));
             append(paid,'dd',money(change));

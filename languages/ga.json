@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Íocaíocht airgid thirim",
+  "lang_modern_cash_due": "Le híoc in airgead tirim",
+  "lang_modern_confirm_cash": "Deimhnigh íocaíocht airgid thirim",
   "lang_modern_cart": "Ciseán",
   "lang_modern_view_cart": "Féach ar an gciseán",
   "lang_sale_layout": "Leagan amach díolacháin",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Téann na táirgí samplacha, díolacháin, ceannacháin, luachana, custaiméirí agus soláthraithe.",
   "lang_demoremove_title": "Críochnaithe leis na samplaí?",
   "lang_denomination": "AINMNÍOCHT",
+  "lang_denominations": "Comhair nótaí agus boinn",
   "lang_denomination_fields": "Ainmníochtaí Airgid",
   "lang_denomination_fields_2": "Réimsí Ainmnithe",
   "lang_description": "Cur síos",

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Paiement en espèces",
+  "lang_modern_cash_due": "À régler en espèces",
+  "lang_modern_confirm_cash": "Confirmer les espèces",
   "lang_modern_cart": "Panier",
   "lang_modern_view_cart": "Voir le panier",
   "lang_sale_layout": "Vue de vente",
@@ -820,6 +823,7 @@
   "lang_demopack_reset": "Réinitialiser avec de nouveaux exemples",
   "lang_demopack_title": "Données d'exemple pour votre activité",
   "lang_denomination": "COUPURES",
+  "lang_denominations": "Compter les billets et pièces",
   "lang_denomination_fields": "Coupures",
   "lang_denomination_fields_2": "Champs de coupures",
   "lang_description": "Description",

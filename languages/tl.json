@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Bayad na cash",
+  "lang_modern_cash_due": "Babayaran nang cash",
+  "lang_modern_confirm_cash": "Kumpirmahin ang cash",
   "lang_modern_cart": "Cart",
   "lang_modern_view_cart": "Tingnan ang cart",
   "lang_sale_layout": "Ayos ng bentahan",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Pumunta ang mga sample na produkto, benta, pagbili, mga quote, mga customer at supplier.",
   "lang_demoremove_title": "Tapos na sa mga sample?",
   "lang_denomination": "DENOMINASYON",
+  "lang_denominations": "Bilangin ang mga perang papel at barya",
   "lang_denomination_fields": "Mga Denominasyon ng Cash",
   "lang_denomination_fields_2": "Mga Patlang ng Denominasyon",
   "lang_description": "Paglalarawan",

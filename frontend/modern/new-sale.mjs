@@ -1,4 +1,4 @@
-import { cartLabels } from './layout.labels.mjs';
+import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount } from './keyboard.mjs';
 import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
@@ -142,6 +142,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
+    const cashText=cashLabels(t);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
     get('header span').textContent = t('lang_new_sale', 'New sale');
     function headerAction(id,label) {
@@ -163,8 +164,8 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     get('.customer-label').textContent = t('lang_newcustomer_title', 'Customer');
     get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
     get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
-    get('#change-panel label').firstChild.nodeValue = t('lang_modern_cash_received', 'Cash received');
-    get('#split-due span').textContent = t('lang_modern_cash_due', 'Cash due');
+    get('#change-panel label').firstChild.nodeValue = t('lang_cash_received', 'Cash received');
+    get('#split-due span').textContent = cashText.due;
     const walkIn = t('lang_walk_in_customer', 'Walk-in');
     customer.options[0].textContent = walkIn;
     const {title:cartTitle,view:viewCart} = cartLabels(t);
@@ -1199,15 +1200,15 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
                 const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
                 const credit=quote.credit={cash:minor/scaleMoney,paid:paid/scaleMoney,
                     due:(Math.round(due*scaleMoney)-minor)/scaleMoney};
-                tender(t('lang_modern_cash_received', 'Cash received'),credit.cash);
+                tender(t('lang_cash_received', 'Cash received'),credit.cash);
                 tender(t('lang_balance_due_2', 'Balance due'),credit.due);
                 confirm.textContent=paid?t('lang_modern_partial', 'Confirm partial payment'):t('lang_modern_record_unpaid', 'Record unpaid sale');
             }
             return;
         }
         const zero=quote.total===0;
-        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
-        confirm.textContent=zero?t('lang_finish','Complete sale'):selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
+        get('#cash-title').textContent=zero?t('lang_modern_no_payment_due','No payment due'):selected?'Wallet payment':cashText.payment;
+        confirm.textContent=zero?t('lang_finish','Complete sale'):selected ? (due?'Confirm wallet and cash':'Confirm wallet') : cashText.confirm;
         if(manual){
             get('#cash-title').textContent='Record payments';
             confirm.textContent=t('lang_modern_confirm_payments','Confirm payments');
@@ -1218,7 +1219,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             for(const [method,value] of Object.entries(manual.allocation))
                 if(method!=='Cash') tender(method,value);
         }
-        if(!manual) tender(zero?t('lang_balance_due_2','Total due'):t('lang_modern_cash_due', 'Cash due'),due);
+        if(!manual) tender(zero?t('lang_balance_due_2','Total due'):cashText.due,due);
         if(!changePanel.hidden) {
             if(!cashEdited) given.value=amounts.format(due);
             checkCash();
@@ -1478,7 +1479,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             quote.done?.();
             drawer?.afterSale(saved);
             uncertain = false;
-            confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
+            confirm.textContent = cashText.confirm;
             dialog.close();
             resetCart();
             if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
@@ -1514,7 +1515,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             if (declined) {
                 uncertain=false;
                 quote.key=crypto.randomUUID();
-                confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
+                confirm.textContent=cashText.confirm;
             }
             if (declined && error.stockRefused && !quote.fromQuotation) {
                 dialog.close();

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Staðgreiðsla í reiðufé",
+  "lang_modern_cash_due": "Til greiðslu í reiðufé",
+  "lang_modern_confirm_cash": "Staðfesta reiðufé",
   "lang_modern_cart": "Karfa",
   "lang_modern_view_cart": "Skoða körfu",
   "lang_sale_layout": "Söluyfirlit",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Sýnishornið vörur, sala, kaup, tilvitnanir, viðskiptavinir og birgjar fara.",
   "lang_demoremove_title": "Lokið með sýnunum?",
   "lang_denomination": "NAFNGIFT",
+  "lang_denominations": "Telja seðla og mynt",
   "lang_denomination_fields": "Reiðufé",
   "lang_denomination_fields_2": "Nafngiftarreitir",
   "lang_description": "Lýsing",
