@@ -156,7 +156,7 @@ test('sale-success hooks open independently of printing, excluding KOT edits and
       line.includes("toLowerCase() === 'add' && response.data.sales_id"),
     );
   assert(hook);
-  for (const process of ['Add', 'add', 'KOT', 'PartialReturn', 'FullReturn', 'Edit']) {
+  for (const process of [undefined, null, '', 'Add', 'add', 'KOT', 'PartialReturn', 'FullReturn', 'Edit']) {
     const opened = [];
     vm.runInNewContext(hook, {
       PosnicPro: {
@@ -164,7 +164,7 @@ test('sale-success hooks open independently of printing, excluding KOT edits and
       },
       response: { data: { sales_id: 'saved-sale', print: false } },
     });
-    assert.equal(opened.length, process.toLowerCase() === 'add' ? 1 : 0, process);
+    assert.equal(opened.length, !process || process.toLowerCase() === 'add' ? 1 : 0, String(process));
   }
   const settlement = code
     .split('\n')

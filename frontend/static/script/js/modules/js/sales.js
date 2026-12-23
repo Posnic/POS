@@ -4770,7 +4770,9 @@ PosnicPro.sales.addSale = {
                         // reconciliation if storage or the signed-in account changed.
                         console.warn('Order journal confirmation remains pending:', error.message);
                     }
-                    if (String(PosnicPro.sales.saleProcess).toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openPaidDrawer(response.data);
+                    // Classic leaves saleProcess unset on a normal counter sale. As on the server,
+                    // default to Add. openPaidDrawer still requires the fresh response marker.
+                    if (String(PosnicPro.sales.saleProcess || 'Add').toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openPaidDrawer(response.data);
                     PosnicPro.sales.resetOrderRequest();
                     if (PosnicPro.businessApproval) PosnicPro.businessApproval.saved();
                     // Stock just changed on the server; cached items are stale.
