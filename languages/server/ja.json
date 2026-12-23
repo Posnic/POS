@@ -1190,6 +1190,7 @@
   "The campaign budget and redemption rules are fixed. Create a new code to change them.": "キャンペーンの予算と引き換えルールは決まっています。新しいコードを作成して変更してください。",
   "The cart or offer changed. Apply the coupon again before payment.": "カートまたはオファーが変更されました。支払いの前にクーポンを再度適用してください。",
   "The catalog changed during import. ": "インポート中にカタログが変更されました。",
+  "The catalogue discount changed. Refresh the item before saving.": "カタログの割引が変更されました。保存する前に商品情報を再読み込みしてください。",
   "The customer report changed. Run it again before downloading.": "顧客レポートが変更されました。ダウンロードする前にもう一度実行してください。",
   "The figures changed. Run the health report again before downloading.": "数字が変わった。ダウンロードする前に、ヘルスレポートを再度実行してください。",
   "The invoice balance changed. Refresh and review the payment.": "請求書の残高が変更されました。支払いを更新して確認してください。",
