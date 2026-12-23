@@ -82,6 +82,7 @@ const saleItemSchema = new mongoose.Schema(
     translations: { type: [{ _id: false, locale: String, name: String }], default: undefined },
 
     // PHP-compatible item-level mirror fields (from Api/src/model/sales_model.php::$itemsale)
+    receipt_mrp: { type: Number, min: 0 },
     sale_inline_item_price: {
       type: Number,
       default: 0,
@@ -1015,6 +1016,7 @@ saleSchema.pre('save', async function () {
               item_base_price: src.item_base_price,
             }
           : {}),
+        ...(src.receipt_mrp > 0 ? { receipt_mrp: src.receipt_mrp } : {}),
         sale_inline_item_price: src.sale_inline_item_price != null ? src.sale_inline_item_price : 0,
         sale_inline_discount_value:
           src.sale_inline_discount_value != null ? src.sale_inline_discount_value : 0,

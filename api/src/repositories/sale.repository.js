@@ -540,6 +540,7 @@ class SalesRepository {
 
       doc.customer_print = customer_print;
       doc.print_logoimg = print_logoimg;
+      doc.print_savings = branchDoc?.print_savings === true;
       doc.print_sale_notes = print_sale_notes;
       doc.receipt_barcode = receipt_barcode;
       // Read the saved footer for every print, including an explicit removal.
@@ -6035,6 +6036,7 @@ class SalesRepository {
             customer_email: '$customer_email',
             customer_address: '$customer_address',
             customer_print: '$customer_print',
+            print_savings: '$print_savings',
             print_sale_notes: '$print_sale_notes',
             sales_description: '$sales_description',
             gst: '$gst',
@@ -6126,6 +6128,7 @@ class SalesRepository {
         customer_email: first.customer_email || '',
         customer_address: first.customer_address || '',
         customer_print: typeof first.customer_print === 'boolean' ? first.customer_print : true,
+        print_savings: first.print_savings === true,
         print_sale_notes: first.print_sale_notes === true,
         sales_description: first.sales_description || '',
         gst: first.gst || '',

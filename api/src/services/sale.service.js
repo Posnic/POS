@@ -914,6 +914,12 @@ const processSale = async (
         total: itemDiscountAmountTotalCalculation,
 
         // Legacy Fields (strict PHP parity with $itemsale structure)
+        // Snapshot the catalogue value in the sold unit. Never accept receipt MRP from checkout.
+        ...(previousLine
+          ? previousLine.receipt_mrp > 0 && { receipt_mrp: previousLine.receipt_mrp }
+          : Number(document.mrp_price) > 0 && {
+              receipt_mrp: Number(document.mrp_price) * unitConversion.factor,
+            }),
         sale_inline_item_price: sellingPrice,
         sale_inline_discount_value: discountAmount,
         sale_inline_discount_pervalue: discountPercentage,

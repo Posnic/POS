@@ -811,6 +811,7 @@ function receiptDocument(sale, branch, bill) {
     'customer_print',
     'receipt_barcode',
     'print_sale_notes',
+    'print_savings',
     'print_url',
     'print_type',
     'print_width',
