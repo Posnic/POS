@@ -4,7 +4,7 @@ import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
 import { offerInvoicePayment } from './invoice-payment.mjs';
 
 // A historical quote number can identify multiple documents.
-export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
+export function mountDocumentBrowser(root,{invoices=false,branchCountry,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
     const open=document.createElement('button');
     const kind=invoices?'invoice':'quote';
     open.id='saved-'+kind+'s';
@@ -682,7 +682,7 @@ export function mountDocumentBrowser(root,{invoices=false,client,on,t,money,amou
                 detail.append(node('strong',t('lang_invoice_cancel_reason','Cancellation reason')),reason);
             }
             if(invoices && (q.collectible || q.check))offerInvoicePayment({
-                q,detail,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
+                q,detail,branchCountry,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
             });
             status.textContent='';
             detail.hidden=false;
