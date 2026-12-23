@@ -223,10 +223,24 @@ function parse(question) {
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
   if (tax) return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
-  const inclusive = text.match(
-    /\s+(?:including|inclusive of|inclusive|with)\s+(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
+  const taxSuffix = text.match(
+    /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
   );
-  let itemText = inclusive ? text.slice(0, inclusive.index) : text;
+  const exclusive =
+    taxSuffix && /^(?:plus|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
+  let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
+  if (/^(?:add|create) /i.test(itemText))
+    itemText = itemText
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(
+        /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
+        ' '
+      )
+      .replace(
+        /\s+(?:with )?(?:selling )?price\s*(?:of |is |[:=]\s*)?(?=(?:rs\.?|inr|₹|\d))/i,
+        ' price '
+      );
   // Treat an unspecified product as a missing target, never as a literal catalog name.
   const fieldRequest =
     /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?))?[.!]?$/i.exec(
@@ -244,7 +258,7 @@ function parse(question) {
       itemText
     );
   if (costRequest) {
-    if (inclusive) return null;
+    if (taxSuffix) return null;
     itemText = 'Edit ' + (costRequest[1] || costRequest[2]) + ' to ' + costRequest[3];
   } else if (/^(?:change|edit|update)\b.*\b(?:cost|purchase price|buying price)\b/i.test(itemText))
     return null;
@@ -256,7 +270,7 @@ function parse(question) {
   const currency = aliases.get(token) || token;
   if (currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
-  if (inclusive && kind !== 'create') return null;
+  if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
   if (
     kind === 'create' &&
@@ -270,7 +284,12 @@ function parse(question) {
   return {
     kind,
     name,
-    ...(inclusive ? { inclusive: true, taxChoice: inclusive[1] || inclusive[2] || null } : {}),
+    ...(taxSuffix
+      ? {
+          ...(exclusive ? { exclusive: true } : { inclusive: true }),
+          taxChoice: taxSuffix[3] || taxSuffix[4] || null,
+        }
+      : {}),
     ...(sku ? { sku: sku[1].trim() } : {}),
     amount: Number(match[4] || match[5]),
     currency,
@@ -723,7 +742,13 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
       : price == null || Number(price) !== op.amount
         ? ' To change it, ask “Edit ' + item.name + ' to ' + currency + ' ' + op.amount + '”.'
         : '');
-  return { intent: 'catalog_existing', answer, conversation_id, itemId: String(item._id) };
+  return {
+    intent: 'catalog_existing',
+    catalogItemName: item.name,
+    answer,
+    conversation_id,
+    itemId: String(item._id),
+  };
 }
 
 async function itemTax(db, req, choice) {
@@ -782,7 +807,11 @@ function reviewDetails(op, branch, item, currency) {
         currency,
         amount: op.amount,
         stock: 0,
-        ...(op.inclusive ? { includedTax: op.taxName + ' (' + op.taxRate + '%)' } : {}),
+        ...(op.exclusive
+          ? { additionalTax: op.taxName + ' (' + op.taxRate + '%)' }
+          : op.inclusive
+            ? { includedTax: op.taxName + ' (' + op.taxRate + '%)' }
+            : {}),
       };
     default:
       return null;
@@ -1148,7 +1177,7 @@ async function propose(req, question, op) {
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
-  if (op.inclusive) {
+  if (op.inclusive || op.exclusive) {
     const rates = await itemTax(db, req, op.taxChoice);
     if (!op.taxChoice || rates.length !== 1) {
       const available = op.taxChoice ? await itemTax(db, req, null) : rates;
@@ -1168,7 +1197,7 @@ async function propose(req, question, op) {
           currency +
           ' ' +
           op.amount +
-          ' including tax. ' +
+          (op.exclusive ? ' plus tax. ' : ' including tax. ') +
           (op.taxChoice ? 'That rate did not identify a single outlet tax. ' : '') +
           'Which configured tax should I use?' +
           (options.length
@@ -1176,7 +1205,10 @@ async function propose(req, question, op) {
             : ' Set up a tax rate for this outlet first.'),
       };
       if (!conversation_id)
-        data.answer += ' Repeat the item request with the rate, for example “including 5% tax”.';
+        data.answer +=
+          ' Repeat the item request with the rate, for example “' +
+          (op.exclusive ? 'plus' : 'including') +
+          ' 5% tax”.';
       await platform.saveMessage(req, conversation_id, 'assistant', data);
       return data;
     }
@@ -1220,7 +1252,11 @@ async function propose(req, question, op) {
     conversation_id,
     expires: new Date(Date.now() + 600000),
   });
-  if (['create', 'customer'].includes(op.kind) && (await access.get(req)) === 'auto') {
+  if (
+    !op.exclusive &&
+    ['create', 'customer'].includes(op.kind) &&
+    (await access.get(req)) === 'auto'
+  ) {
     const saved = await applyReview(req, String(insertedId), true);
     if (saved)
       return {
@@ -1266,7 +1302,13 @@ async function propose(req, question, op) {
                     currency +
                     ' ' +
                     op.amount +
-                    (op.inclusive ? ' including ' + op.taxName + ' (' + op.taxRate + '%)' : '') +
+                    (op.inclusive || op.exclusive
+                      ? (op.exclusive ? ' plus ' : ' including ') +
+                        op.taxName +
+                        ' (' +
+                        op.taxRate +
+                        '%)'
+                      : '') +
                     ' with zero opening stock'
                   : (op.kind === 'cost' ? 'Change purchase cost for ' : 'Change ') +
                     item.name +
@@ -2026,7 +2068,7 @@ async function applyReview(req, id, automatic) {
     const model = require('../controllers/settings.controller').createModelWithContext(req);
     result = await model.addTaxModel({ tax_name: op.name, tax_value: String(op.amount) });
   } else if (op.kind === 'create') {
-    if (op.inclusive) {
+    if (op.inclusive || op.exclusive) {
       const currentTax = await db.collection('grouptax').findOne({
         ...scope,
         _id: new ObjectId(op.taxId),
@@ -2042,12 +2084,12 @@ async function applyReview(req, id, automatic) {
       data: {
         name: op.name,
         selling_price: op.amount,
-        ...(op.inclusive
+        ...(op.inclusive || op.exclusive
           ? {
               tax: op.taxRate,
               tax_name: op.taxName,
               tax_id: op.taxId,
-              tax_type: 'inclusive',
+              tax_type: op.exclusive ? 'exclusive' : 'inclusive',
               tax_method: 'default',
             }
           : {}),
