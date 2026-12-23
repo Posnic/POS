@@ -5609,6 +5609,7 @@ test('unmatched operational questions do not become a shop total or a manual exc
 test('item requests after sales distinguish catalog presence, opening stock and tax on top',async()=>{
   await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
   const sales=await ask('what is the sales today ?');
+  assert.equal(sales.intent,'sales');assert.match(sales.answer,/Sales for today/i);
   const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
   const start=await chat('add coke to the items price 40rs plus tax');
   assert.match(start.answer,/coke at INR 40 plus tax.*Which configured tax/i);
