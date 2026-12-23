@@ -1,8 +1,8 @@
 * {box-sizing:border-box}
-body {
+body {margin:0}
+#basket-screen {
     --bg:var(--theme-body-bg,#fcfaf4);
     --fg:var(--theme-text-primary,#1b302c);
-    --muted:var(--fg);
     --edge:var(--theme-border-color,#d8ded6);
     --accent:color-mix(in srgb,var(--theme-primary-color,#1a523e) 13%,var(--bg));
     --accentink:var(--fg);
@@ -38,7 +38,7 @@ footer span {font-size:clamp(23px,3vw,44px);font-weight:600}
 .notice {font-size:clamp(22px,3vw,50px);margin-top:13vh;text-align:center}
 .notice p {font-size:.74em}
 @media(max-width:640px){
-    body {font-size:15px}
+    #basket-screen {font-size:15px}
     .row {grid-template-columns:1fr 13% 30%;font-size:18px}
     .row>*:nth-child(3) {display:none}
     .sub,header,.counts span {font-size:1em}

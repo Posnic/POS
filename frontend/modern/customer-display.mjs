@@ -32,15 +32,18 @@ function row(values,cls){
 }
 function render(data){
     if(data.kind==='stop')return disconnected();
+    if(data.kind==='theme'){
+        for(const [name,value] of Object.entries(data.theme)){
+            if(value)document.documentElement.style.setProperty('--theme-'+name,value);
+        }
+        return;
+    }
     if(data.kind==='hello'){
         labels=data.labels;
         document.documentElement.lang=data.locale;
         document.documentElement.dir=data.dir;
         document.querySelector('header strong').textContent=data.shop;
         document.querySelector('header span').textContent=data.registerName||'';
-        for(const [name,value] of Object.entries(data.theme)){
-            if(value)document.body.style.setProperty('--theme-'+name,value);
-        }
         online=true;
         return;
     }

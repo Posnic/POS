@@ -28,9 +28,23 @@ export function connectDisplay({button,root,signal,check,read,t,locale,shop,regi
     const label=t('lang_customerview_title','Customer Display');
     button.textContent=label;
     button.hidden=false;
-    let channel,timer,deadline,connected=false,lastPaid;
+    let channel,timer,deadline,observer,connected=false,lastPaid;
+    function syncTheme(){
+        if(!connected)return;
+        const style=getComputedStyle(root);
+        const theme={
+            'text-primary':style.color,'body-bg':style.backgroundColor,
+            'font-family':style.fontFamily,'font-weight':style.fontWeight,
+            'primary-color':style.getPropertyValue('--theme-primary-color').trim(),
+            'border-color':style.getPropertyValue('--theme-border-color').trim()
+        };
+        channel.postMessage({kind:'theme',theme});
+    }
     function stop(){
         clearTimeout(timer);
+        observer?.disconnect();
+        observer=null;
+        lastPaid=null;
         connected=false;
         button.textContent=label;
         button.setAttribute('aria-pressed','false');
@@ -77,12 +91,11 @@ export function connectDisplay({button,root,signal,check,read,t,locale,shop,regi
                 connected=true;
                 deadline=Date.now()+10000;
                 button.textContent=t('lang_stop','Stop')+' · '+label;
-                const style=getComputedStyle(root);
-                const theme={};
-                for(const key of ['card-bg','text-primary','border-color','body-bg','primary-color','font-family','font-weight']){
-                    theme[key]=style.getPropertyValue('--theme-'+key).trim();
-                }
-                port.postMessage({kind:'hello',shop,registerName,locale,dir:document.documentElement.dir,theme,
+                syncTheme();
+                observer?.disconnect();
+                observer=new MutationObserver(syncTheme);
+                observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-theme']});
+                port.postMessage({kind:'hello',shop,registerName,locale,dir:document.documentElement.dir,
                     labels:[t('lang_display_basket','Your basket'),t('lang_item','Item'),t('lang_qty','Qty'),
                         t('lang_price_title','Price'),t('lang_amount','Amount'),t('lang_display_due','Total due'),
                         t('lang_sale_empty','Sale order empty'),t('lang_loading_3','Loading…'),
