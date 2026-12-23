@@ -17,3 +17,12 @@ export function cartLabels(t) {
         view:t('lang_modern_view_cart', 'View cart')
     };
 }
+
+export function cashLabels(t) {
+    return {
+        payment:t('lang_modern_cash_payment', 'Cash payment'),
+        due:t('lang_modern_cash_due', 'Cash due'),
+        confirm:t('lang_modern_confirm_cash', 'Confirm cash'),
+        denominations:t('lang_denominations', 'Count denominations')
+    };
+}

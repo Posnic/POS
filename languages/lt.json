@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Mokėjimas grynaisiais",
+  "lang_modern_cash_due": "Mokėti grynaisiais",
+  "lang_modern_confirm_cash": "Patvirtinti grynuosius",
   "lang_modern_cart": "Krepšelis",
   "lang_modern_view_cart": "Peržiūrėti krepšelį",
   "lang_sale_layout": "Pardavimo rodinys",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Pavyzdžių produktai, pardavimai, pirkimai, citatos, klientai ir tiekėjai eina.",
   "lang_demoremove_title": "Baigėte su pavyzdžiais?",
   "lang_denomination": "NOMINALAS",
+  "lang_denominations": "Skaičiuoti pagal nominalą",
   "lang_denomination_fields": "Grynųjų pinigų nominalai",
   "lang_denomination_fields_2": "Nominaliniai laukai",
   "lang_description": "Aprašymas",

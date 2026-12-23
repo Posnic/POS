@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Оплата наличными",
+  "lang_modern_cash_due": "К оплате наличными",
+  "lang_modern_confirm_cash": "Подтвердить наличные",
   "lang_modern_cart": "Корзина",
   "lang_modern_view_cart": "Открыть корзину",
   "lang_sale_layout": "Вид экрана продажи",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "Образцы продукции, продажи, покупки, предложения, клиенты и поставщики идут в путь.",
   "lang_demoremove_title": "Закончили с образцами?",
   "lang_denomination": "НОМИНАЛ",
+  "lang_denominations": "Посчитать по номиналам",
   "lang_denomination_fields": "Наличные деноминации",
   "lang_denomination_fields_2": "Поля номиналов",
   "lang_description": "Описание",

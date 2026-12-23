@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Pagamento in contanti",
+  "lang_modern_cash_due": "Da pagare in contanti",
+  "lang_modern_confirm_cash": "Conferma contanti",
   "lang_modern_cart": "Carrello",
   "lang_modern_view_cart": "Visualizza carrello",
   "lang_sale_layout": "Vista di vendita",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "Ripristina esempi nuovi",
   "lang_demopack_title": "Dati di esempio per il tuo settore",
   "lang_denomination": "TAGLIO",
+  "lang_denominations": "Conta banconote e monete",
   "lang_denomination_fields": "Tagli di cassa",
   "lang_denomination_fields_2": "Campi dei tagli di cassa",
   "lang_description": "Descrizione",

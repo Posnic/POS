@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "ਨਕਦ ਭੁਗਤਾਨ",
+  "lang_modern_cash_due": "ਦੇਣਯੋਗ ਨਕਦੀ",
+  "lang_modern_confirm_cash": "ਨਕਦੀ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
   "lang_modern_cart": "ਕਾਰਟ",
   "lang_modern_view_cart": "ਕਾਰਟ ਵੇਖੋ",
   "lang_sale_layout": "ਵਿਕਰੀ ਸਕ੍ਰੀਨ ਦੀ ਬਣਤਰ",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "ਨਮੂਨਾ ਉਤਪਾਦ, ਵਿਕਰੀ, ਖਰੀਦਦਾਰੀ, ਹਵਾਲੇ, ਗਾਹਕ ਅਤੇ ਸਪਲਾਇਰ ਜਾਂਦੇ ਹਨ.",
   "lang_demoremove_title": "ਨਮੂਨਿਆਂ ਨਾਲ ਖਤਮ ਹੋ ਗਿਆ?",
   "lang_denomination": "ਸੰਪਤੀ",
+  "lang_denominations": "ਨੋਟ ਅਤੇ ਸਿੱਕੇ ਗਿਣੋ",
   "lang_denomination_fields": "ਨਕਦ ਸੰਪਤੀ",
   "lang_denomination_fields_2": "ਸੰਪਤੀ ਖੇਤਰ",
   "lang_description": "ਵੇਰਵਾ",

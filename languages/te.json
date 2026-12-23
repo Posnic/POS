@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "నగదు చెల్లింపు",
+  "lang_modern_cash_due": "చెల్లించాల్సిన నగదు",
+  "lang_modern_confirm_cash": "నగదును నిర్ధారించండి",
   "lang_modern_cart": "కార్ట్",
   "lang_modern_view_cart": "కార్ట్ చూడండి",
   "lang_sale_layout": "అమ్మకపు తెర అమరిక",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "కొత్త నమూనాలకు రీసెట్ చేయి",
   "lang_demopack_title": "మీ వ్యాపార రకానికి నమూనా డేటా",
   "lang_denomination": "డినామినేషన్",
+  "lang_denominations": "నోట్లు, నాణేలు లెక్కించండి",
   "lang_denomination_fields": "నగదు డినామినేషన్లు",
   "lang_denomination_fields_2": "డినామినేషన్ ఫీల్డ్‌లు",
   "lang_description": "వివరణ",

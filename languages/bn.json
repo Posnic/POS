@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "নগদ পরিশোধ",
+  "lang_modern_cash_due": "নগদ দিতে হবে",
+  "lang_modern_confirm_cash": "নগদ প্রাপ্তি নিশ্চিত করুন",
   "lang_modern_cart": "কার্ট",
   "lang_modern_view_cart": "কার্ট দেখুন",
   "lang_sale_layout": "বিক্রয় পর্দার বিন্যাস",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "নমুনা পণ্য, বিক্রয়, ক্রয়, উদ্ধৃতি, গ্রাহক এবং সরবরাহকারী চলে যায়।",
   "lang_demoremove_title": "নমুনা দিয়ে শেষ?",
   "lang_denomination": "সম্প্রদায়",
+  "lang_denominations": "নোট ও কয়েন গুনুন",
   "lang_denomination_fields": "নগদ ডেনোমিনেশন",
   "lang_denomination_fields_2": "ডেনোমিনেশন ক্ষেত্র",
   "lang_description": "বর্ণনা",

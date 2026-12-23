@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Malipo taslimu",
+  "lang_modern_cash_due": "Kiasi cha kulipa taslimu",
+  "lang_modern_confirm_cash": "Thibitisha malipo taslimu",
   "lang_modern_cart": "Kikapu",
   "lang_modern_view_cart": "Angalia kikapu",
   "lang_sale_layout": "Mpangilio wa mauzo",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "Rudisha mifano mipya",
   "lang_demopack_title": "Data ya mfano kwa biashara yako",
   "lang_denomination": "VIPANDE VYA FEDHA",
+  "lang_denominations": "Hesabu noti na sarafu",
   "lang_denomination_fields": "Vipande vya fedha",
   "lang_denomination_fields_2": "Sehemu za vipande vya fedha",
   "lang_description": "Maelezo",

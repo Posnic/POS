@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "રોકડ ચુકવણી",
+  "lang_modern_cash_due": "રોકડ ચૂકવવાની રકમ",
+  "lang_modern_confirm_cash": "રોકડની પુષ્ટિ કરો",
   "lang_modern_cart": "કાર્ટ",
   "lang_modern_view_cart": "કાર્ટ જુઓ",
   "lang_sale_layout": "વેચાણ સ્ક્રીનની ગોઠવણી",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "નમૂના ઉત્પાદનો, વેચાણ, ખરીદી, અવતરણ, ગ્રાહકો અને સપ્લાયર્સ જાય છે.",
   "lang_demoremove_title": "નમૂનાઓ સાથે સમાપ્ત?",
   "lang_denomination": "સંપ્રદાય",
+  "lang_denominations": "નોટ અને સિક્કા ગણો",
   "lang_denomination_fields": "રોકડ સંપ્રદાયો",
   "lang_denomination_fields_2": "સંપ્રદાય ક્ષેત્રો",
   "lang_description": "વર્ણન",

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Barzahlung",
+  "lang_modern_cash_due": "Bar zu zahlen",
+  "lang_modern_confirm_cash": "Barzahlung bestätigen",
   "lang_modern_cart": "Warenkorb",
   "lang_modern_view_cart": "Warenkorb anzeigen",
   "lang_sale_layout": "Verkaufsansicht",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "Auf neue Beispiele zurücksetzen",
   "lang_demopack_title": "Beispieldaten für Ihre Branche",
   "lang_denomination": "STÜCKELUNG",
+  "lang_denominations": "Scheine und Münzen zählen",
   "lang_denomination_fields": "Stückelung",
   "lang_denomination_fields_2": "Stückelungsfelder",
   "lang_description": "Beschreibung",

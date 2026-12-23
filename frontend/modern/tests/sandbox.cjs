@@ -127,6 +127,10 @@ async function run(){
             await page.keyboard.type('00');
             assert.match(await page.$eval('#change-result',e=>e.textContent),/60/);
             if(process.argv.includes('--wrapped-cash')){
+                const ta=require('../../../languages/ta.json');
+                assert.deepEqual(await page.evaluate(()=>['#cash-title','#cash dl dt:last-of-type',
+                    '#change-panel label','#cash-count summary','#confirm'].map(sel=>document.querySelector(sel).textContent.trim())),
+                    [ta.lang_modern_cash_payment,ta.lang_modern_cash_due,ta.lang_cash_received,ta.lang_denominations,ta.lang_modern_confirm_cash]);
                 await page.keyboard.type('000');
                 await page.evaluate(()=>document.fonts.ready);
                 await page.waitForFunction(()=>{

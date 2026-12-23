@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Skaidras naudas maksājums",
+  "lang_modern_cash_due": "Jāmaksā skaidrā naudā",
+  "lang_modern_confirm_cash": "Apstiprināt skaidru naudu",
   "lang_modern_cart": "Grozs",
   "lang_modern_view_cart": "Skatīt grozu",
   "lang_sale_layout": "Pārdošanas skats",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Produktu paraugi, pārdošana, pirkumi, piedāvājumi, klienti un piegādātāji iet.",
   "lang_demoremove_title": "Pabeidzis ar paraugiem?",
   "lang_denomination": "NOMINĀLVĒRTĪBA",
+  "lang_denominations": "Skaitīt pēc nominālvērtības",
   "lang_denomination_fields": "Skaidras naudas nominālvērtības",
   "lang_denomination_fields_2": "Nomināllauki",
   "lang_description": "Apraksts",

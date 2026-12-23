@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "نقد ادائیگی",
+  "lang_modern_cash_due": "واجب الادا نقد رقم",
+  "lang_modern_confirm_cash": "نقد رقم کی تصدیق کریں",
   "lang_modern_cart": "ٹوکری",
   "lang_modern_view_cart": "ٹوکری دیکھیں",
   "lang_sale_layout": "فروخت کی اسکرین کی ترتیب",
@@ -1251,6 +1254,7 @@
   "lang_demoremove_text": "نمونہ مصنوعات، فروخت، خریداری، حوالہ جات، صارفین اور سپلائرز جاتے ہیں۔",
   "lang_demoremove_title": "نمونوں کے ساتھ ختم ہوا؟",
   "lang_denomination": "مذہب",
+  "lang_denominations": "نوٹ اور سکے گنیں",
   "lang_denomination_fields": "نقد مذاہب",
   "lang_denomination_fields_2": "مناظم فیلڈز",
   "lang_description": "تفصیل",

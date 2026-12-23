@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Platba v hotovosti",
+  "lang_modern_cash_due": "K úhradě v hotovosti",
+  "lang_modern_confirm_cash": "Potvrdit hotovost",
   "lang_modern_cart": "Košík",
   "lang_modern_view_cart": "Zobrazit košík",
   "lang_sale_layout": "Rozložení prodeje",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Ukázkové produkty, prodej, nákupy, nabídky, zákazníci a dodavatelé jdou.",
   "lang_demoremove_title": "Skončil jste se vzorky?",
   "lang_denomination": "DENOMINACE",
+  "lang_denominations": "Počítat podle nominálů",
   "lang_denomination_fields": "Peněžní nominální hodnoty",
   "lang_denomination_fields_2": "Pole nominální hodnoty",
   "lang_description": "Popis",

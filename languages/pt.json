@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Pagamento em dinheiro",
+  "lang_modern_cash_due": "A pagar em dinheiro",
+  "lang_modern_confirm_cash": "Confirmar pagamento em dinheiro",
   "lang_modern_cart": "Carrinho",
   "lang_modern_view_cart": "Ver carrinho",
   "lang_sale_layout": "Ecrã de venda",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "Redefinir para exemplos novos",
   "lang_demopack_title": "Dados de exemplo para o seu ramo",
   "lang_denomination": "DENOMINAÇÃO",
+  "lang_denominations": "Contar notas e moedas",
   "lang_denomination_fields": "Denominações de dinheiro",
   "lang_denomination_fields_2": "Campos de denominação",
   "lang_description": "Descrição",

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Thanh toán tiền mặt",
+  "lang_modern_cash_due": "Tiền mặt phải trả",
+  "lang_modern_confirm_cash": "Xác nhận tiền mặt",
   "lang_modern_cart": "Giỏ hàng",
   "lang_modern_view_cart": "Xem giỏ hàng",
   "lang_sale_layout": "Bố cục bán hàng",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "Các sản phẩm mẫu, bán hàng, mua hàng, báo giá, khách hàng và nhà cung cấp đi.",
   "lang_demoremove_title": "Xong với các mẫu?",
   "lang_denomination": "GIÁO PHÁI",
+  "lang_denominations": "Đếm theo mệnh giá",
   "lang_denomination_fields": "Mệnh giá tiền mặt",
   "lang_denomination_fields_2": "Các trường mệnh giá",
   "lang_description": "Mô tả",

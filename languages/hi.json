@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "नकद भुगतान",
+  "lang_modern_cash_due": "नकद देय",
+  "lang_modern_confirm_cash": "नकद की पुष्टि करें",
   "lang_modern_cart": "कार्ट",
   "lang_modern_view_cart": "कार्ट देखें",
   "lang_sale_layout": "बिक्री स्क्रीन का लेआउट",
@@ -903,6 +906,7 @@
   "lang_demoremove_text": "नमूना उत्पाद, बिक्री, खरीद, कोटेशन, ग्राहक और आपूर्तिकर्ता चले जाएँगे। आपका बनाया हुआ कुछ भी नहीं हटता, और जिस नमूने को आपने संपादित किया, बेचा या प्राप्त किया वह रखा जाता है - वह अब आपका रिकॉर्ड है।",
   "lang_demoremove_title": "नमूनों से काम हो गया?",
   "lang_denomination": "मूल्यवर्ग",
+  "lang_denominations": "नोट और सिक्के गिनें",
   "lang_denomination_fields": "नकद मूल्यवर्ग",
   "lang_denomination_fields_2": "मूल्यवर्ग फ़ील्ड",
   "lang_description": "विवरण",

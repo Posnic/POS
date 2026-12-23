@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Sularahamakse",
+  "lang_modern_cash_due": "Tasuda sularahas",
+  "lang_modern_confirm_cash": "Kinnita sularahamakse",
   "lang_modern_cart": "Ostukorv",
   "lang_modern_view_cart": "Vaata ostukorvi",
   "lang_sale_layout": "Müügivaade",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Näidistooted, müük, ostud, hinnapakkumised, kliendid ja tarnijad lähevad.",
   "lang_demoremove_title": "Lõpetatud proovidega?",
   "lang_denomination": "NIMIVÄÄRTUS",
+  "lang_denominations": "Loenda kupüüre ja münte",
   "lang_denomination_fields": "Sularaha nimiväärtused",
   "lang_denomination_fields_2": "Nimeväljad",
   "lang_description": "Kirjeldus",

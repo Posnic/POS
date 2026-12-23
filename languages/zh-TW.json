@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "現金付款",
+  "lang_modern_cash_due": "應付現金",
+  "lang_modern_confirm_cash": "確認收款",
   "lang_modern_cart": "購物車",
   "lang_modern_view_cart": "查看購物車",
   "lang_sale_layout": "銷售畫面配置",
@@ -1241,6 +1244,7 @@
   "lang_demoremove_text": "產品樣品、銷售、購買、報價、客戶和供應商都會出現。",
   "lang_demoremove_title": "完成樣品了嗎？",
   "lang_denomination": "宗派",
+  "lang_denominations": "按面額清點",
   "lang_denomination_fields": "現金面額",
   "lang_denomination_fields_2": "面額欄位",
   "lang_description": "描述",

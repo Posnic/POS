@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Plată în numerar",
+  "lang_modern_cash_due": "De plătit în numerar",
+  "lang_modern_confirm_cash": "Confirmă numerarul",
   "lang_modern_cart": "Coș",
   "lang_modern_view_cart": "Vezi coșul",
   "lang_sale_layout": "Aspectul ecranului de vânzare",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Probele de produse, vânzări, achiziții, cotații, clienți și furnizori merg.",
   "lang_demoremove_title": "Ai terminat cu probele?",
   "lang_denomination": "DENOMINAȚIE",
+  "lang_denominations": "Numără bancnote și monede",
   "lang_denomination_fields": "Denumiri de numerar",
   "lang_denomination_fields_2": "Câmpuri de denumire",
   "lang_description": "Descriere",

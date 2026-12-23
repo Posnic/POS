@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Käteismaksu",
+  "lang_modern_cash_due": "Maksettava käteisellä",
+  "lang_modern_confirm_cash": "Vahvista käteismaksu",
   "lang_modern_cart": "Ostoskori",
   "lang_modern_view_cart": "Näytä ostoskori",
   "lang_sale_layout": "Myyntinäkymä",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Näytetuotteet, myynti, ostot, tarjoukset, asiakkaat ja toimittajat menevät.",
   "lang_demoremove_title": "Oletko valmis näytteiden kanssa?",
   "lang_denomination": "NIMITYS",
+  "lang_denominations": "Laske setelit ja kolikot",
   "lang_denomination_fields": "Käteisnimellisarvot",
   "lang_denomination_fields_2": "Nimelliskentät",
   "lang_description": "Kuvaus",

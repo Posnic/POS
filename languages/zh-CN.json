@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "现金支付",
+  "lang_modern_cash_due": "应付现金",
+  "lang_modern_confirm_cash": "确认收款",
   "lang_modern_cart": "购物车",
   "lang_modern_view_cart": "查看购物车",
   "lang_sale_layout": "销售界面布局",
@@ -1241,6 +1244,7 @@
   "lang_demoremove_text": "示例产品、销售、采购、报价、客户和供应商。",
   "lang_demoremove_title": "样品完成了吗？",
   "lang_denomination": "面值",
+  "lang_denominations": "按面额清点",
   "lang_denomination_fields": "现金面额",
   "lang_denomination_fields_2": "面额字段",
   "lang_description": "描述",

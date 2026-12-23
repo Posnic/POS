@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Kontantbetalning",
+  "lang_modern_cash_due": "Att betala kontant",
+  "lang_modern_confirm_cash": "Bekräfta kontantbetalning",
   "lang_modern_cart": "Varukorg",
   "lang_modern_view_cart": "Visa varukorg",
   "lang_sale_layout": "Försäljningsvy",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Provprodukterna, försäljningen, inköpen, offerten, kunderna och leverantörerna går.",
   "lang_demoremove_title": "Färdig med proverna?",
   "lang_denomination": "VALÖR",
+  "lang_denominations": "Räkna sedlar och mynt",
   "lang_denomination_fields": "Kontantvalörer",
   "lang_denomination_fields_2": "Valörfält",
   "lang_description": "Beskrivning",

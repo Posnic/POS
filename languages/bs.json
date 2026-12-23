@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Gotovinsko plaćanje",
+  "lang_modern_cash_due": "Za platiti gotovinom",
+  "lang_modern_confirm_cash": "Potvrdi gotovinu",
   "lang_modern_cart": "Korpa",
   "lang_modern_view_cart": "Prikaži korpu",
   "lang_sale_layout": "Raspored prodaje",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Uzorci proizvoda, prodaje, kupovine, ponude, kupci i dobavljači idu.",
   "lang_demoremove_title": "Završili ste s uzorcima?",
   "lang_denomination": "DENOMINACIJA",
+  "lang_denominations": "Brojanje po apoenima",
   "lang_denomination_fields": "Novčane denominacije",
   "lang_denomination_fields_2": "Polja denominacije",
   "lang_description": "Opis",

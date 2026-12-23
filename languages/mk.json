@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Плаќање во готово",
+  "lang_modern_cash_due": "За плаќање во готово",
+  "lang_modern_confirm_cash": "Потврди готовина",
   "lang_modern_cart": "Кошничка",
   "lang_modern_view_cart": "Прикажи кошничка",
   "lang_sale_layout": "Распоред за продажба",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Примерокот производи, продажба, набавки, понуди, клиенти и добавувачи одат.",
   "lang_demoremove_title": "Заврши со примероците?",
   "lang_denomination": "ДЕНОМИНАЦИЈА",
+  "lang_denominations": "Броење по апоени",
   "lang_denomination_fields": "Парични апоени",
   "lang_denomination_fields_2": "Полиња за деноминација",
   "lang_description": "Опис",

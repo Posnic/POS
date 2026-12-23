@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "תשלום במזומן",
+  "lang_modern_cash_due": "לתשלום במזומן",
+  "lang_modern_confirm_cash": "אישור תשלום במזומן",
   "lang_modern_cart": "סל",
   "lang_modern_view_cart": "הצגת הסל",
   "lang_sale_layout": "פריסת מסך המכירה",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "מוצרי המדגם, המכירות, הרכישות, הצעות המחיר, הלקוחות והספקים הולכים.",
   "lang_demoremove_title": "סיימת עם הדגימות?",
   "lang_denomination": "העדה",
+  "lang_denominations": "ספירת שטרות ומטבעות",
   "lang_denomination_fields": "ערכי מזומנים",
   "lang_denomination_fields_2": "שדות ערך",
   "lang_description": "תיאור",

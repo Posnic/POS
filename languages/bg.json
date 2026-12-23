@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Плащане в брой",
+  "lang_modern_cash_due": "Дължимо в брой",
+  "lang_modern_confirm_cash": "Потвърди в брой",
   "lang_modern_cart": "Количка",
   "lang_modern_view_cart": "Виж количката",
   "lang_sale_layout": "Изглед на продажбите",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Примерните продукти, продажбите, покупките, офертите, клиентите и доставчиците отиват.",
   "lang_demoremove_title": "Завършили ли сте с пробите?",
   "lang_denomination": "ДЕНОМИНАЦИЯ",
+  "lang_denominations": "Брой по номинали",
   "lang_denomination_fields": "Парични деноминации",
   "lang_denomination_fields_2": "Полета за деноминация",
   "lang_description": "Описание",

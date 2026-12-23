@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "현금 결제",
+  "lang_modern_cash_due": "현금 결제 금액",
+  "lang_modern_confirm_cash": "현금 결제 확인",
   "lang_modern_cart": "장바구니",
   "lang_modern_view_cart": "장바구니 보기",
   "lang_sale_layout": "판매 화면 구성",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "샘플 제품, 판매, 구매, 견적, 고객 및 공급업체가 모두 포함됩니다.",
   "lang_demoremove_title": "샘플이 다 끝났나요?",
   "lang_denomination": "명칭",
+  "lang_denominations": "권종별 수량 입력",
   "lang_denomination_fields": "현금 액면",
   "lang_denomination_fields_2": "액면가 필드",
   "lang_description": "설명",
