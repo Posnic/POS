@@ -897,8 +897,41 @@ PosnicPro.settings = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    // General settings share one save button. Leave the branch policy untouched
+    // unless the operator changed this particular group of controls.
+    checkoutChoices: function () {
+        return $('#checkout_customer_settings [data-checkout-field]').map(function () {
+            return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
+        }).get();
+    },
+    loadCheckoutFields: function (config, allowed) {
+        const section = $('#checkout_customer_settings');
+        section.find('[data-checkout-field]').prop('disabled', allowed !== true).each(function () {
+            const field = this.dataset.checkoutField;
+            this.value = !Array.isArray(config) ? 'optional' : config.includes(field + ':required') ?
+                'required' : config.includes(field) ? 'optional' : 'hidden';
+        });
+        section.data('checkoutPolicy', { editable: allowed === true, saved: JSON.stringify(this.checkoutChoices()) });
+    },
+    checkoutChanges: function (policy) {
+        if (!policy?.editable) return undefined;
+        const current = this.checkoutChoices();
+        return policy.saved === JSON.stringify(current) ? undefined : current;
+    },
     /*To display the setting details*/
+    receiptPreferenceChanges: function () {
+        const changes = {};
+        $('#sales_sms, #sales_mail, #whatsapp_receipt').each(function () {
+            const initial = $(this).data('receiptPreference');
+            if (initial !== undefined && !this.disabled && initial !== this.checked) {
+                changes[this.id] = String(this.checked);
+            }
+        });
+        return changes;
+    },
     viewSettings: function (id) {
+        $('#sales_sms, #sales_mail, #whatsapp_receipt').removeData('receiptPreference').prop('disabled', true);
+        $('#checkout_customer_settings').removeData('checkoutPolicy').find('[data-checkout-field]').prop('disabled', true);
         var params = {
             url: 'branches/getOneStore',
             data: 'id=' + id
@@ -965,12 +998,7 @@ PosnicPro.settings = {
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
                 $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
-                $('[data-checkout-field]').each(function () {
-                    const config = data.sales_customer_fields;
-                    const field = this.dataset.checkoutField;
-                    this.value = !Array.isArray(config) ? 'optional' : config.includes(field + ':required') ?
-                        'required' : config.includes(field) ? 'optional' : 'hidden';
-                });
+                PosnicPro.settings.loadCheckoutFields(data.sales_customer_fields, response.canConfigureCheckoutFields);
                 var searchFields = data.sales_search_fields || ['name', 'sku', 'barcode', 'plu'];
                 var displayFields = data.sales_search_display_fields || ['sku', 'category', 'price', 'stock', 'image'];
                 $('[name="sales_search_fields"]').each(function () { this.checked = searchFields.indexOf(this.value) >= 0; });
@@ -1394,6 +1422,10 @@ if ($wrapper.length) {
                 (data.print_logoimg === true) ? $('#print_logoimg').prop("checked", true).attr('checked', 'checked') : $('#print_logoimg').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.print_sale_notes === true) ? $('#print_sale_notes').prop("checked", true).attr('checked', 'checked') : $('#print_sale_notes').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.whatsapp_receipt === true) ? $('#whatsapp_receipt').prop("checked", true).attr('checked', 'checked') : $('#whatsapp_receipt').prop("checked", false).attr('unchecked', 'unchecked');
+                $('#sales_sms, #sales_mail, #whatsapp_receipt').each(function () {
+                    this.disabled = response.canManageReceiptAutomation !== true;
+                    if (!this.disabled) $(this).data('receiptPreference', this.checked);
+                });
                 /*
                  * What the bill carries, beyond the dishes and the total.
                  *
@@ -2357,6 +2389,9 @@ if ($wrapper.length) {
             ? $('#header_print').summernote('code') : PosnicPro.settings._printDocs.header;
         var content = $('textarea[name="footer_print"]').html(footerDoc);
         var contentHeader = $('textarea[name="header_print"]').html(headerDoc);
+        const checkoutPolicy = $('#checkout_customer_settings').data('checkoutPolicy');
+        const checkoutChanges = PosnicPro.settings.checkoutChanges(checkoutPolicy);
+        const receiptChanges = PosnicPro.settings.receiptPreferenceChanges();
         var params = {
             url: 'setting/updateCommonSettings',
             data: JSON.stringify({
@@ -2369,9 +2404,7 @@ if ($wrapper.length) {
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
-                sales_customer_fields: $('[data-checkout-field]').map(function () {
-                    return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
-                }).get(),
+                sales_customer_fields: checkoutChanges,
                 sales_search_fields: $('#sales_search_custom_fields').is(':checked')
                     ? $('[name="sales_search_fields"]:checked').map(function () { return this.value; }).get() : null,
                 sales_search_display_fields: $('#sales_search_custom_display').is(':checked')
@@ -2420,9 +2453,8 @@ if ($wrapper.length) {
                 printall: ($('#printall').is(":checked")) ? 'true' : 'false',
                 roundOff: ($('#decimal_Round').is(":checked")) ? 'true' : 'false',
                 receipt_barcode: ($('#receipt_barcode').is(":checked")) ? 'true' : 'false',
-                sales_sms: ($('#sales_sms').is(":checked")) ? 'true' : 'false',
+                ...receiptChanges,
                 auto_sms: ($('#auto_sms').is(":checked")) ? 'true' : 'false',
-                sales_mail: ($('#sales_mail').is(":checked")) ? 'true' : 'false',
                 customer_print: ($('#customer_print').is(":checked")) ? 'true' : 'false',
                 print_url: ($('#print_url').is(":checked")) ? 'true' : 'false',
                 print_logoimg: ($('#print_logoimg').is(":checked")) ? 'true' : 'false',
@@ -2438,7 +2470,6 @@ if ($wrapper.length) {
                 bill_print_fssai: ($('#bill_print_fssai').is(":checked")) ? 'true' : 'false',
                 branch_fssai_number: $('#branch_fssai_number').val(),
                 keyboard_view: ($('#keyboard_view').is(":checked")) ? 'true' : 'false',
-                whatsapp_receipt: ($('#whatsapp_receipt').is(":checked")) ? 'true' : 'false',
                 balance_view: true,
                 sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
                 customer_checkbox: ($('#default_customer_enable_disable').is(":checked")) ? 'true' : 'false',
@@ -2632,7 +2663,13 @@ if ($("#sale_quick_edit").is(":checked")) {
                     first_run_done: PosnicPro.features.keepFirstRunFlag(),
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided')
                 };
-                PosnicPro.checkoutCustomerFields?.(JSON.parse(params.data).sales_customer_fields);
+                if (checkoutPolicy && checkoutPolicy === $('#checkout_customer_settings').data('checkoutPolicy')) {
+                    Object.keys(receiptChanges).forEach(key => $('#' + key).data('receiptPreference', receiptChanges[key] === 'true'));
+                }
+                if (checkoutChanges && checkoutPolicy === $('#checkout_customer_settings').data('checkoutPolicy')) {
+                    checkoutPolicy.saved = JSON.stringify(checkoutChanges);
+                    PosnicPro.checkoutCustomerFields?.(checkoutChanges);
+                }
                 var generalNow = JSON.stringify(generalSettings);
                 PosnicPro.local.set('general_settings', generalNow);
                 /* Menus rebuild only when a SWITCH moved - the string is the
