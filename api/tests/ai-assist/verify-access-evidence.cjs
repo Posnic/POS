@@ -150,6 +150,87 @@ function audit(source, read) {
   };
 }
 
+// Check what the server allowed and what was persisted, in addition to test names.
+function verifyApprovals(reviews, source) {
+  const expected = [
+    'create',
+    'create-inclusive',
+    'create-exclusive',
+    'category',
+    'cost',
+    'price',
+    'tax',
+    'cash',
+    'receipt-footer',
+    'receipt-auto-print',
+    'response-language',
+  ].sort();
+  assert.deepEqual([...reviews].sort(), expected, 'Approval test coverage');
+  const rows = source
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(rows.map((row) => row.kind).sort(), expected, 'Approval evidence coverage');
+  for (const {
+    kind,
+    approvalStatuses,
+    snapshots,
+    records,
+    retried,
+    result,
+    settlement,
+    catalog,
+  } of rows) {
+    const retry = !['receipt-footer', 'receipt-auto-print', 'response-language'].includes(kind);
+    assert.equal(result, 'success', kind);
+    assert.equal(retried, retry, kind);
+    assert.deepEqual(
+      approvalStatuses,
+      { readOnly: 403, writeRemoved: 403, restored: 200, ...(retry ? { retry: 200 } : {}) },
+      kind
+    );
+    assert.match(snapshots.before, /^[0-9a-f]{64}$/);
+    assert.match(snapshots.restored, /^[0-9a-f]{64}$/);
+    for (const stage of ['review', 'read-only', 'permission removed'])
+      assert.equal(snapshots[stage], snapshots.before, kind + ' ' + stage);
+    assert.notEqual(snapshots.before, snapshots.restored, kind + ' had no effect');
+    if (retry) assert.equal(snapshots.retry, snapshots.restored, kind + ' retry');
+    for (const [table, change] of Object.entries({
+      items: Number(kind.startsWith('create')),
+      categories: Number(kind === 'category'),
+      sales: Number(kind === 'cash'),
+      grouptax: Number(kind === 'tax'),
+    })) {
+      const [before, after] = records[table];
+      assert.ok(Number.isSafeInteger(before) && before >= 0);
+      assert.equal(after, before + change, kind + ' ' + table);
+    }
+    if (kind.startsWith('create'))
+      assert.deepEqual(
+        catalog,
+        {
+          amount: 70,
+          opening: 0,
+          ...(kind === 'create' ? {} : { rate: 5, taxType: kind.slice(7) }),
+        },
+        kind
+      );
+    if (['price', 'cost'].includes(kind))
+      assert.deepEqual(
+        catalog,
+        { amount: kind === 'price' ? 75 : 50, cost: kind === 'cost' ? 32 : 25, stock: 10 },
+        kind
+      );
+    if (kind === 'cash') {
+      assert.equal(settlement.paid, 2 * 50 + (2 * 50 * 10) / 100);
+      assert.equal(settlement.paymentCount, 1);
+      assert.equal(settlement.receiptMatched, true);
+      assert.equal(settlement.opening - settlement.closing, 2);
+      assert.equal(Number(settlement.pending), 0);
+    }
+  }
+}
+
 if (require.main === module) {
   const dir = process.argv[2];
   assert.ok(dir, 'Provide the workflow evidence directory');
@@ -167,6 +248,7 @@ if (require.main === module) {
     const env = {
       ...process.env,
       NODE_ENV: 'test',
+      ASSIST_REVIEW_MATRIX: path.join(output, 'approvals.jsonl'),
       REPORT_PERMISSION_PROOF: path.join(output, 'exports.json'),
       REVOCATION_PROOF: path.join(output, 'operators.json'),
       ASSIST_SCOPE_PROOF: path.join(output, 'sessions.json'),
@@ -200,17 +282,7 @@ if (require.main === module) {
       /^ok \d+ - reviewed business request rechecks current mode and write permission · ([\w-]+)\r?$/gm
     ),
   ].map((match) => match[1]);
-  for (const kind of [
-    'create',
-    'price',
-    'tax',
-    'cash',
-    'receipt-footer',
-    'receipt-auto-print',
-    'response-language',
-  ]) {
-    assert.ok(reviews.includes(kind), 'Missing business control: ' + kind);
-  }
+  verifyApprovals(reviews, fs.readFileSync(path.join(dir, 'approvals.jsonl'), 'utf8'));
   const source = fs.readFileSync(
     path.join(__dirname, '../../src/routes/ask-posnic.routes.js'),
     'utf8'
@@ -221,3 +293,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify({ ...result, reviews }, null, 2) + '\n');
 }
 module.exports = audit;
+module.exports.verifyApprovals = verifyApprovals;
