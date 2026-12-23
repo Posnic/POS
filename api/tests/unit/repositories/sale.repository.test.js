@@ -1162,6 +1162,25 @@ describe('SalesRepository', () => {
   });
 
   describe('deleteSales', () => {
+    test('a conflicting snapshot blocks the whole batch before any new tombstone or stock change', async () => {
+      const docs = [{ _id: FAKE_ID }, { _id: FAKE_ITEM }];
+      collections.sales = mkCol();
+      collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue(docs) });
+      collections.recycle_bin = mkCol();
+      collections.recycle_bin.findOne.mockResolvedValueOnce({ _id: FAKE_ITEM });
+      const result = await salesRepository.deleteSales([FAKE_ID, FAKE_ITEM], {
+        requireRecycleBackup: true,
+      });
+      expect(result).toMatchObject({
+        status: false,
+        statusCode: 409,
+        message: expect.stringMatching(/already.*Recycle Bin/i),
+      });
+      expect(BaseModel.deletedDocumentBackup).not.toHaveBeenCalled();
+      expect(BaseModel.prototype.changeLog).not.toHaveBeenCalled();
+      expect(collections.sales.deleteMany).not.toHaveBeenCalled();
+      expect(collections.cashregister.updateMany).not.toHaveBeenCalled();
+    });
     test('does not delete or adjust records when the required backup fails', async () => {
       const saleDoc = { _id: FAKE_ID, items: [], partial_check: false };
       if (!collections.sales) collections.sales = mkCol();

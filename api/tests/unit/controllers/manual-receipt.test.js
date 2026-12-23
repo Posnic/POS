@@ -193,3 +193,34 @@ test.each(['whatsapp', 'sms', 'email'])(
     }
   }
 );
+
+test.each([1, '1', 'true'])(
+  'manual WhatsApp respects enabled legacy receipt setting %p',
+  async (flag) => {
+    records.branches.whatsapp_receipt = flag;
+    await run('whatsapp');
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(wa).not.toHaveBeenCalled();
+  }
+);
+test.each([false, 'false', 0, '0', undefined])(
+  'disabled receipt setting %p explains the right tab without sending',
+  async (flag) => {
+    records.branches.whatsapp_receipt = flag;
+    await run('whatsapp', { to: '+12025550100' });
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringMatching(/Automatic messages/) })
+    );
+    expect(wa).not.toHaveBeenCalled();
+  }
+);
+test('a disabled sender points to Connections before checking the receipt switch', async () => {
+  controller.service.getSettings.mockResolvedValueOnce({ whatsapp_enabled: false });
+  await run('whatsapp');
+  expect(res.status).toHaveBeenCalledWith(400);
+  expect(res.json).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringMatching(/Connections/) })
+  );
+  expect(wa).not.toHaveBeenCalled();
+});
