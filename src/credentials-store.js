@@ -74,11 +74,12 @@ function getOrCreateKey(baseDir, safeStorage) {
     }
   }
 
-  if (fs.existsSync(file)) {
+  function readExisting(allowMissing) {
     let descriptor;
     try {
       descriptor = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (error) {
+      if (allowMissing && error.code === 'ENOENT') return null;
       throw new lc.DecryptionFailed('the key file is unreadable', error);
     }
     const key = lc.unprotectKey(descriptor, safeStorage);
@@ -91,10 +92,40 @@ function getOrCreateKey(baseDir, safeStorage) {
     return key;
   }
 
+  const existing = readExisting(true);
+  if (existing !== null) return existing;
   const key = lc.newKey();
   const descriptor = lc.protectKey(key, safeStorage);
   fs.mkdirSync(baseDir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(descriptor), { mode: 0o600 });
+  // Publish a complete descriptor without replacing another process's key.
+  // rename() can clobber a winner, and opening the final name exposes an empty file.
+  const temp = file + '.' + require('node:crypto').randomUUID() + '.tmp';
+  const bytes = JSON.stringify(descriptor);
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.linkSync(temp, file);
+    } catch (error) {
+      if (error.code === 'EEXIST') return readExisting(false);
+      // Some removable volumes do not support hard links. Keep exclusive
+      // creation there and fail closed if another writer is still busy.
+      if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes(error.code)) throw error;
+      try {
+        fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+      } catch (fallback) {
+        if (fallback.code === 'EEXIST') return readExisting(false);
+        throw fallback;
+      }
+    }
+  } finally {
+    fs.unlinkSync(temp);
+  }
   if (windows) {
     try { windows.create(baseDir, key); }
     catch { console.warn('[credentials] Windows password-independent protection could not be enabled; existing protection retained.'); }
