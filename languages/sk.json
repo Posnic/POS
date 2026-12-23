@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Rámček",
+  "lang_sl_custom_rows": "Riadky štítka",
+  "lang_sl_fit_rows": "Zmenšite písmo alebo zväčšite štítok.",
+  "lang_sl_row_tip": "Susedné polia rovnakej šírky sú vedľa seba. Čiarový kód má vlastný riadok.",
+  "lang_sl_was": "Predtým",
   "lang_receipt_you_saved": "Ušetrili ste",
   "lang_print_savings": "MRP · Cena · Ušetrili ste",
   "lang_print_savings_help": "Ušetrili ste = Spolu MRP − Celkový súčet (Zahrnuté v cene (vrátane))",
