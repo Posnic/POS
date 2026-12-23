@@ -83,10 +83,17 @@ function review(lines, payload, previous) {
   return { changes, percent: Math.max(peak, cartPct, combined) };
 }
 
-// Preserve the order and each distinct selling unit. Only the resulting
-// digest is carried in an approval, never names, addresses or payment data.
+// The approval token signs the canonical branch ID and a compact basket
+// fingerprint together. Keep account data out of the basket calculation.
 function scope(branch, payload) {
-  if (!branch || !Array.isArray(payload?.items) || !payload.items.length) return null;
+  const id = String(branch || '');
+  if (!/^[a-f0-9]{24}$/i.test(id) || !Array.isArray(payload?.items) || !payload.items.length) {
+    return null;
+  }
+  return id.toLowerCase() + '.' + basketFingerprint(payload);
+}
+
+function basketFingerprint(payload) {
   const fields = [
     'item_id',
     'line_id',
@@ -107,7 +114,6 @@ function scope(branch, payload) {
     'tax_type',
   ];
   const values = [
-    String(branch),
     payload.idempotencyKey,
     payload.sales_id,
     payload.customer_id,
