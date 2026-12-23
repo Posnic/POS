@@ -62,7 +62,7 @@ module.exports=async(page,{db})=>{
  });
  assert.equal(aligned,true);
  await snap('narrow');
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
  await page.focus(input);await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.press('Backspace');await total(59);
  await search('Unavailable');await total(0);
  assert.equal(await rowCount(),0);
