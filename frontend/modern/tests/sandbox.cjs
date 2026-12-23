@@ -10,7 +10,8 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
-        if(process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        const scanSeller=process.argv.includes('--seller-scanner');
+        if(scanSeller || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
@@ -40,6 +41,11 @@ async function run(){
         await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(scanSeller){
+            process.env.DEMO_MODE='true';
+            await require('./seller-scanner.cjs')(page,fixture);
+            return;
+        }
         if(process.argv.includes('--classic-fields')){
             await require('./classic-fields.cjs')(page,fixture);
             return;
