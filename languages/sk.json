@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Ušetrili ste",
+  "lang_print_savings": "MRP · Cena · Ušetrili ste",
+  "lang_print_savings_help": "Ušetrili ste = Spolu MRP − Celkový súčet (Zahrnuté v cene (vrátane))",
+  "lang_split_cash_upi": "Rozdelená platba · Hotovosť + UPI",
+  "lang_split_cash_upi_help": "1. Hotovosť (Množstvo) → 2. UPI (rovnováha)",
+  "lang_split_setup": "Hotovosť + UPI · Platby → Prijímajte rozdelené platby",
   "lang_resume": "Pokračovať",
   "lang_register_closed_by": "Uzavrel(a)",
   "lang_entry_reversed": "Stornované",

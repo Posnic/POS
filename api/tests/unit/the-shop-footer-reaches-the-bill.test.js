@@ -161,3 +161,14 @@ describe('and which money the numbers are in', () => {
     expect(bill({ currency: 'x'.repeat(50) }).currency).toHaveLength(4);
   });
 });
+
+test('an opt-in bill keeps the original MRP and counts the final discount once', () => {
+  const sale = {
+    sales_total: 1750,
+    items: [{ item_name: 'Notebook', item_quantity: 2, total_amount: 1800, receipt_mrp: 1000 }],
+  };
+  expect(buildBillPayload(sale, {}).savings).toBeUndefined();
+  const bill = buildBillPayload(sale, { print_savings: true });
+  expect(bill.savings.highlight).toBe('You saved 250.00');
+  expect(bill.receiptDocument.items[0].receipt_mrp).toBe(1000);
+});

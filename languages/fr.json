@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Vous économisez",
+  "lang_print_savings": "MRP · Prix · Vous économisez",
+  "lang_print_savings_help": "Vous économisez = Total MRP − Total général (Incluse dans le prix (TTC))",
+  "lang_split_cash_upi": "Paiement fractionné · Espèces + UPI",
+  "lang_split_cash_upi_help": "1. Espèces (Montant) → 2. UPI (Solde)",
+  "lang_split_setup": "Espèces + UPI · Paiements → Accepter les paiements fractionnés",
   "lang_resume": "Reprendre",
   "lang_register_closed_by": "Fermée par",
   "lang_entry_reversed": "Contrepassée",

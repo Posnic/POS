@@ -1099,7 +1099,10 @@ PosnicPro.sales.view = {
                             v.toLocaleString(window.PosnicReceiptDesign.numberLocale(data, PosnicPro.local.get('country_setting')), {minimumFractionDigits: 2, maximumFractionDigits: 2}));
                     };
                     var comparison = window.PosnicReceiptDesign.savingsHtml(data,
-                        function (key, fallback) { return PosnicPro.i18n.t(key, fallback); }, formatSaving, PosnicPro.escapeHtml);
+                        function (key, fallback) {
+                            if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
+                            return PosnicPro.i18n.t(key, fallback);
+                        }, formatSaving, PosnicPro.escapeHtml);
                     if (comparison) $printContainer.find('.footer-content').first().before(comparison);
                 }
                 var receiptFields = window.PosnicReceiptDesign;

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "절약한 금액",
+  "lang_print_savings": "MRP · 가격 · 절약한 금액",
+  "lang_print_savings_help": "절약한 금액 = 합계 MRP − 총 합계 (가격에 포함됨 (포함))",
+  "lang_split_cash_upi": "분할 지급 · 현금 + UPI",
+  "lang_split_cash_upi_help": "1. 현금 (금액) → 2. UPI (밸런스)",
+  "lang_split_setup": "현금 + UPI · 결제 → 분할 결제 수락",
   "lang_resume": "재개",
   "lang_register_closed_by": "마감 담당자",
   "lang_entry_reversed": "역분개됨",
