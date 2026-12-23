@@ -4309,7 +4309,7 @@
   "lang_add_venue": "Aggiungi sede",
   "lang_add_webshop": "Aggiungi negozio online",
   "lang_ai_assistant_greeting": "La prima cosa che dice",
-  "lang_ai_assistant_greeting_hint": "Parla per prima durante una chiamata dal vivo e mostrata per prima nella chat. Lascialo vuoto per la riga standard, che utilizza il nome del tuo negozio: «Benvenuto in Azure Coastal Kitchen, tabella 5. Cosa posso offrirti oggi?» Quel nome è il nome del negozio sulla tua pagina della filiale, mai il codice della filiale. Scrivilo nella lingua utilizzata dalla maggior parte dei tuoi clienti; l'assistente risponde a ogni cliente nella lingua utilizzata.",
+  "lang_ai_assistant_greeting_hint": "Parla per prima durante una chiamata dal vivo e mostrata per prima nella chat. Lascialo vuoto per la riga standard, che utilizza il nome del tuo negozio: «Benvenuto in [Nome del negozio], tabella 5. Cosa posso offrirti oggi?» Quel nome è il nome del negozio sulla tua pagina della filiale, mai il codice della filiale. Scrivilo nella lingua utilizzata dalla maggior parte dei tuoi clienti; l'assistente risponde a ogni cliente nella lingua utilizzata.",
   "lang_ai_assistant_greeting_placeholder": "Salve! Dimmi come ti senti o chiedi cosa c'è di buono qui.",
   "lang_ai_assistant_how_1": "Un cliente sulla tua pagina degli ordini attinge alla scintilla e chiede con parole sue: cosa c'è di buono, qualcosa di vegetale e piccante, un pasto per due, «aggiungine due, meno piccante».",
   "lang_ai_assistant_how_2": "Il modello del tuo fornitore legge il tuo menu (nomi, descrizioni, prezzi, marche vegetali, cosa non funziona in questo momento), i tuoi appunti interni e l'ordine del cliente finora effettuato e le risposte nella lingua del cliente.",
