@@ -1080,6 +1080,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     });
     on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
+        saving:()=>pending && dialog.open && keyboard.active(),
         seller, t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
@@ -1611,6 +1612,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             });
         } finally {
             pending = false;
+            barcode?.paymentSettled();
             confirm.disabled = !!saleTime?.rejected;
             notes.lock(uncertain);
             saleTime?.lock(uncertain);

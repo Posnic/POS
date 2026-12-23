@@ -112,6 +112,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--early-scan')){
+            await require('./early-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--missed-scan')){
             await require('./missed-scan.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
