@@ -673,6 +673,8 @@ test('roll placement centres narrow labels and rotates the full design on this p
     await w.PosnicShelfLabels.print(true);
     assert.match(jobs[2].html,/left:32mm;top:10mm;transform-origin:center;transform:rotate\(270deg\)/);
     assert.equal(jobs[2].options.thermalRaster,true);
+    assert.match(jobs[2].html,/container-type:inline-size/);
+    assert.match(jobs[2].html,/@container .*65mm.*scale\(0.88888889\)/);
     assert.throws(()=>w.PosnicShelfLabels.rollPlacement(50,80,'POS-80C',true),/exceeds/);
     dom.window.close();
 });
@@ -773,5 +775,34 @@ test('price borders, strike thickness and savings are independent across presets
     assert.equal($('#sl-mark-weight').val(),'0.2');
     assert.equal($('#sl-price-box').prop('checked'),false);
     assert.equal($('#sl-show-saving').prop('checked'),false);
+    dom.window.close();
+});
+
+test('retail cards apply from the preview, keep the stock size and frame only the amount',async()=>{
+    const {dom,w,$,next,getPrint}=setup();
+    await w.PosnicShelfLabels.open('0');await tick();next();
+    const frame=()=>$('#sl-sample [data-sl-cell="price"]')[0];
+    const choose=key=>$('[data-sl-retail="'+key+'"]').trigger('click');
+    const paper=()=>[$('#sl-paper').val(),$('#sl-width').val(),$('#sl-height').val()];
+    const before=paper();
+    choose('compact');
+    assert.equal($(frame()).siblings().length,2);
+    choose('modern');
+    assert.equal(frame().style.border,'');
+    choose('framed');
+    assert.deepEqual(paper(),before);
+    assert.equal(frame().style.width,'fit-content');
+    assert.equal(frame().style.marginBottom,'1.2mm');
+    assert.equal($('#sl-sample .sl-barcode').length,1);
+    assert.equal($('#sl-sample .sl-saving').text(),'Save £0.75');
+    $('#sl-save-row').trigger('click');
+    choose('modern');
+    $('#sl-apply-row').trigger('click');
+    assert.equal($('[data-sl-retail="framed"]').attr('aria-pressed'),'true');
+    next();next();await w.PosnicShelfLabels.print(false);
+    assert.match(getPrint().printable,/fit-content/);
+    $('#view_print_lable').removeClass('show');await w.PosnicShelfLabels.open('0');await tick();next();
+    assert.equal(frame().style.marginBottom,'1.2mm');
+    assert.match(frame().style.fontFamily,/Arial/);
     dom.window.close();
 });
