@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "ચુકવણી પછી ઝડપી વેચાણની નામવાળી વસ્તુઓ સાચવો",
+  "lang_sales_save_quick_items_hint": "મૂળભૂત રીતે બંધ. પૂરી ચુકવણી પછી માત્ર નવાં નામ ઉમેરાય છે.",
   "lang_add_stock": "સ્ટોક ઉમેરો",
   "lang_no_matching_items_try_another_name_or_code": "કોઈ મેળ ખાતી વસ્તુઓ નથી. બીજું નામ અથવા કોડ અજમાવો.",
   "lang_posnic_2": "POSNIC",

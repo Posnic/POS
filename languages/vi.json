@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Lưu mặt hàng bán nhanh có tên sau khi thanh toán",
+  "lang_sales_save_quick_items_hint": "Mặc định tắt. Chỉ thêm tên mới sau khi thanh toán đủ.",
   "lang_add_stock": "Thêm hàng",
   "lang_no_matching_items_try_another_name_or_code": "Không có mặt hàng phù hợp. Hãy thử tên hoặc mã khác.",
   "lang_posnic_2": "POSNIC",

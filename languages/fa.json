@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "ذخیره اقلام نام‌دار فروش سریع پس از پرداخت",
+  "lang_sales_save_quick_items_hint": "پیش‌فرض خاموش است. فقط نام‌های جدید پس از تسویه کامل اضافه می‌شوند.",
   "lang_add_stock": "افزایش موجودی",
   "lang_no_matching_items_try_another_name_or_code": "هیچ آیتم مطابقت ندارد. نام یا کد دیگری را امتحان کنید",
   "lang_posnic_2": "POSNIC",

@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Spara namngivna snabbförsäljningsartiklar efter betalning",
+  "lang_sales_save_quick_items_hint": "Av som standard. Endast nya namn efter full betalning.",
   "lang_add_stock": "Öka lagret",
   "lang_no_matching_items_try_another_name_or_code": "Inga matchande objekt. Prova ett annat namn eller kod.",
   "lang_posnic_2": "POSNIC",

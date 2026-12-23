@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "చెల్లింపు తర్వాత పేరు ఉన్న త్వరిత అమ్మకపు వస్తువులను సేవ్ చేయండి",
+  "lang_sales_save_quick_items_hint": "డిఫాల్ట్‌గా ఆఫ్. పూర్తి చెల్లింపు తర్వాత కొత్త పేర్లు మాత్రమే చేరతాయి.",
   "lang_add_stock": "స్టాక్ జోడించండి",
   "lang_no_matching_items_try_another_name_or_code": "సరిపోలే అంశాలు లేవు. మరొక పేరు లేదా కోడ్ను ప్రయత్నించండి.",
   "lang_posnic_2": "POSNIC",

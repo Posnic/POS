@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Vista nafngreindar hraðsöluvörur eftir greiðslu",
+  "lang_sales_save_quick_items_hint": "Sjálfgefið óvirkt. Aðeins ný nöfn eftir fulla greiðslu.",
   "lang_add_stock": "Bæta við birgðum",
   "lang_no_matching_items_try_another_name_or_code": "Engin samsvarandi atriði. Prófaðu annað nafn eða kóða.",
   "lang_posnic_2": "POSNIC",

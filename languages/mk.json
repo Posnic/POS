@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Зачувај именувани артикли од брза продажба по плаќање",
+  "lang_sales_save_quick_items_hint": "Стандардно исклучено. Само нови имиња по целосна уплата.",
   "lang_add_stock": "Додај залиха",
   "lang_no_matching_items_try_another_name_or_code": "Нема соодветни предмети. Пробајте друго име или код.",
   "lang_posnic_2": "POSNIC",

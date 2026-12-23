@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "결제 후 이름이 있는 빠른 판매 상품 저장",
+  "lang_sales_save_quick_items_hint": "기본값은 꺼짐입니다. 완납 후 새 이름만 추가됩니다.",
   "lang_add_stock": "재고 추가",
   "lang_no_matching_items_try_another_name_or_code": "일치하는 항목이 없습니다.다른 이름이나 코드를 입력해 보세요.",
   "lang_posnic_2": "POSNIC",

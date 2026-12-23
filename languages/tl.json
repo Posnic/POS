@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "I-save ang mga pinangalanang item sa mabilisang benta pagkatapos magbayad",
+  "lang_sales_save_quick_items_hint": "Naka-off sa simula. Mga bagong pangalan lang pagkatapos ng buong bayad.",
   "lang_add_stock": "Magdagdag ng stock",
   "lang_no_matching_items_try_another_name_or_code": "Walang tumutugma na mga item. Subukan ang isa pang pangalan o code.",
   "lang_posnic_2": "POSNIC",

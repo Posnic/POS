@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "പണമടച്ച ശേഷം പേരുള്ള ദ്രുത വിൽപ്പന ഇനങ്ങൾ സംരക്ഷിക്കുക",
+  "lang_sales_save_quick_items_hint": "ആദ്യം ഓഫാണ്. തുക മുഴുവൻ അടച്ചാൽ പുതിയ പേരുകൾ മാത്രം ചേർക്കും.",
   "lang_add_stock": "സ്റ്റോക്ക് ചേർക്കുക",
   "lang_no_matching_items_try_another_name_or_code": "പൊരുത്തപ്പെടുന്ന ഇനങ്ങളൊന്നുമില്ല. മറ്റൊരു പേര് അല്ലെങ്കിൽ കോഡ് പരീക്ഷിക്കുക.",
   "lang_posnic_2": "POSNIC",

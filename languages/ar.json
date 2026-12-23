@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "حفظ الأصناف السريعة المسماة بعد الدفع",
+  "lang_sales_save_quick_items_hint": "معطل افتراضيًا. تُضاف الأسماء الجديدة فقط بعد السداد الكامل.",
   "lang_add_stock": "إضافة مخزون",
   "lang_no_matching_items_try_another_name_or_code": "لا توجد عناصر مطابقة. جرب اسمًا أو رمزًا آخر.",
   "lang_posnic_2": "POSNIC",
