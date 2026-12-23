@@ -11020,6 +11020,8 @@ $(function () {
                             .on('click',()=>{
                                 if(!controls[0].isConnected || revision!==turn || conversation!==r.conversation_id ||
                                     sending || editing || capture || queue.length || pendingCash?.awaitingResolution())return;
+                                // The selected button is removed by send. Preserve the draft and keyboard focus.
+                                if(controls[0].contains(document.activeElement))input[0].focus({preventScroll:true});
                                 enqueue({text,cards:[]});
                                 drain();
                             });

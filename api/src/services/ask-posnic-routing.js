@@ -1235,6 +1235,44 @@ function settlementTopic(text) {
   );
 }
 
+// A choice of windows is not a comparison. Keep only an unfiltered report
+// whose complete subject can be resumed through the calendar registry.
+function calendarChoice(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/gu, ' ');
+  const match =
+    /^(?:please )?(?:(?:show(?: me)?|give me|what (?:is|was|are|were)) )?(?:(?:the|our|my) )?(.+?) (?:for )?(?:either )?(today|yesterday|(?:this|last|previous) (?:week|month|year)),? or (?:for )?(today|yesterday|(?:this|last|previous) (?:week|month|year))$/.exec(
+      text
+    );
+  if (!match) return null;
+  const subject = match[1];
+  const key = /^(?:total )?(?:sales|revenue|takings)(?: total)?$/.test(subject)
+    ? 'total'
+    : /^(?:average|mean) (?:(?:amount|spend|value) )?(?:per )?(?:bill|receipt|order|transaction|ticket|basket)(?: value| amount)?$/.test(
+          subject
+        )
+      ? 'averageTransactionValue'
+      : subject === 'gross profit'
+        ? 'grossProfit'
+        : subject === 'net profit'
+          ? 'netProfit'
+          : null;
+  if (!key || !reportCapabilities[key]?.calendarActivity) return null;
+  const choices = match.slice(2).map((x) => x.replace('previous ', 'last '));
+  if (choices[0] === choices[1]) return null;
+  const label = {
+    total: 'total sales',
+    averageTransactionValue: 'average per receipt',
+    grossProfit: 'gross profit',
+    netProfit: 'net profit',
+  }[key];
+  return { key, subject, label, choices };
+}
+
 function chooseWindow(question, pending) {
   // Calendar reports cannot infer an opening hour from a till session.
   // Offer the nearest supported range and keep the original report pending.
@@ -2993,6 +3031,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
 module.exports = {
   returnParty,
   classifyGap,
+  calendarChoice,
   clarify,
   namedRevenue,
   customerInvoices,

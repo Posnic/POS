@@ -7726,6 +7726,61 @@ test('the highest sales hour ranks amounts within an individual local hour, incl
   cloud=false;
   assert.equal((await ask(question)).cloud_offer,'signup');
 });
+async function useReportTestZone(t,zone){
+  const branches=db.collection('branches');
+  const key={_id:branch,license};
+  const original=await branches.findOne(key,{projection:{time_zone:1}});
+  await branches.updateOne(key,{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne(key,Object.hasOwn(original,'time_zone')
+    ?{$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+}
+test('alternative periods keep the selected report until the operator picks one window',async t=>{
+  await useReportTestZone(t,'UTC');
+  const day=require('moment-timezone').utc().startOf('day');
+  const sale={...scope,sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertMany([30,70,210,900].map((amount,index)=>({
+    ...sale,...(index===3?{branch_id:otherBranch}:{}),items_total:amount,sales_total:amount,
+    date:index===2?day.clone().subtract(1,'day').add(12,'hours').toDate():day.toDate()
+  })));
+  for(const [question,key,answer,intent,period,value] of [
+    ['Show total sales today or yesterday','total','today','recorded_total','today',100],
+    ['What was the average per receipt today or yesterday?','averageTransactionValue','yesterday','receipt_average','yesterday',210],
+    ['Average bill for today or yesterday','averageTransactionValue','இன்று','receipt_average','today',50],
+    ['Show sales today or yesterday','total','ayer','recorded_total','yesterday',210],
+    ['Total revenue today or yesterday','total','आज','recorded_total','today',100]
+  ]){
+    const choice=await ask(question);
+    assert.equal(choice.intent,'clarification',question);
+    assert.equal(choice.pending_calendar,key,JSON.stringify(choice));
+    assert.deepEqual(choice.suggestions,['today','yesterday']);
+    assert.equal(choice.metrics,undefined);
+    const report=await post('ask',{question:answer,conversation_id:choice.conversation_id});
+    assert.equal(report.intent,intent,JSON.stringify(report));assert.equal(report.period,period);
+    assert.ok(report.answer.includes(value.toFixed(2))||report.metrics?.some(m=>m.value.endsWith(value.toFixed(2))),JSON.stringify(report));
+  }
+  for(const [subject,intent] of [['gross profit','gross_profit'],['net profit','profit']]){
+    const reply=await ask('Show '+subject+' this week or last week');
+    assert.equal(reply.intent,'clarification');assert.deepEqual(reply.suggestions,['this week','last week']);
+    const report=await post('ask',{question:'last week',conversation_id:reply.conversation_id});
+    assert.equal(report.intent,intent,JSON.stringify(report));assert.equal(report.period,'last_week');
+  }
+  const restricted='Show total sales today or yesterday';
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+  await post('ask',{question:restricted},{bearer:staffToken,status:403});
+  const prefs=db.collection('ask_posnic_preferences');
+  await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+  for(const [subject,intent] of [['total sales','sales'],['average per receipt','receipt_average']]){
+    const reply=await ask('Show '+subject+' today or yesterday');
+    assert.equal(reply.intent,'clarification');assert.equal(reply.pending_calendar,undefined);
+    assert.deepEqual(reply.suggestions,['Show '+subject+' today','Show '+subject+' yesterday']);
+    const next=await ask(reply.suggestions[1]);
+    assert.equal(next.intent,intent,JSON.stringify(next));assert.equal(next.period,'yesterday');
+  }
+  const {calendarChoice}=require('../../src/services/ask-posnic-routing');
+  assert.deepEqual(calendarChoice('Show gross profit this month or previous month?').choices,['this month','last month']);
+  for(const q of ['Compare sales today or yesterday','Sales for Maya today or yesterday','Average cash receipt today or yesterday','Show sales today and yesterday','Show sales yesterday or today before 11','Sales today or yesterday in USD'])
+    assert.equal(calendarChoice(q),null,q);
+});
 test('weekly averages use sale and calendar-day denominators and retain the metric on follow-up',async()=>{
   const sale={...scope,date:new Date(Date.now()-2000),sale_process:'Add',payment_status:'Paid'};
   await db.collection('sales').insertMany([{...sale,items_total:100},{...sale,items_total:300},{...sale,branch_id:otherBranch,items_total:800}]);
@@ -17461,6 +17516,7 @@ test('daily sales presentation agrees with recorded outlet sales and excludes ot
 
 if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const width of (client==='web'?[320,390,768,1440]:[320,390,667,768]))test('selecting a shared date on '+client+' at '+width,async t=>{
   const ai=require('../../src/services/ai.service'),sales=db.collection('sales');
+  await useReportTestZone(t,'Asia/Kolkata');
   const clock=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const transaction=(offset,amount,payment_mode,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',payment_mode,
     date:clock.clone().subtract(offset,'days').add(1,'hour').toDate(),items_total:amount,sales_total:amount,...extra});
@@ -17485,12 +17541,16 @@ if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const widt
     const buttons=await page.$$('.assist-period-selection button');
     assert.deepEqual(await Promise.all(buttons.map(b=>b.evaluate(n=>n.textContent))),['Today','Yesterday']);
     await panel.screenshot({path:base+'-choices.png'});
-    await buttons[1].click();
+    if(width===1440){
+      await buttons[1].focus();
+      await page.keyboard.press('Enter');
+    }else await buttons[1].click();
     await page.waitForFunction(()=>window.events.filter(e=>e.question).length===2&&!document.querySelector('.assist-period-selection'));
     await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('79'));
     assert.equal(await page.$eval('#ai-assist-chat textarea',n=>n.value),draft);
     calls.push(...await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({question:e.question,reply:e.response}))));
     await panel.screenshot({path:base+'-result.png'});
+    assert.ok(await page.$eval('#ai-assist-chat textarea',el=>document.activeElement===el));
     const cards=await page.$$('.assist-business-report');
     assert.equal(cards.length,2);
     for(const [i,card] of cards.entries()){
