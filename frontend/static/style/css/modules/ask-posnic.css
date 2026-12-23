@@ -3095,6 +3095,8 @@ body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
 #ai-assist-chat .assist-payment-question { margin: 6px 0; }
 #ai-assist-chat .assist-priced-customer { display: block; overflow-wrap: anywhere; }
 @media (pointer:coarse) {
+    /* Keep Safari from zooming the chat when the touch keyboard opens. */
+    #ai-assist-chat > form > textarea { font-size: max(1em, 16px); }
     #ai-assist-chat .assist-cash-choices button,
     #ai-assist-chat .assist-taking-cash input,
     #ai-assist-chat .assist-taking-cash .assist-record-actions button { min-height: 44px; }

@@ -156,6 +156,8 @@ function verifyApprovals(reviews, source) {
     'create',
     'create-inclusive',
     'create-exclusive',
+    'archive',
+    'restore',
     'create-default-exclusive',
     'create-default-inclusive',
     'customer',
@@ -222,6 +224,12 @@ function verifyApprovals(reviews, source) {
                 taxType: kind.split('-').at(-1),
               }),
         },
+        kind
+      );
+    if (['archive', 'restore'].includes(kind))
+      assert.deepEqual(
+        catalog,
+        { from: kind === 'archive', to: kind === 'restore', changes: 1, amount: 50, stock: 10 },
         kind
       );
     if (['price', 'cost'].includes(kind))
