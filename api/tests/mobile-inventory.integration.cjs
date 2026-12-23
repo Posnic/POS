@@ -594,3 +594,43 @@ test('identifier writes respect branch visibility, staff access and stock change
   assert.equal(result.item.barcode, '00003');
   assert.equal(await db.collection('stocklogs').countDocuments(), 0);
 });
+
+test('category edits at zero persist on the same item and reject outdated drafts', async () => {
+  await db.collection('items').updateOne({_id:row._id},{$set:{available_quantity:0}});
+  const category = {_id:new ObjectId(),license:row.license,branch_id:row.branch_id,category_name:'Pantry'};
+  await db.collection('categories').insertOne(category);
+  await editRequest();
+  delete req.body.name;
+  req.body.categoryId=String(category._id);
+  const result=await inventory.editDetails(req);
+  assert.equal(result.item.editCategory,true);
+  assert.equal(result.item.quantity,0);
+  assert.equal(result.item.category,'Pantry');
+  await assert.rejects(inventory.editDetails(req),{status:409});
+  const list=await inventory.catalogue(req);
+  assert.equal(list.rows.length,1);
+  assert.equal(list.rows[0].id,String(row._id));
+  assert.equal(list.rows[0].categoryId,String(category._id));
+  assert.equal(list.rows[0].quantity,0);
+  assert.equal(await db.collection('stocklogs').countDocuments(),0);
+  req.query={kind:'categories',q:'NTry'};
+  assert.equal((await inventory.catalogue(req)).rows[0].name,'Pantry');
+});
+
+test('item category requires a permitted reader and a live category in this branch', async () => {
+  await editRequest();
+  delete req.body.name;
+  for(const extra of [{branch_id:new ObjectId()},{license:new ObjectId()},{status:'inactive'},{is_deleted:true}]){
+    const category={_id:new ObjectId(),license:row.license,branch_id:row.branch_id,name:'Other',...extra};
+    await db.collection('categories').insertOne(category);
+    req.body.categoryId=String(category._id);
+    await assert.rejects(inventory.editDetails(req),{status:409});
+  }
+  req.body.categoryId='';
+  await assert.rejects(inventory.editDetails(req),{status:400});
+  req.user.usertype='staff';
+  req.user.access={item:{read:true,write:true},category:{read:false}};
+  assert.equal((await inventory.catalogue(req)).rows[0].editCategory,false);
+  await assert.rejects(inventory.editDetails(req),{status:403});
+  assert.equal((await db.collection('items').findOne({_id:row._id})).category_id,undefined);
+});

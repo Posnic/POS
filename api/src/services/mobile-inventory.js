@@ -85,6 +85,8 @@ function detailsRevision(row) {
       itemCode: row.item_code ?? null,
       barcode: row.barcode_id ?? null,
       aliases: row.barcodes ?? null,
+      category: String(row.category_id || ''),
+      categoryName: row.category_name ?? null,
       supplier: String(row.supplier_id || ''),
       supplierName: row.supplier_name ?? null,
     })
@@ -99,13 +101,14 @@ function catalogueItem(req, row) {
   if (mobile.allowed(req.user, 'item', 'write')) {
     result.detailsRevision = detailsRevision(row);
     result.editIdentifiers = true;
+    result.editCategory = mobile.allowed(req.user, 'category', 'read');
   }
   return result;
 }
 async function editDetails(req) {
   const c = await access(req, true);
   const body = req.body || {};
-  const { scope, name, sku, barcode, supplierId, detailsRevision: expected } = body;
+  const { scope, name, sku, barcode, supplierId, categoryId, detailsRevision: expected } = body;
   if (
     !scope ||
     scope.shopId !== c.shopId ||
@@ -115,9 +118,18 @@ async function editDetails(req) {
     mobile.fail('Refresh your shop and try again.', 409);
   if (
     Object.keys(body).some(
-      (k) => !['scope', 'name', 'sku', 'barcode', 'supplierId', 'detailsRevision'].includes(k)
+      (k) =>
+        ![
+          'scope',
+          'name',
+          'sku',
+          'barcode',
+          'supplierId',
+          'categoryId',
+          'detailsRevision',
+        ].includes(k)
     ) ||
-    [name, supplierId, sku, barcode].every((v) => v === undefined) ||
+    [name, supplierId, categoryId, sku, barcode].every((v) => v === undefined) ||
     typeof expected !== 'string'
   )
     mobile.fail('Invalid item edit.', 400);
@@ -200,6 +212,22 @@ async function editDetails(req) {
       changes.name = name.trim();
       if (row.item_name !== undefined) changes.item_name = changes.name;
     }
+    if (categoryId !== undefined) {
+      if (!mobile.allowed(req.user, 'category', 'read'))
+        mobile.fail('Category access required.', 403);
+      if (typeof categoryId !== 'string' || !/^[a-f0-9]{24}$/i.test(categoryId))
+        mobile.fail('Choose a category.', 400);
+      const category = await req.db.collection('categories').findOne({
+        ...withBranchScope({ license: c.license }, c.branchId),
+        ...live,
+        _id: oid(categoryId),
+        status: { $nin: ['inactive', false, 0, '0'] },
+      });
+      if (!category || !(category.name || category.category_name))
+        mobile.fail('Choose an active category in this branch.', 409);
+      changes.category_id = category._id;
+      changes.category_name = category.name || category.category_name;
+    }
     if (supplierId !== undefined) {
       if (!mobile.allowed(req.user, 'supplier', 'read'))
         mobile.fail('Supplier access required.', 403);
@@ -229,6 +257,8 @@ async function editDetails(req) {
         mobile_effects: row.mobile_effects ?? null,
         name: row.name ?? null,
         item_name: row.item_name ?? null,
+        category_id: row.category_id ?? null,
+        category_name: row.category_name ?? null,
         supplier_id: row.supplier_id ?? null,
         supplier_name: row.supplier_name ?? null,
       },
@@ -275,6 +305,7 @@ async function catalogue(req) {
     filter.$or = [
       { itemid: { $regex: escaped, $options: 'i' } },
       { name: { $regex: escaped, $options: 'i' } },
+      ...(kind === 'categories' ? [{ category_name: { $regex: escaped, $options: 'i' } }] : []),
       ...(kind === 'items' ? [{ stock_locations: { $regex: escaped, $options: 'i' } }] : []),
       { barcode_id: q },
       { barcodes: q },
@@ -314,7 +345,7 @@ async function catalogue(req) {
         : page.map((r) => ({
             id: String(r._id),
             name: String(r.name || r.category_name || r.supplier_name || ''),
-            active: r.status !== 'inactive',
+            active: !['inactive', false, 0, '0'].includes(r.status),
             sortOrder: Number(r.sort_order) || 0,
           })),
     next: rows.length > limit ? String(page.at(-1)._id) : null,
