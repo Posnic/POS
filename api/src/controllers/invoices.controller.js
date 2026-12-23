@@ -294,7 +294,15 @@ module.exports = {
       }
       if (inv.status === 'paid' && !req.body?.request_id)
         return fail(res, 'This invoice is already paid');
+      ctx.counterPayment = !req.assistInvoiceSale && !req.assistCollection;
+      ctx.deviceId = require('../utils/device-id.util').getRequestDeviceId(req);
       if (!inv.sale_id) {
+        if (ctx.counterPayment)
+          await require('../services/invoice-register').target(
+            await require('../models/base.model').getDb(),
+            ctx,
+            req.body || {}
+          );
         const issued = await invoiceBooking.issueInvoice(req.params.id, ctx, {
           payment: req.body || {},
         });
