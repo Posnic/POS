@@ -4300,7 +4300,7 @@
   "lang_add_venue": "Añadir lugar",
   "lang_add_webshop": "Añadir tienda web",
   "lang_ai_assistant_greeting": "Lo primero que dice",
-  "lang_ai_assistant_greeting_hint": "Se habla primero en una llamada en vivo y se muestra primero en el chat. Déjalo vacío para la línea estándar, que usa el nombre de tu propia tienda: «Bienvenido a Azure Coastal Kitchen, tabla 5. ¿Qué puedo ofrecerte hoy?» Ese nombre es el nombre de la tienda que aparece en la página de tu sucursal, nunca el código de la sucursal. Escríbelo en el idioma que usan la mayoría de tus clientes; el asistente responde a cada cliente en el idioma que usen.",
+  "lang_ai_assistant_greeting_hint": "Se habla primero en una llamada en vivo y se muestra primero en el chat. Déjalo vacío para la línea estándar, que usa el nombre de tu propia tienda: «Bienvenido a [Nombre de la tienda], tabla 5. ¿Qué puedo ofrecerte hoy?» Ese nombre es el nombre de la tienda que aparece en la página de tu sucursal, nunca el código de la sucursal. Escríbelo en el idioma que usan la mayoría de tus clientes; el asistente responde a cada cliente en el idioma que usen.",
   "lang_ai_assistant_greeting_placeholder": "¡Hola! Dime cómo te sientes o pregunta qué hay de bueno aquí.",
   "lang_ai_assistant_how_1": "En tu página de pedidos, un cliente llama la atención y pregunta con sus propias palabras: si algo es bueno, algo vegetariano y picante, una comida para dos personas, «añade dos de eso, menos picante».",
   "lang_ai_assistant_how_2": "El modelo de tu proveedor lee tu menú (nombres, descripciones, precios, marcas de verduras, productos que no están disponibles en este momento), las notas de la casa y el pedido del cliente hasta el momento, y responde en el idioma del cliente.",

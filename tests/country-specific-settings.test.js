@@ -224,3 +224,64 @@ test('direct Indian report URLs are country-gated before loading report code', (
     }
   }
 });
+
+test("dashboard, reports and invoice entry wait for the active country", () => {
+  const { dom, w } = fixture();
+  let country;
+  w.PosnicPro = { local: { get: () => country } };
+  for (const name of ["dashboard", "invoices", "salesReport", "kioskReport"]) {
+    const doc = new JSDOM(read("frontend/modules/" + name + ".html"));
+    const node = doc.window.document.querySelector(".branch-upi");
+    assert.ok(node && node.hidden, name);
+    assert.match(node.textContent, /UPI/);
+    w.document.body.appendChild(node.cloneNode(true));
+    doc.window.close();
+  }
+  for (country of ["India", "Singapore", "IN", "GB", "ind", "", undefined]) {
+    w.gates.refreshRegionalPayments();
+    for (const node of w.document.querySelectorAll(".branch-upi")) {
+      assert.equal(node.hidden, !["India", "IN", "ind"].includes(country));
+    }
+  }
+  dom.window.close();
+});
+
+test("branch registration stays editable offline and ignores stale country responses", () => {
+  const { dom, w } = fixture();
+  const calls = [];
+  w.PosnicPro = {
+    settings: w.gates,
+    i18n: { t: () => "Tax ID" },
+    get: (params, callback) => calls.push(callback),
+  };
+  const begin = settings.indexOf("    applyTaxProfile: function");
+  const end = settings.indexOf("\n    },", begin) + 7;
+  w.eval("Object.assign(PosnicPro.settings, {" + settings.slice(begin, end) + "});");
+  for (const id of ["branch_tax_number", "branch_gstin_number"]) {
+    w.document.body.innerHTML = '<div class="page_loader"><div class="form-group" style="display:none"><label><lang>GSTIN</lang></label><input id="' + id + '" value="M12345678X"></div></div>';
+    const input = w.jQuery("#" + id);
+    const apply = c => w.gates.applyTaxProfile(c, "#" + id);
+    apply("India");
+    apply("Singapore");
+    assert.notEqual(input.parent().css("display"), "none");
+    assert.equal(input.attr("placeholder"), "Tax ID");
+    const profiles = require("../api/src/services/tax-profiles");
+    const respond = country => calls.shift()({ data: profiles.profileForBranch({ country }).profile });
+    respond("India");
+    assert.equal(input.data("tax-regex"), undefined);
+    respond("Singapore");
+    assert.equal(input.attr("placeholder"), "GST Reg. No.");
+    assert.equal(input.val(), "M12345678X");
+    apply("United Kingdom");
+    respond("United Kingdom");
+    assert.equal(input.attr("placeholder"), "VAT No.");
+    apply("India");
+    respond("India");
+    assert.equal(input.attr("placeholder"), "GSTIN");
+    assert.ok(input.data("tax-regex"));
+    apply("");
+    assert.equal(input.data("tax-regex"), undefined);
+    calls.shift();
+  }
+  dom.window.close();
+});

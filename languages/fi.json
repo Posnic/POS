@@ -304,7 +304,7 @@
   "lang_after_how_long": "Kuinka kauan kuluttua",
   "lang_ai_anthropic": "Anthropic Claude - oma tili",
   "lang_ai_assistant_greeting": "Ensimmäinen asia, jonka se sanoo",
-  "lang_ai_assistant_greeting_hint": "Puhutaan ensin live-puhelussa ja näytetään ensin chatissa. Jätä se tyhjäksi vakioriville, joka käyttää oman kauppasi nimeä: ”Tervetuloa Azure Coastal Kitchen, taulukko 5. Mitä voin hankkia sinulle tänään?” Tämä nimi on myymälän nimi sivukonttorin sivulla, ei koskaan konttorin koodia. Kirjoita se kielellä, jota useimmat asiakkaasi käyttävät; avustaja vastaa jokaiselle asiakkaalle millä kielellä he käyttävät.",
+  "lang_ai_assistant_greeting_hint": "Puhutaan ensin live-puhelussa ja näytetään ensin chatissa. Jätä se tyhjäksi vakioriville, joka käyttää oman kauppasi nimeä: ”Tervetuloa [Kaupan nimi], taulukko 5. Mitä voin hankkia sinulle tänään?” Tämä nimi on myymälän nimi sivukonttorin sivulla, ei koskaan konttorin koodia. Kirjoita se kielellä, jota useimmat asiakkaasi käyttävät; avustaja vastaa jokaiselle asiakkaalle millä kielellä he käyttävät.",
   "lang_ai_assistant_greeting_placeholder": "Hei! Kerro miltä sinusta tuntuu, tai kysy, mikä täällä on hyvää.",
   "lang_ai_assistant_how_1": "Tilaussivullasi oleva asiakas napauttaa kipinää ja kysyy omin sanoin: mikä on hyvää, jotain kasvisruokaa ja mausteista, ateria kahdelle, ”lisää kaksi tuota, vähemmän mausteista”.",
   "lang_ai_assistant_how_2": "Palveluntarjoajan malli lukee valikkosi (nimet, kuvaukset, hinnat, vihannesmerkit, mikä on tällä hetkellä poissa käytöstä), talosi muistiinpanot ja asiakkaan tähänastisen tilauksen ja vastaukset asiakkaan kielellä.",

@@ -304,7 +304,7 @@
   "lang_after_how_long": "Etter hvor lenge",
   "lang_ai_anthropic": "Anthropic Claude - din egen konto",
   "lang_ai_assistant_greeting": "Det første det står",
-  "lang_ai_assistant_greeting_hint": "Snakkes først på en live-samtale og vises først i chatten. La den være tom for standardlinjen, som bruker navnet på din egen butikk: «Velkommen til Azure Coastal Kitchen, tabell 5. Hva kan jeg skaffe deg i dag?» Det navnet er butikknavnet på filialsiden din, aldri filialkoden. Skriv det på språket de fleste av kundene dine bruker; assistenten svarer hver kunde på hvilket språk de bruker.",
+  "lang_ai_assistant_greeting_hint": "Snakkes først på en live-samtale og vises først i chatten. La den være tom for standardlinjen, som bruker navnet på din egen butikk: «Velkommen til [Butikkens navn], tabell 5. Hva kan jeg skaffe deg i dag?» Det navnet er butikknavnet på filialsiden din, aldri filialkoden. Skriv det på språket de fleste av kundene dine bruker; assistenten svarer hver kunde på hvilket språk de bruker.",
   "lang_ai_assistant_greeting_placeholder": "Hei! Fortell meg hvordan du har det, eller spør hva som er bra her.",
   "lang_ai_assistant_how_1": "En kunde på bestillingssiden din trykker på gnisten og spør med egne ord: hva er bra, noe grønt og krydret, et måltid for to, «legg til to av det, mindre krydret».",
   "lang_ai_assistant_how_2": "Leverandørens modell leser menyen din (navn, beskrivelser, priser, grønnsaksmerker, hva som er av akkurat nå), husnotatene dine og kundens bestilling så langt, og svar på kundens språk.",

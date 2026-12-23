@@ -60,7 +60,7 @@ async function start(client) {
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     mountSale(root,{
-        ...session,shop:session.shop+' · Sandbox',locale,t,
+        ...session,branchCountry:local.get('country_setting'),shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
         ...(session.canFind?{

@@ -316,7 +316,7 @@
   "lang_after_how_long": "Sau bao lâu",
   "lang_ai_anthropic": "Anthropic Claude - tài khoản của riêng bạn",
   "lang_ai_assistant_greeting": "Điều đầu tiên nó nói",
-  "lang_ai_assistant_greeting_hint": "Nói đầu tiên trong cuộc gọi trực tiếp và hiển thị đầu tiên trong cuộc trò chuyện. Để trống cho dòng tiêu chuẩn, sử dụng tên cửa hàng của riêng bạn: “Chào mừng đến với Azure Coastal Kitchen, bảng 5. Hôm nay tôi có thể lấy gì cho bạn?” Tên đó là tên cửa hàng trên trang Chi nhánh của bạn, không bao giờ là mã chi nhánh. Viết nó bằng ngôn ngữ mà hầu hết khách hàng của bạn sử dụng; trợ lý trả lời từng khách hàng bằng bất kỳ ngôn ngữ nào họ sử dụng.",
+  "lang_ai_assistant_greeting_hint": "Nói đầu tiên trong cuộc gọi trực tiếp và hiển thị đầu tiên trong cuộc trò chuyện. Để trống cho dòng tiêu chuẩn, sử dụng tên cửa hàng của riêng bạn: “Chào mừng đến với [Tên cửa hàng], bảng 5. Hôm nay tôi có thể lấy gì cho bạn?” Tên đó là tên cửa hàng trên trang Chi nhánh của bạn, không bao giờ là mã chi nhánh. Viết nó bằng ngôn ngữ mà hầu hết khách hàng của bạn sử dụng; trợ lý trả lời từng khách hàng bằng bất kỳ ngôn ngữ nào họ sử dụng.",
   "lang_ai_assistant_greeting_placeholder": "Xin chào! Nói cho tôi biết bạn cảm thấy như thế nào, hoặc hỏi điều gì tốt ở đây.",
   "lang_ai_assistant_how_1": "Một khách hàng trên trang đặt hàng của bạn chạm vào tia lửa và hỏi bằng lời nói của họ: cái gì là tốt, một cái gì đó rau và cay, một bữa ăn cho hai người, “thêm hai trong số đó, ít cay hơn”.",
   "lang_ai_assistant_how_2": "Mô hình của nhà cung cấp của bạn đọc thực đơn của bạn (tên, mô tả, giá cả, nhãn hiệu rau, những gì đang bị tắt ngay bây giờ), ghi chú nhà của bạn và đơn đặt hàng của khách hàng cho đến nay và câu trả lời bằng ngôn ngữ của khách hàng.",

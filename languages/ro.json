@@ -304,7 +304,7 @@
   "lang_after_how_long": "După cât timp",
   "lang_ai_anthropic": "Claude antropic - propriul cont",
   "lang_ai_assistant_greeting": "Primul lucru pe care îl spune",
-  "lang_ai_assistant_greeting_hint": "Vorbit mai întâi într-un apel live și afișat mai întâi în chat. Lăsați-l gol pentru linia standard, care folosește numele propriului magazin: „Bine ați venit la Azure Coastal Kitchen, tabelul 5. Ce îți pot aduce astăzi?” Acest nume este numele magazinului de pe pagina Sucursală, niciodată codul sucursalei. Scrieți-l în limba pe care o folosesc majoritatea clienților dvs.; asistentul răspunde fiecărui client în orice limbă folosește.",
+  "lang_ai_assistant_greeting_hint": "Vorbit mai întâi într-un apel live și afișat mai întâi în chat. Lăsați-l gol pentru linia standard, care folosește numele propriului magazin: „Bine ați venit la [Numele magazinului], tabelul 5. Ce îți pot aduce astăzi?” Acest nume este numele magazinului de pe pagina Sucursală, niciodată codul sucursalei. Scrieți-l în limba pe care o folosesc majoritatea clienților dvs.; asistentul răspunde fiecărui client în orice limbă folosește.",
   "lang_ai_assistant_greeting_placeholder": "Bună! Spune-mi cum te simți sau întreabă ce e bine aici.",
   "lang_ai_assistant_how_1": "Un client de pe pagina dvs. de comandă atinge scânteia și întreabă cu propriile cuvinte: ce este bun, ceva vegetal și picant, o masă pentru doi, „adăugați două din asta, mai puțin picant”.",
   "lang_ai_assistant_how_2": "Modelul furnizorului dvs. citește meniul dvs. (nume, descrieri, prețuri, mărci de legume, ceea ce este dezactivat chiar acum), notele casei dvs. și comanda clientului până acum și răspunsurile în limba clientului.",

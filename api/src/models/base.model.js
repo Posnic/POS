@@ -359,23 +359,14 @@ class BaseModel {
       if (ampm.toUpperCase() === 'PM' && hour !== 12) hour += 12;
       if (ampm.toUpperCase() === 'AM' && hour === 12) hour = 0;
 
-      const timezoneOffsets = {
-        'Asia/Kolkata': 330,
-        UTC: 0,
-        'America/New_York': -300,
-      };
-
-      const resolvedTimeZone = timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
-      const offsetMinutes = timezoneOffsets[resolvedTimeZone] || 330;
-
-      const localYear = parseInt(year);
-      const localMonth = parseInt(month) - 1;
-      const localDay = parseInt(day);
-
-      const utcDate = new Date(Date.UTC(localYear, localMonth, localDay, hour, minute, 0, 0));
-      utcDate.setMinutes(utcDate.getMinutes() - offsetMinutes);
-
-      return utcDate;
+      const moment = require('moment-timezone');
+      const zone = String(timeZone || BaseModel.currentTimeZone || 'UTC').trim();
+      return moment
+        .tz(
+          [Number(year), Number(month) - 1, Number(day), hour, minute],
+          moment.tz.zone(zone) ? zone : 'UTC'
+        )
+        .toDate();
     }
 
     return new Date(starting_date);
@@ -385,37 +376,7 @@ class BaseModel {
    * Parse end date with timezone (static)
    */
   static endingDate(ending_date, timeZone) {
-    const dateStr = String(ending_date);
-    const parts = dateStr.match(/(\d+)\/(\d+)\/(\d+)\s+(\d+):(\d+)\s+(AM|PM)/i);
-
-    if (parts) {
-      let [, year, month, day, hour, minute, ampm] = parts;
-      hour = parseInt(hour);
-      minute = parseInt(minute);
-
-      if (ampm.toUpperCase() === 'PM' && hour !== 12) hour += 12;
-      if (ampm.toUpperCase() === 'AM' && hour === 12) hour = 0;
-
-      const timezoneOffsets = {
-        'Asia/Kolkata': 330,
-        UTC: 0,
-        'America/New_York': -300,
-      };
-
-      const resolvedTimeZone = timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
-      const offsetMinutes = timezoneOffsets[resolvedTimeZone] || 330;
-
-      const localYear = parseInt(year);
-      const localMonth = parseInt(month) - 1;
-      const localDay = parseInt(day);
-
-      const utcDate = new Date(Date.UTC(localYear, localMonth, localDay, hour, minute, 0, 0));
-      utcDate.setMinutes(utcDate.getMinutes() - offsetMinutes);
-
-      return utcDate;
-    }
-
-    return new Date(ending_date);
+    return BaseModel.startingDate(ending_date, timeZone);
   }
 
   /**
@@ -423,7 +384,7 @@ class BaseModel {
    */
   startingDate(starting_date, timeZone) {
     const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
+      timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.startingDate(starting_date, resolvedTimeZone);
   }
 
@@ -432,7 +393,7 @@ class BaseModel {
    */
   endingDate(ending_date, timeZone) {
     const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
+      timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.endingDate(ending_date, resolvedTimeZone);
   }
 
@@ -540,7 +501,7 @@ class BaseModel {
    * Convert filter to Date object
    */
   assignDateObject(filter) {
-    const timeZone = BaseModel.currentTimeZone || 'Asia/Kolkata';
+    const timeZone = BaseModel.currentTimeZone || 'UTC';
 
     const toDateInTimeZone = (value) => {
       if (!value) return null;

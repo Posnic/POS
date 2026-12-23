@@ -312,7 +312,7 @@
   "lang_after_how_long": "过了多久",
   "lang_ai_anthropic": "Anthropic Claude-你自己的账户",
   "lang_ai_assistant_greeting": "它说的第一句话",
-  "lang_ai_assistant_greeting_hint": "在实时通话中首先说话，然后在聊天中首先显示。对于使用你自己的商店名称的标准行，将其留空：“欢迎来到 Azure Coastal Kitchen，第 5 桌。我今天能给你什么？”该名称是您的 Branch 页面上的商店名称，而不是分支代码。用大多数客户使用的语言书写；助手用每位客户使用的任何语言回答他们。",
+  "lang_ai_assistant_greeting_hint": "在实时通话中首先说话，然后在聊天中首先显示。对于使用你自己的商店名称的标准行，将其留空：“欢迎来到 [商店名称]，第 5 桌。我今天能给你什么？”该名称是您的 Branch 页面上的商店名称，而不是分支代码。用大多数客户使用的语言书写；助手用每位客户使用的任何语言回答他们。",
   "lang_ai_assistant_greeting_placeholder": "嗨！告诉我你的感受，或者问问这里有什么好处。",
   "lang_ai_assistant_how_1": "您的订购页面上的一位顾客点开火花，用自己的话问道：什么是好的，一些素食和辛辣的东西，两人一顿饭，“加两个，不那么辣”。",
   "lang_ai_assistant_how_2": "您的供应商的模型会读取您的菜单（名称、描述、价格、素食标记、当前禁用内容）、您的房屋备注和客户迄今为止的订单，以及以客户的语言回答。",

@@ -1089,7 +1089,7 @@ describe('ensureContext — Branch.findOne fallback', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  test('skips Branch.findOne when user already has branch_id', async () => {
+  test('reads only the selected branch time zone within the license', async () => {
     mdl.getDashboardPaymentModeDataModel.mockResolvedValue({
       status: true,
       data: {},
@@ -1099,7 +1099,10 @@ describe('ensureContext — Branch.findOne fallback', () => {
     const res = mockRes();
     await controller.getDashboardPaymentModeData(mockReq(), res);
 
-    expect(Branch.findOne).not.toHaveBeenCalled();
+    expect(Branch.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: expect.anything(), license: expect.anything() }),
+      { time_zone: 1 }
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 });
@@ -1107,7 +1110,23 @@ describe('ensureContext — Branch.findOne fallback', () => {
 // ─── getDatesBasedOnFilter ─────────────────────────────────────────────────────
 
 describe('getDatesBasedOnFilter', () => {
-  const getRange = (filter) => controller.getDatesBasedOnFilter(filter, 'Asia/Kolkata');
+  const getRange = (filter) =>
+    controller.getDatesBasedOnFilter(filter, Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+  test('same instant uses different branch dates and respects daylight saving', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-03-08T17:00:00Z'));
+    try {
+      const ny = controller.getDatesBasedOnFilter('today', 'America/New_York');
+      expect(ny.start_date.toISOString()).toBe('2026-03-08T05:00:00.000Z');
+      expect(ny.end_date.toISOString()).toBe('2026-03-09T03:59:59.999Z');
+      const sg = controller.getDatesBasedOnFilter('today', 'Asia/Singapore');
+      expect(sg.start_date.toISOString()).toBe('2026-03-08T16:00:00.000Z');
+      const india = controller.getDatesBasedOnFilter('today', 'Asia/Kolkata');
+      expect(india.start_date.toISOString()).toBe('2026-03-07T18:30:00.000Z');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   test("returns today at 00:00:00 to 23:59:59 for filter 'today'", () => {
     const { start_date, end_date } = getRange('today');
