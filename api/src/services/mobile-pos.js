@@ -1,4 +1,5 @@
 'use strict';
+const choices = require('./mobile-choices');
 const approvals = require('./mobile-approvals');
 const provider = require('./mobile-razorpay');
 const inventoryEnabled = require('../utils/mobile-inventory-policy');
@@ -169,6 +170,7 @@ function catalogueDiscount(row, listPrice) {
 function mapItem(row, options = {}) {
   const taxBps = Math.round(Number(row.tax || 0) * 100);
   const listPrice = minor(row.selling_price);
+  const config = choices.describe(row, options.choices);
   const discount = catalogueDiscount(row, listPrice);
   const price = discount?.price ?? listPrice;
   const code = String(row.plu_code || '');
@@ -180,6 +182,7 @@ function mapItem(row, options = {}) {
     /^(https?:\/\/|\/uploads\/)/.test(rawImage) && rawImage.length <= 2048 ? rawImage : undefined;
   return {
     id: id(row._id),
+    ...config,
     name: String(row.name || row.item_name || 'Item'),
     stockLocations: require('../helpers/stock-locations').read(row),
     ...(options.decimal && row.item_weight_machine_based
@@ -234,7 +237,8 @@ function mapItem(row, options = {}) {
         row.modifiers?.length ||
         row.variants?.length ||
         row.modifier_groups?.length ||
-        row.modifier_group_ids?.length ||
+        (row.modifier_group_ids?.length &&
+          (!config.groups || discount || row.item_weight_machine_based)) ||
         (row.item_weight_machine_based && (!options.decimal || !String(row.unit || '').trim()))
       ),
   };
@@ -257,7 +261,9 @@ async function bootstrap(req) {
   );
   const paged = req.query?.catalogue === 'paged';
   const catalogue = require('./mobile-catalogue');
-  const itemMapper = (row) => mapItem(row, { decimal: req.query?.quantity === 'fixed3' });
+  const config = req.query?.options === '1' ? await choices.options(req.db, c) : undefined;
+  const itemMapper = (row) =>
+    mapItem(row, { decimal: req.query?.quantity === 'fixed3', choices: config });
   const manifest = paged ? await catalogue.prepare(req.db, c, itemMapper) : null;
   const rows = paged
     ? []
@@ -436,6 +442,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     fail('A sale needs 1 to 500 lines.');
   let total = 0,
     tax = 0;
+  const configuredIds = new Set();
   const lines = sale.cart.lines.map((line) => {
     if (
       !Number.isSafeInteger(line.price) ||
@@ -454,6 +461,11 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     if (!lineGrant || at > +lineGrant.until || at < +lineGrant.issued - 60000)
       fail('This cart line has expired. Review its catalogue price.', 409);
     const item = line.itemId ? lineGrant.items.find((i) => i.id === line.itemId) : null;
+    const resolved = choices.resolve(item, line);
+    if (resolved) {
+      if (configuredIds.has(line.id)) fail('Duplicate option line.', 409);
+      configuredIds.add(line.id);
+    }
     if (line.adjustment !== undefined) {
       const a = line.adjustment;
       if (
@@ -482,7 +494,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
       (!item ||
         !item.active ||
         item.requiresConfiguration ||
-        (!line.adjustment && item.price !== line.price) ||
+        (!resolved && !line.adjustment && item.price !== line.price) ||
         item.taxBps !== line.taxBps ||
         item.taxInclusive !== line.taxInclusive)
     )
@@ -522,7 +534,8 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     tax += part;
     return {
       ...line,
-      name: item?.name || line.name.trim(),
+      name: resolved?.name || item?.name || line.name.trim(),
+      modifiers: resolved?.modifiers || null,
       unit: item?.unit || 'qty',
       amount,
       taxAmount: part,
@@ -834,6 +847,7 @@ async function finish(db, intent, c, deps = {}) {
       total: line.amount / 100,
       item_id: line.itemId || '',
       item_name: line.name,
+      ...(line.modifiers ? { modifiers: line.modifiers, line_id: line.id } : {}),
       ...(line.adjustment
         ? {
             mobile_price_review: {
@@ -1205,7 +1219,7 @@ async function receipts(req) {
         ...(line.itemId &&
         row.sale.payment.method === 'cash' &&
         require('./mobile-returns').eligible(req.user, c.branch)
-          ? { returnKey: String(line.itemId) }
+          ? { returnKey: line.modifiers ? line.id : String(line.itemId) }
           : {}),
         ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),

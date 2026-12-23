@@ -2242,3 +2242,126 @@ test(
     }
   }
 );
+
+test('variant SKU and required modifiers preserve branch pricing, stock and distinct return lines', async () => {
+  const set = new ObjectId(),
+    group = new ObjectId();
+  const small = {
+    ...item,
+    _id: new ObjectId(),
+    name: 'Tea Small',
+    plu_code: '41',
+    variant_group_id: group,
+    variant_axis: 'Size',
+    variant_value: 'Small',
+    variant_parent_name: 'Tea',
+    modifier_group_ids: [set],
+    tax: 0,
+    available_quantity: 11,
+  };
+  const large = {
+    ...small,
+    _id: new ObjectId(),
+    name: 'Tea Large',
+    plu_code: '42',
+    variant_value: 'Large',
+    selling_price: 15,
+  };
+  const scope = { branch_id: branch._id, license: branch.license };
+  await db.collection('items').insertMany([small, large]);
+  await db.collection('modifier_groups').insertOne({
+    ...scope,
+    _id: set,
+    name: 'Milk',
+    min: 1,
+    max: 1,
+    options: [
+      { name: 'Regular', price_delta: 0 },
+      { name: 'Oat', price_delta: 2 },
+    ],
+  });
+  try {
+    const { shop, items } = await mobile.bootstrap({ ...req, query: { options: '1' } });
+    const sku = items.find((i) => i.id === String(large._id));
+    assert.equal(sku.variant.ids.length, 2);
+    assert.equal(sku.groups[0].choices[1].delta, 200);
+    assert.equal(
+      (await mobile.bootstrap(req)).items.find((i) => i.id === sku.id).requiresConfiguration,
+      true
+    );
+    const draft = sale({
+      snapshotVersion: shop.snapshotVersion,
+      receipt: 'options-qa',
+      total: 3200,
+      tax: 0,
+      payment: { method: 'cash', received: 3200, change: 0 },
+    });
+    const line = {
+      ...draft.cart.lines[0],
+      itemId: sku.id,
+      quantity: 1,
+      price: 1700,
+      taxBps: 0,
+      name: 'Tea Large',
+      picks: [[1]],
+    };
+    draft.cart.lines = [line, { ...line, id: crypto.randomUUID(), price: 1500, picks: [[0]] }];
+    const send = () => mobile.ingest({ ...req, body: { sale: draft, idempotencyKey: draft.id } });
+    for (const invalid of [[[]], [[1, 1]], [[2]], [[0]]]) {
+      line.picks = invalid;
+      await assert.rejects(send(), /option/);
+    }
+    line.picks = [[1]];
+    const ack = await send();
+    const saved = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(saved.items[0].modifiers[0].name, 'Oat');
+    assert.equal(saved.items[0].line_id, line.id);
+    assert.equal((await db.collection('items').findOne({ _id: large._id })).available_quantity, 9);
+    const [receipt] = (await mobile.receipts({ ...req, query: { q: draft.receipt } })).receipts;
+    const quote = await require('../src/services/mobile-returns').preview({
+      ...req,
+      body: {
+        journal: receipt.returnJournal,
+        count: 0,
+        reason: 'Wrong milk',
+        selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: false }],
+      },
+    });
+    assert.equal(quote.amount, 1700);
+    if (process.env.MOBILE_CHOICES === '1') {
+      const { chromium, expect } = require(
+        process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
+      );
+      const browser = await chromium.launch({ headless: true });
+      try {
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        page.setDefaultTimeout(10000);
+        await page.goto(base.slice(0, -4));
+        await page
+          .getByRole('button', { name: 'Connect a local or Community shop', exact: true })
+          .click();
+        await page.getByTestId('manual-server').click();
+        await page.getByTestId('server-input').fill(base);
+        await page.getByTestId('choose-server-next').click();
+        await page.getByRole('textbox', { name: 'Username', exact: true }).fill(user.username);
+        await page.getByRole('textbox', { name: 'Password', exact: true }).fill('test-password');
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await page.getByTestId('item-' + String(small._id)).click();
+        await page.getByTestId('variant-' + String(large._id)).click();
+        await expect(page.getByTestId('options-add')).toBeDisabled();
+        await page.getByTestId('option-0-1').click();
+        await expect(page.getByTestId('options-add')).toContainText('17');
+        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-selection.png') });
+        await page.getByTestId('options-add').click();
+        await page.getByTestId('view-cart').click();
+        await expect(page.getByText('Tea Large · Oat', { exact: true })).toBeVisible();
+        await page.screenshot({ path: path.resolve(__dirname, '../../tmp/variant-cart.png') });
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await db.collection('items').deleteMany({ _id: { $in: [small._id, large._id] } });
+    await db.collection('modifier_groups').deleteOne({ _id: set });
+  }
+});
