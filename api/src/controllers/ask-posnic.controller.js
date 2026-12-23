@@ -349,6 +349,69 @@ function plannerCommands(req, preferences) {
   });
 }
 
+// Apply the same report permissions to new choices and saved chat menus.
+// The selected report still authorizes its own request.
+function reportChoices(req, preferences, payload) {
+  if (!Array.isArray(payload?.suggestions) || !payload.suggestions.length) return payload;
+  const { intent, suggestions } = payload;
+  const insights =
+    req.assistAccess.cloud && platform.capabilityAllowed(preferences, 'insights', req.user);
+  const financials = insights && dashboardController.canSeeFinancials(req.user);
+  if (intent === 'earnings_choice') {
+    const profit = financials && earnings.permitted(req.user, 'profit');
+    if (profit) return payload;
+    const label = ['week', 'month', 'year'].includes(payload.period)
+      ? 'this ' + payload.period
+      : String(payload.period || 'today').replace('_', ' ');
+    return {
+      ...payload,
+      answer: financials
+        ? 'You can check total sales for ' +
+          label +
+          '. Viewing net profit requires sales and expense access.'
+        : 'Your role needs financial access to view sales totals and profit.',
+      suggestions: financials ? suggestions.filter((s) => s.startsWith('Show total sales ')) : [],
+    };
+  }
+  if (payload.sales_grouping) {
+    const available = {
+      customer: financials && visits.canRead(req),
+      employee: insights && employeeDirectory.canCompare(req),
+      branch: financials && req.user.access?.sales?.session_filter !== true,
+      category: insights && ranking.canRead(req.user, 'category_performance'),
+    };
+    const choices = suggestions.filter(
+      (s) => available[/^Show sales by (customer|employee|branch|category)\b/.exec(s)?.[1]]
+    );
+    return {
+      ...payload,
+      suggestions: choices,
+      answer: choices.length
+        ? payload.answer
+        : 'Your role needs report access to group sales. Ask the shop owner to review your permissions.',
+    };
+  }
+  if (intent !== 'help' && intent !== 'clarification') return payload;
+  const { allowed } = require('../services/ai-assist-operator');
+  const choices = suggestions.filter((label) => {
+    const report = conversation.fallbackReport(label);
+    if (!report) return true;
+    if (!insights) return false;
+    if (report === 'low_stock') return allowed(req.user, 'item', 'read');
+    if (report === 'sales') return financials;
+    if (report === 'profit') return earnings.permitted(req.user, 'profit');
+    return ranking.canRead(req.user, report);
+  });
+  if (choices.length === suggestions.length) return payload;
+  return {
+    ...payload,
+    suggestions: choices,
+    answer: choices.length
+      ? 'Choose an available option or tell me what you want to check.'
+      : 'Your role needs access to these reports. Ask the shop owner to review your permissions.',
+  };
+}
+
 function plannerReports(req, preferences) {
   const { allowed } = require('../services/ai-assist-operator');
   const inventoryChat = require('../services/ai-assist-inventory-chat');
@@ -1191,18 +1254,12 @@ class AskPosnicController {
         const label = ['week', 'month', 'year'].includes(period)
           ? 'this ' + period
           : period.replace('_', ' ');
-        const financials = dashboardController.canSeeFinancials(req.user);
-        const data = {
+        const data = reportChoices(req, preferences, {
           intent: 'earnings_choice',
           period,
-          answer: financials
-            ? 'For ' + label + ', do you mean total sales or net profit after costs?'
-            : 'You can check total sales for ' +
-              label +
-              '. Viewing profit requires financial access.',
-          suggestions: ['Show total sales ' + label],
-        };
-        if (financials) data.suggestions.push('Show net profit ' + label);
+          answer: 'For ' + label + ', do you mean total sales or net profit after costs?',
+          suggestions: ['Show total sales ' + label, 'Show net profit ' + label],
+        });
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
@@ -3006,7 +3063,7 @@ class AskPosnicController {
               ...(followup.salesGrouping ? { sales_grouping: true } : {}),
             }
           : conversation.fallback(question);
-        const data = {
+        const data = reportChoices(req, preferences, {
           ...response,
           ...(followup.pendingReceiptCount
             ? {
@@ -3023,7 +3080,7 @@ class AskPosnicController {
           intent: 'clarification',
           mode: 'direct',
           conversation_id: conversationId,
-        };
+        });
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Next step', data });
       }
@@ -3349,7 +3406,7 @@ class AskPosnicController {
           answer = clarification.answer;
           mode = 'clarification';
         }
-        const data = {
+        const data = reportChoices(req, preferences, {
           intent: 'help',
           period,
           answer,
@@ -3372,7 +3429,7 @@ class AskPosnicController {
               chunk: match.chunk,
               ...(match.pages?.length ? { pages: match.pages } : {}),
             })),
-        };
+        });
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', {
           intent: 'help',
@@ -5787,6 +5844,15 @@ class AskPosnicController {
         .map((message) => message.payload.exchange_id)
         .filter((value) => typeof value === 'string' && value.length);
       return res.json({ type: 'success', data: { _id: id, exchanges } });
+    }
+    for (const chat of data) {
+      for (const message of chat.messages) {
+        if (
+          message.role === 'assistant' &&
+          ['help', 'clarification', 'earnings_choice'].includes(message.payload?.intent)
+        )
+          message.payload = reportChoices(req, preferences, message.payload);
+      }
     }
     await platform.checkoutHistory(req, data, Boolean(id));
     if (id) await receipts.refreshReturnHistory(req, data);

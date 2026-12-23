@@ -44281,6 +44281,46 @@ test('partial purchase returns resolve spoken quantities and keep the original r
   assert.match(missing.answer,/lemonade/i);
   if(process.env.PARTIAL_RETURN_CHAT)fs.writeFileSync(process.env.PARTIAL_RETURN_CHAT,JSON.stringify({prompt,choices:pick.suggestions,review:selected.presentation,receipt:final.receiving_id,units:final.items.map(i=>i.item_quantity),credited:final.items_return_total,excess:excess.answer,missing:missing.answer},null,2));
 });
+test('report choices follow current module access in new and reopened chats',async()=>{
+  const users=db.collection('users');
+  const auth={bearer:staffToken};
+  const request=question=>post('ask',{question},auth);
+  const saved=async r=>(await call(assistant+'history/'+r.conversation_id,auth)).messages.at(-1).payload;
+  const inventory='Identify incorrect or inconsistent product names.';
+  const grouping='Show sales by customer, employee, branch or category yesterday';
+  const earnings='How much did I earn today?';
+  const set=access=>users.updateOne({_id:cashier},{$set:access});
+  await set({'access.item.read':false,'access.sales.read':false,'access.dashboard.financials':false});
+  for(const prompt of [inventory,grouping,earnings]){
+    const denied=await request(prompt);
+    assert.deepEqual(denied.suggestions,[],prompt);
+    assert.match(denied.answer,/access|permission/i);
+  }
+  await set({'access.item.read':true});
+  assert.deepEqual((await request(inventory)).suggestions,['Show low stock']);
+  await set({'access.item.read':false,'access.sales.read':true,'access.dashboard.financials':true,
+    'access.expense.read':false,'access.sales.session_filter':true});
+  const partial=await request(grouping);
+  assert.deepEqual(partial.suggestions,['Show sales by category yesterday']);
+  assert.deepEqual((await request(earnings)).suggestions,['Show total sales today']);
+  const items=await request(inventory);
+  assert.deepEqual(items.suggestions,['Show top products this month']);
+  await set({'access.item.read':true,'access.sales.session_filter':false,'access.report.read':true,
+    'access.user.read':true,'access.customer.read':true,'access.expense.read':true});
+  const options=await request(grouping);
+  assert.deepEqual(options.suggestions,['customer','employee','branch','category'].map(k=>'Show sales by '+k+' yesterday'));
+  const earningsOptions=await request(earnings);
+  assert.deepEqual(earningsOptions.suggestions,['Show total sales today','Show net profit today']);
+  await set({'access.dashboard.financials':false,'access.item.read':false,'access.sales.read':false});
+  for(const report of [items,options,earningsOptions]){
+    const current=await saved(report);
+    assert.deepEqual(current.suggestions||[],[]);
+    assert.match(current.answer,/access|permission|unavailable/i);
+  }
+  await set({'access.dashboard.financials':true,'access.sales.read':true,'access.item.read':true});
+  assert.deepEqual((await saved(options)).suggestions,options.suggestions);
+});
+
 test('earnings clarification keeps the chosen period and distinguishes revenue, net profit and missing cost',async()=>{
   const previous=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const sales=db.collection('sales');
@@ -44302,7 +44342,8 @@ test('earnings clarification keeps the chosen period and distinguishes revenue, 
   assert.deepEqual(profit.metrics,[{label:'Net profit',value:'50.00'}]);
   assert.deepEqual(profit.presentation.rows,[['Sales revenue','125.00'],['Cost of goods sold','60.00'],['Cash book expenses','15.00']]);
   const limited=await post('ask',{question},{bearer:staffToken});
-  assert.deepEqual(limited.suggestions,['Show total sales yesterday']);
+  assert.deepEqual(limited.suggestions,[]);
+  assert.match(limited.answer,/financial access/i);
   assert.equal(profit.link,'#/dashboard');
   const denied=await post('ask',{question:'net profit',conversation_id:limited.conversation_id},{bearer:staffToken});
   assert.match(denied.answer,/permission/i);
