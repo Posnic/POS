@@ -45,7 +45,9 @@
         return { cells: cells, pages: pages, amount: limit, total: total };
     }
     function css(s, g, browserPrint) {
-        return '@page{size:' + (s.paper === 'a4' ? 'A4' : browserPrint ? 'portrait' : s.width + 'mm ' + s.height + 'mm') + ';margin:0}' +
+        // Keep the browser's selected media orientation. A forced portrait page swaps
+        // wide stock dimensions and crops the right side of the barcode.
+        return '@page{size:' + (s.paper === 'a4' ? 'A4' : browserPrint ? 'auto' : s.width + 'mm ' + s.height + 'mm') + ';margin:0}' +
             'html,body{margin:0;padding:0}*{box-sizing:border-box}.sl-sheet{width:' + g.width + 'mm;height:' + g.height + 'mm;' +
             'padding:' + (s.paper === 'a4' ? s.margin : 0) + 'mm;display:grid;grid-template-columns:repeat(' + g.columns + ',' + s.width + 'mm);' +
             'grid-template-rows:repeat(' + g.rows + ',' + s.height + 'mm);gap:' + (s.paper === 'a4' ? s.gap : 0) + 'mm;break-after:page;overflow:hidden}' +
