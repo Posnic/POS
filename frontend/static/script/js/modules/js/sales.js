@@ -4348,7 +4348,6 @@ PosnicPro.sales.guardDiscountApproval = function (params, proceed, checkedPendin
         PosnicPro.sales.submissionInProgress = false;
         $('#save_btn').prop('disabled', false).trigger('focus');
         $('#save_submit').removeClass('disabled');
-        $('.loader-sales-balance .loadingSpinner').remove();
     };
     var submit = proceed;
     proceed = function () {
@@ -4513,8 +4512,6 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.submissionInProgress = true;
             $("#save_btn").prop('disabled', true);
             $("#save_submit").addClass('disabled');
-            var loader = $(".loader-sales-balance");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
             PosnicPro.sales.addSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var status = ($('#salesType_' + itemid).text() === 'instant') ? 'instant' : 'Add';
@@ -4676,13 +4673,14 @@ PosnicPro.sales.addSale = {
                 PosnicPro.sales.submissionInProgress = false;
                 $("#save_btn").prop('disabled', false);
                 $("#save_submit").removeClass('disabled');
-                loader.find(".loadingSpinner").remove();
                 PosnicPro.alert('error', error.message);
                 return;
             }
+            // Approval is interactive. Show progress only once the journal accepts the sale.
+            var savingButton = $('#save_btn').attr('aria-busy', 'true');
             PosnicPro.post(params, function (response) {
-                // ✅ Clear submission flag
-    PosnicPro.sales.submissionInProgress = false;
+                savingButton.removeAttr('aria-busy');
+                PosnicPro.sales.submissionInProgress = false;
                 if (response.type === 'success') {
                     try {
                         PosnicPro.sales.submissionJournal().confirm(savedSubmission, response);
@@ -4753,7 +4751,6 @@ PosnicPro.sales.addSale = {
                         .data('sale-id', response.data.sales_id);
                     $('#qr_view').modal('hide');
                     $('#Partial_amount').val('');
-                    loader.find(".loadingSpinner:first").remove();
 
                     PosnicPro.sales.setDefaults();
                     if (!isKotNewSale) PosnicPro.sales.showSavedReceipt(response.data);
@@ -4772,7 +4769,6 @@ PosnicPro.sales.addSale = {
                         }
                     }
                 } else {
-                    loader.find(".loadingSpinner").remove();
                     if (PosnicPro.businessApproval && PosnicPro.businessApproval.failed({ responseJSON: response })) return;
                     // ✅ Re-enable on error response
                     $("#save_btn").prop('disabled', false);
@@ -4780,7 +4776,7 @@ PosnicPro.sales.addSale = {
                     PosnicPro.alert(response.type, response.message);
                 }
             }, function (xhr) {
-                loader.find(".loadingSpinner").remove();
+                savingButton.removeAttr('aria-busy');
                 if (PosnicPro.businessApproval && PosnicPro.businessApproval.failed(xhr)) return;
                 // ✅ Clear submission flag and re-enable button on error
                 PosnicPro.sales.submissionInProgress = false;
