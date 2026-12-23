@@ -22,6 +22,7 @@ test('receive stock explicitly sends Received and locks repeated clicks',()=>{
  app.configureEntry('receive');
  assert.equal($('#receiving_entry_title').text(),'Receive stock');
  assert.equal($('#receiving_status_select').val(),'Received');
+ $('.receving-return-hide').show(); // line insertion restores the non-return controls
  assert.equal($('#receiving_status_wrap').css('display'),'none');
  $('#receiving_status_select').val('Open'); // old hidden state cannot change the intended action
  app.addReceivings(); app.addReceivings();
