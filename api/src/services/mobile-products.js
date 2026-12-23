@@ -71,6 +71,7 @@ async function lookup(req) {
     .collection('items')
     .find({
       ...referenceScope(c),
+      item_status: { $ne: 'instant' },
       $or: [{ barcode_id: barcode }, { barcodes: barcode }],
     })
     .sort({ _id: 1 })

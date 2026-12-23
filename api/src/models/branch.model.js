@@ -251,6 +251,7 @@ const branchSchema = new Schema(
      */
     sales_exact_numeric_codes: { type: Boolean, default: false },
     sales_ask_quantity: { type: Boolean, default: false },
+    sales_save_quick_items: { type: Boolean, default: false },
     sales_customer_fields: { type: Array, default: null },
     sales_search_fields: { type: Array, default: null },
     sales_search_display_fields: { type: Array, default: null },
@@ -395,6 +396,7 @@ class BranchModel {
       sales_prefix: { type: 'String', select: true },
       sales_exact_numeric_codes: { type: 'Boolean', select: true, defaultValue: false },
       sales_ask_quantity: { type: 'Boolean', select: true, defaultValue: false },
+      sales_save_quick_items: { type: 'Boolean', select: true, defaultValue: false },
       sales_customer_fields: { type: 'Array', select: true },
       sales_search_fields: { type: 'Array', select: true },
       sales_search_display_fields: { type: 'Array', select: true },
