@@ -1060,12 +1060,22 @@ function outsideScope(question) {
   );
 }
 
+const reportLabels = Object.freeze({
+  low_stock: 'Show low stock',
+  top_items: 'Show top products this month',
+  no_sale_items: 'Show unsold items this month',
+  sales: 'Show sales today',
+  profit: 'Show profit this month',
+  payment_mix: 'Show payment mix today',
+});
+const fallbackReports = new Map(Object.entries(reportLabels).map(([key, label]) => [label, key]));
+
 function fallback(question, reason) {
   if (/^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question))
     return {
       answer:
         'Hello! I can check your shop reports, help with Posnic, and prepare supported actions for you to review. What would you like to do?',
-      suggestions: ['Show sales today', 'Show low stock', 'What can you do?'],
+      suggestions: [reportLabels.sales, reportLabels.low_stock, 'What can you do?'],
     };
   if (/\b(?:delete|remove|cancel|refund|pay|send|email|export|change|update)\b/i.test(question))
     return {
@@ -1077,24 +1087,20 @@ function fallback(question, reason) {
     return {
       answer:
         'Do you want low-stock items, best-selling products, or help changing an item? Choose one, or include the product name and what you want to check.',
-      suggestions: [
-        'Show low stock',
-        'Show top products this month',
-        'Show unsold items this month',
-      ],
+      suggestions: [reportLabels.low_stock, reportLabels.top_items, reportLabels.no_sale_items],
     };
   if (/\b(?:sale|sales|report|profit|payment)\b/i.test(question))
     return {
       answer:
         'Which figure should I check, and for which period? I can show sales, profit, payment mix and product performance from your shop reports.',
-      suggestions: ['Show sales today', 'Show profit this month', 'Show payment mix today'],
+      suggestions: [reportLabels.sales, reportLabels.profit, reportLabels.payment_mix],
     };
   return {
     answer:
       reason === 'unsupported'
         ? 'The sources I found do not answer this specific question. Tell me the Posnic screen, the step you are trying, and any error message so I can narrow the search.'
         : 'I can help with Posnic and your shop’s operations. Which POS task or screen are you asking about?',
-    suggestions: ['What can you do?', 'How do I return a sale?', 'Show sales today'],
+    suggestions: ['What can you do?', 'How do I return a sale?', reportLabels.sales],
   };
 }
 
@@ -1196,6 +1202,7 @@ function operationChoice(question) {
 }
 
 module.exports = {
+  fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
   earningsQuestion,
   needsContext,
