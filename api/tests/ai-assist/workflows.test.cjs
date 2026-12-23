@@ -18876,6 +18876,10 @@ test('stock health combines equal ranks with signed movement and refreshes chang
 
 test('stock health load verifies both rankings across catalog sizes and simultaneous users',
   {skip:!process.env.ASSIST_STOCK_LOAD},async t=>{
+  // Keep receipts and "today" on one outlet date even if the load run crosses
+  // midnight. Only Date is fixed. performance.now() still measures elapsed time.
+  const asOf=new Date();
+  t.mock.timers.enable({apis:['Date'],now:+asOf});
   const question='Show my inventory health today';
   const collection=require('mongodb').Collection.prototype;
   const aggregate=collection.aggregate;
@@ -18938,7 +18942,7 @@ test('stock health load verifies both rankings across catalog sizes and simultan
     assert.ok(scans>=10 && scans<=20);
     assert.ok(previews>=10 && previews<=20);
     sizes.push({count,scans,previews,timings,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
-    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,question,sizes}));
+    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,asOf,question,sizes}));
   }
   await post('ask',{question},{bearer:staffToken,status:403});
 });
@@ -32293,6 +32297,67 @@ test('checkout resolves product families and deducts only the requested size', a
   }
 });
 
+test('availability replies use the displayed order and require a fresh review for archive and restore',async()=>{
+  await setMode('auto');
+  const ids=new Map();
+  for(const sku of ['LIME-Z','LIME-A','LIME-Q'])ids.set(sku,String(await item(sku,{name:'Fresh Lime'})));
+  const reply=(choice,question,status=200)=>post('ask',{conversation_id:choice.conversation_id,question},{status});
+  const list=await ask('Archive item Fresh Lime');
+  assert.equal(list.suggestions.length,3);
+  assert.ok(list.answer.includes(list.suggestions.map(t=>t.split(' ').at(-1)).join(', ')));
+  const sku=list.suggestions[1].split(' ').at(-1);
+  const review=await reply(list,'the second one');
+  assert.equal(review.catalog_kind,'archive');
+  assert.equal(review.availability_review.itemId,ids.get(sku));
+  const products=db.collection('items');
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm',{});
+  const saved=await confirm(review);
+  assert.equal(saved.itemId,ids.get(sku));
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  const restore=await ask('Restore product Fresh Lime');
+  const selected=await reply(restore,'Use SKU '+sku);
+  assert.equal(selected.catalog_kind,'restore');
+  assert.equal(selected.availability_review.itemId,saved.itemId);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  assert.equal((await confirm(selected)).available_for_sale,true);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+});
+test('availability replies correct out-of-range positions without losing the original order',async()=>{
+  const ids=new Map();
+  for(const sku of ['PEAR-B','PEAR-A'])ids.set(sku,String(await item(sku,{name:'Pear'})));
+  const list=await ask('Archive item Pear');
+  const follow=question=>post('ask',{conversation_id:list.conversation_id,question});
+  for(const question of ['the third one','number 4']){
+    const retry=await follow(question);
+    assert.equal(retry.intent,'availability_target');
+    assert.match(retry.answer,/not on the list/i);
+    assert.deepEqual(retry.suggestions,list.suggestions);
+    assert.ok(!retry.proposal);
+  }
+  const review=await follow('2');
+  assert.equal(review.availability_review.itemId,ids.get(list.suggestions[1].split(' ').at(-1)));
+  assert.equal(await db.collection('items').countDocuments({...scope,available_for_sale:false}),0);
+});
+test('availability replies never substitute a reassigned SKU or reuse a superseded choice',async()=>{
+  await item('SAGE-A',{name:'Sage'});
+  await item('SAGE-B',{name:'Sage'});
+  const choose=()=>ask('Stop selling item Sage');
+  const reply=(r,question,status=200)=>post('ask',{conversation_id:r.conversation_id,question},{status});
+  const expired=await choose();
+  await reply(expired,'show sales today');
+  assert.ok(!(await reply(expired,'the first one')).proposal);
+  const missing=await choose();
+  assert.ok(!(await reply(missing,'the third one')).proposal);
+  const pick=await choose();
+  const clicked=await choose();
+  const sku=pick.suggestions[0].split(' ').at(-1);
+  await db.collection('items').updateOne({...scope,itemid:sku},{$set:{itemid:'SAGE-OLD'}});
+  await item(sku,{name:'Sage'});
+  await reply(pick,'the first one',409);
+  await reply(clicked,clicked.suggestions.find(text=>text.endsWith(' '+sku)),409);
+  assert.equal(await db.collection('items').countDocuments({...scope,available_for_sale:false}),0);
+});
 test('availability requests clarify missing and ambiguous targets before reviewing one SKU',async()=>{
   const first=await item('CAT-A',{name:'Green Tea',available_quantity:9});
   const other=await item('CAT-B',{name:'Green Tea',available_quantity:2});
@@ -75855,6 +75920,24 @@ test('supplier invoice product photos guide a review without changing inventory'
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('offline availability changes explain the requested action and leave the catalog alone',async()=>{
+  const id=await item('PEAR-B',{name:'Pear'});
+  const read=()=>db.collection('items').findOne({_id:id});
+  const before=await read();
+  cloud=false;
+  for(const [state,offer] of [['community','signup'],['expired','renew']]){
+    subscriptionState=state;
+    for(const [question,task] of [['Archive item Pear',/take a product off sale/],['Restore SKU PEAR-B',/put a product back on sale/]]){
+      const r=await ask(question);
+      assert.equal(r.cloud_offer,offer);
+      assert.equal(r.proposal,undefined);
+      assert.doesNotMatch(r.answer,/undefined|null/i);
+      assert.match(r.answer,/No product was changed.*Inventory → Items/);
+      assert.match(r.answer,task);
+      assert.deepEqual(await read(),before);
+    }
+  }
+});
 test('offline catalog shortcuts explain the edition instead of blaming the operator',async()=>{
   cloud=false;
   for(const [state,offer] of [['community','signup'],['expired','renew']]){
