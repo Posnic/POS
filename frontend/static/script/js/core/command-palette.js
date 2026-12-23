@@ -53,6 +53,8 @@
       group: 'Settings',
       keywords: 'payment settings notes coins cash values count change',
       visible: function () {
+        // Dedicated outlet windows cannot open another window or share its branch storage.
+        if (typeof billingWindowId !== 'undefined' && billingWindowId) return false;
         if (document.documentElement.dataset.receiptDemo !== 'true' || !PosnicPro.userACL) return false;
         const write = PosnicPro.userACL.branch?.write;
         return write === true || (write == null && PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype')));

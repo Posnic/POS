@@ -19,7 +19,22 @@ module.exports=async function(page,{db}){
  };
  try{
  process.env.DEMO_MODE='true';
- await start();
+ if(process.argv.includes('--retry-editor')){
+   let failed=false;
+   await page.setRequestInterception(true);
+   page.on('request',r=>{
+     if(!failed && new URL(r.url()).pathname==='/setting/getDenomAll'){
+       failed=true;
+       return r.respond({status:503,contentType:'application/json',body:'{}'});
+     }
+     return r.continue();
+   });
+   await page.goto(url,{waitUntil:'domcontentloaded'});
+   await page.waitForSelector('.settings-recovery button:focus');
+   if(process.env.BOARD)await snap('retry');
+   await press('Enter');
+   await wait('#denomination-add');
+ }else await start();
  const col=db.collection('denomination');
  assert.equal(await col.countDocuments(),0);
  await snap('empty');

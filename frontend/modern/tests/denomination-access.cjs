@@ -14,7 +14,15 @@ module.exports=async function(page,{db}){
  await new Promise(resolve=>setTimeout(resolve,800));
  const listed=await page.$eval('#cmdk-list',e=>e.textContent.includes('Cash denominations'));
  console.log('Listed',listed);
- await press('Escape');
+ if(owner){
+   const opened=page.browser().waitForTarget(t=>t.url().startsWith(origin+'/public/keyboard-sale.html?settings=denominations'));
+   await press('Enter');
+   const editor=await (await opened).page();
+   try{
+     await editor.waitForFunction(()=>document.querySelector('main')?.shadowRoot?.activeElement?.id==='denomination-add');
+     assert.equal(await db.collection('denomination').countDocuments(),0);
+   }finally{await editor.close();}
+ }else await press('Escape');
  await page.goto(origin+'/public/keyboard-sale.html',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#product-query',{visible:true});
  await page.focus('#product-query');await page.keyboard.sendCharacter('Croissant');await press('Enter');
@@ -60,6 +68,11 @@ module.exports=async function(page,{db}){
        other.goto(origin+'/public/keyboard-sale.html?settings=denominations',{waitUntil:'domcontentloaded'})
      ]);
      assert.equal(result.status(),403);
+     await other.waitForSelector('.settings-recovery [role=alert]',{visible:true});
+     assert.match(await other.$eval('[role=alert]',e=>e.textContent),/permission/i);
+     assert.equal(await other.evaluate(()=>document.activeElement.tagName),'A');
+     assert.equal(await other.$('.settings-recovery button'),null);
+     if(process.env.BOARD)await other.screenshot({path:process.env.BOARD+'/denied.png'});
      assert.equal(await other.evaluate(()=>!!document.querySelector('main')?.shadowRoot),false);
    }finally{await other.close();}
    assert.equal(await page.$eval('#cash',e=>e.open),true);

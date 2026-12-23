@@ -1742,3 +1742,9 @@
     .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; }
     .modern-sale .sandbox-receipt::backdrop { background:none; }
 }
+
+.settings-recovery{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;max-width:36rem;margin:10vh auto;padding:1.5rem;background:var(--theme-card-bg);color:var(--theme-text-primary);font-family:var(--theme-font-family)}
+.settings-recovery p{width:100%;margin:0}
+.settings-recovery a,.settings-recovery button{color:inherit;font:inherit}
+.settings-recovery button{background:var(--theme-body-bg);padding:.75rem 1rem;border:1px solid currentColor;border-radius:.4rem;cursor:pointer}
+.settings-recovery :focus-visible{outline:3px solid currentColor;outline-offset:3px}

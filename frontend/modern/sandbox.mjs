@@ -15,8 +15,35 @@ async function start(client) {
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
     if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
     if(new URLSearchParams(location.search).get('settings')==='denominations'){
-        const {mountDenominations}=await import('./denominations.mjs');
-        return mountDenominations(document.querySelector('main'),{client,t,locale,owner});
+        const root=document.querySelector('main');
+        document.title=t('lang_settings','Settings');
+        try{
+            const {mountDenominations}=await import('./denominations.mjs');
+            return await mountDenominations(root,{client,t,locale,owner});
+        }catch(error){
+            // The shared client reports HTTP failures as XMLHttpRequest objects.
+            // Keep the denied page generic and never retry a write after a timeout.
+            const denied=error?.status===403;
+            const message=document.createElement('p');
+            message.setAttribute('role','alert');
+            message.textContent=denied?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):
+                t('lang_could_not_load_try_again','Could not load - try again.');
+            const back=document.createElement('a');
+            back.href='dashboard.html#/dashboard';
+            back.textContent=t('lang_open_dashboard','Open dashboard');
+            root.replaceChildren(message,back);
+            root.classList.add('settings-recovery');
+            if(denied)back.focus();
+            else{
+                const retry=document.createElement('button');
+                retry.type='button';
+                retry.textContent=t('lang_desktop_retry','Try again');
+                retry.onclick=()=>location.reload();
+                message.after(retry);
+                retry.focus();
+            }
+            return;
+        }
     }
     const pending=journal.pending();
     if(pending.length){

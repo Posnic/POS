@@ -47,7 +47,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     const add=button(t('lang_denom_add','Add denomination'),()=>edit(null,false,add),'primary');
     add.id='denomination-add';
     const bar=node('div','','bar');
-    const heading=node('h1',title);heading.tabIndex=-1;
+    const heading=node('h1',title);
     bar.append(heading,add);
     main.append(node('nav',t('lang_settings','Settings')+' › '+t('lang_payment_2','Payment')+' › '+t('lang_cash','Cash')),bar,
         node('p',t('lang_denom_branch_help','Choose the values cashiers can count at this branch.')),notice,layout);
@@ -190,6 +190,6 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
             event.preventDefault();details.open=true;counts.querySelector('input')?.focus();
         }
     });
-    heading.focus();
+    add.focus();
 }
 
