@@ -12,9 +12,21 @@
                     <h4 class="page-title break_title"><span id="sales-text-change"><lang class="lang_addvariant_title">New</lang></span>
                         <lang class="lang_printsale">&nbsp;Sale</lang>
                     </h4>
-                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
+                    <div id="sale-header-actions" class="sale-header-actions">
+                        <button type="button" id="sale_new_customer" hidden class="btn btn-sm pos-compact-action" aria-haspopup="dialog"><i class="feather icon-user-plus mr-1" aria-hidden="true"></i><lang class="lang_new_customer">New customer</lang></button>
+                        <button type="button" class="btn btn-sm pos-compact-action" id="sale_keys_open" aria-haspopup="dialog" aria-keyshortcuts="Alt+/"><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd><lang class="lang_alt">Alt /</lang></kbd></button>
+                        <button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
                 </div>
                 <div class="sale-header-time">
+                    <button type="button" id="sale_open_drawer" hidden
+                        class="btn btn-sm sale-drawer-icon" title="Open cash drawer" data-t-title="lang_open_cash_drawer"
+                        aria-label="Open cash drawer" data-t-aria-label="lang_open_cash_drawer"
+                        data-search-aliases="open cash drawer|till drawer">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                            <path d="M4 13V8h16v5M8 8V4h8v4M2 14h20v6H2zM10 17h4M8 11h.1M12 11h.1M16 11h.1"/>
+                        </svg>
+                    </button>
                     <input type="text" id="time-format" name="date"
                         class="form-control-plaintext commonDate text-right text-muted" readonly
                         style="padding:0; border:0; background:transparent; white-space:nowrap; font-size:13px; display:inline-block; width:165px; max-width:100%;" aria-label="Time format" data-t-aria-label="lang_time_format"/>
@@ -32,7 +44,7 @@
                 <!-- Start Touch Sale Form -->
                 <form class="touchsales_page" id="touchsales_page">
                     <!-- start -->
-                    <div class="row" style="margin-top: -10px;">
+                    <div class="row" style="margin-top: 6px;">
                         <div class="col-xs-2 col-md-8 col-lg-8 col-xl-8">
                         </div>
                         <div class="col-xs-5 col-md-3 col-lg-3 col-xl-3 pull-right" style="padding-right: 5px; display: none;" id="weight_machine_container">
@@ -146,6 +158,7 @@
                                       </div>
                                     </div>
 
+                                    <div id="classic-salesperson" hidden></div>
                                     <!-- Camera scan (Loyverse study L3): shown only where the
                                          browser has BarcodeDetector - sales.js gates it. -->
                                     <a href="javascript:void(0)" id="camera_scan_btn"
@@ -191,6 +204,7 @@
                                   <div class="sales-customer-gst" hidden><label for="sales_place_of_supply_select"><lang class="lang_place_of_supply_if_different">Place of supply (if different)</lang></label><input type="hidden" id="sales_place_of_supply"><select id="sales_place_of_supply_select" class="form-control"><option value=""><lang class="lang_same_as_customer_branch">Same as customer / branch</lang></option></select></div>
                                   <textarea name="sales_new_customer_address" id="sales_new_customer_address" aria-label="Customer address" data-t-aria-label="lang_rd_customer_address" class="form-control mt-2" maxlength="500" rows="2"></textarea>
                                 </details>
+                                <button type="button" id="sale_full_customer" hidden class="btn btn-link"><lang class="lang_add_customer_with_more_details">Add customer with more details</lang></button>
                                 <button type="button" id="sales_customer_done" class="btn btn-primary"><lang class="lang_done">Done</lang></button>
                                 <a href="javascript:void(0)" class="sales-customer-pop-action sales-customer-walkin"
                                     id="sales_customer_walkin">
@@ -415,6 +429,7 @@
                                                     <a href="#" id="discount_description"
                                                         class="discount_description customer-display-hide"
                                                         style="display:none;"></a>
+                                                    <div id="sale_parcel_charge" class="sale-charge-row" style="display:none"><span><lang class="lang_parcel_charge">Parcel Charge</lang></span><b></b></div>
                                                     <div id="sale_charges_list" class="customer-display-hide"></div>
                                                 </td>
                                                 <td class="payable-total pay_amount_total" id="sub_hide">
@@ -926,6 +941,7 @@
                                                 </div>
                                             </div>
 
+                                            <small class="d-block text-muted mb-2"><lang class="lang_alt_1_9_to_focus_a_payment_method_space_to">Alt + 1-9 to focus a payment method · Space to select · Enter in the amount field to confirm</lang></small>
                                             <div class="row btn-group-toggle" data-toggle="buttons" id="payment_id">
                                                 <!--  payment methods fields -->
                                             </div>

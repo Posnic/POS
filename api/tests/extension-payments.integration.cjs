@@ -32,6 +32,111 @@ after(async () => {
   await client?.close();
   await mongo?.stop();
 });
+test('Quick Sale alone accepts a scoped one-off price and leaves quantity intact', async () => {
+  const f = await fixture();
+  const { scope } = f.context;
+  const id = String(f.item._id);
+  await db
+    .collection('items')
+    .updateOne(
+      { _id: f.item._id },
+      {
+        $set: {
+          item_status: 'instant',
+          track_inventory: false,
+          negative_stock: true,
+          available_quantity: 1,
+        },
+      }
+    );
+  const load = () =>
+    require('../src/services/extension-catalog').prepareContext({
+      db,
+      scope,
+      state: {},
+      command: { type: 'basket.create', lines: [{ productId: id, sellingPrice: 100 }] },
+      resources: ['catalog.products'],
+    });
+  assert.equal((await load()).products[0].priceMinor, 10000);
+  const payment = await preparePayment(f.context, {
+    method: 'cash',
+    lines: [{ itemId: id, quantityMilli: 1000, sellingPrice: 100 }],
+  });
+  assert.equal(payment.valueMinor, 10000);
+  assert.equal(
+    (await confirmCash(f.context, { paymentId: payment.paymentId, tenderMinor: 10000 })).status,
+    'paid'
+  );
+  assert.equal(await f.stock(), 1);
+  await db
+    .collection('items')
+    .updateOne({ _id: f.item._id }, { $set: { branch_id: new ObjectId() } });
+  await assert.rejects(load(), /invalid_stock_scope/);
+});
+for (const adjusted of [false, true])
+  test(
+    'Quick Sale in a mixed basket preserves inventory and payment replay, adjusted=' + adjusted,
+    async () => {
+      const f = await fixture();
+      const { scope, actorId, extensionId } = f.context;
+      const quick = {
+        ...f.item,
+        _id: new ObjectId(),
+        branch_access: [{ branch_id: scope.branchId }],
+        item_status: 'instant',
+        name: 'Quick sale',
+        track_inventory: false,
+        negative_stock: true,
+        available_quantity: 1,
+        selling_price: 100,
+      };
+      delete quick.branch_id;
+      await db.collection('items').insertOne(quick);
+      const { prepareContext, searchProducts } = require('../src/services/extension-catalog');
+      const line = { productId: String(quick._id), sellingPrice: 100 };
+      const load = () =>
+        prepareContext({
+          db,
+          scope,
+          state: {},
+          command: { type: 'basket.create', lines: [line] },
+          resources: ['catalog.products'],
+        });
+      const snap = await load();
+      assert.equal(snap.products[0].priceMinor, 10000);
+      assert.equal((await searchProducts({ db, scope, query: 'Quick sale' })).products.length, 0);
+      f.input.lines.push({ itemId: line.productId, quantityMilli: 1000, sellingPrice: 100 });
+      if (adjusted)
+        f.input.stockOperationId = (
+          await runStockBatch(
+            db,
+            { ...scope, actorId },
+            {
+              extensionId,
+              operationId: 'quick-adjust-operation-001',
+              lines: f.input.lines,
+              stream: { id: extensionId, sequence: 1 },
+            }
+          )
+        ).operationId;
+      const prepared = await preparePayment(f.context, f.input);
+      assert.equal(prepared.valueMinor, 10100);
+      for (let i = 0; i < 2; i++)
+        assert.equal(
+          (await confirmCash(f.context, { paymentId: prepared.paymentId, tenderMinor: 10100 }))
+            .status,
+          'paid'
+        );
+      assert.equal(await f.stock(), 2);
+      assert.equal(
+        (await db.collection('items').findOne({ _id: quick._id })).available_quantity,
+        1
+      );
+      assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+      await db.collection('items').updateOne({ _id: quick._id }, { $set: { del_status: 1 } });
+      await assert.rejects(load(), /unavailable/);
+    }
+  );
 async function fixture(adjusted = false) {
   const scope = { license: new ObjectId(), branchId: new ObjectId() },
     actorId = new ObjectId();

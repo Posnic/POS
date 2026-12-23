@@ -188,6 +188,7 @@ class ShiftService {
         details: {
           action: 'add',
           user_id: entry.user_id,
+          ...(entry.person_id ? { person_id: entry.person_id } : {}),
           date: entry.date,
           start: entry.start,
           end: entry.end,

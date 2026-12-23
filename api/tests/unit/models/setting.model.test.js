@@ -675,6 +675,7 @@ describe('editGeneralSetting', () => {
     const r = await m.editGeneralSetting({
       target_branch_id: target,
       store_name: 'Sales Centre',
+      number_format: 'indian',
       store_address: ' Office address ',
       printing_address: ' Receipt address ',
       store_email: 'shop+centre@example.com',
@@ -692,6 +693,17 @@ describe('editGeneralSetting', () => {
     });
     expect(update.$set.updated_date).toBeInstanceOf(Date);
     expect(r.data.printing_address).toBe('Receipt address');
+    expect(update.$set.number_format).toBe('indian');
+    expect(r.data.number_format).toBe('indian');
+  });
+
+  test('older clients preserve branch grouping and unsupported values cannot be saved', async () => {
+    col.updateOne.mockResolvedValue({ matchedCount: 1 });
+    await m.editGeneralSetting({ store_name: 'Shop' });
+    expect(col.updateOne.mock.calls[0][1].$set).not.toHaveProperty('number_format');
+    col.updateOne.mockClear();
+    expect((await m.editGeneralSetting({ number_format: 'unexpected' })).status).toBe(false);
+    expect(col.updateOne).not.toHaveBeenCalled();
   });
 
   test('saves branch UPI text, preserves it when omitted, and rejects invalid payees before writing', async () => {

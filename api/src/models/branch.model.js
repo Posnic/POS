@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
 const onlineOrdering = require('../utils/online-ordering');
@@ -31,6 +32,7 @@ const branchSchema = new Schema(
     captain_table_cleaning: { type: Boolean, default: false },
     captain_payments: { type: Schema.Types.Mixed },
     captain_attendance: { type: Schema.Types.Mixed },
+    sales_team_enable: { type: Boolean, default: false },
     module_mobile_pos_enable: { type: Boolean },
     module_billing_outlets_enable: { type: Boolean },
     payment_settings: { type: Schema.Types.Mixed },
@@ -57,6 +59,7 @@ const branchSchema = new Schema(
     currency_text: { type: String },
     currency_value: { type: Array, default: [] },
     currency: { type: String },
+    number_format: { type: String, enum: ['auto', 'international', 'indian'], default: 'auto' },
     time_zone: { type: String, default: 'Asia/Calcutta' },
     branch_gstin_number: { type: String },
     from_mail: { type: String },
@@ -247,6 +250,8 @@ const branchSchema = new Schema(
      * See utils/bill-number.js.
      */
     sales_exact_numeric_codes: { type: Boolean, default: false },
+    sales_ask_quantity: { type: Boolean, default: false },
+    sales_customer_fields: { type: Array, default: null },
     sales_search_fields: { type: Array, default: null },
     sales_search_display_fields: { type: Array, default: null },
     bill_number_reset: { type: String, default: '' },
@@ -389,6 +394,8 @@ class BranchModel {
       sales_mail: { type: 'String', select: true },
       sales_prefix: { type: 'String', select: true },
       sales_exact_numeric_codes: { type: 'Boolean', select: true, defaultValue: false },
+      sales_ask_quantity: { type: 'Boolean', select: true, defaultValue: false },
+      sales_customer_fields: { type: 'Array', select: true },
       sales_search_fields: { type: 'Array', select: true },
       sales_search_display_fields: { type: 'Array', select: true },
       bill_number_reset: { type: 'String', select: true },
@@ -424,6 +431,7 @@ class BranchModel {
       textlocal_sender: { type: 'String', select: true },
       theme: { type: 'String', select: true },
       time_format: { type: 'String', select: true, defaultValue: 'enable' },
+      number_format: { type: 'String', select: true, defaultValue: 'auto' },
       time_zone: { type: 'String', select: true, defaultValue: 'Asia/Calcutta' },
       timeIntervalSetting: { type: 'String', select: true },
       to_mail: { type: 'String', select: true },
@@ -491,7 +499,9 @@ class BranchModel {
 
       const extraFilter = {
         $and: [
-          { _id: { $in: branchIds } },
+          ...(require('../utils/account-authority').installationOwner(user)
+            ? []
+            : [{ _id: { $in: branchIds } }]),
           { license: context.license ? new Types.ObjectId(context.license) : null },
         ],
       };
@@ -628,7 +638,7 @@ class BranchModel {
       }
 
       // PHP lines 887-913: Get register list from branch
-      const branch = await this.model.findById(branchId).lean();
+      const branch = await this.model.findOne({ _id: branchId, license: user?.license }).lean();
       if (!branch) {
         return {
           status: false,
@@ -708,8 +718,7 @@ class BranchModel {
       if (user && user._id) {
         try {
           const type = String(user.usertype || '').toLowerCase();
-          const unrestricted = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
-          if (!unrestricted.includes(type)) {
+          if (!accountAuthority.storeManagerType(type)) {
             const userDoc = await this.model.db
               .collection('users')
               .findOne({ _id: new Types.ObjectId(user._id) }, { projection: { registers: 1 } });
@@ -755,7 +764,7 @@ class BranchModel {
    * @param {string} id
    * @returns {Promise<Object>}
    */
-  async getBranchDetails(id) {
+  async getBranchDetails(id, companyScope) {
     try {
       if (!id || !Types.ObjectId.isValid(id)) {
         return {
@@ -765,7 +774,7 @@ class BranchModel {
         };
       }
 
-      const branch = await this.model.findById(id).lean();
+      const branch = await this.model.findOne({ _id: id, ...companyScope }).lean();
 
       if (!branch) {
         return {
@@ -885,6 +894,7 @@ class BranchModel {
       withDefaults.cash_register_enable = withDefaults.cash_register_enable ?? true;
       // Tips are hospitality-only: off until a shop asks. The roster follows
       // the shifts pattern: on unless the shop turned it off.
+      withDefaults.sales_team_enable = withDefaults.sales_team_enable ?? false;
       withDefaults.staff_tips_enable = withDefaults.staff_tips_enable ?? false;
       withDefaults.staff_roster_enable = withDefaults.staff_roster_enable ?? true;
 
@@ -1253,6 +1263,7 @@ class BranchModel {
         table_order_limit: 1,
         restaurant_require_guests: false,
         staff_shifts_enable: true,
+        sales_team_enable: false,
         staff_tips_enable: false,
         staff_roster_enable: true,
         cash_register_enable: true,
@@ -2032,6 +2043,7 @@ class BranchModel {
       const db = this.model.db;
       const branchId = new Types.ObjectId(branchDetails.id);
       const updateData = {
+        updated_date: new Date(),
         branch_name: branchDetails.branch_name,
         store_address: branchDetails.store_address,
         store_email: branchDetails.store_email,
@@ -2056,32 +2068,33 @@ class BranchModel {
       const itemsCollection = db.collection('items');
       await itemsCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 545: CustomerModel::updateCustomerModel($branchDetails)
       const customersCollection = db.collection('customers');
       await customersCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 546: ExpensesModel::updateExpensesModel($branchDetails)
       const expensesCollection = db.collection('expenses');
       await expensesCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 547: SupplierModel::updateSupplierModel($branchDetails)
       const suppliersCollection = db.collection('suppliers');
       await suppliersCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 548: BaseModel::updateBackupModel($branchDetails)
       const recycleBinCollection = db.collection('recycle_bin');
+      // Preserve the original deletion timestamp when relabelling a tombstone.
       await recycleBinCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
         { $set: { branch_name: branchDetails.branch_name } }
@@ -2091,7 +2104,7 @@ class BranchModel {
       const categoriesCollection = db.collection('categories');
       await categoriesCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       console.log(`Updated branch name in all collections for branch ${branchId}`);

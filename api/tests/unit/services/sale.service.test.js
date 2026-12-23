@@ -925,6 +925,25 @@ describe('SalesService', () => {
     });
   });
   describe('Additional charges in ordinary checkout', () => {
+    test('counter preview and final payment use the menu parcel rate and quantity', async () => {
+      mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc({ parcel_charge: 5 }));
+      mockCustomerRepositoryInstance.findById.mockResolvedValue({ balance: 0 });
+      const data = makeSaleData({
+        dine_type: 'Take away',
+        sales_total: '210',
+        multi_payment: { Cash: 210 },
+        charges: [{ source: 'parcel', name: 'Parcel Charge', amount: 100 }],
+      });
+      const preview = await salesService.previewSale(data, makeContext());
+      expect(preview.data.header.salesTotalForDoc).toBe(210);
+      await salesService.processSale(data, '', 'Add', makeContext());
+      const saved = salesRepository.create.mock.calls[0][0];
+      expect(saved.charges).toEqual([
+        expect.objectContaining({ name: 'Parcel Charge', amount: 10 }),
+      ]);
+      expect(saved.items).toHaveLength(1);
+      expect(saved.items[0].parcel_charge).toBe(5);
+    });
     test.each([
       [0, 'price', [{ name: 'Parcel', amount: 20, taxed: false }], 220],
       [10, 'price', [{ name: 'Parcel', amount: 20, taxed: false }], 210],
@@ -2237,6 +2256,34 @@ describe('SalesService', () => {
       });
     });
 
+    test('desktop billing a staff order retains its agreed price despite a stale inline quote', async () => {
+      const pricing = require('../../../src/services/pricing-authority');
+      const doc = {
+        channel: 'tableside',
+        items: [
+          {
+            item_id: ITEM_ID,
+            line_id: 'phone-line-1',
+            item_quantity: 1,
+            item_price: 100,
+            pricing: pricing.resolve({ product: makeItemDoc(), submitted: 100 }),
+          },
+        ],
+        changes: [],
+        set: jest.fn(),
+        sales_id: 'INV-STAFF',
+      };
+      salesRepository.getById.mockResolvedValue(doc);
+      mockItemRepositoryInstance.findItemById.mockResolvedValue(
+        makeItemDoc({ selling_price: 150 })
+      );
+      const data = makeSaleData();
+      data.items[0].sale_inline_item_price = 999;
+      const result = await salesService.processSale(data, SALE_ID, 'Edit', makeContext());
+      expect(result.status).toBe(true);
+      expect(doc.set.mock.calls[0][0].items[0].pricing.selling_price).toBe(100);
+    });
+
     test('desktop edit cannot bypass the seating move protocol', async () => {
       const doc = {
         _id: SALE_ID,
@@ -2909,6 +2956,20 @@ describe('SalesService', () => {
   });
 
   // ── pass-through delegations ──────────────────────────────────────────────
+  test('checkout authority defaults off and can only come from server options', async () => {
+    const payload = { trustedCheckout: true, payment_status: 'paid' };
+    salesRepository.createOnlineOrder = jest.fn().mockResolvedValue({ status: true });
+    await salesService.createOnlineOrder(payload);
+    expect(salesRepository.createOnlineOrder).toHaveBeenLastCalledWith(
+      payload,
+      expect.objectContaining({ trustedCheckout: false })
+    );
+    await salesService.createOnlineOrder(payload, { trustedCheckout: true });
+    expect(salesRepository.createOnlineOrder).toHaveBeenLastCalledWith(
+      payload,
+      expect.objectContaining({ trustedCheckout: true })
+    );
+  });
 
   describe('createSale', () => {
     test('delegates to repository.create', async () => {

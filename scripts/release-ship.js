@@ -206,10 +206,14 @@ async function main() {
   const names = (rel.assets || []).map((a) => a.name);
   const need = [
     [/windows.*installer\.exe$/, 'Windows installer'],
+    [/windows.*portable\.exe$/, 'Windows standalone portable'],
     [/macos-arm64\.dmg$/, 'macOS arm64 dmg'],
     [/macos-x64\.dmg$/, 'macOS x64 dmg'],
+    [/macos-arm64\.zip$/, 'macOS arm64 zip'],
+    [/macos-x64\.zip$/, 'macOS x64 zip'],
     [/\.AppImage$/, 'Linux AppImage'],
     [/_amd64\.deb$/, 'Debian package'],
+    [/_amd64\.snap$/, 'Snap package'],
     [/^latest\.yml$/, 'Windows update manifest'],
     [/^latest-mac\.yml$/, 'macOS update manifest'],
     [/^latest-linux\.yml$/, 'Linux update manifest'],
@@ -222,6 +226,11 @@ async function main() {
   }
   console.log('  all ' + need.length + ' required artifacts present (' + names.length + ' assets total)');
 
+  step('Verify native startup evidence for every exact package');
+  if (!runLive('node', ['scripts/check-release-package-evidence.cjs', tag])) {
+    fail('Native package evidence is missing, failed, or stale. Keep the release draft and complete Windows/macOS/Linux verification.');
+  }
+
   step('Publish');
   if (!rel.isDraft) {
     console.log('  already public - nothing left to do');
@@ -231,7 +240,7 @@ async function main() {
     const go = await confirm('  Make ' + tag + ' public? This starts the APT repo, Snap and website updates.');
     if (!go) {
       console.log('\n  Left as a draft. Publish later with:\n'
-        + '    gh release edit ' + tag + ' --draft=false --prerelease=false --latest\n');
+        + '    npm run release:ship -- ' + tag + '\n');
       return;
     }
   }

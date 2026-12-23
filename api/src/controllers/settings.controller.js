@@ -278,7 +278,12 @@ class SettingController extends BaseController {
       // context (finds or creates the branch's Walk-in) and only a truly
       // contextless call fails. The 400 here kept the heal dead code.
       const settingModel = this.createModelWithContext(req);
-      const result = await settingModel.getDefaultCustomer(customerId);
+      // Checkout uses the current branch default even after a demo reset.
+      // Explicit customer lookups must still report a miss.
+      const result =
+        req.query?.checkout === '1'
+          ? await settingModel.getDefaultCustomer(customerId, { checkout: true })
+          : await settingModel.getDefaultCustomer(customerId);
 
       if (result.status) {
         return res.status(200).json({
@@ -603,6 +608,13 @@ class SettingController extends BaseController {
           data: null,
         });
       }
+      if (data.sales_ask_quantity !== undefined && typeof data.sales_ask_quantity !== 'boolean') {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Quantity prompt must be on or off',
+          data: null,
+        });
+      }
 
       /*
        * Prefixes: 1-6 characters. The old exactly-3 rule rejected the
@@ -628,7 +640,11 @@ class SettingController extends BaseController {
        * pressed Save. See utils/bill-number.js.
        */
       try {
-        for (const key of ['sales_search_fields', 'sales_search_display_fields']) {
+        for (const key of [
+          'sales_search_fields',
+          'sales_search_display_fields',
+          'sales_customer_fields',
+        ]) {
           if (data[key] !== undefined)
             require('../helpers/sales-search-fields').validate(key, data[key]);
         }
@@ -902,7 +918,10 @@ class SettingController extends BaseController {
   // PHP: Forgot Password
   async forgotPassword(req, res) {
     try {
-      if (!req.body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.body.email)) {
+      if (
+        !req.body.email ||
+        !(typeof req.body.email === 'string' && require('validator').isEmail(req.body.email))
+      ) {
         return res.status(400).json({ type: 'error', message: 'Valid email required' });
       }
       const settingModel = this.createModelWithContext(req);

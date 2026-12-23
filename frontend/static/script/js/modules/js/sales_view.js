@@ -285,7 +285,7 @@ PosnicPro.sales.view = {
         }
         let extraDiscount = '';
         if (data.sale_extra_discount !== 0 && data.sale_extra_discount !== null) {
-            extraDiscount = '<td><lang class="lang_extra_discount_2">Extra Discount :</lang></td>' +
+            extraDiscount = '<td><lang class="lang_discount_title">Discount</lang></td>' +
                 '<td class="pull-right">' + currency + "&nbsp;" + '-' + '<span class="number">' + data.sale_extra_discount + '</span></td>';
         }
         $('#extra_discount_view').html(extraDiscount);
@@ -505,7 +505,7 @@ PosnicPro.sales.view = {
         }
         let returnExtraDiscount = '';
         if (data.return_extra_discount !== 0 && data.return_extra_discount !== null) {
-            returnExtraDiscount = '<td><lang class="lang_extra_discount_2">Extra Discount :</lang></td>' +
+            returnExtraDiscount = '<td><lang class="lang_discount_title">Discount</lang></td>' +
                 '<td class="pull-right">' + currency + '<span class="number">' + "&nbsp;" + '-' + data.return_extra_discount + '</span></td>';
         }
         $('#return_extra_discount_view').append(returnExtraDiscount);
@@ -1033,8 +1033,7 @@ PosnicPro.sales.view = {
 
                 var contents = $(".print-modal-body").html();
                 var contentone = $(".print-modal-a4-body").html();
-                var canvas = document.getElementById("canvasTarget");
-                var img = data.receipt_barcode === true ? canvas.toDataURL("image/png") : '';
+                var img = data.receipt_barcode === true ? PosnicPro.printBarcode(data.sales_id) : '';
 
                 PosnicPro.printView(PosnicPro.sales.view._isA4() ? contentone : contents, img);
                 // one print only - the next follows the shop setting again
@@ -1159,12 +1158,12 @@ PosnicPro.sales.view = {
                 let extraDiscStandardPrint = '';
                 if (extraDisValue !== 0) {
                     extraDiscPrintView =
-                        '<td class="print-deatils-size-family print-footer-align"> Extra-Discount:  &nbsp; &nbsp; </td>' +
+                        '<td class="print-deatils-size-family print-footer-align"> Discount:  &nbsp; &nbsp; </td>' +
                         '<td class="print-deatils-size-family print-footer-align">' +
                         currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                     extraDiscStandardPrint =
                         '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                        '<div class="invoice-footer-value"><lang class="lang_extra_disc_2">Extra-Disc</lang></div>' +
+                        '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
                         '</div>' +
                         '<div class="col-md-4 col-sm-4 col-xs-6">' +
                         '<div class="invoice-footer-value invoice-payment text-dark">' + currency + " &nbsp;" + '-' + extraDisValue + '</div>' +
@@ -1250,12 +1249,12 @@ PosnicPro.sales.view = {
                     let extraDiscStandardPrint = '';
                     if (extraDisValue !== 0) {
                         extraDiscPrintView =
-                            '<td class="print-deatils-size-family print-footer-align"> Extra-Discount:     </td>' +
+                            '<td class="print-deatils-size-family print-footer-align"> Discount:     </td>' +
                             '<td class="print-deatils-size-family print-footer-align">' +
                             currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                         extraDiscStandardPrint =
                             '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                            '<div class="invoice-footer-value"><lang class="lang_extra_disc_2">Extra-Disc</lang></div>' +
+                            '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
                             '</div>' +
                             '<div class="col-md-4 col-sm-4 col-xs-6">' +
                             '<div class="invoice-footer-value invoice-payment text-dark">' + currency + " &nbsp;" + '-' + extraDisValue + '</div>' +
@@ -1489,7 +1488,6 @@ PosnicPro.sales.view = {
                     $('.heading-tax-name').hide();
                     $('.tax_print_hide').hide();
                 }
-                if (!root) { PosnicPro.printBarcode(); }
                 var length = data.items.length;
                 var length_return = data.items_return.length;
                 var itemTotalQty = 0;
@@ -1663,7 +1661,7 @@ PosnicPro.sales.view = {
                         let extraDisValue = data.sale_extra_discount !== null ? data.sale_extra_discount : 0;
                         let extraDiscPrintView = '';
                         if (extraDisValue !== 0) {
-                            extraDiscPrintView = '<td class="print-deatils-size-family print-footer-align"> Extra-Discount:     </td>' +
+                            extraDiscPrintView = '<td class="print-deatils-size-family print-footer-align"> Discount:     </td>' +
                                 '<td class="print-deatils-size-family print-footer-align">' +
                                 currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                         }
@@ -1761,7 +1759,7 @@ PosnicPro.sales.view = {
                         if (extraDisValue !== 0) {
                             extraDiscStandardPrint =
                                 '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                                '<div class="invoice-footer-value"><lang class="lang_extra_disc_2">Extra-Disc</lang></div>' +
+                                '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
                                 '</div>' +
                                 '<div class="col-md-4 col-sm-4 col-xs-6">' +
                                 '<div class="invoice-footer-value invoice-payment text-dark">' + currency + " &nbsp;" + '-' + extraDisValue + '</div>' +
@@ -2014,6 +2012,17 @@ PosnicPro.sales.view = {
                 $('.total-noof-item').html(String(Number(itemTotalQty.toFixed(3))));
                 $('.print-total').attr('data-currency-digits', moneyDigits);
                 $('span.number').number(true, moneyDigits);
+                var numberLocale = window.PosnicReceiptDesign.numberLocale(data, PosnicPro.local.get('country_setting'));
+                $('.print-total').attr('data-number-locale', numberLocale || '');
+                if (numberLocale) {
+                    var formatter = new Intl.NumberFormat(numberLocale, { minimumFractionDigits: moneyDigits, maximumFractionDigits: moneyDigits });
+                    $printContainer.find('span.number, .lineitem_price, .lineitem_amount, .print-total, .print-payment-balance, .print-payment-pending, .payment-amount').each(function () {
+                        if (this.children.length) return;
+                        this.textContent = this.textContent.replace(/-?\d[\d,]*(?:\.\d+)?/g, function (value) {
+                            return formatter.format(Number(value.replace(/,/g, '')));
+                        });
+                    });
+                }
 
                 // KOT History prints: temporarily hide plain 'Payment' / 'Payment Status' labels.
                 // Non-KOT prints: always restore these labels so Sales/Settlement prints are unaffected.
@@ -2107,7 +2116,6 @@ PosnicPro.sales.view = {
                     $('.print-email').html(data.customer_email);
                     $('.print-address').html(data.customer_address);
                 }
-                PosnicPro.printBarcode();
                 $('.print-invoice-a4-table-content tbody').children("tr").remove();
                 $('#tax_print_hide tbody').children("tr").remove();
                 $('.print-invoice-table-content').html('');
@@ -2362,17 +2370,18 @@ PosnicPro.sales.view = {
                 // even when the original flat invoice discount is zero.
                 const gross = response.data.return_data.reduce((sum, line) => sum + line.item_total_amount, 0);
                 const allocated = Number((gross + roundOffValue - grandTotal).toFixed(digits));
+                extraDisValue = Number(extraDisValue ?? 0);
                 if (allocated > extraDisValue) extraDisValue = allocated;
                 let extraDiscPrintView = '';
                 let extraDiscStandardPrint = '';
                 if (extraDisValue !== 0) {
                     extraDiscPrintView =
-                        '<td class="print-deatils-size-family print-footer-align"> Extra-Discount:     </td>' +
+                        '<td class="print-deatils-size-family print-footer-align"> Discount:     </td>' +
                         '<td class="print-deatils-size-family print-footer-align">' +
                         currency + '&nbsp; - <span class="number">' + extraDisValue + '</span></td>';
                     extraDiscStandardPrint =
                         '<div class="col-md-8 col-sm-8 col-xs-6">' +
-                        '<div class="invoice-footer-value"><lang class="lang_extra_disc_2">Extra-Disc</lang></div>' +
+                        '<div class="invoice-footer-value"><lang class="lang_discount_title">Discount</lang></div>' +
                         '</div>' +
                         '<div class="col-md-4 col-sm-4 col-xs-6">' +
                         '<div class="invoice-footer-value invoice-payment text-dark">' + currency + "&nbsp;" + '-' + extraDisValue.toFixed(digits) + '</div>' +
@@ -2405,8 +2414,7 @@ PosnicPro.sales.view = {
                 $('.print-modal-body, .print-modal-a4-body').find('span.number').number(true, digits);
                 var contents = $(".print-modal-body").html();
                 var contentone = $(".print-modal-a4-body").html();
-                var canvas = document.getElementById("canvasTarget");
-                var img = data.receipt_barcode === true ? canvas.toDataURL("image/png") : '';
+                var img = data.receipt_barcode === true ? PosnicPro.printBarcode(data.sales_id) : '';
                 PosnicPro.printView(PosnicPro.sales.view._isA4() ? contentone : contents, img);
                 $('.invoice-table-content div').empty();
 

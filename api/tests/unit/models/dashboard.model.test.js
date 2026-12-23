@@ -283,6 +283,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     // Two countDocuments calls: total sales, then sales with no recorded cost.
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(12).mockResolvedValueOnce(0),
     });
 
@@ -306,9 +315,10 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
 
   test('margin is 0 with no revenue, and never divides by zero', async () => {
     jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
-    jest
-      .spyOn(dm, 'getCollection')
-      .mockResolvedValue({ countDocuments: jest.fn().mockResolvedValue(0) });
+    jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({ toArray: async () => [] })),
+      countDocuments: jest.fn().mockResolvedValue(0),
+    });
     const r = await dm.getProfitSummaryModel(range);
     expect(r.data.margin_percent).toBe(0);
     expect(r.data.net_profit).toBe(0);
@@ -325,6 +335,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .spyOn(dm, 'sumCollectionField')
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(10).mockResolvedValueOnce(4), // 4 of 10 have no cost
     });
     const r = await dm.getProfitSummaryModel(range);
@@ -344,6 +363,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .spyOn(dm, 'sumCollectionField')
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(8).mockResolvedValueOnce(0), // none missing, but cost > sales
     });
     const r = await dm.getProfitSummaryModel(range);
@@ -855,6 +883,14 @@ describe('DashboardModel — getOverviewModel()', () => {
     expect(empty.data.totals).toMatchObject({ sales_amount: 0, sales_count: 0 });
   });
 
+  beforeEach(() => {
+    jest.spyOn(dm, 'getCollection').mockResolvedValue(
+      makeCollection({
+        findOne: jest.fn().mockResolvedValue({ country: 'Kenya' }),
+      })
+    );
+  });
+
   test('assembles totals, payment mix, top items and low-stock in one call; profit for a financial user', async () => {
     jest.spyOn(dm, 'getDashboardTotalAmountsModel').mockResolvedValue({
       status: true,
@@ -885,6 +921,7 @@ describe('DashboardModel — getOverviewModel()', () => {
 
     const r = await dm.getOverviewModel(range, { financials: true, inventory: true });
     expect(r.status).toBe(true);
+    expect(r.data.numberLocale).toBe('en-KE');
     expect(r.data.totals.sales_count).toBe(12);
     expect(r.data.totals.sales_amount).toBe(300);
     expect(r.data.paymentMix[0]).toEqual({ mode: 'Cash', pct: 70, amount: 700 });

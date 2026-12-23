@@ -86,7 +86,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     resume: () => ipcRenderer.invoke('cloud:resume'),
     manageShops: () => ipcRenderer.invoke('cloud:manage-shops'),
     status:     () => ipcRenderer.invoke('cloud:status'),
+    passwordRecovery: () => ipcRenderer.invoke('cloud:password-recovery'),
     signup:     () => ipcRenderer.invoke('cloud:signup'),
+    checkAccess: () => ipcRenderer.invoke('cloud:check-access'),
     plans:      () => ipcRenderer.invoke('cloud:plans'),
     /* Opening an account from inside the installer, so "I do not have one yet"
        stops being the end of the installation. */
@@ -170,6 +172,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     list:       () => ipcRenderer.invoke('printer:list'),
     getDefault: () => ipcRenderer.invoke('printer:get-default'),
+    describeQueue: name => ipcRenderer.invoke('printer:describe-queue', name),
     getPaperSizes: () => ipcRenderer.invoke('printer:get-paper-sizes'),
     setDefault: (name) => ipcRenderer.invoke('printer:set-default', name),
     print:      (htmlContent, options) => ipcRenderer.invoke('printer:print', htmlContent, options),

@@ -698,7 +698,6 @@
   "Template saved successfully": "Sjabloon succesvol opgeslagen",
   "Template updated successfully": "Sjabloon succesvol bijgewerkt",
   "Templates retrieved successfully": "Sjablonen zijn succesvol opgehaald",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Bedankt voor je wachtwoordverzoek dat je bent vergeten. Als dat e-mailadres in onze database voorkomt, ontvang je binnenkort een e-mail naar dat adres. Als u niet binnen enkele ogenblikken het bericht voor het opnieuw instellen van uw wachtwoord ontvangt, controleer dan uw spam-map.",
   "Thanks for the feedback.": "Bedankt voor de feedback.",
   "That AI Assist action is disabled.": "Die AI Assist actie is uitgeschakeld.",
   "That branch already has items - nothing was copied": "Dat filiaal heeft al items - er is niets gekopieerd",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Het item is niet gevonden of de verkoopprijs is beperkt. Bekijk het in Prijzen bewerken.",
   "Branch access required": "Toegang tot het filiaal vereist",
   "Branch and supported language required": "Branche en ondersteunde taal vereist",
-  "Password must contain between 5 and 20 characters": "Het wachtwoord moet tussen de 5 en 20 tekens bevatten",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Alternatieve eenheden worden ondersteund voor gewone verkoop aan de toonbank. Gebruik de basiseenheid voor dit verkoopkanaal.",
   "Audience choices": "Keuzes van het publiek",
   "Choose a table first.": "Kies eerst een tafel.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Je huidige sessie omvat niet beide vergelijkingsperioden.",
   "Your role needs sales and receipt reprint permission.": "Voor je rol heb je toestemming nodig om de verkoop en de bon opnieuw af te drukken.",
   "AI Assist access changed.": "De toegang tot AI Assist is gewijzigd.",
-  "Invalid knowledge page.": "Ongeldige kennispagina."
+  "Invalid knowledge page.": "Ongeldige kennispagina.",
+  "Password must contain between 8 and 20 characters": "Het wachtwoord moet tussen de 8 en 20 tekens bevatten",
+  "This reset link has expired or was already used. Request a new link.": "Deze resetlink is verlopen of werd al gebruikt. Vraag een nieuwe link aan.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Gebruik 8-20 tekens, zonder spaties aan het begin of einde.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Als een account dit e-mailadres gebruikt, sturen we een link om het wachtwoord opnieuw in te stellen. Controleer je inbox en spammap.",
+  "Supplier invoice number must be text of at most 100 characters.": "Het factuurnummer van de leverancier moet een tekst van maximaal 100 tekens bevatten.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filiaalinstellingen zijn niet beschikbaar. Ververs voordat je de voorraad retourneert.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demoproducten en gerelateerde verkopen zijn verwijderd, inclusief gemengde verkopen. Je kunt beginnen met je eigen producten.",
+  "Enter a valid non-negative purchase rate.": "Voer een geldig niet-negatief aankooptarief in.",
+  "Purchase not found in this branch.": "Aankoop niet gevonden in deze branche."
 }

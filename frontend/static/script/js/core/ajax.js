@@ -154,6 +154,13 @@ PosnicPro.request = function (params, callback, failure = null) {
                 }
             }
 
+            // A newly loaded sign-in page can submit before any credentialed
+            // read has supplied its token. This rejection precedes verification.
+            if (xhr.status === 403 && refreshed && response && response.code === 'CSRF_TOKEN_MISMATCH' &&
+                    params.url === 'users/verify' && method === 'POST' && !params.retriedLoginCsrf) {
+                return PosnicPro.request(Object.assign({}, params, { retriedLoginCsrf: true }), callback, failure);
+            }
+
             if (xhr.status === 422 && String(params.url).replace(/^\//, '') === 'sales/updateOrder' &&
                 PosnicPro.retryOrderApproval && PosnicPro.retryOrderApproval(params, callback, failure, response)) return;
 
@@ -213,7 +220,13 @@ PosnicPro.request = function (params, callback, failure = null) {
             if (noSessionYet) {
                 console.debug('[auth] no session yet on the sign-in screen, which is expected:', url);
             } else if (!quietFailure && !isThemeSettingsMissing && response && response.message) {
-                PosnicPro.alert(response.type || 'error', response.message);
+                // Background polls can all fail for the same stale selection.
+                // Keep each denial and its failure callback, never change branches or replay writes.
+                var branchDenied = xhr.status === 403 && response.code === 'BRANCH_UNAVAILABLE';
+                if (!branchDenied || !PosnicPro.branchWarningAt || Date.now() - PosnicPro.branchWarningAt >= 60000) {
+                    if (branchDenied) PosnicPro.branchWarningAt = Date.now();
+                    PosnicPro.alert(response.type || 'error', response.message);
+                }
             }
 
             /*

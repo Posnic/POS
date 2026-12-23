@@ -336,6 +336,7 @@ module.exports = async function startServer(options = {}) {
     
     // Add mongoClient to app.locals for session filter utility
     app.locals.mongoClient = mongoClient;
+    app.locals.maintenanceAccess = options.maintenanceAccess;
     console.log("✅ MongoDB Client added to app.locals for session management");
 
     reportProgress({ stage: 'database-health', text: 'Checking database health...', details: 'Validating indexes and settings', progress: 84 });
@@ -355,6 +356,9 @@ module.exports = async function startServer(options = {}) {
     // Keep installed extensions under user data so replacing the app preserves
     // their packages and offline rollback pointers.
     process.env.POSNIC_EXTENSIONS_ROOT ||= path.join(electronApp.getPath('userData'), 'extensions');
+    process.env.POSNIC_DESKTOP_VERSION = electronApp.getVersion();
+    // Profile-local cloud credentials stay in the host, never in renderer data.
+    process.env.POSNIC_EXTENSION_CLOUD_CONFIG = path.join(electronApp.getPath('userData'), 'posnic-cloud.json');
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
@@ -369,12 +373,8 @@ module.exports = async function startServer(options = {}) {
     }
 
     // Start Express server
-    const PORT = process.env.PORT || 5555;
-    const server = app.listen(PORT);
-    const serverReady = new Promise((resolve, reject) => {
-      server.once('listening', resolve);
-      server.once('error', reject);
-    });
+    let PORT = process.env.PORT || 5555;
+    const server = require('http').createServer(app);
     // Track mobile device requests via http.Server event interception
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
@@ -549,7 +549,10 @@ module.exports = async function startServer(options = {}) {
     global.mongooseConnection = mongoose.connection;
 
     // Do not redirect the Electron window until Express accepts requests.
-    await serverReady;
+    PORT = await require('./listen-local-api').listenLocalApi(server, {
+      port: PORT,
+      userDataPath: electronApp.getPath('userData'),
+    });
     if (process.env.POSNIC_BUSINESS_LOCAL_REPORTING === '1') {
       try {
         const stopNotifications = require(path.join(apiPath, 'src/services/business-notification-worker')).startNotifications({

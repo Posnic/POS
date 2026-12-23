@@ -98,6 +98,38 @@ test('fast mode skips Chromium and submits each copy only once', async () => {
 });
 
 
+test('Fast design preserves packed pixels, roll width, strip boundaries and cutter choice', async () => {
+  for (const [paper,width] of [['58mm',384],['80mm',576],['112mm',832]]) {
+    const calls = [];
+    const raw = Buffer.alloc(width / 8 * 257, 0x55);
+    const method = printMethod(async () => { throw Error('unexpected fallback'); });
+    const ctx = { _resolvePrinterName: async () => 'Till', sendRawToPrinter: async (_,bytes) => { calls.push(bytes); return {success:true}; } };
+    const result = await method.call(ctx, '', { thermalRaster:true, pageSize:paper, cut:false,
+      fastReceiptDesign:{width,height:257,data:raw.toString('base64')} });
+    assert.equal(result.success,true);
+    assert.equal(calls.length,1);
+    const image = Buffer.from([29,118,48,0,width/8,0,0,1]);
+    const start = calls[0].indexOf(image);
+    assert.ok(start >= 0);
+    assert.deepEqual(calls[0].subarray(start), Buffer.concat([image,raw.subarray(0,width*32),
+      Buffer.from([29,118,48,0,width/8,0,1,0]),raw.subarray(width*32)]));
+  }
+});
+
+test('Fast design falls back before submission on missing, blank, clipped or malformed output', async () => {
+  for (const image of [null, {width:576,height:1,data:'bad'}, {width:576,height:4097,data:''},
+    {width:576,height:1,data:Buffer.alloc(72).toString('base64')},
+    {width:512,height:1,data:Buffer.alloc(64,1).toString('base64')}]) {
+    let sent = 0;
+    const method = printMethod(async () => Buffer.from('exact'));
+    const result = await method.call({ _resolvePrinterName:async () => 'Till',
+      sendRawToPrinter:async (_,bytes) => { sent++; assert.equal(bytes.toString(),'exact'); return {success:true}; }
+    }, '', {thermalRaster:true,pageSize:'80mm',fastReceiptLines:['old'],fastReceiptDesign:image});
+    assert.equal(result.success,true);
+    assert.equal(sent,1);
+  }
+});
+
 test('designer receipts record successful and failed copy outcomes with the bill identity', async () => {
   const records = [];
   const method = printMethod(async () => Buffer.from('receipt'), { record: row => records.push(row) });

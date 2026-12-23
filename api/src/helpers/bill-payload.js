@@ -129,7 +129,7 @@ function receiptBranch(sale, branch) {
   };
 }
 
-function itemLines(sale, branch, allocation = null, combine = true) {
+function itemLines(sale, branch, allocation = null, combine = true, displayInclusive = true) {
   const monetary = Money.policy(receiptBranch(sale, branch) || {});
   const rows = Array.isArray(sale && sale.items) ? sale.items : [];
   const billRows = rows.filter(
@@ -157,13 +157,38 @@ function itemLines(sale, branch, allocation = null, combine = true) {
      * is stated separately below. Printing the tax-inclusive figure on the
      * line AND the tax again underneath shows it twice.
      */
-    const rate = num(
+    const baseRate = num(
       it.unit_price != null
         ? it.unit_price
         : it.item_base_price != null
           ? it.item_base_price
           : it.item_price
     );
+    const inclusive =
+      displayInclusive &&
+      require('./receipt-design').countryCode(branch) === 'KE' &&
+      /^inc(?:lusive)?$/i.test(it.tax_type || '');
+    const components = allocation && allocation.lines[index].components;
+    const baseMinor = components
+      ? components.find((row) => row.key === 'base')?.minor || 0
+      : Money.toMinor(baseRate * qty, monetary);
+    let amountMinor = baseMinor;
+    if (inclusive) {
+      if (components) {
+        amountMinor += components
+          .filter((row) => row.key.startsWith('tax:'))
+          .reduce((sum, row) => sum + row.minor, 0);
+      } else {
+        // The till snapshots the selling unit price before discounts.
+        const selling = it.sale_inline_item_price;
+        if (selling != null && selling !== '' && Number.isFinite(Number(selling))) {
+          amountMinor = Money.toMinor(Number(selling) * qty, monetary);
+        } else if (it.item_base_price != null || it.unit_price != null) {
+          amountMinor += Money.toMinor(num(it.item_tax ?? it.tax_amount), monetary);
+        }
+      }
+    }
+    const rate = inclusive && qty ? Money.fromMinor(amountMinor, monetary) / qty : baseRate;
     return {
       name: String(it.name || it.item_name).trim(),
       unit: String(it.item_unit || it.unit || ''),
@@ -183,12 +208,7 @@ function itemLines(sale, branch, allocation = null, combine = true) {
           : '',
       rate: rate > 0 ? rate.toFixed(monetary.currencyDigits) : '',
       qty: qtyText(qty),
-      amount: require('../utils/currency').fromMinor(
-        allocation
-          ? allocation.lines[index].components.find((row) => row.key === 'base')?.minor || 0
-          : require('../utils/currency').toMinor(rate * qty, monetary),
-        monetary
-      ),
+      amount: Money.fromMinor(amountMinor, monetary),
     };
   });
   return combine ? require('./combine-bill-lines')(billRows, displayed, monetary) : displayed;
@@ -285,6 +305,7 @@ function taxRows(sale, branch, allocation = null) {
     ).map(([label, amount]) => ({ label, amount }));
   // Reprints use recorded tax components, never the branch's current tax setting.
   const recorded = new Map();
+  let componentCount = 0;
   for (const line of (Array.isArray(sale?.items) ? sale.items : []).filter(billable)) {
     const components =
       Array.isArray(line.tax_components) && line.tax_components.length
@@ -295,8 +316,10 @@ function taxRows(sale, branch, allocation = null) {
           }));
     for (const component of components) {
       const amount = num(component.amount);
-      if (amount > 0 && component.name)
+      if (amount > 0 && component.name) {
+        componentCount++;
         recorded.set(component.name, (recorded.get(component.name) || 0) + amount);
+      }
     }
   }
   if (recorded.size) {
@@ -311,6 +334,16 @@ function taxRows(sale, branch, allocation = null) {
     }
     const money = require('../utils/currency');
     const policy = money.policy(branch || {});
+    // A single component has no allocation ambiguity. Each line may already
+    // have been rounded by half a minor unit before the sale was summed.
+    // Keep the saved sale tax authoritative within that rounding bound only.
+    if (recorded.size === 1 && componentCount > 1 && num(sale.tax) > 0) {
+      const [[label, amount]] = recorded;
+      const saved = money.toMinor(sale.tax, policy);
+      const delta = saved - money.toMinor(amount, policy);
+      if (Math.abs(delta) <= Math.floor(componentCount / 2))
+        return [{ label, amount: money.fromMinor(saved, policy) }];
+    }
     let cumulative = 0;
     let assignedMinor = 0;
     return foldChargeTaxIntoGst(
@@ -457,7 +490,7 @@ const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
  * This used to be a regex written here from memory, and it did not match the
  * name the sale repository actually writes - see utils/walk-in.js.
  */
-function customerLines(sale) {
+function customerLines(sale, branch) {
   const out = [];
   const name = String((sale && sale.customer_name) || '').trim();
   const phone = String((sale && sale.customer_phone) || '').trim();
@@ -472,6 +505,12 @@ function customerLines(sale) {
   if (GSTIN.test(gstin)) {
     if (company) out.push(company);
     out.push('GSTIN: ' + gstin);
+  } else if (
+    require('./receipt-design').countryCode(branch) === 'KE' &&
+    require('../constants/customers.constants').KRA_PIN.test(gstin)
+  ) {
+    if (company) out.push(company);
+    out.push('KRA PIN: ' + gstin);
   }
   return out;
 }
@@ -587,6 +626,18 @@ function totalQuantity(branch, items) {
   return qty > 0 ? String(Math.round(qty * 1000) / 1000) : '';
 }
 
+function receiptDiscount(sale, branch) {
+  if (!num(sale.sale_extra_discount) && !num(sale.extra_discount)) return num(sale.discount);
+  try {
+    const recorded = require('../services/captain-transfer-discount').legacy(sale, branch);
+    return Money.fromMinor(recorded.totalDiscountMinor, Money.policy(branch));
+  } catch (error) {
+    if (error.message !== 'The saved discount needs reconciliation.') throw error;
+    // Older combined headers can also include coupons without a line allocation.
+    return num(sale.discount);
+  }
+}
+
 /**
  * Everything src/escpos-receipt.js needs, and nothing it does not.
  *
@@ -599,11 +650,20 @@ function totalQuantity(branch, items) {
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
   branch = receiptBranch(sale, branch);
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
-  const items = itemLines(sale, branch, allocation, options.combineItems !== false);
+  const items = itemLines(
+    sale,
+    branch,
+    allocation,
+    options.combineItems !== false,
+    options.displayInclusive !== false
+  );
   const subTotal =
     sale.sales_sub_total != null && sale.sales_sub_total !== ''
       ? num(sale.sales_sub_total)
-      : items.reduce((sum, it) => sum + num(it.amount), 0);
+      : itemLines(sale, branch, allocation, false, false).reduce(
+          (sum, it) => sum + num(it.amount),
+          0
+        );
 
   const phones = [branch.store_telephone, branch.store_alternativephone]
     .map((p) => String(p || '').trim())
@@ -615,6 +675,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     storePhone: phones.join(' / '),
     storeEmail: String(branch.store_email || '').trim(),
     gstin: String(branch.branch_gstin_number || '').trim(),
+    numberLocale: require('./receipt-design').numberLocale(branch),
     taxRegistrationLabel: require('./receipt-design').taxRegistrationLabel(branch),
 
     /*
@@ -698,7 +759,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     title: 'BILL',
     billNo: String(sale.sales_id || '').trim(),
     date: stamp(sale.date || sale.created_at),
-    customer: customerLines(sale),
+    customer: customerLines(sale, branch),
 
     /*
      * Where the order came from. OFF by default now, and it used to be on.
@@ -727,7 +788,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
             (c.source === 'room' && Number(c.percent) > 0 ? ` (${Number(c.percent)}%)` : ''),
           amount: num(c.amount),
         })),
-    discount: num(sale.discount),
+    discount: allocation ? num(sale.discount) : receiptDiscount(sale, branch),
     roundOff: num(sale.round_off || sale.sales_round_off),
     total: num(sale.sales_total != null ? sale.sales_total : sale.total),
 
@@ -817,7 +878,9 @@ function receiptDocument(sale, branch, bill) {
   doc.printing_address = doc.printing_address || bill.storeAddress;
   doc.created_date = bill.date;
   doc.currency_type = bill.currency;
+  doc.number_format = branch.number_format || 'auto';
   const country = require('./receipt-design').countryCode(branch);
+  doc.branch_country = country;
   doc.gst =
     country && country !== 'IN' ? 'disable' : branch.indian_gst === 'gst_on' ? 'enable' : sale.gst;
   doc.serving_session = sessionName(sale, branch);
@@ -829,7 +892,7 @@ function receiptDocument(sale, branch, bill) {
   doc.receipt_line_rows = bill.items;
   doc.receipt_quote = sale.receipt_quote || null;
   doc.discount = bill.discount;
-  doc.sale_extra_discount = num(sale.sale_extra_discount);
+  doc.sale_extra_discount = 0; // Included in the bill discount above.
   doc.round_off = bill.roundOff;
   doc.charges = Array.isArray(sale.charges)
     ? sale.charges.map((c) => ({
@@ -866,4 +929,12 @@ function receiptDocument(sale, branch, bill) {
  * what counts as a number, a sale could be filed under a guest whose receipt
  * says there was no guest.
  */
-module.exports = { buildBillPayload, receiptDocument, isDialable, sessionName, taxRows, itemLines };
+module.exports = {
+  buildBillPayload,
+  receiptDocument,
+  receiptDiscount,
+  isDialable,
+  sessionName,
+  taxRows,
+  itemLines,
+};

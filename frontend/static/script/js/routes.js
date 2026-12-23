@@ -140,6 +140,9 @@ $(document).ready(function () {
         if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(target) || !/^[A-Za-z0-9_-]{1,96}$/.test(recordId)) return;
         withModule('extensions', function () { PosnicPro.extensions.showDetails(extensionId, null, {target: target, id: recordId}); });
     });
+    crossroads.addRoute('extensions/installation', function () {
+        withModule('extensions', function () { PosnicPro.extensions.showDataTablePage('installation'); });
+    });
     crossroads.addRoute('{module}/{id}', function (module, id) {
         RECORD_ID = id;
         withModule(module, function () { PosnicPro[module].showDetails(id); });
@@ -185,7 +188,7 @@ $(document).ready(function () {
         });
     });
     crossroads.addRoute('{page}/new/{name}', function (module, name) {
-        withModule(module, function () { PosnicPro[module].triggerAddNew(module); });
+        withModule(module, function () { PosnicPro[module].triggerAddNew(module, name); });
     });
     crossroads.addRoute('{page}/default/{name}', function (module, name) {
         withModule(module, function () { PosnicPro[module].triggerDefault(name); });

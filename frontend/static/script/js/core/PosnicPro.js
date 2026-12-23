@@ -116,6 +116,14 @@ if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
 }
 
 PosnicPro = {
+    // Visibility only. The server checks permissions and branch scope on every operation.
+    authority: Object.freeze({
+        installationOwner: function (type) { return type === 'super_admin'; },
+        admin: function (type) { return this.installationOwner(type) || type === 'admin'; },
+        moduleAdmin: function (type) { return this.admin(type) || type === 'owner'; },
+        manager: function (type) { return this.admin(type) || type === 'manager'; },
+        storeManager: function (type) { return this.manager(type) || type === 'owner' || type === 'store_manager'; }
+    }),
     /*
      * The address printed when a shop turns "Print URL" on.
      *
@@ -448,6 +456,16 @@ PosnicPro = {
             stack: 1
         });
     },
+    checkoutCustomerFields: function (value) {
+        const branch = PosnicPro.local.get('branch_id_set');
+        if (!branch) return null;
+        const key = 'checkout_customer_fields_' + branch;
+        if (value !== undefined) PosnicPro.local.set(key, JSON.stringify(value));
+        try {
+            const saved = JSON.parse(PosnicPro.local.get(key) || 'null');
+            return Array.isArray(saved) ? saved : null;
+        } catch (_) { return null; }
+    },
     defaultcustomerSet: function () {
         /*
          * A branch without a configured default customer sells to Walk-In -
@@ -460,13 +478,16 @@ PosnicPro = {
         } catch (e) { return; }
         // Even with no stored id the server now answers: it finds or
         // creates this branch's Walk-in and heals the branch pointer.
+        var requestedBranch = PosnicPro.local.get('branch_id_set');
         var defId = (customerDefaultData && customerDefaultData.customer_id) || '';
         var params = {
             url: 'setting/getDefaultCustomer',
-            data: { data: { customer: defId } }
+            data: { checkout: '1', data: { customer: defId } }
         };
         PosnicPro.get(params, function (response) {
             if (response.type === 'success') {
+                if (requestedBranch !== PosnicPro.local.get('branch_id_set')) return;
+                PosnicPro.checkoutCustomerFields?.(response.data.sales_customer_fields);
                 var responseData = response.data.customer;
                 PosnicPro.local.set('defaultcustomer', JSON.stringify(response.data['customer']));
                 $('.default-customer-id').val(responseData['customer_id']);
@@ -721,7 +742,7 @@ PosnicPro = {
         $('.display-current-branch').select2('val', [branch_id]);
 
         addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
-        if (PosnicPro.local.get('usertype') === 'super_admin') {
+        if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
             var ChangeBranchOption = addNewBranch.concat(dashboardBranchOption);
         } else {
             var ChangeBranchOption = dashboardBranchOption;
@@ -1033,7 +1054,7 @@ PosnicPro = {
                 return Promise.resolve();
             }
             return Promise.resolve().then(function () {
-                return printer.printPdf(new Uint8Array(doc.output('arraybuffer')), kind, paperSize);
+                return printer.printPdf(new Uint8Array(doc.output('arraybuffer')), kind || 'report', paperSize);
             }).then(function (result) {
                 if (!result || (!result.success && !result.cancelled)) { failed(result && result.error ? new Error(result.error) : null); }
             }).catch(failed);
@@ -1566,7 +1587,7 @@ PosnicPro = {
             if (!host.length) { return; }
             host.addClass('report-export-host').append(
                 '<div class="report-export-bar dropdown">'
-                + '<button type="button" class="btn btn-secondary-rgba btn-sm report-export-toggle dropdown-toggle" data-toggle="dropdown" data-display="static" aria-expanded="false"><i class="feather icon-share mr-1" aria-hidden="true"></i><span data-t="lang_export"><lang class="lang_export">Export</lang></span></button>'
+                + '<button type="button" class="btn btn-secondary-rgba btn-sm report-export-toggle dropdown-toggle" data-toggle="dropdown" data-display="static" aria-expanded="false"><i class="feather icon-download mr-1" aria-hidden="true"></i><span class="list-file-action-label" data-t="lang_export"><lang class="lang_export">Export</lang></span></button>'
                 + '<div class="dropdown-menu dropdown-menu-right report-export-options">'
                 + '<button type="button" class="btn btn-danger-rgba btn-sm" onclick="return PosnicPro.pageExport(' + i + ', \'pdf\');" title="Download A4 PDF" data-t-title="lang_download_a4_pdf"><i class="fa fa-file-pdf-o mr-1"></i>PDF</button> '
                 + '<button type="button" class="btn btn-secondary-rgba btn-sm" onclick="return PosnicPro.pageExport(' + i + ', \'csv\');" title="Export CSV" data-t-title="lang_export_csv"><i class="fa fa-file-text-o mr-1"></i>CSV</button> '
@@ -1831,8 +1852,14 @@ PosnicPro = {
     },
     /*To validate the email or not*/
     validateEmail: function ($email) {
-        var emailReg = /^([\w-\.]+@([\w-]+\.)+[\w-]{2,4})?$/;
-        return emailReg.test($email);
+        if (typeof $email !== 'string' || $email.length > 254) return false;
+        var parts = $email.split('@');
+        if (parts.length !== 2 || !parts[0] || parts[0].length > 64) return false;
+        if (/^\.|\.$|\.\./.test(parts[0])) return false;
+        var emailReg = /^[^\s@,:;<>"\\()[\]]+@[^\s@.,;<>_]+(?:\.[^\s@.,;<>_]+)+$/;
+        return emailReg.test($email) && parts[1].split('.').every(function (label) {
+            return label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label);
+        }) && !/^\d+$/.test(parts[1].split('.').pop());
     },
     /*For display item name last characters sholud be dot*/
     textOverflowEllipsis: function (text, count, insertDots) {
@@ -2194,7 +2221,7 @@ PosnicPro = {
     posCan: function (action) {
         var usertype = PosnicPro.local.get('usertype');
         // Owner-class accounts always pass (also grandfathers pre-roles shops).
-        if (usertype === 'super_admin' || usertype === 'admin' || usertype === 'manager') {
+        if (PosnicPro.authority.moduleAdmin(usertype)) {
             return true;
         }
         var pos = PosnicPro.userACL && PosnicPro.userACL.pos;
@@ -2559,6 +2586,13 @@ PosnicPro = {
                     if (id && name) { html += '<option value="' + id + '">' + esc(name) + '</option>'; }
                 });
                 $('#roster_user').html(html);
+                if (PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+                    PosnicPro.get({url:'sales-team/lookup', data:{}},function(r){
+                        for (const person of r.data?.people || []) {
+                            if (!person.linked) $('#roster_user').append(new Option(person.name+' · '+person.code,'person:'+person.id));
+                        }
+                    });
+                }
             }, function () { $('#roster_user').html('<option value="" data-t="lang_could_not_load_staff">Could not load staff</option>'); });
         },
         runRoster: function () {
@@ -2607,7 +2641,8 @@ PosnicPro = {
             PosnicPro.post({
                 url: 'shifts/schedule',
                 data: JSON.stringify({
-                    user_id: userId,
+                    user_id: userId.startsWith('person:') ? undefined : userId,
+                    person_id: userId.startsWith('person:') ? userId.slice(7) : undefined,
                     user_name: userName,
                     date: $('#roster_date').val(),
                     start: $('#roster_start').val(),
@@ -2627,7 +2662,7 @@ PosnicPro = {
         },
     },
     getAllSelectedCollections: function () {
-        if (PosnicPro.local.get('usertype') === 'super_admin' || PosnicPro.local.get('usertype') === 'admin') {
+        if (PosnicPro.authority.admin(PosnicPro.local.get('usertype'))) {
             if ($('#checkall').is(':checked', true) || $('.dangerzone').is(':checked', true)) {
                 if ($('.dangerzone').is(':checked', true)) {
                     var checkedIds = $(".dangerzone:checked").map(function () {
@@ -2648,7 +2683,7 @@ PosnicPro = {
     },
     getSelectedDangerZoneCollection: function (param) {
         if (!$('.delete_single').is('[disabled=disabled]')) {
-            if (PosnicPro.local.get('usertype') === 'super_admin') {
+            if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
                 if (PosnicPro.deleteConfirmation) {
                     PosnicPro.callbackRegistry = {};
                     PosnicPro.delete('setting/deleteCollection?collection=' + param, function (response) {
@@ -2759,7 +2794,7 @@ PosnicPro = {
         // flag existed; anyone else needs it granted. Mirrors the server gate.
         if (access.indexOf('financials') !== -1) {
             var usertype = PosnicPro.local.get('usertype');
-            var okFin = usertype === 'admin' || usertype === 'super_admin' ||
+            var okFin = PosnicPro.authority.admin(usertype) ||
                 PosnicPro.checkAccess(module, 'financials');
             access = okFin ? access.replace('financials', 'true') : access.replace('financials', 'false');
         }
@@ -2777,7 +2812,7 @@ PosnicPro = {
         }
 
         if (access.indexOf('super') !== -1) {
-            access = PosnicPro.local.get('usertype') === 'super_admin' ? access.replace("super", "true") : access.replace("super", "false");
+            access = PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) ? access.replace("super", "true") : access.replace("super", "false");
         }
         if (!eval(access)) {
             $(element).remove();
@@ -3004,6 +3039,7 @@ PosnicPro = {
         { name: 'People', items: [
             { hash: 'customerreport', label: 'Customer', t: 'lang_newcustomer_title', icon: 'users' },
             { hash: 'userreport', label: 'Employee', t: 'lang_employee_2', icon: 'user-check' },
+            { hash: 'settings/salesteamreport', label: 'Sales Team', t: 'lang_module_salesteam', icon: 'award', module: 'sales_team_enable' },
             { hash: 'labourreport', label: 'Labour / Payout', t: 'lang_labourreport_title', icon: 'clock', module: 'staff_shifts_enable' },
         ] },
         { name: 'Money', items: [
@@ -3027,6 +3063,7 @@ PosnicPro = {
         header.addClass('report-page-header');
         var html = '<nav aria-label="Reports" data-t-aria-label="lang_report_title" class="report-group-tabs"><ul class="nav nav-tabs users-roles-tabs">';
         group.items.forEach(function (i) {
+            if (i.module==='sales_team_enable' && (s.sales_team_enable!==true || !$('#manage_sec_salesteam').length)) return;
             if (i.module && s[i.module] === false) { return; }
             if (i.country === 'IN' && !['india', 'in', 'ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase())) { return; }
             if (i.kot && PosnicPro.local.get('table_options') !== 'enable') { return; }
@@ -3092,6 +3129,7 @@ PosnicPro = {
         $('#manage_li_taxmodule').toggle(on('module_tax_enable'));
         $('#manage_li_tableorder').toggle(PosnicPro.local.get('table_options') === 'enable');
         $('#manage_li_cashregister').toggle(on('cash_register_enable'));
+        $('#manage_li_salesteam').toggle(s.sales_team_enable === true);
         $('#manage_li_workforce').toggle(on('staff_shifts_enable'));
         $('#manage_li_cashbook').toggle(on('module_cashbook_enable'));
         $('#li_quotes').toggle(on('quotes_enable'));
@@ -3580,6 +3618,8 @@ PosnicPro = {
                     if (saved) {
                         var list = JSON.parse(saved);
                         if (Array.isArray(list) && list.length) opts.printers = list;
+                    } else if (!PosnicPro.local.get('receipt_printer') && !PosnicPro.local.get('print_width')) {
+                        opts.printers = [{ name: printerName, pageSize: String(width).replace(/mm$/, '') + 'mm', copies: 1, printMode: 'driver' }];
                     }
                 } catch (e) {
                     console.warn('[Print] ignoring unreadable printer list:', e.message);
@@ -3706,9 +3746,10 @@ PosnicPro = {
             }).then(function () { finish(); }, finish);
         });
     },
-    printView: function (contents, image) {
+    printView: function (contents, image, layout, purchaseProfile) {
+        var purchaseWidth = purchaseProfile && purchaseProfile.paperSize.replace('mm','');
         var designMatch = String(contents).match(/data-receipt-design="(58|80|112|a4|a5|letter)"/);
-        if (designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
+        if (!purchaseProfile && designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
         var assetBase = new URL(PosnicPro.baseUrl || '.', document.baseURI).href;
         // Electron: silent print via ipc (window.electronAPI.printer.print)
         if (navigator.userAgent.indexOf('Electron') !== -1 && window.electronAPI && window.electronAPI.printer && window.electronAPI.printer.print) {
@@ -3719,7 +3760,7 @@ PosnicPro = {
             // there was no catch and no message: pressing Print did nothing at
             // all. The browser path below already guarded this; the desktop
             // path, the one that actually runs on a till, did not.
-            var data = PosnicPro.resolvePrintType();
+            var data = layout || PosnicPro.resolvePrintType();
 
             /*
              * Thermal receipts go as ESC/POS; A4 still goes as a page.
@@ -3736,7 +3777,7 @@ PosnicPro = {
              * it is a real page, the layout is a page layout, and it prints
              * correctly today.
              */
-            if (data !== 'a4' && window.electronAPI.printer.printReceipt && PosnicPro.receiptData
+            if (!purchaseProfile && data !== 'a4' && window.electronAPI.printer.printReceipt && PosnicPro.receiptData
                 && PosnicPro.printReceiptRaw(contents)) {
                 return;
             }
@@ -3744,7 +3785,8 @@ PosnicPro = {
             let printUrl = PosnicPro.local.get('print_url');
             // margin-top on the body pushes the first line down the roll and is
             // wasted paper on a receipt; the page rule below owns the margins.
-            var html = '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '"></head><body>';
+            // Quirks mode adds a blank trailing sheet to short A4 purchases.
+            var html = (layout === 'a4' ? '<!doctype html>' : '') + '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '"></head><body>';
             if (data === 'a4') {
             html += '<link href="' + assetBase + 'static/pages/a4print.css" rel="stylesheet" type="text/css" />';
             } else {
@@ -3764,7 +3806,7 @@ PosnicPro = {
              */
             html += '<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />';
             }
-            html += '<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>';
+            html += '<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : purchaseWidth) + '</style>';
             html += contents;
             html += '<div class="col-md-12 col-sm-12 col-xs-12"><div class="invoice-policy" style="text-align:center;">';
             if (image) {
@@ -3789,12 +3831,16 @@ PosnicPro = {
                  * shop with a thermal printer beside an A4 one had no way to
                  * say which was which.
                  */
-                Promise.resolve(PosnicPro.resolveReceiptPrinter())
+                Promise.resolve(purchaseProfile ? (purchaseProfile.printerName === 'default' ? undefined : purchaseProfile.printerName) : PosnicPro.resolveReceiptPrinter())
                 .then(function (printerName) {
                     return window.electronAPI.printer.print(html, {
                     // undefined, not null: the main process treats undefined as
                     // "use the system default", where null is a bad argument.
                     printerName: printerName || undefined,
+                    // Match the HTML sheet. The desktop fallback is a metre-long roll.
+                    ...(purchaseProfile ? { pageSize: purchaseProfile.paperSize, copies: purchaseProfile.copies,
+                        outputMethod:'html', strictPrinter:!!printerName, fitReceipt:layout!=='a4', fitLabelWidth:layout!=='a4'
+                    } : layout ? { pageSize: layout === 'a4' ? 'a4' : PosnicPro.resolvePaperWidth() + 'mm' } : {}),
                     forceHtml: true,
                     silent: true,
                     printBackground: true,
@@ -3802,6 +3848,7 @@ PosnicPro = {
                     });
                 })
                 .then(function (result) {
+                    if (result && result.cancelled) return;
                     if (result && result.success) {
                     PosnicPro.afterPrint();
                     } else {
@@ -3816,7 +3863,7 @@ PosnicPro = {
         }
         
             // Web: existing iframe print
-        var data = PosnicPro.resolvePrintType();
+        var data = layout || PosnicPro.resolvePrintType();
 
         var frame1 = $('<iframe />');
         frame1[0].name = "frame1";
@@ -3830,7 +3877,7 @@ PosnicPro = {
         var frameDoc = frame1[0].contentWindow ? frame1[0].contentWindow : frame1[0].contentDocument.document ? frame1[0].contentDocument.document : frame1[0].contentDocument;
         frameDoc.document.open();
         //Create a new HTML document.
-        frameDoc.document.write('<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '">');
+        frameDoc.document.write((layout === 'a4' ? '<!doctype html>' : '') + '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '">');
         frameDoc.document.write('</head><body style="margin-top:15px;">');
         //Append the external CSS file.
         if (data === 'a4') {
@@ -3838,7 +3885,7 @@ PosnicPro = {
         } else {
             frameDoc.document.write('<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />');
         }
-        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>');
+        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : purchaseWidth) + '</style>');
         frameDoc.document.write(contents);
 
         // Center barcode image and, if enabled, the URL in the print footer
@@ -3882,30 +3929,34 @@ PosnicPro = {
         }
 
     },
-    printBarcode: function () {
-        var value = $("#barcodeValue").val();
-        var btype = "code128";
-        var renderer = "canvas";
-        var settings = {
-            output: renderer,
-            barWidth: $("#barWidth").val(),
-            barHeight: $("#barHeight").val()
-        };
-        if (renderer === 'canvas') {
-            clearCanvas();
-            $("#barcodeTarget").hide();
-            $("#canvasTarget").show().barcode(value, btype, settings);
-        } else {
-            $("#canvasTarget").hide();
-            $("#barcodeTarget").html("").show().barcode(value, btype, settings);
-        }
-
-        function clearCanvas() {
-            var canvas = $('#canvasTarget').get(0);
-            var ctx = canvas.getContext('2d');
+    printBarcode: function (value) {
+        // Legacy pages still read the visible canvas. Receipt printing passes
+        // the current sale ID and uses the returned image, so it also works
+        // before a template (and its canvas/input) has been mounted.
+        if (!arguments.length) { value = $("#barcodeValue").val(); }
+        var canvas = document.getElementById('canvasTarget') || document.createElement('canvas');
+        try {
+            var ctx = typeof canvas.getContext === 'function' && canvas.getContext('2d');
+            if (!ctx) { return ''; }
             ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // This plugin supports printable ASCII (Code 128 B/C) only. It returns
+            // an unchanged jQuery object for unsupported input, not an error.
+            if (value == null || !/^[\x20-\x7e]+$/.test(String(value)) || typeof $.fn.barcode !== 'function') { return ''; }
+            var rendered = $(canvas).show().barcode(String(value), 'code128', {
+                output: 'canvas',
+                barWidth: $("#barWidth").val(),
+                barHeight: $("#barHeight").val()
+            });
+            $("#barcodeTarget").hide();
+            return rendered === false ? '' : canvas.toDataURL('image/png');
+        } catch (error) {
+            // An optional barcode must not prevent the receipt from printing.
+            // Do not reuse an image from a previous sale after a failed render.
+            console.warn('[print] Could not render receipt barcode');
+            return '';
         }
     },
+
     /*
      * The shop's timezone, never null.
      *
@@ -5160,7 +5211,8 @@ PosnicPro.i18n = {
         var scope = root || document;
         var set = function (el, key) {
             if (!key) return;
-            var value = dict[key];
+            var scoped = custom && el.getAttribute('data-wording-key');
+            var value = scoped && Object.prototype.hasOwnProperty.call(custom, scoped) ? custom[scoped] : dict[key];
             /* Missing or blank leaves the English that is already there. */
             if (typeof value !== 'string' || value.trim() === '') return;
             /* The English is in no pack - it is what the page shipped with.
@@ -5936,12 +5988,18 @@ PosnicPro.returnTo = '';
  * every other page carries. Both stop saying anything the moment the total
  * is zero, which is what keeps it from becoming noise.
  *
- * The removal itself lives here rather than in the settings screen, because
- * a shop should be able to do it from wherever it noticed - and both doors
- * then run the same guarded removal, which refuses anything edited, sold or
- * received and names it back.
+ * Dashboard, header and Settings share one confirmation and cleanup path.
  */
 PosnicPro.demoSamples = {
+    keepKey: function () {
+        return 'demo_card_kept:' + PosnicPro.local.get('branch_id_set') + ':' + PosnicPro.local.get('userid');
+    },
+
+    keep: function () {
+        try { PosnicPro.local.set(this.keepKey(), String(Date.now())); } catch (e) { /* storage unavailable */ }
+        $('#demo_data_bar,#demo_data_card').hide();
+    },
+
     _status: null,
     _asked: false,
 
@@ -5968,6 +6026,8 @@ PosnicPro.demoSamples = {
         var s = PosnicPro.demoSamples._status;
         if (!s || !s.on || !(Number(s.total) > 0)) { return false; }
         try {
+            var quiet = Number(PosnicPro.local.get(PosnicPro.demoSamples.keepKey()));
+            if (quiet && Date.now() - quiet < 30 * 24 * 60 * 60 * 1000) { return false; }
             if (PosnicPro.local.get('demo_bar_hidden') === new Date().toDateString()) { return false; }
         } catch (e) { /* private window: say it */ }
         return true;
@@ -5994,17 +6054,22 @@ PosnicPro.demoSamples = {
      * longer has them.
      */
     remove: function (done) {
+        var warning = PosnicPro.i18n.t('lang_demo_start_fresh_warning', 'This removes sample products (even edited ones), sales, purchases, quotes, customers and suppliers.\nEvery sale with a sample product is removed, including mixed sales with your own products.\nSales containing only your own products stay.\nYou cannot undo this here.');
         swal({
-            title: PosnicPro.i18n.t('lang_demoremove_q', 'Remove the sample data?'),
-            text: PosnicPro.i18n.t('lang_demoremove_text',
-                'The sample products, sales, purchases, quotes, customers and suppliers go. '
-                + 'Nothing you created yourself is removed, and a sample you have edited, sold '
-                + 'or received is kept - it is your record now.'),
+            title: PosnicPro.i18n.t('lang_demo_start_fresh_q', 'Start fresh?'),
+            text: warning,
+            html: warning.split('\n').map(function (line) {
+                return '<p>' + line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>';
+            }).join(''),
+            customClass: 'demo-start-fresh',
             showCancelButton: true,
-            confirmButtonClass: 'btn btn-danger',
-            cancelButtonClass: 'btn btn-light m-l-10',
-            confirmButtonText: PosnicPro.i18n.t('lang_demoremove_button', 'Remove the sample data'),
-            cancelButtonText: PosnicPro.i18n.t('lang_keep_the_samples', 'Keep the samples')
+            reverseButtons: true,
+            focusCancel: true,
+            buttonsStyling: false,
+            confirmButtonClass: 'demo-remove',
+            cancelButtonClass: 'demo-cancel',
+            confirmButtonText: PosnicPro.i18n.t('lang_demoremove_button', 'Remove sample data'),
+            cancelButtonText: PosnicPro.i18n.t('lang_cancel_title', 'Cancel')
             /* SweetAlert v6 REJECTS on cancel; without the second handler a
                declined question is an unhandled rejection. */
         }).then(function () {
@@ -6017,17 +6082,15 @@ PosnicPro.demoSamples = {
                    that a later save there does not ask to remove them again. */
                 if (PosnicPro.settings) { PosnicPro.settings._demoWasOn = false; }
                 $('#module_demo_data_enable').prop('checked', false);
-                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({ clear_related_sales: true }) }, function (response) {
                     PosnicPro.demoSamples._done(response && response.message, response && response.type === 'success');
                     if (done) { done(true, response); }
                 }, function (xhr) {
                     var resp = {};
                     try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                     var msg = resp.message || '';
-                    /* Nothing to remove is the outcome asked for, not a fault. */
-                    var harmless = /nothing|no sample|not found/i.test(msg);
-                    PosnicPro.demoSamples._done(harmless ? null : (msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data')), harmless);
-                    if (done) { done(harmless, resp); }
+                    PosnicPro.demoSamples._done(msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data'), false);
+                    if (done) { done(false, resp); }
                 });
             }, function () {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_switch_sample_data_off', 'Could not switch sample data off'));
@@ -6040,8 +6103,10 @@ PosnicPro.demoSamples = {
     /* Gone: nothing left to say, anywhere, and the till forgets the samples
        it had cached. */
     _done: function (message, ok) {
-        PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
-        $('#demo_data_bar,#demo_data_card').hide();
+        if (ok) {
+            PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
+            $('#demo_data_bar,#demo_data_card').hide();
+        }
         $('#demo_remove_all,#demo_data_bar_remove,#demo_card_remove').prop('disabled', false);
         $('#demo_remove_status').text(message || '');
         if (PosnicPro.sales && PosnicPro.sales.itemCache) { PosnicPro.sales.itemCache.clear(); }
@@ -6053,6 +6118,10 @@ PosnicPro.demoSamples = {
 $(document).on('click', '#demo_data_bar_hide', function () {
     try { PosnicPro.local.set('demo_bar_hidden', new Date().toDateString()); } catch (e) { /* private window */ }
     $('#demo_data_bar').hide();
+});
+
+$(document).on('click', '#demo_bar_keep', function () {
+    PosnicPro.demoSamples.keep();
 });
 
 /* The same removal, from the line every page carries. */
@@ -6957,7 +7026,7 @@ PosnicPro.taxpayable = {
         var three = PosnicPro.taxpayable._threeHead;
         var n = function (v) { return (Number(v) || 0).toFixed(2); };
         var esc = function (t) { return $('<i/>').text(t == null ? '' : t).html(); };
-        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
+        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_supplier_invoice_number">Supplier invoice number</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
             + (three ? '<th class="text-right"><lang class="lang_igst_tax_receiving">IGST</lang></th><th class="text-right"><lang class="lang_cgst_tax_receiving">CGST</lang></th><th class="text-right"><lang class="lang_sgst_tax_receiving">SGST</lang></th>' : '<th class="text-right"><lang class="lang_tax_paid">Tax paid</lang></th>')
             + '<th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-center"><lang class="lang_credit_title">Credit</lang></th><th class="text-center"><lang class="lang_doc">Doc</lang></th></tr>');
         var rows = PosnicPro.taxpayable._register || [];
@@ -6968,7 +7037,7 @@ PosnicPro.taxpayable = {
         var html = '';
         rows.forEach(function (r) {
             var warn = r.invoice_total_mismatch ? ' <i class="feather icon-alert-triangle text-warning" title="Declared invoice total does not match the lines" data-t-title="lang_declared_invoice_total_does_not_match_the"></i>' : '';
-            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td>'
+            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td><td>' + esc(r.supplier_invoice_number || '-') + '</td>'
                 + '<td>' + (r.date ? new Date(r.date).toLocaleDateString('en-IN') : '-') + '</td>'
                 + '<td>' + esc(r.supplier_name) + '</td>'
                 + '<td>' + esc(r.supplier_gst_number || '-') + '</td>'
@@ -6983,7 +7052,7 @@ PosnicPro.taxpayable = {
         $('#taxpayable_register_body').html(html);
     },
     exportCsv: function () {
-        var rows = [['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
+        var rows = [['GSTIN', PosnicPro.local.get('branchgstin') || ''], ['Branch', PosnicPro.local.get('branchname') || ''], [], ['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
             'Input IGST', 'Input CGST', 'Input SGST', 'Input Total',
             'Net IGST', 'Net CGST', 'Net SGST', 'Net Total', 'Credit carried']];
         (PosnicPro.taxpayable._months || []).forEach(function (m) {
@@ -6992,9 +7061,9 @@ PosnicPro.taxpayable = {
                 m.net.igst, m.net.cgst, m.net.sgst, m.net.total, m.credit_carried]);
         });
         rows.push([]);
-        rows.push(['Purchase', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
+        rows.push(['Purchase', 'Supplier invoice number', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
         (PosnicPro.taxpayable._register || []).forEach(function (r) {
-            rows.push([r.receiving_id, r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
+            rows.push([r.receiving_id, r.supplier_invoice_number || '', r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
                 r.supplier_name, r.supplier_gst_number || '', r.igst, r.cgst, r.sgst,
                 r.total_amount, r.itc_eligible === false ? 'no' : 'yes',
                 r.invoice_total_mismatch ? 'yes' : '', r.has_document ? 'yes' : '']);

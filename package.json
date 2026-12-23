@@ -1,6 +1,6 @@
 {
   "name": "posnic",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "Free, offline-first point-of-sale software for retail and restaurants, with open source POS code and billing workflows. Posnic source is AGPL-3.0-only; packages contain separately licensed components.",
   "main": "src/main.js",
   "desktopName": "com.posnic.app.desktop",
@@ -15,7 +15,7 @@
     "prepare:api-runtime": "node scripts/prepare-api-runtime.js",
     "prepare:api-runtime:force": "node scripts/prepare-api-runtime.js --force",
     "prepare:sync-agent": "node scripts/prepare-sync-agent.js",
-    "prepare:bundle": "node scripts/enable-installer-extraction-details.js && npm run prepare:vc-runtime && npm run prepare:frontend && npm run prepare:api-runtime && npm run prepare:sync-agent",
+    "prepare:bundle": "node scripts/fix-snap-template.cjs && node scripts/enable-installer-extraction-details.js && npm run prepare:vc-runtime && npm run prepare:frontend && npm run prepare:api-runtime && npm run prepare:sync-agent",
     "prebuild": "npm run clear:brand-seed && npm run check:mongodb && npm run prepare:bundle",
     "build": "electron-builder --win --x64",
     "prebuild:fast": "npm run clear:brand-seed && npm run check:mongodb && npm run prepare:bundle",
@@ -60,6 +60,8 @@
     "check:advisories": "node scripts/check-advisories.js",
     "release:sbom": "node scripts/generate-release-sboms.js",
     "art": "node scripts/make-installer-art.js",
+    "setup": "node scripts/setup-server.js",
+    "setup:shop": "node scripts/setup-shop.js",
     "recover": "node scripts/recover-access.js"
   },
   "lint-staged": {
@@ -135,6 +137,7 @@
       "src/agent-update-apply.js",
       "src/agent-bootstrap.js",
       "src/cloud-activation.js",
+      "src/cloud-login-recovery.js",
       "src/browser-cloud-auth.js",
       "src/cloud-shop-identity.js",
       "src/shop-profiles.js",
@@ -163,12 +166,18 @@
       "src/download-mongodb.bat",
       "src/start-bundled-mongodb.bat",
       "src/mongodb-manager.js",
+      "src/local-mongo-ownership.js",
+      "src/database-restart.js",
       "src/local-ports.js",
       "src/backup-manager.html",
       "src/backup-manager.js",
+      "src/maintenance-access.js",
       "src/update-integration.js",
       "src/update-service.js",
       "src/extension-update-policy.js",
+      "src/extension-file.js",
+      "src/extension-update-feed.js",
+      "src/extension-update-channel.json",
       "src/update-manager.html",
       "src/log-viewer.html",
       "src/support-request.html",
@@ -181,6 +190,7 @@
       "src/bill-manager.js",
       "src/print-window-guard.js",
       "src/receipt-page-layout.js",
+      "src/receipt-media.js",
       "src/print-pdf.js",
       "src/windows-spooler.js",
       "src/print-temp-files.js",
@@ -215,6 +225,7 @@
       "src/escpos-kot.js",
       "src/printer-targets.js",
       "src/device-preferences.js",
+      "src/document-print-profile.js",
       "src/raw-print-service.js",
       "src/windows-print-queue.js",
       "src/windows-printer-transport.js",
@@ -303,6 +314,10 @@
         "to": "server.js"
       },
       {
+        "from": "src/listen-local-api.js",
+        "to": "listen-local-api.js"
+      },
+      {
         "from": "src/uploads-migration.js",
         "to": "uploads-migration.js"
       },
@@ -319,18 +334,6 @@
         "to": "src/extension-worker.js"
       },
       {
-        "from": "src/extension-file.js",
-        "to": "src/extension-file.js"
-      },
-      {
-        "from": "src/asset-updater.js",
-        "to": "src/asset-updater.js"
-      },
-      {
-        "from": "src/handset-slots.js",
-        "to": "handset-slots.js"
-      },
-      {
         "from": "src/database-health.js",
         "to": "database-health.js"
       },
@@ -341,6 +344,14 @@
       {
         "from": "src/credentials-store.js",
         "to": "credentials-store.js"
+      },
+      {
+        "from": "src/windows-database-key.js",
+        "to": "windows-database-key.js"
+      },
+      {
+        "from": "src/windows-database-key.ps1",
+        "to": "windows-database-key.ps1"
       },
       {
         "from": "src/print-document-store.js",
@@ -676,6 +687,7 @@
     },
     "afterPack": "scripts/after-pack.js",
     "snap": {
+      "base": "core22",
       "confinement": "strict",
       "grade": "stable",
       "summary": "Free open-source point of sale",
@@ -691,6 +703,7 @@
   "devDependencies": {
     "@electron/asar": "^4.3.1",
     "7zip-bin": "^5.2.0",
+    "app-builder-lib": "26.15.3",
     "electron": "^43.7.8",
     "electron-builder": "^26.15.3",
     "husky": "^9.1.7",
@@ -709,6 +722,7 @@
     "electron-updater": "^6.8.9",
     "mongodb": "7.10.0",
     "pdf-to-printer": "^5.8.1",
+    "semver": "7.8.6",
     "serialport": "^13.0.0",
     "unzipper": "0.12.5"
   },

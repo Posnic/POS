@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('./account-authority');
 
 const { resolveAccess } = require('./access-resolver');
 const ACTIONS = Object.freeze([
@@ -15,7 +16,11 @@ const ACTIONS = Object.freeze([
 // New grants are opt-in. General branch write access must never grant sending.
 function allowed(user, action) {
   if (!ACTIONS.includes(action) || !user) return false;
-  if (user.usertype === 'super_admin' || user.role === 'super_admin') return true;
+  if (
+    accountAuthority.installationOwnerType(user.usertype) ||
+    accountAuthority.installationOwnerType(user.role)
+  )
+    return true;
   return resolveAccess(user).messaging?.[action] === true;
 }
 function matrix(user) {

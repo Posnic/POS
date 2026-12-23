@@ -59,6 +59,8 @@ test('completed-sale return focuses search when already on New Sale', async () =
   const { dom, w } = fixture();
   const start = source.indexOf("$(document).on('click', '#newsalespage .sale-done-primary'");
   w.eval(source.slice(start, source.indexOf('\n});', start) + 4));
+  w.$('body').append('<div id="infobar-settings-sidebar-tender-details"><input id="tendered_amount"></div>');
+  w.$('#tendered_amount').trigger('focus');
   w.$('.sale-done-primary').trigger('click');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(w.document.activeElement.id, 'sales_new_item_name');

@@ -698,7 +698,6 @@
   "Template saved successfully": "Mẫu đã lưu thành công",
   "Template updated successfully": "Mẫu được cập nhật thành công",
   "Templates retrieved successfully": "Các mẫu được truy xuất thành công",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Cảm ơn bạn đã yêu cầu mật khẩu quên của bạn. Nếu địa chỉ email đó tồn tại trong cơ sở dữ liệu của chúng tôi, bạn sẽ sớm nhận được email đến địa chỉ đó. Nếu bạn không nhận được thông báo đặt lại mật khẩu trong vài phút, vui lòng kiểm tra thư mục thư rác của bạn.",
   "Thanks for the feedback.": "Cảm ơn phản hồi.",
   "That AI Assist action is disabled.": "Hành AI Assist động đó bị vô hiệu hóa.",
   "That branch already has items - nothing was copied": "Chi nhánh đó đã có các mục - không có gì được sao chép",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Không tìm thấy mặt hàng hoặc giá bán được giữ. Xem lại nó trong Chỉnh sửa giá.",
   "Branch access required": "Yêu cầu quyền truy cập",
   "Branch and supported language required": "chi nhánh Chi nhánh và ngôn ngữ được hỗ trợ",
-  "Password must contain between 5 and 20 characters": "Mật khẩu phải chứa từ 5 đến 20 ký tự",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Các đơn vị thay thế được hỗ trợ cho việc bán hàng tại quầy thông thường. Sử dụng đơn vị cơ sở cho kênh bán hàng này.",
   "Audience choices": "Lựa chọn đối tượng",
   "Choose a table first.": "Chọn một bảng trước.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Phiên hiện tại của bạn không bao gồm cả hai giai đoạn so sánh.",
   "Your role needs sales and receipt reprint permission.": "Vai trò của bạn cần có quyền in lại biên lai và bán hàng.",
   "AI Assist access changed.": "AI Assist quyền truy cập đã thay đổi.",
-  "Invalid knowledge page.": "Trang kiến thức không hợp lệ."
+  "Invalid knowledge page.": "Trang kiến thức không hợp lệ.",
+  "Password must contain between 8 and 20 characters": "Mật khẩu phải chứa từ 8 đến 20 ký tự",
+  "This reset link has expired or was already used. Request a new link.": "Liên kết đặt lại này đã hết hạn hoặc đã được sử dụng. Yêu cầu một liên kết mới.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Sử dụng 8-20 ký tự, không có dấu cách ở đầu hoặc cuối.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Nếu tài khoản sử dụng địa chỉ email này, chúng tôi sẽ gửi liên kết đặt lại mật khẩu. Kiểm tra hộp thư đến và thư mục thư rác của bạn.",
+  "Supplier invoice number must be text of at most 100 characters.": "Số hóa đơn nhà cung cấp phải là văn bản tối đa 100 ký tự.",
+  "Branch settings unavailable. Refresh before returning stock.": "Cài đặt chi nhánh không khả dụng. Làm mới trước khi trả lại cổ phiếu.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Các sản phẩm demo và doanh số bán hàng liên quan đã bị loại bỏ, bao gồm cả bán hàng hỗn hợp. Bạn có thể bắt đầu với sản phẩm của riêng bạn.",
+  "Enter a valid non-negative purchase rate.": "Nhập tỷ lệ mua không âm hợp lệ.",
+  "Purchase not found in this branch.": "Mua hàng không tìm thấy trong chi nhánh này."
 }

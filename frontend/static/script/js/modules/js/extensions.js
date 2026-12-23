@@ -5,6 +5,67 @@
   var generation = 0,
     menuGeneration = 0,
     mounted = null;
+  // Only host sale lines may supply identity and price. Never use extension HTML
+  // or the receipt queue for a product ticket.
+  async function productLabel(workspace, input, stillCurrent) {
+    const line = workspace?.presentation === 'compact' &&
+      workspace.lines?.find(row => row.productId === input?.productId);
+    if (!line || !/^[a-f0-9]{24}$/i.test(line.productId) || !Number.isFinite(line.sellingPrice) || line.sellingPrice < 0)
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_product_price', 'Select a product with a valid price in the current sale.'));
+    const item = await new Promise((resolve, reject) => {
+      PosnicPro.get('items/' + line.productId, result => resolve(result?.type === 'success' ? result.data : null),
+        () => reject(Error(PosnicPro.i18n.t('lang_product_ticket_connection', 'Cannot load this product. Check the shop connection.'))));
+    });
+    const code = String(item?.barcode_id ?? '').trim();
+    if (!item) throw Error(PosnicPro.i18n.t('lang_product_ticket_unavailable', 'This product is unavailable in the current shop.'));
+    if (!code) throw Error(PosnicPro.i18n.t('lang_product_ticket_missing_code', 'Add a barcode to this item in Inventory before printing a ticket.'));
+    if (!/^[ -~]{1,80}$/.test(code)) throw Error(PosnicPro.i18n.t('lang_product_ticket_invalid_code', 'This barcode cannot be printed as Code 128.'));
+    const settings = PosnicPro.printSettings;
+    if (!settings) throw Error(PosnicPro.i18n.t('lang_product_ticket_settings', 'Print settings are unavailable.'));
+    await settings.ready();
+    if (!stillCurrent()) throw Error(PosnicPro.i18n.t('lang_product_ticket_changed', 'The sale or shop changed. Reopen the ticket.'));
+    const profile = settings.documentProfile('product-label');
+    const desktop = Boolean(window.electronAPI?.printer);
+    if (desktop && (!profile || profile.paperSize !== 'custom' || profile.landscape))
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_profile', 'In Devices & Printing → Product labels, choose a printer and the custom width and height of one label. Use portrait orientation.'));
+    const width = desktop ? profile.widthMm : 50;
+    const height = desktop ? profile.heightMm : 30;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 30 || height < 22 || width > 150 || height > 150)
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_size', 'Choose a single label between 30 × 22 mm and 150 × 150 mm.'));
+    const canvas = document.createElement('canvas');
+    // JsBarcode identifiers must stay the same in every language.
+    let format = 'CODE128';
+    if (/^\d{13}$/.test(code)) format = 'EAN13';
+    if (/^\d{8}$/.test(code)) format = 'EAN8';
+    const draw = type => window.JsBarcode(canvas, code, {format:type, width:3, height:100, displayValue:false, margin:0, marginLeft:36, marginRight:36});
+    try { draw(format); } catch (_) { draw('CODE128'); }
+    if (canvas.width / 3 > (width - 4) * 4) throw Error(PosnicPro.i18n.t('lang_product_ticket_barcode_width', 'This barcode needs a wider label to scan reliably.'));
+    const label = document.createElement('article');
+    label.style.cssText = 'box-sizing:border-box;width:'+ width +'mm;height:'+ height +'mm;padding:1mm 2mm;display:grid;grid-template-rows:24% 26% 35% 15%;align-items:center;text-align:center;font-family:Arial,sans-serif;color:black;background:white;break-inside:avoid';
+    function text(value, size, bold) {
+      const el = document.createElement('div');
+      el.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;line-height:1;font-size:'+size+'mm;font-weight:'+(bold?'bold':'normal');
+      el.textContent = value;
+      label.appendChild(el);
+    }
+    text(item.name || line.description, Math.min(3.6, height * .14), true);
+    const price = (PosnicPro.local.get('currencySign') || '') + line.sellingPrice.toFixed(2);
+    const size = Math.min(4.6, height * .18, (width - 4) / price.length);
+    if (size < 2.4) throw Error(PosnicPro.i18n.t('lang_product_ticket_price_width', 'Choose a wider label for this price.'));
+    text(price, size, true);
+    const img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'display:block;width:100%;height:100%;min-width:0;min-height:0;image-rendering:pixelated';
+    label.appendChild(img);
+    text(code, Math.min(2.8, height * .11, (width-4)/code.length), false);
+    const html = '<style>@page{size:'+width+'mm '+height+'mm;margin:0}html,body{margin:0;padding:0}</style>' + label.outerHTML;
+    const target = {...profile, copies:1};
+    return PosnicExtensionFrame.showDocument({title:PosnicPro.i18n.t('lang_product_ticket', 'Product ticket'), orderId:width+' × '+height+' mm', html,
+      onPrint: desktop ? async save => {
+        if (!stillCurrent()) throw Error(PosnicPro.i18n.t('lang_product_ticket_changed', 'The sale or shop changed. Reopen the ticket.'));
+        return settings.printDocument('product-label', html, save, target);
+      } : undefined});
+  }
   async function exportReport(input) {
     if (!['csv','xls','pdf','print'].includes(input.format) || !Array.isArray(input.rows) || input.rows.length > 30 || typeof input.range !== 'string' || input.range.length > 120)
       throw Error('Invalid extension report.');
@@ -44,6 +105,7 @@
           method: body ? "POST" : "GET",
           data: body ? JSON.stringify(body) : undefined,
           idempotencyKey: key,
+          quietStatuses: path === '/installation/updates' && !body ? [0, 403, 404, 409, 500, 502, 503] : undefined,
         },
         resolve,
         function (xhr) {
@@ -130,8 +192,59 @@
       }
       return;
     }
+    var checkUpdates = document.createElement('button');
+    checkUpdates.className = 'btn btn-primary mb-3';
+    checkUpdates.textContent = 'Check for updates';
+    checkUpdates.setAttribute('data-search-aliases', 'extension updates|update installed extensions');
+    var updateResults = document.createElement('div');
+    updateResults.setAttribute('aria-live', 'polite');
+    body.append(checkUpdates, updateResults);
+    checkUpdates.onclick = async function () {
+      checkUpdates.disabled = true;
+      updateResults.textContent = 'Checking published updates…';
+      try {
+        var result = await request('/installation/updates');
+        if (run !== generation || openingBranch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+        updateResults.textContent = '';
+        (result.updates || []).forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'border rounded p-3 mb-2';
+          var title = document.createElement('p');
+          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version : item.published === false ? ' · No published update' : ' · Up to date');
+          row.append(title);
+          if (item.version && item.compatible) {
+            var update = document.createElement('button');
+            update.className = 'btn btn-primary';
+            update.textContent = 'Update';
+            update.onclick = async function () {
+              if (run !== generation || openingBranch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+              update.disabled = true;
+              title.textContent = 'Downloading and verifying ' + item.id + '… Keep POSNIC open.';
+              try {
+                await request('/installation/updates', {id:item.id});
+                if (run === generation) await PosnicPro.extensions.showDataTablePage('installation');
+              } catch (error) { title.textContent = error.message; update.disabled = false; }
+            };
+            row.append(update);
+          } else if (item.version) {
+            var hint = document.createElement('p');
+            hint.textContent = 'Update POSNIC first from the desktop Updates screen.';
+            row.append(hint);
+          }
+          updateResults.append(row);
+        });
+        if (!(result.updates || []).length) updateResults.textContent = 'No installed extensions to update.';
+      } catch (error) { updateResults.textContent = error.message; }
+      finally { checkUpdates.disabled = false; }
+    };
     note.textContent =
-      "Choose a signed ZIP package. We’ll verify its signature and compatibility before you apply it.";
+      "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+    checkUpdates.onclick();
+    var manual = document.createElement('details');
+    var manualTitle = document.createElement('summary');
+    manualTitle.textContent = 'Advanced: install a package from a file';
+    manual.append(manualTitle);
+    body.append(manual);
     var upload = document.createElement("div");
     upload.style.cssText = "padding:16px;border:1px dashed #c5ceda;border-radius:8px;background:#f7f9fc;margin:16px 0;";
     var label = document.createElement("label");
@@ -152,16 +265,16 @@
     hint.id = "extension-package-hint";
     file.setAttribute("aria-describedby", hint.id);
     upload.append(hint);
-    body.append(upload);
+    manual.append(upload);
     var review = document.createElement("button");
     review.className = "btn btn-primary";
     review.textContent = "Verify package";
     review.disabled = true;
-    body.append(review);
+    manual.append(review);
     var help = document.createElement("small");
     help.textContent = "Verification does not enable the extension. You’ll review the package before applying it.";
     help.style.cssText = "display:block;color:#66758a;margin-top:12px;line-height:1.5";
-    body.append(help);
+    manual.append(help);
     function validSelection() {
       var selected = file.files[0];
       return Boolean(selected && /\.zip$/i.test(selected.name) && selected.size > 0 && selected.size <= 24 * 1024 * 1024);
@@ -249,12 +362,13 @@
       var menuRun = ++menuGeneration;
       var branch = String(PosnicPro.local.get('branch_id_set') || '');
       document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
-      if (!branch) return;
+      if (!branch) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); return; }
       try {
         var data = await request('');
         if (menuRun !== menuGeneration || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
         document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
         if (PosnicPro.saleExtensions) PosnicPro.saleExtensions.configure(data.extensions);
+        if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions(data.extensions);
         var anchors = {
           sales: document.getElementById('view_sales_page') || document.getElementById('view_touchsales_page'),
           inventory: document.getElementById('view_items_page'),
@@ -274,7 +388,7 @@
             $('.vertical-menu-icon [href="#' + pane.attr('id') + '"]').tab('show');
           }
         });
-      } catch (_) { /* No extension navigation when the authorised list is unavailable. */ }
+      } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
     },
     showDataTablePage: async function (selectedTab) {
       var run = show("Extensions");
@@ -306,7 +420,7 @@
         if (data.canManage) tab("Install or update", "installation", installing);
         content.append(tabs);
         if (installing) {
-          status("Install a signed package supplied by Posnic.");
+          status("Check for updates to your installed extensions.");
           await installationControls(run);
           return;
         }
@@ -472,6 +586,32 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
+        if (data.canManage) {
+          var updateNotice = document.createElement('div');
+          updateNotice.className = 'alert alert-light border';
+          updateNotice.setAttribute('role', 'status');
+          updateNotice.textContent = 'Checking published updates…';
+          tabs.after(updateNotice);
+          // Do not block installed tools behind the update server.
+          request('/installation/updates').then(function (result) {
+            if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+            var available = (result.updates || []).filter(function (item) { return item.version; });
+            updateNotice.textContent = available.length
+              ? PosnicPro.i18n.t('lang_extension_updates_available', 'Updates available') + ': ' + available.length + ' '
+              : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
+            if (available.length) {
+              var reviewUpdates = document.createElement('button');
+              reviewUpdates.type = 'button';
+              reviewUpdates.className = 'btn btn-primary btn-sm ml-2';
+              reviewUpdates.textContent = PosnicPro.i18n.t('lang_view_extension_updates', 'View updates');
+              reviewUpdates.onclick = function () { PosnicPro.extensions.showDataTablePage('installation'); };
+              updateNotice.append(reviewUpdates);
+            }
+          }).catch(function () {
+            if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+            updateNotice.textContent = PosnicPro.i18n.t('lang_extension_updates_retry', 'Unable to check updates. Keep using your installed extensions and retry from Install or update.');
+          });
+        }
       } catch (error) {
         if (run === generation) status(error.message);
       }
@@ -563,6 +703,11 @@
               throw new Error(
                 "The shop or page changed. Reopen the extension before continuing.",
               );
+            if (method === "productLabel") {
+              if (commandBusy) throw Error('Finish the current operation first.');
+              return productLabel(embedded?.workspace, input, () => run === generation &&
+                branch === String(PosnicPro.local.get('branch_id_set') || '') && !commandBusy);
+            }
             if (method === "closeWorkspace") {
               if (!embedded?.onClose || embedded.workspace?.presentation !== 'compact' || commandBusy) throw new Error('This workspace cannot close yet.');
               const message = typeof input?.message === 'string' ? input.message.slice(0,300) : '';
@@ -578,7 +723,7 @@
                 request(base + "/capabilities"),
                 request(base + "/state"),
               ]).then(function (values) {
-                return { capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
+                return { productLabelPreview: true, capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
               });
             if (method === "state") return request(base + "/state");
             if (method === "connector") return request(base + "/connector", input).then(function(value) {
@@ -586,7 +731,7 @@
                 throw Error('Workspace changed. Reopen the extension.');
               return value;
             });
-            if (method === "document") return PosnicExtensionFrame.showDocument(input);
+            if (method === "document") return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined }));
             if (method === "download") return PosnicExtensionFrame.downloadDocument(input);
             if (method === "sales")
               return request(

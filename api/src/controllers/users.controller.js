@@ -1,14 +1,16 @@
+const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
 const { redact } = require('../utils/redact');
 const { clientIp } = require('../utils/client-ip');
 const { currentConnection } = require('../db/tenant-context');
 const { remember: rememberHandset } = require('../utils/handsets');
-const { searchPattern } = require('../utils/safe-search');
+const { searchPattern, emailMatch } = require('../utils/safe-search');
 const BaseController = require('./base.controller');
 const UserModel = require('../models/user.model');
 const Branch = require('../models/branch.model');
 const bcrypt = require('bcryptjs');
+const { passwordMatches } = require('../utils/password-match');
 const {
   createSendToken,
   signLegacyToken,
@@ -166,6 +168,7 @@ class UsersController extends BaseController {
       const data = req.body;
       const context = {
         user: req.user,
+        tenantContext: req.tenantContext,
         license: req.user.license,
       };
 
@@ -205,7 +208,7 @@ class UsersController extends BaseController {
       }
 
       // 2) Check if user exists && password is correct
-      const user = await this.userModel.findOne({ email }).select('+password');
+      const user = await this.userModel.findOne({ email: emailMatch(email) }).select('+password');
 
       if (
         !user ||
@@ -289,10 +292,14 @@ class UsersController extends BaseController {
       // PHP GUMP filter: trim|sanitize_string (no lowercase)
       const loginId = String(username).trim();
 
+      // A cloud reset can arrive while the login screen is open. Refresh before
+      // reading the password, not after rejecting it. Offline remains usable.
+      await require('../services/prelogin-sync').refresh();
+
       // Find user by email or username, including all fields needed for the legacy response
       const user = await this.userModel
         .findOne({
-          $or: [{ email: loginId }, { username: loginId }],
+          $or: [{ email: emailMatch(loginId) }, { username: loginId }],
         })
         .select(
           '+password +license +branch_access +printing_design +access +plan +plan_access +activate +firstname +lastname +username +email +image +register_status +usertype +role_id'
@@ -1227,9 +1234,18 @@ class UsersController extends BaseController {
         return this.error(res, 'Unauthorized', 403);
       }
 
+      const allowed = require('../utils/assigned-branches').assignedBranches(
+        req.user,
+        req.tenantContext
+      );
+      const staffScope = isSelf ? {} : require('../utils/assigned-branches').employeeScope(allowed);
       const user = await this.userModel
-        .findOne({ _id: userId, ...require('../utils/record-scope').requestScope(req, false) })
-        .select('-password -apikey -sso_token -sso_key -sso_secret')
+        .findOne({
+          _id: userId,
+          ...require('../utils/record-scope').requestScope(req, false),
+          ...staffScope,
+        })
+        .select('-password -apikey -sso_token -sso_key -sso_secret -localRecovery -license')
         .lean();
 
       if (!user) {
@@ -1373,7 +1389,7 @@ class UsersController extends BaseController {
 
       // Verify users to delete
       for (const id of ids) {
-        if (req.user.usertype === 'super_admin' || userType === id) {
+        if (accountAuthority.installationOwnerType(req.user.usertype) || userType === id) {
           if (id === userType) {
             return this.error(res, 'You cannot delete your own account', 400);
           }
@@ -1382,8 +1398,11 @@ class UsersController extends BaseController {
 
       const objectIds = ids.map((id) => new ObjectId(id));
 
+      const { assignedBranches, employeeScope } = require('../utils/assigned-branches');
       const condition = {
         _id: { $in: objectIds },
+        ...employeeScope(assignedBranches(req.user, req.tenantContext)),
+        usertype: { $ne: 'super_admin' },
         license: req.user.license,
       };
 
@@ -1596,32 +1615,8 @@ class UsersController extends BaseController {
         return this.error(res, 'Invalid User ID format', 400);
       }
 
-      // PHP: calls $this->getOne('no') which bypasses permission check
-      // Use viewUserGet model method to match PHP behavior exactly
-      // PHP includes apikey (line 19: 'select' => true) but excludes password, created_by, created_by_id, updated_by, updated_by_id, license
-      const user = await this.userModel
-        .findById(id)
-        .select('-password -created_by -created_by_id -updated_by -updated_by_id -license')
-        .lean();
-
-      if (!user) {
-        return this.error(res, 'User Not Found', 404);
-      }
-
-      // Ensure defaults for arrays that might be missing in lean() or legacy data
-      if (!user.registers) user.registers = [];
-      if (!user.branch_access) user.branch_access = [];
-
-      // Apply MongoIDFilter to convert ObjectIds to PHP BSON format (PHP compatibility)
-      const filteredUser = this.mongoIDFilter(user);
-
-      // Convert top-level _id to plain string for frontend compatibility
-      // Frontend uses this _id directly as URL parameter, so it must be a string
-      if (filteredUser._id && filteredUser._id.$oid) {
-        filteredUser._id = filteredUser._id.$oid;
-      }
-
-      return this.success(res, filteredUser, 'success');
+      // The legacy detail URL uses the same tenant, membership and field policy as REST.
+      return this.getOne(req, res);
     } catch (error) {
       console.error('Error in getUserDetails:', error);
       return this.error(res, error.message, 500);
@@ -1665,7 +1660,11 @@ class UsersController extends BaseController {
       const id = req.body;
 
       // PHP line 503: Call model method
-      const response = await UserModel.exportUserOrder(id, req.user.license);
+      const branches = require('../utils/assigned-branches').assignedBranches(
+        req.user,
+        req.tenantContext
+      );
+      const response = await UserModel.exportUserOrder(id, req.user.license, branches);
 
       // PHP lines 504-508: Return appropriate response
       if (response.status === true) {
@@ -2153,7 +2152,7 @@ class UsersController extends BaseController {
 
       const { password } = req.query;
 
-      if (!password || String(password).length < 5 || String(password).length > 20) {
+      if (typeof password !== 'string' || !password.length || password.length > 200) {
         return res.status(400).json({
           type: 'error',
           message: 'Validation error',
@@ -2184,13 +2183,9 @@ class UsersController extends BaseController {
         });
       }
 
-      // Base64 encode password for comparison (matching PHP behavior)
-      const mypassword = Buffer.from(String(password).trim()).toString('base64');
+      const passwordValid = await passwordMatches(password, user.password);
 
-      // Verify password
-      const passwordValid = await bcrypt.compare(mypassword, user.password);
-
-      if (passwordValid && user.usertype === 'super_admin') {
+      if (passwordValid && accountAuthority.installationOwnerType(user.usertype)) {
         return res.status(200).json({
           type: 'success',
           message: 'Valid Admin',
@@ -2221,7 +2216,11 @@ class UsersController extends BaseController {
     try {
       const { forgot_key_value, update_new_password, retype_new_password } = req.body;
 
-      if (!forgot_key_value) {
+      if (
+        typeof forgot_key_value !== 'string' ||
+        !forgot_key_value ||
+        forgot_key_value.length > 250
+      ) {
         return res.status(400).json({
           type: 'error',
           message: 'Password reset key is required',
@@ -2245,13 +2244,32 @@ class UsersController extends BaseController {
         });
       }
 
+      if (
+        typeof update_new_password !== 'string' ||
+        update_new_password.length < 8 ||
+        update_new_password.length > 20 ||
+        update_new_password.trim() !== update_new_password
+      ) {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Use 8-20 characters, without spaces at the beginning or end.',
+          data: null,
+        });
+      }
+
       // Find user by userkey
       const userRecords = await this.userModel
         .findOne({ userkey: forgot_key_value })
-        .select('+password +userkey')
+        .select('+password +userkey +expire_date')
         .lean();
 
-      if (!userRecords || userRecords.userkey !== forgot_key_value) {
+      if (
+        !userRecords ||
+        userRecords.userkey !== forgot_key_value ||
+        !userRecords.expire_date ||
+        !Number.isFinite(Date.parse(userRecords.expire_date)) ||
+        new Date(userRecords.expire_date) <= new Date()
+      ) {
         return res.status(200).json({
           type: 'exist',
           message: 'Already used this link, please contact posnic admin !.',
@@ -2269,15 +2287,27 @@ class UsersController extends BaseController {
       const newUserKey = await bcrypt.hash(random, 10);
 
       // Update user
-      await this.userModel.updateOne(
-        { userkey: forgot_key_value },
+      const resetResult = await this.userModel.updateOne(
+        { _id: userRecords._id, userkey: forgot_key_value, expire_date: { $gt: new Date() } },
         {
           $set: {
             password: hashedPassword,
             userkey: newUserKey,
+            updated_date: new Date(),
+            passwordChangedAt: new Date(),
           },
+          $inc: { authVersion: 1 },
+          $unset: { expire_date: '' },
         }
       );
+
+      if (resetResult.matchedCount !== 1) {
+        return res.status(400).json({
+          type: 'error',
+          message: 'This reset link has expired or was already used. Request a new link.',
+          data: null,
+        });
+      }
 
       return res.status(200).json({
         type: 'success',
@@ -2533,7 +2563,6 @@ class UsersController extends BaseController {
       const { username, password } = req.body || {};
 
       const myusername = String(username).trim();
-      const mypassword = Buffer.from(String(password).trim()).toString('base64');
 
       const ip =
         req.ip ||
@@ -2578,7 +2607,7 @@ class UsersController extends BaseController {
 
         let passwordValid = false;
         if (recordsFiltered.password) {
-          passwordValid = await bcrypt.compare(mypassword, recordsFiltered.password);
+          passwordValid = await passwordMatches(password, recordsFiltered.password);
         }
 
         if (
@@ -2664,7 +2693,6 @@ class UsersController extends BaseController {
       }
 
       const myusername = String(username).trim();
-      const mypassword = Buffer.from(String(password).trim()).toString('base64');
 
       const ip =
         req.ip ||
@@ -2715,11 +2743,7 @@ class UsersController extends BaseController {
 
         let passwordValid = false;
         if (recordsFiltered.password) {
-          passwordValid = await bcrypt.compare(mypassword, recordsFiltered.password);
-          if (!passwordValid) {
-            const rawPassword = String(password).trim();
-            passwordValid = await bcrypt.compare(rawPassword, recordsFiltered.password);
-          }
+          passwordValid = await passwordMatches(password, recordsFiltered.password);
         }
 
         if (
