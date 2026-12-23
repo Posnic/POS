@@ -166,6 +166,24 @@ test('a corrupt file is skipped in favour of the next candidate', () => {
   assert.strictEqual(got.password, PASSWORD);
 });
 
+test('simultaneous first use keeps the key created by the other process', t => {
+  const { dir } = scratch();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, store.KEY_FILE);
+  const write = fs.writeFileSync;
+  let winner;
+  t.mock.method(fs, 'writeFileSync', function (target, ...args) {
+    if (target === file && !winner) {
+      winner = 'creating';
+      winner = store.getOrCreateKey(dir, NO_KEYSTORE);
+    }
+    return write(target, ...args);
+  });
+  const other = store.getOrCreateKey(dir, NO_KEYSTORE);
+  assert.ok(winner && winner === other, 'both processes must retain the first database key');
+  assert.ok(store.getOrCreateKey(dir, NO_KEYSTORE) === winner);
+});
+
 test('the key is created once and reused', () => {
   const { dir } = scratch();
   const first = store.getOrCreateKey(dir, NO_KEYSTORE);

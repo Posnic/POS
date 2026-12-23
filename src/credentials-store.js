@@ -74,11 +74,12 @@ function getOrCreateKey(baseDir, safeStorage) {
     }
   }
 
-  if (fs.existsSync(file)) {
+  function readExisting(allowMissing) {
     let descriptor;
     try {
       descriptor = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (error) {
+      if (allowMissing && error.code === 'ENOENT') return null;
       throw new lc.DecryptionFailed('the key file is unreadable', error);
     }
     const key = lc.unprotectKey(descriptor, safeStorage);
@@ -91,10 +92,18 @@ function getOrCreateKey(baseDir, safeStorage) {
     return key;
   }
 
+  const existing = readExisting(true);
+  if (existing !== null) return existing;
   const key = lc.newKey();
   const descriptor = lc.protectKey(key, safeStorage);
   fs.mkdirSync(baseDir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(descriptor), { mode: 0o600 });
+  try {
+    fs.writeFileSync(file, JSON.stringify(descriptor), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    // A second process may have won first use. Never replace its database key.
+    if (error.code === 'EEXIST') return readExisting(false);
+    throw error;
+  }
   if (windows) {
     try { windows.create(baseDir, key); }
     catch { console.warn('[credentials] Windows password-independent protection could not be enabled; existing protection retained.'); }
