@@ -97,7 +97,7 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
       fail('session_revoked', 401);
     return user;
   }
-  async function contextFor(user, { reporting = false } = {}) {
+  async function contextFor(user, { reporting = false, customers = false } = {}) {
     if (!active(user, now()) || !ObjectId.isValid(user.license)) fail('access_denied', 403);
     // Explicit branch membership applies even to an owner. No role grants all branches.
     const ids = [...new Set((user.branch_access || []).map((b) => String(b.branch_id)))];
@@ -118,6 +118,7 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
                 currency_value: 1,
                 time_zone: 1,
                 table_options: 1,
+                ...(customers && reporting ? { default_customer: 1 } : {}),
               },
             }
           )
@@ -133,10 +134,20 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
       // configuration must never leak into token, refresh or /context responses.
       branches: branches.map((branch) => ({
         ...branchInfo(branch),
+        ...(customers && reporting
+          ? { defaultCustomerId: String(branch.default_customer || '') }
+          : {}),
         ...(reporting
           ? { restaurantEnabled: [true, 'true', 'enable', 1, '1'].includes(branch.table_options) }
           : {}),
       })),
+      ...(customers && reporting
+        ? {
+            customerRead:
+              require('../utils/access-resolver').moduleAccessAllowed(user, 'customer', 'read') &&
+              require('../utils/access-resolver').moduleAccessAllowed(user, 'item', 'read'),
+          }
+        : {}),
       capabilities: capabilities(user),
     };
   }
