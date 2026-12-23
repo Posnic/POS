@@ -52842,7 +52842,12 @@ test('register reconciliation compares actual close snapshots and current cash a
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const store=db.collection('cashregister');
   await store.deleteMany(scope);
-  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(2,'hours').toDate();
+  // Use the same local midnight for the report and its previous-day fixture.
+  const zone='Asia/Kolkata',branches=db.collection('branches');
+  const original=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne({_id:branch},Object.hasOwn(original,'time_zone')
+    ? {$set:{time_zone:original.time_zone}} : {$unset:{time_zone:''}}));
+  const date=require('moment-timezone').tz(zone).startOf('day').subtract(2,'hours').toDate();
   const till=(register_name,extra={})=>({...scope,register_status:'Opened',register_name,register_opendate:date,opening_float:100,...extra});
   const sale=(register_paymentmode,register_amount,multi_payment=[])=>({register_paymentmode,register_amount,multi_payment});
   const main=till('Front',{register_sales:[sale('Cash',50.25),sale('Cash',-10),sale('Creditcard',60),
