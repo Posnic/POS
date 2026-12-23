@@ -7906,10 +7906,10 @@ PosnicPro.sales.itemCache = {
 };
 
 // Fetch only the requested shelf page. Search uses its own full-catalogue API.
-PosnicPro.sales.loadSalesTilePage = function (offset, categoryId, done) {
+PosnicPro.sales.loadSalesTilePage = function (offset, categoryId, done, background) {
     var generation = (PosnicPro.sales._catalogueGeneration || 0) + 1;
     PosnicPro.sales._catalogueGeneration = generation;
-    PosnicPro.get({ url: 'items/onlineSalesItemsAjaxLists', data: {
+    PosnicPro.get({ url: 'items/onlineSalesItemsAjaxLists', timeout: background ? 12000 : 0, data: {
         paginate: 'true', tile_page: 'true', limit: 48, offset: offset, category_id: categoryId || ''
     } }, function (response) {
         if (generation !== PosnicPro.sales._catalogueGeneration) return;
@@ -8198,10 +8198,7 @@ PosnicPro.sales.itemsMenu = {
                 });
                 PosnicPro.alert(response.type, response.message || PosnicPro.i18n.t('lang_could_not_load_items_try_again', 'Could not load items - try again.'));
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, background);
     },
     /* One tile for the whole family: parent name, "from" price when the
        members differ, combined stock, a variant-count badge. */
