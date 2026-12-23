@@ -5688,6 +5688,69 @@ test('unmatched operational questions do not become a shop total or a manual exc
   }
   const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
 });
+test('outlet default tax follows sales into item creation and reports the saved rate',async()=>{
+  await setMode('auto');
+  const taxes=db.collection('grouptax');
+  await taxes.insertOne({...scope,name:'Another rate',rate:18});
+  const {insertedId}=await taxes.insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  const sales=await ask('what is the sales today ?');
+  const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+  const saved=await chat('add coke to the items price 40rs plus tax');
+  assert.equal(saved.intent,'catalog_created');assert.equal(saved.proposal,undefined);
+  assert.match(saved.answer,/coke created at INR 40 plus 18% default tax/i);
+  const row=await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)});
+  assert.equal(row.selling_price,40);assert.equal(row.tax,18);assert.equal(row.tax_type,'exclusive');
+  assert.equal(String(row.tax_id),String(insertedId));
+  assert.match((await chat('we have coke already ?')).answer,/coke.*already exists/i);
+  assert.equal((await chat('add coke to the items price 40rs plus tax')).intent,'catalog_existing');
+  assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
+});
+
+test('outlet default tax respects review mode, explicit rates and changes before confirmation',async()=>{
+  await setMode('ask');
+  const taxes=db.collection('grouptax');
+  const a=await taxes.insertOne({...scope,name:'Standard GST',rate:18});
+  const b=await taxes.insertOne({...scope,name:'Lower GST',rate:5});
+  const select=id=>db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:id}});
+  await select(String(a.insertedId));
+  const review=await ask('Add Lime Soda Rs40 including tax');
+  assert.ok(review.proposal);assert.match(review.review_details.includedTax,/Default.*18%/);
+  assert.doesNotMatch(review.answer,/created|Which configured tax/i);
+  const override=await ask('Add Mango Soda Rs40 plus 5% tax');
+  assert.equal(override.review_details.additionalTax,'Lower GST (5%)');
+  assert.equal(await db.collection('items').countDocuments({...scope,name:/Soda/}),0);
+  await select(b.insertedId);
+  await post('reviews/'+review.proposal+'/confirm',{},{status:400});
+  assert.equal(await db.collection('items').countDocuments({...scope,name:'Lime Soda'}),0);
+  const saved=await post('reviews/'+override.proposal+'/confirm');
+  assert.match(saved.answer,/created at INR 40 plus 5% tax/);
+  assert.equal((await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)})).tax,5);
+  const fresh=await ask('Add Lime Soda Rs40 including tax');
+  const added=await post('reviews/'+fresh.proposal+'/confirm');
+  assert.match(added.answer,/including 5% default tax/);
+  const row=await db.collection('items').findOne({...scope,_id:new ObjectId(added.itemId)});
+  assert.equal(row.tax_type,'inclusive');assert.equal(row.selling_price,40);assert.equal(row.tax,5);
+});
+
+test('outlet default tax never substitutes a foreign, deleted or invalid rate or overrides a missing explicit rate',async()=>{
+  await setMode('auto');
+  const select=id=>db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:id}});
+  for(const data of [{branch_id:otherBranch},{license:new ObjectId()},{is_deleted:true},{rate:null},{rate:''}]){
+    const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Unavailable',rate:18,...data});
+    await select(insertedId);
+    const q=await ask('Add Cola Rs40 plus tax');
+    assert.equal(q.proposal,undefined);assert.match(q.answer,/Which configured tax/);
+  }
+  const zero=await db.collection('grouptax').insertOne({...scope,name:'Exempt',rate:0});
+  await select(zero.insertedId);
+  assert.match((await ask('Add Cola Rs40 plus 12% tax')).answer,/Which configured tax/);
+  assert.equal(await db.collection('items').countDocuments({...scope,name:'Cola'}),0);
+  const saved=await ask('Add Cola Rs40 plus tax');
+  assert.match(saved.answer,/created at INR 40 plus 0% default tax/);
+  assert.equal((await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)})).tax,0);
+});
+
 test('item requests after sales distinguish catalog presence, opening stock and tax on top',async()=>{
   await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
   const sales=await ask('what is the sales today ?');
