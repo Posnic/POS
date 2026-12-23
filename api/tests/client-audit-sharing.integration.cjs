@@ -93,7 +93,11 @@ test('cloud worker propagates synced edits under a signed policy without replay 
   req.user.license = source.license;
   await db.collection('users').insertOne(req.user);
   req.method = 'PUT'; req.body = { enabled: true }; await sharing.policy(req);
+  const instant = { ...source, _id: new ObjectId(), itemid: 'INST-1', item_status: 'instant' };
+  await db.collection('items').insertOne(instant);
+  await assert.rejects(sharing.distribute(req, [instant._id]), /unavailable/);
   await sharing.drain(db);
+  assert.equal(await db.collection('items').countDocuments({ branch_id: targetBranch }), 1);
   let target = await db.collection('items').findOne({ branch_id: targetBranch });
   assert.equal(target.selling_price, 52);
   const histories = await db.collection('price_history').countDocuments();
@@ -168,4 +172,37 @@ test('price expansion applies edited SKU to selected branches and reuses blank e
   const conflict=await price.expandRows(c,{branches:'all',rows:[rows[0]]});assert.match(conflict[1].invalidReason,/different product/);
   await db.collection('items').updateOne({_id:source._id},{$set:{selling_price:55}});
   const stale=await price.expandRows(c,{branches:'all',rows:[rows[0]]});assert.equal(stale.length,1);assert.match(stale[0].invalidReason,/Source price changed/);
+});
+test('instant lines stay in sale reports without becoming catalogue products', async (t) => {
+  t.mock.method(require('../src/models/base.model').prototype, 'initializeDB', async () => db);
+  const ItemRepository = require('../src/repositories/item.repository');
+  const Branch = require('../src/models/branch.model');
+  const sales = require('../src/services/sale.service');
+  const repo = new ItemRepository();
+  const ctx = req.tenantContext;
+  const branch = await db.collection('branches').findOne({ _id: source.branch_id });
+  t.mock.method(Branch, 'findOne', () => ({ select: () => ({ lean: async () => branch }) }));
+  t.mock.method(Branch, 'findById', () => ({ lean: async () => branch }));
+  t.mock.method(require('../src/services/demo-data'), 'filter', async () => ({}));
+  repo.getCollection = async (name) => db.collection(name);
+  const items = db.collection('items');
+  const regular = { name: 'Fish', itemid: 'INST-123', branch_access: [{ branch_id: source.branch_id }],
+    license: source.license, selling_price: 200 };
+  await items.insertOne(regular);
+  const made = await repo.createInstantItem({ items_name: 'Fish', items_selling_price: 320 }, ctx);
+  assert.equal(made.status, true);
+  const line = await items.findOne({ item_status: 'instant' });
+  assert.equal(line.selling_price, 320);
+  await db.collection('sales').insertOne({ items: [{ item_id: line._id, item_name: line.name,
+    item_status: line.item_status, item_quantity: 1, total_amount: line.selling_price }] });
+  for (const sort of [{ _id: -1 }, { $margin: 1 }]) {
+    const page = await repo.findPage({ ...ctx, includeSummary: true, limit: 1, sort });
+    assert.equal(page.total, 1);
+    assert.equal(page.items[0].itemid, 'INST-123');
+  }
+  const report = await sales.getInstantSalesReportsData({ match: {}, page: 1, limit: 10 },
+    { SaleModel: { aggregate: pipeline => db.collection('sales').aggregate(pipeline).toArray() } });
+  assert.equal(report.total, 1);
+  assert.equal(report.itemsList[0].item_name, 'Fish');
+  assert.equal(report.itemsList[0].total_amount, 320);
 });
