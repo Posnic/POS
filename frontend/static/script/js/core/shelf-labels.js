@@ -143,8 +143,9 @@
                 align: 'center', bold: key !== 'details' && key !== 'mrp', box: price && style.box };
         }) });
     }
-    function smallStock(width, height) {
-        return width <= 42 || height <= 30;
+    function smallStock(width, height, layout) {
+        // Three equal columns leave only 14.7 mm for the price on a 48 mm label.
+        return width <= 42 || height <= 30 || (layout === 'compact' && width <= 50);
     }
     function presetSizes(key, small) {
         if (small) return { shop:10, name:9, price:key === 'compact' ? 11 : 16, mrp:9, saving:9 };
@@ -153,7 +154,7 @@
     function fitPresetSizes() {
         var key = retailPreset($('#sl-row-fields').attr('data-retail'));
         if (!key || !$('#sl-rows-enabled').is(':checked')) return;
-        var sizes = presetSizes(key, smallStock(Number($('#sl-width').val()), Number($('#sl-height').val())));
+        var sizes = presetSizes(key, smallStock(Number($('#sl-width').val()), Number($('#sl-height').val()), key));
         $('#sl-row-fields [data-auto-size="true"]').each(function () {
             var size = sizes[this.closest('[data-field]').dataset.field];
             if (size && Number(this.value) !== size) this.value = size;
@@ -436,7 +437,7 @@
                 else div.querySelector('.sl-price').style.border = 'none';
             }
         }
-        if (custom) arrangeRows(doc, div, custom, !!custom.retail && smallStock(s.width, s.height));
+        if (custom) arrangeRows(doc, div, custom, !!custom.retail && smallStock(s.width, s.height, custom.retail));
         var parts = custom ? [] : Array.from(div.children);
         labelOrder(s.contentOrder).forEach(function (key) {
             parts.filter(function (node) {

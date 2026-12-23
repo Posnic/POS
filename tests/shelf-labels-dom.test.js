@@ -835,5 +835,12 @@ test('retail presets adapt to small sheets and rolls without replacing manual si
     stock('a4');
     assert.equal(input('price').val(),'20');
     assert.equal(input('name').val(),'13');
+    stock('thermal58');
+    assert.equal(input('price').val(),'20');
+    $('[data-sl-retail="compact"]').trigger('click');
+    assert.equal(input('price').val(),'11');
+    assert.equal($('#sl-sample .sl-price')[0].style.fontSize,'11px');
+    stock('thermal80');
+    assert.equal(input('price').val(),'16');
     dom.window.close();
 });
