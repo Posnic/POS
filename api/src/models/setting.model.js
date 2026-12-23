@@ -1630,7 +1630,9 @@ class SettingModel extends BaseModel {
         printall: printall,
         sales_mail: salesMail,
         customer_print: customerPrint,
-        ...(data.print_savings != null ? { print_savings: this.toBoolean(data.print_savings) } : {}),
+        ...(data.print_savings != null
+          ? { print_savings: this.toBoolean(data.print_savings) }
+          : {}),
         print_url: printUrl,
         print_logoimg: printLogoImg,
         print_sale_notes: printSaleNotes,
