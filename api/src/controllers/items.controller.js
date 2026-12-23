@@ -642,7 +642,7 @@ class ItemsController extends BaseController {
 
       const result = await this.service.createInstantItem({
         data: payload,
-        context,
+        context: { ...context, quickSaleEntry: true },
       });
 
       if (result && result.status === true && result.data) {
