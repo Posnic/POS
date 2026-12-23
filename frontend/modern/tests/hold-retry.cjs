@@ -116,6 +116,24 @@ module.exports=async(page,{db},reload=false)=>{
         await wait('#parked-list div button');
         await snap('held');
         console.log('Held retry passed');
+        let lookups=0;
+        page.on('request',request=>{
+            if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;
+        });
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
+            page.click('#parked-list div button')]);
+        await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===1 &&
+            window.PosnicPro?.sales?.seller?.value()==='S014',{timeout:45000});
+        await wait('#classic-salesperson .seller-trigger');
+        assert.match(await page.$eval('#classic-salesperson .seller-trigger',el=>el.innerText),/Meena/);
+        assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
+        assert.equal(await page.$eval('[id^=touchsale_item_qty]',el=>Number(el.value)),1);
+        assert.equal(lookups,1);
+        assert.deepEqual(await sales.findOne({}),held);
+        assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+        assert.equal(paid,0);
+        await snap('restored');
+        console.log('Restored parked seller, quantity and total with one roster lookup');
     }catch(error){
         console.log('STATE failure',await page.evaluate(()=>document.body.innerText.slice(-420)));
         await snap('hold-error');

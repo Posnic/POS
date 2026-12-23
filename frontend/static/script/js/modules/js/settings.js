@@ -1178,6 +1178,7 @@ PosnicPro.settings = {
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(data, 'first_run_decided')
                 };
                 PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                PosnicPro.sales?.syncSalesperson?.();
                 PosnicPro.shiftWidget.applyEnabled();
                 PosnicPro.settings.applyModuleNav();
                 

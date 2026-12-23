@@ -9161,6 +9161,7 @@ PosnicPro.sales.recentMenu = {
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
+            salesperson_credit: result.salesperson_credit,
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),
             updated_date: result.updated_date,
@@ -9318,6 +9319,8 @@ PosnicPro.sales.recentMenu = {
             PosnicPro.sales.editSaleAction = true;
             /* Edit Sale Document Id store in array editSaleId*/
             PosnicPro.sales.editSaleId = id;
+            // Hydrate once per document. setEditSalesDetails runs per line.
+            PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
             $('.highlight-select').removeClass('table-highlight-row');
             /*Table Blinking*/
             var row = "recent_sales_table_row_" + id;
@@ -9393,7 +9396,6 @@ PosnicPro.sales.recentMenu = {
             $('#click_discount_description').css({ color: '#5fd799' });
         }
 
-        PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
         // For KOT edit screens opened from KOT History (kotsales/{id}/edit),
         // always show "Update" as the primary action, even if the original
         // sale_process was "Hold". Other edit flows keep the existing
@@ -11606,13 +11608,30 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
 };
 PosnicPro.sales.mountSalesperson = function(sale) {
     var mount = document.getElementById('classic-salesperson');
+    PosnicPro.sales.syncSalesperson = null;
     PosnicPro.sales.seller = null;
     if (!mount) return;
     mount.hidden = true;
-    if (!PosnicPro.shiftWidget._setting('sales_team_enable', false) ||
-        (sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
-    PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
-        function(){ $('#sales_new_item_name').focus(); });
+    mount.replaceChildren();
+    if ((sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
+    // A direct hold link can render before the first branch settings response.
+    const branch = PosnicPro.local.get('branch_id_set');
+    const heldId = sale && PosnicPro.sales.editSaleId;
+    PosnicPro.sales.syncSalesperson = function () {
+        if (!mount.isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+        if (!PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+            mount.hidden = true;
+            mount.replaceChildren();
+            PosnicPro.sales.seller = null;
+            return;
+        }
+        if (PosnicPro.sales.seller || PosnicPro.sales.saleProcess === 'KOT') return;
+        const previous = heldId && heldId === PosnicPro.sales.editSaleId
+            ? PosnicPro.sales.EditRecentSaleParams?.salesperson_credit : undefined;
+        PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,previous,
+            function(){ $('#sales_new_item_name').focus(); });
+    };
+    PosnicPro.sales.syncSalesperson();
 };
 PosnicPro.sales.addByBarcode = function (barcode) {
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
