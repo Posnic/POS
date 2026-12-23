@@ -156,6 +156,9 @@ function verifyApprovals(reviews, source) {
     'create',
     'create-inclusive',
     'create-exclusive',
+    'create-default-exclusive',
+    'create-default-inclusive',
+    'customer',
     'category',
     'cost',
     'price',
@@ -198,6 +201,7 @@ function verifyApprovals(reviews, source) {
     for (const [table, change] of Object.entries({
       items: Number(kind.startsWith('create')),
       categories: Number(kind === 'category'),
+      customers: Number(kind === 'customer'),
       sales: Number(kind === 'cash'),
       grouptax: Number(kind === 'tax'),
     })) {
@@ -211,7 +215,12 @@ function verifyApprovals(reviews, source) {
         {
           amount: 70,
           opening: 0,
-          ...(kind === 'create' ? {} : { rate: 5, taxType: kind.slice(7) }),
+          ...(kind === 'create'
+            ? {}
+            : {
+                rate: kind.startsWith('create-default-') ? 18 : 5,
+                taxType: kind.split('-').at(-1),
+              }),
         },
         kind
       );
