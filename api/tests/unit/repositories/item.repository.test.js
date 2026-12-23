@@ -180,6 +180,7 @@ describe('ItemRepository', () => {
       col.countDocuments.mockResolvedValue(1);
       const r = await repo.findPage({ branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE });
       expect(r.items).toHaveLength(1);
+      expect(col.countDocuments.mock.calls[0][0].item_status).toEqual({ $ne: 'instant' });
       expect(r.total).toBe(1);
       expect(r.page).toBe(1);
       const filter = col.find.mock.calls[0][0];
@@ -195,6 +196,19 @@ describe('ItemRepository', () => {
     test('rethrows error', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
       await expect(repo.findPage({})).rejects.toThrow('fail');
+    });
+    test('excludes instant lines from search results and stock summaries', async () => {
+      col.find.mockReturnValue(mkChain([]));
+      col.aggregate.mockReturnValue({ next: jest.fn().mockResolvedValue(null) });
+      await repo.findPage({
+        branchId: FAKE_BRANCH,
+        licenseId: FAKE_LICENSE,
+        filters: { name: 'Fish' },
+        includeSummary: true,
+      });
+      const filter = col.find.mock.calls[0][0];
+      expect(filter.item_status).toEqual({ $ne: 'instant' });
+      expect(col.aggregate.mock.calls[0][0][0].$match).toEqual(filter);
     });
     test('does not allow client filters to override branch or license scope', async () => {
       await repo.findPage({
