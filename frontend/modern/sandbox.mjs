@@ -109,7 +109,7 @@ async function start(client) {
             }
         }:{}),
         ...(session.canCreate?{
-            customerFields:['phone','email','address'],
+            customerFields:session.customerFields ?? ['phone','email','address'],
             async createCustomer(data){
                 check();
                 const result=await post('customers',data);

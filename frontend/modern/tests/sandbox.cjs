@@ -307,6 +307,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-fields')){
+            await require('./customer-fields.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--no-customers')){
             assert.equal(await page.$('#choose-customer,#new-customer'),null);
             // Startup may already have provisioned the branch's walk-in customer.
