@@ -125,14 +125,23 @@
                             /* however long they have explored, let the page
                                they just opened breathe before interrupting */
                             var delay = Math.max(180000 - waited, 30000);
-                            setTimeout(function () {
+                            setTimeout(function offerSignup() {
                                 try {
                                     if (localStorage.getItem('posnic_demo_nudge_done')) { return; }
-                                    localStorage.setItem('posnic_demo_nudge_done', '1');
-                                    var veil = document.createElement('div');
+                                    // Never cover an active checkout, editor, or confirmation. Leave
+                                    // the one-time offer available for a later idle dashboard visit.
+                                    if (window.location.hash !== '#/dashboard' || document.hidden ||
+                                        (document.activeElement && document.activeElement !== document.body) ||
+                                        document.querySelector('dialog[open], .modal.show, .modal.in, .modal-backdrop, .infobar-settings-sidebar.sidebarshow')) {
+                                        setTimeout(offerSignup, 30000);
+                                        return;
+                                    }
+                                    var veil = document.createElement('dialog');
+                                    if (typeof veil.showModal !== 'function') { return; }
+                                    veil.setAttribute('aria-labelledby', 'posnic_demo_nudge_title');
                                     veil.id = 'posnic_demo_nudge';
                                     veil.setAttribute('style',
-                                        'position:fixed;inset:0;z-index:2147483000;background:rgba(10,14,25,.55);' +
+                                        'position:fixed;inset:0;border:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;background:rgba(10,14,25,.55);' +
                                         'display:flex;align-items:center;justify-content:center;padding:20px;');
                                     var card = document.createElement('div');
                                     card.setAttribute('style',
@@ -140,7 +149,7 @@
                                         'padding:26px 24px 20px;font:14px/1.55 system-ui,Segoe UI,Arial,sans-serif;' +
                                         'box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center;');
                                     card.innerHTML =
-                                        '<div style="font-size:19px;font-weight:700;margin-bottom:8px;"><lang class="lang_making_this_shop_yours">Making this shop yours?</lang></div>' +
+                                        '<div id="posnic_demo_nudge_title" style="font-size:19px;font-weight:700;margin-bottom:8px;"><lang class="lang_making_this_shop_yours">Making this shop yours?</lang></div>' +
                                         '<div style="margin-bottom:18px;">Create your own free shop in a minute. No credit card, no commitment. ' +
                                         'If you never renew, you simply continue on the free Community Edition.</div>' +
                                         '<a href="' + signupHref('demo_nudge') + '" target="_blank" rel="noopener" style="display:block;' +
@@ -149,15 +158,23 @@
                                         '<button type="button" id="posnic_demo_nudge_close" style="background:none;border:none;color:#5a6478;' +
                                         'cursor:pointer;font-size:13px;padding:6px;">Keep exploring</button>';
                                     veil.appendChild(card);
-                                    var close = function () {
-                                        if (veil.parentElement) { veil.parentElement.removeChild(veil); }
-                                        document.removeEventListener('keydown', onKey);
+                                        var close = function () {
+                                        window.removeEventListener('hashchange', close);
+                                        if (veil.open) veil.close();
+                                        veil.remove();
                                     };
-                                    var onKey = function (ev) { if (ev.key === 'Escape') { close(); } };
+                                    veil.addEventListener('cancel', function (ev) { ev.preventDefault(); close(); });
+                                    veil.addEventListener('close', close);
                                     veil.onclick = function (ev) { if (ev.target === veil) { close(); } };
-                                    document.addEventListener('keydown', onKey);
+                                    var keepExploring = card.querySelector('#posnic_demo_nudge_close');
+                                    keepExploring.onclick = close;
+                                    window.addEventListener('hashchange', close);
+                                    localStorage.setItem('posnic_demo_nudge_done', '1');
                                     document.body.appendChild(veil);
-                                    card.querySelector('#posnic_demo_nudge_close').onclick = close;
+                                    try {
+                                        veil.showModal();
+                                        keepExploring.focus();
+                                    } catch (openError) { close(); }
                                 } catch (e) { /* no nudge over a broken page, ever */ }
                             }, delay);
                         }
