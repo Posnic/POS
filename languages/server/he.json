@@ -698,7 +698,6 @@
   "Template saved successfully": "התבנית נשמרה בהצלחה",
   "Template updated successfully": "התבנית עודכנה בהצלחה",
   "Templates retrieved successfully": "תבניות אוחזרו בהצלחה",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "תודה על בקשת הסיסמה שנשכחת. אם כתובת דוא\"ל זו קיימת במסד הנתונים שלנו, תקבל דוא\"ל לכתובת זו בקרוב. אם לא תקבל את הודעת איפוס הסיסמה תוך מספר רגעים, אנא בדוק את תיקיית הספאם שלך.",
   "Thanks for the feedback.": "תודה על המשוב.",
   "That AI Assist action is disabled.": "AI Assistפעולה זו מושבתת.",
   "That branch already has items - nothing was copied": "בסניף הזה כבר יש פריטים - שום דבר לא הועתק",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "הפריט לא נמצא או מחיר המכירה מוחזק. סקור אותו בעריכת מחירים.",
   "Branch access required": "שת גישה לסניף נדר",
   "Branch and supported language required": "שת סניף ושפה נתמכת",
-  "Password must contain between 5 and 20 characters": "הסיסמה חייבת להכיל בין 5 ל -20 תווים",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "יחידות חלופיות נתמכות למכירות דלפק רגילות. השתמש ביחידת הבסיס עבור ערוץ מכירה זה.",
   "Audience choices": "בחירות קהל",
   "Choose a table first.": "בחר טבלה תחילה.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "הפגישה הנוכחית שלך אינה מכסה את שתי תקופות ההשוואה.",
   "Your role needs sales and receipt reprint permission.": "התפקיד שלך זקוק לאישור הדפסה מחודשת של מכירות וקבלות.",
   "AI Assist access changed.": "AI Assist הגישה השתנתה.",
-  "Invalid knowledge page.": "דף ידע לא חוקי."
+  "Invalid knowledge page.": "דף ידע לא חוקי.",
+  "Password must contain between 8 and 20 characters": "הסיסמה חייבת להכיל בין 8 ל -20 תווים",
+  "This reset link has expired or was already used. Request a new link.": "קישור האיפוס הזה פג או שכבר נעשה בו שימוש. בקש קישור חדש.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "השתמש 8-20 תווים, ללא רווחים בהתחלה או בסוף.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "אם חשבון משתמש בכתובת דוא\"ל זו, נשלח קישור לאיפוס סיסמה. בדוק את תיבת הדואר הנכנס ואת תיקיית הספאם שלך.",
+  "Supplier invoice number must be text of at most 100 characters.": "מספר חשבונית הספק חייב להיות טקסט של 100 תווים לכל היותר.",
+  "Branch settings unavailable. Refresh before returning stock.": "הגדרות סניף אינן זמינות. רענן לפני החזרת המלאי.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "מוצרי הדגמה ומכירות נלוות הוסרו, כולל מכירות מעורבות. אתה יכול להתחיל עם מוצרים משלך.",
+  "Enter a valid non-negative purchase rate.": "הזן תעריף רכישה חוקי שאינו שלילי.",
+  "Purchase not found in this branch.": "רכישה לא נמצאה בסניף זה."
 }

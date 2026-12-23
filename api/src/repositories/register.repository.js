@@ -1,5 +1,6 @@
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const { tally, tender } = require('../helpers/register-tally');
+const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
@@ -975,7 +976,7 @@ class RegisterRepository {
       const role = String(
         data.request_user_role || this.model.user?.usertype || this.model.user?.role || ''
       ).toLowerCase();
-      const managerOverride = ['manager', 'admin', 'super_admin'].includes(role);
+      const managerOverride = accountAuthority.managerType(role);
 
       const updateResult = await collection.updateOne(
         {
@@ -1027,15 +1028,20 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
       const fields = this.model.getSelectFields(this.model.fields);
-      const document = await collection.findOne(
-        {
-          register_id: new ObjectId(id),
-        },
-        {
-          projection: fields,
-          sort: { date: -1 },
-        }
-      );
+      // The overview and resume path select the OPEN shift, not whichever
+      // historical shift sorts last by date (a corrected clock/import can reorder it).
+      const filter = {
+        register_id: new ObjectId(id),
+        register_status: REGISTER_STATUS.OPENED,
+      };
+      const branchId = this.model.branchId || BaseModel.currentBranch;
+      const licenseId = this.model.licenseId || BaseModel.license;
+      if (branchId) filter.branch_id = new ObjectId(String(branchId));
+      if (licenseId) filter.license = new ObjectId(String(licenseId));
+      const document = await collection.findOne(filter, {
+        projection: fields,
+        sort: { date: -1 },
+      });
 
       if (!document) {
         throw new Error(ERROR_MESSAGES.DOCUMENT_NOT_FOUND);

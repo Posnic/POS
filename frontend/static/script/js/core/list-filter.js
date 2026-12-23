@@ -585,23 +585,13 @@ PosnicPro.listFilter = {
 
     LF.queryHint = function (input, key, inline) {
         var shortHints = {
-            sales:PosnicPro.i18n.t('lang_search_sales','Search sales'),
-            receivings:PosnicPro.i18n.t('lang_search_purchases','Search purchases'),
-            items:PosnicPro.i18n.t('lang_search_items','Search items'),
-            stocklogs:PosnicPro.i18n.t('lang_search_stock_logs','Search stock logs'),
-            customers:PosnicPro.i18n.t('lang_search_customers','Search customers'),
-            suppliers:PosnicPro.i18n.t('lang_search_suppliers','Search suppliers'),
-            branches:PosnicPro.i18n.t('lang_search_branches','Search branches'),
-            users:PosnicPro.i18n.t('lang_search_employees','Search employees'),
-            categories:PosnicPro.i18n.t('lang_search_categories','Search categories'),
-            customercategory:PosnicPro.i18n.t('lang_search_categories','Search categories'),
-            units:PosnicPro.i18n.t('lang_search_units','Search units'),
-            variants:PosnicPro.i18n.t('lang_search_variants','Search variants'),
-            inventorycounts:PosnicPro.i18n.t('lang_search_counts','Search counts'),
-            lowstockitems:PosnicPro.i18n.t('lang_search_low_stock','Search low stock')
+            sales:PosnicPro.i18n.t('lang_inline_search_sales', 'Search sales'), receivings:PosnicPro.i18n.t('lang_inline_search_receivings', 'Search purchases'), items:PosnicPro.i18n.t('lang_inline_search_items', 'Search items'), stocklogs:PosnicPro.i18n.t('lang_inline_search_stocklogs', 'Search stock logs'),
+            customers:PosnicPro.i18n.t('lang_inline_search_customers', 'Search customers'), suppliers:PosnicPro.i18n.t('lang_inline_search_suppliers', 'Search suppliers'),
+            branches:PosnicPro.i18n.t('lang_inline_search_branches', 'Search branches'), users:PosnicPro.i18n.t('lang_inline_search_users', 'Search employees'), categories:PosnicPro.i18n.t('lang_inline_search_categories', 'Search categories'), customercategory:PosnicPro.i18n.t('lang_inline_search_customercategory', 'Search categories'),
+            units:PosnicPro.i18n.t('lang_inline_search_units', 'Search units'), variants:PosnicPro.i18n.t('lang_inline_search_variants', 'Search variants'), inventorycounts:PosnicPro.i18n.t('lang_inline_search_inventorycounts', 'Search counts'), lowstockitems:PosnicPro.i18n.t('lang_inline_search_lowstockitems', 'Search low stock')
         };
         var detail = LF._mounted[key].cfg.searchPlaceholder || PosnicPro.i18n.t('lang_search','Search');
-        var hint = inline && !LF._mounted[key].cfg.selectionOnly ? LF._mounted[key].cfg.inlineSearchHint || shortHints[key] || PosnicPro.i18n.t('lang_search','Search') : detail;
+        var hint = inline && !LF._mounted[key].cfg.selectionOnly ? (LF._mounted[key].cfg.inlineSearchHint || shortHints[key] || PosnicPro.i18n.t('lang_search', 'Search')) : detail;
         input.attr({placeholder:hint,title:detail});
     };
 

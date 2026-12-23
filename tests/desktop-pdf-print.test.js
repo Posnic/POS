@@ -243,3 +243,15 @@ test('the PDF bridge is registered through guarded IPC and shipped in the deskto
   assert.match(ipc, /ipcMain.handle\('printer:print-pdf'[\s\S]*?require\('\.\/print-pdf'\).printPdfDocument\(bytes/);
   assert.ok(JSON.parse(read('package.json')).build.files.includes('src/print-pdf.js'));
 });
+
+test('Windows PDF helper keeps wide roll labels across the print head', async t => {
+  const d = desktop(t, 'win32');
+  for (const wideLabel of [true, false]) {
+    const result = await d.print(pdf, {printerName:'Labels', paperSize:'document', wideLabel, scaling:'shrink'});
+    assert.equal(result.success, true);
+    const settings = d.native.at(-1).settings;
+    assert.equal(settings.orientation, wideLabel ? 'landscape' : 'portrait');
+    assert.equal(settings.scale, 'shrink');
+  }
+  assert.equal(d.native.length, 2);
+});

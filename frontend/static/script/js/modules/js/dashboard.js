@@ -443,10 +443,7 @@ PosnicPro.dashboard = {
         PosnicPro.get(params, function (response) {
             if (response.type !== 'success') { return; }
             var d = response.data || {};
-            var cur = PosnicPro.local.get('currencySign') || '';
-            var money = function (v) {
-                return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            };
+            var money = PosnicPro.dashboard.money;
             var period = filter || 'month';
 
             $('#profit_revenue').text(money(d.revenue));
@@ -471,9 +468,12 @@ PosnicPro.dashboard = {
 
     // Currency comes from the shop's own setting, never a hard-coded symbol -
     // an INR shop must never see a dollar sign, least of all if the API fails.
-    money: function (v) {
+    money: function (v, branchLocale) {
         var cur = PosnicPro.local.get('currencySign') || '';
-        return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var locale = branchLocale !== undefined ? branchLocale : window.PosnicReceiptDesign.numberLocale({
+            number_format: PosnicPro.local.get('branch_number_format_' + PosnicPro.local.get('branch_id_set'))
+        }, PosnicPro.local.get('country_setting'));
+        return cur + ' ' + (Number(v) || 0).toLocaleString(locale || 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     },
 
     /*
@@ -550,7 +550,7 @@ PosnicPro.dashboard = {
                 return;
             }
             var d = response.data;
-            var m = PosnicPro.dashboard.money;
+            var m = function (v) { return PosnicPro.dashboard.money(v, d.numberLocale); };
             var k = d.kpis;
             if (k) {
                 $('#kpi_sales').html(m(k.total_sales));
@@ -566,8 +566,8 @@ PosnicPro.dashboard = {
                 $(PosnicPro.dashboard.KPI_IDS).html('&mdash;');
             }
 
-            PosnicPro.dashboard.renderBestSellers(d.topItems || []);
-            PosnicPro.dashboard.renderProfit(d.profit, filter);
+            PosnicPro.dashboard.renderBestSellers(d.topItems || [], m);
+            PosnicPro.dashboard.renderProfit(d.profit, filter, m);
             finish(true);
             // Let the layout settle, then match the empty dues card to Best Sellers.
             setTimeout(function () { PosnicPro.dashboard.syncDuesHeight(); }, 60);
@@ -578,7 +578,7 @@ PosnicPro.dashboard = {
         });
     },
 
-    renderBestSellers: function (items) {
+    renderBestSellers: function (items, money = PosnicPro.dashboard.money) {
         var esc = function (v) { return $('<div>').text(v == null ? '' : v).html(); };
         var tbody = $('#tblBestSellingProducts tbody');
         if (!tbody.length) { return; }
@@ -589,7 +589,7 @@ PosnicPro.dashboard = {
         var html = '';
         for (var i = 0; i < items.length; i++) {
             var it = items[i];
-            html += '<tr><td>' + (i + 1) + '</td><td>' + esc(it.item_name) + '</td><td>' + (it.total_qty || 0) + '</td><td>' + PosnicPro.dashboard.money(it.total_amount) + '</td></tr>';
+            html += '<tr><td>' + (i + 1) + '</td><td>' + esc(it.item_name) + '</td><td>' + (it.total_qty || 0) + '</td><td>' + money(it.total_amount) + '</td></tr>';
         }
         tbody.html(html);
     },
@@ -597,10 +597,9 @@ PosnicPro.dashboard = {
     /* renderPaymentMix removed with the chart purge - no caller and no
        #apex-circle-chart container anywhere in the markup. */
 
-    renderProfit: function (profit, filter) {
+    renderProfit: function (profit, filter, money = PosnicPro.dashboard.money) {
         if (!$('#profit_net').length) { return; } // hidden for non-financial users
         if (!profit) { return; }
-        var money = PosnicPro.dashboard.money;
         $('#profit_revenue').html(money(profit.revenue));
         $('#profit_cogs').html(money(profit.cogs));
         $('#profit_gross').html(money(profit.gross_profit));
@@ -715,7 +714,7 @@ function posnicLanguageStyling(code) {
 (function showAccountLink() {
     var item = document.getElementById('posnic_account_item');
     if (!item || typeof fetch !== 'function') return;
-    if (PosnicPro.local.get('usertype') !== 'super_admin') return;
+    if (!PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) return;
 
     /*
      * API_URL, not a relative path. This page is served from /public, so
@@ -984,12 +983,13 @@ PosnicPro.dashboard.demoKindLabel = function (kind) {
     return kind;
 };
 PosnicPro.dashboard.loadDemoCard = function () {
-    /* Kept for a month, not for ever: somebody who meant to clear them and
-       was interrupted by a customer at the counter should be asked again. */
-    var quiet = PosnicPro.local.get('demo_card_kept');
-    if (quiet && (Date.now() - Number(quiet)) < 30 * 24 * 60 * 60 * 1000) { return; }
     PosnicPro.demoSamples.load(function (status) {
         if (!status || !status.on || !(Number(status.total) > 0)) {
+            $('#demo_data_card').hide();
+            PosnicPro.demoSamples.paint();
+            return;
+        }
+        if (!PosnicPro.demoSamples.showable()) {
             $('#demo_data_card').hide();
             PosnicPro.demoSamples.paint();
             return;
@@ -1011,9 +1011,7 @@ $(document).on('click', '#demo_card_remove', function () {
     PosnicPro.demoSamples.remove();
 });
 $(document).on('click', '#demo_card_keep', function () {
-    PosnicPro.local.set('demo_card_kept', String(Date.now()));
-    $('#demo_data_card').hide();
-    PosnicPro.demoSamples.paint();
+    PosnicPro.demoSamples.keep();
 });
 
 $(document).ready(function () {

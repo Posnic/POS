@@ -255,7 +255,7 @@
                                 entry.
                             -->
                             <li>
-                                <a data-module="receiving" data-access="read||write" href="#/purchaseorders"
+                                <a data-module="receiving" data-access="read||write" data-search-aliases="Supplier purchasing|Goods receipts|Purchase orders" href="#/purchaseorders"
                                     class="purchaseorders" id="view_purchaseorders_page">
                                     <img src="static/images/svg-icon/newpurchase.svg" class="img-fluid"
                                         alt="Purchases" loading="lazy" decoding="async">
@@ -476,6 +476,13 @@
                                     <lang class="lang_module_workforce">Workforce</lang>
                                 </a>
                             </li>
+                            <li id="manage_li_salesteam">
+                                <a data-search-aliases="salesperson|incentives|sales commission" data-module="branch" data-access="write" href="#/settings/salesteam"
+                                    class="manage-settings-entry" id="manage_sec_salesteam">
+                                    <img src="static/images/svg-icon/calender.svg" class="img-fluid" alt="salesteam" loading="lazy" decoding="async">
+                                    <lang class="lang_module_salesteam">Sales Team</lang>
+                                </a>
+                            </li>
                             <li id="manage_li_cashbook">
                                 <a data-module="expense" data-access="read||write||delete" href="#/settings/cashbook"
                                     class="manage-settings-entry" id="manage_sec_cashbook">
@@ -564,7 +571,7 @@
                                 </a>
                             </li>
                             <li id="manage_li_demodata">
-                                <a data-module="branch" data-access="write" href="#/settings/demodata"
+                                <a data-module="branch" data-access="write" href="#/settings/demodata" data-search-aliases="start fresh|remove sample data|clear demo data|keep exploring"
                                     class="manage-settings-entry" id="manage_sec_demodata">
                                     <img src="static/images/svg-icon/bag.svg" class="img-fluid" alt="demo data" loading="lazy" decoding="async">
                                     <lang class="lang_module_demodata">Demo Data</lang>
@@ -598,7 +605,7 @@
                             <li data-desktop-only><a data-module="branch" data-access="write" href="#/settings/app" class="manage-settings-entry" id="manage_sec_app"><i class="feather icon-monitor"></i><lang class="lang_desktop_app">App Settings</lang></a></li>
                             <li data-desktop-only><a data-module="branch" data-access="write" href="#/settings/updates" class="manage-settings-entry" id="manage_sec_updates"><i class="feather icon-download-cloud"></i><lang class="lang_desktop_updates">Software Updates</lang></a></li>
                             <li data-desktop-only><a data-module="branch" data-access="write" href="#/settings/backups" class="manage-settings-entry" id="manage_sec_backups"><i class="feather icon-database"></i><lang class="lang_desktop_backups">Backup & Recovery</lang></a></li>
-                            <li data-desktop-only><a data-module="branch" data-access="write" href="#/settings/cloudsync" class="manage-settings-entry" id="manage_sec_cloudsync"><i class="feather icon-cloud"></i><lang class="lang_desktop_cloudsync">Cloud Sync</lang></a></li>
+                            <li data-desktop-only><a data-module="branch" data-access="write" data-search-aliases="Check cloud access|Cloud trial ended|Paused sync" href="#/settings/cloudsync" class="manage-settings-entry" id="manage_sec_cloudsync"><i class="feather icon-cloud"></i><lang class="lang_desktop_cloudsync">Cloud Sync</lang></a></li>
                             <li data-desktop-only><a data-module="branch" data-access="write" href="#/settings/systemstatus" class="manage-settings-entry" id="manage_sec_systemstatus"><i class="feather icon-activity"></i><lang class="lang_desktop_systemstatus">System Status</lang></a></li>
                             <div class="col-lg-12 text-center margin_image_t dashboard_img_menu"
                                 id="image_sidebar_config" style="display:none;">

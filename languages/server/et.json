@@ -698,7 +698,6 @@
   "Template saved successfully": "Mall salvestatud edukalt",
   "Template updated successfully": "Malli uuendatud edukalt",
   "Templates retrieved successfully": "Mallid on edukalt leitud",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Täname teid unustatud parooli taotluse eest. Kui see e-posti aadress on meie andmebaasis olemas, saate varsti sellele aadressile e-kirja. Kui te ei saa mõne hetke jooksul parooli lähtestamise sõnumit, palun kontrollige oma rämpsposti kausta.",
   "Thanks for the feedback.": "Täname tagasiside eest.",
   "That AI Assist action is disabled.": "See AI Assist tegevus on keelatud.",
   "That branch already has items - nothing was copied": "Sellel harul on juba esemeid - midagi ei kopeeritud",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Kauba ei leitud või müügihinda hoitakse. Vaadake see üle jaotises Muuda hindu.",
   "Branch access required": "Vajalik on juurdepääs filiaalile",
   "Branch and supported language required": "Vaja on filiaali ja toetatud keelt",
-  "Password must contain between 5 and 20 characters": "Parool peab sisaldama 5-20 tähemärki",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Tavalise letimüügi jaoks toetatakse alternatiivseid üksusi. Kasutage selle müügikanali baasseadet.",
   "Audience choices": "Publiku valikud",
   "Choose a table first.": "Valige kõigepealt tabel.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Teie praegune seanss ei hõlma mõlemat võrdlusperioodi.",
   "Your role needs sales and receipt reprint permission.": "Teie roll vajab müügi- ja kviitungite kordustrükkide luba.",
   "AI Assist access changed.": "AI Assist juurdepääs on muutunud.",
-  "Invalid knowledge page.": "Kehtetu teadmiste leht."
+  "Invalid knowledge page.": "Kehtetu teadmiste leht.",
+  "Password must contain between 8 and 20 characters": "Parool peab sisaldama 8-20 tähemärki",
+  "This reset link has expired or was already used. Request a new link.": "See lähtestamise link on aegunud või seda juba kasutati. Taotlege uut linki.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Kasutage 8-20 tähemärki, ilma tühikuteta alguses või lõpus.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kui konto kasutab seda e-posti aadressi, saadame parooli lähtestamise lingi. Kontrollige oma postkasti ja rämpsposti kausta.",
+  "Supplier invoice number must be text of at most 100 characters.": "Tarnija arve number peab sisaldama maksimaalselt 100 tähemärki.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filiaali seaded pole saadaval. Värskendage enne varu tagastamist.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demotooted ja nendega seotud müük on eemaldatud, sealhulgas segamüük. Võite alustada oma toodetega.",
+  "Enter a valid non-negative purchase rate.": "Sisestage kehtiv mitte-negatiivne ostumäär.",
+  "Purchase not found in this branch.": "Ostu selles filiaalis ei leitud."
 }

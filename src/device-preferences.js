@@ -190,13 +190,17 @@ function documentPrintSettings(prefs = all()) {
       printerName: String(value.printerName || ''),
       paperSize: ['a4', 'a5', 'letter'].includes(value.paperSize) ? value.paperSize : 'a4',
       copies: Math.min(20, Math.max(1, parseInt(value.copies, 10) || 1)),
+      ...(value.method === 'save-pdf' ? { method: 'save-pdf' } : {}),
     };
   };
+  const savedTargets = parse(prefs.receipt_printers, []);
+  const fresh = !prefs.receipt_printer && !prefs.print_width && !savedTargets?.length;
   return {
-    sales: normalizeTargets({ printers: parse(prefs.receipt_printers, []),
+    sales: normalizeTargets({ printers: fresh ? [{ name: 'default', pageSize: '80mm', printMode: 'driver' }] : savedTargets,
       printerName: prefs.receipt_printer || 'default', pageSize: prefs.print_width || '80mm' })
       .map((target) => ({ ...target, name: target.name || 'default' })),
     invoice: sheet(documents.invoice), quotation: sheet(documents.quotation),
+    ...(documents.documents ? { documents: require('./document-print-profile').profiles(documents.documents) } : {}),
     ...(prefs.item_print_languages ? { itemLanguages: prefs.item_print_languages } : {}),
   };
 }
@@ -209,8 +213,9 @@ function validateDocumentPrintSettings(value) {
   const seen = new Set();
   for (const target of value.sales) {
     if (!target || !name(target.name) || !target.name.trim() || !PAPER_SIZES[target.pageSize] || !copies(target.copies)) throw new Error('Invalid sales printer settings.');
-    if (target.printMode !== undefined && !['fast', 'exact', 'driver'].includes(target.printMode)) throw new Error('Invalid receipt print mode.');
+    if (target.printMode !== undefined && !['fast', 'exact', 'driver', 'pdf', 'save-pdf'].includes(target.printMode)) throw new Error('Invalid receipt print mode.');
     if (target.printMode === 'fast' && !['58mm', '80mm', '112mm'].includes(target.pageSize)) throw new Error('Fast receipt requires thermal paper.');
+    if (target.receiptLayout !== undefined) require('./receipt-media').validate(target.receiptLayout, target.printMode);
     const key = target.name.trim().toLowerCase();
     if (seen.has(key)) throw new Error('Choose each sales printer once. Use Copies for additional copies.');
     seen.add(key);
@@ -218,6 +223,7 @@ function validateDocumentPrintSettings(value) {
   for (const kind of ['invoice', 'quotation']) {
     const target = value[kind];
     if (!target || !name(target.printerName) || !['a4', 'a5', 'letter'].includes(target.paperSize) || !copies(target.copies)) throw new Error('Invalid ' + kind + ' print settings.');
+    if (target.method !== undefined && !['pdf','save-pdf'].includes(target.method)) throw new Error('Invalid document output method.');
   }
   const itemLanguages = value.itemLanguages;
   if (itemLanguages) {
@@ -226,7 +232,8 @@ function validateDocumentPrintSettings(value) {
   }
   return documentPrintSettings({ receipt_printers: value.sales,
     item_print_languages: itemLanguages ? { receipt: itemLanguages.receipt || '', kot: itemLanguages.kot || '', bilingual: itemLanguages.bilingual } : undefined,
-    document_print_profiles: { invoice: value.invoice, quotation: value.quotation } });
+    document_print_profiles: { invoice: value.invoice, quotation: value.quotation,
+      ...(value.documents ? { documents: require('./document-print-profile').profiles(value.documents) } : {}) } });
 }
 
 module.exports = {

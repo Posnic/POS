@@ -9,6 +9,10 @@ const branches = read('frontend/static/script/js/modules/js/branches.js');
 function method(w, source, name, next) {
   return w.eval('({' + source.slice(source.indexOf(name + ': function'), source.indexOf(next + ': function', source.indexOf(name + ': function'))) + '})')[name];
 }
+const emailSource = read('frontend/static/script/js/core/PosnicPro.js');
+const emailStart = emailSource.indexOf('validateEmail: function');
+const emailEnd = emailSource.indexOf('\n    },', emailStart);
+const validateEmail = require('node:vm').runInNewContext('({' + emailSource.slice(emailStart, emailEnd) + '\n}}).validateEmail');
 function fixture() {
   const dom = new JSDOM(read('frontend/modules/branchEdit.html'), { runScripts: 'outside-only' });
   const w = dom.window;
@@ -21,7 +25,7 @@ function fixture() {
     return this;
   };
   const calls = [];
-  w.PosnicPro = {
+  w.PosnicPro = { authority: require('./helpers/ui-authority'), validateEmail,
     i18n: { t: (key, text) => text }, local: { get: () => 'session-branch' },
     settings: { _refLoaded: {}, _refPending: {}, store_telephone: {
       setNumber: value => $('#store_telephone').val(value),
@@ -48,12 +52,15 @@ function fixture() {
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 test('branch Save accepts plus-address email, sends the target and phone, and restores tabs', async () => {
   const { dom, $, calls } = fixture();
+  $('#number_format').val('international');
+  assert.equal($('#number_format').closest('.record-form-panel').attr('id'), 'setting_add-section-1');
   $('#setting_add button[type=submit]')[0].click();
   await tick();
   assert.equal(calls.length, 1);
   const payload = JSON.parse(calls[0].data);
   assert.equal(payload.store_email, 'shop+123@example.technology');
   assert.equal(payload.store_telephone, '+919008427482');
+  assert.equal(payload.number_format, 'international');
   assert.equal(payload.target_branch_id, 'edited-branch');
   assert.equal(payload.setting_state, 'Tamil Nadu');
   assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);

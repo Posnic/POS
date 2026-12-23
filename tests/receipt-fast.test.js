@@ -10,9 +10,11 @@ test('fast receipt prints all money and rejects control bytes', () => {
   assert.throws(() => renderFastReceipt(['hello\x1b@'], '80'));
   assert.throws(() => renderFastReceipt(['தமிழ்'], '80'));
 });
-test('print modes persist per printer; legacy default stays unchanged', () => {
+test('fresh tills use the system driver and saved legacy targets retain their implicit method', () => {
   const base = documentPrintSettings({});
-  assert.equal(base.sales[0].printMode, undefined);
+  assert.equal(base.sales[0].printMode, 'driver');
+  assert.equal(documentPrintSettings({ receipt_printer: 'Existing' }).sales[0].printMode, undefined);
+  assert.equal(documentPrintSettings({ receipt_printers: [{ name: 'Existing' }] }).sales[0].printMode, undefined);
   for (const mode of ['fast','exact','driver']) {
     base.sales[0].printMode = mode;
     assert.equal(validateDocumentPrintSettings(base).sales[0].printMode, mode);

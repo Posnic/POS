@@ -84,6 +84,24 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('published update endpoints require manager sessions and the current shop installation', async () => {
+  const endpoint=url.replace('/posnic.example','/installation/updates');
+  const send=(token,body)=>fetch(endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  assert.equal((await send('reader')).status,403);
+  assert.equal((await send('key',{id:descriptor.id})).status,403);
+  assert.equal((await send('owner',{id:{$ne:null}})).status,422);
+  assert.equal((await send('owner',{id:'posnic.disabled'})).status,403);
+  const disabledRow = await db.collection('extension_namespaces').insertOne({license,branch_id:branchId,extensionId:descriptor.id,lifecycle:{enabled:false}});
+  assert.equal((await send('owner',{id:descriptor.id})).status,409);
+  await db.collection('extension_namespaces').deleteOne({_id:disabledRow.insertedId});
+  const service=require('../src/services/extension-updates'),original=service.check;
+  try {
+    service.check=async registry=>registry.list().map(item=>({id:item.id}));
+    const response=await send('owner');assert.equal(response.status,200);
+    assert.deepEqual((await response.json()).updates,[{id:descriptor.id}]);
+  }finally{service.check=original;}
+});
+
 test('registered package, shop enablement and staff session are all required', async () => {
   assert.equal((await request('/capabilities', { token: 'none' })).status, 401);
   assert.equal((await request('/capabilities', { token: 'key' })).status, 403);
@@ -139,7 +157,7 @@ test('signed view and catalogue retain staff, installation and branch boundaries
     headers: { Authorization: 'Bearer reader' },
   });
   assert.deepEqual((await list.json()).extensions, [
-    { id: descriptor.id, displayName: descriptor.displayName, version: descriptor.version, enabled: true, installed: true, salesWorkspace: null },
+    { id: descriptor.id, displayName: descriptor.displayName, version: descriptor.version, enabled: true, installed: true, salesWorkspace: null, printProfiles: [] },
   ]);
   assert.equal((await request('/view', { token: 'key' })).status, 403);
   const view = await (await request('/view', { token: 'reader' })).json();

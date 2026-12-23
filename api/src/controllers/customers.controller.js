@@ -193,6 +193,7 @@ class CustomerController extends BaseController {
     const customerData = {
       name: req.body.name,
       email: req.body.email || '',
+      date_of_birth: req.body.date_of_birth || '',
       phone: req.body.phone || '',
       allow_shared_phone: normalizeBoolean(req.body.allow_shared_phone),
       alternatePhone: req.body.alternatePhone,
@@ -250,8 +251,8 @@ class CustomerController extends BaseController {
       this.branch?.name ||
       '';
 
-    // If branch_name is empty but we have branch_id, fetch from branches collection
-    if (branchId && !branchName) {
+    // Use branch defaults only for details the operator left blank.
+    if (branchId && (!branchName || !req.body.country)) {
       try {
         const BaseModel = require('../models/base.model');
         const branchesCollection = await new BaseModel('branches').getCollection('branches');
@@ -260,7 +261,8 @@ class CustomerController extends BaseController {
           license: req.tenantContext?.licenseId,
         });
         if (branchDoc) {
-          branchName = branchDoc.name || branchDoc.branch_name || '';
+          branchName ||= branchDoc.name || branchDoc.branch_name || '';
+          if (!req.body.country && branchDoc.country) customerData.country = branchDoc.country;
         }
       } catch (error) {
         console.error('Error fetching branch name:', error);

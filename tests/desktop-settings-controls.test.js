@@ -11,7 +11,7 @@ function page(t, changes = {}) {
   t.after(() => dom.window.close());
   const w = dom.window, $ = require('jquery')(w), calls = [];
   w.$ = w.jQuery = $;
-  w.PosnicPro = { escapeHtml: text => $('<i>').text(text).html(), i18n: { t: (_key, fallback) => fallback }, userACL: { branch: { write: true } } };
+  w.PosnicPro = { authority: require('./helpers/ui-authority'), escapeHtml: text => $('<i>').text(text).html(), i18n: { t: (_key, fallback) => fallback }, userACL: { branch: { write: true } } };
   const capture = name => async data => { calls.push([name, JSON.parse(JSON.stringify(data))]); return { success: true }; };
   w.electronAPI = {
     platform: 'linux', desktop: { capabilities: async () => ({ version: '1.8.0', backup: true }), open: capture('open'), getBehaviour: async () => ({ supported: false }), saveBehaviour: capture('behaviour') },
@@ -30,6 +30,26 @@ function page(t, changes = {}) {
   return { w, $, calls, load: key => w.PosnicPro.desktopSettings.load(key), click: async action => { $(`[data-desktop-action="${action}"]`).trigger('click'); await tick(); await tick(); } };
 }
 
+test('owner maintenance controls use the configured API and clear the confirmation password', async t => {
+  const requests = [];
+  const p = page(t, { setup(w) {
+    w.PosnicPro.local = { get: () => 'super_admin' };
+    w.API_URL = 'http://localhost:5107/api/';
+    w.fetch = async (url, options) => {
+      requests.push([url, options]);
+      return { ok: true, json: async () => options.body ? { enabled: false } : { available: true } };
+    };
+  } });
+  await p.load('systemstatus');
+  p.$('[data-field="ownerPassword"]').val('test-confirmation');
+  await p.click('maintenance-revoke');
+  const [url, options] = requests.find(([url]) => url.endsWith('/revoke'));
+  assert.equal(url, 'http://localhost:5107/api/maintenance/owner/revoke');
+  assert.equal(JSON.parse(options.body).password, 'test-confirmation');
+  assert.equal(p.$('[data-field="ownerPassword"]').val(), '');
+  assert.match(p.$('[data-desktop-status]').text(), /disabled/);
+});
+
 test('printer settings and design are separate panes without disclosure controls', () => {
   const dom = new JSDOM(read('frontend/modules/settings_write.html'));
   const d = dom.window.document;
@@ -47,7 +67,15 @@ test('the cash drawer uses existing persisted field names and preserves other co
   assert.equal(p.$('[data-field="drawerAuto"]').prop('checked'), true);
   p.$('[data-field="drawerAuto"]').prop('checked', false);
   await p.click('save-devices');
-  assert.deepEqual(p.calls[0], ['drawer', { method: 'printer', printerName: 'Counter', pin: 1, autoOpenOnSale: false, existingField: 'kept' }]);
+  assert.deepEqual(p.calls[0], ['drawer', { method: 'printer', printerName: 'Counter', pin: 1, manualOpen: true, autoOpenOnSale: false, existingField: 'kept' }]);
+});
+
+test('hardware settings can hide the sales icon without turning off automatic opening', async t => {
+  const p = page(t); await p.load('hardware');
+  p.$('[data-field="drawerManual"]').prop('checked', false);
+  await p.click('save-devices');
+  assert.equal(p.calls[0][1].manualOpen, false);
+  assert.equal(p.calls[0][1].autoOpenOnSale, true);
 });
 
 test('viewing kitchen settings never starts the worker; resuming preserves paper, copies and target metadata', async t => {
@@ -68,7 +96,7 @@ test('changing automatic drawer opening keeps an existing serial connection', as
   await p.load('hardware');
   p.$('[data-field="drawerAuto"]').prop('checked', true);
   await p.click('save-devices');
-  assert.deepEqual(p.calls[0], ['drawer', { ...original, autoOpenOnSale: true }]);
+  assert.deepEqual(p.calls[0], ['drawer', { ...original, manualOpen: true, autoOpenOnSale: true }]);
   p.$('[data-field="drawerPrinter"]').val('Kitchen');
   await p.click('save-devices');
   assert.equal(p.calls[1][1].method, 'printer');

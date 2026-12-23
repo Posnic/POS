@@ -1,5 +1,10 @@
 PosnicPro.customers = {
     customerAction: 'add',
+    showKenyanTaxNumber: function (value) {
+        var isKenya = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        $('#customer_kra_field').prop('hidden', !isKenya);
+        $('#customer_kra_pin').val(value || '');
+    },
     customer_phone: null,
     setPhone: function (number) {
         var input = PosnicPro.customers.customer_phone;
@@ -383,29 +388,127 @@ PosnicPro.customers = {
             PosnicPro.alert('error', resp.message || 'Could not delete this customer');
         });
     },
+    saleFields: function (duringSale) {
+        PosnicPro.customers.configureBirthday();
+        const fields = duringSale ? PosnicPro.checkoutCustomerFields?.() : null;
+        ['phone', 'email', 'date_of_birth', 'address', 'city'].forEach(function (field) {
+            const input = $('#customer_' + field);
+            const required = !!fields?.includes(field + ':required');
+            const hidden = !!fields && !required && !fields.includes(field);
+            const row = input.closest('.form-group, .form-row');
+            row.prop('hidden', hidden);
+            input.toggleClass('checkout-mandatory', required).prop('required', required).prop('disabled', hidden);
+            if (hidden) input.val('');
+            const label = row.find('label[for="customer_' + field + '"]');
+            label.find('.checkout-required').remove();
+            label.find('small').prop('hidden', required);
+            if (required) label.append('<span class="checkout-required text-danger"> *</span>');
+        });
+        const form = $('#customer_add_form');
+        const panel = form.closest('.record-dialog');
+        if (!panel.length) return;
+        panel.toggleClass('checkout-contact', !!duringSale);
+        let extra = form.children('.checkout-more');
+        if (!duringSale) {
+            if (extra.length) extra.replaceWith(extra.children().not('summary'));
+            return;
+        }
+        if (!extra.length) {
+            extra = $('<details class="checkout-more"><summary><lang class="lang_more_details"></lang></summary></details>');
+            extra.find('lang').text(PosnicPro.i18n.t('lang_more_details', 'More details'));
+            const actions = form.children('.record-actions');
+            const basics = form.children('.record-section').first();
+            if (!actions.length || !basics.length) return;
+            extra.append(basics.nextUntil(actions)).insertBefore(actions);
+        }
+        // Keep required and prefilled checkout fields in sight.
+        extra.prop('open', !!extra.find('.checkout-mandatory').length ||
+            !!$('#customer_address').val() || !!$('#customer_city').val());
+    },
+    configureBirthday: function () {
+        const field = $('#customer_date_of_birth');
+        if (!field.length) return;
+        // Air Datepicker and Moment use different tokens. Birthdays always need
+        // an unambiguous century, even for a short or yearless branch format.
+        const formats = {
+            'dd/mm/yyyy': ['dd/mm/yyyy', 'DD/MM/YYYY'],
+            'mm/dd/yyyy': ['mm/dd/yyyy', 'MM/DD/YYYY'],
+            'yyyy/mm/dd': ['yyyy/mm/dd', 'YYYY/MM/DD'],
+            'D mm/dd': ['D mm/dd/yyyy', 'ddd MM/DD/YYYY'],
+            'MM dd yyyy': ['MM dd yyyy', 'MMMM DD YYYY'],
+            'd MM yy': ['d MM yyyy', 'D MMMM YYYY'],
+            'D d MM yy': ['D d MM yyyy', 'ddd D MMMM YYYY']
+        };
+        const choice = PosnicPro.local?.get('dateformatset');
+        const [calendar, format] = Object.prototype.hasOwnProperty.call(formats, choice)
+            ? formats[choice] : formats['dd/mm/yyyy'];
+        const input = field[0];
+        input.setCustomValidity('');
+        if (input.dataset.birthdayFormat === format) return;
+        input.dataset.birthdayFormat = format;
+        input.placeholder = format;
+        field.off('input.birthday').on('input.birthday', () => input.setCustomValidity(''));
+        if ($.fn.datepicker) {
+            field.data('datepicker')?.destroy();
+            field.datepicker({
+                language: 'en', dateFormat: calendar, autoClose: true, keyboardNav: false,
+                toggleSelected: false, onSelect: () => input.setCustomValidity('')
+            });
+        }
+    },
+    displayBirthday: function (iso) {
+        const input = document.getElementById('customer_date_of_birth');
+        if (!input) return;
+        const date = iso && moment.utc(iso, 'YYYY-MM-DD', 'en', true);
+        const picker = $(input).data('datepicker');
+        input.setCustomValidity('');
+        if (picker) {
+            picker.clear();
+            // The calendar consumes local dates. Preserve the day, even west of UTC.
+            picker.date = new Date();
+            if (date && date.isValid()) picker.selectDate(date.clone().local(true).toDate());
+        }
+        input.value = date && date.isValid() ? date.format(input.dataset.birthdayFormat) : (iso || '');
+    },
     triggerModules: function () {
         PosnicPro.showAddModal('customer');
         PosnicPro.customers.addCustomerButton();
-        let hash = window.location.hash.slice(1);
-        if (hash === '/sales/customers/new') {
-            $('#customer_name').val('');
-        } else {
-            let regex = /^[a-z\s]+$/i;
-            let salesValue = $('#sales_new_customer_name').val();
-            if (regex.test(salesValue)) {
-                $('#customer_name').val($('#sales_new_customer_name').val());
-                PosnicPro.customers.setPhone('');
-            } else {
-                $('#customer_name').val('Mob' + $('#sales_new_customer_name').val());
-                PosnicPro.customers.setPhone($('#sales_new_customer_name').val());
-            }
-        }
+        const fresh = !$('#sales_new_customer_id').val() && $('#sales_new_customer_name').val() !== $('.default-customer-name').first().val();
+        const typed = fresh ? String($('#sales_new_customer_name').val() || '').trim() : '';
+        const phone = /^\+?[0-9][0-9 ()-]{5,}$/.test(typed);
+        $('#customer_name').val(phone ? '' : typed);
+        PosnicPro.customers.setPhone(phone ? typed : fresh ? $('#sales_new_customer_phone').val() : '');
+        ['email', 'address'].forEach(function (field) {
+            $('#customer_' + field).val(fresh ? $('#sales_new_customer_' + field).val() : '');
+        });
+        $('#customer_city').val('');
+        PosnicPro.customers.saleFields(true);
+        $('#customer_name').trigger('focus');
         $('#customer_reset').show();
         $('.customer_edit_reset').hide();
     },
     //This Customer Function Used To Add & Edit
     customer: function () {
-        if ($('#customer_name').val() !== '' && PosnicPro.validateEmail($('#customer_email').val())) {
+        const missing = $('#customer_add_form .checkout-mandatory:enabled, #customer_name').filter(function () {
+            return !String($(this).val() || '').trim();
+        }).first();
+        if (missing.length) {
+            missing.trigger('focus');
+            missing[0].reportValidity();
+            return false;
+        }
+        var birthDate = document.getElementById('customer_date_of_birth');
+        let birthday = '';
+        if (birthDate && !birthDate.disabled) {
+            const value = birthDate.value.trim();
+            const format = birthDate.dataset.birthdayFormat;
+            const date = value && moment.utc(value, [format, 'YYYY-MM-DD'], 'en', true);
+            const invalid = (birthDate.required && !value) || (date && (!date.isValid() || date.year() < 1));
+            birthDate.setCustomValidity(invalid ? birthDate.labels[0].textContent.trim() + ' — ' + format : '');
+            if (!birthDate.reportValidity()) return false;
+            if (date) birthday = date.format('YYYY-MM-DD');
+        }
+        if ($('#customer_name').val() !== '' && (!$('#customer_email').val() || PosnicPro.validateEmail($('#customer_email').val()))) {
             var loader = $(".loader-customer");
             $("<div class='loadingSpinner'></div>").appendTo(loader);
             var method = 'POST';
@@ -417,9 +520,24 @@ PosnicPro.customers = {
                 url += '/' + $('#customer_id').val();
             }
             var formData = PosnicPro.getFormData($('#customer_add_form'));
+            if (birthDate && !birthDate.disabled) formData.date_of_birth = birthday;
+            if (!$('#customer_kra_field').prop('hidden')) {
+                var pin = $('#customer_kra_pin')[0];
+                pin.value = pin.value.trim().toUpperCase();
+                if (!pin.reportValidity()) return;
+                delete formData.gstin_number;
+                formData.gst_number = pin.value;
+            }
             formData.allow_shared_phone = $('#customer_shared_phone').prop('checked');
             var phoneInput = PosnicPro.customers.customer_phone;
-            formData.phone = $('#customer_phone').val().trim() && phoneInput ? phoneInput.getNumber() : '';
+            const number = String($('#customer_phone').val() || '').trim();
+            formData.phone = number && phoneInput ? phoneInput.getNumber() || number : number;
+            if (window.location.hash === '#/sales/customers/new') {
+                ['phone', 'email', 'date_of_birth', 'address', 'city'].forEach(function (field) {
+                    if ($('#customer_' + field).prop('disabled')) delete formData[field];
+                });
+                if ($('#customer_phone').prop('disabled')) delete formData.allow_shared_phone;
+            }
             delete formData.full;
             var categoryDetail = $("#customer_category").select2("data");
             var categoryData = {
@@ -456,6 +574,8 @@ PosnicPro.customers = {
                         $('#sales_new_customer_address').val(data.address);
                         $('#sales_new_customer_phone').val(data.phone);
                         $('#sales_new_customer_email').val(data.email);
+                        PosnicPro.sales?.updateCustomerChip?.();
+                        PosnicPro.customers.saleFields(false);
                         $('#sales_new_customer_state').val(data.state);
                         $('#sales_new_customer_country').val(data.country);
                         $('#sales_new_customer_gst_type').val(data.gst_type);
@@ -581,6 +701,7 @@ PosnicPro.customers = {
     },
     /*Edit added customer in view customer page*/
     editCustomer: function (id) {
+        PosnicPro.customers.saleFields(false);
         var loader = $(".loader-customer");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
             $('#customer_title').text(PosnicPro.i18n.t('lang_action_edit', 'Edit'));
@@ -599,9 +720,11 @@ PosnicPro.customers = {
                 data = response.data;
                 PosnicPro.record_id = id;
                 $('#customer_id').val(PosnicPro.record_id);
+                PosnicPro.customers.showKenyanTaxNumber(data.gst_number);
                 $('#customer_name').val(data.name);
                 PosnicPro.customers.setPhone(data.phone);
                 $('#customer_email').val(data.email);
+                PosnicPro.customers.displayBirthday(data.date_of_birth);
                 $('#customer_address').val(data.address);
                 $('#customer_city').val(data.city);
                 $('#customer_shared_phone').prop('checked', data.allow_shared_phone === true);
@@ -749,11 +872,14 @@ PosnicPro.customers = {
         PosnicPro.customers.editCustomer(id);
     },
     addCustomerButton: function () {
+        PosnicPro.customers.saleFields(window.location.hash === '#/sales/customers/new');
+        PosnicPro.customers.showKenyanTaxNumber('');
         var loader = $(".loader-customer");
         loader.find(".loadingSpinner:first").remove();
             $('#customer_title').text(PosnicPro.i18n.t('lang_new_title', 'Add'));
             $('#customer_button_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
         $('#customer_id').val('');
+        PosnicPro.customers.displayBirthday('');
         $('#customers_new .alert').remove();
 
         (PosnicPro.local.get('gst_action') === 'enable') ? $('.indian-gstr').show() : $('.indian-gstr').hide();
@@ -769,6 +895,7 @@ PosnicPro.customers = {
     customerClearForm: function () {
         PosnicPro.customers.loadSelectCustomerState(PosnicPro.local.get('countryid'), 'clear');
         $('#customer_add_form')[0].reset();
+        PosnicPro.customers.displayBirthday('');
         $('#customer_country').val(PosnicPro.local.get("country_setting")).trigger('change.select2');
         PosnicPro.local.set('edit_customer_state', PosnicPro.local.get("state_setting"));
         $('#customer_city').val(PosnicPro.local.get("city_setting") || "");

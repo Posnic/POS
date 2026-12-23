@@ -124,7 +124,7 @@ async function applyStockEffectInternal(db, scope, effect) {
 
 async function applyStockEffect(db, scope, effect) {
   const result = await applyStockEffectInternal(db, scope, effect);
-  if (result.applied) {
+  if (result.applied && !result.nonStock) {
     // Retry the deduplicated notification even after a lost acknowledgement.
     // The item timestamp is atomic with stock, so periodic sync can recover
     // when the optional priority outbox is unavailable. Use the same database

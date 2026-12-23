@@ -1,19 +1,87 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const raw = require('./raw-print-service');
 const script = fs.readFileSync(path.join(__dirname, 'windows-printer-health.ps1'), 'utf8');
 
-function inspect(printer, binding = {}, recover = false, action) {
+// Keep one read-only probe warm. Never cache a queue result or serialize
+// unrelated printers behind a busy probe. Recovery still runs in isolation.
+let probe;
+function warmInspect(request) {
+  if (!probe) {
+    const loop = '$persistentProbe = $true\n' + script;
+    const child = spawn(raw.powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', loop],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const state = { child, pending: null, buffer: '' };
+    probe = state;
+    const close = error => {
+      if (probe !== state) return;
+      probe = null;
+      clearTimeout(state.timer);
+      child.kill();
+      if (state.pending) state.pending.reject(error);
+    };
+    state.close = close;
+    child.on('error', close);
+    child.stdin.on('error', close);
+    child.stdout.on('error', close);
+    child.on('exit', () => close(new Error('Printer inspection stopped')));
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      state.buffer += chunk;
+      if (state.buffer.length > 2 * 1024 * 1024) return close(new Error('Printer response too large'));
+      if (!state.buffer.includes('\n')) return;
+      const pending = state.pending;
+      if (!pending) return close(new Error('Unexpected printer response'));
+      let snapshot;
+      try { snapshot = JSON.parse(state.buffer.trim()); } catch (error) { return close(error); }
+      if (snapshot?.printer !== pending.printer || !Array.isArray(snapshot.jobs) || snapshot.error) {
+        return close(new Error(snapshot?.error || 'Invalid printer response'));
+      }
+      clearTimeout(state.timer);
+      state.buffer = '';
+      state.pending = null;
+      state.timer = setTimeout(close, 60000);
+      state.timer.unref();
+      for (const handle of [child, child.stdin, child.stdout]) handle.unref();
+      pending.resolve(snapshot);
+    });
+  }
+  const state = probe;
+  clearTimeout(state.timer);
+  for (const handle of [state.child, state.child.stdin, state.child.stdout]) handle.ref();
   return new Promise((resolve, reject) => {
-    const child = execFile(raw.powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', script],
-      { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+    state.pending = { printer: request.printer, resolve, reject };
+    state.timer = setTimeout(() => state.close(new Error('Windows queue inspection timed out')), 12000);
+    state.child.stdin.write(JSON.stringify(request) + '\n');
+  });
+}
+
+function inspect(printer, binding = {}, recover = false, action, run = execFile) {
+  if (process.platform === 'win32' && !recover && !action && run === execFile && !probe?.pending) {
+    return warmInspect({ printer, expectedPort: binding.port, pnpId: binding.pnpId });
+  }
+  return new Promise((resolve, reject) => {
+    const child = run(raw.powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         try {
-          const result = JSON.parse(stdout.replace(/^\uFEFF/, '').trim());
+          let result;
+          try { result = JSON.parse(String(stdout || '').replace(/^\uFEFF/, '').trim()); } catch (_) { /* Report process failures before invalid output. */ }
+          if (error) {
+            const reason = error.killed ? 'Windows queue inspection timed out' :
+              error.code === 'ENOENT' ? 'Windows PowerShell was not found' :
+              String(result?.error || stderr || error.message).trim().split(/\r?\n/)[0].slice(0, 240);
+            throw new Error('Could not inspect the Windows printer queue: ' + reason);
+          }
+          if (!result || typeof result !== 'object' || Array.isArray(result)) {
+            throw new Error('Invalid Windows printer queue response');
+          }
           if (result.error) throw new Error(result.error);
-          if (error) throw error;
+          if (action !== 'power' && (result.printer !== printer || !Array.isArray(result.jobs))) {
+            throw new Error('Incomplete Windows printer queue response');
+          }
           resolve(result);
         } catch (failure) { reject(failure); }
       });

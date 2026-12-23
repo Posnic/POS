@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const { names: languageNames } = require('../services/ai-assist-languages');
 const { includedCloudAssist } = require('../services/ai-assist-usage');

@@ -1,3 +1,4 @@
+const { saleFinancialStages } = require('../helpers/report-profit');
 const {
   reportPaymentEntries,
   postedSales,
@@ -642,14 +643,27 @@ class DashboardModel extends BaseModel {
       });
 
       const salesCol = await this.getCollection('sales');
-      const [revenue, cogs, returns, purchases, expenses, damage] = await Promise.all([
-        this.sumCollectionField('sales', salesMatch, 'items_total'),
-        this.sumCollectionField('sales', salesMatch, 'total_companyprice'),
+      const [financials, returns, purchases, expenses, damage] = await Promise.all([
+        salesCol
+          .aggregate([
+            { $match: salesMatch },
+            ...saleFinancialStages(),
+            {
+              $group: {
+                _id: null,
+                revenue: { $sum: '$_profitNet' },
+                cogs: { $sum: '$_profitCost' },
+                gross: { $sum: '$_profitGross' },
+              },
+            },
+          ])
+          .toArray(),
         this.sumCollectionField('sales', salesMatch, 'items_return_total'),
         this.sumCollectionField('receivings', purchaseMatch, 'items_total'),
         this.sumCollectionField('expenses', expenseMatch, 'amount'),
         require('../helpers/return-loss')(this, inRange.date),
       ]);
+      const { revenue = 0, cogs = 0, gross = 0 } = financials[0] || {};
       if (damage[0]?.bad) throw new Error('Check damaged return costs and refund reconciliation.');
       const { toMinor, fromMinor } = require('../utils/currency');
       const damageLoss = fromMinor(toMinor(String(damage[0]?.loss || 0), { currencyDigits }), {
@@ -725,7 +739,7 @@ class DashboardModel extends BaseModel {
           damage_loss: damageLoss,
           net_profit: roundAmount(netProfit),
           purchases: roundAmount(purchases),
-          cash_flow: roundAmount(revenue - purchases - expenses),
+          cash_flow: roundAmount(gross - purchases - expenses),
           margin_percent: revenue ? round((netProfit / revenue) * 100) : 0,
           sales_count: salesCount || 0,
           pl_includes_cashbook: includeCashbook,
@@ -778,12 +792,23 @@ class DashboardModel extends BaseModel {
    */
   async getOverviewModel(data, options = {}) {
     const financials = !!(options && options.financials);
-    const [totalsR, paymentR, topR, lowStock, profitR] = await Promise.all([
+    const { branch_id, license } = this.getContextMatch();
+    const branchSettings =
+      branch_id && license
+        ? this.getCollection('branches').then((collection) =>
+            collection.findOne(
+              { _id: branch_id, license },
+              { projection: { number_format: 1, country: 1, sortname: 1 } }
+            )
+          )
+        : null;
+    const [totalsR, paymentR, topR, lowStock, profitR, branch] = await Promise.all([
       this.getDashboardTotalAmountsModel(data, options.currencyDigits),
       this.getDashboardPaymentModeDataModel(data, options.currencyDigits),
       this.getDashboardBestSellingProductsModel(data),
       options.inventory === true ? this.getLowStockSummary(data) : null,
       financials ? this.getProfitSummaryModel(data, options.currencyDigits) : Promise.resolve(null),
+      branchSettings,
     ]);
 
     // These readers return a failure object on query errors. Promise.all
@@ -865,6 +890,9 @@ class DashboardModel extends BaseModel {
       data: {
         filter: (data && data.filter) || 'month',
         financials,
+        numberLocale: branch
+          ? require('../helpers/receipt-design').numberLocale(branch) || null
+          : undefined,
         totals: {
           sales_days: list.sales_x_axis || [],
           sales_amounts: salesAmounts,

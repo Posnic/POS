@@ -74,7 +74,7 @@ const cafeDemoData = {
     { name: 'Hot Beverages', description: 'Coffee, tea, and hot drinks' },
     { name: 'Cold Beverages', description: 'Iced drinks and smoothies' },
     { name: 'Snacks', description: 'Quick bites and snacks' },
-    { name: 'Groceries', description: 'Daily essentials' },
+    { name: 'Desserts', description: 'Cakes and sweet treats' },
   ],
   products: [
     // Hot Beverages (5 products)
@@ -101,10 +101,16 @@ const cafeDemoData = {
     { name: 'Muffin', category: 'Snacks', price: 2.75, unit: 'piece', stock: 50 },
     { name: 'Sandwich', category: 'Snacks', price: 5.5, unit: 'piece', stock: 50 },
 
-    // Groceries (3 products)
-    { name: 'Milk (1L)', category: 'Groceries', price: 2.0, unit: 'bottle', stock: 100 },
-    { name: 'Bread Loaf', category: 'Groceries', price: 2.5, unit: 'loaf', stock: 80 },
-    { name: 'Eggs (12 pack)', category: 'Groceries', price: 3.5, unit: 'pack', stock: 60 },
+    {
+      name: 'Chocolate cake',
+      category: 'Desserts',
+      price: 4,
+      unit: 'slice',
+      stock: 20,
+      icon: '🍰',
+    },
+    { name: 'Brownie', category: 'Desserts', price: 3, unit: 'piece', stock: 20, icon: '🍫' },
+    { name: 'Cookie', category: 'Desserts', price: 2, unit: 'piece', stock: 20, icon: '🍪' },
   ],
 };
 
@@ -729,6 +735,14 @@ const hardwareDemoData = {
  * switch on a raw string does not think so.
  */
 const DEMO_PACK_BY_TYPE = {
+  fashion_boutique: 'textile',
+  convenience_store: 'supermarket',
+  garage: 'auto_parts',
+  automobile: 'auto_parts',
+  'auto parts': 'auto_parts',
+  autoparts: 'auto_parts',
+  chemist: 'pharmacy',
+  medical: 'pharmacy',
   icecream: 'iceCream',
   'ice cream': 'iceCream',
 
@@ -764,7 +778,28 @@ const DEMO_PACK_BY_TYPE = {
   hardware: 'hardware',
 };
 
+const samples = require('./trade-samples.json');
+function samplePack({ groups, icon }) {
+  return {
+    categories: Object.keys(groups).map((name) => ({ name, description: name })),
+    products: Object.entries(groups).flatMap(([category, names]) =>
+      names.map((name, i) => {
+        const service = category === 'Services';
+        return {
+          name,
+          category,
+          icon,
+          price: [10, 15, 25][i],
+          unit: service ? 'service' : 'piece',
+          stock: service ? 0 : 50,
+          track_inventory: !service,
+        };
+      })
+    ),
+  };
+}
 const DEMO_PACKS = {
+  ...Object.fromEntries(Object.entries(samples).map(([key, sample]) => [key, samplePack(sample)])),
   iceCream: iceCreamDemoData,
   restaurant: restaurantDemoData,
   cafe: cafeDemoData,
@@ -802,6 +837,7 @@ const DEMO_PACK_LABELS = {
   textile: 'Clothing & textiles',
   electrical: 'Electronics & electrical',
   hardware: 'Hardware & tools',
+  ...Object.fromEntries(Object.entries(samples).map(([key, sample]) => [key, sample.label])),
 };
 
 /*
@@ -849,11 +885,8 @@ function getDemoDataByType(businessType) {
   const key = String(businessType == null ? '' : businessType)
     .trim()
     .toLowerCase();
-  const pack = DEMO_PACK_BY_TYPE[key];
-  /* Generic retail default: a kirana/supermarket set fits most shops, and is
-     the right answer for "retail", "pharmacy" and "other", which have no pack
-     of their own yet. */
-  return DEMO_PACKS[pack] || supermarketDemoData;
+  const pack = DEMO_PACK_BY_TYPE[key] || key;
+  return Object.hasOwn(DEMO_PACKS, pack) ? DEMO_PACKS[pack] : supermarketDemoData;
 }
 
 /*

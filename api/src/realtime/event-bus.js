@@ -44,7 +44,20 @@ function ensureHeartbeat() {
   if (heartbeatTimer.unref) heartbeatTimer.unref();
 }
 
+// An already accepted request may finish authentication after SIGTERM.
+let draining = false;
+function beginDrain() {
+  draining = true;
+  closeAll();
+}
+
 function subscribe(dbName, res) {
+  if (draining) {
+    // A reconnect can reuse a socket accepted before server.close(). Commit
+    // Connection: close before the first flush, never after headers are sent.
+    res.setHeader?.('Connection', 'close');
+    return { ok: false, reason: 'draining' };
+  }
   if (!dbName) return { ok: false, reason: 'no-tenant' };
   let subs = tenants.get(dbName);
   if (!subs) {
@@ -56,13 +69,14 @@ function subscribe(dbName, res) {
   }
   subs.add(res);
   ensureHeartbeat();
-  return {
-    ok: true,
-    unsubscribe() {
-      subs.delete(res);
-      if (subs.size === 0) tenants.delete(dbName);
-    },
-  };
+  function unsubscribe() {
+    subs.delete(res);
+    if (subs.size === 0 && tenants.get(dbName) === subs) tenants.delete(dbName);
+  }
+  // A fully read incoming GET may emit close while its response is still
+  // streaming. Track the response so SIGTERM can still finish that stream.
+  res.once?.('close', unsubscribe);
+  return { ok: true, unsubscribe };
 }
 
 function publish(dbName, event) {
@@ -96,11 +110,16 @@ function closeAll() {
         /* connection already closed */
       }
     }
-  resetForTests();
+  clearSubscribers();
 }
 
 /* test hook */
 function resetForTests() {
+  draining = false;
+  clearSubscribers();
+}
+
+function clearSubscribers() {
   tenants.clear();
   if (heartbeatTimer) clearInterval(heartbeatTimer);
   heartbeatTimer = null;
@@ -109,6 +128,7 @@ function resetForTests() {
 module.exports = {
   subscribe,
   closeAll,
+  beginDrain,
   publish,
   subscriberCount,
   resetForTests,

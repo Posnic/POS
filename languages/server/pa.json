@@ -698,7 +698,6 @@
   "Template saved successfully": "ਟੈਂਪਲੇਟ ਸਫਲਤਾਪੂਰ",
   "Template updated successfully": "ਟੈਂਪਲੇਟ ਸਫਲਤਾਪੂਰ",
   "Templates retrieved successfully": "ਸਫਲਤਾਪੂਰਵਕ ਪ੍ਰਾਪਤ ਕੀਤੇ",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "ਤੁਹਾਡੀ ਭੁੱਲੀ ਗਈ ਪਾਸਵਰਡ ਬੇਨਤੀ ਲਈ ਧੰਨਵਾਦ। ਜੇ ਉਹ ਈਮੇਲ ਪਤਾ ਸਾਡੇ ਡੇਟਾਬੇਸ ਵਿੱਚ ਮੌਜੂਦ ਹੈ, ਤਾਂ ਤੁਹਾਨੂੰ ਜਲਦੀ ਹੀ ਉਸ ਪਤੇ ਤੇ ਇੱਕ ਈਮੇਲ ਮਿਲੇਗੀ. ਜੇ ਤੁਹਾਨੂੰ ਕੁਝ ਪਲਾਂ ਦੇ ਅੰਦਰ ਪਾਸਵਰਡ ਰੀਸੈਟ ਸੁਨੇਹਾ ਨਹੀਂ ਮਿਲਦਾ, ਤਾਂ ਕਿਰਪਾ ਕਰਕੇ ਆਪਣੇ ਸਪੈਮ ਫੋਲਡਰ ਦੀ ਜਾਂਚ ਕਰੋ.",
   "Thanks for the feedback.": "ਫੀਡਬੈਕ ਲਈ ਧੰਨਵਾਦ.",
   "That AI Assist action is disabled.": "ਉਹ AI Assist ਕਾਰਵਾਈ ਅਯੋਗ ਹੈ.",
   "That branch already has items - nothing was copied": "ਉਸ ਸ਼ਾਖਾ ਵਿੱਚ ਪਹਿਲਾਂ ਹੀ ਆਈਟਮਾਂ ਹਨ - ਕੁਝ ਵੀ ਨਕਲ ਨਹੀਂ ਕੀਤਾ ਗਿਆ ਸੀ",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "ਆਈਟਮ ਨਹੀਂ ਮਿਲੀ ਜਾਂ ਵੇਚਣ ਦੀ ਕੀਮਤ ਰੱਖੀ ਜਾਂਦੀ ਹੈ. ਸੰਪਾਦਿਤ ਕੀਮਤਾਂ ਵਿੱਚ ਇਸਦੀ ਸਮੀਖਿਆ ਕਰੋ।",
   "Branch access required": "ਬ੍ਰਾਂਚ ਪਹੁੰਚ ਦੀ ਲੋੜ ਹੈ",
   "Branch and supported language required": "ਸ਼ਾਖਾ ਅਤੇ ਸਮਰਥਿਤ ਭਾਸ਼ਾ ਦੀ ਲੋੜ ਹੈ",
-  "Password must contain between 5 and 20 characters": "ਪਾਸਵਰਡ ਵਿੱਚ 5 ਤੋਂ 20 ਅੱਖਰਾਂ ਦੇ ਵਿਚਕਾਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "ਵਿਕਲਪਿਕ ਇਕਾਈਆਂ ਆਮ ਕਾਊਂਟਰ ਵਿਕਰੀ ਲਈ ਸਮਰਥਿਤ ਹਨ। ਇਸ ਵੇਚਣ ਵਾਲੇ ਚੈਨਲ ਲਈ ਬੇਸ ਯੂਨਿਟ ਦੀ ਵਰਤੋਂ ਕਰੋ।",
   "Audience choices": "ਦਰਸ਼ਕ ਵਿਕਲਪ",
   "Choose a table first.": "ਪਹਿਲਾਂ ਇੱਕ ਟੇਬਲ ਚੁਣੋ।",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "ਤੁਹਾਡਾ ਮੌਜੂਦਾ ਸੈਸ਼ਨ ਦੋਵੇਂ ਤੁਲਨਾ ਪੀਰੀਅਡਾਂ ਨੂੰ ਕਵਰ ਨਹੀਂ ਕਰਦਾ.",
   "Your role needs sales and receipt reprint permission.": "ਤੁਹਾਡੀ ਭੂਮਿਕਾ ਨੂੰ ਵਿਕਰੀ ਅਤੇ ਰਸੀਦ ਮੁੜ ਛਾਪਣ ਦੀ ਆਗਿਆ ਦੀ ਲੋੜ ਹੈ",
   "AI Assist access changed.": "AI Assist ਪਹੁੰਚ ਬਦਲ ਗਈ.",
-  "Invalid knowledge page.": "ਅਵੈਧ ਗਿਆਨ ਪੰਨਾ।"
+  "Invalid knowledge page.": "ਅਵੈਧ ਗਿਆਨ ਪੰਨਾ।",
+  "Password must contain between 8 and 20 characters": "ਪਾਸਵਰਡ ਵਿੱਚ 8 ਤੋਂ 20 ਅੱਖਰਾਂ ਦੇ ਵਿਚਕਾਰ ਹੋਣੇ ਚਾਹੀਦੇ ਹਨ",
+  "This reset link has expired or was already used. Request a new link.": "ਇਹ ਰੀਸੈਟ ਲਿੰਕ ਦੀ ਮਿਆਦ ਪੁੱਗ ਗਈ ਹੈ ਜਾਂ ਪਹਿਲਾਂ ਹੀ ਵਰਤੀ ਗਈ ਸੀ ਇੱਕ ਨਵੇਂ ਲਿੰਕ ਦੀ ਬੇਨਤੀ ਕਰੋ।",
+  "Use 8-20 characters, without spaces at the beginning or end.": "ਸ਼ੁਰੂ ਜਾਂ ਅੰਤ ਵਿੱਚ ਖਾਲੀ ਥਾਂਵਾਂ ਤੋਂ ਬਿਨਾਂ, 8-20 ਅੱਖਰਾਂ ਦੀ ਵਰਤੋਂ ਕਰੋ।",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ਜੇ ਕੋਈ ਖਾਤਾ ਇਸ ਈਮੇਲ ਪਤੇ ਦੀ ਵਰਤੋਂ ਕਰਦਾ ਹੈ, ਤਾਂ ਅਸੀਂ ਇੱਕ ਪਾਸਵਰਡ ਰੀਸੈਟ ਲਿੰਕ ਭੇਜਾਂਗੇ. ਆਪਣੇ ਇਨਬਾਕਸ ਅਤੇ ਸਪੈਮ ਫੋਲਡਰ ਦੀ ਜਾਂਚ ਕਰੋ.",
+  "Supplier invoice number must be text of at most 100 characters.": "ਸਪਲਾਇਰ ਇਨਵੌਇਸ ਨੰਬਰ ਵੱਧ ਤੋਂ ਵੱਧ 100 ਅੱਖਰਾਂ ਦਾ ਟੈਕਸਟ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ.",
+  "Branch settings unavailable. Refresh before returning stock.": "ਸ਼ਾਖਾ ਸੈਟਿੰਗਾਂ ਉਪਲਬਧ ਨਹੀਂ ਹਨ ਸਟਾਕ ਵਾਪਸ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਤਾਜ਼ਾ ਕਰੋ।",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ਡੈਮੋ ਉਤਪਾਦਾਂ ਅਤੇ ਸੰਬੰਧਿਤ ਵਿਕਰੀ ਨੂੰ ਹਟਾ ਦਿੱਤਾ ਗਿਆ ਹੈ, ਜਿਸ ਵਿੱਚ ਮਿਸ਼ਰਤ ਵਿਕਰੀ ਸ਼ਾਮਲ ਹੈ. ਤੁਸੀਂ ਆਪਣੇ ਖੁਦ ਦੇ ਉਤਪਾਦਾਂ ਨਾਲ ਸ਼ੁਰੂਆਤ ਕਰ ਸਕਦੇ ਹੋ.",
+  "Enter a valid non-negative purchase rate.": "ਇੱਕ ਵੈਧ ਗੈਰ-ਨਕਾਰਾਤਮਕ ਖਰੀਦ ਦਰ ਦਰਜ ਕਰੋ।",
+  "Purchase not found in this branch.": "ਖਰੀਦ ਇਸ ਸ਼ਾਖਾ ਵਿੱਚ ਨਹੀਂ ਮਿਲੀ।"
 }

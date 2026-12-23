@@ -11,7 +11,7 @@ function setup(enabled = true, rows = null) {
  const w = dom.window; const $ = require('jquery')(w); w.$ = $;
  let saved = [{ id: 'lunch', name: 'Lunch', hours: { mon: [{ open: 720, close: 930 }] } }];
  const requests = [], alerts = [];
- w.PosnicPro = { i18n: { t: (k,v) => v }, local: { get: k => k === 'table_options' ? (enabled ? 'enable' : 'disable') : '$' },
+ w.PosnicPro = { authority: require('./helpers/ui-authority'), i18n: { t: (k,v) => v }, local: { get: k => k === 'table_options' ? (enabled ? 'enable' : 'disable') : '$' },
  alert: (...v) => alerts.push(v), convertDate: v => v, listSort: { value: () => '' },
  get: (p, cb) => cb({ type: 'success', data: p.url === 'setting/getTableOrderAll' ? [{ tableorder_value: '4' }] : (p.url === 'sales/servingPeriods' ? { restaurant_enabled: true, serving_periods: saved } : { values: { menu_dayparts: saved } }) }),
  put: (p, cb) => { saved = JSON.parse(p.data).menu_dayparts; cb({ type: 'success' }); },
