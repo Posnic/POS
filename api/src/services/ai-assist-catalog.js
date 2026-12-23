@@ -233,7 +233,7 @@ function parse(question) {
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
   const taxSuffix = text.match(
-    /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
+    /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
   );
   if (taxSuffix?.[3] && taxSuffix[4] && /^(?:add|create) /i.test(text))
     return { kind: 'create', setup: true, conflictingTax: true };
