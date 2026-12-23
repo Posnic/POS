@@ -256,7 +256,7 @@ async function create(req, deps = {}) {
             view_item_id: itemId,
             item_name: saved.name,
             item_barcode_id: saved.barcode_id,
-            process: 'Mobile opening stock',
+            process: deps.quickStockFactor ? 'Quick Stock opening' : 'Mobile opening stock',
             reference: b.id,
             action: 'Add',
             stocklog: true,

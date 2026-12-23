@@ -247,6 +247,7 @@ test('Quick Stock gates, exact lookup, opening, retry, concurrent receipts, redu
     /Manager/
   );
   await quick.save(req);
+  assert.equal((await db.collection('stocklogs').findOne({})).process, 'Quick Stock opening');
   assert.equal((await lookup('00001')).rows[0].quantity, 12000);
   await db.collection('items').updateOne({}, { $set: { barcodes: ['00002'] } });
   assert.equal((await lookup('00002')).exact, true);
