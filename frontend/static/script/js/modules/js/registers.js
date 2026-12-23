@@ -196,6 +196,13 @@ PosnicPro.registers = {
                     PosnicPro.registers.cashReportRegister(id);
                 }));
             notice.prependTo(loader);
+            // Hiding the tally can leave Retry underneath the fixed header.
+            // Keep the alert and its action together for pointer and keyboard users.
+            var retry = notice.find('button')[0];
+            if (retry && !document.querySelector('.modal.show')) {
+                retry.focus({preventScroll: true});
+                if (notice[0].scrollIntoView) notice[0].scrollIntoView({block: 'center'});
+            }
         }
         // Accept legacy numeric strings, but never show invalid money as zero.
         function money(value) {

@@ -277,7 +277,13 @@ test('a pending or unconfirmed count cannot be closed with the previous value', 
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 1);
   assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
+  let scrolled = null;
+  s.dom.window.HTMLElement.prototype.scrollIntoView = function (options) {
+    scrolled = [this.classList.contains('register-load-error'), options.block];
+  };
   s.writes[0][2]({status:0});
+  assert.deepEqual(scrolled, [true, 'center']);
+  assert.equal(s.dom.window.document.activeElement, s.$('.register-load-error button')[0]);
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 1);
   s.$('.register-load-error button').trigger('click');
