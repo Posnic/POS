@@ -260,7 +260,21 @@ router.post(
   wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
 );
 router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
-router.post('/returns/confirm', wrap(require('../services/mobile-returns').confirm));
+const managerLimit = rateLimit({
+  windowMs: 5 * 60000,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  skip: (req) => !req.body?.managerPin,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.tenantContext?.licenseId) + ':' + String(req.user._id),
+});
+router.post(
+  '/approvals/price',
+  managerLimit,
+  wrap(require('../services/mobile-approvals').approvePrice)
+);
+router.post('/returns/confirm', managerLimit, wrap(require('../services/mobile-returns').confirm));
 router.post('/customers/search', wrap(mobile.searchCustomers));
 router.get('/receipts', wrap(mobile.receipts));
 router.post('/delivery-status', wrap(mobile.deliveryStatus));

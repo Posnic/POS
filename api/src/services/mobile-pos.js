@@ -1,4 +1,6 @@
 'use strict';
+const choices = require('./mobile-choices');
+const approvals = require('./mobile-approvals');
 const provider = require('./mobile-razorpay');
 const inventoryEnabled = require('../utils/mobile-inventory-policy');
 
@@ -48,14 +50,7 @@ function settings(branch) {
     ...require('./branch-payments').read(branch),
   };
 }
-function configuredCurrency(branch) {
-  const value = branch.currency_value;
-  return (
-    (Array.isArray(value) ? value[0]?.currency_text : '') ||
-    String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
-    ''
-  );
-}
+const { configuredCurrency } = require('./branch-payments');
 function currency(branch) {
   const code = configuredCurrency(branch) || 'INR';
   if (
@@ -79,19 +74,14 @@ async function context(req, requireEnabled = true) {
   // Mobile collects against branch receiving accounts only. Do not infer eligibility
   // from the till's regional method defaults or the legacy INR display fallback.
   config.countryCode = require('../utils/branch-country')(branch);
+  config.canConfigureUpi = config.upiAvailable;
   config.upiAccounts =
-    config.countryCode === 'IN' &&
-    configuredCurrency(branch) === 'INR' &&
-    config.paymentMethods.includes('upi')
+    config.canConfigureUpi && config.paymentMethods.includes('upi')
       ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
       : [];
   if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
     config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
-  if (
-    config.countryCode === 'IN' &&
-    configuredCurrency(branch) === 'INR' &&
-    config.paymentMethods.includes('upi')
-  )
+  if (config.canConfigureUpi && config.paymentMethods.includes('upi'))
     config.gateway = provider.gateway(branch)?.account;
   config.upiAvailable = !!config.gateway || config.upiAccounts.length > 0;
   if (!config.upiAvailable)
@@ -168,6 +158,7 @@ function catalogueDiscount(row, listPrice) {
 function mapItem(row, options = {}) {
   const taxBps = Math.round(Number(row.tax || 0) * 100);
   const listPrice = minor(row.selling_price);
+  const config = choices.describe(row, options.choices);
   const discount = catalogueDiscount(row, listPrice);
   const price = discount?.price ?? listPrice;
   const code = String(row.plu_code || '');
@@ -179,6 +170,7 @@ function mapItem(row, options = {}) {
     /^(https?:\/\/|\/uploads\/)/.test(rawImage) && rawImage.length <= 2048 ? rawImage : undefined;
   return {
     id: id(row._id),
+    ...config,
     name: String(row.name || row.item_name || 'Item'),
     stockLocations: require('../helpers/stock-locations').read(row),
     ...(options.decimal && row.item_weight_machine_based
@@ -233,7 +225,8 @@ function mapItem(row, options = {}) {
         row.modifiers?.length ||
         row.variants?.length ||
         row.modifier_groups?.length ||
-        row.modifier_group_ids?.length ||
+        (row.modifier_group_ids?.length &&
+          (!config.groups || discount || row.item_weight_machine_based)) ||
         (row.item_weight_machine_based && (!options.decimal || !String(row.unit || '').trim()))
       ),
   };
@@ -256,7 +249,9 @@ async function bootstrap(req) {
   );
   const paged = req.query?.catalogue === 'paged';
   const catalogue = require('./mobile-catalogue');
-  const itemMapper = (row) => mapItem(row, { decimal: req.query?.quantity === 'fixed3' });
+  const config = req.query?.options === '1' ? await choices.options(req.db, c) : undefined;
+  const itemMapper = (row) =>
+    mapItem(row, { decimal: req.query?.quantity === 'fixed3', choices: config });
   const manifest = paged ? await catalogue.prepare(req.db, c, itemMapper) : null;
   const rows = paged
     ? []
@@ -318,6 +313,7 @@ async function bootstrap(req) {
       customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: canAdjust(req.user),
+      managerPrice: approvals.canRequestPrice(req.user),
       splitUpi:
         c.branch.enable_multi_payment === true &&
         c.config.paymentMethods.includes('cash') &&
@@ -412,7 +408,7 @@ async function cataloguePage(req) {
     items: saved.items,
   };
 }
-function validateSale(sale, grant, c, grants = new Map()) {
+function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) {
   if (grant.shop.permissions.sell !== true) fail('Selling is not permitted.', 403);
   if (
     !sale ||
@@ -435,6 +431,7 @@ function validateSale(sale, grant, c, grants = new Map()) {
     fail('A sale needs 1 to 500 lines.');
   let total = 0,
     tax = 0;
+  const configuredIds = new Set();
   const lines = sale.cart.lines.map((line) => {
     if (
       !Number.isSafeInteger(line.price) ||
@@ -453,6 +450,11 @@ function validateSale(sale, grant, c, grants = new Map()) {
     if (!lineGrant || at > +lineGrant.until || at < +lineGrant.issued - 60000)
       fail('This cart line has expired. Review its catalogue price.', 409);
     const item = line.itemId ? lineGrant.items.find((i) => i.id === line.itemId) : null;
+    const resolved = choices.resolve(item, line);
+    if (resolved) {
+      if (configuredIds.has(line.id)) fail('Duplicate option line.', 409);
+      configuredIds.add(line.id);
+    }
     if (line.adjustment !== undefined) {
       const a = line.adjustment;
       if (
@@ -467,10 +469,12 @@ function validateSale(sale, grant, c, grants = new Map()) {
         typeof a.reason !== 'string' ||
         !a.reason.trim() ||
         a.reason.length > 120 ||
-        !grant.shop.permissions.priceOverride ||
-        !lineGrant.shop.permissions.priceOverride ||
-        !allowedPrice(line, grant.shop.discountLimit) ||
-        !allowedPrice(line, lineGrant.shop.discountLimit)
+        (approved.has(a.approval)
+          ? !grant.shop.permissions.managerPrice || !lineGrant.shop.permissions.managerPrice
+          : !grant.shop.permissions.priceOverride ||
+            !lineGrant.shop.permissions.priceOverride ||
+            !allowedPrice(line, grant.shop.discountLimit) ||
+            !allowedPrice(line, lineGrant.shop.discountLimit))
       )
         fail('Price adjustment requires approval at the till.', 403);
     }
@@ -479,7 +483,7 @@ function validateSale(sale, grant, c, grants = new Map()) {
       (!item ||
         !item.active ||
         item.requiresConfiguration ||
-        (!line.adjustment && item.price !== line.price) ||
+        (!resolved && !line.adjustment && item.price !== line.price) ||
         item.taxBps !== line.taxBps ||
         item.taxInclusive !== line.taxInclusive)
     )
@@ -519,7 +523,8 @@ function validateSale(sale, grant, c, grants = new Map()) {
     tax += part;
     return {
       ...line,
-      name: item?.name || line.name.trim(),
+      name: resolved?.name || item?.name || line.name.trim(),
+      modifiers: resolved?.modifiers || null,
       unit: item?.unit || 'qty',
       amount,
       taxAmount: part,
@@ -631,6 +636,8 @@ async function ingest(req, dependencies = {}) {
     localId = req.body?.idempotencyKey;
   if (typeof localId !== 'string' || !/^[A-Za-z0-9_-]{6,80}$/.test(localId) || sale?.id !== localId)
     fail('Invalid sale identity.');
+  if (localId.startsWith('exchange_') && !dependencies.prepareExchange)
+    fail('Reserved sale identity.', 409);
   const automatic =
     ['upi', 'split'].includes(sale.payment?.method) && sale.payment.status === 'awaiting-provider';
   if (automatic !== (dependencies.collectUpi === true))
@@ -643,6 +650,7 @@ async function ingest(req, dependencies = {}) {
   const digest = hash(canonical(immutable));
   const journal = req.db.collection('mobile_sales');
   let intent = await journal.findOne({ _id: key });
+  if (intent && dependencies.prepareExchange) fail('Exchange already submitted.', 409);
   if (intent && id(intent.userId) !== id(c.userId))
     fail('Sale belongs to another staff member.', 403);
   if (intent && intent.digest !== digest)
@@ -676,10 +684,17 @@ async function ingest(req, dependencies = {}) {
       (!c.config.quickSale || !allowed(req.user, 'pos', 'quick_sale'))
     )
       fail('Quick sales are not permitted for this user.', 403);
+    const approved =
+      Array.isArray(sale.cart?.lines) && sale.cart.lines.length <= 500
+        ? await approvals.checkPrices(req, c, sale)
+        : new Set();
     if (
       Array.isArray(sale.cart?.lines) &&
       sale.cart.lines.some(
-        (l) => l?.adjustment && (!canAdjust(req.user) || !allowedPrice(l, maxDiscount(req.user)))
+        (l) =>
+          l?.adjustment &&
+          !approved.has(l.adjustment.approval) &&
+          (!canAdjust(req.user) || !allowedPrice(l, maxDiscount(req.user)))
       )
     )
       fail('Price adjustment requires approval at the till.', 403);
@@ -724,7 +739,7 @@ async function ingest(req, dependencies = {}) {
     const catalogue = require('./mobile-catalogue');
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
-    const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])));
+    const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])), approved);
     let selectedCustomer;
     if (sale.cart.customer?.id.startsWith('branch_')) {
       if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
@@ -759,6 +774,7 @@ async function ingest(req, dependencies = {}) {
       branchId: c.branchId,
       userId: c.userId,
     };
+    if (dependencies.prepareExchange) return intent;
     try {
       await journal.insertOne(intent);
     } catch (e) {
@@ -824,12 +840,14 @@ async function finish(db, intent, c, deps = {}) {
       total: line.amount / 100,
       item_id: line.itemId || '',
       item_name: line.name,
+      ...(line.modifiers ? { modifiers: line.modifiers, line_id: line.id } : {}),
       ...(line.adjustment
         ? {
             mobile_price_review: {
               original: line.adjustment.original / 100,
               price: line.price / 100,
               reason: line.adjustment.reason.trim(),
+              ...(line.adjustment.approval ? { approval: line.adjustment.approval } : {}),
               staff: c.userId,
             },
           }
@@ -939,7 +957,8 @@ async function finish(db, intent, c, deps = {}) {
           : sale.payment.method === 'card'
             ? 'Staff-confirmed Card: ' + String(sale.payment.reference || '').slice(0, 100)
             : '',
-      sales_description: 'Mobile POS ' + sale.receipt,
+      sales_description:
+        'Mobile POS ' + sale.receipt + (intent.exchangeReturn ? ' / ' + intent.exchangeReturn : ''),
       printing_address: c.branch.printing_address || '',
     });
     try {
@@ -1123,6 +1142,7 @@ async function receipts(req) {
             $project: {
               _id: 0,
               sales_id: 1,
+              mobileReviews: '$return_refund_transactions.mobile_review_id',
               returnIds: {
                 $map: {
                   input: { $ifNull: ['$items_return', []] },
@@ -1138,6 +1158,7 @@ async function receipts(req) {
     },
     {
       $set: {
+        mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
       },
@@ -1159,18 +1180,72 @@ async function receipts(req) {
       { $limit: 51 }
     );
   }
-  pipeline.push({ $project: { sale: 1, lines: 1, created: 1, billNumber: 1, returnIds: 1 } });
+  pipeline.push({
+    $project: {
+      sale: 1,
+      mobileReviews: 1,
+      exchangeFor: 1,
+      exchangeReturn: 1,
+      lines: 1,
+      created: 1,
+      billNumber: 1,
+      returnIds: 1,
+    },
+  });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
+  const canReturn = (row) =>
+    row.sale.payment.method === 'cash' ||
+    (req.query?.digital === '1' &&
+      require('./mobile-digital-refunds').refundable(row.sale.payment) &&
+      row.sale.payment.gatewayId === c.config.gateway?.id);
+  const refunds =
+    req.query?.digital === '1'
+      ? await req.db
+          .collection('mobile_return_reviews')
+          .find(
+            {
+              license: c.license,
+              branchId: c.branchId,
+              userId: c.userId,
+              device: req.handsetDevice,
+              journal: { $in: page.map((r) => r._id) },
+              $or: [
+                { state: { $in: ['settling', 'exchanging'] } },
+                {
+                  state: 'processing',
+                  _id: {
+                    $in: page
+                      .flatMap((r) => r.mobileReviews || [])
+                      .filter((v) => typeof v === 'string' && /^[a-f0-9]{24}$/.test(v))
+                      .map(oid),
+                  },
+                },
+              ],
+            },
+            { projection: { outcome: 1, journal: 1, recovery: 1 } }
+          )
+          .toArray()
+      : [];
+  const pending = new Map(
+    refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
+  );
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
-      ...(row.sale.payment.method === 'cash' &&
-      require('./mobile-returns').eligible(req.user, c.branch)
-        ? { returnJournal: row._id, returnIds: (row.returnIds || []).map(String) }
+      ...(row.exchangeReturn
+        ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
+        : {}),
+      ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
+      ...(canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+        ? {
+            canExchange: true,
+            returnJournal: row._id,
+            returnIds: (row.returnIds || []).map(String),
+          }
         : {}),
       receipt: row.sale.receipt,
       ...(row.billNumber ? { billNumber: row.billNumber } : {}),
@@ -1180,6 +1255,9 @@ async function receipts(req) {
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.status === 'verified'
+        ? { verifiedUpi: row.sale.payment.reference }
+        : {}),
       ...(row.sale.payment.method === 'split'
         ? { cashAmount: row.sale.payment.cashAmount, upiAmount: row.sale.payment.upiAmount }
         : {}),
@@ -1192,9 +1270,9 @@ async function receipts(req) {
         price: line.price,
         ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
         ...(line.itemId &&
-        row.sale.payment.method === 'cash' &&
+        canReturn(row) &&
         require('./mobile-returns').eligible(req.user, c.branch)
-          ? { returnKey: String(line.itemId) }
+          ? { returnKey: line.modifiers ? line.id : String(line.itemId) }
           : {}),
         ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),

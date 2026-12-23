@@ -887,6 +887,7 @@
 ["post","/mobile/v1/sales","post_mobile_v1_sales"],
 ["post","/mobile/v1/upi","post_mobile_v1_upi"],
 ["post","/mobile/v1/returns/preview","post_mobile_v1_returns_preview"],
+["post","/mobile/v1/approvals/price","post_mobile_v1_approvals_price"],
 ["post","/mobile/v1/returns/confirm","post_mobile_v1_returns_confirm"],
 ["post","/mobile/v1/customers/search","post_mobile_v1_customers_search"],
 ["get","/mobile/v1/receipts","get_mobile_v1_receipts"],
