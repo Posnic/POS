@@ -425,7 +425,23 @@ async function run(){
             }
             await page.keyboard.press('Enter');
             const typed=performance.now();
-            await page.waitForSelector('#kb-save:enabled');
+            // A hidden desktop window can delay automation polls long after the
+            // real button is enabled. Observe its DOM state, then send the same keys.
+            await page.evaluate(()=>new Promise((resolve,reject)=>{
+                const observer=new MutationObserver(check);
+                const timeout=setTimeout(()=>{
+                    observer.disconnect();
+                    reject(Error('Save never became available after scan'));
+                },30000);
+                function check(){
+                    if(!document.querySelector('#kb-save:enabled'))return;
+                    clearTimeout(timeout);
+                    observer.disconnect();
+                    resolve();
+                }
+                observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});
+                check();
+            }));
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
             await page.keyboard.down('Shift');
