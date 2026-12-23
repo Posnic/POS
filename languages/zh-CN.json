@@ -6275,5 +6275,12 @@
   "lang_seller_required": "必须选择销售员。收银员仍保持登录。",
   "lang_seller_optional": "收银员仍保持登录。",
   "lang_seller_unassign": "暂不分配",
-  "lang_move": "移动"
+  "lang_move": "移动",
+  "lang_seller_replace": "将 {previous} 替换为 {next} 吗？",
+  "lang_seller_none": "未分配",
+  "lang_seller_check": "检查销售员",
+  "lang_seller_invalid": "销售员不存在或已停用。请重新选择。",
+  "lang_seller_unavailable": "销售团队不可用。请重新加载销售页面。",
+  "lang_seller_inactive": "之前的销售员已停用。请重新选择。",
+  "lang_seller_short_query": "姓名、编号或工牌"
 }

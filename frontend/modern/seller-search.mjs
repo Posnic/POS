@@ -112,7 +112,12 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
             list.setAttribute('aria-busy',String(value));
             draw();
         },
-        open(){input.setAttribute('aria-expanded','true');draw();},
+        open(){
+            input.placeholder=picker.clientWidth<360?t('lang_seller_short_query','Name, code or badge'):
+                t('lang_seller_query','Name, code or badge');
+            input.setAttribute('aria-expanded','true');
+            draw();
+        },
         close(){
             input.setAttribute('aria-expanded','false');
             input.removeAttribute('aria-activedescendant');

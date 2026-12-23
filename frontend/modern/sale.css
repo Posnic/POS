@@ -1806,3 +1806,9 @@
     .modern-sale #seller-selection .seller-search .seller-guide { font-size:.8rem; }
     .modern-sale #seller-selection .seller-options span { display:none; }
 }
+@media(max-width:380px){
+    .modern-sale #seller-selection .seller-search header { align-items:flex-start; flex-wrap:nowrap; }
+    .modern-sale #seller-selection .seller-search header strong { min-width:0; }
+    .modern-sale #seller-selection .seller-search header button { padding-inline:4px; font-size:.8rem; }
+    .modern-sale #seller-selection .seller-query { padding-inline:8px; gap:6px; }
+}

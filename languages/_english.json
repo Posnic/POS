@@ -6093,5 +6093,12 @@
   "lang_seller_required": "Seller required · Cashier stays signed in.",
   "lang_seller_optional": "Cashier stays signed in.",
   "lang_seller_unassign": "Leave unassigned",
-  "lang_move": "Move"
+  "lang_move": "Move",
+  "lang_seller_replace": "Replace {previous} with {next}?",
+  "lang_seller_none": "Unassigned",
+  "lang_seller_check": "Check seller",
+  "lang_seller_invalid": "Unknown or inactive seller. Choose again.",
+  "lang_seller_unavailable": "Sales Team unavailable. Reload the sale.",
+  "lang_seller_inactive": "Previous salesperson is inactive. Choose again.",
+  "lang_seller_short_query": "Name, code or badge"
 }

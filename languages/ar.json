@@ -6353,5 +6353,12 @@
   "lang_seller_required": "اختيار البائع مطلوب. يبقى أمين الصندوق مسجلاً.",
   "lang_seller_optional": "يبقى أمين الصندوق مسجلاً.",
   "lang_seller_unassign": "بدون تعيين",
-  "lang_move": "تنقّل"
+  "lang_move": "تنقّل",
+  "lang_seller_replace": "استبدال {previous} بـ {next}؟",
+  "lang_seller_none": "غير معيّن",
+  "lang_seller_check": "تحقق من البائع",
+  "lang_seller_invalid": "البائع غير معروف أو غير نشط. اختر من جديد.",
+  "lang_seller_unavailable": "فريق المبيعات غير متاح. أعد تحميل البيع.",
+  "lang_seller_inactive": "البائع السابق غير نشط. اختر من جديد.",
+  "lang_seller_short_query": "الاسم أو الرمز أو البطاقة"
 }

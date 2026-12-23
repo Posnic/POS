@@ -12,7 +12,7 @@
     const input = document.createElement("input");
     input.placeholder = "Scan badge or type code";
     input.setAttribute("aria-label", input.placeholder);
-    input.className = "form-control";
+    if (!view) input.className = "form-control";
     input.autocomplete = "off";
     const message = document.createElement("small");
     message.setAttribute("role", "status");
@@ -161,7 +161,8 @@
         caption.append(badge);
       }
       clear.hidden = !p || mode === "required";
-      trigger.title = p ? p.name + " · " + p.code : "Scan a salesperson badge or choose a seller";
+      trigger.title = p ? p.name + " · " + p.code :
+        view ? t("lang_seller_query", "Name, code or badge") : "Scan a salesperson badge or choose a seller";
       trigger.classList.toggle("assigned", !!p);
       trigger.classList.remove("invalid");
       control.selected = p;
@@ -178,11 +179,13 @@
         selected &&
         selected.code !== p?.code &&
         !host.confirm(
-          "Replace " +
-            selected.name +
-            " with " +
-            (p?.name || "Unassigned") +
-            "?",
+          t("lang_seller_replace", "Replace {previous} with {next}?").replace(
+            /\{(previous|next)\}/g,
+            (_, field) => {
+              const name = field === "previous" ? selected.name : p?.name || t("lang_seller_none", "Unassigned");
+              return view ? "\u2068" + name + "\u2069" : name;
+            },
+          ),
         )
       ) {
         apply(selected);
@@ -202,7 +205,7 @@
       pending = false;
       invalid = true;
       clear.hidden = !mode || mode === "required";
-      caption.textContent = "Check seller";
+      caption.textContent = t("lang_seller_check", "Check seller");
       trigger.title = text;
       trigger.classList.remove("assigned");
       trigger.classList.add("invalid");
@@ -224,23 +227,23 @@
           return;
         }
         queuedBadge = code;
-        caption.textContent = "Checking…";
-        message.textContent = "Checking salesperson…";
+        caption.textContent = t("lang_checking", "Checking...");
+        message.textContent = t("lang_checking", "Checking...");
         return;
       }
       const id = ++generation;
       pending = true;
       clear.hidden = true;
-      caption.textContent = "Checking…";
+      caption.textContent = t("lang_checking", "Checking...");
       trigger.classList.remove("assigned", "invalid");
       control.disabled = true;
       input.value = "";
-      message.textContent = "Checking salesperson…";
+      message.textContent = t("lang_checking", "Checking...");
       const reject = () => {
         if (id === generation) {
           control.disabled = false;
           if (!mount.contains(trigger)) return;
-          error("Unknown or inactive seller. Choose again.");
+          error(t("lang_seller_invalid", "Unknown or inactive seller. Choose again."));
           openPicker();
         }
       };
@@ -267,7 +270,7 @@
       { url: "sales-team/lookup", data: {} },
       function (res) {
         if (!mount.contains(trigger)) return;
-        if (!res.data?.people) return error("Reload Sales Team.");
+        if (!res.data?.people) return error(t("lang_seller_unavailable", "Sales Team unavailable. Reload the sale."));
         ({ people, mode } = res.data);
         const browsing = view && picker.open;
         control.load(people, mode);
@@ -278,12 +281,12 @@
           const prior = people.find((p) => p.id === previous.id);
           apply(prior);
           if (previous.id && !prior)
-            error("Previous salesperson is inactive. Choose again.");
+            error(t("lang_seller_inactive", "Previous salesperson is inactive. Choose again."));
         }
         if (earlyScan) scan(earlyScan);
         else if (browsing) openPicker();
       },
-      () => error("Sales Team unavailable. Reload the sale."),
+      () => error(t("lang_seller_unavailable", "Sales Team unavailable. Reload the sale.")),
     );
     function valid() {
       if (
@@ -294,8 +297,8 @@
       )
         return true;
       message.textContent = pending
-        ? "Checking salesperson…"
-        : "Choose a valid salesperson.";
+        ? t("lang_checking", "Checking...")
+        : t("lang_choose_a_valid_salesperson_before_payment", "Choose a valid salesperson before payment.");
       openPicker();
       return false;
     }
@@ -311,7 +314,7 @@
         pending || invalid || input.value.trim()
           ? "!invalid"
           : selected?.badge || selected?.code || "",
-      label: () => selected?.name || "Unassigned",
+      label: () => selected?.name || t("lang_seller_none", "Unassigned"),
     };
   };
 })(window);
