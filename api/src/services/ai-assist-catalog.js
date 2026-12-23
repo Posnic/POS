@@ -52,6 +52,17 @@ const aliases = new Map([
   ['£', 'GBP'],
 ]);
 
+// A second monetary amount must not become part of a new product's name.
+function containsPrice(name) {
+  const money =
+    /(?:\b(rs\.?|rupees?|[a-z]{3})|([$₹€£]))\s*\d+(?:\.\d+)?\b|\b\d+(?:\.\d+)?\s*(?:(rs\.?|rupees?|[a-z]{3})\b|([$₹€£]))/gi;
+  for (const match of name.matchAll(money)) {
+    const token = (match[1] || match[2] || match[3] || match[4]).toUpperCase();
+    if (token === '$' || aliases.has(token) || knownCurrencies.has(token)) return true;
+  }
+  return false;
+}
+
 function parse(question) {
   const command = require('./ai-assist-catalog-language').catalogCommand(question);
   if (command) return command;
@@ -221,10 +232,13 @@ function parse(question) {
     text.match(
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
-  if (tax) return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const taxSuffix = text.match(
     /(?:\s+(including|inclusive of|inclusive|with|plus|exclusive of|excluding)\s+|\s*(\+)\s*)(?:(\d+(?:\.\d+)?)\s*%\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*%)?[.!]?$/i
   );
+  if (taxSuffix?.[3] && taxSuffix[4] && /^(?:add|create) /i.test(text))
+    return { kind: 'create', setup: true, conflictingTax: true };
+  if (tax && !containsPrice(tax[1]))
+    return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
     taxSuffix && /^(?:plus|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
   let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
@@ -271,6 +285,7 @@ function parse(question) {
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
   const name = match[2].trim();
+  if (kind === 'create' && containsPrice(name)) return { kind, setup: true };
   if (
     kind === 'create' &&
     (/\b(?:to|on) (?:(?:my|the|this|current|a|an) )*(?:cart|basket|bill|sale|order|invoice|ticket|table|kot)\b/i.test(
@@ -1040,6 +1055,9 @@ async function propose(req, question, op) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
+      create: op.conflictingTax
+        ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+        : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
       group_pricing:
         'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
       seasonal_coupon:

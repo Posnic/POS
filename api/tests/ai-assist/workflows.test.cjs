@@ -5688,6 +5688,29 @@ test('unmatched operational questions do not become a shop total or a manual exc
   }
   const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
 });
+test('outlet default tax keeps multiple prices and conflicting rates out of automatic item creation',async()=>{
+  await setMode('auto');
+  const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
+  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  for(const question of ['Add Lime Rs40 and Cola Rs50 plus tax','Add Tea Rs15, Coffee Rs30 plus tax',
+    'Add Tea 15rs and Coffee 30rs plus tax','Add Milk ₹25 & Juice ₹40 including tax',
+    'Add Juice Rs50 plus 5% tax 18%']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'catalog_setup',question);assert.equal(reply.proposal,undefined);
+    assert.match(reply.answer,/Nothing was added/);
+  }
+  assert.equal(await db.collection('items').countDocuments(scope),0);
+  assert.equal(await db.collection('assist_proposals').countDocuments(scope),0);
+  await db.collection('grouptax').insertOne({...scope,name:'Exempt',rate:0});
+  const override=await ask('Add Lime Rs40 plus tax 0%');
+  assert.equal(override.review_details.additionalTax,'Exempt (0%)');
+  const applied=await post('reviews/'+override.proposal+'/confirm');
+  assert.equal((await db.collection('items').findOne({...scope,_id:new ObjectId(applied.itemId)})).tax,0);
+  const saved=await ask('Add Salt and Pepper 500ml Rs30 plus tax');
+  assert.equal(saved.intent,'catalog_created');
+  assert.equal((await db.collection('items').findOne({...scope,_id:new ObjectId(saved.itemId)})).name,'Salt and Pepper 500ml');
+});
+
 test('outlet default tax follows sales into item creation and reports the saved rate',async()=>{
   await setMode('auto');
   const taxes=db.collection('grouptax');
