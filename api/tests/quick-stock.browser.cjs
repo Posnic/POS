@@ -133,6 +133,8 @@ test('scan, create and continuously receive through the browser and inventory se
   }
   assert.equal(await page.inputValue('[name=cost]'), '2');
   assert.equal(await db.collection('items').countDocuments(), 0);
+  const preview = await page.locator('[data-id=preview]').boundingBox();
+  assert.ok(preview.width >= 140 && preview.height >= 40);
   await screenshot('create');
   await enter('24');
   lookups.length = 0;

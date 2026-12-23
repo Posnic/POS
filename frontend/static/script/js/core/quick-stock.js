@@ -264,7 +264,7 @@
       panel.innerHTML = `<form><div class="qs-row qs-item"><div class="qs-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5V13"/></svg></div><div class="qs-grow"><strong data-id="name"></strong><span class="qs-meta" data-id="meta"></span></div><button ${create ? 'hidden' : ''} class="qs-print" type="button" aria-label="Print labels" data-t-aria-label="lang_print_labels" data-id="print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg><span><lang class="lang_print_labels">Print labels</lang></span></button></div>
 ${
   create
-    ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" enterkeyhint="next" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" style="width:140px;height:52px"></svg></div>
+    ? `<div class="qs-row qs-fields"><label>Item name *<input name="title" enterkeyhint="next" required maxlength="160"></label><label>Barcode<input name="barcode" maxlength="128"></label><svg data-id="preview" aria-hidden="true"></svg></div>
 <div class="qs-row qs-fields"><label>Category<select name="category"></select></label><label>Tax<select name="tax"></select></label><label>Unit<select name="unit"></select></label></div>`
     : ''
 }<div class="qs-receive" ${create ? 'style="margin-top:18px"' : ''}>
@@ -295,7 +295,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
           el('preview').replaceChildren();
           if (f.barcode.value && window.JsBarcode)
             try {
-              window.JsBarcode(el('preview'), f.barcode.value, { height: 36 });
+              window.JsBarcode(el('preview'), f.barcode.value, { height: 60, displayValue: false, margin: 6 });
             } catch {
               el('preview').replaceChildren();
             }
@@ -564,6 +564,7 @@ ${create ? `<details style="margin-top:16px"><summary>More Item Details</summary
       function focusField(field) {
         field.focus();
         field.select();
+        field.scrollIntoView({ block: 'nearest' });
       }
       function resumeEntry() {
         if (create && !f.title.value.trim()) return focusField(f.title);
