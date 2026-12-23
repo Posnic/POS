@@ -42,6 +42,19 @@ module.exports=async(page,{db})=>{
         const rows=classic?'#sales_new_items_tbody tr[id^="touch_row_"]':'.lines > div';
         await page.waitForSelector(trigger,{visible:true});
         await page.waitForSelector(classic?'#classic-salesperson select:enabled':'.seller-query input:not([readonly])');
+        if(layout==='keyboard'){
+            await page.waitForFunction(()=>document.querySelector('#product-query').placeholder.includes('seller badge'));
+            const mode=await page.$('#barcode-mode');
+            if(mode && await mode.evaluate(el=>!el.hidden && !el.disabled)){
+                await page.click('.kb-extra summary');
+                await page.click('#barcode-mode');
+                await page.waitForFunction(()=>document.querySelector('#product-query').placeholder==='Scan a barcode or seller badge');
+                await page.click('#barcode-mode');
+                await page.waitForFunction(()=>document.querySelector('#product-query').placeholder.includes('item name'));
+                await page.click('.kb-extra summary');
+            }
+            assert.match(await page.$eval(input,el=>el.getAttribute('aria-description')),/seller badge/);
+        }
         requests.length=0;
         await page.focus(input);
         await type(first);

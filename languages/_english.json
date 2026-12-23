@@ -6099,5 +6099,7 @@
   "lang_seller_invalid": "Unknown or inactive seller. Choose again.",
   "lang_seller_unavailable": "Sales Team unavailable. Reload the sale.",
   "lang_seller_inactive": "Previous salesperson is inactive. Choose again.",
-  "lang_seller_short_query": "Name, code or badge"
+  "lang_seller_short_query": "Name, code or badge",
+  "lang_scan_badge_item": "Scan an item or seller badge, or type an item name",
+  "lang_scan_badge_barcode": "Scan a barcode or seller badge"
 }

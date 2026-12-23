@@ -6360,5 +6360,7 @@
   "lang_seller_invalid": "Unbekannte oder inaktive Verkaufsperson. Erneut auswählen.",
   "lang_seller_unavailable": "Verkaufsteam nicht verfügbar. Verkauf neu laden.",
   "lang_seller_inactive": "Die vorige Verkaufsperson ist inaktiv. Erneut auswählen.",
-  "lang_seller_short_query": "Name, Code, Ausweis"
+  "lang_seller_short_query": "Name, Code, Ausweis",
+  "lang_scan_badge_item": "Artikel oder Verkaufsausweis scannen oder Artikelnamen eingeben",
+  "lang_scan_badge_barcode": "Barcode oder Verkaufsausweis scannen"
 }

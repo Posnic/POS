@@ -6360,5 +6360,7 @@
   "lang_seller_invalid": "البائع غير معروف أو غير نشط. اختر من جديد.",
   "lang_seller_unavailable": "فريق المبيعات غير متاح. أعد تحميل البيع.",
   "lang_seller_inactive": "البائع السابق غير نشط. اختر من جديد.",
-  "lang_seller_short_query": "الاسم أو الرمز أو البطاقة"
+  "lang_seller_short_query": "الاسم أو الرمز أو البطاقة",
+  "lang_scan_badge_item": "امسح رمز الصنف أو بطاقة البائع، أو اكتب اسم الصنف",
+  "lang_scan_badge_barcode": "امسح الباركود أو بطاقة البائع"
 }
