@@ -301,6 +301,8 @@ $(function () {
         field.val('').trigger('input').focus();
     });
     $('#sales_new_item_name').autocomplete({
+        appendTo: '#catalogue-search',
+        width: '100%',
         deferRequestBy: 120,
         lookup: function (query, done) {
             var result = {};
@@ -332,20 +334,14 @@ $(function () {
             const currency = catalogueText(catalogueCurrency());
             const sellingPrice = Number(suggestion.data.selling_price) || 0;
             const price = cataloguePrice(suggestion.data);
-            var final_price = '<span class="suggestion-price pull-right">' + currency + '&nbsp;' + price.toFixed(2) + '</span>';
-            var del_price = '<div class="pull-right font-12" style="margin-top:-20px;"><del>' + currency + '&nbsp;' + sellingPrice.toFixed(2) + '</del></div>';
-
-            if (sellingPrice.toFixed(2) === price.toFixed(2)) {
-                del_price = '<span style="display:none;"></span>';
-            }
-
-            var action = '' + final_price + '' +
-                    '' + del_price + '';
-            var image_path = (data !== "item.svg") ? data : 'static/images/default/item.svg';
-            return '<img loading="lazy" decoding="async" src="' + image_path + '" height="40" width="40" style="border-radius: 25%;" /> ' +
-                    '<div class="suggestion-name">' +
-                    $.Autocomplete.formatResult(suggestion, currentValue) +
-                    '</div><span>' + action + '</span>';
+            const previous = sellingPrice.toFixed(2) === price.toFixed(2) ? '' :
+                '<del>' + currency + '&nbsp;' + sellingPrice.toFixed(2) + '</del>';
+            const image = data && data !== 'item.svg' ? data : 'static/images/default/item.svg';
+            const thumbnail = $('<img>', {src: image, alt: '', width: 40, height: 40})[0].outerHTML;
+            return thumbnail + '<span class="catalogue-name" dir="auto">' +
+                $.Autocomplete.formatResult(suggestion, currentValue) +
+                '</span><span class="catalogue-price">' + previous + '<bdi>' + currency +
+                '&nbsp;' + price.toFixed(2) + '</bdi></span>';
         }
     });
 });

@@ -5,7 +5,7 @@ module.exports=async(page,{db})=>{
  assert.equal(await db.collection('branches').countDocuments({branch_name:'Test Bakery'}),1);
  const items=db.collection('items');
  const {_id,...template}=await items.findOne({name:'Croissant'});
- const fake=Array.from({length:55},(_,n)=>({...template,name:'Scone '+(n+1),itemid:'SC-'+n,selling_price:200+n}));
+ const fake=Array.from({length:55},(_,n)=>({ ...template,barcodes:[],short_code:'SC-'+n,name:'Scone '+(n+1),itemid:'SC-'+n,selling_price:200+n}));
  fake[0].name=fake[1].name='Sesame & Oat';
  fake[2].name='A+B & Tea';
  await items.insertMany(fake);
@@ -52,6 +52,15 @@ module.exports=async(page,{db})=>{
  await clear();
  await search('8123000001199');await total(1);
  await page.setViewport({width:360,height:720});
+ await page.waitForSelector('.autocomplete-suggestion',{visible:true});
+ await page.waitForFunction(()=>document.querySelector('.rightbar').getBoundingClientRect().left===0);
+ const aligned=await page.evaluate(()=>{
+   const form=document.querySelector('#catalogue-search').getBoundingClientRect();
+   const list=document.querySelector('.autocomplete-suggestions').getBoundingClientRect();
+   return Math.abs(list.left-form.left)<2 && Math.abs(list.top-form.bottom)<2 &&
+     list.width>=form.width-2 && list.right<=innerWidth;
+ });
+ assert.equal(aligned,true);
  await snap('narrow');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
  await page.focus(input);await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.press('Backspace');await total(59);
