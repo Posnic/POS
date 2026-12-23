@@ -444,7 +444,9 @@ async function run(){
             }
             await page.keyboard.press('Enter');
             const typed=performance.now();
-            await page.waitForSelector('#kb-save:enabled');
+            // Observe the actual enabled state without waiting for a hidden
+            // Electron window's next animation frame. The deadline includes reset.
+            await page.waitForFunction(()=>!!document.querySelector('#kb-save:enabled'),{polling:'mutation'});
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
             await page.keyboard.down('Shift');

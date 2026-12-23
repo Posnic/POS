@@ -763,10 +763,12 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         }
         keyboard.render(cart,key);
         refreshQuantityKey();
-        if (scanning && qty) revealLine(cart.get(key)?.row);
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
+        // Start authoritative pricing before measuring the rebuilt basket.
+        // The first line is already at the top. Avoid forcing layout on that scan.
         update();
+        if (scanning && qty && cart.size > 1) revealLine(cart.get(key)?.row);
         if (delta<0 && shortages.size) stockCorrection()?.focus();
         return true;
     }
