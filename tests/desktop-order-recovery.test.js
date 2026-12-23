@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const {create}=require('../frontend/static/script/js/modules/js/order-journal');
 const source=fs.readFileSync('frontend/static/script/js/modules/js/order-recovery.js','utf8');
-function app(header=false){
- const dom=new JSDOM('<div id="sales_new"><h4 class="page-title">Sale</h4></div>',{url:'https://shop.test',runScripts:'outside-only'});
+function app(header=false,url='https://shop.test'){
+ const dom=new JSDOM('<div id="sales_new"><h4 class="page-title">Sale</h4></div>',{url,runScripts:'outside-only'});
  const w=dom.window;if(header)w.document.querySelector('#sales_new').insertAdjacentHTML('beforeend','<div id="sale-header-actions"><button id="billing_outlets_open">Billing outlets</button></div>');w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;};
  const scope={server:'shop',branch:'branch',user:'staff'};
  const journal=create(w.localStorage,()=>scope);
@@ -62,4 +62,18 @@ test('pending recovery sits before Billing outlets outside the sale heading',()=
  assert.deepEqual([...parent.children].map(x=>x.id),['desktop-pending-orders','billing_outlets_open']);
  assert.equal(a.w.document.querySelector('.page-title button'),null);
  a.dom.window.close();
+});
+
+test('explicit pending review opens once, with no automatic retry or payment',()=>{
+ const a=app(true,'https://shop.test/dashboard.html?other=ok&reviewPending=1#/sales/new');
+ assert.equal(a.w.location.search,'?other=ok');
+ assert.equal(a.w.location.hash,'#/sales/new');
+ assert.equal(a.w.document.activeElement.id,'desktop-recovery-title');
+ assert.equal(a.calls.length,0);
+ assert.equal(a.journal.pending().length,1);
+ a.dom.window.close();
+ const normal=app(true,'https://shop.test/dashboard.html#/sales/new');
+ assert.equal(normal.w.document.querySelector('dialog'),null);
+ assert.equal(normal.calls.length,0);
+ normal.dom.window.close();
 });

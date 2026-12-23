@@ -102,6 +102,19 @@
         var actions=document.getElementById('sale-header-actions');
         if(actions)actions.insertBefore(button,actions.firstChild);else title.appendChild(button);
         refresh();
+        // The keyboard till links here only for an interrupted checkout.
+        // Consume the review request once. Never retry on navigation.
+        var url=new URL(window.location.href);
+        if(url.hash==='#/sales/new' && url.searchParams.get('reviewPending')==='1'){
+            url.searchParams.delete('reviewPending');
+            window.history.replaceState(window.history.state,'',url.href);
+            if(!button.hidden && !document.querySelector('dialog[open]')){
+                show();
+                var heading=dialog.querySelector('#desktop-recovery-title');
+                heading.tabIndex=-1;
+                heading.focus();
+            }
+        }
     });
     window.addEventListener('storage',function(){refresh();if(dialog && dialog.open)render();});
     window.addEventListener('hashchange',function(){if(dialog && dialog.open)dialog.close();refresh();});

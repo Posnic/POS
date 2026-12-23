@@ -89,6 +89,11 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--reopen')){
+            await require('./reopen.cjs')(page,fixture.db,open);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--compact-cash') || process.argv.includes('--wrapped-cash')){
             const press=k=>page.keyboard.press(k);
             const focus=()=>page.evaluate(()=>document.activeElement.id);
