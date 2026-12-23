@@ -415,6 +415,9 @@ async function reportChoices(req, preferences, payload, session) {
     return ranking.canRead(req.user, report);
   });
   if (choices.length === suggestions.length) return payload;
+  // General help and greeting text is independent of optional report shortcuts.
+  if (choices.some((label) => !conversation.fallbackReport(label)))
+    return { ...payload, suggestions: choices };
   return {
     ...payload,
     suggestions: choices,
