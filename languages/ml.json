@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "സ്റ്റോക്ക് ചേർക്കുക",
+  "lang_no_matching_items_try_another_name_or_code": "പൊരുത്തപ്പെടുന്ന ഇനങ്ങളൊന്നുമില്ല. മറ്റൊരു പേര് അല്ലെങ്കിൽ കോഡ് പരീക്ഷിക്കുക.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "ദ്രുത സ്റ്റോക്ക്",
+  "lang_reduce_stock": "സ്റ്റോക്ക് കുറയ്ക്കുക",
+  "lang_save_price_only": "വില മാത്രം സംരക്ഷിക്കുക",
+  "lang_scan_next": "അടുത്തത് സ്കാൻ ചെയ്യുക",
+  "lang_search_suppliers": "വിതരണക്കാരെ തിരയുക",
   "lang_sl_move_company_name_up": "കമ്പനിയുടെ പേര് — മുകളിലേക്ക് നീക്കുക",
   "lang_sl_move_company_name_down": "കമ്പനിയുടെ പേര് — താഴേക്ക് നീക്കുക",
   "lang_sl_move_barcode_qr_code_up": "ബാർകോഡ് / QR കോഡ് — മുകളിലേക്ക് നീക്കുക",

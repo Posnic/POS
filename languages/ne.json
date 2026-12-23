@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "मौज्दात थप्नुहोस्",
+  "lang_no_matching_items_try_another_name_or_code": "सम्मान नभएका आइटमहरू। अर्को नाम वा कोड ट्राय गर्नुहोस्।",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "द्रुत मौज्दात",
+  "lang_reduce_stock": "मौज्दात घटाउनुहोस्",
+  "lang_save_price_only": "मूल्य मात्र सुरक्षित गर्नुहोस्",
+  "lang_scan_next": "अर्को स्क्यान गर्नुहोस्",
+  "lang_search_suppliers": "सप्लायरहरू खोज्नुहोस्",
   "lang_sl_advanced_roll": "रोलका उन्नत सेटिङहरू",
   "lang_sl_invalid_percent": "०% भन्दा बढी र १००% सम्म छुट दिनुहोस्। दशमलवपछि बढीमा दुई अङ्क राख्नुहोस्।",
   "lang_sl_message": "लेबल सन्देश (वैकल्पिक)",

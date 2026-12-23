@@ -572,6 +572,10 @@
         cancelBulk(); state.entries.forEach(function (e) { e.selected = false; }); state.page = 0; state.furthestStep = 0; state.loadError = null;
         setStep(0); renderRows();
     }
+    function syncPreset(input) {
+        var preset = $('.sl-text-preset[data-size="' + input.id + '"]');
+        preset.val(Array.from(preset[0]?.options || []).some(o => o.value === input.value) ? input.value : '');
+    }
     async function open(id) {
         // Promotional text belongs to this batch only.
         $('#sl-promo').prop('checked', false);
@@ -621,6 +625,7 @@
             if (configured.paperSize === 'custom') { $('#sl-width').val(configured.widthMm); $('#sl-height').val(configured.heightMm); }
         }
         $('#document_width').val(Number($('#sl-width').val()) / 25.4); $('#document_height').val(Number($('#sl-height').val()) / 25.4);
+        $('.sl-text-preset').each(function () { syncPreset($('#' + this.dataset.size)[0]); });
         $('#view_print_lable').modal('show'); setStep(0); renderRows(); loadPrinters();
         var scopeToken = state.token;
         root.PosnicPro.get({ url: 'categories/getCategoryAjaxList', data: 'query=' }, function (response) {
@@ -786,6 +791,12 @@
         $(root.document).on('click', '#sl-apply-copies', function () { var n = Number($('#sl-copies').val()); if (!Number.isInteger(n) || n < 1 || n > 999) return error(Error(t('lang_sl_valid_copies', 'Copies must be between 1 and 999.'))); chosen().forEach(function (e) { e.copies = n; }); state.furthestStep = 0; renderRows(); });
         $(root.document).on('input', '#sl-search', function () { cancelBulk(); clearTimeout(searchTimer); searchTimer = setTimeout(function () { state.completeKey = null; loadPage(1); }, 250); });
         $(root.document).on('keydown', '#sl-search', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); loadPage(1); } });
+        $(root.document).on('change', '.sl-text-preset', function () {
+            var field = $('#' + this.dataset.size);
+            if (this.value) field.val(this.value).trigger('input');
+            else field.trigger('focus').trigger('select');
+        });
+        $(root.document).on('input', '#sl-name-size,#sl-price-size,#bar-fontSize', function () { syncPreset(this); });
         $(root.document).on('change', '#sl-category', function () { cancelBulk(); state.completeKey = null; loadPage(1); });
         $(root.document).on('click', '#sl-product-prev,#sl-product-next', function () { loadPage(state.productPage + (this.id === 'sl-product-next' ? 1 : -1)); });
         $(root.document).on('click', '#sl-prev,#sl-next', function () { state.page += this.id === 'sl-next' ? 1 : -1; refresh(); });

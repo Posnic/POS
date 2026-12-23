@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "إضافة مخزون",
+  "lang_no_matching_items_try_another_name_or_code": "لا توجد عناصر مطابقة. جرب اسمًا أو رمزًا آخر.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "المخزون السريع",
+  "lang_reduce_stock": "تقليل المخزون",
+  "lang_save_price_only": "حفظ السعر فقط",
+  "lang_scan_next": "مسح التالي",
+  "lang_search_suppliers": "ابحث عن الموردين",
   "lang_sl_move_company_name_up": "اسم الشركة — نقل لأعلى",
   "lang_sl_move_company_name_down": "اسم الشركة — نقل لأسفل",
   "lang_sl_move_barcode_qr_code_up": "الباركود / رمز QR — نقل لأعلى",

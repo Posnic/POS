@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "재고 추가",
+  "lang_no_matching_items_try_another_name_or_code": "일치하는 항목이 없습니다.다른 이름이나 코드를 입력해 보세요.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "빠른 재고 관리",
+  "lang_reduce_stock": "재고 차감",
+  "lang_save_price_only": "가격만 저장",
+  "lang_scan_next": "다음 항목 스캔",
+  "lang_search_suppliers": "공급업체 검색",
   "lang_sl_move_company_name_up": "회사 이름 — 위로 이동",
   "lang_sl_move_company_name_down": "회사 이름 — 아래로 이동",
   "lang_sl_move_barcode_qr_code_up": "바코드 / QR코드 — 위로 이동",

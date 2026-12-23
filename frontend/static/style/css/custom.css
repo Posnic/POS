@@ -213,6 +213,19 @@
 .vertical-menu > li > a {
     font-size: 15px !important;
 }
+/* Align both SVG and font icons in the Inventory menu. */
+#v-pills-inventory .vertical-menu > li > a:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+}
+#v-pills-inventory .vertical-menu > li > a > :is(img, i.feather) {
+    flex: 0 0 20px;
+    width: 20px;
+    margin: 0;
+    text-align: center;
+}
 .vertical-menu-icon .nav-pills .logobar {
     margin-bottom: 90px !important;
 }

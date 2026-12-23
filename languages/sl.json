@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "Dodaj zalogo",
+  "lang_no_matching_items_try_another_name_or_code": "Brez ujemajočih se elementov. Poskusite z drugim imenom ali kodo.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Hitra zaloga",
+  "lang_reduce_stock": "Zmanjšaj zalogo",
+  "lang_save_price_only": "Shrani samo ceno",
+  "lang_scan_next": "Skeniraj naslednji izdelek",
+  "lang_search_suppliers": "Išči dobavitelje",
   "lang_sl_move_company_name_up": "Ime podjetja — Premakni se navzgor",
   "lang_sl_move_company_name_down": "Ime podjetja — Premakni se navzdol",
   "lang_sl_move_barcode_qr_code_up": "Črtna koda / QRkoda — Premakni se navzgor",

@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "Ongeza bidhaa",
+  "lang_no_matching_items_try_another_name_or_code": "Hakuna vitu vinavyofanana. Jaribu jina lingine au msimbo.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "Stoo ya haraka",
+  "lang_reduce_stock": "Punguza bidhaa",
+  "lang_save_price_only": "Hifadhi bei pekee",
+  "lang_scan_next": "Changanua inayofuata",
+  "lang_search_suppliers": "Tafuta wauzaji",
   "lang_sl_move_company_name_up": "Jina la Kampuni — Sogeza juu",
   "lang_sl_move_company_name_down": "Jina la Kampuni — Sogeza chini",
   "lang_sl_move_barcode_qr_code_up": "Msimbo pau / Msimbo wa QR — Sogeza juu",

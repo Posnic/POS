@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "ਸਟਾਕ ਜੋੜੋ",
+  "lang_no_matching_items_try_another_name_or_code": "ਕੋਈ ਮੇਲ ਖਾਂਦੀਆਂ ਚੀਜ਼ਾਂ ਨਹੀਂ। ਕੋਈ ਹੋਰ ਨਾਮ ਜਾਂ ਕੋਡ ਅਜ਼ਮਾਓ.",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "ਤੇਜ਼ ਸਟਾਕ",
+  "lang_reduce_stock": "ਸਟਾਕ ਘਟਾਓ",
+  "lang_save_price_only": "ਸਿਰਫ਼ ਕੀਮਤ ਸੰਭਾਲੋ",
+  "lang_scan_next": "ਅਗਲਾ ਸਕੈਨ ਕਰੋ",
+  "lang_search_suppliers": "ਸਪਲਾਇਰ ਦੀ ਭਾਲ ਕਰੋ",
   "lang_sl_move_company_name_up": "ਕੰਪਨੀ ਦਾ ਨਾਮ — ਉੱਪਰ ਜਾਓ",
   "lang_sl_move_company_name_down": "ਕੰਪਨੀ ਦਾ ਨਾਮ — ਹੇਠਾਂ ਜਾਓ",
   "lang_sl_move_barcode_qr_code_up": "ਬਾਰਕੋਡ / QRਕੋਡ — ਉੱਪਰ ਜਾਓ",

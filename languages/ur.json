@@ -1,5 +1,12 @@
 {
+  "lang_add_stock": "اسٹاک شامل کریں",
+  "lang_no_matching_items_try_another_name_or_code": "کوئی مماثل اشیاء نہیں۔ دوسرا نام یا کوڈ آزمائیں۔",
   "lang_posnic_2": "POSNIC",
+  "lang_quick_stock": "فوری اسٹاک",
+  "lang_reduce_stock": "اسٹاک کم کریں",
+  "lang_save_price_only": "صرف قیمت محفوظ کریں",
+  "lang_scan_next": "اگلا اسکین کریں",
+  "lang_search_suppliers": "سپلائرز تلاش کریں",
   "lang_sl_move_company_name_up": "کمپنی کا نام — اوپر جائیں",
   "lang_sl_move_company_name_down": "کمپنی کا نام — نیچے جائیں",
   "lang_sl_move_barcode_qr_code_up": "بارکوڈ / QRکوڈ — اوپر جائیں",

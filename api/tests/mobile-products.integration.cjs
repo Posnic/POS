@@ -79,17 +79,15 @@ test('interrupted creation recovers the opening audit without reapplying stock',
   assert.equal((await db.collection('items').findOne({})).available_quantity, 12);
 });
 test('hidden and alternate barcode matches prevent accidental recreation', async () => {
-  await db
-    .collection('items')
-    .insertOne({
-      _id: new ObjectId(),
-      license,
-      branch_id: branch,
-      name: 'Hidden milk',
-      available_for_sale: false,
-      barcode_id: 'different',
-      barcodes: ['8900000000001'],
-    });
+  await db.collection('items').insertOne({
+    _id: new ObjectId(),
+    license,
+    branch_id: branch,
+    name: 'Hidden milk',
+    available_for_sale: false,
+    barcode_id: 'different',
+    barcodes: ['8900000000001'],
+  });
   await assert.rejects(products.create(req), { status: 409 });
   assert.equal(await db.collection('stocklogs').countDocuments(), 0);
 });
@@ -212,4 +210,123 @@ test('receipt snapshot contains only printable branch data and reports unavailab
   assert.equal(missing.data.logo, undefined);
   assert.equal(await receipt.profile({ branch_name: 'Legacy' }), null);
   assert.equal(await receipt.profile({ receipt_designs: { broken: true } }), null);
+});
+
+const quick = require('../src/services/quick-stock');
+test('Quick Stock gates, exact lookup, opening, retry, concurrent receipts, reduction and audit', async () => {
+  await quick.lookup(req);
+  for (const stock_management of [false, 'false']) {
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { stock_management } });
+    await assert.rejects(quick.lookup(req), /Enable stock management/);
+    await assert.rejects(quick.save(req), /Enable stock management/);
+  }
+  assert.equal(await db.collection('items').countDocuments(), 0);
+  await db
+    .collection('branches')
+    .updateOne(
+      { _id: branch },
+      { $set: { stock_management: true, module_mobile_pos_enable: false } }
+    );
+  const lookup = (q) => quick.lookup({ ...req, query: { q } });
+  assert.equal((await lookup('00001')).rows.length, 0);
+  req.body.product.barcode = '00001';
+  const made = await quick.save(req);
+  const clerk = {
+    ...req,
+    user: { _id: user, usertype: 'staff', access: { item: { read: true, write: true } } },
+    query: { q: '00001' },
+  };
+  const visible = await quick.lookup(clerk);
+  assert.equal(visible.prices, false);
+  assert.equal('cost' in visible.rows[0], false);
+  await assert.rejects(
+    quick.save({
+      ...clerk,
+      body: { scope: req.body.scope, mode: 'receive', selling: 5000, previous: 65 },
+    }),
+    /Manager/
+  );
+  await quick.save(req);
+  assert.equal((await db.collection('stocklogs').findOne({})).process, 'Quick Stock opening');
+  assert.equal((await lookup('00001')).rows[0].quantity, 12000);
+  await db.collection('items').updateOne({}, { $set: { barcodes: ['00002'] } });
+  assert.equal((await lookup('00002')).exact, true);
+  const save = (id, fields = {}) =>
+    quick.save({
+      ...req,
+      body: {
+        id: 'quick-stock-' + id,
+        scope: req.body.scope,
+        itemId: made.item.id,
+        mode: 'receive',
+        reason: 'Receiving',
+        quantity: 1000,
+        ...fields,
+      },
+    });
+  await assert.rejects(save('wrong', { scope: {} }), /changed/);
+  await assert.rejects(save('zero', { quantity: 0 }), /Invalid/);
+  await assert.rejects(save('fraction', { quantity: 1500 }), /whole/);
+  await Promise.all([save('a'), save('a'), save('b')]);
+  await save('a');
+  assert.equal(
+    (await save('c', { mode: 'loss', reason: 'Damaged', selling: 6900, previous: 65 })).state,
+    'complete'
+  );
+  assert.equal((await save('d', { mode: 'loss', quantity: 99000 })).state, 'conflict');
+  const row = await db.collection('items').findOne({});
+  assert.equal(row.selling_price, 69);
+  assert.equal(row.company_price, 50);
+  const priceOnly = { priceOnly: true, quantity: 0, selling: 7300, previous: 69 };
+  await save('price', priceOnly);
+  await save('price', priceOnly);
+  assert.equal(await db.collection('price_history').countDocuments(), 2);
+  assert.equal((await db.collection('items').findOne({})).selling_price, 73);
+  assert.equal((await db.collection('items').findOne({})).available_quantity, 13);
+  await db
+    .collection('items')
+    .updateOne({}, { $set: { selling_price_hold_until: new Date(Date.now() + 60000) } });
+  assert.equal((await save('hold', { previous: 73, selling: 7500 })).state, 'conflict');
+  assert.equal(row.available_quantity, 13);
+  assert.equal(await db.collection('stocklogs').countDocuments(), 4);
+  await assert.rejects(quick.lookup({ ...req, user: { _id: user, usertype: 'staff' } }), /access/);
+});
+
+test('Quick Stock ignores a legacy opt-out, preserves branch scope and identifies ambiguous variants', async () => {
+  const setting = require('../src/models/setting.model').moduleToggleMap().quick_stock_enable;
+  assert.equal(setting, undefined);
+  await db
+    .collection('branches')
+    .updateOne({}, { $set: { quick_stock_enable: false, currency_digits: 3 } });
+  req.body.digits = 3;
+  req.body.product.price = 12555;
+  await quick.save(req);
+  const row = await db.collection('items').findOne({});
+  assert.equal(row.selling_price, 12.555);
+  await db.collection('items').insertMany([
+    { ...row, _id: new ObjectId(), variant_value: 'Blue' },
+    { ...row, _id: new ObjectId(), branch_id: new ObjectId(), branch_access: [] },
+  ]);
+  const result = await quick.lookup({ ...req, query: { q: row.barcode_id } });
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.digits, 3);
+  await assert.rejects(
+    quick.lookup({ ...req, query: { targetBranchId: String(new ObjectId()) } }),
+    /current branch/
+  );
+  await db.collection('items').updateOne({ _id: row._id }, { $set: { track_serial: true } });
+  await assert.rejects(
+    quick.save({
+      ...req,
+      body: {
+        scope: req.body.scope,
+        mode: 'receive',
+        id: 'tracking-test-1',
+        itemId: String(row._id),
+        quantity: 1000,
+        reason: 'Receiving',
+      },
+    }),
+    /tracked items/
+  );
 });
