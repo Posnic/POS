@@ -1,3 +1,4 @@
+import { badgeLabels } from './checkout.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
@@ -117,6 +118,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const original=new Map();
     const placeholder=search.placeholder;
     const customerGroup=make('div','kb-customer');
+    const wording=badgeLabels(t);
     const barcodeMode=get('#barcode-mode');
     const context=document.createElement('canvas').getContext('2d');
     // Measure only on size, font or mode changes, never on each scan.
@@ -124,8 +126,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(signal.aborted)return;
         const exact=barcodeMode?.getAttribute('aria-pressed')==='true';
         const badgeHint=acceptsBadge && active() && (exact
-            ? t('lang_scan_badge_barcode','Scan a barcode or seller badge')
-            : t('lang_scan_badge_item','Scan an item or seller badge, or type an item name'));
+            ? wording.scan_badge_barcode
+            : wording.scan_badge_item);
         if(badgeHint)search.setAttribute('aria-description',badgeHint);
         else search.removeAttribute('aria-description');
         const full=exact ? t('lang_modern_scan',t('lang_barcode_title','Scan or type a barcode'))

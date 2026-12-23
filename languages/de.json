@@ -6367,5 +6367,12 @@
   "lang_display_offline": "Verbindung getrennt",
   "lang_display_wait": "Bitte prüfen Sie die Summe an der Kasse.",
   "lang_display_latest": "Zuletzt geändert",
-  "lang_display_due": "Zu zahlen"
+  "lang_display_due": "Zu zahlen",
+  "lang_hold_retry": "Erneut zurückstellen",
+  "lang_hold_unknown": "Status unklar. Diesen Vorgang vor dem nächsten Verkauf wiederholen.",
+  "lang_hold_empty": "Keine geparkten Verkäufe.",
+  "lang_hold_load_failed": "Laden fehlgeschlagen. Aktualisieren Sie die Liste.",
+  "lang_hold_reserve": "Ware ohne Zahlung reservieren. Unter „Geparkt“ fortsetzen.",
+  "lang_hold_saved": "Verkauf geparkt",
+  "lang_hold_unpaid": "Keine Zahlung erhalten"
 }

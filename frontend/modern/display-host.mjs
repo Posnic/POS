@@ -1,3 +1,4 @@
+import { displayLabels } from './checkout.labels.mjs';
 // A read-only, local projection of the till's accepted price quote.
 // No customer details, seller credentials, command IDs or payment instruments.
 export function customerBasket({pricing,draft,total},{money,number,discountText,t}){
@@ -96,12 +97,7 @@ export function connectDisplay({button,root,signal,check,read,t,locale,shop,regi
                 observer=new MutationObserver(syncTheme);
                 observer.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-theme']});
                 port.postMessage({kind:'hello',shop,registerName,locale,dir:document.documentElement.dir,
-                    labels:[t('lang_display_basket','Your basket'),t('lang_item','Item'),t('lang_qty','Qty'),
-                        t('lang_price_title','Price'),t('lang_amount','Amount'),t('lang_display_due','Total due'),
-                        t('lang_sale_empty','Sale order empty'),t('lang_loading_3','Loading…'),
-                        t('lang_submission_saved','Order saved'),t('lang_display_offline','Display disconnected'),
-                        t('lang_display_wait','Please check the total with your cashier.'),
-                        t('lang_lines','Lines'),t('lang_display_latest','Last change'),t('lang_total','Total')]});
+                    labels:displayLabels(t)});
                 publish();
             };
             tick();

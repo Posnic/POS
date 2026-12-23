@@ -20,7 +20,7 @@ function disconnected(){
     clearTimeout(expiry);
     channel?.close();
     online=false;
-    document.querySelector('header strong').textContent='Posnic';
+    document.title=document.querySelector('header strong').textContent='Posnic';
     document.querySelector('header span').textContent='';
     notice(labels[9]||'Display disconnected',labels[10]||'Please check the total with your cashier.');
 }
@@ -42,7 +42,7 @@ function render(data){
         labels=data.labels;
         document.documentElement.lang=data.locale;
         document.documentElement.dir=data.dir;
-        document.querySelector('header strong').textContent=data.shop;
+        document.title=document.querySelector('header strong').textContent=data.shop;
         document.querySelector('header span').textContent=data.registerName||'';
         online=true;
         return;

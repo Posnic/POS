@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async(page,{db})=>{
+module.exports=async(page,{db},reload=false)=>{
     const origin=new URL(page.url()).origin;
     assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
     assert.equal(await db.collection('branches').countDocuments({branch_name:'Test Bakery'}),1);
@@ -48,17 +48,35 @@ module.exports=async(page,{db})=>{
         assert.equal(held.sale_process,'Hold');
         assert.equal(held.payment_status,'Unpaid');
         assert.equal(Number(held.sales_total),Number(initial.selling_price));
+        assert.equal(held.salesperson_credit?.code,'S014');
+        assert.equal(held.salesperson_credit?.via,'badge');
         const after=await stock.findOne({_id:initial._id});
         console.log('STATE held',held.sale_process,held.payment_status,held.sales_total,initial.available_quantity,after.available_quantity);
+        assert.equal(after.available_quantity,initial.available_quantity-1);
         await snap('retry');
+        if(reload){
+            await page.reload({waitUntil:'domcontentloaded'});
+            await wait('.sale-recovery [data-sale-entry]');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
+                page.click('.sale-recovery [data-sale-entry]')]);
+            const retry='#desktop-order-recovery[open] section button';
+            await wait(retry);
+            assert.match(await page.$eval('#desktop-order-recovery h5',el=>el.innerText),/hold sale/i);
+            await snap('recovery');
+            await page.focus(retry);
+        }
         await page.keyboard.press('Enter');
-        await page.waitForSelector('#park-cart[open]',{hidden:true,timeout:30000});
+        await page.waitForSelector(reload?'#desktop-order-recovery section button':'#park-cart[open]',{hidden:true,timeout:30000});
         assert.equal(attempts.length,2);
         assert.deepEqual(attempts[0],attempts[1]);
         assert.equal(paid,0);
         assert.equal(await sales.countDocuments(),1);
         assert.deepEqual(await sales.findOne({}),held);
         assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+        if(reload){
+            console.log('Unpaid hold recovery after reload passed');
+            return;
+        }
         await page.waitForFunction(()=>document.activeElement.id==='product-query');
         await page.click('#parked');
         await wait('#parked-list div button');
