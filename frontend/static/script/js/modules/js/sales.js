@@ -4792,7 +4792,7 @@ PosnicPro.sales.addSale = {
                 // the cart and retry identity intact instead of throwing here.
                 if (response && response.data && response.data.state === 'catalogue_discount_changed') {
                     PosnicPro.sales.itemCache.clear();
-                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_business_bill_changed', 'The bill has changed. Cancel this request and review the updated bill before asking again.'));
+                    PosnicPro.alert('warning', response.message || PosnicPro.i18n.t('lang_item_price_unavailable', 'Price preview unavailable. Check the price and tax before saving.'));
                     return;
                 }
                 var corrections = response && Array.isArray(response.data) ? response.data : [];
