@@ -28,7 +28,7 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
     const choose=get('#coupon-customer');
     const title=t('lang_coupon','Coupon');
     get('#coupon-title').textContent=title;
-    get('#coupon-customer-label').textContent=t('lang_newcustomer_title','Customer');
+    get('#coupon-customer-label').textContent=t('lang_customer','Customer');
     get('#coupon-code-label').textContent=t('lang_coupon_code','Coupon code');
     choose.textContent=t('lang_choose_customer_2','Choose customer');
     remove.textContent=t('lang_remove_coupon','Remove coupon');

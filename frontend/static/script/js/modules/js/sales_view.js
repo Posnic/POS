@@ -1092,6 +1092,19 @@ PosnicPro.sales.view = {
                 $('#receipt_wrapper').removeClass('receipt_small receipt_medium receipt_large receipt_extra_large');
                 let print_size = data.printing_size || PosnicPro.local.get('printing_size');
                 $('#receipt_wrapper').addClass(print_size);
+                $printContainer.find('.receipt-savings').remove();
+                if (name === 'sale' && data.print_savings === true) {
+                    var formatSaving = function (v) {
+                        return PosnicPro.escapeHtml((data.currency_type || PosnicPro.local.get('currencySign') || '') + ' ' +
+                            v.toLocaleString(window.PosnicReceiptDesign.numberLocale(data, PosnicPro.local.get('country_setting')), {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+                    };
+                    var comparison = window.PosnicReceiptDesign.savingsHtml(data,
+                        function (key, fallback) {
+                            if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
+                            return PosnicPro.i18n.t(key, fallback);
+                        }, formatSaving, PosnicPro.escapeHtml);
+                    if (comparison) $printContainer.find('.footer-content').first().before(comparison);
+                }
                 var receiptFields = window.PosnicReceiptDesign;
                 var address = receiptFields ? receiptFields.storeAddress(data) : data.printing_address;
                 $('.print_store_address').text(address || '').each(function () {

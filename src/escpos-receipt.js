@@ -950,6 +950,18 @@ function renderSale(sale, options = {}, renderer) {
    * 'Thank you, please visit again' to them would be the till talking over the
    * shop.
    */
+  if (Array.isArray(sale.savings?.rows) && sale.savings.rows.length > 1) {
+    const [labels, ...lines] = sale.savings.rows;
+    r.rule();
+    r.pair(labels[1], labels[2], { bold: true });
+    for (const [name, mrp, price] of lines) {
+      r.centreWrapped(name);
+      r.pair(mrp, price);
+    }
+    r.rule();
+    r.centre(sale.savings.highlight, { bold: true });
+    r.rule();
+  }
   if (sale.footer) {
     for (const line of String(sale.footer).split('\n')) {
       r.centreWrapped(line);

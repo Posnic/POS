@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Parkuotas vežimėlis nėra išpardavimas",
   "A print job needs a branch": "Spausdinimo darbui reikia filialo",
   "A sale id is required": "Reikalingas pardavimo ID",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Pardavimas jau yra šiukšlinėje. Prieš bandydami dar kartą patikrinkite mokėjimus ir atsargas.",
   "A supplier email already exists. Nothing was imported.": "Tiekėjo el. Paštas jau yra. Nieko nebuvo importuota.",
   "A username and password are both required": "Reikalingas vartotojo vardas ir slaptažodis",
   "A valid id is required": "Reikalingas galiojantis ID",

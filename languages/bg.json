@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Спестихте",
+  "lang_print_savings": "MRP · Цена · Спестихте",
+  "lang_print_savings_help": "Спестихте = Общо MRP − Общ общ брой (Включено в цената (включително))",
+  "lang_split_cash_upi": "Разделено плащане · В брой + UPI",
+  "lang_split_cash_upi_help": "1. В брой (Количество) → 2. UPI (Баланс)",
+  "lang_split_setup": "В брой + UPI · Плащания → Приемете разделени плащания",
   "lang_resume": "Продължи",
   "lang_register_closed_by": "Затворил",
   "lang_entry_reversed": "Сторнирано",

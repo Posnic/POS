@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Säästit",
+  "lang_print_savings": "MRP · Hinta · Säästit",
+  "lang_print_savings_help": "Säästit = Yhteensä MRP − Kokonaissumma (Sisältyy hintaan (sis.))",
+  "lang_split_cash_upi": "Jaettu maksu · Käteinen + UPI",
+  "lang_split_cash_upi_help": "1. Käteinen (Määrä) → 2. UPI (Tasapaino)",
+  "lang_split_setup": "Käteinen + UPI · Maksut → Hyväksy jaetut maksut",
   "lang_resume": "Jatka",
   "lang_register_closed_by": "Sulki",
   "lang_entry_reversed": "Oikaistu",

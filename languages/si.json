@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "ඔබේ ඉතිරිය",
+  "lang_print_savings": "MRP · මිල · ඔබේ ඉතිරිය",
+  "lang_print_savings_help": "ඔබේ ඉතිරිය = එකතුව MRP − මුළු එකතුව (මිලට ඇතුළත් වේ (බදු සහිත මිල))",
+  "lang_split_cash_upi": "බෙදූ ගෙවීම · මුදල් + UPI",
+  "lang_split_cash_upi_help": "1. මුදල් (මුදල) → 2. UPI (ශේෂය)",
+  "lang_split_setup": "මුදල් + UPI · ගෙවීම් → බෙදූ ගෙවීම් පිළිගන්න",
   "lang_resume": "නැවත අරඹන්න",
   "lang_register_closed_by": "වසා දැමුවේ",
   "lang_entry_reversed": "ප්‍රතිලෝම කළා",

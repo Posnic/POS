@@ -1392,6 +1392,7 @@ if ($wrapper.length) {
                 (data.sales_mail === true) ? $('#sales_mail').prop("checked", true).attr('checked', 'checked') : $('#sales_mail').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.customer_print === true) ? $('#customer_print').prop("checked", true).attr('checked', 'checked') : $('#customer_print').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.print_logoimg === true) ? $('#print_logoimg').prop("checked", true).attr('checked', 'checked') : $('#print_logoimg').prop("checked", false).attr('unchecked', 'unchecked');
+                $('#print_savings').prop('checked', data.print_savings === true);
                 (data.print_sale_notes === true) ? $('#print_sale_notes').prop("checked", true).attr('checked', 'checked') : $('#print_sale_notes').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.whatsapp_receipt === true) ? $('#whatsapp_receipt').prop("checked", true).attr('checked', 'checked') : $('#whatsapp_receipt').prop("checked", false).attr('unchecked', 'unchecked');
                 /*
@@ -2426,6 +2427,7 @@ if ($wrapper.length) {
                 customer_print: ($('#customer_print').is(":checked")) ? 'true' : 'false',
                 print_url: ($('#print_url').is(":checked")) ? 'true' : 'false',
                 print_logoimg: ($('#print_logoimg').is(":checked")) ? 'true' : 'false',
+                print_savings: $('#print_savings').is(':checked') ? 'true' : 'false',
                 print_sale_notes: ($('#print_sale_notes').is(":checked")) ? 'true' : 'false',
                 bill_print_table: ($('#bill_print_table').is(":checked")) ? 'true' : 'false',
                 bill_print_dine_type: ($('#bill_print_dine_type').is(":checked")) ? 'true' : 'false',
