@@ -45,3 +45,22 @@ test('invalid rankings fall back to the ordinary report',()=>{
     assert.equal(shares(v,[v],1),undefined);
   }
 });
+test('category labels distinguish older receipts without exposing internal keys',()=>{
+  const data=group([220,60]);
+  data.rows[0].label=data.rows[1].label='Drinks';
+  data.rows[0].id='a'.repeat(24);
+  data.rows[1].id='name:Drinks';
+  const result=answer({groups:[data]},'today');
+  assert.deepEqual(result.presentation.rows,[['Drinks',220,78.57,1],['Drinks (name only)',60,21.43,1]]);
+  assert.match(result.answer,/Drinks led with 220/);
+  assert.doesNotMatch(JSON.stringify(result),/name:Drinks|a{24}/);
+});
+
+test('distinct category records with matching names keep unique report labels',()=>{
+  const data=group([10,8,2,1,1]);
+  data.rows.forEach((row,i)=>{row.label=['Tea','Tea','Tea (1)','Tea','Tea (name only)'][i]});
+  data.rows[3].id='name:Tea';
+  const rows=answer({groups:[data]},'today').presentation.rows;
+  assert.deepEqual(rows.map(row=>row[0]),['Tea (2)','Tea (3)','Tea (1)','Tea (name only) (1)','Tea (name only)']);
+  assert.deepEqual(rows.map(row=>row[1]),[10,8,2,1,1]);
+});
