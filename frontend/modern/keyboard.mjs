@@ -1,3 +1,4 @@
+import { cashValues } from './tender.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
@@ -446,7 +447,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
             if(waiting)retry.focus();
             return;
         }
-        const values=[...new Set(list.map(value=>amounts.parse(String(value))).filter(n=>n>0))].sort((a,b)=>b-a);
+        const values=cashValues(list,amounts);
         if(!values.length){
             status.textContent=t('lang_no_denominations','No denominations available. Enter cash received above.');
             if(waiting)given.focus();

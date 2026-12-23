@@ -1,4 +1,9 @@
 // Cash handed over is temporary. Only the authoritative amount due goes to checkout.
+// Share the cashier's key order with the Settings preview.
+export function cashValues(values, amounts) {
+    return [...new Set(values.map(value=>amounts.parse(String(value))).filter(n=>n>0))].sort((a,b)=>b-a);
+}
+
 export function tenderAmounts(locale, precision) {
     const format = new Intl.NumberFormat(locale, {useGrouping:false,
         minimumFractionDigits:precision, maximumFractionDigits:precision}).format;

@@ -182,7 +182,7 @@ const VALIDATION_RULES = {
   UNIT_VALUE: { MIN: 1, MAX: 6 },
 
   // Denomination
-  DENOM_VALUE: { MIN: 1, MAX: 5 },
+  DENOM_VALUE: { MIN: 1, MAX: 16 },
 
   // Payment
   PAYMENT_VALUE: { MIN: 1, MAX: 12 },

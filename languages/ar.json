@@ -6343,5 +6343,19 @@
   "lang_supplier_invoices_and_payments": "مورد · الفواتير + المدفوعات",
   "lang_system_payment": "النظام &amp; الدفع",
   "lang_modern_customer_saved_now": "سيُحفظ العميل الآن وسيبقى سجله حتى لو ألغيت البيع.",
-  "lang_modern_customer_unconfirmed": "تعذّر تأكيد الحفظ. ابحث عن العميل قبل المحاولة مرة أخرى."
+  "lang_modern_customer_unconfirmed": "تعذّر تأكيد الحفظ. ابحث عن العميل قبل المحاولة مرة أخرى.",
+  "lang_cash_denominations": "الفئات النقدية",
+  "lang_denom_add": "إضافة فئة",
+  "lang_denom_bad_count": "أدخل عددًا صحيحًا من ٠ إلى ٩٩٬٩٩٩.",
+  "lang_denom_branch_help": "اختر الفئات التي يمكن لأمناء الصندوق عدّها في هذا الفرع.",
+  "lang_denom_check": "تحقق من عدّ النقد.",
+  "lang_denom_defaults": "عند عدم تحديد فئات مخصصة، تُستخدم فئات العملة الافتراضية.",
+  "lang_denom_example": "بيع تجريبي فقط. لن يتم تحصيل أي مبلغ.",
+  "lang_denom_invalid": "أدخل قيمة موجبة غير موجودة في القائمة.",
+  "lang_denom_preview": "معاينة شاشة أمين الصندوق",
+  "lang_denom_reconcile": "تحقق من القائمة المحفوظة قبل إعادة المحاولة.",
+  "lang_denom_remove_effect": "ستُزال هذه الفئة من شاشة العدّ. لن تتغير المبيعات السابقة.",
+  "lang_denom_reset": "إعادة ضبط المثال",
+  "lang_settings": "الإعدادات",
+  "lang_still_due": "المبلغ المتبقي"
 }

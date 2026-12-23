@@ -228,9 +228,26 @@ function denominationAccess(req, res, next) {
   }
   return next();
 }
+async function denominationAmount(req, res, next) {
+  try {
+    const raw = req.body?.denom_value;
+    if (!['string', 'number'].includes(typeof raw)) return res.sendStatus(400);
+    const value = String(raw).trim();
+    if (!/^\d{1,11}(?:\.\d{1,4})?$/.test(value) || Number(value) <= 0) return res.sendStatus(400);
+    const branch = await settingController.createModelWithContext(req).denominationBranch();
+    if (!branch) return res.sendStatus(409);
+    const { currencyDigits } = require('../utils/currency').policy(branch);
+    const fraction = (value.split('.')[1] || '').replace(/0+$/, '');
+    if (fraction.length > currencyDigits) return res.sendStatus(400);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
 router.post(
   '/addDenomForm',
   denominationAccess,
+  denominationAmount,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomForm)
@@ -238,6 +255,7 @@ router.post(
 router.post(
   '/addDenomData',
   denominationAccess,
+  denominationAmount,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.addDenomData)
@@ -246,6 +264,7 @@ router.get('/getDenomAll', bindController(settingController.getDenomAll));
 router.put(
   '/editDenomForm',
   denominationAccess,
+  denominationAmount,
   validateDenom,
   handleValidationErrors,
   bindController(settingController.editDenomForm)

@@ -6083,5 +6083,19 @@
   "lang_your_standard_language_stays_unchanged_unt": "Your standard language stays unchanged until you save wording changes.",
   "lang_your_time_or_expertise": "Your time or expertise",
   "lang_yourselecteddetails_title": "Selected details will be deleted",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold.",
+  "lang_cash_denominations": "Cash denominations",
+  "lang_denom_add": "Add denomination",
+  "lang_denom_bad_count": "Enter a whole count from 0 to 99,999.",
+  "lang_denom_branch_help": "Choose the values cashiers can count at this branch.",
+  "lang_denom_check": "Check the cash count.",
+  "lang_denom_defaults": "With no custom values, the cash counter uses currency defaults.",
+  "lang_denom_example": "Sample sale only. No payment is taken.",
+  "lang_denom_invalid": "Enter a positive value that is not already in the list.",
+  "lang_denom_preview": "Cashier preview",
+  "lang_denom_reconcile": "Check the saved list before trying again.",
+  "lang_denom_remove_effect": "This value will leave the cash counter. Past sales stay unchanged.",
+  "lang_denom_reset": "Reset example",
+  "lang_settings": "Settings",
+  "lang_still_due": "Still due"
 }

@@ -45,6 +45,8 @@ async function run(){
         await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--denomination-access'))return await require('./denomination-access.cjs')(page,fixture);
+        if(process.argv.includes('--denomination-editor'))return await require('./denomination-editor.cjs')(page,fixture);
         if(process.argv.includes('--classic-fields')){
             await require('./classic-fields.cjs')(page,fixture);
             return;

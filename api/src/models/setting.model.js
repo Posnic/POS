@@ -3568,6 +3568,15 @@ class SettingModel extends BaseModel {
     }
   }
 
+  async denominationBranch() {
+    const branches = await this.getCollection('branches');
+    return branches.findOne(
+      { _id: this.normalizeId(this.branchId), license: this.normalizeId(this.licenseId) },
+      { projection: { branch_name: 1, currency: 1, currency_code: 1, currency_symbol: 1, currency_text: 1, currency_type: 1,
+        currency_digits: 1, currencyCode: 1, currencySymbol: 1, currencyDigits: 1 } }
+    );
+  }
+
   async addDenomModel(data) {
     return this.addDenomFiledModel(data);
   }
@@ -3690,6 +3699,9 @@ class SettingModel extends BaseModel {
         { $set: updateData }
       );
 
+      if (result.matchedCount === 0) {
+        return { status: false, data: null, message: 'Denomination not found' };
+      }
       return {
         status: true,
         data: result.modifiedCount.toString(),

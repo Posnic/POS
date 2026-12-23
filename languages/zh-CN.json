@@ -6265,5 +6265,19 @@
   "lang_supplier_invoices_and_payments": "供应商 · 发票 + 付款",
   "lang_system_payment": "系统 &amp; 付款",
   "lang_modern_customer_saved_now": "客户信息将立即保存，即使取消销售也会保留。",
-  "lang_modern_customer_unconfirmed": "无法确认是否已保存。请先搜索客户，再决定是否重试。"
+  "lang_modern_customer_unconfirmed": "无法确认是否已保存。请先搜索客户，再决定是否重试。",
+  "lang_cash_denominations": "现金面额",
+  "lang_denom_add": "添加面额",
+  "lang_denom_bad_count": "请输入 0 到 99,999 之间的整数。",
+  "lang_denom_branch_help": "选择本分店收银员可以清点的面额。",
+  "lang_denom_check": "请检查现金数量。",
+  "lang_denom_defaults": "未自定义面额时，使用该币种的默认面额。",
+  "lang_denom_example": "仅为销售示例，不会收款。",
+  "lang_denom_invalid": "请输入列表中没有的正数。",
+  "lang_denom_preview": "收银界面预览",
+  "lang_denom_reconcile": "请先检查已保存的列表再重试。",
+  "lang_denom_remove_effect": "此面额将从现金清点界面移除。以往销售记录不受影响。",
+  "lang_denom_reset": "重置示例",
+  "lang_settings": "设置",
+  "lang_still_due": "还需支付"
 }

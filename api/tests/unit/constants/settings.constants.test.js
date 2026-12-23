@@ -146,7 +146,7 @@ describe('settings.constants', () => {
       TAX_VALUE: { MIN: 1, MAX: 5 },
       UNIT_NAME: { MIN: 1, MAX: 20 },
       UNIT_VALUE: { MIN: 1, MAX: 6 },
-      DENOM_VALUE: { MIN: 1, MAX: 5 },
+      DENOM_VALUE: { MIN: 1, MAX: 16 },
       PAYMENT_VALUE: { MIN: 1, MAX: 12 },
       DEFAULT_CUSTOMER: { MIN: 3, MAX: 100 },
       DEFAULT_SUPPLIER: { MIN: 3, MAX: 100 },

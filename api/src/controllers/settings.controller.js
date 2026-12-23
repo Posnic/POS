@@ -848,11 +848,7 @@ class SettingController extends BaseController {
           const { moduleAccessAllowed } = require('../utils/access-resolver');
           if (!require('../config/demo-mode').isDemoMode()) return res.sendStatus(404);
           if (!moduleAccessAllowed(req.user, 'branch', 'write')) return res.sendStatus(403);
-          const branches = await settingModel.getCollection('branches');
-          const branch = await branches.findOne({
-            _id: settingModel.normalizeId(settingModel.branchId),
-            license: settingModel.normalizeId(settingModel.licenseId),
-          });
+          const branch = await settingModel.denominationBranch();
           if (!branch) return res.sendStatus(409);
           const money = require('../utils/currency').policy(branch);
           response.editor = {

@@ -53,7 +53,9 @@
       group: 'Settings',
       keywords: 'payment settings notes coins cash values count change',
       visible: function () {
-        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('branch', 'write');
+        if (document.documentElement.dataset.receiptDemo !== 'true' || !PosnicPro.userACL) return false;
+        const write = PosnicPro.userACL.branch?.write;
+        return write === true || (write == null && PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype')));
       },
       run: function () {
         window.open('keyboard-sale.html?settings=denominations', '_blank', 'noopener');

@@ -1,4 +1,4 @@
-import { tenderAmounts } from './tender.mjs';
+import { cashValues, tenderAmounts } from './tender.mjs';
 
 // Only definitions are saved. The example, its counts and its totals live in this view.
 export async function mountDenominations(root,{client,t,locale,owner}) {
@@ -36,7 +36,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     };
     const title=t('lang_cash_denominations','Cash denominations');
     const valueLabel=t('lang_value_title','Value');
-    const cancelText=t('lang_cancelled_button','Cancel');
+    const cancelText=t('lang_cancel','Cancel');
     const removeText=t('lang_remove','Remove');
     const header=node('header'),main=node('main'),layout=node('div','','layout');
     const list=node('section'),rows=node('div'),aside=node('aside');
@@ -55,7 +55,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     toolbar.append(node('h2',name),size);list.append(toolbar,rows);
     const top=node('div','','bar');top.append(node('h2',t('lang_denom_preview','Cashier preview')),node('kbd','F9'));
     const due=140*scale;
-    const sample=node('div',t('lang_cash_due','Cash due'),'preview');sample.append(node('strong',money(due)));
+    const sample=node('div',t('lang_modern_cash_due','Cash due'),'preview');sample.append(node('strong',money(due)));
     const details=node('details'),counts=node('div');details.open=true;counts.id='counts';
     details.append(node('summary',t('lang_denominations','Count denominations')),counts);
     const received=node('div',t('lang_cash_received','Cash received'),'preview'),amount=node('bdi');
@@ -78,14 +78,19 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     const quantities=new Map();
     function update(){
         const sum=[...quantities].reduce((n,[minor,count])=>n+minor*count,0);
+        if(!Number.isSafeInteger(sum)){
+            caption.textContent=t('lang_denom_check','Check the cash count.');
+            amount.textContent=change.textContent='—';
+            return;
+        }
         amount.textContent=money(sum);
-        caption.textContent=sum<due?t('lang_still_due','Still due'):t('lang_change_to_return','Change to return');
+        caption.textContent=sum<due?t('lang_still_due','Still due'):t('lang_captain_change_to_return','Change to return');
         change.textContent=money(Math.abs(sum-due));
     }
     function renderCounts(){
         counts.replaceChildren();
-        const values=new Set(records.length?records.map(r=>r.minor):
-            client.currencyDenominations(symbol).map(n=>amounts.parse(String(n))).filter(n=>n>0));
+        const values=new Set(cashValues(records.length?records.map(r=>r.value):
+            client.currencyDenominations(symbol),amounts));
         for(const minor of quantities.keys())if(!values.has(minor))quantities.delete(minor);
         for(const minor of values){
             const field=node('label',money(minor)),box=node('input');box.inputMode='numeric';box.placeholder='0';
@@ -93,9 +98,14 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
             box.oninput=()=>{
                 const count=tenderAmountsForCount.parse(box.value||'0');
                 if(count===null||count>99999||!Number.isSafeInteger(count*minor)){
-                    box.value=quantities.get(minor)||'';return;
+                    box.setAttribute('aria-invalid','true');
+                    amount.textContent=change.textContent='—';
+                    caption.textContent=t('lang_denom_bad_count','Enter a whole count from 0 to 99,999.');
+                    return;
                 }
-                quantities.set(minor,count);update();
+                box.removeAttribute('aria-invalid');
+                quantities.set(minor,count);
+                if(!counts.querySelector('[aria-invalid=true]'))update();
             };
             field.append(box);counts.append(field);
         }
@@ -104,14 +114,14 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     const tenderAmountsForCount=tenderAmounts(locale,0);
     const empty=t('lang_denom_defaults','With no custom values, the cash counter uses currency defaults.');
     function render(data){
-        records=data.map(r=>({id:r.denom_id,minor:amounts.parse(String(r.denom_value))})).sort((a,b)=>a.minor-b.minor);
+        records=data.map(r=>({id:r.denom_id,value:r.denom_value,minor:amounts.parse(String(r.denom_value))})).sort((a,b)=>a.minor-b.minor);
         rows.replaceChildren();size.textContent=String(records.length);
         if(!records.length)rows.append(node('p',empty,'toolbar'));
         for(const record of records){
             const row=node('div','','row'),value=money(record.minor);
             row.append(node('b',value));
             for(const removing of canDelete?[false,true]:[false]){
-                const action=removing?removeText:t('lang_edit','Edit');
+                const action=removing?removeText:t('lang_edit_title','Edit');
                 const b=button(action,()=>edit(record,removing,b),removing?'remove':'edit');
                 b.setAttribute('aria-label',action+' '+value);
                 row.append(b);
@@ -124,7 +134,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     function edit(record,removing,opener){
         if(busy)return;
         const value=record?money(record.minor):'';
-        prompt.textContent=(removing?removeText+' '+value:record?t('lang_edit','Edit')+' '+value:add.textContent)+' · '+name;
+        prompt.textContent=(removing?removeText+' '+value:record?t('lang_edit_title','Edit')+' '+value:add.textContent)+' · '+name;
         effect.textContent=removing?(records.length===1?empty:t('lang_denom_remove_effect','This value will leave the cash counter. Past sales stay unchanged.')):t('lang_denom_branch_help','Choose the values cashiers can count at this branch.');
         input.value=record?amounts.format(record.minor/scale):'';
         input.disabled=label.hidden=removing;
@@ -132,7 +142,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
         save.textContent=removing?removeText+' '+value:t('lang_save_title','Save');
         save.className=removing?'danger':'primary';
         dialog.oncancel=e=>{if(busy)e.preventDefault();};
-        dialog.onclose=()=>{if(opener.isConnected)opener.focus();};
+        dialog.onclose=()=>{if(opener.isConnected && !add.disabled && shadow.activeElement===null)opener.focus();};
         dialog.showModal();
         if(removing)cancel.focus();else input.select();
         form.onsubmit=async event=>{
@@ -140,7 +150,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
             if(busy||!dialog.open)return;
             const minor=amounts.parse(input.value);
             if(!removing){
-                if(!minor||records.some(r=>r.id!==record?.id&&r.minor===minor)){
+                if(!minor||minor/scale>=1e11||records.some(r=>r.id!==record?.id&&r.minor===minor)){
                     problem.textContent=t('lang_denom_invalid','Enter a positive value that is not already in the list.');
                     input.select();return;
                 }
@@ -161,7 +171,9 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
             }catch{ /* A lost response may follow a committed save. Always reload before another change. */ }
             try{
                 render((await load()).data);
-                notice.textContent=succeeded?(removing?removeText+' · '+value:t('lang_saved','Saved')+' · '+money(minor)):tryAgain;
+                const persisted=removing?!records.some(r=>r.id===record.id):
+                    records.some(r=>(!record||r.id===record.id)&&r.minor===minor);
+                notice.textContent=succeeded&&persisted?(removing?removeText+' · '+value:t('lang_saved','Saved')+' · '+money(minor)):tryAgain;
                 const next=removing?Math.min(index,records.length-1):records.findIndex(r=>r.minor===minor);
                 dialog.close();
                 (rows.querySelectorAll('.edit')[next]||add).focus();
@@ -174,7 +186,7 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     }
     render(first.data);
     shadow.addEventListener('keydown',event=>{
-        if(event.key==='F9'&&!dialog.open){
+        if(event.key==='F9'&&!dialog.open&&!aside.hidden){
             event.preventDefault();details.open=true;counts.querySelector('input')?.focus();
         }
     });

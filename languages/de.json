@@ -6343,5 +6343,19 @@
   "lang_supplier_invoices_and_payments": "Lieferant · Rechnungen + Zahlungen",
   "lang_system_payment": "System &amp; Zahlung",
   "lang_modern_customer_saved_now": "Der Kunde wird sofort gespeichert und bleibt auch bei einem Verkaufsabbruch erhalten.",
-  "lang_modern_customer_unconfirmed": "Speichern nicht bestätigt. Suchen Sie vor einem erneuten Versuch nach dem Kunden."
+  "lang_modern_customer_unconfirmed": "Speichern nicht bestätigt. Suchen Sie vor einem erneuten Versuch nach dem Kunden.",
+  "lang_cash_denominations": "Bargeldstückelung",
+  "lang_denom_add": "Stückelung hinzufügen",
+  "lang_denom_bad_count": "Ganze Zahl von 0 bis 99.999 eingeben.",
+  "lang_denom_branch_help": "Welche Werte können Kassenkräfte in dieser Filiale zählen?",
+  "lang_denom_check": "Bargeldzählung prüfen.",
+  "lang_denom_defaults": "Ohne eigene Werte wird die Standardstückelung der Währung verwendet.",
+  "lang_denom_example": "Beispielverkauf ohne echte Zahlung.",
+  "lang_denom_invalid": "Einen positiven Wert eingeben, der noch nicht in der Liste steht.",
+  "lang_denom_preview": "Vorschau für die Kasse",
+  "lang_denom_reconcile": "Vor dem nächsten Versuch die gespeicherte Liste prüfen.",
+  "lang_denom_remove_effect": "Dieser Wert entfällt beim Zählen. Frühere Verkäufe bleiben unverändert.",
+  "lang_denom_reset": "Beispiel zurücksetzen",
+  "lang_settings": "Einstellungen",
+  "lang_still_due": "Noch zu zahlen"
 }
