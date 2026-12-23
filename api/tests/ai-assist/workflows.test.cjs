@@ -5617,6 +5617,7 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match(missing.answer,/no exact match for .*coke.*INR 40 plus tax/i);
   const review=await chat('5%');
   assert.match(review.answer,/plus Pilot GST/);assert.ok(review.proposal);
+  assert.equal(review.review_details.additionalTax,'Pilot GST (5%)');
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),0);
   const saved=await post('reviews/'+review.proposal+'/confirm');
   const row=await db.collection('items').findOne({_id:new ObjectId(saved.itemId),...scope});
@@ -5628,6 +5629,15 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('do we already have mint soda?')).answer,/Mint Soda.*0 on hand.*Out of stock/);
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
+});
+test('offline item additions and existence questions give a manual path without reading the catalog',async()=>{
+  await item('HIDDEN42',{name:'Club Soda'});
+  cloud=false;subscriptionState='community';
+  const start=await ask('Create Club Soda inr 35 plus GST');
+  assert.equal(start.proposal,undefined);assert.match(start.answer,/Nothing was added.*Club Soda.*INR 35.*exclusive/);
+  const check=await post('ask',{question:'We have club soda already?',conversation_id:start.conversation_id});
+  assert.equal(check.intent,'help');assert.match(check.answer,/Inventory → Items.*club soda/);
+  assert.doesNotMatch(check.answer,/HIDDEN42|already exists|on hand/i);
 });
 test('inclusive item creation keeps the final price and waits for an outlet tax',async()=>{
   await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});

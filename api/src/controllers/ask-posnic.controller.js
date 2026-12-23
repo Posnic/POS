@@ -2471,6 +2471,18 @@ class AskPosnicController {
           answer = 'Your shop’s Cloud subscription has expired. Renew it to ' + task + '.';
         if (state === 'community')
           answer = offer + ' Would you like to try Cloud with your current shop?';
+        if (op?.kind === 'create' && (op.exclusive || op.inclusive))
+          answer =
+            'Nothing was added. Open Inventory → Items and search for “' +
+            op.name +
+            '” first. If it is new, enter ' +
+            op.currency +
+            ' ' +
+            op.amount +
+            ' as the selling price and select the applicable ' +
+            (op.exclusive ? 'exclusive' : 'inclusive') +
+            ' tax. ' +
+            answer;
         if (earningsRequest)
           answer =
             'For total sales, check Sales Reports for the period. Net profit accounts for costs and requires financial access. ' +

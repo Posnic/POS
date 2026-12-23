@@ -608,10 +608,34 @@ async function catalogPresence(req, text, prefs, question) {
     /^(?:(?:do )?(?:we|you) (?:already have (.+)|have (.+?) already)|we have (.+)|is (.+?) (?:already )?in (?:the |our |my )?(?:items|products|catalogue?))$/i.exec(
       text
     );
-  if (!match) return null;
+  if (!match || (match[3] && !/\?\s*$/.test(question))) return null;
   let name = match.slice(1).find(Boolean).trim();
   if (!onHandItem('stock for ' + name) || /^(?:enough|any|a customer|a supplier)\b/i.test(name))
     return null;
+  if (!req.assistAccess.cloud) {
+    const offer = require('./ai-assist-workflows').cloudPrompt(
+      req.assistAccess.state,
+      'check the live item catalog'
+    );
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const term = /^(?:it|this|that|this item|that item)$/i.test(name)
+      ? 'the item name or SKU'
+      : '“' + name + '”';
+    const data = {
+      intent: 'help',
+      conversation_id,
+      ...offer,
+      answer:
+        'I can’t check the live catalog here. Open Inventory → Items and search for ' +
+        term +
+        '. An item can still be listed with zero stock. ' +
+        offer.answer,
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
   requireItems(req, prefs);
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
@@ -644,7 +668,7 @@ async function catalogPresence(req, text, prefs, question) {
     .limit(5)
     .toArray();
   const { activeCatalog } = require('./ask-posnic-catalog');
-  let data = { intent: 'item_availability', catalogItemName: name };
+  const data = { intent: 'item_availability', catalogItemName: name };
   if (exact.length === 1) {
     const item = exact[0];
     const active = await items.findOne(
@@ -725,11 +749,11 @@ async function fromChat(req, question, prefs, selected) {
     /^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(
       text
     );
-  if (!req.assistAccess.cloud) return null;
   if (!selected && !req.body.cart_review) {
     const presence = await catalogPresence(req, text, prefs, question);
     if (presence) return presence;
   }
+  if (!req.assistAccess.cloud) return null;
   const subject = !selected && !req.body.cart_review && basketSubject(text);
   const local =
     !selected &&
