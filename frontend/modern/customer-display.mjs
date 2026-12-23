@@ -63,6 +63,7 @@ function render(data){
         for(const [i,line] of data.lines.entries()){
             const recent=i===data.latest;
             const el=row([line.name,line.qty,line.each,line.amount],recent?'recent':'');
+            if(line.each)el.children[2].prepend(element('small',labels[3]+' '));
             const detail=[line.details,recent?labels[12]:''].filter(Boolean).join(' · ');
             if(detail)el.firstChild.append(element('small',detail));
         }

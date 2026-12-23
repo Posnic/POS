@@ -26,9 +26,12 @@ h1 {margin:0;letter-spacing:-.035em;font-size:clamp(28px,4vw,55px)}
     font-weight:600;border-bottom:1px solid var(--edge)
 }
 .row>*:not(:first-child) {text-align:end}
+.row:dir(rtl)>:first-child {text-align:right}
+.row:dir(rtl)>:last-child,.row:dir(rtl)>:nth-child(3) {text-align:left}
 .row>*:nth-child(2) {text-align:center}
 .labels {font-size:1em;margin-top:3vh;padding-block:1.3vh}
 .recent {background:var(--accent);color:var(--accentink);border-radius:10px;border:0}
+.row>:nth-child(3) small {display:none}
 .row small {font-size:.67em;display:block;margin-top:.3em;font-weight:500}
 .sub {padding:1.2vh 1.7vw;display:flex;justify-content:space-between;font-size:1.07em}
 footer {background:var(--bar);color:var(--footer);padding:3vh 4vw;flex-wrap:wrap}
@@ -39,8 +42,15 @@ footer span {font-size:clamp(23px,3vw,44px);font-weight:600}
 .notice p {font-size:.74em}
 @media(max-width:640px){
     #basket-screen {font-size:15px}
-    .row {grid-template-columns:1fr 13% 30%;font-size:18px}
-    .row>*:nth-child(3) {display:none}
+    .row {grid-template-columns:minmax(0,1fr) minmax(3.4em,19%) 31%;font-size:18px}
+    .labels {font-size:16px}
+    .row>:nth-child(3) small {display:inline;font-size:inherit}
+    .row:not(.labels)>:first-child {grid-column:1;grid-row:1}
+    .row:not(.labels)>:nth-child(2) {grid-column:2;grid-row:1}
+    .row:not(.labels)>:last-child {grid-column:3;grid-row:1}
+    .row:not(.labels)>:nth-child(3) {grid-column:1;grid-row:2;font-size:.85em;text-align:start}
+    .row:not(.labels):dir(rtl)>:nth-child(3) {text-align:right}
+    .labels>:nth-child(3),.row:not(.labels)>:nth-child(3):empty {display:none}
     .sub,header,.counts span {font-size:1em}
     footer {gap:6px}
 }
