@@ -113,7 +113,7 @@ async function start(client) {
             async createCustomer(data){
                 check();
                 const result=await post('customers',data);
-                const id=result.data?._id || result.data?.id;
+                const id=result?.data?._id || result?.data?.id;
                 if(!id || !result.data?.name || owner().branch!==session.branch || owner().user!==session.user)
                     throw Object.assign(Error('Check the customer list before trying again.'),{uncertain:true});
                 return {id,name:result.data.name};

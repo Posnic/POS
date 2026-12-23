@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Išsaugoti",
   "lang_supplier_invoices_and_payments": "tiekėjas · Sąskaitos faktūros + Mokėjimai",
   "lang_system_payment": "sistema &amp; Apmokėjimas",
-  "lang_modern_customer_saved_now": "Klientas bus įrašytas iš karto ir išliks net atšaukus pardavimą."
+  "lang_modern_customer_saved_now": "Klientas bus įrašytas iš karto ir išliks net atšaukus pardavimą.",
+  "lang_modern_customer_unconfirmed": "Įrašymas nepatvirtintas. Prieš bandydami dar kartą ieškokite kliento."
 }

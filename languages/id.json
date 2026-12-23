@@ -6318,5 +6318,6 @@
   "lang_sl_save": "Simpan",
   "lang_supplier_invoices_and_payments": "Pemasok · Faktur + Pembayaran",
   "lang_system_payment": "Sistem &amp; Pembayaran",
-  "lang_modern_customer_saved_now": "Data pelanggan akan langsung disimpan dan tetap tersimpan meskipun penjualan dibatalkan."
+  "lang_modern_customer_saved_now": "Data pelanggan akan langsung disimpan dan tetap tersimpan meskipun penjualan dibatalkan.",
+  "lang_modern_customer_unconfirmed": "Penyimpanan belum terkonfirmasi. Cari pelanggan sebelum mencoba lagi."
 }

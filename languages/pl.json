@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Zapisz",
   "lang_supplier_invoices_and_payments": "Dostawca · Faktury + Płatności",
   "lang_system_payment": "System &amp; Zapłata",
-  "lang_modern_customer_saved_now": "Klient zostanie zapisany od razu i pozostanie w systemie nawet po anulowaniu sprzedaży."
+  "lang_modern_customer_saved_now": "Klient zostanie zapisany od razu i pozostanie w systemie nawet po anulowaniu sprzedaży.",
+  "lang_modern_customer_unconfirmed": "Nie potwierdzono zapisu. Przed ponowną próbą wyszukaj klienta."
 }

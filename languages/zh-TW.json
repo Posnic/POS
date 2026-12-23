@@ -6240,5 +6240,6 @@
   "lang_sl_save": "儲存",
   "lang_supplier_invoices_and_payments": "供應商 · 發票 + 付款",
   "lang_system_payment": "系統 &amp; 付款",
-  "lang_modern_customer_saved_now": "客戶資料會立即儲存，即使取消銷售也會保留。"
+  "lang_modern_customer_saved_now": "客戶資料會立即儲存，即使取消銷售也會保留。",
+  "lang_modern_customer_unconfirmed": "無法確認是否已儲存。請先搜尋客戶，再決定是否重試。"
 }

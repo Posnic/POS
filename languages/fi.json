@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Tallenna",
   "lang_supplier_invoices_and_payments": "Toimittaja · Laskut + Maksut",
   "lang_system_payment": "Järjestelmä &amp; Maksu",
-  "lang_modern_customer_saved_now": "Asiakas tallennetaan heti ja tiedot säilyvät, vaikka peruisit myynnin."
+  "lang_modern_customer_saved_now": "Asiakas tallennetaan heti ja tiedot säilyvät, vaikka peruisit myynnin.",
+  "lang_modern_customer_unconfirmed": "Tallennusta ei voitu vahvistaa. Hae asiakasta ennen kuin yrität uudelleen."
 }

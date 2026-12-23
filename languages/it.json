@@ -6318,5 +6318,6 @@
   "lang_sl_save": "Salva",
   "lang_supplier_invoices_and_payments": "Fornitore · Fatture + Pagamenti",
   "lang_system_payment": "Sistema &amp; Pagamento",
-  "lang_modern_customer_saved_now": "Il cliente verrà salvato subito e resterà registrato anche se annulli la vendita."
+  "lang_modern_customer_saved_now": "Il cliente verrà salvato subito e resterà registrato anche se annulli la vendita.",
+  "lang_modern_customer_unconfirmed": "Salvataggio non confermato. Cerca il cliente prima di riprovare."
 }

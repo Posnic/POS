@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Sábháil",
   "lang_supplier_invoices_and_payments": "Soláthraí · Sonraisc + Íocaíochtaí",
   "lang_system_payment": "Córas &amp; Íocaíocht",
-  "lang_modern_customer_saved_now": "Sábhálfar an custaiméir anois agus fanfaidh an taifead ann fiú má chealaíonn tú an díolachán."
+  "lang_modern_customer_saved_now": "Sábhálfar an custaiméir anois agus fanfaidh an taifead ann fiú má chealaíonn tú an díolachán.",
+  "lang_modern_customer_unconfirmed": "Níor deimhníodh an sábháil. Cuardaigh an custaiméir sula ndéanfaidh tú iarracht eile."
 }

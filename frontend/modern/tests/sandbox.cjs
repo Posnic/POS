@@ -330,6 +330,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-recovery')){
+            await require('./customer-recovery.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--customer-keys')){
             await require('./customer-keys.cjs')(page);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);

@@ -103,6 +103,10 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         fromPicker=picker.open;
         form.reset();
         uncertain=false;
+        form.removeAttribute('data-uncertain');
+        save.hidden=false;
+        effect.hidden=false;
+        cancel.removeAttribute('aria-describedby');
         error.textContent='';
         cancel.textContent=t('lang_cancel','Cancel');
         for (const input of inputs.values()) input.removeAttribute('aria-invalid');
@@ -182,11 +186,17 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         } catch (e) {
             uncertain=!!e.uncertain;
             if (uncertain) {
-                error.textContent='Save not confirmed. Look up the customer before trying again.';
+                // The server may have committed. Offer lookup as the only next step.
+                form.setAttribute('data-uncertain','');
+                get('#new-person').textContent=t('lang_customer','Customer');
+                effect.hidden=true;
+                save.hidden=true;
+                error.textContent=labels.uncertain;
                 cancel.disabled=false;
-                cancel.textContent='Find customer';
-                save.textContent='Not confirmed';
+                cancel.textContent=labels.find;
+                cancel.setAttribute('aria-describedby','customer-error');
                 cancel.focus();
+                error.scrollIntoView({block:'center'});
             } else {
                 lock(false);
                 const key=/phone/i.test(e.message)?'phone':/email/i.test(e.message)?'email':'name';

@@ -6318,5 +6318,6 @@
   "lang_sl_save": "Salvar",
   "lang_supplier_invoices_and_payments": "Fornecedor · Faturas + Pagamentos",
   "lang_system_payment": "Sistema &amp; Pagamento",
-  "lang_modern_customer_saved_now": "O cliente será guardado agora e continuará registado mesmo que cancele a venda."
+  "lang_modern_customer_saved_now": "O cliente será guardado agora e continuará registado mesmo que cancele a venda.",
+  "lang_modern_customer_unconfirmed": "Não foi possível confirmar o registo. Procure o cliente antes de tentar novamente."
 }

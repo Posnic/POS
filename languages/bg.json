@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Запазване",
   "lang_supplier_invoices_and_payments": "Доставчик · Фактури + Плащания",
   "lang_system_payment": "Система &amp; Плащане",
-  "lang_modern_customer_saved_now": "Клиентът се записва сега и остава записан дори ако отмените продажбата."
+  "lang_modern_customer_saved_now": "Клиентът се записва сега и остава записан дори ако отмените продажбата.",
+  "lang_modern_customer_unconfirmed": "Записът не е потвърден. Потърсете клиента, преди да опитате отново."
 }

@@ -2996,6 +2996,7 @@
   "lang_modern_cash_payment": "Cash payment",
   "lang_modern_confirm_cash": "Confirm cash",
   "lang_modern_customer_saved_now": "The customer is saved immediately and stays on file even if you cancel the sale.",
+  "lang_modern_customer_unconfirmed": "Save not confirmed. Look up the customer before trying again.",
   "lang_modern_layout": "Modern",
   "lang_modern_view_cart": "View cart",
   "lang_modifier_groups": "Modifiers",

@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Gem",
   "lang_supplier_invoices_and_payments": "Leverandør · Fakturaer + Betalinger",
   "lang_system_payment": "Systemet &amp; Betaling",
-  "lang_modern_customer_saved_now": "Kunden gemmes nu og forbliver gemt, selvom du annullerer salget."
+  "lang_modern_customer_saved_now": "Kunden gemmes nu og forbliver gemt, selvom du annullerer salget.",
+  "lang_modern_customer_unconfirmed": "Vi kunne ikke bekræfte, at kunden blev gemt. Søg efter kunden, før du prøver igen."
 }

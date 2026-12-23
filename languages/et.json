@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Salvesta",
   "lang_supplier_invoices_and_payments": "Tarnija · Arved + Maksed",
   "lang_system_payment": "Süsteem &amp; Maksmine",
-  "lang_modern_customer_saved_now": "Klient salvestatakse kohe ja jääb alles ka siis, kui müügi tühistate."
+  "lang_modern_customer_saved_now": "Klient salvestatakse kohe ja jääb alles ka siis, kui müügi tühistate.",
+  "lang_modern_customer_unconfirmed": "Salvestamine pole kinnitatud. Enne uuesti proovimist otsige klienti."
 }

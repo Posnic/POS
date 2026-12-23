@@ -6237,5 +6237,6 @@
   "lang_sl_save": "שמירה",
   "lang_supplier_invoices_and_payments": "ספק · חשבוניות + תשלומים",
   "lang_system_payment": "מערכת &amp; תשלום",
-  "lang_modern_customer_saved_now": "פרטי הלקוח יישמרו עכשיו ויישארו במערכת גם אם המכירה תבוטל."
+  "lang_modern_customer_saved_now": "פרטי הלקוח יישמרו עכשיו ויישארו במערכת גם אם המכירה תבוטל.",
+  "lang_modern_customer_unconfirmed": "לא ניתן לאשר שהפרטים נשמרו. יש לחפש את הלקוח לפני ניסיון נוסף."
 }

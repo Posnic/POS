@@ -6318,5 +6318,6 @@
   "lang_sl_save": "Speichern",
   "lang_supplier_invoices_and_payments": "Lieferant · Rechnungen + Zahlungen",
   "lang_system_payment": "System &amp; Zahlung",
-  "lang_modern_customer_saved_now": "Der Kunde wird sofort gespeichert und bleibt auch bei einem Verkaufsabbruch erhalten."
+  "lang_modern_customer_saved_now": "Der Kunde wird sofort gespeichert und bleibt auch bei einem Verkaufsabbruch erhalten.",
+  "lang_modern_customer_unconfirmed": "Speichern nicht bestätigt. Suchen Sie vor einem erneuten Versuch nach dem Kunden."
 }

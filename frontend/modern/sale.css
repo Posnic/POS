@@ -578,6 +578,11 @@
 .modern-sale #customer-entry [aria-invalid=true] { border: 2px solid currentColor; }
 .modern-sale #customer-entry footer { position: sticky; bottom: 0; padding-block: 8px; background: var(--paper); }
 .modern-sale #customer-effect { margin-block: 14px 10px; }
+/* Keep the name and recovery instructions together. A sticky button
+   would obscure the warning when the viewport shrinks or text wraps. */
+.modern-sale #customer-entry [data-uncertain] .customer-fields label:not(:first-child),
+.modern-sale #customer-entry [data-uncertain] .customer-option { display: none; }
+.modern-sale #customer-entry [data-uncertain] footer { position: static; }
 .modern-sale #customer-entry input { scroll-margin-block: 48px 110px; }
 .modern-sale :is(#new-customer, #save-customer) { -webkit-tap-highlight-color: transparent; }
 .modern-sale :is(#new-customer, #save-customer):active { outline: 2px solid var(--ink); }

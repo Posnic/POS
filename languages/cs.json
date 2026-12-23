@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Uložit",
   "lang_supplier_invoices_and_payments": "Dodavatel · Faktury + Platby",
   "lang_system_payment": "Systém &amp; Platba",
-  "lang_modern_customer_saved_now": "Zákazník se uloží hned a zůstane uložený i po zrušení prodeje."
+  "lang_modern_customer_saved_now": "Zákazník se uloží hned a zůstane uložený i po zrušení prodeje.",
+  "lang_modern_customer_unconfirmed": "Uložení nebylo potvrzeno. Před dalším pokusem zákazníka vyhledejte."
 }

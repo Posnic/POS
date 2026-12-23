@@ -6240,5 +6240,6 @@
   "lang_sl_save": "સાચવો",
   "lang_supplier_invoices_and_payments": "સપ્લાયર · ઇન્વોઇસેસ + ચુકવણીઓ",
   "lang_system_payment": "સિસ્ટમ &amp; ચુકવણી",
-  "lang_modern_customer_saved_now": "ગ્રાહકની વિગતો હમણાં જ સાચવાશે. વેચાણ રદ કરશો તો પણ તે રહેશે."
+  "lang_modern_customer_saved_now": "ગ્રાહકની વિગતો હમણાં જ સાચવાશે. વેચાણ રદ કરશો તો પણ તે રહેશે.",
+  "lang_modern_customer_unconfirmed": "માહિતી સાચવાઈ હોવાની પુષ્ટિ થઈ નથી. ફરી પ્રયાસ કરતાં પહેલાં ગ્રાહકને શોધો."
 }

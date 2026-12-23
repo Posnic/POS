@@ -6237,5 +6237,6 @@
   "lang_sl_save": "Spremi",
   "lang_supplier_invoices_and_payments": "Dobavljač · Računi + Plaćanja",
   "lang_system_payment": "Sustav &amp; Plaćanje",
-  "lang_modern_customer_saved_now": "Kupac će se odmah spremiti i ostati spremljen čak i ako otkažete prodaju."
+  "lang_modern_customer_saved_now": "Kupac će se odmah spremiti i ostati spremljen čak i ako otkažete prodaju.",
+  "lang_modern_customer_unconfirmed": "Spremanje nije potvrđeno. Potražite kupca prije ponovnog pokušaja."
 }
