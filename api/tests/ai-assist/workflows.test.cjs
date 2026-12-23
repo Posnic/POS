@@ -39841,6 +39841,11 @@ test('catalog name review identifies evidence by SKU without renaming distinct p
   await item('ARCHIVED',{name:'Crème brûlée',item_status:'inactive'});
   const question='Identify inconsistent product names';
   const result=await ask(question);
+  for(const prompt of ['Identify incorrect or inconsistent product names.','Review shared and inconsistent item names']){
+    const names=await ask(prompt);
+    assert.equal(names.intent,'catalog_name_review');
+    assert.deepEqual(names.presentation.rows,result.presentation.rows);
+  }
   assert.equal(result.intent,'catalog_name_review');
   const rows=Object.fromEntries(result.presentation.rows.map(([name,sku,why])=>[sku,why]));
   assert.deepEqual(Object.keys(rows).sort(),['R1','R2','R4']);
@@ -44286,7 +44291,8 @@ test('report choices follow current module access in new and reopened chats',asy
   const auth={bearer:staffToken};
   const request=question=>post('ask',{question},auth);
   const saved=async r=>(await call(assistant+'history/'+r.conversation_id,auth)).messages.at(-1).payload;
-  const inventory='Identify incorrect or inconsistent product names.';
+  const inventory='I need some inventory guidance.';
+  const names='Identify incorrect or inconsistent product names.';
   const grouping='Show sales by customer, employee, branch or category yesterday';
   const earnings='How much did I earn today?';
   const set=access=>users.updateOne({_id:cashier},{$set:access});
@@ -44296,7 +44302,9 @@ test('report choices follow current module access in new and reopened chats',asy
     assert.deepEqual(denied.suggestions,[],prompt);
     assert.match(denied.answer,/access|permission/i);
   }
+  await post('ask',{question:names},{...auth,status:403});
   await set({'access.item.read':true});
+  assert.equal((await request(names)).intent,'catalog_name_review');
   assert.deepEqual((await request(inventory)).suggestions,['Show low stock']);
   await set({'access.item.read':false,'access.sales.read':true,'access.dashboard.financials':true,
     'access.expense.read':false,'access.sales.session_filter':true});
@@ -75446,4 +75454,24 @@ test('Spanish cancellation distinguishes a void from a return and keeps all fina
   await post('ask',{question:prepare},{bearer:staffToken,status:403});
   assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
   assert.deepEqual(await effects(),originalEffects);
+});
+
+test('supplier invoice product photos guide a review without changing inventory',async()=>{
+  const items=db.collection('items');
+  const before=await items.find(scope).sort({_id:1}).toArray();
+  const question='Import products from this supplier invoice photo.';
+  for(const prompt of [question,'Extract items from the supplier bill image']){
+    const r=await ask(prompt);
+    assert.equal(r.intent,'guided_help');
+    assert.equal(r.tool,'attach');
+    assert.match(r.answer,/Import invoice products.*Review products/);
+    assert.doesNotMatch(r.answer,/gallery/i);
+    assert.equal(r.action,undefined);
+  }
+  const mobile=await post('ask',{question,client:{surface:'mobile',platform:'android'}});
+  assert.match(mobile.answer,/web or desktop/);
+  assert.equal(mobile.tool,undefined);
+  const photo=await ask('Add a product photo');
+  assert.equal(photo.tool,'photo');
+  assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
 });
