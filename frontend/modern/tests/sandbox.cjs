@@ -2,6 +2,10 @@ const assert=require('node:assert/strict');
 const puppeteer=require('../../../api/node_modules/puppeteer');
 
 async function run(){
+    const scannerInterval=process.argv.includes('--scanner-interval');
+    if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
+        throw Error('--scanner-interval requires --minute --barcodes');
+    }
     const restricted=process.argv.includes('--restricted');
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
@@ -396,7 +400,17 @@ async function run(){
             if(count===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
             const begin=performance.now();
             if(!i)await page.focus('#product-query');
-            await page.keyboard.type(codes[i%2],{delay:35});
+            if(scannerInterval){
+                // Include transport time in the gap, with no catch-up burst if a key is delayed.
+                for(const digit of codes[i%2]){
+                    const sent=performance.now();
+                    await page.keyboard.press(digit);
+                    const remaining=35-(performance.now()-sent);
+                    if(remaining>0)await new Promise(done=>setTimeout(done,Math.ceil(remaining)));
+                }
+            }else{
+                await page.keyboard.type(codes[i%2],{delay:35});
+            }
             await page.keyboard.press('Enter');
             const typed=performance.now();
             await page.waitForSelector('#kb-save:enabled');
@@ -441,7 +455,8 @@ async function run(){
         assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,confirmations:confirmed.length,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,
+            inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));
         assert.equal(completedInMinute,count);

@@ -14,3 +14,13 @@ The first command checks two sales. The next two measure 60 starts scheduled one
 Record every run, including timeouts. The elapsed time includes pacing. Individual durations exclude pacing. Input includes browser automation and typing. Pricing ends when Save becomes available. Save includes the keyboard shortcut and response. Reset ends on an empty basket with scan focus. Confirm the output count, completedInMinute, p50, p95 and maximum. The test also checks request identities, saved records, totals, stock and movement counts. Compare like-for-like environments without concurrent builds. A passing sample does not guarantee sustained throughput.
 
 Run the final command separately. It observes actual item reads for a single-match barcode through save on the disposable local MongoDB instance. It checks for indexed lookup and bounded reads. This fixture-specific limit does not apply to a free-text search or a shared barcode. The profiler runs only for this diagnostic and is switched off in a finally block. Keep synthetic diagnostics local.
+
+## Scanner interval comparison
+
+Run this separately from the original typing challenge.
+
+```sh
+node frontend/modern/tests/sandbox.cjs --minute --barcodes --large --scanner-interval
+```
+
+The original mode passes a 35 ms delay to Puppeteer for each character. Its total time also includes browser automation overhead. The comparison sends one digit at a time and waits out the remainder of 35 ms from the start of each dispatch. A late digit delays the following digit. Both use real keyboard events, Enter and Shift+F9. Both require confirmed responses, empty baskets, restored focus, unique sales and correct stock and totals. Compare inputMode and completedInMinute, including misses. Keep the two results separate. Neither measures a physical scanner or a human cashier.
