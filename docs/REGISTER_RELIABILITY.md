@@ -1,0 +1,35 @@
+# Cash Register policy and release checklist
+
+A shift belongs to one register in one outlet and tenant. Closing it says nothing about the branch, other tills or the business day. These are operating decisions, not a legal standard. Unchecked items below still need implementation or verification.
+
+## At the counter
+
+1. **Closed.** Check the signed-in branch and till. With Cash Register disabled, proceed to checkout without opening a shift. Otherwise choose Open and record starting cash once, including zero. Count denominations or enter the verified amount.
+2. **Opening.** Wait for the server to confirm the session. If the connection drops, refresh the list and check who holds the register before trying again. Never enter a second float to repair an uncertain open.
+3. **Open.** Use the verified session. To move a shift, stop the first device, confirm the same account, branch and till and choose Resume under Cash Register. Preserve the original float. The previous device must stop selling. Do not share credentials. Another cashier needs an authorized handoff under the shop's existing permissions.
+4. **Recovering.** After a restart, update, lost storage, timeout or branch change, check the active session again. Retry reloads the report only. If it fails again, check the selected outlet, register and sale history. Preserve the error, time and version. Ask a manager to reconcile conflicting sessions. Never clear locks, reset the database or repeat an uncertain payment. Community can use its local server offline. Separate disconnected databases cannot guarantee a single writer. Keep one selling authority per till and reconcile before transferring or reconnecting.
+5. **Closing.** Stop new payments. Resolve pending checkout, unpaid orders, kitchen tickets and transfers or document their handoff. A parked cart alone moves no cash. Count actual cash before comparing where blind count applies. Record reasons for discrepancies and obtain required manager approval. A missing count is unknown. Never enter zero as a substitute. Confirm once. On timeout check history before retrying. Reprint the saved close separately. Logout, midnight, updates and printer faults must leave the shift alone.
+
+Only permitted roles may view financial reports or adjust a till. A manager override requires reconciliation, a recorded reason and an audit trail. Keep the original posting and record corrections against the drawer that moved. A drawer pulse, a print job and a committed sale have separate outcomes. If a pulse fails, verify the sale first and use authorized manual opening only.
+
+## Reconciliation
+
+Use integer minor units at the opening currency scale. Legacy records without a scale retain hundredths. Use the outlet time zone for reporting and its rounding policy for the actual tender. For every payment include only cash received less change, plus paid-ins, less cash refunds and paid-outs. Include drops and expenses once when physical money leaves. Count collections when received. Keep card, UPI, transfer and custom tenders distinct. Variance equals counted minus expected.
+
+Example in hundredths: 100 + (50 − 8) + 10 + 5 − 7 − 12 = 138. Counted 136.50 gives −1.50. The split also contributes 30 to card. Do not subtract change again from a net posting.
+
+[Square](https://squareup.com/help/gb/en/article/8344-start-and-end-a-cash-drawer-session) distinguishes ending a session from recording the physical count and tracks transfers. Posnic requires deliberate closure even after inactivity. [Shopify](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/cash-register-management/cash-tracking-reports-by-location) separates location and session discrepancies, rounded payments and exports. [Odoo](https://www.odoo.com/documentation/19.0/applications/sales/point_of_sale/use.html) distinguishes opening control from continuing an existing session.
+
+## Release checks
+
+Use synthetic outlets, isolated storage and a command sink. Keep redacted revision, timestamps, screenshots and saved rows for each run.
+
+- [x] Run node --test tests/register-startup.test.js tests/register-report-loading.test.js for cached identity, disabled mode, failed requests, Retry, stale responses and close selection.
+- [x] Run the API register repository Jest suite. Force an unmatched lock update, stale resume, unique index conflict and invalid split. Verify refusal without insertion or close.
+- [x] Run node --test api/tests/business-register-close.integration.cjs against isolated standalone MongoDB. Inject a movement after read. Check 20 consecutive openings with competing requests, seeded journals and double closes. This covers persistence only.
+- [ ] Verify configured register membership and server role checks, shared shifts, audited manager recovery, upgrade and lost responses across login, classic and modern checkout.
+- [ ] Exercise actual paid, unpaid, partial, credit, split, KOT, park, edit, void, older refund, transfer, expense and collection writers against concurrent close. Interrupt before and after commit and restart. Verify exactly once after reconnect on desktop and cloud.
+- [ ] Repeat 20 complete checkout cycles in the applications. Compare the example independently in the UI, journal, saved close, report, export and reprint. Check blind count and discrepancy authorization.
+- [ ] Cover India, another country, UTC, DST and midnight, 0/2/3 decimals, RTL, localized labels, compact touch and keyboard, cashier, manager, owner, multiple tills and branches.
+- [ ] Test automatic printing and drawer settings in all combinations, failed printer, reprint, retry and manual permission using a sink. Never operate a live drawer.
+- [ ] Review the full diff and required CI, packaging and attribution. Verify the merged revision in Deploy develop, signed-in sandbox, isolated Windows Electron and BrowserStack Android/iOS. Close only owned sessions.

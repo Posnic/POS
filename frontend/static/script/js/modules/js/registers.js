@@ -73,24 +73,37 @@ PosnicPro.registers = {
     promptOpen: function (idx) {
         var r = (PosnicPro.registers._overviewRows || [])[idx];
         if (!r) return;
+        if (r.in_use && (!r.in_use_by_me || !r.resume_session_id)) {
+            PosnicPro.registers.renderOverview();
+            return;
+        }
         PosnicPro.registers._openTarget = r;
+        PosnicPro.registers._openBranch = PosnicPro.local.get('branch_id_set');
+        $('#register_open_float').closest('.form-group').toggle(!r.in_use);
+        $('#register_open_modal .lang_registeredopen').toggle(!r.in_use);
+        $('#register_open_modal .register-resume').toggle(!!r.in_use);
         $('#register_open_name').text(r.register_name);
         $('#register_open_float').val('0.00');
         $('#register_open_modal').modal('show');
     },
     confirmOpen: function () {
         var r = PosnicPro.registers._openTarget;
-        if (!r) return false;
+        var branch = PosnicPro.registers._openBranch;
+        if (!r || branch !== PosnicPro.local.get('branch_id_set') || PosnicPro.registers.openPending) return false;
+        PosnicPro.registers.openPending = true;
         var params = {
             method: 'POST',
             url: 'registers/registerAdd',
             data: JSON.stringify({
                 register_name: r.register_name,
                 register_Id: r.register_id,
-                opening_float: $('#register_open_float').val()
+                resume_session_id: r.in_use ? r.resume_session_id : undefined,
+                opening_float: r.in_use ? 0 : $('#register_open_float').val()
             })
         };
         PosnicPro.request(params, function (response) {
+            PosnicPro.registers.openPending = false;
+            if (branch !== PosnicPro.local.get('branch_id_set')) return;
             if (response.type === 'success') {
                 $('#register_open_modal').modal('hide');
                 db.currentregister.put({id: '1', register_id: r.register_id,
@@ -110,8 +123,12 @@ PosnicPro.registers = {
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            PosnicPro.registers.openPending = false;
+            if (branch !== PosnicPro.local.get('branch_id_set')) return;
+            $('#register_open_modal').modal('hide');
+            PosnicPro.registers.renderOverview();
+            PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
+                'Check the register status before trying again.');
         });
         return false;
     },
@@ -154,24 +171,81 @@ PosnicPro.registers = {
 
     //  Get cash register data and display function on whole
     cashReportRegister: function (id) {
+        var branch = PosnicPro.local.get('branch_id_set');
+        var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
+        PosnicPro.registers.reportRequestId = requestId;
+        PosnicPro.registers.reportReady = false;
+        $('.register_details_data,.register_details_visibledata').hide();
+        $('#register_cloeButton').prop('disabled', true);
         let loader = $(".loader-table-cashRegister");
+        loader.find('.loadingSpinner,.register-load-error').remove();
+        function failLoad(detail) {
+            $('.register_details_data,.register_details_visibledata').hide();
+            PosnicPro.registers.reportReady = false;
+            $('#register_cloeButton').prop('disabled', true);
+            var notice = $('<div class="alert alert-danger register-load-error" role="alert"></div>');
+            notice.append($('<span>').text(PosnicPro.i18n.t('lang_register_load_failed',
+                'Unable to load this register. No changes were made. Retry, or select an open register from the list. ')));
+            if (detail) notice.append($('<span class="d-block register-load-detail"></span>').text(detail));
+            notice.append($('<button type="button" class="btn btn-outline-danger btn-sm"></button>')
+                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).on('click', function () {
+                    PosnicPro.registers.cashReportRegister(id);
+                }));
+            notice.prependTo(loader);
+        }
+        // Accept legacy numeric strings, but never show invalid money as zero.
+        function money(value) {
+            if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) {
+                throw new Error('Invalid register amount');
+            }
+            var amount = Number(value);
+            if (!Number.isFinite(amount)) throw new Error('Invalid register amount');
+            return amount;
+        }
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         let params = {
             url: 'registers/cashRegisterOpenManual',
+            timeout: 20000,
             data: {
                 id: id
             }
         };
         PosnicPro.get(params, function (response) {
-            $('#open_date').html($('#registeropen_date').html());
-            if (response.type === 'success') {
-                var data = response.data;
+            if (requestId !== PosnicPro.registers.reportRequestId || branch !== PosnicPro.local.get('branch_id_set')) return;
+            try {
+                if (!response || response.type !== 'success' || !response.data) {
+                    failLoad(response && typeof response.message === 'string' ? response.message : PosnicPro.i18n.t('lang_the_register_response_was_incomplete', 'The register response was incomplete.'));
+                    return;
+                }
+                $('#open_date').html($('#registeropen_date').html());
+                // Normalize a copy before rendering any editable financial details.
+                var data = JSON.parse(JSON.stringify(response.data));
+                if (!data._id || !data.paymentTally || typeof data.paymentTally !== 'object' ||
+                    Array.isArray(data.paymentTally) || data.paymentTally.Cash == null) throw new Error('Incomplete register report');
+                data.opening_float = money(data.opening_float);
+                (data.cashInOutDetail || []).forEach(function (entry) {
+                    if (entry.cashin_amount == null && entry.cashout_amount == null) throw new Error('Invalid cash movement');
+                    entry.cashin_amount = money(entry.cashin_amount == null ? 0 : entry.cashin_amount);
+                    entry.cashout_amount = money(entry.cashout_amount == null ? 0 : entry.cashout_amount);
+                });
+                (data.countedAmount || []).forEach(function (entry) { entry.value = money(entry.value); });
+                (data.register_sales || []).forEach(function (entry) {
+                    entry.registerItems_return_total = money(entry.registerItems_return_total == null ? 0 : entry.registerItems_return_total);
+                    // Paid totals come from paymentTally. Legacy multi-payment
+                    // rows need not contain the unused single-payment amount.
+                    if (entry.register_paymentmode === 'Pending') {
+                        entry.register_amount = money(entry.register_amount);
+                    }
+                });
+                Object.keys(data.paymentTally || {}).forEach(function (method) {
+                    data.paymentTally[method] = money(data.paymentTally[method]);
+                });
                 var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 &&
                     data.currencyDigits <= 4 ? data.currencyDigits : 2;
                 PosnicPro.record_id = data._id;
                 // Initialize denomination buttons
                 PosnicPro.registers.initRegisterDenominationButtons();
-                
+
                 if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
                     PosnicPro.registers.viewDenomination(data.cashDenomDetail['0']);
                     $('#updateDenominationBtn').show();
@@ -191,10 +265,10 @@ PosnicPro.registers = {
                 PosnicPro.local.set('openDate', data.register_opendate);
                 $('#reg_upd_id').val(data._id);
                 PosnicPro.local.set('cash_register_id', data._id);
-                
+
                 // Get register_id - handle both ObjectId format and string
                 console.log('Raw data.register_id:', data.register_id, 'Type:', typeof data.register_id);
-                
+
                 var registerId = data.register_id;
                 if (registerId && typeof registerId === 'object' && registerId.$oid) {
                     registerId = registerId.$oid;
@@ -204,13 +278,13 @@ PosnicPro.registers = {
                 } else {
                     console.log('registerId is undefined or invalid, using data._id as fallback');
                 }
-                
+
                 PosnicPro.local.set('register_id', registerId || data._id);
                 PosnicPro.local.set('register_name', data.register_name);
-                
+
                 // Store register_id in hidden field for reliable access
                 $('#register_id_hidden').val(registerId || data._id);
-                
+
                 // Debug logging
                 console.log('Final values - cash_register_id:', data._id, 'register_id:', registerId || data._id, 'hidden field:', $('#register_id_hidden').val());
                 $('#expected_card_amount,#expected_cheque_amount,#expected_cash_amount').html((0).toFixed(digits));
@@ -275,7 +349,7 @@ PosnicPro.registers = {
                 // Build Payment Tally dynamically from API data
                 if (data.paymentTally) {
                     $('#payment_tally_tbody').empty();
-                    
+
                     // Calculate denomination total for cash
                     var denomTotal = 0;
                     if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
@@ -285,7 +359,7 @@ PosnicPro.registers = {
                             }
                         });
                     }
-                    
+
                     // Store counted amounts from database
                     var countedAmounts = {};
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
@@ -295,19 +369,19 @@ PosnicPro.registers = {
                             }
                         });
                     }
-                    
+
                     // Build rows for each payment method in paymentTally
                     $.each(data.paymentTally, function(method, expectedAmount) {
                         var methodLower = method.toLowerCase();
                         var methodId = methodLower.replace(/\s+/g, '_');
                         var countedAmount = countedAmounts[methodLower] || 0;
                         var difference = countedAmount - expectedAmount;
-                        
+
                         var displayName = method;
                         if (methodLower === 'cash') {
                             displayName = 'Cash(net cash payment)';
                         }
-                        
+
                         var trow = '<tr>' +
                             '<th>' + displayName + '</th>' +
                             '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(digits) + '</span></td>' +
@@ -404,7 +478,7 @@ PosnicPro.registers = {
                         }
                     });
                 }
-                
+
                 $.each(data.register_sales, function (index, val) {
                     total_sum = data.register_sales.length;
                     return_sum += Number(val.registerItems_return_total || 0);
@@ -414,7 +488,7 @@ PosnicPro.registers = {
                 });
                 $('#register_refund').html(return_sum.toFixed(digits));
                 $('#register_transaction').html(total_sum);
-                
+
                 // Calculate total from all payment methods in paymentTally
                 var total_amount = 0;
                 if (data.paymentTally) {
@@ -429,7 +503,7 @@ PosnicPro.registers = {
                         }
                     });
                 }
-                
+
                 var total_saleAmount = total_amount + total_pending_sum;
                 $('#register_total_sales').html(total_saleAmount.toFixed(digits));
                 var payment_receive_sum = parseFloat(total_amount + return_sum);
@@ -441,11 +515,26 @@ PosnicPro.registers = {
                 PosnicPro.registers.checkDenominationAccess(total_saleAmount);
                 (data.payment_note !== '') ? $('#register_add_payment_description').editable('setValue', data.payment_note) :
                         $('#register_add_payment_description').editable('setValue', '');
-                loader.find(".loadingSpinner:first").remove();
+                PosnicPro.registers.reportSession = data._id;
+                PosnicPro.registers.reportBranch = branch;
+                PosnicPro.registers.reportReady = true;
+                $('.register_details_data,.register_details_visibledata').show();
+                $('#register_cloeButton').prop('disabled', false);
+            } catch (error) {
+                console.error('Cash Register report rendering failed:', error);
+                failLoad('The register data could not be displayed. Please share this error with support: ' + error.message);
+            } finally {
+                loader.find('.loadingSpinner').remove();
             }
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            if (requestId !== PosnicPro.registers.reportRequestId || branch !== PosnicPro.local.get('branch_id_set')) return;
+            loader.find('.loadingSpinner').remove();
+            var detail = xhr && xhr.responseJSON && xhr.responseJSON.message;
+            if (typeof detail !== 'string') {
+                detail = xhr && xhr.statusText === 'timeout' ? 'The register request timed out.' :
+                    'The register request failed' + (xhr && xhr.status ? ' (HTTP ' + xhr.status + ').' : '. Check the connection and retry.');
+            }
+            failLoad(detail);
         });
 
         var register_Name = PosnicPro.local.get('RegisterName');
@@ -575,15 +664,25 @@ PosnicPro.registers = {
     },
     //register closing form when click close button on cash register
     registercloseFormSubmit: function () {
-        let registerCloseData = {
-            cash_register_id: PosnicPro.local.get('cash_register_id')
-        };
+        if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) return false;
+        var session = PosnicPro.registers.reportSession;
+        var requestId = PosnicPro.registers.reportRequestId;
+        function current() {
+            return requestId === PosnicPro.registers.reportRequestId &&
+                PosnicPro.registers.reportBranch === PosnicPro.local.get('branch_id_set') &&
+                session === PosnicPro.local.get('cash_register_id');
+        }
+        if (!session || !current()) return false;
+        PosnicPro.registers.reportReady = false;
+        $('#register_cloeButton').prop('disabled', true);
+        let registerCloseData = { cash_register_id: session };
         let params = {
             method: 'POST',
             url: 'registers/registerClose',
             data: JSON.stringify(Object.assign(registerCloseData))
         };
         PosnicPro.request(params, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
                 db.currentregister.put({id: '1', register_id: PosnicPro.local.get('register_id'),
                     register_name: PosnicPro.local.get('register_name'), register_status: 'close'});
@@ -597,7 +696,7 @@ PosnicPro.registers = {
                 $('#editCashcalculation').hide();
                 PosnicPro.local.set('Registerstatus', 'Closed');
                 PosnicPro.local.set('userRegisterStatus', 'Closed');
-                PosnicPro.registers.printRegisterscreen(PosnicPro.local.get('cash_register_id'));
+                PosnicPro.registers.printRegisterscreen(session);
                 $('.register_details_data').hide();
                 PosnicPro.registers.renderOverview();
                 $(".register_details_visibledata").hide();
@@ -607,8 +706,11 @@ PosnicPro.registers = {
                 PosnicPro.alert(response.type, response.message);
             }
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            if (!current()) return;
+            $('.register_details_data,.register_details_visibledata').hide();
+            PosnicPro.registers.renderOverview();
+            PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
+                'Close not confirmed. Check the register status and history before continuing.');
         });
         return false;
     },

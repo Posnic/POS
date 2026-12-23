@@ -469,7 +469,16 @@ describe('RegisterRepository', () => {
   });
 
   describe('registercloseUpdate', () => {
+    test('an unbalanced split keeps the session open', async () => {
+      col.findOne.mockResolvedValue({
+        register_sales: [{ multi_payment: { cash: 1 }, register_amount: 2 }],
+      });
+      expect((await repo.registercloseUpdate({ cash_register_id: FAKE_ID })).statusCode).toBe(409);
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ _id: FAKE_ID });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
@@ -941,6 +950,37 @@ describe('RegisterRepository', () => {
       current_user: 'Priya',
       lock_device_id: 'device-A',
       lock_acquired_at: new Date('2026-08-18T00:00:00Z'),
+    });
+
+    test('losing a legacy lock race refuses the sale', async () => {
+      col.findOne.mockResolvedValue({ ...openSession(FAKE_USER), lock_device_id: null });
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-B')).status).toBe(false);
+    });
+
+    test('a close during resume cannot return a closed session', async () => {
+      col.findOne.mockResolvedValue(openSession(FAKE_USER));
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.registeraddInsert({ register_Id: FAKE_REG })).statusCode).toBe(409);
+    });
+
+    test('a stale resume cannot open a replacement or take over a newer shift', async () => {
+      for (const row of [null, openSession(FAKE_USER)]) {
+        col.findOne.mockResolvedValue(row);
+        const result = await repo.registeraddInsert({
+          register_Id: FAKE_REG,
+          resume_session_id: FAKE_REG,
+        });
+        expect(result.statusCode).toBe(409);
+      }
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test('duplicate sessions preventing index creation block unprotected inserts', async () => {
+      col.createIndex.mockRejectedValue({ code: 11000 });
+      expect((await repo.registeraddInsert({ register_Id: FAKE_REG })).statusCode).toBe(409);
+      expect(col.insertOne).not.toHaveBeenCalled();
     });
 
     test('the current device can save without changing the session', async () => {

@@ -23,7 +23,16 @@ class RegisterRepository {
       return { status: false, message: ERROR_MESSAGES.INVALID_REGISTER_ID };
     }
     const collection = await this.model.getCollection('cashregister');
+    const branch = this.model.branchId || BaseModel.currentBranch;
+    const license = this.model.licenseId || BaseModel.license;
+    if (!branch || !license || !userId)
+      return { status: false, message: ERROR_MESSAGES.UNAUTHORIZED };
+    const scope = {
+      branch_id: new ObjectId(String(branch)),
+      license: new ObjectId(String(license)),
+    };
     const document = await collection.findOne({
+      ...scope,
       _id: new ObjectId(registerId),
       register_status: REGISTER_STATUS.OPENED,
     });
@@ -47,20 +56,24 @@ class RegisterRepository {
     }
 
     if (!document.lock_device_id && acquire) {
-      await collection.updateOne(
+      const acquired = await collection.updateOne(
         {
+          ...scope,
           _id: document._id,
+          current_user_id: document.current_user_id ?? null,
           register_status: REGISTER_STATUS.OPENED,
-          lock_device_id: { $exists: false },
+          lock_device_id: document.lock_device_id ?? null,
         },
         {
           $set: {
-            current_user_id: userId,
+            current_user_id: typeof userId === 'string' ? new ObjectId(userId) : userId,
             lock_device_id: String(deviceId || 'unknown'),
             lock_acquired_at: new Date(),
           },
         }
       );
+      if (!acquired.matchedCount)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
     }
     return { status: true, data: document };
   }
@@ -562,6 +575,7 @@ class RegisterRepository {
       const registerId = new ObjectId(data.register_Id);
       const deviceId = String(data.lock_device_id || 'unknown');
 
+      let indexConflict = false;
       if (typeof collection.createIndex === 'function') {
         try {
           await collection.createIndex(
@@ -574,11 +588,25 @@ class RegisterRepository {
           );
         } catch (indexError) {
           if (indexError?.code !== 11000) throw indexError;
-          console.error(
-            'Existing duplicate open register sessions must be closed:',
-            indexError.message
-          );
+          indexConflict = true;
         }
+      }
+
+      // Without the unique constraint, never insert or choose between duplicates.
+      // Unaffected single shifts can still resume while a manager reconciles.
+      if (indexConflict) {
+        const count = await collection.countDocuments({
+          register_id: registerId,
+          branch_id: branchIdToSave,
+          license: licenseToSave,
+          register_status: REGISTER_STATUS.OPENED,
+        });
+        if (count !== 1)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
       }
 
       // Check if register is already opened
@@ -588,6 +616,13 @@ class RegisterRepository {
         license: licenseToSave,
         register_status: REGISTER_STATUS.OPENED,
       });
+
+      if (
+        (indexConflict && !document) ||
+        (data.resume_session_id !== undefined &&
+          (!document || data.resume_session_id !== String(document._id)))
+      )
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
@@ -609,8 +644,16 @@ class RegisterRepository {
           };
         }
 
-        await collection.updateOne(
-          { _id: document._id, register_status: REGISTER_STATUS.OPENED },
+        const resumed = await collection.updateOne(
+          {
+            _id: document._id,
+            register_id: registerId,
+            branch_id: branchIdToSave,
+            license: licenseToSave,
+            register_status: REGISTER_STATUS.OPENED,
+            current_user_id: document.current_user_id ?? null,
+            lock_device_id: document.lock_device_id ?? null,
+          },
           {
             $set: {
               current_user_id: currentUserIdToSave,
@@ -619,6 +662,13 @@ class RegisterRepository {
             },
           }
         );
+
+        if (!resumed.matchedCount)
+          return {
+            status: false,
+            statusCode: 409,
+            message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+          };
 
         return {
           status: true,
@@ -675,7 +725,6 @@ class RegisterRepository {
         message: SUCCESS_MESSAGES.REGISTER_OPENED,
       };
     } catch (error) {
-      console.error('Error in registeraddInsert:', error);
       if (error?.code === 11000) {
         return {
           status: false,
@@ -909,17 +958,14 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision, countedSnapshot;
+      let correctionRevision, countedSnapshot, journal;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
       };
 
       // Persist the close numbers so they are immutable: expected cash by the
-      // agreed formula, the counted Cash amount (entered on the register
-      // screen before closing), and the over/short. A blind close (nothing
-      // counted) stores the expectation with counted/over_short null. The
-      // close itself must never fail over this computation.
+      // agreed formula and the signed variance. A blind count remains null.
       try {
         const session = await collection.findOne({
           _id: cashRegisterRowId,
@@ -927,42 +973,65 @@ class RegisterRepository {
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
         });
-        if (session) {
-          countedSnapshot = session.countedAmount;
-          for (const marker of session.parked_stock_cleanup || [])
-            await this.clearParkedReceipts(session, marker);
-          if (session.parked_checkout_locks?.length) {
-            for (const lock of session.parked_checkout_locks)
-              await this.recoverParkedCheckout(session, lock);
-            // Close from a fresh count after recovery. Never use the earlier snapshot.
-            return {
-              status: false,
-              statusCode: 409,
-              message: 'Check the parked payment and refresh the register totals before closing.',
-            };
-          }
-          if (session.payment_correction_locks?.length)
-            return {
-              status: false,
-              message: 'Finish the pending payment correction before closing this register.',
-            };
-          correctionRevision = session.payment_correction_revision;
-          const money = snapshot(session);
-          const expected = tally(session, money).get('cash');
-          const counts = (session.countedAmount || []).filter(
-            (c) => tender(c.paymenttype) === 'cash'
-          );
-          if (counts.length > 1 || (counts.length && counts[0].value == null))
-            throw Error('Invalid cash count');
-          const counted = counts.length ? toMinor(counts[0].value, money) : null;
-          Object.assign(registerCollectionData, {
-            closing_expected: fromMinor(expected, money),
-            closing_counted: counted === null ? null : fromMinor(counted, money),
-            over_short: counted === null ? null : fromMinor(counted - expected, money),
-          });
+        if (!session)
+          return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
+        journal = {};
+        for (const field of [
+          'register_sales',
+          'cashInOutDetail',
+          'opening_float',
+          'currencyCode',
+          'currencyDigits',
+          'currency_digits',
+          'payment_note',
+          'cashDenomDetail',
+        ]) {
+          journal[field] =
+            session[field] === undefined ? { $exists: false } : { $eq: session[field] };
         }
-      } catch (varianceErr) {
-        console.error('close variance not persisted:', varianceErr.message);
+        countedSnapshot = session.countedAmount;
+        for (const marker of session.parked_stock_cleanup || [])
+          await this.clearParkedReceipts(session, marker);
+        if (session.parked_checkout_locks?.length) {
+          for (const lock of session.parked_checkout_locks)
+            await this.recoverParkedCheckout(session, lock);
+          // Close from a fresh count after recovery. Never use the earlier snapshot.
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check the parked payment and refresh the register totals before closing.',
+          };
+        }
+        if (session.payment_correction_locks?.length)
+          return {
+            status: false,
+            message: 'Finish the pending payment correction before closing this register.',
+          };
+        correctionRevision = session.payment_correction_revision;
+        const money = snapshot(session);
+        const totals = tally(session, money);
+        const expected = totals.get('cash');
+        const counts = (session.countedAmount || []).filter(
+          (c) => tender(c.paymenttype) === 'cash'
+        );
+        if (counts.length > 1 || (counts.length && counts[0].value == null))
+          throw Error('Invalid cash count');
+        const counted = counts.length ? toMinor(counts[0].value, money) : null;
+        Object.assign(registerCollectionData, {
+          closing_tenders: Array.from(totals, ([method, units]) => ({
+            method,
+            amount: fromMinor(units, money),
+          })),
+          closing_expected: fromMinor(expected, money),
+          closing_counted: counted === null ? null : fromMinor(counted, money),
+          over_short: counted === null ? null : fromMinor(counted - expected, money),
+        });
+      } catch {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Could not reconcile this register. Check payments and counts before closing.',
+        };
       }
 
       let currentUserId = this.model.user?._id || BaseModel.loggedUser || null;
@@ -985,6 +1054,8 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
           'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },
+          // Keep the close conditional on the exact journal read, even on standalone MongoDB.
+          ...journal,
           // A count saved after the close calculation requires a fresh close.
           countedAmount: countedSnapshot === undefined ? { $exists: false } : countedSnapshot,
           payment_correction_revision:
@@ -1030,6 +1101,9 @@ class RegisterRepository {
       const document = await collection.findOne(
         {
           register_id: new ObjectId(id),
+          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+          register_status: REGISTER_STATUS.OPENED,
         },
         {
           projection: fields,
@@ -1101,6 +1175,15 @@ class RegisterRepository {
     }
   }
 
+  activeTillFilter(data) {
+    const user = this.model.user?._id || BaseModel.loggedUser;
+    return {
+      register_status: REGISTER_STATUS.OPENED,
+      current_user_id: typeof user === 'string' ? new ObjectId(user) : user,
+      lock_device_id: String(data.lock_device_id || 'unknown'),
+    };
+  }
+
   async registerCountedAmount(data) {
     try {
       const collection = await this.model.getCollection('cashregister');
@@ -1110,7 +1193,7 @@ class RegisterRepository {
         _id: new ObjectId(data.register_row_Id),
         branch_id: typeof branch === 'string' ? new ObjectId(branch) : branch,
         license: typeof license === 'string' ? new ObjectId(license) : license,
-        register_status: REGISTER_STATUS.OPENED,
+        ...this.activeTillFilter(data),
       };
       const conflict = {
         status: false,
@@ -1179,10 +1262,17 @@ class RegisterRepository {
     try {
       const collection = await this.model.getCollection('cashregister');
 
-      await collection.updateOne(
-        { _id: new ObjectId(data.id) },
+      const result = await collection.updateOne(
+        {
+          _id: new ObjectId(data.id),
+          branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          license: new ObjectId(String(this.model.licenseId || BaseModel.license)),
+          ...this.activeTillFilter(data),
+        },
         { $set: { payment_note: data.note } }
       );
+      if (!result.matchedCount)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
 
       return {
         status: true,
@@ -1794,13 +1884,18 @@ class RegisterRepository {
         filter.license = licenseToMatch;
       }
 
-      await collection.updateOne(filter, {
-        $pull: {
-          cashDenomDetail: {
-            remove_id: registerId,
+      const result = await collection.updateOne(
+        { ...filter, ...this.activeTillFilter(data) },
+        {
+          $pull: {
+            cashDenomDetail: {
+              remove_id: registerId,
+            },
           },
-        },
-      });
+        }
+      );
+      if (!result.matchedCount)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
 
       return {
         status: true,

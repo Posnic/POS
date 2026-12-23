@@ -228,3 +228,123 @@ test('desktop preparation observes grace, includes older-invoice refunds and rej
     else process.env.POSNIC_DESKTOP = priorDesktop;
   }
 });
+
+test('a journal write after tally invalidates close on standalone MongoDB', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const request = { cash_register_id: f.sessionId, lock_device_id: 'till-a' };
+  const get = f.repository.model.getCollection;
+  f.repository.model.getCollection = async () => ({
+    findOne: async (...args) => {
+      const snapshot = await rows.findOne(...args);
+      await rows.updateOne(filter, { $push: { cashInOutDetail: { cashin_amount: 5 } } });
+      return snapshot;
+    },
+    updateOne: (...args) => rows.updateOne(...args),
+  });
+  assert.equal((await f.repository.registercloseUpdate(request)).statusCode, 409);
+  assert.equal((await rows.findOne(filter)).register_status, 'Opened');
+  f.repository.model.getCollection = get;
+  assert.equal((await f.repository.registercloseUpdate(request)).data.closing_expected, 105);
+});
+
+test('20 consecutive shifts reconcile net tender and admit only one close each', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const first = await rows.findOne({ _id: new ObjectId(f.sessionId) });
+  const open = {
+    register_Id: String(first.register_id),
+    opening_float: '100',
+    register_name: 'Main till',
+    lock_device_id: 'till-a',
+  };
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) {
+    const attempts = await Promise.all([0, 1].map(() => f.repository.registeraddInsert(open)));
+    const id = attempts.find((r) => r.status).data;
+    for (const attempt of attempts)
+      if (attempt.status) assert.equal(attempt.data, id);
+      else assert.equal(attempt.statusCode, 409);
+    assert.ok(!seen.has(id));
+    seen.add(id);
+    const filter = { _id: new ObjectId(id) };
+    assert.equal(await rows.countDocuments({ register_status: 'Opened' }), 1);
+    await rows.updateOne(filter, {
+      $set: {
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: 50 - 8 },
+          { multi_payment: { Cash: 10, Card: 30 }, register_amount: 40 },
+          { register_paymentmode: 'Cash', register_amount: -7 },
+        ],
+        cashInOutDetail: [{ cashin_amount: 5 }, { cashout_amount: 12 }],
+        countedAmount: [{ paymenttype: 'Cash', value: '136.50' }],
+      },
+    });
+    const close = { cash_register_id: id, lock_device_id: 'till-a' };
+    const results = await Promise.all([0, 1].map(() => f.repository.registercloseUpdate(close)));
+    assert.equal(results.filter((r) => r.status).length, 1);
+    const saved = await rows.findOne(filter);
+    assert.equal(saved.closing_expected, 138);
+    assert.equal(saved.closing_counted, 136.5);
+    assert.equal(saved.over_short, -1.5);
+    assert.deepEqual(saved.closing_tenders, [
+      { method: 'cash', amount: 138 },
+      { method: 'card', amount: 30 },
+    ]);
+    assert.equal(
+      (await f.repository.registeraddInsert({ ...open, resume_session_id: id })).statusCode,
+      409
+    );
+    assert.equal(await rows.countDocuments({ register_status: 'Opened' }), 0);
+  }
+});
+
+test('a device transfer preserves zero float and rejects old-device and post-close writes', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const register_Id = String(new ObjectId());
+  const request = { register_Id, register_name: 'Second', opening_float: 0, lock_device_id: 'a' };
+  const opened = await f.repository.registeraddInsert(request);
+  const resumed = await f.repository.registeraddInsert({
+    ...request,
+    resume_session_id: opened.data,
+    opening_float: 90,
+    lock_device_id: 'b',
+  });
+  assert.equal(resumed.data, opened.data);
+  const note = { id: opened.data, note: 'Verified', lock_device_id: 'b' };
+  const count = {
+    register_row_Id: opened.data,
+    payment_Type: 'Cash',
+    countedAmount: 0,
+    lock_device_id: 'b',
+  };
+  for (const device of ['a', 'b']) {
+    assert.equal(
+      (await f.repository.registerPaymentNoteModel({ ...note, lock_device_id: device })).status,
+      device === 'b'
+    );
+    assert.equal(
+      (await f.repository.registerCountedAmount({ ...count, lock_device_id: device })).status,
+      device === 'b'
+    );
+  }
+  const closed = await f.repository.registercloseUpdate({
+    cash_register_id: opened.data,
+    lock_device_id: 'b',
+  });
+  assert.equal(closed.data.closing_expected, 0);
+  assert.equal(closed.data.closing_counted, 0);
+  assert.equal(
+    (await f.repository.registerPaymentNoteModel({ ...note, note: 'late' })).status,
+    false
+  );
+  assert.equal(
+    (await f.repository.registerCountedAmount({ ...count, countedAmount: 5 })).status,
+    false
+  );
+  const saved = await rows.findOne({ _id: new ObjectId(opened.data) });
+  assert.equal(saved.payment_note, 'Verified');
+  assert.equal(saved.opening_float, 0);
+});

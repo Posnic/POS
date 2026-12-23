@@ -11,6 +11,11 @@ const { getRequestDeviceId } = require('../utils/device-id.util');
 const { AuditService, AUDIT_EVENTS } = require('../services/audit.service');
 
 class RegistersController extends BaseController {
+  // RegisterModel stores mutable branch, license and actor fields across awaits.
+  forRequest() {
+    return new RegistersController();
+  }
+
   constructor() {
     super();
     this.registerModel = new RegisterModel();
@@ -437,6 +442,7 @@ class RegistersController extends BaseController {
   async registerCountedAmount(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerCountedAmount(req.body);
 
       if (result.status === true) {
@@ -454,6 +460,7 @@ class RegistersController extends BaseController {
   async registerPaymentNote(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerPaymentNoteModel(req.body);
 
       if (result.status === true) {
@@ -589,6 +596,7 @@ class RegistersController extends BaseController {
   async deleteCashDenomination(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.deleteCashDenominationModel(req.body);
 
       if (result.status === true) {
