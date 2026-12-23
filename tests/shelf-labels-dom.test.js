@@ -806,3 +806,31 @@ test('retail cards apply from the preview, keep the stock size and frame only th
     assert.match(frame().style.fontFamily,/Arial/);
     dom.window.close();
 });
+
+test('retail presets adapt to small sheets and rolls without replacing manual sizes',async()=>{
+    const {dom,w,$,next}=setup();
+    await w.PosnicShelfLabels.open('0');await tick();next();
+    const input=key=>$('#sl-row-fields [data-field="'+key+'"] [data-style="size"]');
+    const stock=key=>$('#sl-preset').val(key).trigger('change');
+    $('[data-sl-retail="framed"]').trigger('click');
+    assert.equal(input('price').val(),'20');
+    stock('label40');
+    assert.equal(input('price').val(),'16');
+    assert.equal($('#sl-sample .sl-price')[0].style.fontSize,'16px');
+    assert.equal($('#sl-sample .sl-saving').text(),'Save £0.75');
+    input('name').val(13).trigger('input');
+    $('#sl-save-row').trigger('click');
+    stock('thermal80');
+    assert.equal(input('name').val(),'13');
+    assert.equal(input('price').val(),'20');
+    $('[data-sl-retail="modern"]').trigger('click');
+    stock('a4small');
+    $('#sl-apply-row').trigger('click');
+    assert.equal(input('price').val(),'16');
+    assert.equal(input('name').val(),'13');
+    assert.equal($('#sl-sample [data-sl-cell="price"]')[0].style.marginBottom,'0.75mm');
+    stock('a4');
+    assert.equal(input('price').val(),'20');
+    assert.equal(input('name').val(),'13');
+    dom.window.close();
+});
