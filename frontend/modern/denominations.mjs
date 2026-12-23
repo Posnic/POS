@@ -192,4 +192,3 @@ export async function mountDenominations(root,{client,t,locale,owner}) {
     });
     add.focus();
 }
-

@@ -60,4 +60,3 @@ header small,.total{color:var(--ink)}
 label input{font:inherit}
 header a{color:inherit}
 @media(max-width:450px){.row{flex-wrap:wrap}.row button{padding-inline:6px}header{gap:6px}}
-
