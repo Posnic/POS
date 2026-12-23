@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Un cărucior parcat nu este o vânzare",
   "A print job needs a branch": "O lucrare de imprimare necesită o ramură",
   "A sale id is required": "Este necesar un ID de vânzare",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Vânzarea este deja în coș. Verificați plățile și stocul înainte de a reîncerca.",
   "A supplier email already exists. Nothing was imported.": "Există deja un e-mail al furnizorului. Nimic nu a fost importat.",
   "A username and password are both required": "Un nume de utilizator și o parolă sunt necesare",
   "A valid id is required": "Este necesar un act de identitate valabil",

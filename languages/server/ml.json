@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "പാർക്ക് ചെയ്ത വണ്ടി ഒരു വിൽപ്പനയല്ല",
   "A print job needs a branch": "ഒരു പ്രിന്റ് ജോലിക്ക് ഒരു ബ്രാഞ്ച് ആവശ്യമാണ്",
   "A sale id is required": "ഒരു വിൽപ്പന ഐഡി ആവശ്യമാണ്",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "റീസൈക്കിൾ ബിന്നിൽ വിൽപ്പന രേഖയുണ്ട്. വീണ്ടും ശ്രമിക്കുന്നതിന് മുമ്പ് പേയ്‌മെന്റും സ്റ്റോക്കും പരിശോധിക്കുക.",
   "A supplier email already exists. Nothing was imported.": "ഒരു വിതരണക്കാരന്റെ ഇമെയിൽ ഇതിനകം നിലവിലുണ്ട്. ഒന്നും ഇറക്കുമതി ചെയ്തില്ല.",
   "A username and password are both required": "ഒരു ഉപയോക്തൃനാമവും പാസ്വേഡും ആവശ്യമാണ്",
   "A valid id is required": "സാധുവായ ഐഡി ആവശ്യമാണ്",

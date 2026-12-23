@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "A parkoló kocsi nem eladás",
   "A print job needs a branch": "A nyomtatási feladatnak fiókra van szüksége",
   "A sale id is required": "Értékesítési azonosító szükséges",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Az értékesítés már a lomtárban van. Újabb próbálkozás előtt ellenőrizze a fizetéseket és a készletet.",
   "A supplier email already exists. Nothing was imported.": "A szállítói e-mail már létezik. Semmit sem importáltak.",
   "A username and password are both required": "Felhasználónév és jelszó egyaránt szükséges",
   "A valid id is required": "Érvényes azonosító szükséges",
