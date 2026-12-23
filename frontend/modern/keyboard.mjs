@@ -448,18 +448,33 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
         if(!details.open){ generation++; return; }
         if(!fields.childElementCount)void populate();
     });
+    const firstInvalid=()=>fields.querySelector('input[aria-invalid=true]');
     on(fields,'keydown',event=>{
-        if(event.key!=='Enter' || event.isComposing || event.repeat)return;
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey)return;
         event.preventDefault();
+        if(event.repeat || given.disabled)return;
+        const invalid=firstInvalid();
+        if(invalid){
+            invalid.focus();
+            invalid.select();
+            return;
+        }
         dialog.querySelector('#confirm:enabled')?.focus();
     });
     on(fields,'input',()=>{
         if(given.disabled)return;
         let sum=0;
+        let firstError=true;
         for(const input of fields.elements){
             const count=amounts.parse(input.value.trim() || '0');
             const valid=count!==null && count%scaleMoney===0 && count/scaleMoney<=99999;
             input.setAttribute('aria-invalid',String(!valid));
+            // Only the first error is named in the shared live region.
+            if(!valid && firstError){
+                input.setAttribute('aria-describedby','change-result');
+                firstError=false;
+            }else input.removeAttribute('aria-describedby');
             sum+=valid?count/scaleMoney*Number(input.dataset.minor):NaN;
         }
         updating=true;
@@ -469,5 +484,13 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
     });
     const lock=new MutationObserver(()=>{ fields.disabled=given.disabled; });
     lock.observe(given,{attributes:true,attributeFilter:['disabled']});
-    return ()=>lock.disconnect();
+    return {
+        error(){
+            const invalid=firstInvalid();
+            if(!invalid)return '';
+            const value=money(Number(invalid.dataset.minor)/scaleMoney);
+            return value+' · '+t('lang_enter_a_valid_quantity','Enter a valid quantity.')+' (0–99999)';
+        },
+        dispose:()=>lock.disconnect()
+    };
 }
