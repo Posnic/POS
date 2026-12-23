@@ -33,6 +33,10 @@ exports.start = async function ({restricted=false}={}) {
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:true}},authVersion:1});
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:true});
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Card',enabled:true});
+        if(process.argv.includes('--upi')){
+            await db.collection('branches').updateOne({_id:branch},{$set:{country:'IN'}});
+            await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'UPI',enabled:true});
+        }
         const stock=200, category=new ObjectId();
         await db.collection('categories').insertOne({ _id:category, license, category_name:'Food', name:'Food', status:'active' });
         for (const [name, price] of [['Croissant',40],['Cinnamon Roll',60],['Sourdough',85],['Danish Pastry',70]]) {

@@ -588,6 +588,19 @@
     .modern-sale #cash:has(#split-panel:not([hidden])) > p { margin-bottom:6px; }
     .modern-sale #cash:has(#split-panel:not([hidden])) dl { row-gap:2px; }
     .modern-sale #cash #split-note { margin-block:2px; }
+    /* Give paired methods equal space without losing a row of the count. */
+    .modern-sale #split-panel > div:has(label:nth-child(2)) {
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr));
+    }
+    .modern-sale #split-panel > div:has(label:nth-child(2)) label {
+        grid-template-columns:minmax(0,1fr);
+        align-content:end;
+        gap:2px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count summary {
+        padding-block:6px;
+        min-height:40px;
+    }
     .modern-sale #cash:has(#split-panel:not([hidden])) #cash-title { font-size:1.125em; }
     .modern-sale #cash:has(#split-panel:not([hidden])) #payment-note { padding-inline:8px; }
     .modern-sale #cash:has(#split-panel:not([hidden])) #split-toggle { margin-bottom:2px; }
@@ -601,8 +614,13 @@
 .modern-sale #split-panel > div { display:grid; gap:8px; max-height:24dvh; overflow:auto; padding:5px; }
 @media (max-width:680px) {
     .modern-sale #cash:has(#split-panel:not([hidden])):has(#cash-count[open]) {
-        padding-block:10px;
+        padding:10px 12px;
     }
+    .modern-sale #cash:has(#split-panel:not([hidden])):has(#cash-count[open]) .tender-body {
+        margin-bottom:2px;
+    }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #split-due { padding-block:3px; }
+    .modern-sale #cash:has(#split-panel:not([hidden])) #cash-given { margin-block:3px; }
     .modern-sale #cash:has(#split-panel:not([hidden])) #cash-count fieldset {
         grid-template-columns:repeat(auto-fit,minmax(82px,1fr));
         gap:4px 8px;

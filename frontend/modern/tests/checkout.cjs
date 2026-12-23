@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 
 module.exports=async function checkout(page,db){
+    const upi=process.argv.includes('--upi');
     const press=key=>page.keyboard.press(key);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:6000});
     const ready=()=>wait('#kb-save:enabled');
@@ -136,6 +137,19 @@ module.exports=async function checkout(page,db){
     assert.equal(await activeId(),'confirm');
     assert.equal(await page.$eval('#cash',el=>el.open),true);
     assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    if(upi){
+        await tabTo('#split-panel input');
+        assert.deepEqual(await page.$$eval('#split-panel label',els=>els.map(e=>e.textContent)),['Card','UPI']);
+        await replace('1.999');await press('Tab');await type('10');await press('Enter');
+        assert.ok(await page.evaluate(()=>{
+            const el=document.activeElement;
+            return el.value==='1.999' && el.selectionStart===0 && el.selectionEnd===5;
+        }));
+        await type('15');await press('Tab');await holdEnter();
+        assert.equal(await activeId(),'cash-given');
+        assert.match(await page.$eval('#change-result',e=>e.textContent),/485/);
+        assert.ok(await page.$eval('#cash dl',e=>e.textContent.includes('UPI')));
+    }
     await tabTo('#payment-note');await press('Enter');
     await page.waitForSelector('#note-editor[open]');
     await page.keyboard.type('Card slip 0123');
@@ -146,7 +160,7 @@ module.exports=async function checkout(page,db){
     assert.equal(await page.evaluate(()=>document.activeElement.id),'payment-note');
     assert.equal(await page.$eval('#cash-notes div',e=>e.textContent),'Card slip 0123');
     assert.equal(await page.$eval('#cash-count input',e=>e.value),'1');
-    assert.match(await page.$eval('#change-result',e=>e.textContent),/475/);
+    assert.match(await page.$eval('#change-result',e=>e.textContent),upi?/485/:/475/);
     const fit=await page.evaluate(()=>Object.fromEntries(['#cash','.tender-body','#cash-notes'].map(selector=>{
         const el=document.querySelector(selector);
         return [selector,Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth)];
@@ -165,8 +179,9 @@ module.exports=async function checkout(page,db){
     await wait('.sandbox-receipt');
     const rows=await page.$$eval('.sandbox-receipt dl:last-of-type dt',labels=>
         labels.map(el=>[el.textContent,Number(el.nextElementSibling.textContent.replace(/[^0-9.]/g,''))]));
-    assert.deepEqual(rows.map(row=>row[1]),[25,15,100,75]);
-    assert.match(rows[2][0],/cash received/i);
+    assert.deepEqual(rows.map(row=>row[1]),upi?[15,15,10,100,85]:[25,15,100,75]);
+    if(upi)assert.equal(rows[2][0],'UPI');
+    assert.match(rows[upi?3:2][0],/cash received/i);
     await shot('change');
     await press('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
@@ -176,7 +191,8 @@ module.exports=async function checkout(page,db){
     for(const sale of sales)assert.equal(String(sale.customer_id),String(customer._id));
     assert.equal(sales[1].payment_description,'Card slip 0123');
     assert.equal(Number(sales[1].multi_payment.Card),15);
-    assert.equal(Number(sales[1].multi_payment.Cash),25);
+    assert.equal(Number(sales[1].multi_payment.Cash),upi?15:25);
+    if(upi)assert.equal(Number(sales[1].multi_payment.Upi),10);
     assert.equal(await db.collection('stocklogs').countDocuments(),2);
     console.log('Customer creation, lookup, F7 preview and saved split passed');
 };

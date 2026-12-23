@@ -1,6 +1,6 @@
 import { cartLabels, cashLabels } from './layout.labels.mjs';
 import { mountKeyboard, cashCount } from './keyboard.mjs';
-import { tenderAmounts, splitEditor, saleConfirmation } from './tender.mjs';
+import { tenderAmounts, splitEditor, saleConfirmation, tenderLabel } from './tender.mjs';
 import { mountRefund } from './refund.mjs';
 import { mountBalance } from './balance.mjs';
 import { mountDocumentBrowser } from './quote-browser.mjs';
@@ -1235,7 +1235,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
                 return;
             }
             for(const [method,value] of Object.entries(manual.allocation))
-                if(method!=='Cash') tender(method,value);
+                if(method!=='Cash') tender(tenderLabel(t,method),value);
         }
         if(!manual) tender(zero?t('lang_balance_due_2','Total due'):cashText.due,due);
         if(!changePanel.hidden) {
