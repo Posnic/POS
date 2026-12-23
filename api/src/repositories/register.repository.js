@@ -577,8 +577,36 @@ class RegisterRepository {
       let currentUserIdToSave = this.model.user?._id || BaseModel.loggedUser || null;
       if (typeof currentUserIdToSave === 'string' && ObjectId.isValid(currentUserIdToSave))
         currentUserIdToSave = new ObjectId(currentUserIdToSave);
+      if (
+        !branchIdToSave ||
+        !licenseToSave ||
+        !currentUserIdToSave ||
+        !data.register_Id ||
+        !ObjectId.isValid(data.register_Id)
+      )
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const registerId = new ObjectId(data.register_Id);
       const deviceId = String(data.lock_device_id || 'unknown');
+
+      const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();
+      if (!['owner', 'admin', 'super_admin', 'manager', 'store_manager'].includes(role)) {
+        const users = await this.model.getCollection('users');
+        const actor = await users.findOne(
+          { _id: currentUserIdToSave, license: licenseToSave },
+          { projection: { registers: 1 } }
+        );
+        const links = actor?.registers;
+        if (
+          Array.isArray(links) &&
+          links.length &&
+          !links.some(
+            (link) =>
+              String(link?.register_id?.$oid || link?.register_id || link?.id || link) ===
+              String(registerId)
+          )
+        )
+          return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      }
 
       let indexConflict = false;
       if (typeof collection.createIndex === 'function') {
@@ -689,6 +717,7 @@ class RegisterRepository {
         { _id: branchIdToSave, license: licenseToSave },
         {
           projection: {
+            register: 1,
             currency: 1,
             currencyCode: 1,
             currency_code: 1,
@@ -699,11 +728,20 @@ class RegisterRepository {
           },
         }
       );
-      const { currencyCode, currencyDigits } = policy(branch || {});
+      if (!branch) return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      // Older Community fixtures may predate the list. An explicit list is authoritative.
+      const configured = Array.isArray(branch.register)
+        ? branch.register.find(
+            (row) => String(row.register_id || row.id || row._id) === String(registerId)
+          )
+        : null;
+      if (Array.isArray(branch.register) && !configured)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      const { currencyCode, currencyDigits } = policy(branch);
       const registerCollectionData = {
         currencyCode,
         currencyDigits,
-        register_name: (data.register_name || '').trim(),
+        register_name: (configured?.register_name || data.register_name || '').trim(),
         register_id: registerId,
         date: new Date(),
         branch_id: branchIdToSave,

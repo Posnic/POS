@@ -370,12 +370,37 @@ describe('RegisterRepository', () => {
 
   describe('registeraddInsert', () => {
     test('creates new register', async () => {
-      col.findOne.mockResolvedValue(null);
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      modelMock.getCollection = jest.fn(async (name) =>
+        name === 'branches'
+          ? {
+              findOne: async () => ({
+                register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+              }),
+            }
+          : col
+      );
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '100' });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_OPENED);
       expect(col.insertOne).toHaveBeenCalled();
+    });
+    test('rejects unlisted registers and another cashier’s assigned till', async () => {
+      for (const restricted of [true, false]) {
+        modelMock.getCollection = jest.fn(async (name) =>
+          name === 'cashregister'
+            ? col
+            : {
+                findOne: async () =>
+                  name === 'users'
+                    ? { registers: restricted ? [FAKE_REG] : [] }
+                    : { register: [{ register_id: restricted ? FAKE_ID : FAKE_REG }] },
+              }
+        );
+        expect(
+          (await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: 0 })).statusCode
+        ).toBe(403);
+      }
+      expect(col.insertOne).not.toHaveBeenCalled();
     });
     test('updates existing opened register', async () => {
       col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: 'Opened' });
