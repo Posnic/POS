@@ -113,6 +113,9 @@
         $('#sl-show-saving').prop('checked', style.showSaving);
         $('#sl-price-box').prop('checked', style.box);
     }
+    function retailPreset(key) {
+        return ['modern','framed','compact'].includes(key) ? key : '';
+    }
     function normalizeRows(value) {
         var keys = Object.keys(fieldNames()), fields = [];
         if (!value || !Array.isArray(value.fields)) return null;
@@ -126,7 +129,7 @@
             });
         });
         if (fields.length !== keys.length) return null;
-        return Object.assign(priceStyle(value), { fields: fields, box: fields.find(function (f) { return f.key === 'price'; }).box });
+        return Object.assign(priceStyle(value), { retail: retailPreset(value.retail), fields: fields, box: fields.find(function (f) { return f.key === 'price'; }).box });
     }
     function rowPreset(count) {
         var order = count === 3 ? ['shop','name','mrp','price','saving','code','details'] : Object.keys(fieldNames());
@@ -137,6 +140,29 @@
                 size: price ? (count === 3 ? 14 : 21) : key === 'shop' ? 14 : key === 'name' ? 12 : 10,
                 align: 'center', bold: key !== 'details' && key !== 'mrp', box: price && style.box };
         }) });
+    }
+    function retailRows(key) {
+        var compact = key === 'compact', layout = rowPreset(compact ? 3 : 2);
+        layout.retail = key;
+        layout.strike = 'line';
+        layout.weight = 0.2;
+        layout.showSaving = true;
+        layout.fields.forEach(function (field) {
+            field.box = field.key === 'price' && key === 'framed';
+            field.bold = ['shop','price','saving'].includes(field.key);
+            field.size = ({shop:12, name:11, price:compact ? 16 : key === 'framed' ? 20 : 22, mrp:10, saving:11})[field.key] || field.size;
+        });
+        return layout;
+    }
+    // The border hugs the price, independent of the column or stock width.
+    function framePrice(node, align) {
+        node.style.border = '0.3mm solid currentColor';
+        node.style.width = 'fit-content';
+        node.style.maxWidth = '100%';
+        node.style.boxSizing = 'border-box';
+        node.style.padding = '0.35mm 2mm';
+        node.style.marginInline = align === 'left' ? '0 auto' : align === 'right' ? 'auto 0' : 'auto';
+        node.style.marginBottom = '1.2mm';
     }
     function markOriginal(doc, div, layout) {
         if (layout.strike === 'words') div.querySelector('.sl-price').prepend(t('lang_now', 'Now') + ' ');
@@ -183,7 +209,10 @@
         layout.fields.forEach(function (field) {
             var nodes = parts.filter(function (node) { return keyFor(node) === field.key; });
             if (!nodes.length) return;
-            if (field.key === 'code') { row = null; div.appendChild(nodes[0]); return; }
+            if (field.key === 'code') {
+                if (layout.retail && row) nodes[0].style.marginTop = '0.85mm';
+                row = null; div.appendChild(nodes[0]); return;
+            }
             if (!row || count !== field.columns || row.children.length === count) {
                 row = doc.createElement('div'); row.className = 'sl-print-row';
                 count = field.columns;
@@ -193,14 +222,30 @@
             var cell = doc.createElement('div');
             cell.dataset.slCell = field.key;
             cell.style.cssText = 'min-width:0;text-align:' + field.align;
-            if (field.box) cell.style.border = '0.3mm solid currentColor';
+            if (layout.retail) {
+                cell.style.fontFamily = 'Arial, sans-serif';
+                if (field.key === 'shop') cell.style.letterSpacing = '0.08em';
+                if (field.key === 'name') row.style.marginBottom = '0.55mm';
+                if (field.columns === 2 && ['mrp','saving'].includes(field.key)) {
+                    row.style.width = '88%';
+                    row.style.alignSelf = 'center';
+                }
+            }
+            if (field.box && field.key === 'price' && nodes.length === 1) {
+                framePrice(cell, field.align);
+                cell.style.justifySelf = field.align === 'left' ? 'start' : field.align === 'right' ? 'end' : 'center';
+                cell.style.alignSelf = 'start';
+            } else if (field.box && field.key !== 'price') cell.style.border = '0.3mm solid currentColor';
             row.appendChild(cell);
             nodes.forEach(function (node) {
                 cell.appendChild(node);
                 if (field.size) node.style.fontSize = field.size + 'px';
                 node.style.fontWeight = field.bold ? '700' : '400';
                 node.style.textAlign = field.align;
-                if (node.matches('.sl-price')) node.style.border = 'none';
+                if (node.matches('.sl-price')) {
+                    node.style.border = 'none';
+                    if (field.box && nodes.length > 1) framePrice(node, field.align);
+                }
 
             });
         });
@@ -219,6 +264,7 @@
     function showRows(value) {
         rowSlot();
         var layout = normalizeRows(value), host = $('#sl-row-fields').empty();
+        host.attr('data-retail', layout ? layout.retail : '');
         $('#sl-name-size').closest('fieldset').prop('hidden', !!layout);
         $('#sl-row-editor').prop('hidden', !layout);
         $('#sl-content-order').prop('hidden', !!layout);
@@ -276,7 +322,7 @@
             if (field.key === 'price') field.box = $('#sl-price-box').is(':checked');
             return field;
         }).get();
-        return normalizeRows(Object.assign(readPriceStyle(), { fields: fields }));
+        return normalizeRows(Object.assign(readPriceStyle(), { fields: fields, retail: $('#sl-row-fields').attr('data-retail') }));
     }
     function checkFit(page) {
         var labels = page.querySelectorAll('.sl-label');
@@ -357,7 +403,10 @@
         if (style) {
             if (discounted && !style.showSaving) div.querySelector('.sl-saving').remove();
             if (discounted || (offer && s.offerStyle === 'compare')) markOriginal(doc, div, style);
-            if (!custom) div.querySelector('.sl-price').style.border = style.box ? '0.3mm solid currentColor' : 'none';
+            if (!custom) {
+                if (style.box) framePrice(div.querySelector('.sl-price'), s.align);
+                else div.querySelector('.sl-price').style.border = 'none';
+            }
         }
         if (custom) arrangeRows(doc, div, custom);
         var parts = custom ? [] : Array.from(div.children);
@@ -637,6 +686,11 @@
         selectedCount();
         if (!$('#view_print_lable').hasClass('show')) return;
         $('#sl-a4-settings').prop('hidden', $('#sl-paper').val() !== 'a4');
+        var activeLook = $('#sl-rows-enabled').is(':checked') && $('#sl-row-fields').attr('data-retail');
+        $('[data-sl-retail]').each(function () {
+            this.setAttribute('aria-pressed', String(this.dataset.slRetail === activeLook &&
+                (activeLook === 'framed') === $('#sl-price-box').is(':checked')));
+        });
         var promo = $('#sl-promo').is(':checked');
         $('#sl-promo-options').prop('hidden', !promo);
         $('#sl-mrp,#sl-discount').prop('disabled', promo);
@@ -926,9 +980,14 @@
                 $('#sl-status').text('Sending labels to printer…');
                 var documents = thermal ? Array.from({ length: first.pages }, function (_, page) {
                     var labelHtml = sheet(root.document, slots(entries, g, page, from, amount).cells, s, root.JsBarcode).outerHTML;
-                    return '<div class="rd-document" data-receipt-design="80" style="width:72mm;margin:0">' + placement.wrap(labelHtml) + '</div>';
+                    // Receipt insets shift a fixed 72 mm sheet and clip the last price on a 64 mm head.
+                    // Keep the feed length while scaling the full design uniformly on that head.
+                    return '<div class="rd-document" data-receipt-design="80" style="width:72mm;margin:0;container-type:inline-size;padding-inline:0!important">' +
+                        '<div class="sl-roll-stock" style="display:grid;align-items:center;height:' + placement.height + 'mm">' +
+                        placement.wrap(labelHtml) + '</div></div>';
                 }) : [html];
                 var printCss = css(s, g);
+                if (thermal) printCss += '@container (max-width:65mm){.sl-roll-stock .sl-roll-page{transform-origin:left center;transform:scale(0.88888889)}}';
                 if (placement) printCss += '@page{size:' + paper.width + 'mm ' + paper.height + 'mm;margin:0}' +
                     '.sl-roll-page:not(:last-child){break-after:page}.sl-roll-page .sl-sheet{break-after:auto}';
                 for (var job = 0; job < documents.length; job++) {
@@ -1078,7 +1137,14 @@
             var layout = rowSlot();
             if (!layout) return;
             showRows(layout);
+            if (layout.retail) $('#sl-shop,#sl-mrp,#sl-discount').prop('checked', true);
             state.furthestStep = 1; refresh();
+        });
+        $(root.document).on('click', '[data-sl-retail]', function () {
+            showRows(retailRows(this.dataset.slRetail));
+            $('#sl-shop,#sl-mrp,#sl-discount').prop('checked', true);
+            state.furthestStep = 1;
+            refresh();
         });
         $(root.document).on('click', '[data-sl-columns]', function () {
             showRows(rowPreset(Number(this.dataset.slColumns)));
