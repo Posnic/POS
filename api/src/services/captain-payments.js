@@ -300,6 +300,7 @@ async function reconcile(db, c, plan) {
       { ...baseFilter(c), _id: sale._id },
       {
         projection: {
+          ...(c.branch?.sales_save_quick_items === true ? { items: 1, payment_status: 1 } : {}),
           payment_corrections: 1,
           paid_bill_corrections: 1,
           payment_correction_pending: 1,
@@ -413,6 +414,9 @@ async function reconcile(db, c, plan) {
         current.captain_payment_version < plan.version
       )
         throw new Error('Payment projection needs recovery.');
+    }
+    if (!due && update.matchedCount && corrected?.payment_status !== 'Paid' && corrected?.items) {
+      await require('./paid-quick-items').afterPayment(db, c, corrected.items);
     }
     // Existing drawer links keep their tender totals. Floor payments without a
     // drawer remain attributed to the collecting staff member on the sale.

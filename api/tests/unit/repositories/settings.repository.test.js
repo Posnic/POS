@@ -343,6 +343,22 @@ describe('clearing a branch override', () => {
     repo = new SettingsRepository();
   });
 
+  test('quick item opt-in requires a boolean and updates the synchronized branch', async () => {
+    const { features, branches } = writable();
+    mockCollections.branch_preferences = features;
+    for (const value of [true, false]) {
+      const saved = await repo.saveGroup('preferences', { sales_save_quick_items: value }, ctx);
+      expect(saved.status).toBe(true);
+      expect(branches.updateOne.mock.calls.at(-1)[1].$set).toEqual({
+        sales_save_quick_items: value,
+        updated_date: expect.any(Date),
+      });
+    }
+    expect(
+      (await repo.saveGroup('preferences', { sales_save_quick_items: 'true' }, ctx)).status
+    ).toBe(false);
+  });
+
   test('null UNSETS the key rather than storing a null', async () => {
     const { features } = writable();
     const r = await repo.saveGroup('features', { quotes_enable: null }, ctx);

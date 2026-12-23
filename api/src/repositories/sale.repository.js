@@ -7873,6 +7873,26 @@ class SalesRepository {
         }
         if (settlement.amount !== amount) throw new Error('order_changed');
 
+        if (saleDetails.payment_status !== 'Paid') {
+          try {
+            const branch = await db
+              .collection('branches')
+              .findOne({ _id: saleDetails.branch_id, license });
+            await require('../services/paid-quick-items').afterPayment(
+              db,
+              {
+                branch,
+                branchId: saleDetails.branch_id,
+                license,
+                userId: loggedUserId,
+              },
+              saleDetails.items
+            );
+          } catch {
+            console.warn('[settlement] Could not check quick item preference.');
+          }
+        }
+
         // Unpaid sales can have no debit row yet. Repairs of the same settlement
         // use one stable row identity even when two clients retry concurrently.
         const transactionFilter = {
