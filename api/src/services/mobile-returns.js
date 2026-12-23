@@ -1,5 +1,6 @@
 'use strict';
 const { ObjectId } = require('mongodb');
+const digital = require('./mobile-digital-refunds');
 const mobile = require('./mobile-pos');
 const { allowed, fail } = mobile;
 const orderLine = require('../utils/order-line');
@@ -42,14 +43,24 @@ async function preview(req) {
     fail('Choose items and give a reason.', 400);
   const entry = await req.db
     .collection('mobile_sales')
-    .findOne({ ...filter, _id: journal, state: 'complete', 'sale.payment.method': 'cash' });
-  if (!entry) fail('Cash receipt unavailable.', 404);
+    .findOne({ ...filter, _id: journal, state: 'complete' });
+  if (
+    !entry ||
+    !digital.refundable(entry.sale.payment) ||
+    (entry.sale.payment.method !== 'cash' && req.body.destination !== 'original')
+  )
+    fail('Receipt unavailable.', 404);
   const sale = await req.db.collection('sales').findOne({
     _id: entry.serverId,
     license: filter.license,
     branch_id: filter.branchId,
     user_id: filter.userId,
-    payment_mode: 'Cash',
+    payment_mode:
+      entry.sale.payment.method === 'split'
+        ? 'Multiple'
+        : entry.sale.payment.method === 'upi'
+          ? 'Upi'
+          : 'Cash',
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
@@ -99,6 +110,7 @@ async function preview(req) {
     minor > entry.sale.total
   )
     fail('Review amount at the till.', 409);
+  const transfer = await digital.plan(req, entry, sale, minor);
   const _id = new ObjectId();
   // Keep only the current, short-lived review per handset and invoice.
   const drafts = req.db.collection('mobile_return_reviews');
@@ -113,12 +125,14 @@ async function preview(req) {
     device: req.handsetDevice,
     journal,
     payload,
+    transfer,
     amount,
     version,
     state: 'ready',
     expires: new Date(Date.now() + 5 * 60000),
   });
   return {
+    ...(transfer ? { digital: transfer.digital, cash: transfer.cash } : {}),
     managerRequired: needsApproval(req.user, amount),
     review: String(_id),
     journal,
@@ -133,7 +147,7 @@ async function preview(req) {
     })),
   };
 }
-async function confirm(req) {
+async function confirm(req, deps = {}) {
   const filter = await scope(req);
   const { review } = req.body || {};
   if (typeof review !== 'string' || !/^[a-f0-9]{24}$/.test(review))
@@ -143,6 +157,12 @@ async function confirm(req) {
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
   if (row.state === 'complete') return row.outcome;
+  if (row.state === 'settling') return digital.settle(req, row, deps);
+  if (row.transfer) {
+    const c = await mobile.context(req);
+    if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
+      fail('Review the original payment before refunding.', 409);
+  }
   if (row.expires <= new Date() || row.state !== 'ready')
     fail('Check refund history at the till before retrying.', 409);
   if (
@@ -186,6 +206,15 @@ async function confirm(req) {
   });
   if (!outcome?.returnId || outcome.amount !== Math.round(row.amount * 100))
     fail('Review refund history at the till.', 409);
+  if (row.transfer) {
+    const { cash, digital: amount } = row.transfer;
+    const saved = { ...outcome, cash, digital: amount, status: amount ? 'pending' : 'processed' };
+    await db.updateOne(identity, {
+      $set: { state: amount ? 'settling' : 'complete', outcome: saved },
+      $unset: { payload: 1 },
+    });
+    return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
+  }
   await db.updateOne(identity, { $set: { state: 'complete', outcome }, $unset: { payload: 1 } });
   return outcome;
 }
