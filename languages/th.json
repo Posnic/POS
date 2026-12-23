@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "คุณประหยัดได้",
+  "lang_print_savings": "MRP · ราคา · คุณประหยัดได้",
+  "lang_print_savings_help": "คุณประหยัดได้ = รวม MRP − ยอดรวมทั้งสิ้น (รวมอยู่ในราคาแล้ว (รวมภาษี))",
+  "lang_split_cash_upi": "แบ่งชำระ · เงินสด + UPI",
+  "lang_split_cash_upi_help": "1. เงินสด (จำนวนเงิน) → 2. UPI (ยอดคงเหลือ)",
+  "lang_split_setup": "เงินสด + UPI · การชำระเงิน → รับการแบ่งชำระ",
   "lang_add_stock": "เพิ่มสต็อก",
   "lang_no_matching_items_try_another_name_or_code": "ไม่มีรายการที่ตรงกันลองใช้ชื่อหรือรหัสอื่น",
   "lang_posnic_2": "POSNIC",

@@ -86,10 +86,18 @@ class MessagingController extends BaseController {
         )
           return this.error(res, 'Enable SMS receipts and configure an SMS provider first.', 400);
         if (channel === 'whatsapp') {
-          if (branch.whatsapp_receipt !== true || !config.whatsapp_enabled)
+          if (!config.whatsapp_enabled)
             return this.error(
               res,
-              'Enable WhatsApp and “Offer WhatsApp receipt after a sale” in Messaging first.',
+              'Open Messaging → Connections, enable WhatsApp and connect a sender. No receipt was sent.',
+              400
+            );
+          // Match the explicit on values accepted by the branch receipt switch.
+          // This does not opt customers into automatic delivery.
+          if (![true, 1, '1', 'true'].includes(branch.whatsapp_receipt))
+            return this.error(
+              res,
+              'In Messaging → Automatic messages, turn on “Offer WhatsApp receipt after a sale”. Automatic sending can stay off.',
               400
             );
           if (config.whatsapp_mode !== 'cloud' && config.whatsapp_transport !== 'connector') {

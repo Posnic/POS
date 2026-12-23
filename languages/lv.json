@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Jūs ietaupījāt",
+  "lang_print_savings": "MRP · Cena · Jūs ietaupījāt",
+  "lang_print_savings_help": "Jūs ietaupījāt = Kopā MRP − Kopējais kopumā (Iekļauts cenā (ieskaitot))",
+  "lang_split_cash_upi": "Sadalīts maksājums · Skaidra nauda + UPI",
+  "lang_split_cash_upi_help": "1. Skaidra nauda (Summa) → 2. UPI (Līdzsvars)",
+  "lang_split_setup": "Skaidra nauda + UPI · Maksājumi → Pieņemt sadalītos maksājumus",
   "lang_add_stock": "Pievienot krājumus",
   "lang_no_matching_items_try_another_name_or_code": "Nav atbilstošu vienumu. Izmēģiniet citu nosaukumu vai kodu.",
   "lang_posnic_2": "POSNIC",

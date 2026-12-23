@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Ви заощадили",
+  "lang_print_savings": "MRP · Ціна · Ви заощадили",
+  "lang_print_savings_help": "Ви заощадили = Усього MRP − Гранд Тотал (Включено у вартість проживання (включено))",
+  "lang_split_cash_upi": "Розділений платіж · Готівка + UPI",
+  "lang_split_cash_upi_help": "1. Готівка (Сума) → 2. UPI (Баланс)",
+  "lang_split_setup": "Готівка + UPI · Платежі → Приймайте розділені платежі",
   "lang_add_stock": "Додати запас",
   "lang_no_matching_items_try_another_name_or_code": "Немає відповідних елементів. Спробуйте інше ім'я або код.",
   "lang_posnic_2": "POSNIC",

@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Rabat katalogowy uległ zmianie. Odśwież pozycję przed zapisaniem.",
   "A \"from\" date is required": "Wymagana jest data „od”",
   "A branch cannot copy its catalogue from itself": "Oddział nie może skopiować swojego katalogu z siebie",
   "A dish name is needed first": "Najpierw potrzebna jest nazwa potrawy",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Zaparkowany wózek to nie wyprzedaż",
   "A print job needs a branch": "Zadanie drukowania wymaga oddziału",
   "A sale id is required": "Wymagany jest identyfikator sprzedaży",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Sprzedaż jest już w koszu. Przed ponowną próbą sprawdź płatności i stan magazynu.",
   "A supplier email already exists. Nothing was imported.": "E-mail dostawcy już istnieje. Nic nie było importowane.",
   "A username and password are both required": "Wymagana jest nazwa użytkownika i hasło",
   "A valid id is required": "Wymagany jest prawidłowy identyfikator",

@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "目錄折扣已變更。請在儲存前重新整理商品資訊。",
   "A \"from\" date is required": "必須輸入「起始」日期",
   "A branch cannot copy its catalogue from itself": "分支不能從自身複製其目錄",
   "A dish name is needed first": "首先需要菜式名稱",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "停放的車子不是銷售",
   "A print job needs a branch": "列印工作需要分支",
   "A sale id is required": "需要銷售 ID",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "資源回收筒中已有銷售紀錄。請先核對付款和庫存再重試。",
   "A supplier email already exists. Nothing was imported.": "供應商電子郵件已存在。沒有進口的東西。",
   "A username and password are both required": "需要使用者名稱和密碼",
   "A valid id is required": "必須提供有效的身份證件",

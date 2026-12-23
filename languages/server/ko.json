@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "카탈로그 할인이 변경되었습니다. 저장하기 전에 상품 정보를 새로 고치세요.",
   "A \"from\" date is required": "“시작” 날짜가 필요합니다.",
   "A branch cannot copy its catalogue from itself": "지점은 자체적으로 카탈로그를 복사할 수 없습니다.",
   "A dish name is needed first": "먼저 요리 이름을 입력해야 합니다.",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "주차된 카트는 판매가 아닙니다.",
   "A print job needs a branch": "인쇄 작업에는 지점이 필요합니다.",
   "A sale id is required": "판매 ID가 필요합니다.",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "휴지통에 판매 기록이 이미 있습니다. 다시 시도하기 전에 결제와 재고를 확인하세요.",
   "A supplier email already exists. Nothing was imported.": "공급업체 이메일이 이미 있습니다.아무것도 가져오지 않았습니다.",
   "A username and password are both required": "사용자 이름과 암호가 모두 필요합니다.",
   "A valid id is required": "유효한 ID가 필요합니다.",

@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Знижка в каталозі змінилася. Оновіть товар перед збереженням.",
   "A \"from\" date is required": "Потрібна дата «від»",
   "A branch cannot copy its catalogue from itself": "Відділення не може скопіювати свій каталог із себе",
   "A dish name is needed first": "Спочатку потрібна назва страви",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Припаркований візок - це не продаж",
   "A print job needs a branch": "Для завдання друку потрібна гілка",
   "A sale id is required": "Потрібен ідентифікатор продажу",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Запис про продаж уже є в кошику. Перевірте платежі й залишки перед повторною спробою.",
   "A supplier email already exists. Nothing was imported.": "Електронна пошта постачальника вже існує. Нічого не було імпортовано.",
   "A username and password are both required": "Ім'я користувача та пароль потрібні",
   "A valid id is required": "Потрібне дійсне посвідчення особи",

@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "De cataloguskorting is gewijzigd. Vernieuw het artikel voordat je opslaat.",
   "A \"from\" date is required": "Een „\" vanaf \"” -datum is vereist”",
   "A branch cannot copy its catalogue from itself": "Een filiaal kan zijn catalogus niet van zichzelf kopiëren",
   "A dish name is needed first": "Er is eerst een naam voor het gerecht nodig",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Een geparkeerde kar is geen verkoop",
   "A print job needs a branch": "Voor een printopdracht is een filiaal nodig",
   "A sale id is required": "Een verkoop-ID is vereist",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Een verkoop staat al in de prullenbak. Controleer betalingen en voorraad voordat je het opnieuw probeert.",
   "A supplier email already exists. Nothing was imported.": "Er bestaat al een e-mailadres van de leverancier. Er is niets geïmporteerd.",
   "A username and password are both required": "Een gebruikersnaam en wachtwoord zijn beide vereist",
   "A valid id is required": "Een geldig legitimatiebewijs is vereist",

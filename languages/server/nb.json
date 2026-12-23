@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Rabatten i katalogen er endret. Oppdater varen før du lagrer.",
   "A \"from\" date is required": "En «fra» -dato er påkrevd",
   "A branch cannot copy its catalogue from itself": "En filial kan ikke kopiere katalogen fra seg selv",
   "A dish name is needed first": "Et oppvasknavn er nødvendig først",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "En parkert vogn er ikke et salg",
   "A print job needs a branch": "En utskriftsjobb trenger en filial",
   "A sale id is required": "En salgs-ID kreves",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Salget finnes allerede i papirkurven. Kontroller betalinger og lager før du prøver igjen.",
   "A supplier email already exists. Nothing was imported.": "Det finnes allerede en leverandør-e-post. Ingenting ble importert.",
   "A username and password are both required": "Både brukernavn og passord er påkrevd",
   "A valid id is required": "Gyldig ID kreves",

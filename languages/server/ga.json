@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Tá lascaine na catalóige athraithe. Athnuaigh an mhír sula sábhálann tú í.",
   "A \"from\" date is required": "Teastaíonn dáta “ó”",
   "A branch cannot copy its catalogue from itself": "Ní féidir le brainse a chatalóg a chóipeáil uaidh",
   "A dish name is needed first": "Tá ainm mias ag teastáil ar dtús",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Ní díol é cart páirceáilte",
   "A print job needs a branch": "Teastaíonn brainse ó phost priontála",
   "A sale id is required": "Tá aitheantas díola ag teastáil",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Tá díol sa bhruscar cheana. Seiceáil na híocaíochtaí agus an stoc sula mbainfidh tú triail eile as.",
   "A supplier email already exists. Nothing was imported.": "Tá ríomhphost soláthróra ann cheana féin. Ní iompórtáilíodh aon rud.",
   "A username and password are both required": "Teastaíonn ainm úsáideora agus pasfhocal araon",
   "A valid id is required": "Tá aitheantas bailí ag teastáil",

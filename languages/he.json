@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "חסכת",
+  "lang_print_savings": "MRP · מחיר · חסכת",
+  "lang_print_savings_help": "חסכת = סך הכול MRP − סה\"כ גרנד (כלול במחיר (כולל))",
+  "lang_split_cash_upi": "פיצול תשלום · מזומן + UPI",
+  "lang_split_cash_upi_help": "1. מזומן (סכום) → 2. UPI (איזון)",
+  "lang_split_setup": "מזומן + UPI · תשלומים → קבל תשלומים מפוצלים",
   "lang_add_stock": "הוספת מלאי",
   "lang_no_matching_items_try_another_name_or_code": "אין פריטים תואמים. נסה שם או קוד אחר.",
   "lang_posnic_2": "POSNIC",

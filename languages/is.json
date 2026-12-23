@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Þú sparaðir",
+  "lang_print_savings": "MRP · Verð · Þú sparaðir",
+  "lang_print_savings_help": "Þú sparaðir = Samtals MRP − Heildarsamtals (Innifalið í verði (innifalið))",
+  "lang_split_cash_upi": "Skipt greiðsla · Reiðufé + UPI",
+  "lang_split_cash_upi_help": "1. Reiðufé (Upphæð) → 2. UPI (Jafnvægi)",
+  "lang_split_setup": "Reiðufé + UPI · Greiðslur → Samþykkja skiptar greiðslur",
   "lang_add_stock": "Bæta við birgðum",
   "lang_no_matching_items_try_another_name_or_code": "Engin samsvarandi atriði. Prófaðu annað nafn eða kóða.",
   "lang_posnic_2": "POSNIC",

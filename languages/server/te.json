@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "కేటలాగ్‌లో తగ్గింపు మారింది. సేవ్ చేసే ముందు వస్తువు వివరాలను రిఫ్రెష్ చేయండి.",
   "A \"from\" date is required": "“నుండి” తేదీ అవసరం",
   "A branch cannot copy its catalogue from itself": "ఒక శాఖ దాని కేటలాగ్ను తన నుండే కాపీ చేయలేదు",
   "A dish name is needed first": "మొదట డిష్ పేరు అవసరం",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "పార్క్ చేసిన బండి అమ్మకం కాదు",
   "A print job needs a branch": "ముద్రణ ఉద్యోగానికి ఒక శాఖ అవసరం",
   "A sale id is required": "సేల్ ఐడి అవసరం",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "రీసైకిల్ బిన్‌లో అమ్మకపు రికార్డు ఇప్పటికే ఉంది. మళ్లీ ప్రయత్నించే ముందు చెల్లింపులు, నిల్వ తనిఖీ చేయండి.",
   "A supplier email already exists. Nothing was imported.": "సరఫరాదారు ఇమెయిల్ ఇప్పటికే ఉంది. ఏమీ దిగుమతి చేయబడలేదు.",
   "A username and password are both required": "వినియోగదారు పేరు మరియు పాస్వర్డ్ రెండూ అవసరం",
   "A valid id is required": "చెల్లుబాటు అయ్యే ఐడి అవసరం",

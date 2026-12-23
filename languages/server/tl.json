@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Nagbago ang diskuwento sa katalogo. I-refresh ang item bago i-save.",
   "A \"from\" date is required": "Kinakailangan ang isang “mula” na petsa",
   "A branch cannot copy its catalogue from itself": "Hindi maaaring kopyahin ng isang sangay ang katalogo nito mula sa kanyang sarili",
   "A dish name is needed first": "Kinakailangan muna ang isang pangalan ng ulam",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Ang isang naka-park na cart ay hindi isang pagbebenta",
   "A print job needs a branch": "Ang isang trabaho sa pag-print ay nangangailangan ng sangay",
   "A sale id is required": "Kinakailangan ang isang sale id",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "May tala na ng benta sa Recycle Bin. Suriin ang mga bayad at stock bago subukang muli.",
   "A supplier email already exists. Nothing was imported.": "Mayroon nang isang email ng supplier. Walang na-import.",
   "A username and password are both required": "Parehong kinakailangan ang isang username at password",
   "A valid id is required": "Kinakailangan ang isang wastong id",

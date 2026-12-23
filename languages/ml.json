@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "നിങ്ങളുടെ ലാഭം",
+  "lang_print_savings": "MRP · വില · നിങ്ങളുടെ ലാഭം",
+  "lang_print_savings_help": "നിങ്ങളുടെ ലാഭം = ആകെ MRP − മൊത്തം തുക (വിലയിൽ ഉൾപ്പെട്ടത് (ഇൻക്ലൂസീവ്))",
+  "lang_split_cash_upi": "സ്പ്ലിറ്റ് പേയ്‌മെന്റ് · പണം + UPI",
+  "lang_split_cash_upi_help": "1. പണം (തുക) → 2. UPI (ബാക്കി)",
+  "lang_split_setup": "പണം + UPI · പേയ്‌മെന്റുകൾ → സ്പ്ലിറ്റ് പേയ്‌മെന്റ് സ്വീകരിക്കുക",
   "lang_add_stock": "സ്റ്റോക്ക് ചേർക്കുക",
   "lang_no_matching_items_try_another_name_or_code": "പൊരുത്തപ്പെടുന്ന ഇനങ്ങളൊന്നുമില്ല. മറ്റൊരു പേര് അല്ലെങ്കിൽ കോഡ് പരീക്ഷിക്കുക.",
   "lang_posnic_2": "POSNIC",

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Sie sparen",
+  "lang_print_savings": "MRP · Preis · Sie sparen",
+  "lang_print_savings_help": "Sie sparen = Gesamt MRP − Gesamtsumme (Im Preis enthalten (inklusive))",
+  "lang_split_cash_upi": "Geteilte Zahlung · Bargeld + UPI",
+  "lang_split_cash_upi_help": "1. Bargeld (Betrag) → 2. UPI (Saldo)",
+  "lang_split_setup": "Bargeld + UPI · Zahlungen → Geteilte Zahlungen annehmen",
   "lang_add_stock": "Bestand erhöhen",
   "lang_no_matching_items_try_another_name_or_code": "Keine passenden Artikel. Versuchen Sie es mit einem anderen Namen oder Code.",
   "lang_posnic_2": "POSNIC",

@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Kataloga atlaide ir mainījusies. Pirms saglabāšanas atsvaidziniet preci.",
   "A \"from\" date is required": "Nepieciešams datums “no”",
   "A branch cannot copy its catalogue from itself": "Filiāle nevar kopēt savu katalogu no sevis",
   "A dish name is needed first": "Vispirms ir nepieciešams ēdiena nosaukums",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Novietots grozs nav izpārdošana",
   "A print job needs a branch": "Drukas darbam nepieciešama filiāle",
   "A sale id is required": "Nepieciešams pārdošanas ID",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Pārdošanas ieraksts jau ir atkritnē. Pirms mēģināt vēlreiz, pārbaudiet maksājumus un krājumus.",
   "A supplier email already exists. Nothing was imported.": "Piegādātāja e-pasts jau pastāv. Nekas netika importēts.",
   "A username and password are both required": "Nepieciešams gan lietotājvārds, gan parole",
   "A valid id is required": "Nepieciešams derīgs ID",

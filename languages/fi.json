@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Säästit",
+  "lang_print_savings": "MRP · Hinta · Säästit",
+  "lang_print_savings_help": "Säästit = Yhteensä MRP − Kokonaissumma (Sisältyy hintaan (sis.))",
+  "lang_split_cash_upi": "Jaettu maksu · Käteinen + UPI",
+  "lang_split_cash_upi_help": "1. Käteinen (Määrä) → 2. UPI (Tasapaino)",
+  "lang_split_setup": "Käteinen + UPI · Maksut → Hyväksy jaetut maksut",
   "lang_add_stock": "Lisää varastoon",
   "lang_no_matching_items_try_another_name_or_code": "Ei vastaavia kohteita. Kokeile toista nimeä tai koodia.",
   "lang_posnic_2": "POSNIC",

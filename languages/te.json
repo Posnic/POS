@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "మీ ఆదా",
+  "lang_print_savings": "MRP · ధర · మీ ఆదా",
+  "lang_print_savings_help": "మీ ఆదా = మొత్తం MRP − అంతిమ మొత్తం (ధరలో కలిపి (ఇన్‌క్లూజివ్))",
+  "lang_split_cash_upi": "స్ప్లిట్ చెల్లింపు · నగదు + UPI",
+  "lang_split_cash_upi_help": "1. నగదు (మొత్తం) → 2. UPI (బ్యాలెన్స్)",
+  "lang_split_setup": "నగదు + UPI · చెల్లింపులు → స్ప్లిట్ చెల్లింపులను స్వీకరించు",
   "lang_add_stock": "స్టాక్ జోడించండి",
   "lang_no_matching_items_try_another_name_or_code": "సరిపోలే అంశాలు లేవు. మరొక పేరు లేదా కోడ్ను ప్రయత్నించండి.",
   "lang_posnic_2": "POSNIC",

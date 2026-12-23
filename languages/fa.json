@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "صرفه‌جویی شما",
+  "lang_print_savings": "MRP · قیمت · صرفه‌جویی شما",
+  "lang_print_savings_help": "صرفه‌جویی شما = جمع کل MRP − گرند توتال (گنجانده در قیمت (شامل))",
+  "lang_split_cash_upi": "تقسیم پرداخت · نقد + UPI",
+  "lang_split_cash_upi_help": "1. نقد (مقدار) → 2. UPI (تعادل)",
+  "lang_split_setup": "نقد + UPI · پرداخت‌ها → پرداخت های تقسیم را قبول کنید",
   "lang_add_stock": "افزایش موجودی",
   "lang_no_matching_items_try_another_name_or_code": "هیچ آیتم مطابقت ندارد. نام یا کد دیگری را امتحان کنید",
   "lang_posnic_2": "POSNIC",

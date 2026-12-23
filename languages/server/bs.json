@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Popust u katalogu je promijenjen. Osvježite artikal prije spremanja.",
   "A \"from\" date is required": "Potreban je datum “od”",
   "A branch cannot copy its catalogue from itself": "Podružnica ne može kopirati svoj katalog iz sebe",
   "A dish name is needed first": "Prvo je potrebno ime jela",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Parkirana kolica nisu prodaja",
   "A print job needs a branch": "Za posao štampanja potrebna je podružnica",
   "A sale id is required": "Potreban je ID prodaje",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Prodaja već postoji u korpi. Provjerite uplate i zalihe prije novog pokušaja.",
   "A supplier email already exists. Nothing was imported.": "E-pošta dobavljača već postoji. Ništa nije uvezeno.",
   "A username and password are both required": "Potrebno je i korisničko ime i lozinka",
   "A valid id is required": "Potreban je važeći ID",

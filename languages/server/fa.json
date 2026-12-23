@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "تخفیف کاتالوگ تغییر کرده است. پیش از ذخیره، کالا را به‌روز کنید.",
   "A \"from\" date is required": "تاریخ «از» مورد نیاز است",
   "A branch cannot copy its catalogue from itself": "یک شعبه نمی تواند کاتالوگ خود را از خود کپی کند",
   "A dish name is needed first": "ابتدا نام ظرف مورد نیاز است",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "گاری پارک شده فروش نیست",
   "A print job needs a branch": "یک کار چاپ نیاز به یک شاخه دارد",
   "A sale id is required": "شناسه فروش مورد نیاز است",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "سابقه فروش در سطل زباله موجود است. پیش از تلاش دوباره پرداخت‌ها و موجودی را بررسی کنید.",
   "A supplier email already exists. Nothing was imported.": "یک ایمیل تامین کننده در حال حاضر وجود دارد. هیچ چیز وارد نشد.",
   "A username and password are both required": "نام کاربری و رمز عبور هر دو مورد نیاز است",
   "A valid id is required": "شناسه معتبر لازم است",

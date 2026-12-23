@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Zbritja në katalog ka ndryshuar. Rifreskoni artikullin para se ta ruani.",
   "A \"from\" date is required": "Kërkohet një datë “nga”",
   "A branch cannot copy its catalogue from itself": "Një degë nuk mund të kopjojë katalogun e saj nga vetë",
   "A dish name is needed first": "Së pari nevojitet një emër pjatë",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Një karrocë e parkuar nuk është një shitje",
   "A print job needs a branch": "Një punë e shtypur ka nevojë për një degë",
   "A sale id is required": "Kërkohet një ID e shitjes",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Shitja është tashmë në kosh. Kontrolloni pagesat dhe stokun para se të provoni sërish.",
   "A supplier email already exists. Nothing was imported.": "Një email i furnizuesit tashmë ekziston. Asgjë nuk është importuar.",
   "A username and password are both required": "Një emër përdoruesi dhe fjalëkalim janë të nevojshme",
   "A valid id is required": "Kërkohet një ID e vlefshme",

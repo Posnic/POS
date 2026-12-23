@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Der Katalograbatt hat sich geändert. Aktualisieren Sie den Artikel vor dem Speichern.",
   "A \"from\" date is required": "Ein \"von\"-Datum ist erforderlich",
   "A branch cannot copy its catalogue from itself": "Eine Filiale kann ihren Katalog nicht von sich selbst kopieren",
   "A family needs at least two variants.": "Eine Familie braucht mindestens zwei Varianten.",
@@ -6,6 +7,7 @@
   "A parked cart cannot be paid": "Ein geparkter Warenkorb kann nicht bezahlt werden",
   "A parked cart is not a sale": "Ein geparkter Warenkorb ist kein Verkauf",
   "A sale id is required": "Eine Verkaufskennung ist erforderlich",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Ein Verkauf liegt bereits im Papierkorb. Vor einem erneuten Versuch Zahlungen und Bestand prüfen.",
   "A valid id is required": "Eine gültige Kennung ist erforderlich",
   "A valid shift id is required": "Eine gültige Schichtkennung ist erforderlich",
   "A valid supplier is required": "Ein gültiger Lieferant ist erforderlich",

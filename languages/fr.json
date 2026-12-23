@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Vous économisez",
+  "lang_print_savings": "MRP · Prix · Vous économisez",
+  "lang_print_savings_help": "Vous économisez = Total MRP − Total général (Incluse dans le prix (TTC))",
+  "lang_split_cash_upi": "Paiement fractionné · Espèces + UPI",
+  "lang_split_cash_upi_help": "1. Espèces (Montant) → 2. UPI (Solde)",
+  "lang_split_setup": "Espèces + UPI · Paiements → Accepter les paiements fractionnés",
   "lang_add_stock": "Ajouter du stock",
   "lang_no_matching_items_try_another_name_or_code": "Aucun article correspondant. Essayez un autre nom ou un autre code.",
   "lang_posnic_2": "POSNIC",

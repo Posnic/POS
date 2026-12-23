@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Du sparade",
+  "lang_print_savings": "MRP · Pris · Du sparade",
+  "lang_print_savings_help": "Du sparade = Totalt MRP − Totalsumma (Ingår i priset (inklusive))",
+  "lang_split_cash_upi": "Delad betalning · Kontant + UPI",
+  "lang_split_cash_upi_help": "1. Kontant (Belopp) → 2. UPI (Balans)",
+  "lang_split_setup": "Kontant + UPI · Betalningar → Acceptera delade betalningar",
   "lang_add_stock": "Öka lagret",
   "lang_no_matching_items_try_another_name_or_code": "Inga matchande objekt. Prova ett annat namn eller kod.",
   "lang_posnic_2": "POSNIC",

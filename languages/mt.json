@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Iffrankajt",
+  "lang_print_savings": "MRP · Prezz · Iffrankajt",
+  "lang_print_savings_help": "Iffrankajt = Total MRP − Total Gran (Inkluż fil-prezz (inkluż))",
+  "lang_split_cash_upi": "Ħlas maqsum · Flus kontanti + UPI",
+  "lang_split_cash_upi_help": "1. Flus kontanti (Ammont) → 2. UPI (Bilanċ)",
+  "lang_split_setup": "Flus kontanti + UPI · Ħlasijiet → Aċċetta Pagamenti Split",
   "lang_add_stock": "Żid l-istokk",
   "lang_no_matching_items_try_another_name_or_code": "L-ebda oġġetti li jaqblu. Ipprova isem jew kodiċi ieħor.",
   "lang_posnic_2": "POSNIC",

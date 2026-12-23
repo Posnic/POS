@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Zľava v katalógu sa zmenila. Pred uložením položku obnovte.",
   "A \"from\" date is required": "Vyžaduje sa dátum „od“",
   "A branch cannot copy its catalogue from itself": "Pobočka nemôže kopírovať svoj katalóg zo seba",
   "A dish name is needed first": "Najprv je potrebný názov misky",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Zaparkovaný vozík nie je predaj",
   "A print job needs a branch": "Tlačová úloha potrebuje pobočku",
   "A sale id is required": "Vyžaduje sa ID predaja",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Predaj už je v koši. Pred ďalším pokusom skontrolujte platby a zásoby.",
   "A supplier email already exists. Nothing was imported.": "E-mail dodávateľa už existuje. Nič nebolo dovezené.",
   "A username and password are both required": "Vyžaduje sa používateľské meno aj heslo",
   "A valid id is required": "Vyžaduje sa platné ID",

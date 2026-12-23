@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "お得になった金額",
+  "lang_print_savings": "MRP · 価格 · お得になった金額",
+  "lang_print_savings_help": "お得になった金額 = 合計 MRP − グランド・トータル (料金に含まれている (含む))",
+  "lang_split_cash_upi": "分割払い · 現金 + UPI",
+  "lang_split_cash_upi_help": "1. 現金 (金額) → 2. UPI (バランス)",
+  "lang_split_setup": "現金 + UPI · 支払い → 分割支払いを受け付ける",
   "lang_add_stock": "在庫を追加",
   "lang_no_matching_items_try_another_name_or_code": "一致するアイテムはありません。別の名前またはコードを試してください。",
   "lang_posnic_2": "POSNIC",

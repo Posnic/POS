@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "আপনার সাশ্রয়",
+  "lang_print_savings": "MRP · মূল্য · আপনার সাশ্রয়",
+  "lang_print_savings_help": "আপনার সাশ্রয় = মোট MRP − গ্র্যান্ড টোটাল (দামের মধ্যে অন্তর্ভুক্ত (অন্তর্ভুক্ত))",
+  "lang_split_cash_upi": "বিভক্ত পেমেন্ট · নগদ + UPI",
+  "lang_split_cash_upi_help": "1. নগদ (পরিমাণ) → 2. UPI (ভারসাম্য)",
+  "lang_split_setup": "নগদ + UPI · পেমেন্ট → স্প্লিট পেমেন্ট গ্রহণ করুন",
   "lang_add_stock": "মজুত যোগ করুন",
   "lang_no_matching_items_try_another_name_or_code": "কোনও ম্যাচিং আইটেম নেই। অন্য নাম বা কোড চেষ্টা করুন।",
   "lang_posnic_2": "POSNIC",

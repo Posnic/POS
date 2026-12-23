@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "ನಿಮ್ಮ ಉಳಿತಾಯ",
+  "lang_print_savings": "MRP · ಬೆಲೆ · ನಿಮ್ಮ ಉಳಿತಾಯ",
+  "lang_print_savings_help": "ನಿಮ್ಮ ಉಳಿತಾಯ = ಒಟ್ಟು MRP − ಒಟ್ಟು ಮೊತ್ತ (ಬೆಲೆಯಲ್ಲಿ ಸೇರಿದೆ (ಇನ್‌ಕ್ಲೂಸಿವ್))",
+  "lang_split_cash_upi": "ವಿಭಜಿತ ಪಾವತಿ · ನಗದು + UPI",
+  "lang_split_cash_upi_help": "1. ನಗದು (ಮೊತ್ತ) → 2. UPI (ಬಾಕಿ)",
+  "lang_split_setup": "ನಗದು + UPI · ಪಾವತಿಗಳು → ವಿಭಜಿತ ಪಾವತಿಗಳನ್ನು ಸ್ವೀಕರಿಸಿ",
   "lang_add_stock": "ದಾಸ್ತಾನು ಸೇರಿಸಿ",
   "lang_no_matching_items_try_another_name_or_code": "ಹೊಂದಾಣಿಕೆಯ ವಸ್ತುಗಳಿಲ್ಲ. ಇನ್ನೊಂದು ಹೆಸರು ಅಥವಾ ಕೋಡ್ ಅನ್ನು ಪ್ರಯತ್ನಿಸಿ.",
   "lang_posnic_2": "POSNIC",

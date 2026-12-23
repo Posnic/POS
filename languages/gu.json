@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "તમારી બચત",
+  "lang_print_savings": "MRP · કિંમત · તમારી બચત",
+  "lang_print_savings_help": "તમારી બચત = કુલ MRP − ગ્રાન્ડ ટોટલ (કિંમતમાં શામેલ છે (સમાવિષ્ટ))",
+  "lang_split_cash_upi": "સ્પ્લિટ ચુકવણી · રોકડ + UPI",
+  "lang_split_cash_upi_help": "1. રોકડ (રકમ) → 2. UPI (સંતુલન)",
+  "lang_split_setup": "રોકડ + UPI · ચુકવણીઓ → સ્પ્લિટ પેમેન્ટ્સ સ્વીકારો",
   "lang_add_stock": "સ્ટોક ઉમેરો",
   "lang_no_matching_items_try_another_name_or_code": "કોઈ મેળ ખાતી વસ્તુઓ નથી. બીજું નામ અથવા કોડ અજમાવો.",
   "lang_posnic_2": "POSNIC",

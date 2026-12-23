@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Chiết khấu trong danh mục đã thay đổi. Hãy tải lại mặt hàng trước khi lưu.",
   "A \"from\" date is required": "Bắt buộc phải có ngày “từ”",
   "A branch cannot copy its catalogue from itself": "Một chi nhánh không thể sao chép danh mục của nó từ chính nó",
   "A dish name is needed first": "Trước tiên cần có tên món ăn",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Một chiếc xe đỗ không phải là một đợt bán hàng",
   "A print job needs a branch": "Một công việc in cần một chi nhánh",
   "A sale id is required": "Cần có ID bán hàng",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Đã có bản ghi bán hàng trong thùng rác. Kiểm tra thanh toán và tồn kho trước khi thử lại.",
   "A supplier email already exists. Nothing was imported.": "Email nhà cung cấp đã tồn tại. Không có gì được nhập khẩu.",
   "A username and password are both required": "Cả tên người dùng và mật khẩu đều được yêu cầu",
   "A valid id is required": "Cần có ID hợp lệ",

@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Oszczędzasz",
+  "lang_print_savings": "MRP · Cena · Oszczędzasz",
+  "lang_print_savings_help": "Oszczędzasz = Razem MRP − Całkowita suma (Wliczone w cenę (włącznie))",
+  "lang_split_cash_upi": "Podzielona płatność · Gotówka + UPI",
+  "lang_split_cash_upi_help": "1. Gotówka (Kwota) → 2. UPI (Równowaga)",
+  "lang_split_setup": "Gotówka + UPI · Płatności → Akceptuj podzielone płatności",
   "lang_add_stock": "Dodaj zapas",
   "lang_no_matching_items_try_another_name_or_code": "Brak pasujących przedmiotów. Wypróbuj inną nazwę lub kod.",
   "lang_posnic_2": "POSNIC",

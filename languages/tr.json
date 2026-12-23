@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Tasarrufunuz",
+  "lang_print_savings": "MRP · Fiyat · Tasarrufunuz",
+  "lang_print_savings_help": "Tasarrufunuz = Toplam MRP − Genel Toplam (Fiyata dahildir (dahil))",
+  "lang_split_cash_upi": "Bölünmüş Ödeme · Nakit + UPI",
+  "lang_split_cash_upi_help": "1. Nakit (Miktar) → 2. UPI (Denge)",
+  "lang_split_setup": "Nakit + UPI · Ödemeler → Bölünmüş Ödemeleri Kabul Et",
   "lang_add_stock": "Stok ekle",
   "lang_no_matching_items_try_another_name_or_code": "Eşleşen öğe yok. Başka bir isim veya kod deneyin.",
   "lang_posnic_2": "POSNIC",

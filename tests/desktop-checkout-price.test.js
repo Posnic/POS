@@ -12,21 +12,21 @@ test('new desktop rows render the actual selling price when there is no inline o
   assert.match(render({ selling_price: 65, sale_inline_item_price: 0 }, 'item'), />0<\/td>/);
 });
 
-test('journal conflict removes the checkout overlay and enables correction without sending', () => {
+test('journal conflict enables correction without showing save progress or sending', () => {
   const start = source.indexOf('            var savedSubmission;');
   const end = source.indexOf('            PosnicPro.post(params', start);
-  let removed = 0, enabled = false, unlocked = false, message;
+  let busy = false, enabled = false, unlocked = false, message;
   const sales = { submissionInProgress: true, submissionJournal() { return { save() { throw new Error('pending'); } }; } };
   const $ = (selector) => ({
+    attr(name) { if (name === 'aria-busy') busy = true; },
     prop(name, value) { if (selector === '#save_btn' && name === 'disabled' && value === false) enabled = true; },
     removeClass(name) { if (selector === '#save_submit' && name === 'disabled') unlocked = true; }
   });
-  const loader = { find(selector) { assert.equal(selector, '.loadingSpinner'); return { remove() { removed++; } }; } };
-  new Function('PosnicPro', '$', 'params', 'loader', source.slice(start, end))(
-    { sales, alert(type, value) { message = value; } }, $, { data: '{}' }, loader
+  new Function('PosnicPro', '$', 'params', source.slice(start, end))(
+    { sales, alert(type, value) { message = value; } }, $, { data: '{}' }
   );
   assert.equal(sales.submissionInProgress, false);
-  assert.equal(removed, 1);
+  assert.equal(busy, false);
   assert.equal(enabled && unlocked, true);
   assert.equal(message, 'pending');
 });

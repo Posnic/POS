@@ -13,11 +13,11 @@ function setup(status = 'Unpaid', payments = { Upi: 250 }) {
   win.$ = win.jQuery = $;
   win.PosnicTaxEngine = require('../frontend/static/script/js/core/tax-engine');
   win.setTimeout = (fn) => fn();
-  win.PosnicPro = { authority: require('./helpers/ui-authority'), local: { get: () => 'Rs.' }, configPaymentType: [{ payment_value: 'Upi' }], alert: (_type, message) => { win.lastError = message; }, sales: {
+  win.PosnicPro = { i18n: { t: (_, fallback) => fallback }, authority: require('./helpers/ui-authority'), local: { get: () => 'Rs.' }, configPaymentType: [{ payment_value: 'Upi' }], alert: (_type, message) => { win.lastError = message; }, sales: {
     extraDiscount: { sale_new_tot: 262.5 }, EditRecentSaleParams: { sales_total: 262.5, payment_status: status, multi_payment: payments }, paymentOnlyMode: true
   } };
   win.eval(source.slice(source.indexOf('PosnicPro.sales.updateParcelCharge ='), source.indexOf('PosnicPro.sales.chargesTotal =')));
-  for (const name of ['sub', 'paymentMethodEnabled', 'showPaymentMode', 'showMultiPaymentMode', 'getPaymentObject', 'payableCap', 'initPaymentValidation', 'openTenderModel']) {
+  for (const name of ['sub', 'paymentMethodEnabled', 'splitHelp', 'showPaymentMode', 'showMultiPaymentMode', 'getPaymentObject', 'payableCap', 'initPaymentValidation', 'openTenderModel']) {
     const start = source.indexOf('    ' + name + ': function');
     const end = source.indexOf('\n    },', start);
     assert.ok(start >= 0 && end > start);
@@ -25,6 +25,22 @@ function setup(status = 'Unpaid', payments = { Upi: 250 }) {
   }
   return { dom, win, $, sales: win.PosnicPro.sales };
 }
+
+test('Cash + UPI shortcut selects cash, then applies the remainder to UPI', () => {
+  const { dom, win, $, sales } = setup('Unpaid', { Cash: 262.5 });
+  sales.showMultiPaymentMode();
+  $('.split-help button').trigger('click');
+  assert.equal(win.document.activeElement.id, 'cash_input');
+  $('#cash_input').val('100').trigger('input');
+  $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+  assert.equal($('#upi_input').val(), '162.50');
+  assert.equal($('#cash_input').val(), '100');
+  assert.equal($('#save_btn').prop('disabled'), false);
+  win.PosnicPro.configPaymentType[0].enabled = false;
+  sales.showMultiPaymentMode();
+  assert.equal($('.split-help, #upi_input').length, 0);
+  dom.window.close();
+});
 
 test('split payment keeps configured method spelling in the submitted ledger', () => {
   const { dom, win, $, sales } = setup('Unpaid', { Cash: 262.5 });
@@ -425,6 +441,7 @@ test('successful-sale reset clears charges before the next customer is billed', 
   win.eval(source.slice(start,end));
   sales.charges=[{name:'Previous service',amount:20,taxed:true,tax_amount:.05}];
   sales._chargeTaxShown=true;
+  sales.saleDoneTimer={start(){}};
   sales.customerViewDisplay=()=>{};
   sales.chargesTotal=()=>sales.charges.reduce((n,c)=>n+c.amount,0);
   sales.chargesTax=()=>sales.charges.reduce((n,c)=>n+c.tax_amount,0);

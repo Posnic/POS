@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "تغير خصم الكتالوج. حدّث الصنف قبل الحفظ.",
   "A \"from\" date is required": "تاريخ \"من\" مطلوب",
   "A branch cannot copy its catalogue from itself": "لا يمكن للفرع نسخ قائمة أصنافه من نفسه",
   "A family needs at least two variants.": "تحتاج العائلة إلى متغيّرين على الأقل.",
@@ -6,6 +7,7 @@
   "A parked cart cannot be paid": "لا يمكن سداد سلة معلّقة",
   "A parked cart is not a sale": "السلة المعلّقة ليست عملية بيع",
   "A sale id is required": "معرّف البيع مطلوب",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "توجد نسخة من البيع في سلة المحذوفات. تحقق من المدفوعات والمخزون قبل إعادة المحاولة.",
   "A valid id is required": "مطلوب معرّف صالح",
   "A valid shift id is required": "مطلوب معرّف مناوبة صالح",
   "A valid supplier is required": "مطلوب مورد صالح",

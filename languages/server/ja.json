@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "カタログの割引が変更されました。保存する前に商品情報を再読み込みしてください。",
   "A \"from\" date is required": "「開始日」が必要です",
   "A branch cannot copy its catalogue from itself": "支店は自社からカタログをコピーすることはできません。",
   "A dish name is needed first": "最初に料理名が必要です。",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "駐車中のカートはセールではありません。",
   "A print job needs a branch": "プリントジョブにはブランチが必要です。",
   "A sale id is required": "販売 ID が必要です。",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "売上の記録が既にごみ箱にあります。再試行する前に支払いと在庫を確認してください。",
   "A supplier email already exists. Nothing was imported.": "サプライヤーのEメールはすでに存在しています。何もインポートされませんでした。",
   "A username and password are both required": "ユーザー名とパスワードの両方が必要です。",
   "A valid id is required": "有効な ID が必要です。",

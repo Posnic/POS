@@ -1,4 +1,5 @@
 {
+  "The catalogue discount changed. Refresh the item before saving.": "Afsláttur í vörulista hefur breyst. Endurhlaðið vöruna áður en vistað er.",
   "A \"from\" date is required": "“Frá” dagsetningu er krafist",
   "A branch cannot copy its catalogue from itself": "Útibú getur ekki afritað vörulista sína frá sjálfu sér",
   "A dish name is needed first": "Fyrst er þörf á réttaheiti",
@@ -8,6 +9,7 @@
   "A parked cart is not a sale": "Bílvagn er ekki sala",
   "A print job needs a branch": "Prentstarf þarf útibú",
   "A sale id is required": "Söluauðkenni er krafist",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Sala er þegar í ruslinu. Athugaðu greiðslur og birgðir áður en þú reynir aftur.",
   "A supplier email already exists. Nothing was imported.": "Tölvupóstur birgis er þegar til. Ekkert var flutt inn.",
   "A username and password are both required": "Notandanafn og lykilorð eru bæði nauðsynleg",
   "A valid id is required": "Gilt auðkenni er krafist",
