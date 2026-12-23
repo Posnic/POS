@@ -5,6 +5,7 @@ async function saveAdjustmentJournal(db, items, filter, journal, options = {}) {
   const result = await new StockLogsRepository().createStockLog(journal, {
     db,
     session: options.session,
+    license: options.journalLicense,
   });
   if (!result.status)
     throw Object.assign(
