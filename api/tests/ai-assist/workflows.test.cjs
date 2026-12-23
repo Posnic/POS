@@ -7684,7 +7684,16 @@ test('the highest sales hour ranks amounts within an individual local hour, incl
   cloud=false;
   assert.equal((await ask(question)).cloud_offer,'signup');
 });
-test('alternative periods keep the selected report until the operator picks one window',async()=>{
+async function useReportTestZone(t,zone){
+  const branches=db.collection('branches');
+  const key={_id:branch,license};
+  const original=await branches.findOne(key,{projection:{time_zone:1}});
+  await branches.updateOne(key,{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne(key,Object.hasOwn(original,'time_zone')
+    ?{$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+}
+test('alternative periods keep the selected report until the operator picks one window',async t=>{
+  await useReportTestZone(t,'UTC');
   const day=require('moment-timezone').utc().startOf('day');
   const sale={...scope,sale_process:'Add',payment_status:'Paid'};
   await db.collection('sales').insertMany([30,70,210,900].map((amount,index)=>({
@@ -17465,6 +17474,7 @@ test('daily sales presentation agrees with recorded outlet sales and excludes ot
 
 if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const width of (client==='web'?[320,390,768,1440]:[320,390,667,768]))test('selecting a shared date on '+client+' at '+width,async t=>{
   const ai=require('../../src/services/ai.service'),sales=db.collection('sales');
+  await useReportTestZone(t,'Asia/Kolkata');
   const clock=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const transaction=(offset,amount,payment_mode,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',payment_mode,
     date:clock.clone().subtract(offset,'days').add(1,'hour').toDate(),items_total:amount,sales_total:amount,...extra});
@@ -17489,12 +17499,16 @@ if(process.env.PERIOD_WIDGET)for(const client of ['web','mobile'])for(const widt
     const buttons=await page.$$('.assist-period-selection button');
     assert.deepEqual(await Promise.all(buttons.map(b=>b.evaluate(n=>n.textContent))),['Today','Yesterday']);
     await panel.screenshot({path:base+'-choices.png'});
-    await buttons[1].click();
+    if(width===1440){
+      await buttons[1].focus();
+      await page.keyboard.press('Enter');
+    }else await buttons[1].click();
     await page.waitForFunction(()=>window.events.filter(e=>e.question).length===2&&!document.querySelector('.assist-period-selection'));
     await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('79'));
     assert.equal(await page.$eval('#ai-assist-chat textarea',n=>n.value),draft);
     calls.push(...await page.evaluate(()=>window.events.filter(e=>e.question).map(e=>({question:e.question,reply:e.response}))));
     await panel.screenshot({path:base+'-result.png'});
+    assert.ok(await page.$eval('#ai-assist-chat textarea',el=>document.activeElement===el));
     const cards=await page.$$('.assist-business-report');
     assert.equal(cards.length,2);
     for(const [i,card] of cards.entries()){
