@@ -6365,6 +6365,7 @@ class SalesController extends BaseController {
         ];
       };
       const result = await salesService.returnSalesOrder(data, {
+        mobileReviewId: req.mobileReviewId,
         expectedRefund: req.assistExpectedRefund,
         expectedVersion: req.assistRefundVersion,
         beforeRefund: req.verifyAssistRefund,

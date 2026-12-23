@@ -4883,6 +4883,7 @@ class SalesRepository {
       preview = false,
       expectedRefund,
       expectedVersion,
+      mobileReviewId,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,
@@ -5697,6 +5698,7 @@ class SalesRepository {
             $push: {
               items_return: itemsReturnData,
               return_refund_transactions: {
+                ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
@@ -5816,6 +5818,7 @@ class SalesRepository {
               preview,
               expectedRefund,
               expectedVersion,
+              mobileReviewId,
               recordRefundAudit,
               beforeRefund,
               reviewExpires,

@@ -1,8 +1,21 @@
 'use strict';
 const { fail } = require('../utils/branch-access');
+function configuredCurrency(branch) {
+  const value = branch.currency_value;
+  return (
+    (Array.isArray(value) ? value[0]?.currency_text : '') ||
+    String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
+    ''
+  );
+}
+function eligible(branch) {
+  return (
+    require('../utils/branch-country')(branch) === 'IN' && configuredCurrency(branch) === 'INR'
+  );
+}
 function validate(s, branch) {
-  if (branch && require('../utils/branch-country')(branch) !== 'IN')
-    fail('UPI receiving accounts are available only for Indian branches.');
+  if (!branch || !eligible(branch))
+    fail('UPI receiving accounts are available only for Indian branches using INR.');
   if (!Array.isArray(s.upiAccounts) || s.upiAccounts.length > 20) fail('Invalid UPI accounts.');
   const seen = new Set();
   const upiAccounts = s.upiAccounts.map((a) => {
@@ -27,11 +40,11 @@ function validate(s, branch) {
 }
 function read(branch) {
   const p = branch.payment_settings || branch.mobile_pos || {};
-  const upiAvailable = require('../utils/branch-country')(branch) === 'IN';
+  const upiAvailable = eligible(branch);
   return {
     upiAvailable,
     upiAccounts: upiAvailable ? p.upiAccounts || [] : [],
     defaultUpiAccountId: upiAvailable ? p.defaultUpiAccountId || '' : '',
   };
 }
-module.exports = { read, validate };
+module.exports = { read, validate, configuredCurrency };
