@@ -1054,7 +1054,7 @@ test('opted-in reference survives payment recovery and sale projection for repri
   ).rejects.toThrow('already used');
 });
 
-test.each(['id', 'string'])(
+test.each(['id', 'string', 'legacy'])(
   'a linked closed shift rejects a guest payment before the payment journal changes (%s)',
   async (kind) => {
     const plan = await service.prepare(req());
@@ -1064,7 +1064,7 @@ test.each(['id', 'string'])(
       register_status: 'Closed',
       register_sales: [
         {
-          sales_id: kind === 'string' ? String(sale._id) : sale._id,
+          [kind === 'legacy' ? 'sale_id' : 'sales_id']: kind === 'id' ? sale._id : String(sale._id),
           register_amount: 105,
           register_paymentmode: 'Pending',
         },
@@ -1098,7 +1098,9 @@ test('a partial guest payment separates pending cash and keeps its linked till o
     opening_float: 100,
     current_user_id: user,
     lock_device_id: 'counter',
-    register_sales: [{ sales_id: sale._id, register_amount: 105, register_paymentmode: 'Pending' }],
+    register_sales: [
+      { sale_id: String(sale._id), register_amount: 105, register_paymentmode: 'Pending' },
+    ],
   };
   const rows = db.collection('cashregister');
   await rows.insertOne(till);

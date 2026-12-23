@@ -290,11 +290,19 @@ const writableDrawer = {
   closing_tenders: { $exists: false },
   closing_expected: { $exists: false },
 };
+// Older counter and parked receipts used sale_id. Both spellings can
+// contain an ObjectId or its string representation.
+function drawerLink(sales, prefix = 'register_sales') {
+  const ids = sales.flatMap((sale) => [sale._id, String(sale._id)]);
+  return {
+    $or: [{ [prefix + '.sales_id']: { $in: ids } }, { [prefix + '.sale_id']: { $in: ids } }],
+  };
+}
 async function reserveDrawer(db, c, plan) {
   const rows = db.collection('cashregister');
   const scope = {
     ...baseFilter(c),
-    'register_sales.sales_id': { $in: plan.sales.flatMap((sale) => [sale._id, String(sale._id)]) },
+    ...drawerLink(plan.sales),
   };
   const linked = await rows
     .find(scope, { projection: { _id: 1 } })
@@ -458,7 +466,7 @@ async function reconcile(db, c, plan) {
       {
         ...baseFilter(c),
         ...writableDrawer,
-        'register_sales.sales_id': { $in: [sale._id, String(sale._id)] },
+        ...drawerLink([sale]),
       },
       {
         $set: {
@@ -472,7 +480,7 @@ async function reconcile(db, c, plan) {
       {
         arrayFilters: [
           {
-            'entry.sales_id': { $in: [sale._id, String(sale._id)] },
+            $and: [drawerLink([sale], 'entry')],
             'entry.payment_correction_id': { $exists: false },
             $or: [
               { 'entry.captain_payment_version': { $exists: false } },
