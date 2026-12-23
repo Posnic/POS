@@ -47,12 +47,16 @@ function settings(branch) {
     ...require('./branch-payments').read(branch),
   };
 }
-function currency(branch) {
+function configuredCurrency(branch) {
   const value = branch.currency_value;
-  const code =
+  return (
     (Array.isArray(value) ? value[0]?.currency_text : '') ||
     String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
-    'INR';
+    ''
+  );
+}
+function currency(branch) {
+  const code = configuredCurrency(branch) || 'INR';
   if (
     new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
       .maximumFractionDigits !== 2
@@ -71,6 +75,20 @@ async function context(req, requireEnabled = true) {
   config.paymentMethods = (await require('./payment-methods').read(req.db, branch)).map((m) =>
     m.toLowerCase()
   );
+  // Mobile collects against branch receiving accounts only. Do not infer eligibility
+  // from the till's regional method defaults or the legacy INR display fallback.
+  config.countryCode = require('../utils/branch-country')(branch);
+  config.upiAccounts =
+    config.countryCode === 'IN' &&
+    configuredCurrency(branch) === 'INR' &&
+    config.paymentMethods.includes('upi')
+      ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
+      : [];
+  if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
+    config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
+  config.upiAvailable = config.upiAccounts.length > 0;
+  if (!config.upiAvailable)
+    config.paymentMethods = config.paymentMethods.filter((m) => m !== 'upi');
   if (requireEnabled && !config.enabled)
     fail('Enable Mobile POS in Settings → Features on the desktop.', 403);
   return {
@@ -265,6 +283,7 @@ async function bootstrap(req) {
     branchId: id(c.branchId),
     name: c.branch.company_name || c.branch.branch_name || 'Posnic',
     branchName: c.branch.branch_name || '',
+    countryCode: c.config.countryCode,
     currency: currency(c.branch),
     staffId: id(c.userId),
     staffName: req.user.username || req.user.name || '',
@@ -510,16 +529,22 @@ function validateSale(sale, grant, c, grants = new Map()) {
   if (total <= 0 || total > 99999999999 || total !== sale.total || tax !== sale.tax)
     fail('Sale totals do not match.', 409);
   const p = sale.payment;
-  if (p?.method === 'split') {
-    if (
-      !grant.shop.permissions.splitUpi ||
+  if (
+    (p?.method === 'upi' || p?.method === 'split') &&
+    (sale.currency !== 'INR' ||
+      !c.config.upiAvailable ||
       !c.config.upiAccounts.some(
         (a) =>
           a.active &&
           a.verification === 'manual' &&
           a.id === p.account?.id &&
           a.vpa === p.account?.vpa
-      ) ||
+      ))
+  )
+    fail('UPI is disabled for this branch or account.', 403);
+  if (p?.method === 'split') {
+    if (
+      !grant.shop.permissions.splitUpi ||
       c.branch.enable_multi_payment !== true ||
       !['cash', 'upi'].every(
         (m) => grant.shop.paymentMethods?.includes(m) && c.config.paymentMethods.includes(m)
