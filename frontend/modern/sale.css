@@ -385,21 +385,15 @@
 .modern-sale #sale-guide { max-height: 94dvh; overflow: auto; }
 .modern-sale #key-editor { margin-block-start: 16px; }
 .modern-sale #key-editor label { margin-block-end: 10px; }
-.modern-sale #key-action { width:100%; }
-@supports (appearance:base-select) {
-    .modern-sale #key-action, .modern-sale #key-action::picker(select) {
-        appearance:base-select;
-        color:var(--ink);
-        background:var(--paper);
-        border:var(--edge);
-        font:inherit;
-        white-space:normal;
-        overflow-wrap:anywhere;
-    }
-    .modern-sale #key-action::picker(select) { max-inline-size:90vw; max-block-size:60dvh; }
-    .modern-sale #key-action option { padding:10px; min-height:44px; white-space:normal; }
-    .modern-sale #key-action option:is(:focus,:hover) { background:var(--ink); color:var(--paper); }
+.modern-sale #key-action, .modern-sale #shortcut-actions :is(input,div button) {
+    width:100%; min-height:44px; text-align:start; overflow-wrap:anywhere; white-space:normal;
 }
+.modern-sale #key-action::after {content:' ▾';}
+.modern-sale #shortcut-actions > div { max-height:45dvh; overflow:auto; padding:5px; margin-block:8px; }
+.modern-sale #shortcut-actions [aria-current] { background:var(--ink); color:var(--paper); }
+.modern-sale #shortcut-actions div button + button { margin-block-start:5px; }
+.modern-sale #shortcut-actions p:empty { display:none; }
+.modern-sale #parked kbd { margin-inline-start:8px; }
 .modern-sale #key-back { margin-block-start: 14px; }
 .modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
 .modern-sale kbd {
@@ -850,7 +844,7 @@
 .modern-sale #parked-list > h2 { grid-row: 1; }
 .modern-sale #parked-list > p:first-of-type { grid-row: 2; }
 .modern-sale #parked-list > input { grid-row: 3; width:100%; min-inline-size:0; min-height:44px; }
-.modern-sale #parked-list > [aria-live] { grid-row: 4; }
+.modern-sale #parked-list > [aria-live] { grid-row: 4; margin-block:12px 6px; }
 .modern-sale #parked-list > div { grid-row: 5; overflow: auto; padding: 5px; }
 .modern-sale #parked-list > div:not(:empty) { border-block-end: var(--edge); }
 .modern-sale #parked-list > footer { grid-row: 6; }

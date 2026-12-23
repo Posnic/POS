@@ -48,7 +48,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             const entries=await parked(search.value.trim());
             if(sequence!==version || !list.open)return;
             list.querySelector('p').hidden=!entries.length;
-            message.textContent=entries.length?t('lang_hold_latest','Most recent holds')+' · '+new Intl.NumberFormat(locale).format(entries.length):search.value.trim()?t('lang_no_matches','No matches.'):t('lang_hold_empty','No parked sales.');
+            message.textContent=entries.length?t('lang_showing','Showing')+' · '+new Intl.NumberFormat(locale).format(entries.length):search.value.trim()?t('lang_no_matches','No matches.'):t('lang_hold_empty','No parked sales.');
             clearing?.(entries.length>0 && !search.value.trim());
             for(const entry of entries){
                 const button=document.createElement('button');

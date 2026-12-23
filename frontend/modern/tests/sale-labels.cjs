@@ -39,7 +39,8 @@ module.exports=async function saleLabels(page){
         const remap=async reset=>{
             await page.click('#open-guide');
             await page.click('#edit-keys');
-            await page.select('#key-action','F2');
+            await page.click('#key-action');
+            await page.click('#shortcut-actions button[value="F2"]');
             if(reset)await page.click('#key-reset');
             else{
                 await page.focus('#key-choice');

@@ -20,6 +20,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const button=get(selector);
         if(button)actions.splice(-1,0,[id,button.textContent,selector]);
     }
+    const parkedId='page:keyboard-sale.parked';
+    const parked=get('#parked');
+    if(parked)actions.push([parkedId,parked.textContent,'#parked']);
     const labels={
         F2:'lang_search_products', 'Alt+C':'lang_choose_customer_2',
         'Alt+5':'lang_modern_order_discount', F9:'lang_ask_review_sale', 'Alt+B':'lang_scan_with_the_camera',
@@ -45,7 +48,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         </div>
         <div id="key-editor" hidden>
           <p></p>
-          <label>Action<select id="key-action"></select></label>
+          <label>Action<button type="button" id="key-action" aria-haspopup="dialog"></button></label>
           <label>New shortcut<input id="key-choice" readonly placeholder="Press keys" aria-describedby="key-message"></label>
           <p id="key-message" role="status"></p>
           <footer><button id="key-save" class="primary">Save</button><button id="key-reset">Restore default</button></footer>
@@ -82,11 +85,22 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             if(key && !map.has(id) && ![...map.values()].includes(key))map.set(id,key);
         }
         else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
+        if(parked && !map.has(parkedId) && ![...map.values()].includes('Alt+P'))map.set(parkedId,'Alt+P');
         return map;
     }
     function refresh() {
         const map = keys();
         keyboard?.hints(map);
+        if(parked){
+            parked.querySelector('kbd')?.remove();
+            const chord=map.get(parkedId);
+            if(chord){
+                const hint=document.createElement('kbd');
+                hint.dir='ltr';
+                hint.textContent=chord;
+                parked.append(hint);
+            }else parked.removeAttribute('aria-keyshortcuts');
+        }
         const list = get('.guide-list');
         list.replaceChildren();
         for (const [id, label, selector] of actions) {
@@ -145,8 +159,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             : normalHelp;
         refresh();
         edit(false);
-        select.replaceChildren();
-        for (const [id,label] of actions) if (keys().has(id) || (keyboard?.active() && keyboard.defaults.has(id))) select.add(new Option(label,id));
+        const available=keys();
+        choices=actions.filter(([id])=>available.has(id) || id===parkedId || (keyboard?.active() && keyboard.defaults.has(id)));
+        [select.value,select.textContent]=choices[0];
         guide.showModal();
     }
     function describe(label) {
@@ -159,7 +174,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         choice.value = '';
         describe(t('lang_modern_keys_current','Current shortcut'));
         save.disabled = true;
-        reset.disabled = keys().get(select.value) === select.value;
+        reset.disabled = select.value===parkedId ? !bindings.mapping().has(parkedId) : keys().get(select.value) === select.value;
     }
     function store(value) {
         if ((value && [...keys()].some(([id,key])=>id!==select.value && key===value)) ||
@@ -181,23 +196,63 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         select.focus();
     });
     on(get('#key-back'),'click',() => { edit(false); get('#edit-keys').focus(); });
-    on(select,'change',prepare);
-    // A closed customizable select opens its picker on arrows in Chromium.
-    // Keep the native till's single-key selection, but leave the open picker,
-    // Alt+Arrow and non-customizable selects to the browser.
-    on(select,'keydown',event=>{
-        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-            !['Home','End','ArrowUp','ArrowDown'].includes(event.key) ||
-            getComputedStyle(select).appearance!=='base-select' || select.matches(':open')) return;
-        const last=select.options.length-1;
-        if (last<0) return;
-        event.preventDefault();
-        const step=event.key==='ArrowUp' ? -1 : 1;
-        const index=event.key==='Home' ? 0 : event.key==='End' ? last :
-            Math.max(0,Math.min(last,select.selectedIndex+step));
-        if (select.selectedIndex!==index) {
-            select.selectedIndex=index;
-            select.dispatchEvent(new Event('change',{bubbles:true}));
+    let choices=[];
+    const picker=document.createElement('dialog');
+    picker.id='shortcut-actions';
+    picker.setAttribute('aria-labelledby','shortcut-actions-title');
+    picker.innerHTML='<h2 id="shortcut-actions-title"></h2><input type="search" dir="auto" autocomplete="off"><p role="status"></p><div></div><button type="button"></button>';
+    root.append(picker);
+    picker.querySelector('h2').textContent=t('lang_action','Action');
+    const query=picker.querySelector('input'), options=picker.querySelector('div');
+    query.placeholder=t('lang_search','Search');
+    query.setAttribute('aria-label',query.placeholder);
+    const dismiss=picker.querySelector('button');
+    dismiss.textContent=t('lang_back_title','Back');
+    on(dismiss,'click',()=>picker.close());
+    function renderChoices(){
+        const filter=query.value.trim().toLocaleLowerCase();
+        options.replaceChildren();
+        for(const [id,label] of choices){
+            if(!label.toLocaleLowerCase().includes(filter))continue;
+            const option=document.createElement('button');
+            option.type='button';
+            option.dir='auto';
+            option.textContent=label;
+            option.value=id;
+            if(id===select.value)option.setAttribute('aria-current','true');
+            options.append(option);
+        }
+        picker.querySelector('p').textContent=options.childElementCount?'':t('lang_no_matches','No matches.');
+        options.scrollTop=0;
+    }
+    on(select,'click',()=>{
+        query.value='';
+        renderChoices();
+        picker.showModal();
+        query.focus();
+    });
+    on(query,'input',renderChoices);
+    on(options,'click',event=>{
+        const option=event.target.closest('button');
+        if(!option)return;
+        select.value=option.value;
+        select.textContent=option.textContent;
+        prepare();
+        picker.close();
+        select.focus();
+    });
+    on(picker,'keydown',event=>{
+        if(event.isComposing || event.ctrlKey || event.altKey || event.metaKey)return;
+        const item=event.target;
+        if(item!==query && !options.contains(item))return;
+        if(event.key==='Enter' && item===query){
+            event.preventDefault();
+            if(!event.repeat)options.firstElementChild?.click();
+        }else if(event.key==='ArrowDown' || event.key==='ArrowUp'){
+            event.preventDefault();
+            if(item===query)options.firstElementChild?.focus();
+            else if(event.key==='ArrowDown')item.nextElementSibling?.focus();
+            else (item.previousElementSibling||query).focus();
         }
     });
     on(save,'click',() => store(choice.value));
@@ -265,7 +320,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         if (!target || target.disabled) return;
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
-        if(id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
+        if(id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();

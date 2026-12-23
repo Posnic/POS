@@ -29,6 +29,36 @@ module.exports=async(page,{db})=>{
     const press=key=>page.keyboard.press(key);
     const snap=name=>process.env.BOARD&&page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
     try{
+        const chord=async key=>{
+            await page.keyboard.down('Alt');
+            await press(key);
+            await page.keyboard.up('Alt');
+        };
+        await chord('p');
+        await waitCount(20);
+        await press('Escape');
+        await page.click('#open-guide');
+        await page.click('#edit-keys');
+        await page.click('#key-action');
+        const options='#shortcut-actions div button';
+        assert.ok(await page.$$eval(options,items=>items.length)>10);
+        await press('ArrowDown');
+        await press('Escape');
+        assert.equal(await page.$eval('#key-action',el=>el.value),'F2');
+        await page.click('#key-action');
+        await page.keyboard.type('ARke');
+        assert.equal(await page.$$eval(options,items=>items.length),1);
+        await press('ArrowDown');
+        await press('Enter');
+        assert.equal(await page.$eval('#key-action',el=>el.value),'page:keyboard-sale.parked');
+        await page.focus('#key-choice');
+        await chord('j');
+        await page.click('#key-save');
+        await press('Escape');
+        await chord('j');
+        await waitCount(20);
+        await press('Escape');
+        console.log('STATE custom shortcut passed');
         for(const layout of ['keyboard','grid','modern']){
             await page.select('.layout-choice',layout);
             await page.click('#parked');
