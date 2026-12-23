@@ -4,6 +4,7 @@ const { policy, toMinor, fromMinor } = require('../utils/currency');
 const {
   recordedDecimal: decimal,
   recordedCode,
+  salesCurrencyGroup,
   pendingRefund,
   receiptAmountExpression,
   invalidReceiptValue,
@@ -74,7 +75,7 @@ async function read(model, sales, match) {
       {
         $project: {
           items: lines,
-          code: recordedCode(fallback),
+          code: salesCurrencyGroup(recordedCode(fallback)),
           digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
           bill: receiptAmountExpression(),
           usable: {
@@ -192,9 +193,27 @@ function answer({ groups }, period, preferPareto = false) {
           ' with missing or unreconciled lines. Results are partial.'
       );
     if (!rows.length) continue;
+    // Older receipts may carry a category name without an ID. Keep their
+    // totals separate from identified categories that happen to share it.
     const counts = new Map();
-    for (const r of rows) counts.set(r.label, (counts.get(r.label) || 0) + 1);
-    const display = rows.map((r) => (counts.get(r.label) > 1 ? r.label + ' · ' + r.id : r.label));
+    const nameOnly = (row) => String(row.id).startsWith('name:');
+    for (const row of rows) {
+      if (!nameOnly(row)) counts.set(row.label, (counts.get(row.label) || 0) + 1);
+    }
+    const reserved = new Set(rows.map((row) => row.label));
+    const next = new Map();
+    const display = rows.map((row) => {
+      const label = row.label;
+      const count = counts.get(label) || 0;
+      if (nameOnly(row) ? !count : count < 2) return label;
+      const base = nameOnly(row) ? label + ' (name only)' : label;
+      let value = base;
+      let index = next.get(base) || 1;
+      while (reserved.has(value)) value = base + ' (' + index++ + ')';
+      next.set(base, index);
+      reserved.add(value);
+      return value;
+    });
     const share = (r) => (total > 0 ? Number(((r.amount / total) * 100).toFixed(2)) : null);
     const stats = [
       ['Category sales', total.toFixed(digits)],

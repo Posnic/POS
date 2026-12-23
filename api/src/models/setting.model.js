@@ -713,10 +713,17 @@ class SettingModel extends BaseModel {
   async editGeneralSetting(data) {
     try {
       const collection = await this.getCollection();
+      const region = require('../utils/branch-country')({ country: data.setting_country });
+      const unit = require('../json/currency.json').currency.find((entry) =>
+        data.currency_setting
+          ? entry.value === data.currency_setting
+          : entry.text === require('../json/country_currency.json')[region]
+      );
+      const symbol = data.currencyText?.trim() || unit?.symbol || data.currency_type?.trim() || '';
       const currency_type = [
         {
-          currency_text: data.currencyTextname?.trim() || '',
-          currency_sign: data.currencyText?.trim() || '₹',
+          currency_text: data.currencyTextname?.trim() || unit?.text || '',
+          currency_sign: symbol,
         },
       ];
 
@@ -893,7 +900,7 @@ class SettingModel extends BaseModel {
       }
 
       // Strip GMT offset from timezone (e.g., "Pacific/Niue (GMT-11:00)" -> "Pacific/Niue")
-      let cleanTimezone = data.time_zone?.trim() || 'Asia/Kolkata';
+      let cleanTimezone = data.time_zone?.trim() || (region === 'IN' ? 'Asia/Kolkata' : 'UTC');
       const gmtOffsetMatch = cleanTimezone.match(/^([^(]+)\s*\(GMT[^)]+\)$/);
       if (gmtOffsetMatch) {
         cleanTimezone = gmtOffsetMatch[1].trim();
@@ -917,9 +924,9 @@ class SettingModel extends BaseModel {
         country: data.setting_country?.trim() || '',
         country_id: data.country_id?.trim() || '',
         state: data.setting_state?.trim() || '',
-        currency: data.currencyText?.trim() || '₹',
-        currency_text: data.currency_setting?.trim() || 'India Rupee / INR or ₹',
-        currency_type: data.currency_type?.trim() || '₹',
+        currency: symbol,
+        currency_text: data.currency_setting?.trim() || unit?.value || symbol,
+        currency_type: data.currency_type?.trim() || symbol,
         currency_value: currency_type,
         time_zone: cleanTimezone,
         printing_address: data.printing_address?.trim() || '',
@@ -1077,7 +1084,10 @@ class SettingModel extends BaseModel {
 
       const collection = await this.getCollection();
       const text = (value) => (value === undefined || value === null ? '' : String(value).trim());
-      const currencySymbol = text(data.currencyText || data.currency_type) || '₹';
+      if (!text(data.setting_country) || !text(data.currency_setting)) {
+        return { status: false, data: null, message: 'Choose your country and currency' };
+      }
+      const currencySymbol = text(data.currencyText || data.currency_type || data.currency_setting);
       const currencyName = text(data.currencyTextname || data.currency_setting) || currencySymbol;
       const currencyValue = [
         {
@@ -1112,7 +1122,7 @@ class SettingModel extends BaseModel {
         );
       }
 
-      let cleanTimezone = text(data.time_zone) || 'Asia/Kolkata';
+      let cleanTimezone = text(data.time_zone) || (sortname === 'IN' ? 'Asia/Kolkata' : 'UTC');
       const gmtOffsetMatch = cleanTimezone.match(/^([^(]+)\s*\(GMT[^)]+\)$/);
       if (gmtOffsetMatch) {
         cleanTimezone = gmtOffsetMatch[1].trim();
@@ -3424,13 +3434,13 @@ class SettingModel extends BaseModel {
       const collection = await this.getCollection(this.denomCollection);
 
       // Denom collection stores branch_id as string, license as ObjectId
-      const filter = {};
-      if (this.branchId) {
-        filter.branch_id = this.branchId.toString();
+      if (!this.branchId || !this.licenseId) {
+        return { status: false, data: [], message: 'Branch context is required' };
       }
-      if (this.licenseId) {
-        filter.license = this.normalizeId(this.licenseId);
-      }
+      const filter = {
+        branch_id: this.branchId.toString(),
+        license: this.normalizeId(this.licenseId),
+      };
 
       // PHP just retrieves existing denominations without auto-creation
       const pipeline = [
@@ -3450,7 +3460,6 @@ class SettingModel extends BaseModel {
           },
         },
         { $sort: { '_id.denom_value': 1 } },
-        { $limit: 10 },
       ];
 
       const raw = await collection.aggregate(pipeline).toArray();

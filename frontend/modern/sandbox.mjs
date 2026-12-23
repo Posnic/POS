@@ -15,6 +15,9 @@ async function start(client) {
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
     if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
     if(journal.pending().length)throw Error('Check the pending order in Classic before selling.');
+    // Startup blocks on any pending order. A retry cannot prove that an
+    // earlier attempt with a lost response failed to save.
+    let pendingKey;
     const register_id=local.get('cash_register_id') || '';
     function post(url,data,key){
         return new Promise((resolve,reject)=>{
@@ -25,14 +28,26 @@ async function start(client) {
             },xhr=>{
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
                 error.response=xhr.responseJSON;
+                if(xhr.status===400)error.refusedAttempt=xhr.getResponseHeader?.('X-Posnic-Stock-Rejected');
                 error.uncertain=!xhr.status || xhr.status===408 || xhr.status>=500;
                 reject(error);
             });
         });
     }
-    const session=await new Promise((resolve,reject)=>client.get({
-        url:'sales/keyboard-preview',data:{register_id},quietStatuses:[403,404,409]
+    const catalogue=data=>new Promise((resolve,reject)=>client.get({
+        url:'sales/keyboard-preview',data:{register_id,paged:'true',...data},timeout:15000,quietStatuses:[403,404,409]
     },resolve,xhr=>reject(Error(xhr.responseJSON?.message||'Sign in with sandbox sales access.'))));
+    const session=await catalogue({});
+    async function fetchPage(data){
+        check();
+        const result=await catalogue(data);
+        check();
+        if(result.branch!==session.branch || result.user!==session.user ||
+            result.registerId!==session.registerId || result.currency!==session.currency ||
+            result.digits!==session.digits || !Array.isArray(result.catalog))
+            throw Error('Your session changed. Reopen the till.');
+        return result;
+    }
     function check(){
         if(owner().branch!==session.branch || owner().user!==session.user ||
             (session.registerId && local.get('cash_register_id')!==session.registerId))
@@ -45,7 +60,7 @@ async function start(client) {
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     mountSale(root,{
-        ...session,shop:session.shop+' · Sandbox',locale,t,
+        ...session,branchCountry:local.get('country_setting'),shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
         ...(session.canFind?{
@@ -69,10 +84,31 @@ async function start(client) {
                 return {id,name:result.data.name};
             }
         }:{}),
-        loadDenominations:()=>new Promise((resolve,reject)=>client.get({url:'setting/getDenomAll'},
-            response=>resolve((response.data||[]).map(row=>row.denom_value)),reject)),
+        async loadDenominations(){
+            check();
+            const result=await new Promise((resolve,reject)=>client.get({
+                url:'setting/getDenomAll',timeout:10000
+            },resolve,reject));
+            check();
+            if(!Array.isArray(result.data))throw Error('Missing denomination list');
+            return result.data.length ? result.data.map(row=>row.denom_value)
+                : client.currencyDenominations(session.currencySymbol);
+        },
         customers:[],bindings,classic:()=>location.assign('dashboard.html#/sales/new'),
-        lookup:async code=>session.catalog.filter(item=>item.sku===code||item.barcodes.includes(code)),
+        // Search fields and exact numeric matching apply even when every tile fits.
+        async products(query){
+            const result=await fetchPage({kind:'search',query});
+            return {items:result.catalog,truncated:result.truncated};
+        },
+        ...(session.next!=null ? {
+            firstPage:{products:session.catalog,offset:0,next:session.next},
+            async loadTiles(offset){
+                const page=await fetchPage({offset});
+                return {products:page.catalog,offset:page.offset,previous:page.previous,next:page.next};
+            },
+        } : {}),
+        // A label can be reassigned or shared after this till opens.
+        lookup:async query=>(await fetchPage({kind:'barcode',query})).catalog,
         preview(draft){
             check();
             return post('sales/keyboard-preview',{...draft,...shift});
@@ -84,13 +120,26 @@ async function start(client) {
             const entry=journal.save({...draft,...shift,sales_total:total,payment_mode:Object.keys(payments).join(', '),
                 multi_payment:payments,idempotencyKey:key});
             if(entry.state!=='pending')throw Error('Review your previous sale in Classic.');
+            const firstAttempt=pendingKey===undefined;
+            pendingKey=key;
             try{
                 const result=await post('sales',entry.payload,key);
                 journal.confirm(entry,result);
+                pendingKey=undefined;
                 return result.data;
             }catch(error){
                 error.uncertain=true;
-                if(error.response && journal.reject(entry,error.response))error.uncertain=false;
+                const rows=error.response?.data;
+                if(firstAttempt && key && error.refusedAttempt===key && error.response?.type==='error' &&
+                    Array.isArray(rows) && rows.length && rows.every(row=>typeof row?.item_id==='string' &&
+                        Number.isFinite(row.item_quantity) && draft.items.some(item=>item.item_id===row.item_id))){
+                    error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows}};
+                    error.stockRefused=true;
+                }
+                if(error.response && journal.reject(entry,error.response)){
+                    error.uncertain=false;
+                    pendingKey=undefined;
+                }
                 throw error;
             }
         }

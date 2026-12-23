@@ -19,10 +19,12 @@ export function remainingBase(item, cart) {
 // Focus the smallest single reduction that covers the shortage. If no one
 // step suffices, start with the largest step and re-evaluate after each edit.
 // The cashier chooses whether to change anything.
-export function stockAdjustment(cart,id) {
+export function stockAdjustment(cart,id,available) {
     const lines=[...cart.values()].filter(line=>line.item.id===id);
     if(!lines.length)return;
-    const missing=-remainingBase(lines[0].item,cart);
+    // Use the refusal snapshot for this basket only. Do not change the catalog.
+    const item=available===undefined?lines[0].item:{...lines[0].item,available};
+    const missing=-remainingBase(item,cart);
     if(!(missing>0))return;
     let chosen,step;
     for(const line of lines){
@@ -32,7 +34,7 @@ export function stockAdjustment(cart,id) {
             step=amount;
         }
     }
-    return {line:chosen,required:Math.round((chosen.item.available+missing)*1e9)/1e9};
+    return {line:chosen,required:Math.round((item.available+missing)*1e9)/1e9};
 }
 
 export function showStock(item) {

@@ -21,6 +21,34 @@ const PosnicPro = window.PosnicPro = {
 <script src="script/modern/till-keys.js"></script>
 <script src="script/static/script/js/core/ajax.js"></script>
 <script src="script/static/script/js/core/themeManager.js"></script>
+<script src="script/static/script/js/modules/js/cash-denominations.js"></script>
 <script src="script/static/script/js/modules/js/order-journal.js"></script>
-<script type="module" src="script/modern/sandbox.mjs"></script>
+<script type="module">
+import('./script/modern/sandbox.mjs').catch(() => {
+    const notice = document.querySelector('#notice');
+    if (!notice) return;
+    const reason = document.createElement('span');
+    reason.textContent = 'Could not load New sale.';
+    notice.replaceChildren(reason, ' ');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.onclick = () => location.reload();
+    notice.append(retry);
+    if (document.activeElement === document.body) retry.focus();
+    // Retry must work even if the language helper or dictionary also fails.
+    import('./script/modern/language.mjs').then(async ({ language, direction, checkoutText }) => {
+        const local = window.PosnicPro.local;
+        const locale = language(local, navigator.language);
+        document.documentElement.lang = locale;
+        document.documentElement.dir = direction(locale);
+        const t = await checkoutText(locale, local, location.origin + '/');
+        reason.textContent = t('lang_could_not_load_try_again', reason.textContent);
+        retry.textContent = t('lang_desktop_retry', retry.textContent);
+        for (const label of document.querySelectorAll('lang,[data-t]')) {
+            label.textContent = t(label.dataset.t || label.className, label.textContent);
+        }
+    }).catch(() => { /* Keep the built-in recovery controls. */ });
+});
+</script>
 </body></html>

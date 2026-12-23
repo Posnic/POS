@@ -6,6 +6,7 @@ const { postedSales } = require('../helpers/reportable-sales');
 const {
   invoiceAmounts,
   recordedCode,
+  salesCurrencyGroup,
   receiptValueStages,
   invalidReceiptValue,
   checkedAmount,
@@ -1040,6 +1041,8 @@ async function read(
         : [{ $match: match }, ...invoiceAmounts({ grossCollections: collections })]),
     ...tenderStages,
   ];
+  const outletLabel = currencyCode(branch.currency) || currencySymbol(branch.currency);
+  const outletCurrency = outletLabel === '₹' ? 'INR' : outletLabel;
   if (intent === 'export_sales') {
     if (sharedRange.after) match._id = { $gt: new ObjectId(sharedRange.after) };
     const rows = await sales
@@ -1054,7 +1057,8 @@ async function read(
               invalidReceipt: 1,
               receiptAmount: 1,
               currencyDigits: 1,
-              currencyCode: 1,
+              // Use the summary's currency key for CSV reconciliation.
+              currencyCode: salesCurrencyGroup('$currencyCode'),
               date: 1,
               amount: 1,
               items: receiptLines(true),
@@ -1071,7 +1075,7 @@ async function read(
       rows,
       after: more ? String(rows.at(-1)._id) : null,
       timezone,
-      currency: currencyCode(branch.currency) || currencySymbol(branch.currency),
+      currency: outletCurrency,
     };
   }
   const receiptProjection = {
@@ -1311,8 +1315,7 @@ async function read(
       ].join('\n'),
     };
   }
-  const outletCurrency = currencyCode(branch.currency) || currencySymbol(branch.currency);
-  const receiptCurrency = recordedCode(outletCurrency);
+  const receiptCurrency = salesCurrencyGroup(recordedCode(outletCurrency));
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
   if (peakDay || peakHour) {

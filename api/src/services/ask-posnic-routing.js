@@ -2186,13 +2186,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
   // queries. Leave other filters and multiple periods to the planner.
   if (
     reportAllowed &&
-    !context.lastReport &&
+    (!context.lastReport || salesTopic || priorIntent === 'payment_mix') &&
     Object.hasOwn(reports, 'salesByTender') &&
     require('./ask-posnic-scheduled-financials').tenderPair(question)
   ) {
     const request = question
       .trim()
       .toLowerCase()
+      .replace(/^(?:hey,? )?(?:just )?catching up[, \u2014\u2013:-]+/, '')
+      .replace(
+        /^how much did we (?:pull in|take in|collect) (?:in total|total|altogether) /,
+        'total takings '
+      )
       .replace(/\s+/g, ' ')
       .replace(/[?.!]+$/, '')
       .replace(

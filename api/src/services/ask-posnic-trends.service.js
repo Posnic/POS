@@ -7,6 +7,7 @@ const { currencyCode, currencySymbol, currencyFractionDigits } = require('../uti
 const moment = require('moment-timezone');
 const {
   receiptAmountExpression,
+  salesCurrencyGroup,
   invalidReceiptValue,
   checkedAmount,
 } = require('./ai-assist-recorded-sales');
@@ -103,6 +104,9 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
   const code = {
     $cond: [{ $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currency_code', '$currencyCode'],
   };
+  const receiptCurrency = {
+    $cond: [{ $eq: [{ $ifNull: ['$code', ''] }, ''] }, { $literal: outletCurrency }, '$code'],
+  };
   const rows = await sales
     .aggregate(
       [
@@ -120,13 +124,7 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
         {
           $group: {
             _id: {
-              currency: {
-                $cond: [
-                  { $eq: [{ $ifNull: ['$code', ''] }, ''] },
-                  { $literal: outletCurrency },
-                  '$code',
-                ],
-              },
+              currency: salesCurrencyGroup(receiptCurrency),
               tick: '$tick',
             },
             digits: { $max: '$digits' },
@@ -150,7 +148,7 @@ async function read(model, range, interval, allowInvalidGroups = false, outlet) 
     const digits =
       Number.isInteger(row.digits) && row.digits >= 0 && row.digits <= 4
         ? row.digits
-        : outlet && currency === outletCurrency
+        : outlet && currency === (outletCurrency === '₹' ? 'INR' : outletCurrency)
           ? outlet.currencyDigits
           : currencyFractionDigits(currency);
     let amount;

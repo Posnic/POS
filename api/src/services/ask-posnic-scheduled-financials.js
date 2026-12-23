@@ -5,6 +5,7 @@ const { policy } = require('../utils/currency');
 const { reportPaymentEntries, postedSales } = require('../helpers/reportable-sales');
 const {
   recordedCode,
+  salesCurrencyGroup,
   receiptAmountExpression,
   receiptValueStages,
   invalidReceiptValue,
@@ -53,7 +54,7 @@ async function paymentGroups(model, range, outletCurrency) {
       ...receiptValueStages(),
       {
         $project: {
-          code: recordedCode(outletCode),
+          code: salesCurrencyGroup(recordedCode(outletCode)),
           digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
           amount: '$receiptAmount',
           invalid: invalidReceiptValue(),

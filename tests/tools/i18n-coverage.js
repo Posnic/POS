@@ -139,7 +139,14 @@ function keysUsed() {
     }
   }
   let calls = 0;
-  for (const file of jsFiles(path.join(ROOT, 'static', 'script'))) {
+  // Modern label modules share the translator catalogue. Keep existing
+  // fallback wording authoritative for keys already used by Classic.
+  const sources = jsFiles(path.join(ROOT, 'static', 'script'));
+  const modern = path.join(ROOT, 'modern');
+  for (const entry of entries(modern)) {
+    if (entry.isFile() && entry.name.endsWith('.labels.mjs')) sources.push(path.join(modern, entry.name));
+  }
+  for (const file of sources) {
     /* Block comments only, and only for the markup patterns below: a doc
        comment that shows what a <lang> tag looks like is documentation, not
        a string the app renders. Line comments are left alone because a

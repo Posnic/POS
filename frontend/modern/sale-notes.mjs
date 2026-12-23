@@ -18,14 +18,22 @@ export function mountSaleNotes(root,{on,t}) {
     const discard=get('#remove-note');
     const back=get('#cancel-note');
     back.textContent=t('lang_cancel','Cancel');
-    get('#apply-note').textContent=t('lang_save_changes','Save changes');
+    const save=get('#apply-note');
+    save.textContent=t('lang_save_changes','Save changes');
+    const shortcut=document.createElement('kbd');
+    shortcut.dir='ltr';
+    shortcut.textContent='Ctrl+Enter';
+    save.append(shortcut);
+    save.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');
     discard.textContent=remove;
     const saleAction=get('#sale-note'), paymentAction=get('#payment-note');
+    const saleLabel=document.createElement('span');
+    saleAction.append(saleLabel);
     const preview=get('#cash-notes');
     let saleText='', paymentText='', editing;
     function render() {
         for(const [button,title,value] of [[saleAction,sale,saleText],[paymentAction,payment,paymentText]]) {
-            button.textContent=title+(value?' ✓':'');
+            (button===saleAction?saleLabel:button).textContent=title+(value?' ✓':'');
             button.classList.toggle('has-note',!!value);
         }
         preview.replaceChildren();
@@ -56,7 +64,15 @@ export function mountSaleNotes(root,{on,t}) {
     on(panel,'close',()=>{if(!panel.open)field.value='';});
     on(back,'click',()=>panel.close());
     on(discard,'click',()=>apply(''));
-    on(get('#apply-note'),'click',()=>apply(field.value.trim()));
+    on(save,'click',()=>apply(field.value.trim()));
+    // Plain Enter inserts a line break. Never forward this chord to checkout.
+    on(field,'keydown',event=>{
+        if(event.key!=='Enter' || event.isComposing || event.altKey || event.shiftKey ||
+            !(event.ctrlKey || event.metaKey))return;
+        event.preventDefault();
+        event.stopPropagation();
+        if(!event.repeat)save.click();
+    });
     render();
     return {
         cart(empty) {

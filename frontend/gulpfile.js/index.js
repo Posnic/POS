@@ -299,13 +299,34 @@ function buildLangPacks(cb) {
 }
 exports.langPacks = buildLangPacks;
 
+// A cold register used to request dozens of modules at once. Keep the
+// same entry URL and lazy print/PDF paths, with one static module graph.
+async function bundleKeyboardSale() {
+    const { rollup } = require('@rollup/wasm-node');
+    const bundle = await rollup({
+        input: 'modern/sandbox.mjs',
+        preserveSymlinks: true,
+        plugins: [{
+            name: 'keep-lazy-sale-modules',
+            resolveDynamicImport() { return false; }
+        }]
+    });
+    try {
+        await bundle.write({ file: publicDir + '/script/modern/sandbox.mjs', format: 'es' });
+    } finally {
+        await bundle.close();
+    }
+}
+
 function copyKeyboardSale() {
     return src(['modern/*.mjs', 'modern/*.css', 'modern/till-keys.js',
         'static/script/js/jquery.min.js', 'static/script/js/core/{ajax,themeManager}.js',
+        'static/script/js/modules/js/cash-denominations.js',
         'static/script/js/modules/js/order-journal.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }
 function copyKeyboardPage() {
     return src('modern/keyboard-sale.html').pipe(dest(publicDir));
 }
-exports.build = series(parallel(copyRootPublicFiles, copyKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+const buildKeyboardSale = series(copyKeyboardSale, bundleKeyboardSale);
+exports.build = series(parallel(copyRootPublicFiles, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

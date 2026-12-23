@@ -15,6 +15,17 @@ function recordedSales({ includeFullyReturned = false } = {}) {
 
 const { toMinor, fromMinor } = require('../utils/currency');
 
+// Use the same grouping key for trend and receipt summaries. The Indian
+// rupee sign identifies INR. Ambiguous symbols such as $ stay separate.
+function salesCurrencyGroup(expression) {
+  return {
+    $let: {
+      vars: { label: expression },
+      in: { $cond: [{ $eq: ['$$label', '₹'] }, 'INR', '$$label'] },
+    },
+  };
+}
+
 function recordedCode(outletCode) {
   const fallback = { $literal: outletCode };
   const legacy = { $ifNull: ['$currency_code', ''] };
@@ -181,6 +192,7 @@ module.exports = {
   pendingRefund,
   recordedDecimal,
   recordedCode,
+  salesCurrencyGroup,
   recoveryWindow,
   recordedSales,
   invoiceAmounts,

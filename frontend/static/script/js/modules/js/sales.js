@@ -706,7 +706,18 @@ PosnicPro.sales = {
                         .on('input',function(){if(!this.value && facets[key]) {delete facets[key];clear.hide();box.find('.sales-mine').show();self.loadHistory(1);}});
                 });
                 var tender = $('<select aria-label="Payment method" data-t-aria-label="lang_payment_method" class="form-control form-control-sm lf-primary">').appendTo(row);
-                ['', 'Cash', 'Card', 'UPI'].forEach(function(v){tender.append($('<option>').val(v).text(v || 'All payment methods'));});
+                [['', 'lang_payment_method', 'Payment method'], ['Cash', 'lang_cash_title', 'Cash'],
+                    ['Card', 'lang_card', 'Card'], ['UPI', 'lang_upi', 'UPI']].forEach(function (option) {
+                    var item = $('<option>').val(option[0]).text(PosnicPro.i18n.t(option[1], option[2]));
+                    if (option[0] === 'UPI') item.addClass('branch-upi');
+                    tender.append(item);
+                });
+                if (PosnicPro.settings && PosnicPro.settings.refreshRegionalPayments) {
+                    PosnicPro.settings.refreshRegionalPayments(tender);
+                } else {
+                    tender.find('.branch-upi').prop('hidden', true).prop('disabled', true);
+                }
+                if (tender.find('.branch-upi').prop('disabled') && facets.tender === 'UPI') delete facets.tender;
                 tender.val(facets.tender || '').on('change',function(){facets.tender=this.value;self.loadHistory(1);});
                 group('tender', 'Payment method', tender);
             },
@@ -11547,126 +11558,8 @@ $(document).ready(function () {
     $(window).on('hashchange storage', PosnicPro.sales.applyQuickSaleGate);
     PosnicPro.sales.loadCatTiles();
 });
-/* LS2 (Lightspeed study): cash counting offers the till's real notes and
-   coins by currency. Shop-defined denominations in Settings always win;
-   this only replaces the one-size-fits-all fallback. */
-
-    /*
-     * The notes and coins actually in circulation, by currency.
-     *
-     * A shop's own list in Settings > Cash Denominations always wins; this is
-     * only the starting point, so that a till in Lagos or Jakarta does not
-     * open showing Indian rupee buttons.
-     *
-     * KEYED BY SYMBOL, BECAUSE THAT IS ALL WE HAVE. The shop stores
-     * currency_type, which is the symbol - the ISO code sits in
-     * api/src/json/currency.json and never reaches the browser. Symbols
-     * collide, so where one serves several countries the entry is the most
-     * widely used of them and is marked below. Getting that wrong costs a
-     * shopkeeper one visit to Settings; leaving every till on rupees costs
-     * every one of them that visit.
-     *
-     * Coins that no longer buy anything are left out on purpose. India has a
-     * 1 rupee coin and Nigeria has a 50 kobo, but a button nobody presses is
-     * a button in the way of the ones they do.
-     */
-var POSNIC_DENOMINATION_SETS = {
-        /* South Asia */
-        '₹': [1, 2, 5, 10, 20, 50, 100, 200, 500],
-        '৳': [2, 5, 10, 20, 50, 100, 200, 500, 1000],
-        'රු': [10, 20, 50, 100, 500, 1000, 5000],
-        'Nu.': [1, 5, 10, 20, 50, 100, 500, 1000],
-        /* Ambiguous: Pakistan, Sri Lanka, Nepal and Mauritius all use these.
-           Pakistan is the largest, so its ladder is the default. */
-        'Rs': [10, 20, 50, 100, 500, 1000, 5000],
-        '₨': [10, 20, 50, 100, 500, 1000, 5000],
-
-        /* Ambiguous: a dozen countries use a bare dollar sign. The US set is
-           the default because it is the most common and the most familiar. */
-        '$': [0.01, 0.05, 0.1, 0.25, 1, 5, 10, 20, 50, 100],
-        'US$': [0.01, 0.05, 0.1, 0.25, 1, 5, 10, 20, 50, 100],
-        'CA$': [0.05, 0.1, 0.25, 1, 2, 5, 10, 20, 50, 100],
-        'A$': [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100],
-        'NZ$': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100],
-        'S$': [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 50, 100],
-        'HK$': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 500, 1000],
-        'R$': [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-
-        /* Europe */
-        '€': [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        '£': [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50],
-        'CHF': [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'zł': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'Kč': [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000],
-        'Ft': [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000],
-        'lei': [0.1, 0.5, 1, 5, 10, 50, 100, 200, 500],
-        'лв': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100],
-        /* Ambiguous: Norway, Sweden, Denmark and Iceland. Sweden is the
-           largest of them. */
-        'kr': [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
-        '₽': [1, 2, 5, 10, 50, 100, 200, 500, 1000, 2000, 5000],
-        '₴': [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
-        '₺': [0.25, 0.5, 1, 5, 10, 20, 50, 100, 200],
-
-        /* Middle East */
-        'د.إ': [0.25, 0.5, 1, 5, 10, 20, 50, 100, 200, 500, 1000],
-        'ر.س': [0.25, 0.5, 1, 5, 10, 50, 100, 500],
-        'د.ك': [0.05, 0.1, 0.25, 0.5, 1, 5, 10, 20],
-        'ر.ق': [1, 5, 10, 50, 100, 500],
-        'ر.ع.': [0.1, 0.25, 0.5, 1, 5, 10, 20, 50],
-        'د.ب': [0.1, 0.25, 0.5, 1, 5, 10, 20],
-        'ج.م': [0.25, 0.5, 1, 5, 10, 20, 50, 100, 200],
-        '₪': [0.1, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'د.ا': [0.25, 0.5, 1, 5, 10, 20, 50],
-
-        /* Africa */
-        '₦': [5, 10, 20, 50, 100, 200, 500, 1000],
-        'KSh': [1, 5, 10, 20, 50, 100, 200, 500, 1000],
-        'GH₵': [0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'R': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'TSh': [50, 100, 200, 500, 1000, 2000, 5000, 10000],
-        'USh': [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000],
-        'MAD': [0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-
-        /* East and South-East Asia */
-        '¥': [1, 5, 10, 50, 100, 500, 1000, 5000, 10000],
-        '₩': [10, 50, 100, 500, 1000, 5000, 10000, 50000],
-        '฿': [1, 2, 5, 10, 20, 50, 100, 500, 1000],
-        'RM': [0.05, 0.1, 0.2, 0.5, 1, 5, 10, 20, 50, 100],
-        'Rp': [500, 1000, 2000, 5000, 10000, 20000, 50000, 100000],
-        '₱': [1, 5, 10, 20, 50, 100, 200, 500, 1000],
-        '₫': [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000],
-        '₭': [500, 1000, 2000, 5000, 10000, 20000, 50000, 100000],
-        '៛': [100, 500, 1000, 2000, 5000, 10000, 20000, 50000],
-        'K': [50, 100, 200, 500, 1000, 5000, 10000],
-
-        /* Americas */
-        'MX$': [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000],
-        'S/': [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-        'COL$': [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000],
-        '₡': [5, 10, 25, 50, 100, 500, 1000, 2000, 5000, 10000, 20000],
-        '₲': [50, 100, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000],
-
-        /* Oceania */
-        '₣': [0.5, 1, 2, 5, 10, 20, 50, 100],
-
-        'Kz': [5, 10, 50, 100, 200, 500, 1000, 2000, 5000]
-    };
-
-    /*
-     * The fallback is a 1-2-5 ladder, not the rupee set.
-     *
-     * Almost every currency in the world is built on 1, 2 and 5 repeated by
-     * powers of ten, so this is recognisable nearly anywhere - and unlike a
-     * copy of one country's notes it does not look like a bug to everybody
-     * else.
-     */
 PosnicPro.sales.defaultDenominations = function () {
-    var sign = (PosnicPro.local.get('currencySign') || '').trim();
-    /* A COPY, always. The table is built once at module scope now, and one of
-       the two callers sorts the result in place - handing out the real array
-       would reorder every till's buttons for the rest of the session. */
-    return (POSNIC_DENOMINATION_SETS[sign] || [1, 2, 5, 10, 20, 50, 100, 200, 500]).slice();
+    return PosnicPro.currencyDenominations(PosnicPro.local.get('currencySign'));
 };
 /* A sale carries a register session only while the Cash Register feature
    is ON - with it off, a register id left in localStorage from before the

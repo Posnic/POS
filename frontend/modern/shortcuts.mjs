@@ -262,6 +262,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         const [id,,selector] = action;
         const target = get(selector);
         e.preventDefault();
+        if (keyboard?.paymentKey?.(id,key)) return;
         if (!target || target.disabled) return;
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
         if(id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }

@@ -1,5 +1,4 @@
 const nodemailer = require('nodemailer');
-const { convert } = require('html-to-text');
 
 class Email {
   constructor(user, url) {
@@ -100,6 +99,10 @@ class Email {
       preheader: subject,
       bodyHtml: BODIES[template] || `<p style="font-size:13.5px;color:#3a4459;">${e(subject)}</p>`,
     });
+
+    // Load the ESM parser only when an email actually needs a text body.
+    // Checkout startup and demo mode do not need the HTML conversion stack.
+    const { convert } = await import('html-to-text');
 
     // 2) Define email options
     const mailOptions = {
