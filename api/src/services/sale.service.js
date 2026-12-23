@@ -544,6 +544,7 @@ const processSale = async (
           )
         : null;
     const itemsale = [];
+    const discountLines = [];
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
     // Iterate Items (Validation + Calc)
@@ -703,7 +704,7 @@ const processSale = async (
        * item's declared tax rate and type.
        */
       const gstAmountForFallback = 0;
-      const engineLine = computeLineTax({
+      const taxInputs = {
         itemAmount,
         sellingPrice,
         itemQuantity,
@@ -714,7 +715,8 @@ const processSale = async (
         discountAmount,
         discountPercentage,
         gstAmount: gstAmountForFallback,
-      });
+      };
+      const engineLine = computeLineTax(taxInputs);
       if (
         discountAmount < 0 ||
         discountPercentage < 0 ||
@@ -723,6 +725,46 @@ const processSale = async (
         engineLine.total < 0
       )
         throw new BadRequestError('Item discount must not exceed the item amount or 100%.');
+      if (context.reviewDiscounts) {
+        const access = document.branch_access;
+        const local =
+          Array.isArray(access) && access.length
+            ? access.some((entry) => String(entry.branch_id) === String(branchId))
+            : String(document.branch_id) === String(branchId);
+        const catalogueAmount = local
+          ? Number(document.discount_amount || 0) * unitConversion.factor
+          : 0;
+        const cataloguePercentage = local ? Number(document.discount_percentage || 0) : 0;
+        const expected = item.expected_catalogue_discount;
+        if (
+          expected &&
+          local &&
+          unitConversion.factor === 1 &&
+          !existingSale &&
+          (Number(expected.amount) !== catalogueAmount ||
+            (!catalogueAmount && Number(expected.percentage) !== cataloguePercentage))
+        ) {
+          return {
+            status: false,
+            message: 'The catalogue discount changed. Refresh the item before saving.',
+            data: { state: 'catalogue_discount_changed' },
+          };
+        }
+        const baseline = computeLineTax({
+          ...taxInputs,
+          discountAmount: catalogueAmount,
+          discountPercentage: cataloguePercentage,
+        });
+        discountLines.push({
+          item,
+          discountAmount,
+          discountPercentage,
+          catalogueAmount,
+          cataloguePercentage,
+          baseline: baseline.total,
+          total: engineLine.total,
+        });
+      }
       itemDiscountAmountTotalCalculation = engineLine.total;
       itemSubTaxTotalCalculation = engineLine.tax;
       itemTaxAmountForItem = engineLine.taxForItem;
@@ -955,6 +997,13 @@ const processSale = async (
           typeof document.negative_stock === 'boolean' ? document.negative_stock : false,
       });
     } // End Item Loop
+
+    // Only the trusted checkout context can provide this callback. Run before
+    // committing inventory, payments or the receipt, including resumed carts.
+    if (context.reviewDiscounts) {
+      const rejection = context.reviewDiscounts(discountLines);
+      if (rejection) return rejection;
+    }
 
     // Summing Totals (base on PHP-style item calculations)
     let sale_tot_amount = sumSaleLines(total_data, 'totalsales_Amount');
