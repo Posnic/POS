@@ -142,7 +142,7 @@
         }) });
     }
     function smallStock(width, height) {
-        return width <= 42 || height <= 27;
+        return width <= 42 || height <= 30;
     }
     function presetSizes(key, small) {
         if (small) return { shop:10, name:9, price:key === 'compact' ? 11 : 16, mrp:9, saving:9 };
@@ -227,6 +227,9 @@
             var nodes = parts.filter(function (node) { return keyFor(node) === field.key; });
             if (!nodes.length) return;
             if (field.key === 'code') {
+                // Preserve module widths when space above the barcode reduces its height.
+                // Scaling both axes can round adjacent narrow bars into a single dot.
+                if (layout.retail && nodes[0].matches('.sl-barcode')) nodes[0].setAttribute('preserveAspectRatio', 'none');
                 if (layout.retail && row) nodes[0].style.marginTop = small ? '0.4mm' : '0.85mm';
                 row = null; div.appendChild(nodes[0]); return;
             }
