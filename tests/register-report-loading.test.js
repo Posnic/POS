@@ -23,7 +23,7 @@ function screen(realHelpers = false) {
     request: (...args) => writes.push(args), i18n: { t: (k, fallback) => fallback } };
   const method = source.slice(source.indexOf('    cashReportRegister: function'), source.indexOf('    viewDenomination: function'));
   w.eval('PosnicPro.registers = {' + method + '};');
-  const close = source.slice(source.indexOf('    registercloseFormSubmit: function'), source.indexOf('    branchChangeCloseRegisterFormSubmit: function'));
+  const close = source.slice(source.indexOf('    registercloseFormSubmit: function'), source.indexOf('    printRegisterscreen: function'));
   w.eval('Object.assign(PosnicPro.registers, {' + close + '});');
   Object.assign(w.PosnicPro.registers, { initRegisterDenominationButtons() {}, viewDenomination() {}, checkDenominationAccess() {} });
   if (realHelpers) {
@@ -239,4 +239,27 @@ test('range CSV keeps cash variance separate from split card and cheque', () => 
   }});
   assert.deepEqual([csv.expectedAmount,csv.actualAmount,csv.difference,csv.cash,csv.card,csv.cheque,csv['no.of.transaction']],[138,136.5,-1.5,45,30,0,3]);
   s.dom.window.close();
+});
+
+test('branch change and daily reminders lead to reconciliation without posting a close', () => {
+  const dom = new JSDOM(read('frontend/modules/register_write.html'), {
+    runScripts: 'outside-only', url: 'https://example.invalid/dashboard.html#/dashboard',
+  });
+  try {
+    const w = dom.window;
+    const attempts = [];
+    w.PosnicPro = { registers: {
+      registercloseFormSubmit: () => attempts.push('close'),
+      branchChangeCloseRegisterFormSubmit: () => attempts.push('branch'),
+    } };
+    for (const id of ['branch_register_swipe', 'register_time_track']) {
+      w.location.hash = '#/dashboard';
+      const button = w.document.querySelector('#' + id + ' .modal-footer button:last-child');
+      w.eval(button.getAttribute('onclick'));
+      assert.deepEqual(attempts, []);
+      assert.equal(w.location.hash, '#/registers');
+    }
+  } finally {
+    dom.window.close();
+  }
 });

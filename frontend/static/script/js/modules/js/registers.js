@@ -753,33 +753,6 @@ PosnicPro.registers = {
         return false;
     },
 
-    branchChangeCloseRegisterFormSubmit: function () {
-        let registerCloseData = {
-            cash_register_id: PosnicPro.local.get('cash_register_id')
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerClose',
-            data: JSON.stringify(Object.assign(registerCloseData))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: PosnicPro.local.get('register_id'),
-                    register_name: PosnicPro.local.get('register_name'), register_status: 'close'});
-                let branch_id = PosnicPro.local.get('changebranchid');
-                PosnicPro.local.set('cash_register_id', '');
-                PosnicPro.settings.listBranchName(branch_id);
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
-        return false;
-    },
-
     // cash register button closed then click print screen function
     printRegisterscreen: function (id) {
         let params = {

@@ -534,3 +534,60 @@ test('overnight close belongs once to the closing day in list, export and totals
   });
   assert.equal(prior.list.length, 0);
 });
+
+test('manager recovery needs a reason and preserves the cashier and device history', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const original = await rows.findOne(filter);
+  const transfer = {
+    register_Id: String(original.register_id),
+    resume_session_id: f.sessionId,
+    lock_device_id: 'till-b',
+  };
+  for (let i = 0; i < 2; i++)
+    assert.equal((await f.repository.registeraddInsert(transfer)).status, true);
+  const manager = { ...f.user, _id: new ObjectId(), usertype: 'manager' };
+  f.repository.model.user = manager;
+  const close = {
+    cash_register_id: f.sessionId,
+    lock_device_id: 'office',
+    request_user_role: 'manager',
+    closing_reason: '  ',
+  };
+  assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
+  close.closing_reason = 'Till offline, counted with cashier';
+  assert.equal((await f.repository.registercloseUpdate(close)).status, true);
+  const saved = await rows.findOne(filter);
+  assert.equal(String(saved.current_user_id), String(f.user._id));
+  assert.equal(String(saved.register_closed_by), String(manager._id));
+  assert.equal(saved.closing_reason, close.closing_reason);
+  assert.equal(saved.closing_override, true);
+  assert.equal(saved.device_transfers.length, 1);
+  assert.equal(saved.device_transfers[0].from, 'till-a');
+  assert.equal(saved.device_transfers[0].to, 'till-b');
+  assert.equal(String(saved.device_transfers[0].actor), String(f.user._id));
+  assert.equal(saved.opening_float, 100);
+});
+
+test('manager close cannot race a device transfer after reading the journal', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const id = new ObjectId(f.sessionId);
+  f.repository.model.user = { ...f.user, usertype: 'manager', _id: new ObjectId() };
+  f.repository.model.getCollection = async () => ({
+    findOne: (...args) => rows.findOne(...args),
+    updateOne: async (...args) => {
+      await rows.updateOne({ _id: id }, { $set: { lock_device_id: 'till-b' } });
+      return rows.updateOne(...args);
+    },
+  });
+  const result = await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'office',
+    request_user_role: 'manager',
+    closing_reason: 'Count verified',
+  });
+  assert.equal(result.statusCode, 409);
+  assert.equal((await rows.findOne({ _id: id })).register_status, 'Opened');
+});
