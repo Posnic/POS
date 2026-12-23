@@ -125,7 +125,80 @@ router.post(
     return { token: signLegacyToken(user, req, code.branchId, handsetLifetimeSeconds()) };
   })
 );
+// A random handle refers to an installation-local record, never a login code.
+// A saved IP is only a hint. Prove possession before the phone reuses a token.
+router.get(
+  '/till-proof',
+  rateLimit({ windowMs: 60000, limit: 180, standardHeaders: true, legacyHeaders: false }),
+  wrap(async (req) => {
+    const { handle, nonce } = req.query;
+    if (
+      typeof handle !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(handle) ||
+      typeof nonce !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(nonce)
+    )
+      mobile.fail('Invalid request.', 400);
+    const row = await req.db.collection('mobile_pair_codes').findOne({
+      _id: 'travel:' + handle,
+      expires: { $gt: new Date() },
+    });
+    if (!row) mobile.fail('Unknown till.', 404);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: row.deviceId,
+      app: 'mobile-pos',
+      user_id: row.staffId,
+      branch_id: row.branchId,
+      revoked: { $ne: true },
+    });
+    const status = phone ? 'active' : 'denied';
+    return {
+      status,
+      proof: crypto
+        .createHmac('sha256', Buffer.from(row.secret, 'hex'))
+        .update(
+          ['posnic-till-v1', handle, nonce, row.shopId, row.branchId, row.staffId, status].join(':')
+        )
+        .digest('hex'),
+    };
+  })
+);
 router.use(protect);
+router.post(
+  '/till-trust',
+  limiter,
+  wrap(async (req) => {
+    const c = await mobile.context(req);
+    if (!req.handsetDevice || !mobile.canConnect(req.user, c.branch))
+      mobile.fail('This account cannot connect.', 403);
+    const deviceId = req.handsetDevice;
+    const branchId = String(c.branchId);
+    const staffId = String(c.userId);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: deviceId,
+      app: 'mobile-pos',
+      user_id: staffId,
+      branch_id: branchId,
+      revoked: { $ne: true },
+    });
+    if (!phone) mobile.fail('This account cannot connect.', 403);
+    const handle = crypto.randomBytes(16).toString('hex');
+    const secret = crypto.randomBytes(32).toString('hex');
+    const expires = new Date(Date.now() + 30 * 86400000);
+    const codes = req.db.collection('mobile_pair_codes');
+    await codes.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    await codes.insertOne({
+      _id: 'travel:' + handle,
+      deviceId,
+      shopId: c.shopId,
+      branchId,
+      staffId,
+      secret,
+      expires,
+    });
+    return { handle, secret, expires, branchId, staffId, shopId: c.shopId };
+  })
+);
 router.get(
   '/wording',
   wrap(async (req) => {

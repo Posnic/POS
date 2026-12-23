@@ -698,7 +698,6 @@
   "Template saved successfully": "Mudell salvat b'suċċess",
   "Template updated successfully": "Mudell aġġornat b'suċċess",
   "Templates retrieved successfully": "Mudelli rkuprati b'suċċess",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Grazzi għat-talba tal-password minsija tiegħek. Jekk dak l-indirizz elettroniku jeżisti fid-database tagħna, tirċievi email lil dak l-indirizz dalwaqt. Jekk ma tirċevix il-messaġġ reset password fi ftit mumenti, jekk jogħġbok iċċekkja l-folder tal-ispam tiegħek.",
   "Thanks for the feedback.": "Grazzi għar-rispons.",
   "That AI Assist action is disabled.": "Din l- AI Assist azzjoni hija diżattivata.",
   "That branch already has items - nothing was copied": "Dik il-fergħa diġà għandha oġġetti - xejn ma ġie kkupjat",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Oġġett li ma jinstabx jew jinżamm il-prezz tal-bejgħ. Irreveduha f'Editja l-prezzijiet.",
   "Branch access required": "Aċċess għall-fergħa meħtie",
   "Branch and supported language required": "ġ Fergħa u lingwa appoġġjata meħtieġa",
-  "Password must contain between 5 and 20 characters": "Il-password għandu jkun fiha bejn 5 u 20 karattru",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Unitajiet alternattivi huma appoġġjati għall-bejgħ ordinarju tal-counter. Uża l-unità bażi għal dan il-kanal tal-bejgħ.",
   "Audience choices": "Għażliet tal-udjenza",
   "Choose a table first.": "Agħżel tabella l-ewwel.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Is-sessjoni attwali tiegħek ma tkoprix iż-żewġ perjodi ta' paragun.",
   "Your role needs sales and receipt reprint permission.": "Ir-rwol tiegħek jeħtieġ il-bejgħ u l-permess tal-istampar mill-ġdid tal-irċ",
   "AI Assist access changed.": "AI Assist l-aċċess mibdul.",
-  "Invalid knowledge page.": "Paġna ta' għarfien invalidu."
+  "Invalid knowledge page.": "Paġna ta' għarfien invalidu.",
+  "Password must contain between 8 and 20 characters": "Il-password għandu jkun fiha bejn 8 u 20 karattru",
+  "This reset link has expired or was already used. Request a new link.": "Din il-link tar-reset skadiet jew diġà ntużat. Itlob link ġdid.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Uża 8-20 karattru, mingħajr spazji fil-bidu jew fit-tmiem.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jekk kont juża dan l-indirizz elettroniku, aħna nibagħtu link reset password. Iċċekkja l-inbox u l-folder tal-ispam tiegħek.",
+  "Supplier invoice number must be text of at most 100 characters.": "In-numru tal-fattura tal-fornitur irid ikun test ta' l-iktar minn 100 karattru.",
+  "Branch settings unavailable. Refresh before returning stock.": "Is-settings tal-fergħa mhux disponibbli. Irrifreska qabel tirritorna l-istokk.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Prodotti demo u bejgħ relatat tneħħew, inkluż bejgħ imħallat. Tista 'tibda bil-prodotti tiegħek stess.",
+  "Enter a valid non-negative purchase rate.": "Daħħal rata valida ta' xiri mhux negattiva.",
+  "Purchase not found in this branch.": "Xiri ma jinstabx f'din il-fergħa."
 }

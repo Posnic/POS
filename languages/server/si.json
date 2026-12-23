@@ -698,7 +698,6 @@
   "Template saved successfully": "සැකිල්ල සාර්ථකව සුරකින",
   "Template updated successfully": "සැකිල්ල සාර්ථකව යාවත්කාල",
   "Templates retrieved successfully": "සැකිලි සාර්ථකව ලබා ගන්නා ලදි",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "ඔබගේ අමතක වූ මුරපද ඉල්ලීමට ස්තූතියි. එම විද්යුත් තැපැල් ලිපිනය අපගේ දත්ත ගබඩාවේ පවතී නම්, ඔබට කෙටි කලකින් එම ලිපිනයට විද්යුත් තැපෑලක් ලැබෙනු ඇත. ඔබට සුළු මොහොතක් ඇතුළත මුරපදය යළි පිහිටුවීමේ පණිවිඩය නොලැබුණහොත්, කරුණාකර ඔබේ ස්පෑම් ෆෝල්ඩරය පරීක්ෂා කරන්න.",
   "Thanks for the feedback.": "ප්රතිපෝෂණයට ස්තූතියි.",
   "That AI Assist action is disabled.": "එම AI Assist ක්රියාව අක්රීය වී ඇත.",
   "That branch already has items - nothing was copied": "එම ශාඛාවේ දැනටමත් අයිතම ඇත - කිසිවක් පිටපත් කර නොමැත",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "අයිතමය සොයාගත නොහැකි හෝ විකුණුම් මිල රඳවා ඇත. මිල ගණන් සංස්කරණය කිරීමේ දී එය සමාලෝචනය කරන්න.",
   "Branch access required": "ශාඛා ප්රවේශය අවශ්ය",
   "Branch and supported language required": "ශාඛාව සහ සහාය භාෂාව අවශ්ය වේ",
-  "Password must contain between 5 and 20 characters": "මුරපදය අක්ෂර 5 ත් 20 ත් අතර ප්රමාණයක් අඩංගු විය යුතුය",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "සාමාන්ය කවුන්ටර විකුණුම් සඳහා විකල්ප ඒකක සහාය දක්වයි. මෙම විකුණුම් නාලිකාව සඳහා මූලික ඒකකය භාවිතා කරන්න.",
   "Audience choices": "ප්රේක්ෂක තේරීම්",
   "Choose a table first.": "පළමුව වගුවක් තෝරන්න.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "ඔබේ වර්තමාන සැසිය සංසන්දන කාල දෙකම ආවරණය නොකරයි.",
   "Your role needs sales and receipt reprint permission.": "ඔබේ කාර්යභාරයට විකුණුම් සහ රිසිට්පත් නැවත මුද්රණ අවසරය අවශ්ය වේ.",
   "AI Assist access changed.": "AI Assist ප්රවේශය වෙනස් විය.",
-  "Invalid knowledge page.": "අවලංගු දැනුම පිටුව."
+  "Invalid knowledge page.": "අවලංගු දැනුම පිටුව.",
+  "Password must contain between 8 and 20 characters": "මුරපදය අක්ෂර 8 ත් 20 ත් අතර ප්රමාණයක් අඩංගු විය යුතුය",
+  "This reset link has expired or was already used. Request a new link.": "මෙම යළි පිහිටුවීමේ සබැඳිය කල් ඉකුත් වී ඇත හෝ දැනටමත් භාවිතා කර ඇත. නව සබැඳියක් ඉල්ලන්න.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "ආරම්භයේ හෝ අවසානයේ අවකාශයන් නොමැතිව අක්ෂර 8-20 භාවිතා කරන්න.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ගිණුමක් මෙම විද්යුත් තැපැල් ලිපිනය භාවිතා කරන්නේ නම්, අපි මුරපදය යළි පිහිටුවීමේ සබැඳියක් එවනු ඇත. ඔබේ එන පෙට්ටිය සහ ස්පෑම් ෆෝල්ඩරය පරීක්ෂා කරන්න.",
+  "Supplier invoice number must be text of at most 100 characters.": "සැපයුම්කරු ඉන්වොයිසි අංකය වැඩිම අක්ෂර 100 කින් යුත් පෙළ විය යුතුය.",
+  "Branch settings unavailable. Refresh before returning stock.": "ශාඛා සැකසුම් නොමැත. තොගය ආපසු ලබා දීමට පෙර නැවුම් කරන්න.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "මිශ්ර අලෙවිය ඇතුළුව ආදර්ශන නිෂ්පාදන සහ ඒ ආශ්රිත අලෙවියන් ඉවත් කර ඇත. ඔබට ඔබේම නිෂ්පාදන වලින් ආරම්භ කළ හැකිය.",
+  "Enter a valid non-negative purchase rate.": "වලංගු සෘණ නොවන මිලදී ගැනීමේ අනුපාතයක් ඇතුළත් කරන්න.",
+  "Purchase not found in this branch.": "මෙම ශාඛාවේ මිලදී ගැනීම සොයාගත නොමැත."
 }

@@ -191,6 +191,37 @@ beforeEach(() => {
 // =============================================================================
 
 describe('parseFilters', () => {
+  test('clean-start cleanup requires sale deletion permission as well as item access', async () => {
+    const res = mockRes();
+    svc.purgeDemoData = jest.fn();
+    await ctrl.purgeDemoData(
+      mockReq({
+        body: { clear_related_sales: true },
+        user: restrictedUser({ access: { item: { delete: true }, sales: { delete: false } } }),
+      }),
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(svc.purgeDemoData).not.toHaveBeenCalled();
+  });
+
+  test('only explicit clean-start consent enables related-sale deletion', async () => {
+    svc.purgeDemoData = jest.fn().mockResolvedValue({ status: true, data: {}, message: 'done' });
+    for (const [value, expected] of [
+      [true, true],
+      ['true', false],
+      [undefined, false],
+    ]) {
+      await ctrl.purgeDemoData(
+        mockReq({ body: { clear_related_sales: value }, user: adminUser() }),
+        mockRes()
+      );
+      expect(svc.purgeDemoData).toHaveBeenLastCalledWith(
+        expect.objectContaining({ clearRelatedSales: expected })
+      );
+    }
+  });
+
   test('AI translation refuses staff without item write access', async () => {
     const res = mockRes();
     await ctrl.aiTranslation(mockReq({ user: restrictedUser() }), res);

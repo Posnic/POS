@@ -698,7 +698,6 @@
   "Template saved successfully": "Matagumpay na na-save ang template",
   "Template updated successfully": "Matagumpay na na-update ang template",
   "Templates retrieved successfully": "Matagumpay na nakuha ang template",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Salamat sa iyong nakalimutan na kahilingan sa password. Kung umiiral ang email address na iyon sa aming database, makakatanggap ka ng isang email sa address na iyon sa lalong madaling panahon. Kung hindi mo natanggap ang mensahe sa pag-reset ng password sa loob ng ilang sandali, mangyaring suriin ang iyong spam folder.",
   "Thanks for the feedback.": "Salamat sa feedback.",
   "That AI Assist action is disabled.": "Ang pagkilos na AI Assist iyon ay hindi pinagana.",
   "That branch already has items - nothing was copied": "Mayroon nang mga item na sangay na iyon - walang kinopya",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Hindi natagpuan ang item o ang presyo ng pagbebenta ay hawakan. Suriin ito sa I-edit ang mga presyo.",
   "Branch access required": "Kinakailangan ang access sa branch Kin",
   "Branch and supported language required": "akailangan ang sangay at sinusuportahang",
-  "Password must contain between 5 and 20 characters": "Dapat maglaman ng password sa pagitan ng 5 at 20 character",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Sinusuportahan ang mga alternatibong yunit para sa ordinaryong counter sales. Gamitin ang base unit para sa channel ng pagbebenta na ito.",
   "Audience choices": "Pagpipilian ng madla",
   "Choose a table first.": "Pumili muna ng isang talahanayan.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Hindi saklaw ng iyong kasalukuyang session ang parehong mga panahon ng paghahambing.",
   "Your role needs sales and receipt reprint permission.": "Ang iyong papel ay nangangailangan ng pahintulot sa pagbebenta at reprint ng resibo",
   "AI Assist access changed.": "AI Assist nagbago ang access.",
-  "Invalid knowledge page.": "Hindi wastong pahina ng kaalaman."
+  "Invalid knowledge page.": "Hindi wastong pahina ng kaalaman.",
+  "Password must contain between 8 and 20 characters": "Dapat maglaman ng password sa pagitan ng 8 at 20 character",
+  "This reset link has expired or was already used. Request a new link.": "Nag-expire na ang link sa pag-reset na ito o ginamit na. Humiling ng isang bagong link.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Gumamit ng 8-20 character, nang walang mga puwang sa simula o dulo.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kung gumagamit ng isang account ang email address na ito, magpapadala kami ng link sa pag-reset ng password. Suriin ang iyong inbox at spam folder.",
+  "Supplier invoice number must be text of at most 100 characters.": "Ang numero ng invoice ng supplier ay dapat na teksto ng pinakamaraming 100 character.",
+  "Branch settings unavailable. Refresh before returning stock.": "Hindi magagamit ang mga setting ng sangay. I-refresh bago ibalik ang stock.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Ang mga produktong demo at mga kaugnay na benta ay tinanggal, kabilang ang mga halo-halong benta. Maaari kang magsimula sa iyong sariling mga produkto.",
+  "Enter a valid non-negative purchase rate.": "Magpasok ng isang wastong hindi negatibong rate ng pagbili.",
+  "Purchase not found in this branch.": "Hindi matatagpuan ang pagbili sa sangay na ito."
 }

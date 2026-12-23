@@ -385,7 +385,8 @@
     "src/models/branch.model.js",
     "src/models/sale.model.js",
     "src/models/setting.model.js",
-    "src/repositories/sale.repository.js"
+    "src/repositories/sale.repository.js",
+    "src/services/customer-messaging-options.js"
   ],
   "Branch not found for the given branch/store ID.": [
     "src/repositories/sale.repository.js"
@@ -397,6 +398,7 @@
     "src/models/setting.model.js"
   ],
   "Branch not found.": [
+    "src/models/receiving.model.js",
     "src/services/install.service.js"
   ],
   "Branch updated successfully": [
@@ -2217,14 +2219,12 @@
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
-  "Password must contain between 5 and 20 characters": [
-    "src/models/user.model.js"
-  ],
   "Password reset is not configured for this shop. Please contact support.": [
     "src/models/setting.model.js"
   ],
   "Password reset key is required": [
-    "src/controllers/users.controller.js"
+    "src/controllers/users.controller.js",
+    "src/repositories/user.repository.js"
   ],
   "Password reset. Sign in with your new password. This recovery code can no longer be used.": [
     "src/services/recovery.service.js"
@@ -3102,9 +3102,6 @@
   ],
   "Templates retrieved successfully": [
     "src/controllers/whatsapp.controller.js"
-  ],
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": [
-    "src/models/setting.model.js"
   ],
   "Thanks for the feedback.": [
     "src/controllers/ask-posnic.controller.js"
@@ -4215,5 +4212,84 @@
   ],
   "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
     "src/services/ask-posnic-routing.js"
+  ],
+  "Birthday sending permission required": [
+    "src/services/customer-messaging-options.js"
+  ],
+  "Branch settings unavailable. Refresh before returning stock.": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Branch unavailable": [
+    "src/utils/assigned-branches.js"
+  ],
+  "Choose a valid number format.": [
+    "src/models/setting.model.js"
+  ],
+  "Company role administration required.": [
+    "src/routes/roles.routes.js"
+  ],
+  "Company settings access required.": [
+    "src/routes/settings-groups.routes.js"
+  ],
+  "Complete Add customer before taking payment.": [
+    "src/services/sale.service.js"
+  ],
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": [
+    "src/services/demo-clean-start.js"
+  ],
+  "Employee unavailable.": [
+    "src/models/user.model.js"
+  ],
+  "Enter a valid non-negative parcel charge.": [
+    "src/repositories/item.repository.js"
+  ],
+  "Enter a valid non-negative purchase rate.": [
+    "src/models/receiving.model.js"
+  ],
+  "Happy birthday, {name}! Best wishes from our team.": [
+    "src/services/customer-messaging-options.js"
+  ],
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": [
+    "src/models/setting.model.js"
+  ],
+  "Invalid customer tax number": [
+    "src/models/customer.model.js"
+  ],
+  "Password must contain between 8 and 20 characters": [
+    "src/models/user.model.js"
+  ],
+  "Purchase not found in this branch.": [
+    "src/models/receiving.model.js"
+  ],
+  "Quantity prompt must be on or off": [
+    "src/controllers/settings.controller.js",
+    "src/models/setting.model.js",
+    "src/repositories/settings.repository.js"
+  ],
+  "Settings permission required": [
+    "src/services/customer-messaging-options.js"
+  ],
+  "Supplier invoice number must be text of at most 100 characters.": [
+    "src/models/receiving.model.js"
+  ],
+  "The signed-in owner must remain active.": [
+    "src/models/user.model.js"
+  ],
+  "This account is disabled.": [
+    "src/middleware/auth.js"
+  ],
+  "This account or branch assignment requires the company owner.": [
+    "src/models/user.model.js"
+  ],
+  "This reset link has expired or was already used. Request a new link.": [
+    "src/controllers/users.controller.js",
+    "src/repositories/user.repository.js"
+  ],
+  "Use 8-20 characters, without spaces at the beginning or end.": [
+    "src/controllers/users.controller.js",
+    "src/repositories/user.repository.js"
+  ],
+  "Your role cannot change goods receipts.": [
+    "src/routes/receivings.routes.js"
   ]
 }

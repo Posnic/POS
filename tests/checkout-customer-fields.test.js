@@ -1,0 +1,137 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const jquery = require('jquery');
+const { validate } = require('../api/src/helpers/sales-search-fields');
+const read = file => fs.readFileSync('frontend/' + file, 'utf8');
+
+test('checkout field choices match server validation, including name-only checkout', () => {
+    const dom = new JSDOM(read('modules/settings_write.html'));
+    const fields = [...dom.window.document.querySelectorAll('[data-checkout-field]')];
+    assert.equal(fields.length, 5);
+    const check = value => validate('sales_customer_fields', value);
+    for (const el of fields) {
+        assert.deepEqual([...el.options].map(o => o.value), ['optional', 'hidden', 'required']);
+        for (const key of [el.dataset.checkoutField, el.dataset.checkoutField + ':required'])
+            assert.deepEqual(check([key]), [key]);
+    }
+    assert.deepEqual(check([]), []);
+    assert.equal(check(null), null);
+    for (const bad of [['email', 'email:required'], ['unknown'], [null], 'phone'])
+        assert.throws(() => check(bad));
+    dom.window.close();
+});
+
+test('sale opens full form, requires DOB, excludes hidden details and restores normal form', () => {
+    const dom = new JSDOM(read('modules/sales_write.html') + read('modals/customer.html'),
+        { runScripts: 'outside-only', url: 'https://example.test/#/sales/customers/new' });
+    const w = dom.window, $ = w.$ = jquery(w);
+    w.eval(read('static/script/js/moment.js'));
+    w.jQuery = $;
+    w.eval(read('static/style/plugins/datepicker/datepicker.js'));
+    w.eval(read('static/style/plugins/datepicker/i18n/datepicker.en.js'));
+    const calls = [];
+    w.PosnicPro = {
+        checkoutCustomerFields: () => ['phone', 'date_of_birth:required'],
+        showAddModal() {},
+        getFormData: form => Object.fromEntries(new w.FormData(form[0])),
+        request: params => calls.push(JSON.parse(params.data))
+    };
+    $.fn.select2 = () => [];
+    const src = read('static/script/js/modules/js/customers.js');
+    w.eval('PosnicPro.customers = {' + src.slice(src.indexOf('    saleFields: function'), src.indexOf('    viewCustomer: function')) + '};');
+    w.PosnicPro.i18n = { t: (_, fallback) => fallback };
+    w.eval(read('static/script/js/core/record-workspace.js'));
+    w.PosnicPro.recordWorkspace.init();
+    assert.equal($('#customer_date_of_birth').closest('.record-grid')[0], $('#customer_name').closest('.record-grid')[0]);
+    const c = w.PosnicPro.customers;
+    c.addCustomerButton = () => {};
+    c.setPhone = v => $('#customer_phone').val(v);
+    $('#customer_kra_field').prop('hidden', true);
+    $('#sales_new_customer_id').val('walk-in-id');
+    $('#sales_new_customer_name').val('Walk-in Customer');
+    c.triggerModules();
+    assert.equal($('#customer_add_form > details.checkout-more').length, 1);
+    assert.equal($('#customer_address').closest('.checkout-more').prop('open'), false);
+    assert.equal($('#customer_date_of_birth, #customer_phone, #customerSubmitForm').closest('.checkout-more').length, 0);
+    assert.equal($('#customer_name').val(), '');
+    assert.equal($('#customer_phone').val(), '');
+    $('#sales_new_customer_id').val('');
+    $('#sales_new_customer_name').val('Ana Silva');
+    $('#sales_new_customer_email').val('old@example.test');
+    c.triggerModules();
+    assert.equal($('#customer_name').val(), 'Ana Silva');
+    assert.equal($('#customer_email').closest('.form-group').prop('hidden'), true);
+    assert.equal($('#customer_date_of_birth').prop('required'), true);
+    assert.equal(c.customer(), false);
+    assert.equal(calls.length, 0);
+    const dob = $('#customer_date_of_birth');
+    assert.equal(dob.attr('placeholder'), 'DD/MM/YYYY');
+    dob.val('29/02/2023');
+    assert.equal(c.customer(), false);
+    assert.equal(calls.length, 0);
+    dob.val('18/11/1995').trigger('input');
+    c.customer();
+    assert.equal(calls[0].date_of_birth, '1995-11-18');
+    assert.equal('email' in calls[0], false);
+    w.PosnicPro.checkoutCustomerFields = () => ['address:required', 'city'];
+    c.saleFields(true);
+    assert.equal($('#customer_address').closest('.checkout-more').prop('open'), true);
+    assert.equal($('.checkout-more').length, 1);
+    c.saleFields(false);
+    assert.equal($('.checkout-more').length, 0);
+    assert.equal($('#customer_add_form #customer_address').length, 1);
+    assert.equal($('#customer_email').prop('disabled'), false);
+    assert.equal($('#customer_date_of_birth').prop('required'), false);
+    w.location.hash = '#/customers';
+    for (const [format, shown] of [
+        ['dd/mm/yyyy', '04/03/2000'], ['yyyy/mm/dd', '2000/03/04'],
+        ['mm/dd/yyyy', '03/04/2000'], ['D mm/dd', 'Sat 03/04/2000'],
+        ['MM dd yyyy', 'March 04 2000'], ['d MM yy', '4 March 2000'],
+        ['D d MM yy', 'Sat 4 March 2000']
+    ]) {
+        w.PosnicPro.local = {get: key => key === 'dateformatset' ? format : ''};
+        c.saleFields(false);
+        c.displayBirthday('2000-03-04');
+        assert.equal(dob.val(), shown);
+        c.customer();
+        assert.equal(calls.at(-1).date_of_birth, '2000-03-04');
+        assert.equal(dob.data('datepicker').selectedDates[0].getDate(), 4);
+        c.displayBirthday('');
+        assert.equal(dob.data('datepicker').selectedDates.length, 0);
+        assert.equal(dob.val(), '');
+        dob.data('datepicker').selectDate(new w.Date(2000, 2, 4));
+        assert.equal(dob.val(), shown);
+    }
+    w.PosnicPro.local = {get: () => 'dd/mm/yyyy'};
+    c.saleFields(false);
+    dob.val('29/02/2000');
+    c.customer();
+    assert.equal(calls.at(-1).date_of_birth, '2000-02-29');
+    dob.val('');
+    c.customer();
+    assert.equal(calls.at(-1).date_of_birth, '');
+    dom.window.close();
+});
+
+test('New customer is visible directly on New Sale and opens the full form with the basket in place', () => {
+    const dom = new JSDOM(read('modules/sales_write.html'), {runScripts:'outside-only', url:'https://example.test/#/sales/new'});
+    const w = dom.window, $ = w.$ = jquery(w);
+    const routes = [];
+    w.hasher = { setHash: value => routes.push(value) };
+    w.PosnicPro = { sales:{setCustomerPopup() {}}, userACL:{sales:{write:true},customer:{write:true}}, i18n:{t:(_,v)=>v} };
+    const src = read('static/script/js/modules/js/sales.js');
+    w.eval(src.slice(src.indexOf('PosnicPro.sales.updateCustomerChip = function'),src.indexOf('// Super-admin "lock sale date"')));
+    const click = src.indexOf("$(document).on('click', '#sales_customer_add_new");
+    w.eval(src.slice(click,src.indexOf("$('#sales_new_customer_name').on('focus input'",click)));
+    const button = $('#sale-header-actions #sale_new_customer');
+    w.PosnicPro.sales.updateCustomerChip();
+    assert.equal(button.prop('hidden'), false);
+    button.trigger('click');
+    assert.deepEqual(routes,['sales/customers/new']);
+    w.PosnicPro.userACL.customer.write=false;
+    w.PosnicPro.sales.updateCustomerChip();
+    assert.equal(button.prop('hidden'),true);
+    dom.window.close();
+});

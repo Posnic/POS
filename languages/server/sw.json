@@ -698,7 +698,6 @@
   "Template saved successfully": "Templeti iliyohifadhiwa",
   "Template updated successfully": "Template iliyosasishwa kwa",
   "Templates retrieved successfully": "Templo zilizopatikana kwa",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Asante kwa ombi lako la nenosiri lililosahaulika. Ikiwa anwani hiyo ya barua pepe iko kwenye hifadhidata yetu, utapokea barua pepe kwa anwani hiyo hivi karibuni. Ikiwa haupokea ujumbe wa kuweka upya nenosiri ndani ya muda chache, tafadhali angalia folda yako ya barua taka.",
   "Thanks for the feedback.": "Asante kwa maoni.",
   "That AI Assist action is disabled.": "Hatua AI Assist hiyo imezimwa.",
   "That branch already has items - nothing was copied": "Tawi hilo tayari lina vitu - hakuna kitu kilichopiliwa",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Bidhaa haijapatikana au bei ya kuuza kinashikiliwa. Ipitia katika Hariri bei.",
   "Branch access required": "Ufikiaji wa tawi in",
   "Branch and supported language required": "ahitajika Tawi na lugha inayo",
-  "Password must contain between 5 and 20 characters": "Nenosiri lazima iwe na kati ya herufi 5 na 20",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Vitengo mbadala vinasaidiwa kwa mauzo ya kawaida ya kaunta. Tumia kitengo cha msingi kwa kituo hiki cha kuuza.",
   "Audience choices": "Uchaguzi wa hadhira",
   "Choose a table first.": "Chagua meza kwanza.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Kikao chako cha sasa halifuniki vipindi vyote vya kulinganisha.",
   "Your role needs sales and receipt reprint permission.": "Jukumu lako linahitaji ruhusa ya uuzaji na kuchapisha tena risiti.",
   "AI Assist access changed.": "AI Assist ufikiaji umebadilika.",
-  "Invalid knowledge page.": "Ukurasa wa maarifa mbaya."
+  "Invalid knowledge page.": "Ukurasa wa maarifa mbaya.",
+  "Password must contain between 8 and 20 characters": "Nenosiri lazima iwe na kati ya herufi 8 na 20",
+  "This reset link has expired or was already used. Request a new link.": "Kiungo hiki cha kuweka upya kimekwisha au tayari kilitumika. Omba kiungo kipya.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Tumia herufi 8-20, bila nafasi mwanzoni au mwisho.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ikiwa akaunti inatumia anwani hii ya barua pepe, tutatuma kiungo cha kuweka upya nenosiri. Angalia sanduku lako la ujumbe na folda ya barua taka.",
+  "Supplier invoice number must be text of at most 100 characters.": "Nambari ya sheria ya muuzaji lazima iwe maandishi ya herufi zaidi ya 100.",
+  "Branch settings unavailable. Refresh before returning stock.": "Mipangilio ya tawi haipatikani. Fanya kabla ya kurudisha hisa.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Bidhaa za onyesho na mauzo yanayohusiana yameondolewa, pamoja na mauzo mchanganyiko Unaweza kuanza na bidhaa zako mwenyewe.",
+  "Enter a valid non-negative purchase rate.": "Ingiza kiwango halali cha ununuzi kisicho hasi.",
+  "Purchase not found in this branch.": "Ununuzi haupatikana katika tawi hili."
 }

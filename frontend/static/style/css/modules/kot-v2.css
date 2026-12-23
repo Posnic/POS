@@ -365,3 +365,24 @@
 
 #kot_v2 .kv2-table.kv2-room>strong { display:flex;gap:8px;color:var(--theme-primary-color,#2459de);border-block:3px double currentColor;padding-block:6px; }
 #kot_v2 .kv2-table.kv2-room>strong small { display:block;color:inherit; }
+
+.kv2-room-dialog .kv2-venues{margin:0 0 14px;padding:0;border:0;min-width:0}
+.kv2-room-dialog .kv2-venues legend{padding:0;margin:0 0 6px;font:inherit;color:inherit}
+.kv2-room-dialog .kv2-venues>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kv2-room-dialog .kv2-venues label{display:flex;align-items:center;gap:10px;min-height:54px;margin:0;padding:10px 14px;border:1px solid var(--theme-border-color,#cbd5e1);border-radius:10px;cursor:pointer}
+.kv2-room-dialog .kv2-venues label:has(:checked){border-color:var(--theme-primary-color,#0867ee);background:color-mix(in srgb,var(--theme-primary-color,#0867ee) 10%,var(--theme-card-bg,white));box-shadow:inset 0 0 0 1px var(--theme-primary-color,#0867ee)}
+.kv2-room-dialog .kv2-venues strong{font-size:18px;overflow-wrap:anywhere}
+.kv2-room-dialog .kv2-venues svg{flex:none}
+.kv2-room-dialog .kv2-venues input{order:1;margin-inline-start:auto}
+.kv2-room-dialog input:is([type=radio],[type=checkbox]){appearance:auto;flex:none;width:20px;height:20px;min-height:0;padding:0;accent-color:var(--theme-primary-color,#0867ee)}
+.kv2-room-dialog [data-room-agreement]:not([hidden]){display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px}
+.kv2-room-dialog [data-room-agreement][hidden],.kv2-room-dialog [data-room-rate]:empty{display:none}
+.kv2-room-dialog .kv2-guest-section{padding:0;border:0}
+.kv2-room-dialog .kv2-guest-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kv2-room-dialog .kv2-guest-grid button{padding:6px}
+.kv2-room-dialog .kv2-guest-grid strong{margin-inline-start:6px}
+.kv2-room-dialog select[name=venue]{appearance:auto}
+@media(max-width:480px){.kv2-room-dialog .kv2-venues label{padding:8px;gap:6px}.kv2-room-dialog .kv2-venues svg{display:none}}
+.kv2-room-dialog form{display:flex;flex-direction:column;max-height:calc(90dvh - 4px);margin:0}
+.kv2-room-dialog section{min-height:0}
+.kv2-room-dialog :is(header,footer){flex:none}

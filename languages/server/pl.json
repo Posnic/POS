@@ -698,7 +698,6 @@
   "Template saved successfully": "Szablon został pomyślnie zapisany",
   "Template updated successfully": "Szablon został pomyślnie zaktualizowany",
   "Templates retrieved successfully": "Pomyślnie pobrane szablony",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Dziękujemy za zapomniane hasło. Jeśli ten adres e-mail istnieje w naszej bazie danych, wkrótce otrzymasz wiadomość e-mail na ten adres. Jeśli w ciągu kilku chwil nie otrzymasz wiadomości o resetowaniu hasła, sprawdź folder ze spamem.",
   "Thanks for the feedback.": "Dzięki za opinię.",
   "That AI Assist action is disabled.": "Ta AI Assist akcja jest wyłączona.",
   "That branch already has items - nothing was copied": "Ta gałąź ma już przedmioty - nic nie zostało skopiowane",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Przedmiot nie został znaleziony lub cena sprzedaży jest utrzymywana. Przejrzyj to w Edytuj ceny.",
   "Branch access required": "Wymagany dostęp do oddziału Wym",
   "Branch and supported language required": "agany oddział i obsługiwany język",
-  "Password must contain between 5 and 20 characters": "Hasło musi zawierać od 5 do 20 znaków",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Jednostki alternatywne są obsługiwane w przypadku zwykłej sprzedaży na liczniku. Użyj jednostki bazowej dla tego kanału sprzedaży.",
   "Audience choices": "Wybór odbiorców",
   "Choose a table first.": "Najpierw wybierz tabelę.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Twoja bieżąca sesja nie obejmuje obu okresów porównawczych.",
   "Your role needs sales and receipt reprint permission.": "Twoja rola wymaga pozwolenia na przedruk sprzedaży i paragonów.",
   "AI Assist access changed.": "AI Assist Dostęp zmieniony.",
-  "Invalid knowledge page.": "Nieprawidłowa strona wiedzy."
+  "Invalid knowledge page.": "Nieprawidłowa strona wiedzy.",
+  "Password must contain between 8 and 20 characters": "Hasło musi zawierać od 8 do 20 znaków",
+  "This reset link has expired or was already used. Request a new link.": "Ten link resetowania wygasł lub był już używany. Poproś o nowy link.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Użyj 8-20 znaków, bez spacji na początku lub na końcu.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jeśli konto używa tego adresu e-mail, wyślemy link do resetowania hasła. Sprawdź swoją skrzynkę odbiorczą i folder ze spamem.",
+  "Supplier invoice number must be text of at most 100 characters.": "Numer faktury dostawcy musi zawierać tekst zawierający maksymalnie 100 znaków.",
+  "Branch settings unavailable. Refresh before returning stock.": "Ustawienia oddziału są niedostępne. Odśwież przed zwrotem zapasów.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produkty demonstracyjne i powiązana sprzedaż zostały usunięte, w tym sprzedaż mieszana. Możesz zacząć od własnych produktów.",
+  "Enter a valid non-negative purchase rate.": "Wprowadź prawidłową, nieujemną stawkę zakupu.",
+  "Purchase not found in this branch.": "Zakupu nie znaleziono w tym oddziale."
 }

@@ -698,7 +698,6 @@
   "Template saved successfully": "Шаблонът е запазен успешно",
   "Template updated successfully": "Шаблонът е актуализиран успешно",
   "Templates retrieved successfully": "Успешно извлечени шаблони",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Благодарим ви за заявката за забравена парола. Ако този имейл адрес съществува в нашата база данни, скоро ще получите имейл на този адрес. Ако не получите съобщението за нулиране на паролата в рамките на няколко минути, моля, проверете папката си със спам.",
   "Thanks for the feedback.": "Благодаря за обратната връзка.",
   "That AI Assist action is disabled.": "Това AI Assist действие е деактивирано.",
   "That branch already has items - nothing was copied": "Този клон вече има елементи - нищо не е копирано",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Артикулът не е намерен или се задържа продажната цена. Прегледайте го в Редактиране на цените.",
   "Branch access required": "Необходим е достъп до кло",
   "Branch and supported language required": "на Изисква се клон и поддържан език",
-  "Password must contain between 5 and 20 characters": "Паролата трябва да съдържа между 5 и 20 знака",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Алтернативни единици се поддържат за обикновени продажби на гише. Използвайте базовата единица за този канал за продажба.",
   "Audience choices": "Избор на аудиторията",
   "Choose a table first.": "Първо изберете таблица.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Текущата ви сесия не обхваща двата периода за сравнение.",
   "Your role needs sales and receipt reprint permission.": "Вашата роля се нуждае от разрешение за продажба и препечат на разписки.",
   "AI Assist access changed.": "AI Assist Достъпът е променен.",
-  "Invalid knowledge page.": "Невалидна страница със знания."
+  "Invalid knowledge page.": "Невалидна страница със знания.",
+  "Password must contain between 8 and 20 characters": "Паролата трябва да съдържа между 8 и 20 знака",
+  "This reset link has expired or was already used. Request a new link.": "Тази връзка за нулиране е изтекла или вече е използвана. Заявете нова връзка.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Използвайте 8-20 знака, без интервали в началото или края.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ако акаунтът използва този имейл адрес, ще изпратим връзка за нулиране на паролата. Проверете папката си за входящи и спам.",
+  "Supplier invoice number must be text of at most 100 characters.": "Номерът на фактурата на доставчика трябва да бъде текст от най-много 100 знака.",
+  "Branch settings unavailable. Refresh before returning stock.": "Настройките на клона не са налични. Освежете преди връщане на наличността.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо продуктите и свързаните с тях продажби са премахнати, включително смесени продажби. Можете да започнете със собствените си продукти.",
+  "Enter a valid non-negative purchase rate.": "Въведете валиден неотрицателен процент на покупка.",
+  "Purchase not found in this branch.": "Покупката не е намерена в този клон."
 }

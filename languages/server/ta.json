@@ -699,7 +699,6 @@
   "Template saved successfully": "வெற்றிகரமாக சேமிக்கப்பட்டது",
   "Template updated successfully": "வார்ப்புரு வெற்றிகரமாக",
   "Templates retrieved successfully": "வெற்றிகரமாக மீட்கப்பட்ட",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "உங்கள் மறந்துவிட்ட கடவுச்சொல் கோரிக்கைக்கு நன்றி. அந்த மின்னஞ்சல் முகவரி எங்கள் தரவுத்தளத்தில் இருந்தால், விரைவில் அந்த முகவரிக்கு ஒரு மின்னஞ்சலைப் பெறுவீர்கள். சில கணங்களுக்குள் கடவுச்சொல் மீட்டமைப்பு செய்தியைப் பெறவில்லை என்றால், தயவுசெய்து உங்கள் ஸ்பேம் கோப்புறையைச் சரிபார்க்கவும்.",
   "Thanks for the feedback.": "கருத்துக்கு நன்றி.",
   "That AI Assist action is disabled.": "அந்த AI Assist செயல் முடக்கப்பட்டுள்ளது.",
   "That branch already has items - nothing was copied": "அந்த கிளையில் ஏற்கனவே பொருட்கள் உள்ளன - எதுவும் நகலப்படவில்லை",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "பொருள் கண்டுபிடிக்கப்படவில்லை அல்லது விற்பனை விலை நடைபெறுகிறது. விலைகளைத் திருத்து இல் மதிப்பாய்வு செய்யவும்.",
   "Branch access required": "கிளை அணுகல் தேவை கி",
   "Branch and supported language required": "ளை மற்றும் ஆதரிக்கப்படும் மொழி தேவை",
-  "Password must contain between 5 and 20 characters": "கடவுச்சொல்லில் 5 முதல் 20 எழுத்துக்கள் வரை இருக்க வேண்டும்",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "மாற்று அலகுகள் சாதாரண கவுண்டர் விற்பனைக்கு ஆதரிக்கப்படுகின்றன. இந்த விற்பனை சேனலுக்கான அடிப்படை அலகைப் பயன்படுத்தவும்.",
   "Audience choices": "பார்வையாளர் தேர்வுகள்",
   "Choose a table first.": "முதலில் அட்டவணையைத் தேர்வுசெய்க",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "உங்கள் தற்போதைய அமர்வு இரண்டு ஒப்பீட்டு காலங்களையும் உள்ளடக்காது.",
   "Your role needs sales and receipt reprint permission.": "உங்கள் பாத்திரத்திற்கு விற்பனை மற்றும் ரசீது மறுஅச்சிட அனுமதி தேவை.",
   "AI Assist access changed.": "AI Assist அணுகல் மாறிவிட்டது.",
-  "Invalid knowledge page.": "தவறான அறிவு பக்கம்."
+  "Invalid knowledge page.": "தவறான அறிவு பக்கம்.",
+  "Password must contain between 8 and 20 characters": "கடவுச்சொல்லில் 8 முதல் 20 எழுத்துக்கள் வரை இருக்க வேண்டும்",
+  "This reset link has expired or was already used. Request a new link.": "இந்த மீட்டமைப்பு இணைப்பு காலாவதியாகிவிட்டது அல்லது ஏற்கனவே பயன்படுத்தப்பட்டது. புதிய இணைப்பைக் கோருங்கள்.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "ஆரம்பத்தில் அல்லது முடிவில் இடைவெளிகள் இல்லாமல் 8-20 எழுத்துக்களைப் பயன்படுத்தவும்.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ஒரு கணக்கு இந்த மின்னஞ்சல் முகவரியைப் பயன்படுத்தினால், கடவுச்சொல் மீட்டமைப்பு இணைப்பை அனுப்புவோம். உங்கள் இன்பாக்ஸ் மற்றும் ஸ்பேம் கோப்புறையை சரிபார்க்கவும்.",
+  "Supplier invoice number must be text of at most 100 characters.": "சப்ளையர் விலைப்பட்டியல் எண் அதிகபட்சம் 100 எழுத்துக்களைக் கொண்டிருக்க வேண்டும்.",
+  "Branch settings unavailable. Refresh before returning stock.": "கிளை அமைப்புகள் கிடைக்கவில்லை. பங்கைத் திருப்பித் தருவதற்கு முன்",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "கலப்பு விற்பனை உட்பட டெமோ தயாரிப்புகள் மற்றும் தொடர்புடைய விற்பனை அகற்றப்பட்டுள்ளன. உங்கள் சொந்த தயாரிப்புகளுடன் நீங்கள் தொடங்கலாம்.",
+  "Enter a valid non-negative purchase rate.": "செல்லுபடியாகும் எதிர்மறை அல்லாத கொள்முதல் வீதத்தை",
+  "Purchase not found in this branch.": "இந்த கிளையில் கொள்முதல் காணப்படவில்லை."
 }

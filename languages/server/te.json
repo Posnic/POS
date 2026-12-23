@@ -698,7 +698,6 @@
   "Template saved successfully": "మూస విజయవంతంగా సేవ్ చేయబడింది",
   "Template updated successfully": "టెంప్లేట్ విజయవంతంగా నవీకరించబడింది",
   "Templates retrieved successfully": "టెంప్లేట్లు విజయవంతంగా తిరిగి పొందబడ్డాయి",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "మీ మర్చిపోయిన పాస్వర్డ్ అభ్యర్థనకు ధన్యవాదాలు. ఆ ఇమెయిల్ చిరునామా మా డేటాబేస్లో ఉన్నట్లయితే, మీరు త్వరలోనే ఆ చిరునామాకు ఇమెయిల్ అందుకుంటారు. మీరు కొన్ని క్షణాలలో పాస్వర్డ్ రీసెట్ సందేశాన్ని అందుకోకపోతే, దయచేసి మీ స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి.",
   "Thanks for the feedback.": "అభిప్రాయానికి ధన్యవాదాలు.",
   "That AI Assist action is disabled.": "ఆ AI Assist చర్య నిలిపివేయబడింది.",
   "That branch already has items - nothing was copied": "ఆ శాఖలో ఇప్పటికే అంశాలు ఉన్నాయి - ఏమీ కాపీ చేయబడలేదు",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "వస్తువు కనుగొనబడలేదు లేదా అమ్మకపు ధర జరుగుతుంది. ధరలను సవరించడంలో సమీక్షించండి.",
   "Branch access required": "బ్రాంచ్ యాక్సెస్ అవసరం",
   "Branch and supported language required": "బ్రాంచ్ మరియు మద్దతు ఉన్న భాష అవసరం",
-  "Password must contain between 5 and 20 characters": "పాస్వర్డ్లో 5 నుండి 20 అక్షరాల మధ్య ఉండాలి",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "సాధారణ కౌంటర్ అమ్మకాలకు ప్రత్యామ్నాయ యూనిట్లు మద్దతు ఇస్తాయి. ఈ అమ్మకపు ఛానెల్ కోసం బేస్ యూనిట్ను ఉపయోగించండి.",
   "Audience choices": "ప్రేక్షకుల ఎంపికలు",
   "Choose a table first.": "మొదట పట్టికను ఎంచుకోండి.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "మీ ప్రస్తుత సెషన్ రెండు పోలిక కాలాలను కవర్ చేయదు.",
   "Your role needs sales and receipt reprint permission.": "మీ పాత్రకు అమ్మకాలు మరియు రసీదు పున ముద్రణ అనుమతి అవసరం.",
   "AI Assist access changed.": "AI Assist యాక్సెస్ మార్చబడింది.",
-  "Invalid knowledge page.": "చెల్లని జ్ఞాన పేజీ."
+  "Invalid knowledge page.": "చెల్లని జ్ఞాన పేజీ.",
+  "Password must contain between 8 and 20 characters": "పాస్వర్డ్లో 8 నుండి 20 అక్షరాల మధ్య ఉండాలి",
+  "This reset link has expired or was already used. Request a new link.": "ఈ రీసెట్ లింక్ గడువు ముగిసింది లేదా ఇప్పటికే ఉపయోగించబడింది. క్రొత్త లింక్ను అభ్యర్థించండి.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "ప్రారంభంలో లేదా చివరిలో ఖాళీలు లేకుండా 8-20 అక్షరాలను ఉపయోగించండి.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ఒక ఖాతా ఈ ఇమెయిల్ చిరునామాను ఉపయోగిస్తే, మేము పాస్వర్డ్ రీసెట్ లింక్ను పంపుతాము. మీ ఇన్బాక్స్ మరియు స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి.",
+  "Supplier invoice number must be text of at most 100 characters.": "సరఫరాదారు ఇన్వాయిస్ సంఖ్య అత్యధికంగా 100 అక్షరాల వచనంగా ఉండాలి.",
+  "Branch settings unavailable. Refresh before returning stock.": "బ్రాంచ్ సెట్టింగులు అందుబాటులో లేవు. స్టాక్ను తిరిగి ఇవ్వడానికి ముందు రిఫ్రెష్ చేయండి.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "మిశ్రమ అమ్మకాలతో సహా డెమో ఉత్పత్తులు మరియు సంబంధిత అమ్మకాలు తొలగించబడ్డాయి. మీరు మీ స్వంత ఉత్పత్తులతో ప్రారంభించవచ్చు.",
+  "Enter a valid non-negative purchase rate.": "చెల్లుబాటు అయ్యే కాని ప్రతికూల కొనుగోలు రేటును నమోదు చేయండి.",
+  "Purchase not found in this branch.": "ఈ శాఖలో కొనుగోలు కనుగొనబడలేదు."
 }

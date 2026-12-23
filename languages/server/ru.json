@@ -698,7 +698,6 @@
   "Template saved successfully": "Шаблон успешно сохранен",
   "Template updated successfully": "Шаблон успешно обновлен",
   "Templates retrieved successfully": "Шаблоны успешно получены",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Благодарим вас за запрос на забытый пароль. Если этот адрес электронной почты есть в нашей базе данных, вы вскоре получите на него электронное письмо. Если вы не получите сообщение об изменении пароля в течение нескольких секунд, проверьте папку со спамом.",
   "Thanks for the feedback.": "Спасибо за отзыв.",
   "That AI Assist action is disabled.": "Это AI Assist действие отключено.",
   "That branch already has items - nothing was copied": "В этой ветке уже есть элементы - ничего не скопировано",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Товар не найден или цена продажи сохранена. Ознакомьтесь с ним в разделе Редактирование цен.",
   "Branch access required": "Требуется доступ к филиалу Требуется",
   "Branch and supported language required": "ветка и поддерживаемый язык",
-  "Password must contain between 5 and 20 characters": "Пароль должен содержать от 5 до 20 символов",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Для обычных продаж на прилавках поддерживаются альтернативные единицы. Используйте базовую единицу для этого канала продаж.",
   "Audience choices": "Выбор аудитории",
   "Choose a table first.": "Сначала выберите стол.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Ваш текущий сеанс не охватывает оба периода сравнения.",
   "Your role needs sales and receipt reprint permission.": "Для выполнения вашей роли требуется разрешение на продажу и перепечатку чеков.",
   "AI Assist access changed.": "Права доступа к AI Assist изменились.",
-  "Invalid knowledge page.": "Неверная страница знаний."
+  "Invalid knowledge page.": "Неверная страница знаний.",
+  "Password must contain between 8 and 20 characters": "Пароль должен содержать от 8 до 20 символов",
+  "This reset link has expired or was already used. Request a new link.": "Срок действия этой ссылки для перезагрузки истек или она уже использовалась. Запросите новую ссылку.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Используйте 8-20 символов без пробелов в начале и конце.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Если учетная запись использует этот адрес электронной почты, мы отправим ссылку для восстановления пароля. Проверьте папку «Входящие» и «Спам».",
+  "Supplier invoice number must be text of at most 100 characters.": "Номер счета-фактуры поставщика должен содержать не более 100 символов.",
+  "Branch settings unavailable. Refresh before returning stock.": "Настройки филиала недоступны. Обновите товар перед возвратом товара.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо-продукты и сопутствующие продажи удалены, в том числе смешанные продажи. Вы можете начать со своих собственных продуктов.",
+  "Enter a valid non-negative purchase rate.": "Введите действующую неотрицательную ставку покупки.",
+  "Purchase not found in this branch.": "Покупка в этом филиале не найдена."
 }

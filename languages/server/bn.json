@@ -698,7 +698,6 @@
   "Template saved successfully": "টেমপ্লেট সফলভাবে",
   "Template updated successfully": "টেমপ্লেট সফলভাবে",
   "Templates retrieved successfully": "সফলভাবে টেমপ্লেট",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "আপনার ভুলে যাওয়া পাসওয়ার্ড অনুরোধের জন্য আপনাকে ধন্য যদি সেই ইমেল ঠিকানাটি আমাদের ডাটাবেসে বিদ্যমান থাকে তবে আপনি শীঘ্রই সেই ঠিকানায় একটি ইমেল পাবেন। আপনি যদি কয়েক মুহুর্তের মধ্যে পাসওয়ার্ড রিসেট বার্তাটি না পান তবে দয়া করে আপনার স্প্যাম ফোল্ডারটি পরীক্ষা করুন।",
   "Thanks for the feedback.": "প্রতিক্রিয়ার জন্য ধন্যবাদ।",
   "That AI Assist action is disabled.": "সেই প AI Assist দক্ষেপ নিষ্ক্রিয়।",
   "That branch already has items - nothing was copied": "সেই শাখায় ইতিমধ্যে আইটেম রয়েছে - কিছুই কপি করা হয়",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "আইটেম পাওয়া যায় নি বা বিক্রয় মূল্য ধরে রাখা হয়। সম্পাদনা মূল্যে এটি পর্যালোচনা করুন।",
   "Branch access required": "শাখা অ্যাক্সেস প্রয়ো",
   "Branch and supported language required": "জন শাখা এবং সমর্থিত ভাষ",
-  "Password must contain between 5 and 20 characters": "পাসওয়ার্ডে অবশ্যই 5 থেকে 20 অক্ষরের মধ্যে থাকতে হবে",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "বিকল্প ইউনিটগুলি সাধারণ কাউন্টার বিক্রয়ের জন্য সমর্থিত। এই বিক্রয় চ্যানেলের জন্য বেস ইউনিট ব্যবহার করুন।",
   "Audience choices": "শ্রোতা পছন্দ",
   "Choose a table first.": "প্রথমে একটি টেবিল চয়ন করুন।",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "আপনার বর্তমান সেশন উভয় তুলনা সময়কাল কভার করে না।",
   "Your role needs sales and receipt reprint permission.": "আপনার ভূমিকার বিক্রয় এবং রসিদ পুনঃমুদ্রণের অনুমতি প্রয়োজন।",
   "AI Assist access changed.": "AI Assist অ্যাক্সেস পরিবর্তন হয়েছে।",
-  "Invalid knowledge page.": "অবৈধ জ্ঞান পৃষ্ঠা।"
+  "Invalid knowledge page.": "অবৈধ জ্ঞান পৃষ্ঠা।",
+  "Password must contain between 8 and 20 characters": "পাসওয়ার্ডে অবশ্যই 8 থেকে 20 অক্ষরের মধ্যে থাকতে হবে",
+  "This reset link has expired or was already used. Request a new link.": "এই রিসেট লিঙ্কটি মেয়াদ শেষ হয়েছে বা ইতিমধ্যে ব্যবহৃত হয়েছিল। একটি নতুন লিঙ্কের অনুরোধ করুন।",
+  "Use 8-20 characters, without spaces at the beginning or end.": "শুরুতে বা শেষে স্পেস ছাড়াই 8-20 অক্ষর ব্যবহার করুন।",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "যদি কোনও অ্যাকাউন্ট এই ইমেল ঠিকানাটি ব্যবহার করে তবে আমরা একটি পাসওয়ার্ড রিসেট লিঙ্ক পাঠাব। আপনার ইনবক্স এবং স্প্যাম ফোল্ডার চেক করুন।",
+  "Supplier invoice number must be text of at most 100 characters.": "সরবরাহকারী চালান নম্বরটি সর্বাধিক 100 অক্ষরের পাঠ্য হতে হবে।",
+  "Branch settings unavailable. Refresh before returning stock.": "শাখা সেটিংস উপলব্ধ স্টক ফেরত দেওয়ার আগে রিফ্রেশ করুন",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "মিশ্র বিক্রয় সহ ডেমো পণ্য এবং সম্পর্কিত বিক্রয় সরানো হয়েছে। আপনি নিজের পণ্য দিয়ে শুরু করতে পারেন।",
+  "Enter a valid non-negative purchase rate.": "একটি বৈধ অ-নেতিবাচক ক্রয় হার লিখুন।",
+  "Purchase not found in this branch.": "এই শাখায় ক্রয় পাওয়া যায় নি।"
 }

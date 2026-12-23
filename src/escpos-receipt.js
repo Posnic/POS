@@ -797,7 +797,11 @@ function renderSale(sale, options = {}, renderer) {
    */
   const symbol = sale.currency ? String(sale.currency) : '';
   const digits = Number.isInteger(sale.currencyDigits) && sale.currencyDigits >= 0 && sale.currencyDigits <= 4 ? sale.currencyDigits : 2;
-  const money = (n) => symbol + Number(n || 0).toFixed(digits);
+  const formatter = ['en-IN', 'en-KE'].includes(sale.numberLocale)
+    ? new Intl.NumberFormat(sale.numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    : null;
+  const amount = n => formatter ? formatter.format(Number(n || 0)) : Number(n || 0).toFixed(digits);
+  const money = n => symbol + amount(n);
 
   /*
    * The logo goes above the name, where a letterhead goes.
@@ -881,7 +885,7 @@ function renderSale(sale, options = {}, renderer) {
     (sale.items || []).map((it) => ({
       name: it.name,
       hsn: it.hsn,
-      rate: it.rate,
+      rate: formatter && it.rate != null && it.rate !== '' && Number.isFinite(Number(it.rate)) ? amount(it.rate) : it.rate,
       qty: it.qty,
       amount: money(it.amount),
     })),

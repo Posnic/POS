@@ -48,8 +48,8 @@ const SWITCHES = [
   'table_options', 'module_captain_enable',
   'module_online_ordering_enable', 'module_kiosk_enable',
   'module_delivery_partners_enable', 'module_webshop_enable',
-  'staff_shifts_enable', 'till_lock_enable',
-  'module_themes_enable', 'module_recyclebin_enable', 'module_demo_data_enable',
+  'staff_shifts_enable', 'sales_team_enable', 'till_lock_enable',
+  'module_themes_enable', 'ai_enabled', 'module_recyclebin_enable', 'module_demo_data_enable',
 ];
 
 const groups = () => PANE.split('<section class="module-group"').slice(1);

@@ -166,6 +166,13 @@
                                         class="feather icon-users mr-2"></i>
                                     <lang class="lang_module_workforce">Workforce</lang>
                                 </a>
+                                <a class="nav-link mb-2" data-search-aliases="salesperson|incentives|sales commission" data-module="branch" data-access="write" id="v-pills-salesteam-tab"
+                                    data-toggle="pill" href="#v-pills-salesteam" role="tab"
+                                    aria-controls="v-pills-salesteam" aria-selected="false"
+                                    ><i
+                                        class="feather icon-users mr-2"></i>
+                                    <lang class="lang_module_salesteam">Sales Team</lang>
+                                </a>
                                 <a class="nav-link mb-2" data-module="branch" data-access="write" id="v-pills-integrations-tab"
                                     data-toggle="pill" href="#v-pills-integrations" role="tab"
                                     aria-controls="v-pills-integrations" aria-selected="false"
@@ -221,6 +228,19 @@
                         <div class="tab-pane fade" id="v-pills-backups" role="tabpanel" aria-labelledby="v-pills-backups-tab"><div class="card"><div class="card-body" data-desktop-page="backups"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-cloudsync" role="tabpanel" aria-labelledby="v-pills-cloudsync-tab"><div class="card"><div class="card-body" data-desktop-page="cloudsync"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-systemstatus" role="tabpanel" aria-labelledby="v-pills-systemstatus-tab"><div class="card"><div class="card-body" data-desktop-page="systemstatus"></div></div></div>
+                        <div class="tab-pane fade" id="v-pills-salesteam" role="tabpanel" aria-labelledby="v-pills-salesteam-tab">
+                            <div class="card m-b-30">
+                                <div class="card-header team-header">
+                                    <div class="nav" id="team-nav">
+                                        <button type="button" class="nav-link" id="team-people" data-team="people"><i class="feather icon-users" aria-hidden="true"></i><lang class="lang_salesteam_people">People &amp; badges</lang></button>
+                                        <button type="button" class="nav-link" id="team-plans" data-team="plans"><i class="feather icon-percent" aria-hidden="true"></i><lang class="lang_salesteam_plans">Incentive plans</lang></button>
+                                        <button type="button" class="nav-link" id="team-rules" data-team="rules"><i class="feather icon-shopping-cart" aria-hidden="true"></i><lang class="lang_salesteam_rules">Checkout rules</lang></button>
+                                        <button type="button" class="nav-link" id="team-report" data-team="report"><i class="feather icon-bar-chart-2" aria-hidden="true"></i><lang class="lang_salesteam_report">Monthly report</lang></button>
+                                    </div>
+                                </div>
+                                <div class="card-body" id="team-panel" aria-live="polite"></div>
+                            </div>
+                        </div>
                         <div class="tab-pane fade" id="v-pills-workforce" role="tabpanel" aria-labelledby="v-pills-workforce-tab">
                             <div class="card m-b-30">
                                 <div class="card-header">
@@ -1071,12 +1091,12 @@
                                         <ul class="list-inline mb-0 pl-0 float-right">
                                             <li class="list-inline-item email_320">
                                                 <a data-module="expense" data-access="write" href="#/expenses" id="expense_import" class="sale_color" onclick="PosnicPro.importTableFile('expenses');" data-toggle="tooltip" title="Import" data-t-title="lang_import">
-                                                    <i class="feather icon-download font-20"></i>
+                                                    <i class="feather icon-upload mr-1" aria-hidden="true"></i><span class="list-file-action-label" data-t="lang_import"><lang class="lang_import">Import</lang></span>
                                                 </a>
                                             </li>
                                             <li class="list-inline-item email_320">
                                                 <a data-module="expense" data-access="read" href="#/expenses" id="expenses_exportbtn" class="sale_color" onClick="PosnicPro.expenses.exportExpense();" data-toggle="tooltip" title="Export Selected" data-t-title="lang_export_selected">
-                                                    <i class="feather icon-share font-20"></i>
+                                                    <i class="feather icon-download mr-1" aria-hidden="true"></i><span class="list-file-action-label" data-t="lang_export"><lang class="lang_export">Export</lang></span>
                                                 </a>
                                             </li>
                                             <li class="list-inline-item email_320">
@@ -1990,7 +2010,15 @@
                                 <div class="card-header">
                                     <h5 class="card-title mb-0"><lang class="lang_module_messaging">Messaging</lang></h5>
                                 </div>
-                                <div class="card-body">
+                                <div id="messaging_feature_off" class="alert alert-info m-3" role="status" hidden>
+                                    <lang class="lang_messaging_feature_off">Messaging is off for this branch. Turn it on in Features and save, then return to Messaging to link your phone.</lang>
+                                    <a href="#/settings/modules" class="alert-link" data-module="branch" data-access="write"><lang class="lang_modules">Features</lang></a>
+                                </div>
+                                <div id="messaging_load_error" class="alert alert-warning m-3" role="alert" hidden>
+                                    <lang class="lang_could_not_load_settings_please_retry">Could not load settings. Please retry.</lang>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="PosnicPro.messaging.load();"><lang class="lang_retry">Retry</lang></button>
+                                </div>
+                                <div class="card-body" id="messaging_content" hidden>
                                     <div class="row">
                                         <div class="col-lg-3 core-subnav-col">
                                             <div class="nav flex-column nav-pills" id="messagingmodule_subnav" role="tablist">
@@ -2975,6 +3003,18 @@
                                                     </div>
                                                 </div>
                                                 <p class="module-desc"><lang class="lang_staff_clock_in_out_from_the_header_clock_l">Staff clock in/out from the header clock; labour report and payroll exports.</lang></p>
+                                            </div>
+
+                                            <div class="module-card" style="--fg-accent: #0f766e;">
+                                                <div class="module-card-head">
+                                                    <span class="module-ico"><i class="feather icon-users"></i></span>
+                                                    <div class="module-title"><lang class="lang_module_salesteam">Sales Team</lang></div>
+                                                    <div class="custom-control custom-switch module-switch">
+                                                        <input type="checkbox" class="custom-control-input" id="sales_team_enable" name="sales_team_enable">
+                                                        <label class="custom-control-label" for="sales_team_enable"></label>
+                                                    </div>
+                                                </div>
+                                                <p class="module-desc"><lang class="lang_salesteam_description">Assign salespeople and calculate monthly incentives.</lang></p>
                                             </div>
 
                                             <div class="module-card" style="--fg-accent: #334155;">
@@ -4209,9 +4249,24 @@
                             <div class="card m-b-30">
                                 <div class="card-header">
                                     <h5 class="card-title mb-0"><lang class="lang_module_demodata">Demo Data</lang></h5>
-                                    <small class="text-muted"><lang class="lang_demodata_hint">The sample records your shop can try itself with - choose a trade, reset for a fresh set, or switch the feature off to remove them.</lang></small>
+                                    <small class="text-muted"><lang class="lang_demodata_hint">Start fresh to remove sample records, or choose a sample set to keep exploring.</lang></small>
                                 </div>
                                 <div class="card-body">
+                                    <div class="fc-section" id="fc_demoremove">
+                                        <h6 class="fc-title"><lang class="lang_demoremove_title">Ready to use your own data?</lang></h6>
+                                        <p class="text-muted mb-2" style="font-size:13px;">
+                                            <lang class="lang_demoremove_help">This removes the sample products, sales,
+                                                purchases, quotes, customers and suppliers, and switches sample data off.</lang>
+                                        </p>
+                                        <div class="demo-safe-note">
+                                            <i class="feather icon-shield mr-1"></i>
+                                            <span><lang class="lang_demo_clean_start_scope">Demo products are removed even if edited or sold. Every sale containing a demo product is removed too, including mixed sales. Sales containing only your own products stay.</lang></span>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-primary mt-2" id="demo_remove_all">
+                                            <i class="feather icon-arrow-right mr-1"></i><lang class="lang_demo_start_fresh">Start fresh</lang>
+                                        </button>
+                                        <small id="demo_remove_status" class="text-muted d-block mt-1"></small>
+                                    </div>
                                     <!--
                                         Reads top to bottom the way it is used: what this is,
                                         pick a trade, act on it, the promise. The chooser and
@@ -4252,33 +4307,6 @@
                                         </p>
                                     </div>
 
-                                    <!--
-                                        THE DOOR OUT, where somebody looking at the samples is
-                                        standing. Owner: "able to disable quickly ... people also
-                                        afraid clear existing data option will delete newly created
-                                        or not. so make it clear on this things."
-
-                                        The Features switch can still do this, and asks the same
-                                        question. What it cannot do is be found by somebody who is
-                                        already on this page wondering how to be rid of them.
-                                    -->
-                                    <div class="fc-section" id="fc_demoremove">
-                                        <h6 class="fc-title"><lang class="lang_demoremove_title">Finished with the samples?</lang></h6>
-                                        <p class="text-muted mb-2" style="font-size:13px;">
-                                            <lang class="lang_demoremove_help">This removes the sample products, sales,
-                                                purchases, quotes, customers and suppliers, and switches sample data off.</lang>
-                                        </p>
-                                        <div class="demo-safe-note">
-                                            <i class="feather icon-shield mr-1"></i>
-                                            <span><lang class="lang_demoremove_safe">Nothing you created yourself is removed.
-                                                Your own products, sales, purchases and people are untouched, and so is
-                                                any sample you have edited, sold or received - that one is yours now.</lang></span>
-                                        </div>
-                                        <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="demo_remove_all">
-                                            <i class="feather icon-trash-2 mr-1"></i><lang class="lang_demoremove_button">Remove the sample data</lang>
-                                        </button>
-                                        <small id="demo_remove_status" class="text-muted d-block mt-1"></small>
-                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -4738,17 +4766,52 @@
 
                                             <!-- ============ SALE ============ -->
                                             <div class="tab-pane fade show active" id="core-tab-sale" role="tabpanel">
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
+                                                        <label for="sales_return_days"><lang class="lang_sales_return_days">Sales return limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="sales_return_days" class="form-control border-control" data-search-aliases="Sales return limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_sales_return_days_help">Blank means no limit; 0 means the same day. Older sales cannot be returned.</lang></small>
+                                                    </div>
+                                                </div>
                                                 <fieldset class="border rounded p-3 mb-4">
                                                     <legend class="h6"><lang class="lang_after_payment">After payment</lang></legend>
                                                     <label for="sale_redirect_seconds"><lang class="lang_sale_redirect_seconds">Return to New Sale after (seconds)</lang></label>
                                                     <input class="form-control" style="max-width:180px" type="number" id="sale_redirect_seconds" name="sale_redirect_seconds" min="0" max="300" step="1" required aria-describedby="sale_redirect_help">
                                                     <small id="sale_redirect_help" class="form-text text-muted"><lang class="lang_sale_redirect_help">0 = immediately. Applies after a successful sale. Receipt printing continues. Click the completion panel to pause a countdown.</lang></small>
                                                 </fieldset>
+                                                <fieldset class="border rounded p-3 mb-4" id="checkout_customer_settings">
+                                                    <legend class="h6"><lang class="lang_add_customer_during_a_sale">Add customer during a sale</lang></legend>
+                                                    <p><lang class="lang_choose_what_cashiers_ask_when_creating_a_c">Choose what cashiers ask when creating a customer. Name is required. Walk-in sales and saved customers are unaffected.</lang></p>
+                                                    <div class="row">
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_phone"><lang class="lang_phone_title">Phone</lang></label>
+                                                        <select class="form-control" id="sale_ask_phone" data-checkout-field="phone" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional"><lang class="lang_optional_2">Optional</lang></option><option value="hidden"><lang class="lang_hidden">Hidden</lang></option><option value="required"><lang class="lang_rd_required">Required</lang></option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_email"><lang class="lang_email_title">Email</lang></label>
+                                                        <select class="form-control" id="sale_ask_email" data-checkout-field="email" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional"><lang class="lang_optional_2">Optional</lang></option><option value="hidden"><lang class="lang_hidden">Hidden</lang></option><option value="required"><lang class="lang_rd_required">Required</lang></option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_date_of_birth"><lang class="lang_date_of_birth">Date of birth</lang></label>
+                                                        <select class="form-control" id="sale_ask_date_of_birth" data-checkout-field="date_of_birth" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional"><lang class="lang_optional_2">Optional</lang></option><option value="hidden"><lang class="lang_hidden">Hidden</lang></option><option value="required"><lang class="lang_rd_required">Required</lang></option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_address"><lang class="lang_address_title">Address</lang></label>
+                                                        <select class="form-control" id="sale_ask_address" data-checkout-field="address" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional"><lang class="lang_optional_2">Optional</lang></option><option value="hidden"><lang class="lang_hidden">Hidden</lang></option><option value="required"><lang class="lang_rd_required">Required</lang></option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_city"><lang class="lang_city_title">City</lang></label>
+                                                        <select class="form-control" id="sale_ask_city" data-checkout-field="city" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional"><lang class="lang_optional_2">Optional</lang></option><option value="hidden"><lang class="lang_hidden">Hidden</lang></option><option value="required"><lang class="lang_rd_required">Required</lang></option>
+                                                        </select></div>
+                                                    </div>
+                                                    <small class="text-muted"><lang class="lang_keep_birthdays_optional_unless_needed_addi">Keep birthdays optional unless needed. Adding a birthday does not send a message.</lang></small>
+                                                </fieldset>
 <fieldset class="border rounded p-3 mb-4">
                                                     <legend class="h6"><lang class="lang_sales_item_search">Sales item search</lang></legend>
                                                     <p><lang class="lang_choose_fields_for_typed_searches_exact_bar">Choose fields for typed searches. Exact barcode scans always work.</lang></p>
 <label><input type="checkbox" id="sales_search_custom_fields"> <lang class="lang_customize_searchable_fields">Customize searchable fields</lang></label>
 <label class="d-block"><input type="checkbox" id="sales_exact_numeric_codes"> <lang class="lang_match_typed_numeric_sku_quick_codes_exactl">Match typed numeric SKU / quick codes exactly (21 will not match 121 or 210)</lang></label>
+<label class="d-block"><input type="checkbox" id="sales_ask_quantity"> <lang class="lang_sales_ask_quantity">Ask for quantity when choosing a product (default is one)</lang></label>
 <p class="text-muted"><lang class="lang_leave_this_off_to_keep_the_standard_search">Leave this off to keep the standard search, including translated names and quick codes.</lang></p>
                                                     <div class="mb-3">
                                                     <label class="mr-3">
@@ -5211,6 +5274,13 @@
                                             <div class="tab-pane fade" id="core-tab-receiving" role="tabpanel">
                                                 <div class="row">
                                                     <div class="form-group col-md-6">
+                                                        <label for="purchase_edit_days"><lang class="lang_purchase_edit_days">Purchase correction limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="purchase_edit_days" class="form-control border-control" data-search-aliases="Purchase correction limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_purchase_edit_days_help">Blank means no limit; 0 means the same day. Cloud administrators can correct older purchases.</lang></small>
+                                                    </div>
+                                                </div>
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
                                                         <input type="checkbox" id="default_supplier_enable_disable"
                                                             name="default_supplier_enable_disable"
                                                             onclick="PosnicPro.settings.defaultSupplierData(this.checked);" aria-label="Default supplier enable disable" data-t-aria-label="lang_default_supplier_enable_disable"/>
@@ -5283,6 +5353,13 @@
                                                     <div class="col-lg-9">
                                                         <div class="tab-content">
                                                             <div class="tab-pane fade show active" id="inv-sub-general" role="tabpanel">
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
+                                                        <label for="spoilage_edit_days"><lang class="lang_spoilage_edit_days">Spoilage correction limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="spoilage_edit_days" class="form-control border-control" data-search-aliases="Spoilage correction limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_spoilage_edit_days_help">Blank means no limit; 0 means the same day. Applies to editing drafts and undoing stock deductions.</lang></small>
+                                                    </div>
+                                                </div>
 
                                                 <div class="row">
                                                     <div class="form-group col-md-6">
@@ -5705,12 +5782,7 @@
                                                 <div class="tab-content">
                                                     <div class="tab-pane fade show active" id="print-printers" role="tabpanel" aria-labelledby="print-printers-tab">
                                                         <div id="document-print-settings"></div>
-                                                        <section class="print-settings-panel">
-                                                            <h5><lang class="lang_rd_printing_options">Printing options</lang></h5>
-                                                            <div id="receipt-print-behaviour"></div>
-                                                            <button type="button" class="btn btn-primary btn-sm" id="save-print-behaviour"><lang class="lang_save_title">Save</lang></button>
-                                                            <span class="small ml-2" id="print-behaviour-status" role="status"></span>
-                                                        </section>
+                                                        <section hidden><div id="receipt-print-behaviour"></div></section>
                                                     </div>
                                                     <div class="tab-pane fade" id="print-design" role="tabpanel" aria-labelledby="print-design-tab">
                                                         <div id="receipt-designer"></div>

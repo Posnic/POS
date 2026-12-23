@@ -38,6 +38,7 @@ const saleItemSchema = new mongoose.Schema(
     },
     barcode: String,
     sku: String,
+    parcel_charge: { type: Number, min: 0 },
     quantity: {
       type: Number,
       required: true,
@@ -277,6 +278,10 @@ const saleSchema = new mongoose.Schema(
     // ---- PHP-compatible legacy fields (mirroring Api/src/model/sales_model.php::$fields) ----
 
     receipt_quote: { type: mongoose.Schema.Types.Mixed },
+    // Persist the service-validated outlet context on the Mongoose write path.
+    outlet_id: { type: String },
+    outlet_snapshot: { type: mongoose.Schema.Types.Mixed },
+    room_reference: { type: String, trim: true, maxlength: 80 },
 
     // Branch & document identity
     branch_id: {
@@ -708,6 +713,9 @@ const saleSchema = new mongoose.Schema(
       default: null,
     },
 
+    salesperson_credit: { type: mongoose.Schema.Types.Mixed },
+    salesperson_origin: { type: mongoose.Schema.Types.Mixed, select: false },
+
     /* What an aggregator kept, in money, at the rate configured when the sale
        was made. Stored rather than recomputed: a partner's rate changes, and
        last month's report must not change with it. */
@@ -1047,6 +1055,7 @@ saleSchema.pre('save', async function () {
         item_discount: src.item_discount != null ? src.item_discount : 0,
         item_discount_percentage:
           src.item_discount_percentage != null ? src.item_discount_percentage : 0,
+        parcel_charge: Number(src.parcel_charge) || 0,
         item_quantity: src.item_quantity != null ? src.item_quantity : 0,
         item_available_quantity:
           src.item_available_quantity != null ? src.item_available_quantity : 0,
@@ -1150,6 +1159,10 @@ saleSchema.pre('save', async function () {
 saleSchema.index(
   { source_invoice_id: 1, license: 1, branch_id: 1 },
   { partialFilterExpression: { source_invoice_id: { $exists: true } } }
+);
+saleSchema.index(
+  { license: 1, branch_id: 1, 'salesperson_credit.at': 1 },
+  { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } }
 );
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });

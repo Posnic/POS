@@ -698,7 +698,6 @@
   "Template saved successfully": "Modeli i ruajtur me sukses",
   "Template updated successfully": "Modeli përditësuar me sukses",
   "Templates retrieved successfully": "Modelet e marra me sukses",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Faleminderit për kërkesën tuaj të harruar për fjalëkalimin. Nëse ajo adresë emaili ekziston në bazën e të dhënave tonë, së shpejti do të merrni një email në atë adresë. Nëse nuk merrni mesazhin e rivendosjes së fjalëkalimit brenda pak momenteve, ju lutemi kontrolloni dosjen tuaj të spam.",
   "Thanks for the feedback.": "Faleminderit për reagimet.",
   "That AI Assist action is disabled.": "Ky ve AI Assist prim është i paaftë.",
   "That branch already has items - nothing was copied": "Ajo degë tashmë ka artikuj - asgjë nuk është kopjuar",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Artikulli nuk gjendet ose çmimi i shitjes mbahet. Rishikoni atë në Redakto çmimet.",
   "Branch access required": "Kërkohet qasja në",
   "Branch and supported language required": "degë Dega dhe gjuha e mbështetur",
-  "Password must contain between 5 and 20 characters": "Fjalëkalimi duhet të përmbajë nga 5 deri në 20 karaktere",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Njësitë alternative mbështeten për shitjet e zakonshme të banakut. Përdorni njësinë bazë për këtë kanal shitjeje.",
   "Audience choices": "zgjedhjet e audiencës",
   "Choose a table first.": "Së pari zgjidhni një tabelë.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Sesioni juaj aktual nuk mbulon të dy periudhat e krahasimit.",
   "Your role needs sales and receipt reprint permission.": "Roli juaj ka nevojë për leje për shitje dhe riprintim të faturës.",
   "AI Assist access changed.": "AI Assist Aksesi ndryshoi.",
-  "Invalid knowledge page.": "Faqja e njohurive të pavlefshme"
+  "Invalid knowledge page.": "Faqja e njohurive të pavlefshme",
+  "Password must contain between 8 and 20 characters": "Fjalëkalimi duhet të përmbajë nga 8 deri në 20 karaktere",
+  "This reset link has expired or was already used. Request a new link.": "Kjo lidhje e rivendosjes ka skaduar ose është përdorur tashmë. Kërkoni një lidhje të re",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Përdorni 8-20 karaktere, pa hapësira në fillim ose në fund.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Nëse një llogari përdor këtë adresë emaili, ne do të dërgojmë një lidhje rivendosjes së fjalëkalimit. Kontrolloni kutinë tuaj postare dhe dosjen e spam.",
+  "Supplier invoice number must be text of at most 100 characters.": "Numri i faturës së furnizuesit duhet të jetë teksti me më shumë se 100 karaktere.",
+  "Branch settings unavailable. Refresh before returning stock.": "Cilësimet e degës në dispozicion. Rifreskoni para se të ktheni stokun.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produktet demo dhe shitjet e lidhura janë hequr, duke përfshirë shitjet e përziera. Ju mund të filloni me produktet tuaja.",
+  "Enter a valid non-negative purchase rate.": "Futni një normë të vlefshme të blerjes jo negative.",
+  "Purchase not found in this branch.": "Blerja nuk gjendet në këtë degë."
 }

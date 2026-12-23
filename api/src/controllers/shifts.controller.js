@@ -191,9 +191,24 @@ class ShiftsController extends BaseController {
       if (!this.checkPermission('user', 'write', req.user)) {
         return this.error(res, 'You do not have permission to manage the roster', 403);
       }
+      let person;
+      if (req.body.person_id) {
+        const team = require('../services/sales-team');
+        const db = await BaseModel.getDb();
+        const scope = team.scope(this.shiftModel.licenseId, this.shiftModel.branchId);
+        const enabled = await db
+          .collection('branches')
+          .findOne({ _id: scope.branch_id, license: scope.license, sales_team_enable: true });
+        person =
+          enabled &&
+          (await team.read(db, scope)).people.find((p) => p.active && p.id === req.body.person_id);
+        if (!person || (req.body.user_id && req.body.user_id !== person.user))
+          return this.error(res, 'Choose an active salesperson in this branch.', 400);
+      }
       const result = await this.service.addSchedule({
-        user_id: req.body.user_id,
-        user_name: req.body.user_name,
+        ...(person ? { person_id: person.id } : {}),
+        user_id: person ? person.user : req.body.user_id,
+        user_name: person ? person.name : req.body.user_name,
         date: req.body.date,
         start: req.body.start,
         end: req.body.end,

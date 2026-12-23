@@ -8,7 +8,7 @@ PosnicPro.users = {
         var roleId = user.role_id && (user.role_id.$oid || user.role_id);
         var role = (PosnicPro.users.rolesCache || []).find(function (entry) { return String(entry._id || entry.id) === String(roleId); });
         if (user.role_name || role) return user.role_name || role.name;
-        if (user.usertype === 'super_admin') return PosnicPro.i18n.t('lang_owner', 'Owner');
+        if (PosnicPro.authority.installationOwner(user.usertype)) return PosnicPro.i18n.t('lang_owner', 'Owner');
         if (user.usertype === 'admin') return PosnicPro.i18n.t('lang_adminaccess_title', 'Admin');
         if (user.usertype === 'api') return PosnicPro.i18n.t('lang_api_integration', 'API integration');
         return PosnicPro.i18n.t('lang_staff', 'Staff');
@@ -91,7 +91,7 @@ PosnicPro.users = {
             PosnicPro.listDoc.title('users', d.username || 'Employee');
             /* super_admin is the shop's root and YOU cannot delete yourself -
                the options simply never show (owner). */
-            var canDelete = d.usertype !== 'super_admin' && !mine;
+            var canDelete = !PosnicPro.authority.installationOwner(d.usertype) && !mine;
             PosnicPro.listDoc.open({
                 key: 'users',
                 id: id,
@@ -303,7 +303,7 @@ PosnicPro.users = {
                 + '<th class="text-center"><lang class="lang_role">Role</lang></th><th class="text-center"><lang class="lang_userstatus">Status</lang></th></tr></thead><tbody>';
             list.forEach(function (r) {
                 var img = (r.image && r.image !== 'user.svg') ? r.image : 'static/images/default/user.svg';
-                var roleClass = r.usertype === 'super_admin' ? 'badge badge-success-inverse'
+                var roleClass = PosnicPro.authority.installationOwner(r.usertype) ? 'badge badge-success-inverse'
                     : r.usertype === 'admin' ? 'badge badge-primary-inverse' : 'badge badge-info-inverse';
                 var status = r.activate === true
                     ? '<span class="badge badge-success-inverse"><lang class="lang_active">Active</lang></span>'
@@ -611,7 +611,7 @@ PosnicPro.users = {
                 $('#usertype').val(data.usertype);
                 $('#hide_show_user_type').hide();
                 $('#accordionExample').show();
-                if (data.usertype === 'super_admin') {
+                if (PosnicPro.authority.installationOwner(data.usertype)) {
                     $('#accordionExample').hide();
                     $('.icon-help-circle').show();
                 } else {
@@ -700,7 +700,7 @@ PosnicPro.users = {
                 $('#all_delete').prop('checked', allDeleteChecked);
                 
                 // Set user type radio buttons AFTER populating access permissions
-                if (data.usertype === "admin" || data.usertype === "super_admin") {
+                if (PosnicPro.authority.admin(data.usertype)) {
                     $('.adminAccessLabel').show();
                     $('#adminUser').prop('checked', true);
                     $('#normalUser,#apiUser').prop('checked', false);
@@ -836,8 +836,7 @@ PosnicPro.users = {
     updatePinRowVisibility: function () {
         if (!$('#users_id').val()) { $('#manager_pin_row').hide(); return; }
         var isAdmin = $('#adminUser').is(':checked') ||
-            ['super_admin', 'admin', 'owner', 'manager', 'store_manager']
-                .indexOf(String($('#usertype').val() || '').toLowerCase()) !== -1;
+            PosnicPro.authority.storeManager(String($('#usertype').val() || '').toLowerCase());
         var canApprove = isAdmin ||
             $('#pos_void_sale').is(':checked') || $('#pos_refund').is(':checked') ||
             $('#pos_discount_apply').is(':checked');
@@ -1037,7 +1036,8 @@ PosnicPro.users = {
     },
     /*Reset forget password  */
     forgotPassword: function () {
-        var email = $("#email").val();
+        var email = String($("#email").val() || '').trim();
+        $("#email").val(email);
         if (email !== '') {
             if (PosnicPro.validateEmail(email)) {
                 var params = {
@@ -1592,7 +1592,7 @@ PosnicPro.users = {
         var usertype = $('#adminUser').val();
         $('#admin_table').show();
         $('#select_all_checkbox').hide();
-        if (usertype === 'admin' || usertype === 'super_admin') {
+        if (PosnicPro.authority.admin(usertype)) {
             $('.onoffswitch-checkbox').prop('checked', true).css({"cursor": "not-allowed", "pointer-events": "none"});
             $('.onoffswitch-checkbox-userreport').prop('checked', false).css({"cursor": "not-allowed", "pointer-events": "none"});
             $('.active_user_access_class').addClass('badge badge-success-inverse').removeClass('badge badge-danger-inverse');
@@ -1767,7 +1767,7 @@ PosnicPro.users = {
         });
     },
     changeUserPassword: function () {
-        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{5,20}$/;
+        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$/;
         var new_password = $('#retype_new_password').val();
         var confirm_password = $('#update_new_password').val();
         if ((regexPassword.test(confirm_password)) && (regexPassword.test(new_password))) {
@@ -1776,11 +1776,11 @@ PosnicPro.users = {
                     url: 'users/updateNewPassword',
                     data: JSON.stringify(PosnicPro.getFormData($('#forgotpassword_form')))
                 };
-                PosnicPro.put(params, function (resultData) {
+                PosnicPro.post(params, function (resultData) {
                     if (resultData.type === 'success') {
                         PosnicPro.alert(resultData.type, resultData.message);
                         setTimeout(function () {
-                            location.href = "login.html";
+                            location.href = "/login.html";
                         }, 1000);
                     } else if (resultData.type === 'exist') {
                         PosnicPro.alert('error', resultData.message);
@@ -1801,7 +1801,7 @@ PosnicPro.users = {
     },
     /*Change user account password*/
     changePassword: function () {
-        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{5,20}$/;
+        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$/;
         var confirm_password = $('#confirm_password').val();
         var new_password = $('#new_password').val();
         if ((regexPassword.test(confirm_password)) && (regexPassword.test(new_password))) {
@@ -1915,6 +1915,7 @@ PosnicPro.users = {
                 },
                 password: {
                     required: true,
+                    minlength: 8,
                     maxlength: 20
                 },
                 retype_password: {
@@ -1951,18 +1952,18 @@ PosnicPro.users = {
                 },
                 password: {
                     required: "Enter a password",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters"
                 },
                 retype_password: {
                     required: "Type the password again",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters",
                     equalTo: "Passwords do not match. Enter the same password in both fields."
                 },
                 email: {
                     required: "Enter the email address",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters"
                 },
                 branch_id: {
@@ -2373,13 +2374,13 @@ $(document).ready(function () {
             },
             new_password: {
                 required: true,
-                minlength: 5,
+                minlength: 8,
                 strong_password: true,
                 maxlength: 20
             },
             confirm_password: {
                 required: true,
-                minlength: 5,
+                minlength: 8,
                 maxlength: 20,
                 equalTo: "#new_password"
             }
@@ -2390,12 +2391,12 @@ $(document).ready(function () {
             },
             new_password: {
                 required: "Enter New Password",
-                minlength: "Password must be at least 5 characters",
+                minlength: "Password must be at least 8 characters",
                 maxlength: "Password should not be more than 20 characters"
             },
             confirm_password: {
                 required: "Enter Confirm Password",
-                minlength: "Password must be at least 5 characters",
+                minlength: "Password must be at least 8 characters",
                 maxlength: "Password should not be more than 20 characters",
                 equalTo: "Not match confirm Password"
             }

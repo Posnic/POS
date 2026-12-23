@@ -861,6 +861,27 @@ describe('ItemRepository', () => {
       const r = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
       expect(r.status).toBe(true);
     });
+    test('category includes untracked dishes at zero but keeps tracked stock limits', async () => {
+      const rows = [false, 'false', true, undefined].map((track_inventory, i) => ({
+        name: 'Dish ' + i,
+        track_inventory,
+        available_quantity: 0,
+        negative_stock: false,
+      }));
+      col.find.mockReturnValue(mkChain(rows));
+      const result = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
+      expect(col.find.mock.calls[0][0].$and).toContainEqual({
+        $or: [
+          { track_inventory: { $in: [false, 'false'] } },
+          { available_quantity: { $gt: 0 } },
+          { negative_stock: true },
+        ],
+      });
+      expect(result.data.map((row) => [row.item_name, row.track_inventory])).toEqual([
+        ['Dish 0', false],
+        ['Dish 1', false],
+      ]);
+    });
     test('returns error when missing categoryId', async () => {
       const r = await repo.getItemsByCategoryId('');
       expect(r.status).toBe(false);
@@ -1712,10 +1733,32 @@ describe('ItemRepository', () => {
     test('updates stock', async () => {
       const r = await repo.updateStock(FAKE_ID, 5);
       expect(r.modifiedCount).toBe(1);
+      expect(col.updateOne).toHaveBeenCalledWith(
+        { _id: FAKE_ID },
+        { $inc: { available_quantity: 5 }, $set: { updated_date: expect.any(Date) } }
+      );
     });
     test('rethrows error', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
       await expect(repo.updateStock(FAKE_ID, 5)).rejects.toThrow('fail');
+    });
+  });
+
+  describe('deductStockIfAvailable sync timestamp', () => {
+    test('stamps the same atomic write as the guarded stock deduction', async () => {
+      col.findOneAndUpdate = jest.fn().mockResolvedValue({ _id: FAKE_ID, available_quantity: 8 });
+      const result = await repo.deductStockIfAvailable(FAKE_ID, 2);
+      expect(result.available_quantity).toBe(8);
+      expect(col.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: FAKE_ID, available_quantity: { $gte: 2 } }),
+        { $inc: { available_quantity: -2 }, $set: { updated_date: expect.any(Date) } },
+        { returnDocument: 'after' }
+      );
+    });
+    test('does not retry an unavailable deduction with an unguarded write', async () => {
+      col.findOneAndUpdate = jest.fn().mockResolvedValue(null);
+      expect(await repo.deductStockIfAvailable(FAKE_ID, 2)).toBeNull();
+      expect(col.updateOne).not.toHaveBeenCalled();
     });
   });
 
@@ -1865,6 +1908,32 @@ describe('ItemRepository', () => {
       expect(match).toContain('"kiosk"');
       expect(match).not.toContain('"online"');
       expect(match).not.toContain('ecommerce');
+    });
+
+    test('Captain distinguishes untracked dishes, counted stock and a kitchen hold', async () => {
+      const branch = { _id: FAKE_ID, license: FAKE_ID, online_ordering: {} };
+      jest.spyOn(repo, '_storefrontBranch').mockResolvedValue(branch);
+      const rows = [false, 'false', true, undefined, false].map((track_inventory, i) => ({
+        id: String(i),
+        name: 'Dish ' + i,
+        track_inventory,
+        negative_stock: false,
+        available_quantity: 0,
+      }));
+      Object.assign(rows[4], {
+        sold_out_on: new Date(),
+        available_quantity: 3,
+        negative_stock: true,
+      });
+      col.aggregate.mockReturnValue(mkAgg([{ category_name: 'Food', items: rows }]));
+      const result = await repo.storefront({ channel: salesChannels.CHANNEL.TABLESIDE });
+      expect(result.status).toBe(true);
+      expect(col.aggregate.mock.calls[0][0][1].$group.items.$push.track_inventory).toBe(
+        '$track_inventory'
+      );
+      const items = result.data.products.flatMap((group) => group.items);
+      expect(items.map((item) => item.negative_stock)).toEqual([true, true, false, false, false]);
+      expect(items[4]).toMatchObject({ sold_out_today: true, available_quantity: 0 });
     });
 
     test('a WAITER sees the shop catalogue, not the online subset', async () => {

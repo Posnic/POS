@@ -698,7 +698,6 @@
   "Template saved successfully": "A sablon sikeresen mentve",
   "Template updated successfully": "A sablon sikeresen frissítve",
   "Templates retrieved successfully": "Sikeresen letöltött sablonok",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Köszönjük elfelejtett jelszókérését. Ha ez az e-mail cím létezik adatbázisunkban, hamarosan e-mailt kap erre a címre. Ha néhány pillanaton belül nem kapja meg a jelszó-visszaállítási üzenetet, kérjük, ellenőrizze a spam mappát.",
   "Thanks for the feedback.": "Köszönöm a visszajelzést.",
   "That AI Assist action is disabled.": "Ez a AI Assist művelet le van tiltva.",
   "That branch already has items - nothing was copied": "Ennek az ágnak már vannak elemei - semmit sem másoltak",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "A tétel nem található, vagy az eladási ár megmarad. Tekintse át az Árak szerkesztése menüpontban.",
   "Branch access required": "Fiókhozzáférés szükséges Fi",
   "Branch and supported language required": "óktelep és támogatott nyelv szükséges",
-  "Password must contain between 5 and 20 characters": "A jelszónak 5 és 20 karaktert kell tartalmaznia",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Alternatív egységeket támogatnak a szokásos pultértékesítéshez. Használja az értékesítési csatorna alapegységét.",
   "Audience choices": "Közönség választása",
   "Choose a table first.": "Először válasszon egy táblát.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Az aktuális munkamenet nem terjed ki mindkét összehasonlítási időszakra.",
   "Your role needs sales and receipt reprint permission.": "A szerepkörének értékesítési és nyugta újranyomtatási engedélyre van szüksége.",
   "AI Assist access changed.": "AI Assist hozzáférés megváltozott.",
-  "Invalid knowledge page.": "Érvénytelen tudáslap."
+  "Invalid knowledge page.": "Érvénytelen tudáslap.",
+  "Password must contain between 8 and 20 characters": "A jelszónak 8 és 20 karaktert kell tartalmaznia",
+  "This reset link has expired or was already used. Request a new link.": "Ez a visszaállítási link lejárt, vagy már használták. Kérjen új linket.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Használjon 8-20 karaktert, szóköz nélkül az elején vagy a végén.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ha egy fiók használja ezt az e-mail címet, küldünk egy jelszó-visszaállítási linket. Ellenőrizze a beérkező levelek és a spam mappát.",
+  "Supplier invoice number must be text of at most 100 characters.": "A szállítói számlaszám legfeljebb 100 karakterből álló szövegnek kell lennie.",
+  "Branch settings unavailable. Refresh before returning stock.": "A fiókbeállítások nem érhetők el. A készlet visszaküldése előtt frissítse.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "A demo termékeket és a kapcsolódó értékesítéseket eltávolították, beleértve a vegyes értékesítést is. Kezdheti saját termékeivel.",
+  "Enter a valid non-negative purchase rate.": "Adjon meg egy érvényes, nem negatív vásárlási arányt.",
+  "Purchase not found in this branch.": "A vásárlás nem található ebben a bankfiókban."
 }

@@ -698,7 +698,6 @@
   "Template saved successfully": "Teimpléad sábháilte",
   "Template updated successfully": "Teimpléad nuashonraithe",
   "Templates retrieved successfully": "Teimpléid aisghabhadh",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Go raibh maith agat as d'iarratas ar phasfhocal dearmadta. Má tá an seoladh ríomhphoist sin inár mbunachar sonraí, gheobhaidh tú ríomhphost chuig an seoladh sin go luath. Mura bhfaigheann tú an teachtaireacht athshocraithe pasfhocal laistigh de chúpla nóiméad, seiceáil d'fhillteán spam.",
   "Thanks for the feedback.": "Go raibh maith agat as an aiseolas.",
   "That AI Assist action is disabled.": "Tá an gn AI Assist íomh sin faoi mhíchumas.",
   "That branch already has items - nothing was copied": "Tá míreanna ag an bhrainse sin cheana féin - níor cóipeáil",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Mír nach bhfuarthas nó coimeádtar praghas díola. Déan athbhreithniú air i Eagar praghsanna",
   "Branch access required": "Teastaíonn rochtain bra",
   "Branch and supported language required": "inse agus teanga tacaithe ag teastáil",
-  "Password must contain between 5 and 20 characters": "Caithfidh idir 5 agus 20 carachtar a bheith i bhfocal faire",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Tacaítear le haonaid mhalartacha le haghaidh gnáth-dhíolacháin Úsáid an bunaonad don chainéal díola seo.",
   "Audience choices": "Roganna lucht féachana",
   "Choose a table first.": "Roghnaigh tábla ar dtús.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Ní chlúdaíonn do sheisiún reatha an dá thréimhse comparáide.",
   "Your role needs sales and receipt reprint permission.": "Teastaíonn cead díolacháin agus athphriontála admháil ó do ról.",
   "AI Assist access changed.": "AI Assist athraigh rochtain.",
-  "Invalid knowledge page.": "Leathanach eolais neamhbhailí."
+  "Invalid knowledge page.": "Leathanach eolais neamhbhailí.",
+  "Password must contain between 8 and 20 characters": "Caithfidh idir 8 agus 20 carachtar a bheith i bhfocal faire",
+  "This reset link has expired or was already used. Request a new link.": "Tá an nasc athshocraithe seo in éag nó úsáideadh é cheana féin. Iarr nasc nua.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Úsáid carachtar 8-20, gan spásanna ag an tús nó ag deireadh.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Má úsáideann cuntas an seoladh ríomhphoist seo, seolfaimid nasc athshocraithe pasfhocal. Seiceáil do bhosca isteach agus fillteán spam.",
+  "Supplier invoice number must be text of at most 100 characters.": "Caithfidh uimhir sonrasc soláthróra a bheith ina téacs de 100 carachtar ar a mhé",
+  "Branch settings unavailable. Refresh before returning stock.": "Socruithe brainse ar fáil. Athnuachan sula dtugann tú stoc ar ais.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Tá táirgí taispeána agus díolacháin ghaolmhara bainte, lena n-áirítear díolacháin mhe Is féidir leat tosú le do tháirgí féin.",
+  "Enter a valid non-negative purchase rate.": "Cuir isteach ráta ceannaigh bailí neamh-dhiúltach.",
+  "Purchase not found in this branch.": "Níl ceannach le fáil sa bhrainse seo."
 }

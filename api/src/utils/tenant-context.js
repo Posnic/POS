@@ -168,7 +168,9 @@ async function attachTenantContext(req, user) {
           {
             _id: userId,
             license: licenseId,
-            'branch_access.branch_id': branchId,
+            ...(require('./account-authority').installationOwner(user)
+              ? { usertype: 'super_admin' }
+              : { 'branch_access.branch_id': branchId }),
           },
           { projection: { _id: 1 } }
         )
@@ -176,9 +178,11 @@ async function attachTenantContext(req, user) {
   ]);
 
   if (!branch || !persistedUser) {
-    throw new TenantContextError(
-      'The selected branch is not available for the current user and license'
+    const error = new TenantContextError(
+      'The selected branch is unavailable. Choose an authorized branch or sign in again.'
     );
+    error.code = 'BRANCH_UNAVAILABLE';
+    throw error;
   }
 
   const branchName = String(branch.branch_name || '').trim();

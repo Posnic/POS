@@ -698,7 +698,6 @@
   "Template saved successfully": "Шаблонот успешно зачуван",
   "Template updated successfully": "Шаблонот успешно ажуриран",
   "Templates retrieved successfully": "Успешно преземени шаблони",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Ви благодариме за вашето барање за заборавена лозинка. Ако таа е-адреса постои во нашата база на податоци, наскоро ќе добиете е-пошта на таа адреса. Ако не ја добиете пораката за ресетирање на лозинката во рок од неколку моменти, ве молиме проверете ја вашата папка за спам.",
   "Thanks for the feedback.": "Ви благодариме за повратните информации.",
   "That AI Assist action is disabled.": "Таа AI Assist акција е оневозможена.",
   "That branch already has items - nothing was copied": "Таа гранка веќе има предмети - ништо не беше копирано",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Предметот не е пронајден или продажната цена се одржува. Прегледајте го во Уреди цени.",
   "Branch access required": "Потребен е пристап до филијал",
   "Branch and supported language required": "ата Потребен е гранка и поддржан јазик",
-  "Password must contain between 5 and 20 characters": "Лозинката мора да содржи помеѓу 5 и 20 знаци",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Алтернативни единици се поддржани за обична продажба на шалтер. Користете ја основната единица за овој продажен канал.",
   "Audience choices": "Избор на публиката",
   "Choose a table first.": "Најпрво изберете табела.",
@@ -1230,5 +1228,14 @@
   "Your current session does not cover both comparison periods.": "Вашата тековна сесија не ги опфаќа двата периоди за споредба.",
   "Your role needs sales and receipt reprint permission.": "На вашата улога е потребна дозвола за продажба и препечатување на потврда.",
   "AI Assist access changed.": "AI Assist Пристапот е променет.",
-  "Invalid knowledge page.": "Невалидна страница за знаење."
+  "Invalid knowledge page.": "Невалидна страница за знаење.",
+  "Password must contain between 8 and 20 characters": "Лозинката мора да содржи помеѓу 8 и 20 знаци",
+  "This reset link has expired or was already used. Request a new link.": "Оваа врска за ресетирање истече или веќе беше користена. Побарајте нова врска.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Користете 8-20 знаци, без празни места на почетокот или крајот.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ако некоја сметка ја користи оваа адреса за е-пошта, ќе испратиме врска за ресетирање на лозинката. Проверете го вашето сандаче и папката за спам.",
+  "Supplier invoice number must be text of at most 100 characters.": "Бројот на фактурата на добавувачот мора да биде текст од најмногу 100 знаци.",
+  "Branch settings unavailable. Refresh before returning stock.": "Прилагодувањата на гранката недостапни. Освежете пред да ги вратите залихите.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо производите и поврзаната продажба се отстранети, вклучувајќи мешана продажба. Можете да започнете со вашите сопствени производи.",
+  "Enter a valid non-negative purchase rate.": "Внесете валидна ненегативна стапка на купување.",
+  "Purchase not found in this branch.": "Купувањето не е пронајдено во оваа гранка."
 }

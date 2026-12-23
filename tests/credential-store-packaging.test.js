@@ -28,7 +28,7 @@ const ROOT = path.join(__dirname, '..');
 const pkg = require('../package.json');
 
 /* Modules that are required from both sides of the asar boundary. */
-const NEEDED_BOTH_SIDES = ['src/credentials-store.js', 'src/local-crypto.js'];
+const NEEDED_BOTH_SIDES = ['src/credentials-store.js', 'src/local-crypto.js', 'src/windows-database-key.js', 'src/windows-database-key.ps1'];
 
 test('the credential modules ship in resources/, beside the code that requires them', () => {
   const extra = pkg.build.extraResources

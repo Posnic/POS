@@ -1,0 +1,108 @@
+# Updates from POSNIC
+
+Shop administrators open **Extensions** to see available updates automatically,
+then choose **View updates**. **Install or update** also checks when opened and
+provides **Check for updates** for an explicit retry.
+Installed versions and available versions appear together. **Update** downloads
+the signed ZIP, verifies its catalogue hash, package signature, identity and host
+capabilities, then queues activation on the next normal restart. No ZIP selection
+or separate installer is needed. Finish open transactions before closing POSNIC.
+Interrupted/invalid downloads leave the current version and shop data unchanged.
+
+POSNIC's existing Updates screen downloads application releases only after the
+owner chooses Download. New/unset install-on-close preferences default off;
+explicitly saved install-on-close settings remain honored after a manual download.
+An installed extension no longer blocks every release: a fresh signed catalogue
+must explicitly support its current version on the exact target POSNIC version.
+All local shop profiles are checked, including inactive shops. The decision is
+checked again before installation and after backup. Unknown,
+expired or incompatible declarations prevent installation. Automatic app checks
+and installation-on-close continue to follow existing saved preferences. This
+does not silently opt users into extension installation.
+
+## Publishing
+
+Cloud-connected desktop profiles use their existing `posnic-cloud.json` device
+identity to request `/v1/extension-releases/catalogue` from the authorized HTTPS
+gateway. The server returns independently signed catalogues for entitled
+extensions. Packages are stored under an extension-specific private S3 prefix
+and streamed through the authenticated gateway. Device credentials are sent only
+to that gateway's extension-release routes, never to S3, arbitrary signed URLs,
+extension frames or the browser. Redirects are refused. An authentication or
+network failure does not fall back to public delivery.
+
+Gateway supplies the private **Publish private extension to S3** action and
+publisher command. Its rollout requires private-prefix protection, publisher
+configuration, customer entitlements and an approved signed package. These are
+cloud control records, not business-data sync lanes. Each shop profile reads
+its own credentials and caches its own verified catalogue. No other profile's
+entitlements or credentials are reused. Installed extensions work offline;
+failed checks leave the tools visible and show a retry message.
+
+The separate unmounted private owner-library service is unchanged. This device
+update channel does not grant owner/source-library access or download rights to
+another customer's products.
+
+For installations without a cloud connection, the default public HTTPS catalogue
+is `https://raw.githubusercontent.com/Posnic/POS/main/updates/extensions-stable.json`.
+Custom distributions can change `src/extension-update-channel.json` before
+building the desktop distribution, or provision `POSNIC_EXTENSION_UPDATE_FEED`
+on a managed host. Customers do not enter URLs or signing keys. The checked-in
+channel must have its signed catalogue published before rollout.
+Both Electron and the API receive the channel file in the package. Existing
+extension publisher trust (`POSNIC_EXTENSIONS_PUBLIC_KEY[_FILE]`) verifies it.
+
+The unsigned input is:
+
+```json
+{
+  "schemaVersion": 1,
+  "expiresAt": "2027-01-01T00:00:00Z",
+  "extensions": [
+    {
+      "id": "example.deliveries",
+      "version": "1.1.0",
+      "posnicVersions": ">=1.9.4 <2",
+      "url": "https://publisher.example/packages/deliveries-1.1.0.zip",
+      "sha256": "<SHA-256 of the complete signed ZIP>"
+    }
+  ],
+  "appReleases": [
+    {
+      "version": "1.9.5",
+      "extensions": [{ "id": "example.deliveries", "versions": ">=1.1.0 <2" }]
+    }
+  ]
+}
+```
+
+Generate the envelope using `scripts/sign-extension-update-feed.cjs input.json
+output.json` with `POSNIC_EXTENSION_FEED_SIGNING_KEY_FILE` pointing to the
+publisher's existing private signing key. Publish immutable signed ZIPs first,
+then the signed catalogue; set exact versions only after compatibility testing.
+URLs must serve HTTPS directly without redirects. Downloads are bounded and
+timeout after 60 seconds. Publish renewed catalogues before expiry. No private
+key or customer data belongs in either the catalogue or release assets.
+
+## Scope and rollout
+
+Checks and requests require an authorized shop administrator. Only extensions
+installed for that branch are listed or updateable. Activation reuses the existing
+journal, previous version pointer and database migration path. Signed package
+files, compatibility cache and update queue belong to this installation and are
+not synced to another till; other tills independently check the same channel.
+Existing business-data sync is unchanged and print/payment jobs are not replayed.
+
+Old executables cannot gain this flow merely by publishing an extension. A first
+compatible desktop release containing the updater is required. Legacy asset-only
+updates remain guarded; these changes enable the full signed installer update path.
+Publishing the feed and a tested signed desktop release are separate rollout steps.
+
+## Verification
+
+Local tests cover catalogue signatures, expiry, download size, HTTPS, package
+hash failure, real signed ZIP staging, persisted activation requests, refusal of
+duplicate queued updates, unchanged current pointers, per-shop UI changes,
+compatibility rechecks, backup ordering and existing update preferences.
+No production feed, customer restart or platform installer is exercised by these
+tests. Do not describe the client rollout as complete before testing those.

@@ -54,7 +54,7 @@ test('power guidance covers AC/DC and preserves unknowns without claiming settin
   assert.match(bad,/separate Posnic printer keep-alive/);
 });
 test('power parser accepts localized labels and reports command failure as unknown', {skip:!windows}, () => {
-  const fn=script.slice(script.indexOf('function Read-PowerSetting'),script.indexOf('try {\n    $request'));
+  const fn=script.slice(script.indexOf('function Read-PowerSetting'),script.indexOf('function Invoke-QueueInspection'));
   const got=ps(`function powercfg.exe { $global:LASTEXITCODE=0; 'Minimum: 0x00000000'; 'Maximum: 0xffffffff'; 'Netzbetrieb: 0x00000000'; 'Batterie: 0x00000001' };
 `+fn+"\nRead-PowerSetting 'a' 'b' | ConvertTo-Json -Compress",{});
   assert.deepEqual(got,{ac:0,dc:1});
@@ -77,4 +77,26 @@ test('Hardware Manager renders power guidance and discovery states as text', asy
     assert.match(w.document.getElementById('wrHealth').textContent,/ambiguous/);
     assert.equal(w.document.getElementById('windowsRecovery').style.display,'block');
   } finally {dom.window.close();}
+});
+
+test('fresh CIM lookups use a literal printer key, filter USB devices and discard stale results', {skip:!windows}, () => {
+  const helpers = script.slice(script.indexOf('function Read-PrinterQueue'), script.indexOf('function Invoke-QueueInspection'));
+  const got = ps(helpers + `
+function Get-CimInstance {
+  param($ClassName, $InputObject, $Property, $Filter)
+  if ($InputObject) { return [pscustomobject]@{Name=$InputObject.DeviceID;PortName='USB004'} }
+  if ($ClassName -ne 'Win32_PnPEntity' -or $Filter -notmatch 'Present') { throw 'unexpected scan' }
+  [pscustomobject]@{DeviceID='USBPRINT\\A';Present=$true}
+  [pscustomobject]@{DeviceID='USBPRINT\\B';Present=$false}
+  [pscustomobject]@{DeviceID='SWD\\C';Present=$true}
+}
+function Get-PnpDevice { throw 'unexpected fallback' }
+$queue = Read-PrinterQueue "Till 'West'"
+$first = @(Read-PresentUsbIds)
+function Get-CimInstance { @() }
+function Get-PnpDevice { [pscustomobject]@{InstanceId='USBPRINT\\D'} }
+@{printer=$queue.Name;first=$first;second=@(Read-PresentUsbIds)} | ConvertTo-Json -Compress`, {});
+  assert.equal(got.printer, "Till 'West'");
+  assert.deepEqual(got.first, ['USBPRINT\\A']);
+  assert.deepEqual(got.second, ['USBPRINT\\D']);
 });

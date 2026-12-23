@@ -467,7 +467,7 @@
         document.getElementById('setFrequency').value =
             config.checkFrequency === 'weekly' ? 'weekly' : 'daily';
         document.getElementById('frequencyRow').classList.toggle('disabled', !auto);
-        document.getElementById('setInstallOnQuit').checked = config.installOnQuit !== false;
+        document.getElementById('setInstallOnQuit').checked = config.installOnQuit === true;
 
         const channel = config.channel === 'beta' ? 'beta' : 'stable';
         document.getElementById('setChannel').value = channel;

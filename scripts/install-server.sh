@@ -2,7 +2,7 @@
 #
 # Install Posnic on your own server.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Posnic/POS/develop/scripts/install-server.sh | bash
+#   Download and review the matching installer, then run it from a private terminal.
 #
 # or, having cloned the repository:
 #
@@ -36,15 +36,163 @@ PORT="${POSNIC_PORT:-3000}"
 MONGO_PORT="${POSNIC_MONGO_PORT:-27017}"
 DB_NAME="${POSNIC_DB:-Posnic}"
 REPO="${POSNIC_REPO:-https://github.com/Posnic/POS.git}"
-BRANCH="${POSNIC_BRANCH:-develop}"
+BRANCH="${POSNIC_BRANCH:-main}"
 
 say()  { echo ""; echo "==> $*"; }
 info() { echo "    $*"; }
 die()  { echo ""; echo "  STOPPED: $*" >&2; [ -n "${2:-}" ] && echo "  -> $2" >&2; exit 1; }
 
+# Installer helpers (also exercised without root by the shell regression).
+check_checkout_branch() {
+  [ -e "$APP_DIR/.git" ] || return 0
+  [ -d "$APP_DIR/.git" ] || die "expected a standalone checkout"
+  local current
+  current=$(git -C "$APP_DIR" branch --show-current) || die "cannot verify the installed branch"
+  [ -n "$current" ] && [ "$current" = "$BRANCH" ] || die "the checkout branch differs from POSNIC_BRANCH" "Use a freshly reviewed installer from the current branch and specify POSNIC_BRANCH explicitly."
+}
+
+check_install_files() {
+  if [ -L "$ENV_FILE" ] || [ -L "$UNIT_FILE" ] || [ -L "$OWNER_DIR/owner.txt" ]; then
+    die "linked or masked installation file" "Review the service, api/.env and owner file with the administrator. Nothing will be unmasked."
+  fi
+  local file
+  for file in "$ENV_FILE" "$UNIT_FILE" "$OWNER_DIR/owner.txt"; do
+    if [ -e "$file" ] && { [ ! -f "$file" ] || [ ! -s "$file" ]; }; then
+      die "damaged installation file $file" "Restore the original file from a verified backup before retrying. Keep the database and owner intact."
+    fi
+  done
+  if [ ! -e "$ENV_FILE" ] && { [ -e "$UNIT_FILE" ] || [ -e "$OWNER_DIR/owner.txt" ]; }; then
+    die "existing installation is missing api/.env" "Restore the original api/.env from a verified backup. Do not regenerate keys."
+  fi
+  if [ -f "$UNIT_FILE" ] && ! grep -Eq '^[[:space:]]*ExecStart=.+$' "$UNIT_FILE"; then
+    die "incomplete posnic.service" "Have the administrator verify and restore the original unit before retrying."
+  fi
+}
+
+# Stage on the destination filesystem, flush data and metadata before visibility,
+# then persist the directory entry. A failed retry never replaces a live file.
+publish_file() (
+  set -e
+  local target="$1" mode="$2" owner="$3" tmp
+  shift 3
+  tmp=$(mktemp -- "${target}.install.XXXXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
+  "$@" > "$tmp" || die "could not stage $target"
+  [ -s "$tmp" ] || die "empty installer output for $target"
+  chmod "$mode" "$tmp"
+  chown "$owner" "$tmp"
+  sync -f "$tmp" || die "could not flush staged file for $target"
+  mv -nT -- "$tmp" "$target"
+  [ ! -e "$tmp" ] || die "$target changed during installation" "Review the original file before retrying."
+  sync -f "$(dirname "$target")" || die "could not confirm durable installation of $target" "Check disk health and verify the file before retrying."
+)
+
+check_service_path() {
+  local fragment working command_line
+  fragment=$(systemctl show posnic -p FragmentPath --value) || die "cannot inspect posnic.service"
+  working=$(systemctl show posnic -p WorkingDirectory --value) || die "cannot inspect Posnic working directory"
+  command_line=$(systemctl show posnic -p ExecStart --value) || die "cannot inspect Posnic start command"
+  if [[ ! "$command_line" =~ argv\[\]=/[^[:space:]]*/node[[:space:]]+server\.js[[:space:]]*\; ]] ||
+     [ "$fragment" != "$UNIT_FILE" ] || [ "$working" != "$APP_DIR/api" ] ||
+     ! grep -Eq '^ExecStart=/[^[:space:]]*/node[[:space:]]+server\.js[[:space:]]*$' "$UNIT_FILE"; then
+    die "posnic.service does not match this installation" "Verify the unit, ExecStart and POSNIC_DIR before retrying. Keep existing files."
+  fi
+}
+
+# Only accept an HTTP response bracketed by the same new service invocation.
+# A different listener, including a previous process, cannot certify an update.
+serving_instance() {
+  local invocation pid listeners cwd
+  invocation=$(systemctl show posnic -p InvocationID --value) || return 1
+  [ -n "$invocation" ] && [ "$invocation" != "$previous" ] || return 1
+  pid=$(systemctl show posnic -p MainPID --value) || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  cwd=$(readlink -e "/proc/$pid/cwd") || return 1
+  [ "$cwd" = "$APP_DIR/api" ] || return 1
+  listeners=$(ss -H -ltnp "sport = :$PORT") || return 1
+  # Refuse ambiguous shared listeners and unavailable process information.
+  awk -v pid="$pid" '
+    { if (!index($0, "pid=" pid ",") || gsub(/pid=/, "") != 1) exit 1 }
+    END { if (!NR) exit 1 }
+  ' <<< "$listeners" || return 1
+  printf '%s/%s' "$invocation" "$pid"
+}
+
+wait_for_login() {
+  local attempt code=000 state=unknown before after
+  for ((attempt=1; attempt<=30; attempt++)); do
+    state=$(systemctl is-active posnic) || :
+    code=000
+    if [ "$state" = active ] && before=$(serving_instance); then
+      if code=$(curl --noproxy '*' -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:${PORT}/public/login.html"); then
+        if [ "$code" = 200 ] && after=$(serving_instance) && [ "$before" = "$after" ]; then
+          return 0
+        fi
+      else
+        code=000
+      fi
+    fi
+    # Probe promptly at first. Allow cold hosts 114 seconds of total sleep
+    # across 30 attempts, keeping the same bounded HTTP and identity checks.
+    if [ "$attempt" -le 15 ]; then
+      sleep 2
+    elif [ "$attempt" -lt 30 ]; then
+      sleep 6
+    fi
+  done
+  die "Posnic login not ready after 30 attempts (service ${state:-unknown}, port $PORT, HTTP $code)" \
+      "Verify the new service PID owns the port. Check systemctl status posnic and journalctl -u posnic -n 50 --no-pager. Keep api/.env and the owner file."
+}
+
+activate_service() {
+  local previous
+  systemctl daemon-reload || die "systemd reload failed" "Check systemctl status posnic."
+  check_service_path
+  previous=$(systemctl show posnic -p InvocationID --value) || die "cannot inspect the previous Posnic invocation"
+  systemctl enable posnic || die "could not enable posnic" "Check systemctl status posnic."
+  sync -f /etc/systemd/system || die "could not flush service configuration"
+  systemctl restart posnic || die "could not restart posnic" "Check systemctl status posnic and journalctl -u posnic -n 50 --no-pager."
+  wait_for_login
+}
+# End installer helpers
+
 [ "$(id -u)" = "0" ] || die "run this with sudo" "sudo ./scripts/install-server.sh"
 
 # --------------------------------------------------------------- the machine
+
+# Protect the checkout and per-install secrets from simultaneous installer runs.
+exec 9>/run/lock/posnic-source-install.lock
+flock 9
+
+ENV_FILE="$APP_DIR/api/.env"
+UNIT_FILE=/etc/systemd/system/posnic.service
+OWNER_DIR="${POSNIC_OWNER_DIR:-/var/lib/posnic-first-owner}"
+check_install_files
+check_checkout_branch
+# Reject an explicit repeat before touching the service, packages or checkout.
+if [ "${POSNIC_WIZARD:-0}" = 1 ]; then
+  if [ -e "$UNIT_FILE" ] || [ -e "$OWNER_DIR/owner.txt" ] ||
+     { [ -f "$ENV_FILE" ] && grep -qx 'POSNIC_SETUP_COMPLETE=1' "$ENV_FILE"; }; then
+    die "setup is already complete" "Start the existing shop or use the normal update procedure."
+  fi
+fi
+if [ -f "$UNIT_FILE" ]; then
+  systemctl daemon-reload || die "cannot reload the existing service"
+  check_service_path
+fi
+
+fresh=0
+if [ ! -f "$ENV_FILE" ]; then
+  fresh=1
+  [ ! -e "$ENV_FILE.setup-backup" ] || die "missing configuration" "Restore the original api/.env before retrying."
+fi
+if [ "$fresh" = 1 ]; then
+  [ -t 1 ] && [ -t 0 ] || die "wizard requires a private interactive terminal"
+  [ "$PORT" = 3000 ] && [ "$MONGO_PORT" = 27017 ] || die "for custom ports use the source setup command"
+  info "This installer installs Node and MongoDB and enables a local Posnic service."
+  read -r -p "Continue with these system changes? [y/N] " consent
+  case "$consent" in y|Y) ;; *) die "installation cancelled" ;; esac
+fi
 
 say "Checking the machine"
 
@@ -74,7 +222,7 @@ say "Installing what Posnic needs"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq curl gnupg git ca-certificates >/dev/null
+apt-get install -y -qq curl gnupg git ca-certificates iproute2 >/dev/null
 
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   info "Node.js 22"
@@ -110,6 +258,7 @@ info "mongod is running"
 say "Fetching Posnic"
 
 if [ -d "$APP_DIR/.git" ]; then
+  check_checkout_branch
   info "already at $APP_DIR - updating"
   git -C "$APP_DIR" fetch --quiet origin "$BRANCH"
   git -C "$APP_DIR" checkout --quiet "$BRANCH"
@@ -130,46 +279,69 @@ info "built"
 
 # ------------------------------------------------------------------- secrets
 
-say "Secrets"
-
-ENV_FILE="$APP_DIR/api/.env"
-if [ -f "$ENV_FILE" ]; then
-  info "api/.env already exists - left alone"
-else
-  # Generated here, on this machine. Posnic refuses to start with placeholders
-  # on purpose: every installation once shared one signing key, and anybody who
-  # read the source could mint a session for any till.
-  sudo -u "$APP_USER" node -e '
-    const c = require("crypto");
-    const hex = (n) => c.randomBytes(n).toString("hex");
-    console.log([
-      "# Generated on this machine at install. Keep it, and keep it private:",
-      "# losing it signs everyone out; leaking it lets somebody forge a login.",
-      "JWT_SECRET=" + hex(48),
-      "SESSION_SECRET=" + hex(48),
-      "ENCRYPTION_KEY=" + hex(16),
-      "ENCRYPTION_IV=" + hex(8),
-      "KIOSK_API_KEY=" + hex(32),
-      "POSNIC_KEY=" + hex(24),
-      "POSNIC_SECRET=" + hex(24),
-      "MONGODB_URI=mongodb://127.0.0.1:'"$MONGO_PORT"'/'"$DB_NAME"'",
-      "PORT='"$PORT"'",
-      "NODE_ENV=production",
-      "",
-    ].join("\n"));' > "$ENV_FILE"
-  chmod 600 "$ENV_FILE"
-  chown "$APP_USER":"$APP_USER" "$ENV_FILE"
-  info "generated api/.env"
+# Ordinary first install. Do not generate a default account or fall back on cancellation.
+if [ "$fresh" = 1 ]; then
+  [ ! -e "$ENV_FILE" ] || die "configuration changed during installation"
+  say "Open private setup"
+  sudo -u "$APP_USER" node "$APP_DIR/scripts/setup-server.js" --installer ||
+    die "setup stopped" "Preserve any configuration and records. Review before retrying."
 fi
+say "Secrets"
+check_install_files
+[ -s "$ENV_FILE" ] || die "configuration missing" "Restore the verified configuration before continuing."
 
 # ------------------------------------------------------------------- service
 
+# Provision locally before the browser sign-in surface starts.
+# Parse without sourcing shell commands or printing configuration values.
+PORT=$(sudo -u "$APP_USER" node -e '
+  const env = require(process.argv[1] + "/api/node_modules/dotenv").parse(require("fs").readFileSync(process.argv[2]));
+  for (const key of ["JWT_SECRET","SESSION_SECRET","ENCRYPTION_KEY","ENCRYPTION_IV","POSNIC_KEY","POSNIC_SECRET","MONGODB_URI","PORT"]) {
+    if (!env[key]?.trim()) process.exit(1);
+  }
+  if (!/^[0-9]+$/.test(env.PORT) || +env.PORT < 1 || +env.PORT > 65535) process.exit(1);
+  console.log(env.PORT);
+' "$APP_DIR" "$ENV_FILE") || die "incomplete or unreadable api/.env" "Restore the original configuration from a verified backup before retrying."
+
+# Ordinary update detection. No remote route or implicit credential generation.
+private_console() { [ -t 0 ] && [ -t 1 ]; }
+shop_state() {
+  local owner=absent
+  if [ -e "$OWNER_DIR/owner.txt" ]; then owner=present; fi
+  sudo -u "$APP_USER" node "$APP_DIR/scripts/setup-status.js" "$DB_NAME" "$MONGO_PORT" "$owner"
+}
+setup_if_needed() {
+  local state answer
+  state=$(shop_state) || die "cannot verify the shop" "Preserve the original database and configuration. Resolve the reported issue first."
+  case "$state" in
+    ready) return 0 ;;
+    empty) ;;
+    *) die "unknown setup status" "Check the installed source revision." ;;
+  esac
+  [ "$fresh" = 0 ] || die "setup did not create a verified shop"
+  private_console || die "shop setup required" "Run this same installer interactively in a private terminal. No owner was created."
+  info "No shop found in the configured database. Verify your backup and stop other writers."
+  read -r -p "Stop Posnic and start private setup for this empty shop? [y/N] " answer
+  case "$answer" in y|Y) ;; *) die "setup cancelled" ;; esac
+  if [ -f "$UNIT_FILE" ]; then
+    systemctl stop posnic || die "could not stop the existing service"
+  fi
+  [ "$(shop_state)" = empty ] || die "shop state changed" "Keep the service stopped and review the database."
+  sudo -u "$APP_USER" node "$APP_DIR/scripts/setup-server.js" --installer --existing-service ||
+    die "setup stopped" "Preserve api/.env and records. Review the installation before restarting Posnic."
+  [ "$(shop_state)" = ready ] || die "setup could not be verified" "Keep the service stopped and review the shop."
+}
+setup_if_needed
+sign_in_hint="Use the existing shop administrator login."
 say "Running it as a service"
 
 # systemd rather than a process manager: it is already on the machine, it
 # restarts on boot without another daemon to remember, and journalctl is where
 # a Linux administrator will look first.
-cat > /etc/systemd/system/posnic.service <<UNIT
+if [ -f "$UNIT_FILE" ]; then
+  info "existing posnic.service retained"
+else
+  publish_file "$UNIT_FILE" 644 root:root cat <<UNIT
 [Unit]
 Description=Posnic point of sale
 After=network.target mongod.service
@@ -194,20 +366,9 @@ ReadWritePaths=${APP_DIR}
 [Install]
 WantedBy=multi-user.target
 UNIT
-
-systemctl daemon-reload
-systemctl enable --now posnic >/dev/null 2>&1
-sleep 5
-
-if ! systemctl is-active --quiet posnic; then
-  die "Posnic did not start" "journalctl -u posnic -n 50 --no-pager"
 fi
 
-CODE=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "http://127.0.0.1:${PORT}/public/login.html" || echo 000)
-[ "$CODE" = "200" ] || die "the service is up but not serving (HTTP ${CODE})" \
-  "journalctl -u posnic -n 50 --no-pager"
-
-IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+activate_service
 
 cat <<DONE
 
@@ -215,9 +376,10 @@ cat <<DONE
    Posnic is running.
 
      on this machine   http://127.0.0.1:${PORT}/public/login.html
-     on your network   http://${IP:-<this server>}:${PORT}/public/login.html
+     other devices     Configure HTTPS first. See docs/SELF_HOSTING.md.
 
-   Open it and the setup wizard will create your shop.
+   $sign_in_hint
+   Existing shops use their current credentials.
   ─────────────────────────────────────────────────────────────
 
   THREE THINGS STILL TO DO. None of them are optional on a real shop:
@@ -232,6 +394,6 @@ cat <<DONE
        else. The guide has a mongodump job worth copying.
 
   Service:  systemctl status posnic   |   journalctl -u posnic -f
-  Update:   sudo $0
+  Update:   Review a fresh installer for $BRANCH first. See docs/SELF_HOSTING.md.
 
 DONE

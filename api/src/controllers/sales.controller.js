@@ -1,6 +1,7 @@
 const { branchTimezone } = require('../utils/date-preference');
 const { currencyCode, currencyFractionDigits } = require('../utils/currency-label');
 const { reportableSales, postedSales } = require('../helpers/reportable-sales');
+const accountAuthority = require('../utils/account-authority');
 // src/controllers/sales_controller.js
 const BaseController = require('./base.controller');
 const { clientIp } = require('../utils/client-ip');
@@ -811,6 +812,7 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      salesTeamCounter: true,
       seatingProtocol: true,
     });
   }
@@ -1274,6 +1276,7 @@ class SalesController extends BaseController {
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
       context = await salesService.enrichSaleContext(context);
+      context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       const result = payload.paid_bill_correction
@@ -1511,7 +1514,7 @@ class SalesController extends BaseController {
 
   async delete(req, res, next) {
     try {
-      if (String(req.user?.usertype || req.user?.role || '').toLowerCase() !== 'super_admin') {
+      if (!require('../utils/account-authority').installationOwner(req.user)) {
         return this.error(res, 'Only super admins can hard delete sales', 403);
       }
       if (!this.checkPermission('sales', 'delete', req.user)) {
@@ -3285,8 +3288,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
@@ -3380,8 +3382,7 @@ class SalesController extends BaseController {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
 
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return res.status(403).json({
@@ -3566,8 +3567,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, 'Unauthorized', 403);
@@ -3734,8 +3734,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
@@ -4078,12 +4077,12 @@ class SalesController extends BaseController {
         return this.error(res, branchError, 400);
       }
 
-      // PHP uses ONLY branch_id and updated_date - sales_model.php:3867-3874
+      // Use the business sale date, matching dashboard profit periods.
       const matchConditions = [{ branch_id: { $in: branchIds } }, reportableSales()];
 
-      // PHP uses ONLY updated_date field (line 3871)
+      // Editing a historic sale must not move it into today's report.
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({ updated_date: dateFilter });
+        matchConditions.push({ date: dateFilter });
       }
 
       const match = { $and: matchConditions };
@@ -5783,7 +5782,7 @@ class SalesController extends BaseController {
     try {
       // Validate email
       const email = req.body.email || req.query.email;
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (!email || !(typeof email === 'string' && require('validator').isEmail(email))) {
         return this.error(res, ERROR_MESSAGES.VALID_EMAIL_REQUIRED, 400);
       }
 
@@ -6154,7 +6153,7 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.SALES_ID_REQUIRED, 400);
       }
 
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (!email || !(typeof email === 'string' && require('validator').isEmail(email))) {
         return this.error(res, ERROR_MESSAGES.VALID_EMAIL_REQUIRED, 400);
       }
 
@@ -7126,7 +7125,10 @@ class SalesController extends BaseController {
       const input = req.body;
 
       // Validate email
-      if (!input.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) {
+      if (
+        !input.email ||
+        !(typeof input.email === 'string' && require('validator').isEmail(input.email))
+      ) {
         return this.error(res, ERROR_MESSAGES.VALID_EMAIL_REQUIRED, 400);
       }
 
@@ -7549,6 +7551,9 @@ class SalesController extends BaseController {
           SaleModel,
           staffOrder: Boolean(req.user),
           paperOrder,
+          // qrOrder is guarded by optionalProtect + protectOrKioskKey.
+          // Never derive payment/discount authority from request-body fields.
+          trustedCheckout: true,
         }
       );
 

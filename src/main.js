@@ -1457,6 +1457,30 @@ const assetUpdater = new AssetUpdater({
 });
 const BRAND_FILE = path.join(BRAND_DIR, 'brand.json');
 
+// Desktop workers and windows share one paired agent and its durable decision.
+async function pairedCloudPaused() {
+  if (!fs.existsSync(CLOUD_CONFIG_FILE)) return false;
+  try {
+    const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/cloud-access`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    if (response.status === 404) return false; // previous agent protocol
+    return !response.ok || (await response.json()).cloudPaused !== false;
+  } catch { return true; } // wait for this profile's agent to read its persisted state
+}
+async function observeCloudDenial(response) {
+  if (response.status !== 403 || !fs.existsSync(CLOUD_CONFIG_FILE)) return;
+  const body = await response.clone().json().catch(() => null);
+  if (body?.code !== 'TRIAL_EXPIRED') return;
+  await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/verify-cloud-denial`, {
+    method: 'POST', headers: { 'x-posnic-local': '1' }, signal: AbortSignal.timeout(12000)
+  }).catch(() => {});
+}
+async function pairedFetch(url, options) {
+  const response = await fetch(url, { ...options, redirect: 'error' });
+  await observeCloudDenial(response);
+  return response;
+}
 let captainDiscoveryBusy = false;
 async function refreshCaptainDiscovery() {
   if (captainDiscoveryBusy) return;
@@ -1466,13 +1490,13 @@ async function refreshCaptainDiscovery() {
     let config;
     try { config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    if (!config.gatewayUrl || !config.deviceToken) return;
+    if (!config.gatewayUrl || !config.deviceToken || await pairedCloudPaused()) return;
     let savedTenant;
     try { savedTenant = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8')).tenantDb; }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     client = new (require('mongodb').MongoClient)(cloudLocalMongoUri(app, config.localUri), { serverSelectionTimeoutMS: 3000 });
     await client.connect();
-    await require('./cloud-captain-discovery').refresh({ config, savedTenant, db: client.db(config.localDb || 'PosnicPro') });
+    await require('./cloud-captain-discovery').refresh({ config, savedTenant, db: client.db(config.localDb || 'PosnicPro'), fetchImpl: pairedFetch });
   } finally {
     try { if (client) await client.close(); }
     finally { captainDiscoveryBusy = false; }
@@ -1482,11 +1506,11 @@ async function refreshCaptainDiscovery() {
 async function refreshBrand() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
-  if (!cfg.gatewayUrl || !cfg.deviceToken) return;
+  if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
   const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
   const headers = { authorization: 'Bearer ' + cfg.deviceToken };
 
-  const response = await fetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
+  const response = await pairedFetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) return;                       // suspended, or an older gateway
   const brand = await response.json();
 
@@ -1511,7 +1535,7 @@ async function refreshBrand() {
     ]) {
       const target = path.join(BRAND_DIR, file);
       if (!flag) { if (fs.existsSync(target)) fs.unlinkSync(target); continue; }
-      const img = await fetch(`${base}/v1/brand/logo?which=${which}`, { headers, signal: AbortSignal.timeout(20_000) });
+      const img = await pairedFetch(`${base}/v1/brand/logo?which=${which}`, { headers, signal: AbortSignal.timeout(20_000) });
       if (!img.ok) continue;
       fs.writeFileSync(target, Buffer.from(await img.arrayBuffer()));
     }
@@ -1530,10 +1554,10 @@ async function refreshBrand() {
 async function refreshLimits() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
-  if (!cfg.gatewayUrl || !cfg.deviceToken) return;
+  if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
   const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
 
-  const response = await fetch(`${base}/v1/limits`, {
+  const response = await pairedFetch(`${base}/v1/limits`, {
     headers: { authorization: 'Bearer ' + cfg.deviceToken },
     signal: AbortSignal.timeout(15_000),
   });
@@ -1612,7 +1636,27 @@ ipcMain.handle('cloud:status', async () => {
   return { connected, sync, running: !!(syncAgentManager && syncAgentManager.child) };
 });
 
+ipcMain.handle('cloud:check-access', async () => {
+  try {
+    const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/check-cloud-access`, {
+      method: 'POST', headers: { 'x-posnic-local': '1' }, signal: AbortSignal.timeout(12000)
+    });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+});
 ipcMain.handle('cloud:signup', () => shell.openExternal('https://www.posnic.com/cloud'));
+ipcMain.handle('cloud:password-recovery', async () => {
+  try {
+    const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+    const identity = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8'));
+    const url = await require('./cloud-login-recovery').recoveryAddress({ config, identity });
+    if (!url) return { ok: false, error: 'This local shop is not connected to cloud. Use its offline recovery options.' };
+    await shell.openExternal(url);
+    return { ok: true };
+  } catch (_) {
+    return { ok: false, error: 'Could not open the linked cloud shop. Check your internet connection and cloud connection, then try again.' };
+  }
+});
 ipcMain.handle('cloud:plans', () => shell.openExternal('https://www.posnic.com/pricing.html'));
 /*
  * Pairing this till with a code, instead of the shop's password.
@@ -2251,6 +2295,10 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
   const { setupUpdateIPC } = require('./update-integration');
   /* Kept so the quit handler can ask whether an update is waiting. */
   updateService = setupUpdateIPC({
+    extensionRoots: () => [...new Set([
+      ...profiles.state.shops.map(shop => path.join(profiles.directory(shop.id), 'extensions')),
+      ...(process.env.POSNIC_EXTENSIONS_ROOT ? [process.env.POSNIC_EXTENSIONS_ROOT] : [])
+    ])],
     beforeInstall: async () => {
       const result = await getBackupManager().runBackup({
         force: true,
@@ -2543,6 +2591,9 @@ async function redirectToWizard() {
 async function redirectToLogin() {
   if (mainWindow) {
     const origin = `http://localhost:${apiPort()}`;
+    // Refresh credentials before trusting either a remembered session or a
+    // typed password. The API skips this for standalone Community shops.
+    await require('./startup-auth').refreshUsersBeforeLogin(origin);
     const cookies = await session.defaultSession.cookies.get({ url: origin });
     const hasSavedCookie = hasUnexpiredAuthCookie(cookies);
     const hasSavedLogin = hasSavedCookie
@@ -4603,9 +4654,14 @@ app.whenReady().then(async () => {
     const ports = await resolveLocalPorts({
       appName: app.getName(),
       userDataPath: app.getPath('userData'),
+      ownsMongo: port => new MongoDBManager()._ownsRunningMongo(port),
     });
     process.env.SYNC_AGENT_PORT = String(await resolveSyncStatusPort(ports));
     process.env.POSNIC_MONGO_PORT = String(ports.mongoPort);
+    process.env.POSNIC_RESOLVED_MONGO_PORT = String(ports.mongoPort);
+    if (process.env.MONGODB_URI) {
+      process.env.MONGODB_URI = require('./cloud-local-mongo').resolvedLocalUri(process.env.MONGODB_URI);
+    }
     process.env.PORT = String(ports.apiPort);
     if (!process.env.MONGODB_URI) {
       /* mongod is deliberately bound to IPv4 loopback only. `localhost` may
@@ -4730,13 +4786,13 @@ app.whenReady().then(async () => {
       console.error('  Failed to start bundled MongoDB:', error.message);
       console.log('Checking for a system MongoDB service...\n');
       // Fail fast with an actionable screen instead of hanging on a dead DB.
-      const systemMongoAvailable = profiles.state.shops.length === 1 && !customUserData && await mongoDBManager.isPortOpen(2000);
+      const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
       if (!systemMongoAvailable) {
         updateStartupStatus(
           'error',
           'Database could not be started',
           error.code === 'MONGODB_PROFILE_MISMATCH' ? error.message :
-            'Automatic repair was attempted. Click Restart App; if this repeats, open the log file and contact Posnic support.'
+            error.message + ' Check available disk space and the database log before retrying. Your data has not been repaired or reset.'
         );
         return; // do not start the API against a dead database
       }
@@ -4744,25 +4800,18 @@ app.whenReady().then(async () => {
     }
     // If the database process dies mid-session (power event, OOM), restart it
     // once automatically instead of leaving the POS frozen.
-    mongoDBManager.onUnexpectedExit = async () => {
-      updateHealthStatus({ mongodb: 'crashed', mongodbCrashedAt: new Date().toISOString() });
-      try {
-        await mongoDBManager.start();
-        updateHealthStatus({ mongodb: 'ready', mongodbRestartedAt: new Date().toISOString() });
-        console.log('MongoDB restarted after unexpected exit');
-      } catch (restartError) {
-        console.error('MongoDB restart failed:', restartError.message);
-        updateHealthStatus({ status: 'error', mongodb: 'failed' });
-        dialog.showErrorBox(
-          'Posnic - Database stopped',
-          'The local database stopped and could not be restarted automatically.\n' +
-          'Please close and reopen Posnic. If the problem repeats, contact support.'
-        );
+    mongoDBManager.onUnexpectedExit = require('./database-restart')({
+      stopping: () => shutdownInProgress,
+      start: () => mongoDBManager.start({ allowRepair: false }),
+      status: state => updateHealthStatus({ mongodb: state, mongodbRecoveryAt: new Date().toISOString() }),
+      failed: error => {
+        console.error('MongoDB recovery stopped:', error.code || error.name);
+        dialog.showErrorBox('Posnic - Database stopped', error.message + '\nYour data has not been reset or repaired.');
       }
-    };
+    });
   } else {
     console.log(' Bundled MongoDB not found');
-    const systemMongoAvailable = profiles.state.shops.length === 1 && !customUserData && await mongoDBManager.isPortOpen(2000);
+    const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
     if (!systemMongoAvailable) {
       updateStartupStatus(
         'error',
@@ -4851,6 +4900,7 @@ app.whenReady().then(async () => {
    * served. This one runs inside the till, so it looks.
    */
   billManager = new BillManager(hardwareManager, {
+    observeCloudDenial,
     /*
      * WHETHER TO ASK THE CLOUD AT ALL, read fresh on every pass.
      *
@@ -4865,7 +4915,11 @@ app.whenReady().then(async () => {
      */
     findCloudPrint: async () => {
       try {
-        return require('./device-preferences').cloudPrintRelay();
+        const relay = require('./device-preferences').cloudPrintRelay();
+        if (relay.enabled && (relay.apiUrl || process.env.POSNIC_CLOUD_API) && await pairedCloudPaused()) {
+          return { ...relay, enabled: false };
+        }
+        return relay;
       } catch (e) {
         return { enabled: false, apiUrl: '', key: '' };
       }
@@ -5090,7 +5144,7 @@ app.whenReady().then(async () => {
  *   while they are looking the other way.
  *
  *   SILENT UNLESS THE SHOP USES HANDSETS. module_captain_enable, read with the
- *   same absent-means-on rule the rest of the app uses.
+ *   explicit opt-in and restaurant settings.
  *
  *   SILENT UNLESS SOMETHING IS ACTUALLY WRONG. A machine that cannot be read
  *   produces no dialog at all; see verdict().
@@ -5146,10 +5200,10 @@ async function reportHandsetReachability() {
     console.warn('[Handsets] the firewall rule was not created:', fixed.error);
     await dialog.showMessageBox(target, {
       type: 'info',
-      title: 'Nothing was changed',
-      message: 'Windows did not grant permission, so the firewall was left as it was.',
-      detail: 'Nothing on this computer has changed. You can try again from the Windows Firewall '
-        + 'settings, or the next time Posnic starts.',
+      title: 'Firewall repair did not complete',
+      message: 'Windows did not complete the requested firewall repair.',
+      detail: 'Permission may have been declined, or Windows could not apply the rule. '
+        + 'The repair may be incomplete. Please share the support log if help is needed.',
       buttons: ['OK'],
       noLink: true,
     });
@@ -5161,14 +5215,13 @@ async function reportHandsetReachability() {
   console.log(`[Handsets] after repair: ${after.kind}`);
   await dialog.showMessageBox(target, {
     type: after.ok ? 'info' : 'warning',
-    title: after.ok ? 'Handsets can reach this till' : 'Still blocked',
-    message: after.ok
-      ? 'Windows Firewall now allows Posnic to accept connections from the shop network.'
-      : 'The rule was added, but something is still refusing connections.',
-    detail: after.ok
-      ? 'Staff phones on the same Wi-Fi should find this till straight away. There is nothing '
-        + 'to restart.'
-      : `${handsets.explain(after)}\n\nThis is worth sending to support along with the log file.`,
+    title: after.kind === 'reachable' ? 'Firewall rule verified' : 'Firewall check incomplete',
+    message: after.kind === 'reachable'
+      ? 'A Windows Firewall allow rule was found for this network.'
+      : 'The repair finished, but access from staff phones has not been verified.',
+    detail: after.kind === 'reachable'
+      ? 'Try connecting the Captain app from a staff phone on the same shop network.'
+      : `${handsets.explain(after)}\n\nThis check is for Captain staff phones, not the weighing scale. Please share the support log if help is needed.`,
     buttons: ['OK'],
     noLink: true,
   });
@@ -5470,6 +5523,11 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
+      app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
+        { manager: getBackupManager(), updateService, version: app.getVersion() }, action, input
+      )
+    ),
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {
@@ -5567,6 +5625,8 @@ function startServer() {
         setTimeout(runAssetCheck, 2 * 60 * 1000);
         setInterval(runAssetCheck, 24 * 60 * 60 * 1000);
       }
+
+      require('./user-data-path').clearUpgradeReview(app.getPath('userData'), result.needsWizard);
 
       // Start optional cloud sync agent (no-op unless installed + activated).
       // start() is async since the self-update apply step (U3.5); a rejection

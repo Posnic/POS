@@ -337,4 +337,73 @@ describe('seeing the whole path, not just the part after the mount', () => {
   it('ignores the query string', () => {
     expect(moduleFor('/sales?limit=1&filters=%7B%7D')).toBe('sales');
   });
+
+  it('recognises the outer API mount without accepting unknown modules', () => {
+    expect(moduleFor(requestPath({ baseUrl: '/api/items', path: '/priceSheet' }))).toBe('item');
+    expect(moduleFor(requestPath({ baseUrl: '/api/receivings', path: '/' }))).toBe('receiving');
+    expect(moduleFor('/api/somethingnew')).toBe(null);
+    expect(moduleFor('/api')).toBe(null);
+    expect(moduleFor('/other/items')).toBe(null);
+    expect(moduleFor('/api/api/items')).toBe(null);
+  });
+});
+
+describe('API keys on the production Express mount', () => {
+  const express = require('express');
+
+  async function request(app, method, path) {
+    const server = await new Promise((resolve) => {
+      const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        method,
+        headers: { 'X-API-Key': KEY },
+      });
+      return { status: response.status, body: await response.json() };
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  function mountedApp(access) {
+    const app = express();
+    const router = express.Router();
+    router.use(
+      apiKeyAuth({
+        findUserByApiKey: async () => apiUser(access),
+        continueWithTenant: (req, res, next) => next(),
+      })
+    );
+    router.post('/priceSheet', (req, res) => res.json({ reached: true }));
+    router.delete('/:id', (req, res) => res.json({ reached: true }));
+    app.use('/api/items', router);
+    return app;
+  }
+
+  it('allows an assigned write operation through the nested mount', async () => {
+    const response = await request(
+      mountedApp({ item: { write: true } }),
+      'POST',
+      '/api/items/priceSheet'
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.reached).toBe(true);
+  });
+
+  it('still refuses writes for read-only keys and deletion without permission', async () => {
+    const readOnly = await request(
+      mountedApp({ item: { read: true } }),
+      'POST',
+      '/api/items/priceSheet'
+    );
+    expect(readOnly.status).toBe(403);
+    const deletion = await request(
+      mountedApp({ item: { write: true } }),
+      'DELETE',
+      '/api/items/example'
+    );
+    expect(deletion.status).toBe(403);
+  });
 });
