@@ -33,7 +33,7 @@
             }
             return entry;
         }
-        function save(payload) {
+        function save(payload, money) {
             var scope = owner(), id = payload && payload.idempotencyKey;
             if (typeof id !== 'string' || !id.trim()) throw new Error(t('lang_submission_id_required', 'An order request ID is required.'));
             var clean = body(payload), existing = read(scope, id);
@@ -44,6 +44,11 @@
                 return existing;
             }
             var entry = { version: 1, owner: scope, id: id, state: 'pending', createdAt: Date.now(), payload: clean };
+            // Presentation only. Never include these fields in the request or change them on retry.
+            if (money && typeof money.currency === 'string' && /^[A-Z]{3}$/.test(money.currency) &&
+                Number.isInteger(money.digits) && money.digits >= 0 && money.digits <= 6) {
+                entry.money = { currency: money.currency, digits: money.digits };
+            }
             storage.setItem(key(scope, id), JSON.stringify(entry));
             return entry;
         }

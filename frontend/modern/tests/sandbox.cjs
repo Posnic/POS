@@ -92,6 +92,54 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(process.argv.includes('--missed-scan')){
+            await require('./missed-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--layout-search')){
+            const press=k=>page.keyboard.press(k);
+            const chord=async(m,k)=>{await page.keyboard.down(m);await press(k);await page.keyboard.up(m);};
+            const query='#product-query';
+            const note='No sugar · بدون سكر';
+            await press('F2');await page.keyboard.type('Cro');await press('Enter');
+            await page.waitForSelector('#kb-save:enabled');
+            await chord('Alt','8');await page.waitForSelector('#note-editor[open]');
+            await page.keyboard.sendCharacter(note);await chord('Control','Enter');
+            for(const layout of ['modern','grid','keyboard','grid']){
+                await page.select('.layout-choice',layout);
+                assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+                await chord('Alt','8');await page.waitForSelector('#note-editor[open]',{timeout:3500});
+                assert.equal(await page.$eval('#note-editor textarea',el=>el.value),note);
+                await press('Escape');
+                console.log('Preserved',layout);
+            }
+            await press('F2');await page.keyboard.type('Danish');
+            await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('Danish'));
+            for(const width of [1366,390]){
+                await page.setViewport({width,height:768});
+                if(width===390)await page.click('#open-cart');
+                await page.click('#review');
+                const state=()=>page.evaluate(()=>[document.querySelector('#cash').open,document.activeElement.id,
+                    document.activeElement.value,document.activeElement.selectionStart,document.activeElement.selectionEnd]);
+                assert.deepEqual(await state(),[false,'product-query','Danish',0,6]);
+                assert.equal(await page.$$eval('.lines > div',els=>els.length),1);
+                await press('F9');
+                assert.deepEqual(await state(),[false,'product-query','Danish',0,6]);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/review-'+width+'.png'});
+            }
+            await page.click('#scan-notice button');
+            assert.equal(await page.$eval(query,el=>el.value),'');
+            assert.equal(await page.$eval('#cash',el=>el.open),false);
+            await page.click('#open-cart');
+            await page.click('#review');
+            await page.waitForSelector('#cash[open]',{timeout:5000});
+            await press('Escape');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            console.log('Unresolved query protected across pointer, compact view and F9');
+            return;
+        }
         if(branchReview){
             await branchReview.exercise(page,fixture,open,response,outlets);
             assert.deepEqual(errors,[]);

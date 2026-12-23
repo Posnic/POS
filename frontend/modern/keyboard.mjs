@@ -2,7 +2,7 @@ import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,revealSearch,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -302,17 +302,27 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const text=lines.contains(target) && target.matches('[role=spinbutton],.edit-quantity') ? editing : instructions;
         if(help.textContent!==text)help.textContent=text;
     }
+    const clearQuery=make('button','clear-query',t('lang_assist_clear_search','Clear search'));
+    clearQuery.type='button';
+    on(clearQuery,'click',()=>{
+        search.value='';
+        search.focus();
+        search.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    function unfinishedSearch(){
+        if(!search.value.trim() && !missedScan?.())return false;
+        revealSearch();
+        search.focus();
+        search.select();
+        if(!search.value.trim())return true;
+        if(active())help.textContent=clearQuery.textContent+' · Esc';
+        else get('#scan-notice').replaceChildren(clearQuery,' · Esc');
+        return true;
+    }
     function paymentKey(id,key){
         if(!['F9','page:keyboard-sale.save','page:keyboard-sale.print'].includes(id))return false;
         if(!active() && id!=='F9')return false;
-        if(search.value.trim()){
-            revealSearch();
-            search.focus();
-            search.select();
-            const hint=active()?help:get('#scan-notice');
-            hint.textContent=t('lang_assist_clear_search','Clear search')+' · Esc';
-            return true;
-        }
+        if(unfinishedSearch())return true;
         if(!active())return false;
         if(pricing && review.disabled){
             help.textContent=t('lang_loading_2','Loading...')+' · '+t('lang_desktop_retry','Try again')+' '+key;
@@ -333,7 +343,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     });
     layout();
     return {
-        active,actions,defaults,quantity,sync,paymentKey,
+        active,actions,defaults,quantity,sync,paymentKey,unfinishedSearch,
         resultsReady(){
             const step=pendingResult;
             pendingResult=0;

@@ -140,7 +140,7 @@ async function start(client) {
             if(wallet || credit || approval)throw Error('Use Classic for this payment.');
             const payments=allocation || {Cash:total};
             const entry=journal.save({...draft,...shift,sales_total:total,payment_mode:Object.keys(payments).join(', '),
-                multi_payment:payments,idempotencyKey:key});
+                multi_payment:payments,idempotencyKey:key}, {currency:session.currency,digits:session.digits});
             if(entry.state!=='pending')throw Error('Review your previous sale in Classic.');
             const firstAttempt=pendingKey===undefined;
             pendingKey=key;
