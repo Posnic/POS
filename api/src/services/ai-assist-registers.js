@@ -440,7 +440,13 @@ async function read(req, model, intent, period, range, hours = 24) {
   };
   if (!live) projection.countedAmount = 1;
   if (live || all)
-    Object.assign(projection, { opening_float: 1, cashInOutDetail: 1, register_sales: 1 });
+    Object.assign(projection, {
+      opening_float: 1,
+      cashInOutDetail: 1,
+      cashin_amount: 1,
+      cashout_amount: 1,
+      register_sales: 1,
+    });
   const sessions = await req.db
     .collection('cashregister')
     .find({ ...query, license, branch_id }, { projection })

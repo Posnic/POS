@@ -1,5 +1,11 @@
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
-const { tally, tender, reconciliation, rangeSummary } = require('../helpers/register-tally');
+const {
+  tally,
+  tender,
+  movements,
+  reconciliation,
+  rangeSummary,
+} = require('../helpers/register-tally');
 const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
@@ -836,16 +842,30 @@ class RegisterRepository {
           message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED,
         };
       }
-      if (outgoing && outgoing > tally(row, money).get('cash') + incoming)
+      const available = tally(row, money).get('cash') + incoming;
+      if (outgoing && outgoing > available)
         return {
           status: false,
           statusCode: 409,
           message: 'The cash till does not have enough funds.',
         };
       // Compare both journals so racing paid-outs cannot spend the same cash.
-      for (const field of ['cashInOutDetail', 'register_sales', 'opening_float'])
+      for (const field of [
+        'cashInOutDetail',
+        'cashin_amount',
+        'cashout_amount',
+        'register_sales',
+        'opening_float',
+      ])
         filter[field] = row[field] === undefined ? { $exists: false } : { $eq: row[field] };
-      const result = await collection.updateOne(filter, { $push: { cashInOutDetail: entry } });
+      // Promote aggregate-only shifts atomically with the first new entry. Keep the
+      // original fields for audit, never treat their totals as a reversible posting.
+      const carried = row.cashInOutDetail == null ? movements(row) : [];
+      const update =
+        carried.length || row.cashInOutDetail === null
+          ? { $set: { cashInOutDetail: [...carried, entry] } }
+          : { $push: { cashInOutDetail: entry } };
+      const result = await collection.updateOne(filter, update);
       if (!result.matchedCount) return conflict;
       return { status: true, data: entry, message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED };
     } catch {
@@ -875,6 +895,7 @@ class RegisterRepository {
         !Number.isSafeInteger(index) ||
         index < 0 ||
         !original ||
+        original.legacy_summary ||
         original.reversal_of != null ||
         entries.some((entry) => entry?.reversal_of === index) ||
         !reason ||
@@ -1014,6 +1035,8 @@ class RegisterRepository {
           'lock_acquired_at',
           'register_sales',
           'cashInOutDetail',
+          'cashin_amount',
+          'cashout_amount',
           'opening_float',
           'currencyCode',
           'currencyDigits',
@@ -1181,6 +1204,7 @@ class RegisterRepository {
 
       const simplifiedDoc = BaseModel.simplifyFields(document);
       simplifiedDoc.paymentTally = paymentTally;
+      if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 
       // Add register_id to response for frontend use
       simplifiedDoc.register_id = id;

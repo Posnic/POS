@@ -357,3 +357,21 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
   dom.window.close();
 });
+
+test('carried totals are visible without attributing them to the cashier or offering reversal', () => {
+  const s = screen();
+  s.registers.cashReportRegister('till');
+  respond(s, data({cashInOutDetail: [
+    {legacy_summary:true, cashin_amount:'15.75', cashout_amount:4.25},
+    {cashout_amount:10}
+  ]}));
+  loaded(s);
+  const rows = s.$('.cashinout-row');
+  assert.equal(rows.length, 3);
+  assert.match(rows.eq(0).text(), /15\.75/);
+  assert.match(rows.eq(1).text(), /4\.25/);
+  assert.doesNotMatch(rows.slice(0,2).text(), /Test owner/);
+  assert.equal(rows.find('.delete-cashinout-btn').length, 1);
+  assert.equal(rows.find('.delete-cashinout-btn').closest('tr').attr('data-index'), '1');
+  s.dom.window.close();
+});
