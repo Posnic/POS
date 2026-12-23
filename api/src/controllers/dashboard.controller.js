@@ -80,7 +80,14 @@ class DashboardController extends BaseController {
 
     const licenseId =
       req.tenantContext?.licenseId || req.user?.license || req.user?.license_id || null;
-    const timeZone = req.user?.settings?.time_zone || 'UTC';
+    // Legacy shops can predate branch time zones. Preserve the configured
+    // reporting day for those shops. The stored outlet zone wins below.
+    const timeZone =
+      req.tenantContext?.timeZone ||
+      req.user?.settings?.time_zone ||
+      process.env.DEFAULT_TIMEZONE ||
+      process.env.TZ ||
+      'UTC';
 
     console.log('[DASHBOARD CONTEXT] Setting model context:', {
       branchId,

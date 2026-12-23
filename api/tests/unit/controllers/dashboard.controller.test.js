@@ -1089,6 +1089,21 @@ describe('ensureContext — Branch.findOne fallback', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
+  test('legacy reporting zone is a fallback and never overrides the selected branch', async () => {
+    const old = process.env.DEFAULT_TIMEZONE;
+    process.env.DEFAULT_TIMEZONE = 'America/Toronto';
+    try {
+      const user = { ...adminUser(), settings: {} };
+      Branch.findOne.mockReturnValueOnce({ lean: async () => ({}) });
+      expect((await controller.ensureContext(mockReq({ user }))).timeZone).toBe('America/Toronto');
+      Branch.findOne.mockReturnValueOnce({ lean: async () => ({ time_zone: 'Asia/Singapore' }) });
+      expect((await controller.ensureContext(mockReq({ user }))).timeZone).toBe('Asia/Singapore');
+    } finally {
+      if (old === undefined) delete process.env.DEFAULT_TIMEZONE;
+      else process.env.DEFAULT_TIMEZONE = old;
+    }
+  });
+
   test('reads only the selected branch time zone within the license', async () => {
     mdl.getDashboardPaymentModeDataModel.mockResolvedValue({
       status: true,
