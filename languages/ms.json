@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Bayaran tunai",
+  "lang_modern_cash_due": "Perlu dibayar tunai",
+  "lang_modern_confirm_cash": "Sahkan tunai",
   "lang_modern_cart": "Troli",
   "lang_modern_view_cart": "Lihat troli",
   "lang_sale_layout": "Susun atur jualan",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "Produk sampel, jualan, pembelian, sebut harga, pelanggan dan pembekal pergi.",
   "lang_demoremove_title": "Selesai dengan sampel?",
   "lang_denomination": "DENOMINASI",
+  "lang_denominations": "Kira mengikut denominasi",
   "lang_denomination_fields": "Denominasi Tunai",
   "lang_denomination_fields_2": "Medan Denominasi",
   "lang_description": "Penerangan",

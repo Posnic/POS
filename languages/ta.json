@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "ரொக்கப் பணம்",
+  "lang_modern_cash_due": "ரொக்கத் தொகை",
+  "lang_modern_confirm_cash": "ரொக்கத்தை உறுதிசெய்",
   "lang_modern_cart": "கூடை",
   "lang_modern_view_cart": "கூடையைக் காண்க",
   "lang_sale_layout": "விற்பனைத் திரை அமைப்பு",
@@ -917,6 +920,7 @@
   "lang_demoremove_text": "மாதிரிப் பொருட்கள், விற்பனைகள், கொள்முதல்கள், மேற்கோள்கள், வாடிக்கையாளர்கள், சப்ளையர்கள் நீக்கப்படும். நீங்கள் உருவாக்கிய எதுவும் நீக்கப்படாது; நீங்கள் திருத்திய, விற்ற அல்லது பெற்ற மாதிரி வைக்கப்படும் - அது இப்போது உங்கள் பதிவு.",
   "lang_demoremove_title": "மாதிரிகள் போதுமா?",
   "lang_denomination": "பண மதிப்பு",
+  "lang_denominations": "நோட்டுகள், நாணயங்களை எண்ணு",
   "lang_denomination_fields": "மதிப்பு புலங்கள்",
   "lang_denomination_fields_2": "பண மதிப்பு புலங்கள்",
   "lang_description": "விளக்கம்",

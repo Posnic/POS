@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "پرداخت نقدی",
+  "lang_modern_cash_due": "مبلغ نقدی قابل پرداخت",
+  "lang_modern_confirm_cash": "تأیید پرداخت نقدی",
   "lang_modern_cart": "سبد خرید",
   "lang_modern_view_cart": "مشاهده سبد خرید",
   "lang_sale_layout": "چیدمان فروش",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "نمونه محصولات، فروش، خرید، قیمت، مشتریان و تامین کنندگان می روند.",
   "lang_demoremove_title": "با نمونه ها تموم شده؟",
   "lang_denomination": "مذهب",
+  "lang_denominations": "شمارش اسکناس و سکه",
   "lang_denomination_fields": "ارزش های نقدی",
   "lang_denomination_fields_2": "میدان های مذهبی",
   "lang_description": "توضیحات",

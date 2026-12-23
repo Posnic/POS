@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "ชำระด้วยเงินสด",
+  "lang_modern_cash_due": "ยอดชำระเงินสด",
+  "lang_modern_confirm_cash": "ยืนยันเงินสด",
   "lang_modern_cart": "ตะกร้า",
   "lang_modern_view_cart": "ดูตะกร้า",
   "lang_sale_layout": "รูปแบบหน้าขาย",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "รีเซ็ตเป็นตัวอย่างชุดใหม่",
   "lang_demopack_title": "ข้อมูลตัวอย่างสำหรับธุรกิจของคุณ",
   "lang_denomination": "ชนิดราคาเงินสด",
+  "lang_denominations": "นับธนบัตรและเหรียญ",
   "lang_denomination_fields": "ชนิดราคาเงินสด",
   "lang_denomination_fields_2": "ช่องชนิดราคาเงินสด",
   "lang_description": "คำอธิบาย",

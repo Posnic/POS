@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Platba v hotovosti",
+  "lang_modern_cash_due": "Na úhradu v hotovosti",
+  "lang_modern_confirm_cash": "Potvrdiť hotovosť",
   "lang_modern_cart": "Košík",
   "lang_modern_view_cart": "Zobraziť košík",
   "lang_sale_layout": "Rozloženie predaja",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Vzorové produkty, predaj, nákupy, cenové ponuky, zákazníci a dodávatelia idú.",
   "lang_demoremove_title": "Dokončili ste so vzorkami?",
   "lang_denomination": "NOMINÁLNA HODNOTA",
+  "lang_denominations": "Spočítať podľa nominálov",
   "lang_denomination_fields": "Denominálne hodnoty v hotovosti",
   "lang_denomination_fields_2": "Nominálne polia",
   "lang_description": "Popis",

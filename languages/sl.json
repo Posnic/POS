@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Gotovinsko plačilo",
+  "lang_modern_cash_due": "Za plačilo v gotovini",
+  "lang_modern_confirm_cash": "Potrdi gotovino",
   "lang_modern_cart": "Košarica",
   "lang_modern_view_cart": "Prikaži košarico",
   "lang_sale_layout": "Pogled prodaje",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Vzorčni izdelki, prodaja, nakupi, ponudbe, kupci in dobavitelji gredo.",
   "lang_demoremove_title": "Končali z vzorci?",
   "lang_denomination": "POIMENOVANJE",
+  "lang_denominations": "Štetje po apoenih",
   "lang_denomination_fields": "Denarni apoeni",
   "lang_denomination_fields_2": "Polja poimenovanja",
   "lang_description": "Opis",

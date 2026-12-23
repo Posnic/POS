@@ -601,6 +601,8 @@
 .modern-sale :is(#credit-cash,#cash-given)[aria-invalid=true] { border-color: var(--ink); border-style: dashed; }
 .modern-sale #change-panel { margin-block-end: 16px; }
 @media (max-height:420px) {
+    .modern-sale #cash footer { gap:8px; }
+    .modern-sale #cash footer button { padding:6px 8px; min-height:48px; }
     .modern-sale #cash dl { margin-block-end:6px; }
     .modern-sale #cash dl :is(dt,dd):nth-last-child(-n+2) { padding-block:4px; }
     .modern-sale #change-panel { margin-block-end:6px; }

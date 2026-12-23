@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Kontantbetaling",
+  "lang_modern_cash_due": "Til betaling i kontanter",
+  "lang_modern_confirm_cash": "Bekræft kontantbetaling",
   "lang_modern_cart": "Kurv",
   "lang_modern_view_cart": "Vis kurv",
   "lang_sale_layout": "Salgslayout",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Prøveprodukterne, salg, køb, tilbud, kunder og leverandører går.",
   "lang_demoremove_title": "Færdig med prøverne?",
   "lang_denomination": "BENÆVNELSE",
+  "lang_denominations": "Tæl sedler og mønter",
   "lang_denomination_fields": "Kontanter pålydende",
   "lang_denomination_fields_2": "Betegnelsesfelter",
   "lang_description": "Beskrivelse",

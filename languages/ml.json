@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "പണമായി നൽകൽ",
+  "lang_modern_cash_due": "നൽകേണ്ട തുക",
+  "lang_modern_confirm_cash": "പണം സ്ഥിരീകരിക്കുക",
   "lang_modern_cart": "കാർട്ട്",
   "lang_modern_view_cart": "കാർട്ട് കാണുക",
   "lang_sale_layout": "വിൽപ്പന സ്ക്രീൻ ക്രമീകരണം",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "പുതിയ സാമ്പിളുകളിലേക്ക് റീസെറ്റ് ചെയ്യുക",
   "lang_demopack_title": "നിങ്ങളുടെ കച്ചവടത്തിനുള്ള സാമ്പിൾ ഡാറ്റ",
   "lang_denomination": "ഡിനോമിനേഷൻ",
+  "lang_denominations": "നോട്ടുകളും നാണയങ്ങളും എണ്ണുക",
   "lang_denomination_fields": "പണ ഡിനോമിനേഷനുകൾ",
   "lang_denomination_fields_2": "ഡിനോമിനേഷൻ ഫീൽഡുകൾ",
   "lang_description": "വിവരണം",

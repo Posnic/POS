@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Készpénzes fizetés",
+  "lang_modern_cash_due": "Készpénzben fizetendő",
+  "lang_modern_confirm_cash": "Készpénz jóváhagyása",
   "lang_modern_cart": "Kosár",
   "lang_modern_view_cart": "Kosár megtekintése",
   "lang_sale_layout": "Értékesítési nézet",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "A mintatermékek, értékesítések, vásárlások, árajánlatok, ügyfelek és beszállítók mennek.",
   "lang_demoremove_title": "Kész a mintákkal?",
   "lang_denomination": "MEGNEVEZÉS",
+  "lang_denominations": "Számolás címletenként",
   "lang_denomination_fields": "Készpénzes címletek",
   "lang_denomination_fields_2": "Megnevezési mezők",
   "lang_description": "Leírás",

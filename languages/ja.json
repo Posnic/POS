@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "現金払い",
+  "lang_modern_cash_due": "現金でのお支払い額",
+  "lang_modern_confirm_cash": "現金払いを確定",
   "lang_modern_cart": "カート",
   "lang_modern_view_cart": "カートを見る",
   "lang_sale_layout": "販売画面のレイアウト",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "サンプル製品、売上、購入、見積書、顧客、サプライヤーは消滅します。",
   "lang_demoremove_title": "サンプルは完成しましたか？",
   "lang_denomination": "デノミネーション",
+  "lang_denominations": "金種別に集計",
   "lang_denomination_fields": "現金額面",
   "lang_denomination_fields_2": "デノミネーションフィールド",
   "lang_description": "説明:",

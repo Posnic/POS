@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Ħlas fi flus kontanti",
+  "lang_modern_cash_due": "Ammont dovut fi flus kontanti",
+  "lang_modern_confirm_cash": "Ikkonferma l-ħlas fi flus kontanti",
   "lang_modern_cart": "Qoffa",
   "lang_modern_view_cart": "Ara l-qoffa",
   "lang_sale_layout": "Tqassim tal-bejgħ",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Il-prodotti kampjun, bejgħ, xiri, kwotazzjonijiet, klijenti u fornituri jmorru.",
   "lang_demoremove_title": "Lesta bil-kampjuni?",
   "lang_denomination": "DENOMINAZZJONI",
+  "lang_denominations": "Għodd il-karti u l-muniti",
   "lang_denomination_fields": "Denominazzjonijiet ta' flus kontanti",
   "lang_denomination_fields_2": "Oqsma tad-Denominazzjoni",
   "lang_description": "Deskrizzjoni",

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "ನಗದು ಪಾವತಿ",
+  "lang_modern_cash_due": "ಪಾವತಿಸಬೇಕಾದ ನಗದು",
+  "lang_modern_confirm_cash": "ನಗದು ದೃಢೀಕರಿಸಿ",
   "lang_modern_cart": "ಕಾರ್ಟ್",
   "lang_modern_view_cart": "ಕಾರ್ಟ್ ವೀಕ್ಷಿಸಿ",
   "lang_sale_layout": "ಮಾರಾಟ ಪರದೆಯ ವಿನ್ಯಾಸ",
@@ -821,6 +824,7 @@
   "lang_demopack_reset": "ಹೊಸ ಮಾದರಿಗಳಿಗೆ ಮರುಹೊಂದಿಸಿ",
   "lang_demopack_title": "ನಿಮ್ಮ ವ್ಯಾಪಾರಕ್ಕೆ ಮಾದರಿ ಡೇಟಾ",
   "lang_denomination": "ಮುಖಬೆಲೆ",
+  "lang_denominations": "ನೋಟು ಮತ್ತು ನಾಣ್ಯಗಳನ್ನು ಎಣಿಸಿ",
   "lang_denomination_fields": "ನಗದು ಮುಖಬೆಲೆಗಳು",
   "lang_denomination_fields_2": "ಮುಖಬೆಲೆ ಕ್ಷೇತ್ರಗಳು",
   "lang_description": "ವಿವರಣೆ",
