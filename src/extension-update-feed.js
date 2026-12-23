@@ -18,6 +18,8 @@ async function download(url, limit, fetcher = fetch, authorization) {
     const destination = new URL(target);
     if (destination.origin !== base.origin || !destination.pathname.startsWith('/v1/extension-releases/'))
       fail('Private extension download must use the authorized cloud connection.');
+    if (typeof authorization.token !== 'string' || !/^[A-Za-z0-9._~+\/-]{1,512}={0,2}$/.test(authorization.token))
+      fail('Invalid device credentials. Reconnect this shop.');
     headers.authorization = 'Bearer ' + authorization.token;
   }
   const response = await fetcher(target, {headers, redirect:'error', signal:AbortSignal.timeout(60000)});
@@ -101,11 +103,16 @@ async function read(options = configuration()) {
   const envelope = JSON.parse(bytes.toString('utf8'));
   return {envelope, data:verify(envelope, options.publicKey)};
 }
-function cache(root, envelope) {
+function cache(root, envelope, publicKey) {
+  // Verify at the write boundary and discard unsigned response metadata.
+  verify(envelope, publicKey);
+  const signed = ({payload, signature}) => ({payload, signature});
+  const record = Array.isArray(envelope.catalogues)
+    ? {catalogues: envelope.catalogues.map(signed)} : signed(envelope);
   fs.mkdirSync(root, {recursive:true});
   const destination = path.join(root, '.update-catalogue.json');
   const temporary = destination + '.' + crypto.randomUUID();
-  fs.writeFileSync(temporary, JSON.stringify(envelope), {mode:0o600, flag:'wx'});
+  fs.writeFileSync(temporary, JSON.stringify(record), {mode:0o600, flag:'wx'});
   fs.renameSync(temporary, destination);
 }
 module.exports = {download, verify, configuration, read, cache};

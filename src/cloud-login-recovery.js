@@ -1,11 +1,11 @@
 'use strict';
-const { cloudServerUrl } = require('./cloud-activation');
+const { cloudServerUrl, deviceAuthorization } = require('./cloud-activation');
 
 async function recoveryAddress({ config, identity, fetch: request = globalThis.fetch }) {
   if (!config?.deviceToken || !config.gatewayUrl || !identity?.tenantDb) return null;
   const base = cloudServerUrl(config.gatewayUrl);
   const response = await request(`${base}/v1/device/identity`, {
-    headers: { authorization: `Bearer ${config.deviceToken}` },
+    headers: { authorization: deviceAuthorization(config.deviceToken) },
     redirect: 'error', signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error('Cloud recovery is unavailable. Check your connection and try again.');

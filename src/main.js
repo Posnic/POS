@@ -150,7 +150,7 @@ const { OrderAlert } = require('./order-alert');
    of them has the speaker. See src/kitchen-announce.js. */
 const kitchenAnnounce = require('./kitchen-announce');
 const SyncAgentManager = require('./sync-agent-manager');
-const { cloudServerUrl, validateActivation } = require('./cloud-activation');
+const { cloudServerUrl, validateActivation, deviceAuthorization } = require('./cloud-activation');
 const { AssetUpdater } = require('./asset-updater');
 
 // === FILE-BASED LOGGING (for packaged exe debugging) ===
@@ -1507,8 +1507,8 @@ async function refreshBrand() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
   if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
-  const headers = { authorization: 'Bearer ' + cfg.deviceToken };
+  const base = cloudServerUrl(cfg.gatewayUrl);
+  const headers = { authorization: deviceAuthorization(cfg.deviceToken) };
 
   const response = await pairedFetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) return;                       // suspended, or an older gateway
@@ -1555,10 +1555,10 @@ async function refreshLimits() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
   if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
+  const base = cloudServerUrl(cfg.gatewayUrl);
 
   const response = await pairedFetch(`${base}/v1/limits`, {
-    headers: { authorization: 'Bearer ' + cfg.deviceToken },
+    headers: { authorization: deviceAuthorization(cfg.deviceToken) },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return;              // suspended, or an older gateway

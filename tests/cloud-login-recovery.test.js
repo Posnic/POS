@@ -45,6 +45,11 @@ test('cloud recovery uses only the authenticated linked shop, never a typed URL'
 });
 test('unlinked, mismatched, unavailable and insecure recovery destinations are refused', async () => {
   assert.equal(await recoveryAddress({ config: null, identity }), null);
+  for (const invalid of [{deviceToken:{}}, {gatewayUrl:'http://cloud.example.test'}]) {
+    let called = false;
+    await assert.rejects(recoveryAddress({config:{...config,...invalid},identity,fetch:async()=>{called=true;}}));
+    assert.equal(called,false);
+  }
   for (const result of [
     { tenantDb: 'shop-b', connections: { cloud: 'https://shop-b.posnic.io' } },
     { tenantDb: 'shop-a', connections: { cloud: 'http://localhost' } },

@@ -28,7 +28,10 @@ test('verified exact desktop version permits updates, changed extensions and que
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   fs.mkdirSync(path.join(root,'example.test'));
   fs.writeFileSync(path.join(root,'example.test','current'),'1.0.0');
-  feed.cache(root,sign(data()));
+  const original = sign(data());
+  feed.cache(root,{...original,extra:'discard'},publicKey);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'.update-catalogue.json'),'utf8')),original);
+  assert.throws(()=>feed.cache(root,{...original,payload:'{}'},publicKey),/signature/);
   assert.equal(getExtensionUpdateHold(root,'1.9.5',publicKey),null);
   assert.match(getExtensionUpdateHold(root,'1.9.6',publicKey),/not published/);
   fs.writeFileSync(path.join(root,'example.test','current'),'3.0.0');
@@ -53,6 +56,7 @@ test('device token is sent only to the authenticated gateway release route; redi
   await feed.download(authorization.url,20,fetcher,authorization);
   await assert.rejects(feed.download('https://evil.example.test/v1/extension-releases/a',20,fetcher,authorization),/authorized/);
   await assert.rejects(feed.download('https://cloud.example.test/other',20,fetcher,authorization),/authorized/);
+  await assert.rejects(feed.download(authorization.url,20,fetcher,{...authorization,token:{}}),/credentials/);
   assert.equal(called,1);
 });
 test('private source follows the selected shop profile and does not fall back on bad credentials',t=>{
