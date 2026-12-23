@@ -2895,6 +2895,11 @@
   "Saved action status": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Saving quick items must be on or off": [
+    "src/controllers/settings.controller.js",
+    "src/models/setting.model.js",
+    "src/repositories/settings.repository.js"
+  ],
   "Schedule deleted.": [
     "src/controllers/ask-posnic.controller.js"
   ],
