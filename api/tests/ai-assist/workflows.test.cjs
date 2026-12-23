@@ -5692,6 +5692,8 @@ test('outlet default tax keeps multiple prices and conflicting rates out of auto
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});
   await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:insertedId}});
+  const reviews=()=>db.collection('assist_proposals').find(scope).sort({_id:1}).toArray();
+  const before=await reviews();
   for(const question of ['Add Lime Rs40 and Cola Rs50 plus tax','Add Tea Rs15, Coffee Rs30 plus tax',
     'Add Tea 15rs and Coffee 30rs plus tax','Add Milk ₹25 & Juice ₹40 including tax',
     'Add Juice Rs50 plus 5% tax 18%']){
@@ -5700,7 +5702,7 @@ test('outlet default tax keeps multiple prices and conflicting rates out of auto
     assert.match(reply.answer,/Nothing was added/);
   }
   assert.equal(await db.collection('items').countDocuments(scope),0);
-  assert.equal(await db.collection('assist_proposals').countDocuments(scope),0);
+  assert.deepEqual(await reviews(),before);
   await db.collection('grouptax').insertOne({...scope,name:'Exempt',rate:0});
   const override=await ask('Add Lime Rs40 plus tax 0%');
   assert.equal(override.review_details.additionalTax,'Exempt (0%)');
