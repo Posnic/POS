@@ -182,6 +182,10 @@ router.post(
 router.get('/bootstrap', wrap(mobile.bootstrap));
 router.get('/catalogue/:version/:page', wrap(mobile.cataloguePage));
 router.post('/sales', wrap(mobile.ingest));
+router.post(
+  '/upi',
+  wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
+);
 router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
 router.post('/returns/confirm', wrap(require('../services/mobile-returns').confirm));
 router.post('/customers/search', wrap(mobile.searchCustomers));
@@ -421,13 +425,21 @@ router.post(
         intent.sale.payment.method === 'split'
           ? [
               { label: 'Cash', amount: intent.sale.payment.cashAmount / 100 },
-              { label: 'UPI (staff confirmed)', amount: intent.sale.payment.upiAmount / 100 },
+              {
+                label:
+                  intent.sale.payment.status === 'verified'
+                    ? 'UPI (Razorpay verified)'
+                    : 'UPI (staff confirmed)',
+                amount: intent.sale.payment.upiAmount / 100,
+              },
             ]
           : [
               {
                 label:
                   intent.sale.payment.method === 'upi'
-                    ? 'UPI (staff confirmed)'
+                    ? intent.sale.payment.status === 'verified'
+                      ? 'UPI (Razorpay verified)'
+                      : 'UPI (staff confirmed)'
                     : sale.payment_mode || intent.sale.payment.method,
                 amount:
                   intent.sale.payment.method === 'cash'

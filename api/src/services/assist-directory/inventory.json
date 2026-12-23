@@ -851,6 +851,7 @@
 ["get","/mobile/v1/bootstrap","get_mobile_v1_bootstrap"],
 ["get","/mobile/v1/catalogue/{version}/{page}","get_mobile_v1_catalogue_version_page"],
 ["post","/mobile/v1/sales","post_mobile_v1_sales"],
+["post","/mobile/v1/upi","post_mobile_v1_upi"],
 ["post","/mobile/v1/returns/preview","post_mobile_v1_returns_preview"],
 ["post","/mobile/v1/returns/confirm","post_mobile_v1_returns_confirm"],
 ["post","/mobile/v1/customers/search","post_mobile_v1_customers_search"],
