@@ -20599,7 +20599,7 @@ for (const mode of ['plain','race','short','before','after','lost','debit','rele
         branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:name=>db.collection(name)
       });
       if(rollback)await tills.updateOne({_id:till._id},{$set:{'parked_checkout_locks.0.started':new Date(Date.now()-180000)}});
-      assert.equal((await repo.registercloseUpdate({cash_register_id:till._id})).statusCode,409);
+      assert.equal((await repo.registercloseUpdate({cash_register_id:till._id,lock_device_id:device})).statusCode,409);
       if(rollback)assert.deepEqual((await state()).stock,held.stock);
     }
     responses.push(await submit(original));
@@ -52641,12 +52641,15 @@ test('register count edits preserve one cash amount through refresh, close and A
           return registers.updateOne(filter,patch);
         }
       })});
-    const stale=await concurrent.registercloseUpdate({cash_register_id:String(_id)});
+    const session=await registers.findOne({_id});
+    assert.ok(session.lock_device_id);
+    const closeRequest={cash_register_id:String(_id),lock_device_id:session.lock_device_id};
+    const stale=await concurrent.registercloseUpdate(closeRequest);
     record.staleClose=stale.statusCode;
     assert.equal(stale.statusCode,409);
     assert.deepEqual((await read()).countedAmount,[{paymenttype:'Cash',value:2}]);
     await save(body);
-    const closed=await repo.registercloseUpdate({cash_register_id:String(_id)});
+    const closed=await repo.registercloseUpdate(closeRequest);
     assert.equal(closed.status,true);
     const snapshot=await registers.findOne({_id});
     await save({...body,countedAmount:9},409);
@@ -52839,7 +52842,12 @@ test('register reconciliation compares actual close snapshots and current cash a
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const store=db.collection('cashregister');
   await store.deleteMany(scope);
-  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(2,'hours').toDate();
+  // Use the same local midnight for the report and its previous-day fixture.
+  const zone='Asia/Kolkata',branches=db.collection('branches');
+  const original=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne({_id:branch},Object.hasOwn(original,'time_zone')
+    ? {$set:{time_zone:original.time_zone}} : {$unset:{time_zone:''}}));
+  const date=require('moment-timezone').tz(zone).startOf('day').subtract(2,'hours').toDate();
   const till=(register_name,extra={})=>({...scope,register_status:'Opened',register_name,register_opendate:date,opening_float:100,...extra});
   const sale=(register_paymentmode,register_amount,multi_payment=[])=>({register_paymentmode,register_amount,multi_payment});
   const main=till('Front',{register_sales:[sale('Cash',50.25),sale('Cash',-10),sale('Creditcard',60),
@@ -52871,7 +52879,14 @@ test('register reconciliation compares actual close snapshots and current cash a
   await browserCheck(runs);
   const Register=require('../../src/repositories/register.repository');
   const repo=new Register({getCollection:name=>db.collection(name),branchId:branch,licenseId:license,user:{_id:owner,role:'admin'}});
-  for (const t of records.slice(0,2)) assert.equal((await repo.registercloseUpdate({cash_register_id:String(t._id)})).status,true);
+  for (const t of records.slice(0,2)) {
+    const request={cash_register_id:String(t._id)};
+    // Legacy shifts without a cashier or device require an audited manager close.
+    assert.equal((await repo.registercloseUpdate(request)).statusCode,409);
+    const result=await repo.registercloseUpdate({...request,closing_reason:'Legacy shift reviewed'});
+    assert.equal(result.status,true);
+    assert.equal(result.data.closing_override,true);
+  }
   await post('reports/registers',download(runs[0].reply),{status:409});
   const after=await store.find({...scope,_id:{$nin:Object.values(skipped.insertedIds)}}).toArray();
   assert.equal(after.find(s=>s.register_name==='Front').over_short,-2.5);

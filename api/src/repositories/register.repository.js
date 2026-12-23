@@ -572,6 +572,8 @@ class RegisterRepository {
           };
         }
 
+        const moved = !!document.lock_device_id && document.lock_device_id !== deviceId;
+        const acquiredAt = new Date();
         const resumed = await collection.updateOne(
           {
             _id: document._id,
@@ -586,8 +588,20 @@ class RegisterRepository {
             $set: {
               current_user_id: currentUserIdToSave,
               lock_device_id: deviceId,
-              lock_acquired_at: document.lock_acquired_at || new Date(),
+              lock_acquired_at: moved ? acquiredAt : document.lock_acquired_at || acquiredAt,
             },
+            ...(moved
+              ? {
+                  $push: {
+                    device_transfers: {
+                      actor: currentUserIdToSave,
+                      from: document.lock_device_id,
+                      to: deviceId,
+                      at: acquiredAt,
+                    },
+                  },
+                }
+              : {}),
           }
         );
 
@@ -601,6 +615,8 @@ class RegisterRepository {
         return {
           status: true,
           data: String(document._id),
+          resumed: true,
+          transferred: moved,
           message: SUCCESS_MESSAGES.REGISTER_OPENED,
         };
       }
@@ -924,6 +940,16 @@ class RegisterRepository {
         register_closedate: mongoDate,
       };
 
+      let currentUserId = this.model.user?._id || BaseModel.loggedUser || null;
+      if (typeof currentUserId === 'string' && ObjectId.isValid(currentUserId))
+        currentUserId = new ObjectId(currentUserId);
+      // Record who actually performed the close. This can differ from
+      // current_user_id (the session owner) when a manager closes another
+      // cashier's till, and it feeds the shift / payout reports.
+      registerCollectionData.register_closed_by = currentUserId;
+      const role = String(this.model.user?.usertype || this.model.user?.role || '').toLowerCase();
+      const manager = accountAuthority.managerType(role);
+
       // Persist the close numbers so they are immutable: expected cash by the
       // agreed formula and the signed variance. A blind count remains null.
       try {
@@ -935,11 +961,29 @@ class RegisterRepository {
         });
         if (!session)
           return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
+        const override =
+          String(session.current_user_id || '') !== String(currentUserId) ||
+          session.lock_device_id !== String(data.lock_device_id || 'unknown');
+        if (override && manager) {
+          if (typeof data.closing_reason !== 'string' || !data.closing_reason.trim())
+            return {
+              status: false,
+              statusCode: 409,
+              message: 'Enter a reason for closing another till.',
+            };
+          registerCollectionData.closing_override = true;
+        }
         if (session.refund_locks?.length)
           return {
             status: false,
             statusCode: 409,
             message: 'Check pending refunds before closing this register.',
+          };
+        if (session.captain_payment_locks?.length)
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check pending sales and refresh the register before closing.',
           };
         if (session.checkout_locks?.length) {
           // A crashed writer may have saved the invoice before publishing its tender.
@@ -965,6 +1009,9 @@ class RegisterRepository {
         }
         journal = {};
         for (const field of [
+          'current_user_id',
+          'lock_device_id',
+          'lock_acquired_at',
           'register_sales',
           'cashInOutDetail',
           'opening_float',
@@ -1005,6 +1052,21 @@ class RegisterRepository {
         if (counts.length > 1 || (counts.length && counts[0].value == null))
           throw Error('Invalid cash count');
         const counted = counts.length ? toMinor(counts[0].value, money) : null;
+        // The journal guard below covers changes after this read. Also check
+        // the interval between reviewing the report and submitting Close.
+        if (data.reviewed_cash !== undefined) {
+          const reviewed = data.reviewed_cash;
+          if (
+            !reviewed ||
+            reviewed.expected !== fromMinor(expected, money) ||
+            reviewed.counted !== (counted === null ? null : fromMinor(counted, money))
+          )
+            return {
+              status: false,
+              statusCode: 409,
+              message: 'Cash totals changed. Refresh and review the count before closing.',
+            };
+        }
         const reason = typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
         if (
           reason.length > 500 ||
@@ -1033,18 +1095,6 @@ class RegisterRepository {
         };
       }
 
-      let currentUserId = this.model.user?._id || BaseModel.loggedUser || null;
-      if (typeof currentUserId === 'string' && ObjectId.isValid(currentUserId))
-        currentUserId = new ObjectId(currentUserId);
-      // Record who actually performed the close. This can differ from
-      // current_user_id (the session owner) when a manager closes another
-      // cashier's till, and it feeds the shift / payout reports.
-      registerCollectionData.register_closed_by = currentUserId;
-      const role = String(
-        data.request_user_role || this.model.user?.usertype || this.model.user?.role || ''
-      ).toLowerCase();
-      const managerOverride = accountAuthority.managerType(role);
-
       const updateResult = await collection.updateOne(
         {
           _id: cashRegisterRowId,
@@ -1052,6 +1102,7 @@ class RegisterRepository {
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
           'refund_locks.0': { $exists: false },
+          'captain_payment_locks.0': { $exists: false },
           'checkout_locks.0': { $exists: false },
           'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },
@@ -1061,7 +1112,7 @@ class RegisterRepository {
           countedAmount: countedSnapshot === undefined ? { $exists: false } : countedSnapshot,
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
-          ...(managerOverride
+          ...(manager
             ? {}
             : {
                 current_user_id: currentUserId,
