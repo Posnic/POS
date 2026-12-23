@@ -213,3 +213,54 @@ test('day-end uses the extended checkout cost once and preserves historical line
     assert.deepEqual(await db.collection('sales').findOne({ _id: insertedId }), sale);
   }
 });
+
+test('quick items require opt-in at creation and payment and cannot reprice a matching product', async () => {
+  const branchId = new ObjectId(context.branchId), license = new ObjectId(context.licenseId);
+  const products = db.collection('items');
+  const enable = async value => {
+    await db.collection('branches').updateOne({_id:branchId},{$set:{sales_save_quick_items:value}});
+    context.branchSettings = await db.collection('branches').findOne({_id:branchId});
+  };
+  const create = async (name, amount = 70) => {
+    const result = await items.createInstantItem({items_name:name,items_quantity:1,items_selling_price:amount,
+      items_tax:5,items_tax_type:'inclusive'}, {...context, quickSaleEntry:true});
+    assert.equal(result.status,true);
+    return products.findOne({_id:new ObjectId(result.data.id || result.data._id)});
+  };
+  const pay = async row => {
+    const amount=row.selling_price;
+    const result=await sales.processSale({sales_total:String(amount),payment_mode:'Cash',multi_payment:{Cash:amount},
+      customer_name:'Walk-In-Customer',items:[{item_id:String(row._id),item_quantity:'1',item_price_total:String(amount),
+      sale_inline_item_price:String(amount),tax:5,tax_type:'inclusive',item_status:'instant'}]},'','Add',context);
+    assert.equal(result.status,true,JSON.stringify(result));
+    const saved=await db.collection('sales').findOne({'items.item_id':String(row._id)});
+    assert.equal(Number(saved.sales_total),amount);
+    assert.equal((await products.findOne({_id:row._id})).item_status,'instant');
+  };
+  const count = () => products.countDocuments({item_status:'regular',name:/^sample tea$/i});
+  await enable(false);
+  await pay(await create('Sample Tea'));
+  assert.equal(await count(),0);
+  const old=await create('Sample Tea');
+  await enable(true);
+  await pay(old);
+  assert.equal(await count(),0);
+  const draft=await create('Sample Tea');
+  assert.equal(draft.quick_catalogue_candidate,true);
+  assert.equal(await count(),0);
+  await pay(draft);
+  assert.equal(await count(),1);
+  await pay(await create('SAMPLE   TEA',95));
+  assert.equal(await count(),1);
+  const product=await products.findOne({item_status:'regular',name:'Sample Tea'});
+  assert.equal(product.selling_price,70);
+  assert.equal(product.track_inventory,false);
+  assert.equal(product.isAvailable,true);
+  assert.equal(product.tax,5);
+  await pay(await create('Quick sale'));
+  assert.equal(await products.countDocuments({item_status:'regular',name:'Quick sale'}),0);
+  const another=await create('Do not save');
+  await enable(false);
+  await pay(another);
+  assert.equal(await products.countDocuments({item_status:'regular',name:'Do not save'}),0);
+});

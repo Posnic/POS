@@ -202,6 +202,7 @@ function mapItem(row, options = {}) {
     taxBps: Number.isInteger(taxBps) ? Math.min(10000, Math.max(0, taxBps)) : 0,
     taxInclusive: row.tax_type === 'inclusive',
     active:
+      row.item_status !== 'instant' &&
       row.available_for_sale !== false &&
       !row.is_deleted &&
       ![1, '1', true].includes(row.del_status) &&
@@ -257,7 +258,12 @@ async function bootstrap(req) {
     ? []
     : await req.db
         .collection('items')
-        .find({ branch_id: c.branchId, license: c.license, is_deleted: { $ne: true } })
+        .find({
+          branch_id: c.branchId,
+          license: c.license,
+          is_deleted: { $ne: true },
+          item_status: { $ne: 'instant' },
+        })
         .sort({ _id: 1 })
         .toArray();
   const items = rows.map(itemMapper);
@@ -266,6 +272,7 @@ async function bootstrap(req) {
     canonical({
       aiAssist,
       items: manifest ? manifest.digest : items,
+      saveNamedQuick: c.branch.sales_save_quick_items === true,
       config: c.config,
       currency: currency(c.branch),
       access: req.user.access || {},
@@ -340,7 +347,7 @@ async function bootstrap(req) {
   await req.db.collection('mobile_grants').updateOne(
     { _id: key },
     {
-      $set: { until, shop },
+      $set: { until, shop, saveNamedQuick: c.branch.sales_save_quick_items === true },
       $setOnInsert: {
         license: c.license,
         branchId: c.branchId,
@@ -523,6 +530,7 @@ function validateSale(sale, grant, c, grants = new Map(), approved = new Set()) 
     tax += part;
     return {
       ...line,
+      saveNamedQuick: !item && lineGrant.saveNamedQuick === true,
       name: resolved?.name || item?.name || line.name.trim(),
       modifiers: resolved?.modifiers || null,
       unit: item?.unit || 'qty',
@@ -1033,6 +1041,7 @@ async function finish(db, intent, c, deps = {}) {
     }
   }
   if (deps.afterEffects) await deps.afterEffects();
+  await require('./paid-quick-items').afterPayment(db, c, intent.lines, true);
   await db
     .collection('mobile_sales')
     .updateOne({ _id: intent._id }, { $set: { state: 'complete', completed: new Date() } });

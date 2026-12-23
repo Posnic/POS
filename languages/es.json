@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "Guardar artículos con nombre de venta rápida tras el pago",
+  "lang_sales_save_quick_items_hint": "Desactivado por defecto. Solo nombres nuevos tras el pago completo.",
   "lang_sl_box": "Borde",
   "lang_sl_custom_rows": "Diseñar filas",
   "lang_sl_fit_rows": "Reduce el texto o usa una etiqueta mayor.",

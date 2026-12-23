@@ -1,4 +1,6 @@
 {
+  "lang_sales_save_quick_items": "결제 후 이름이 있는 빠른 판매 상품 저장",
+  "lang_sales_save_quick_items_hint": "기본값은 꺼짐입니다. 완납 후 새 이름만 추가됩니다.",
   "lang_sl_box": "테두리",
   "lang_sl_custom_rows": "라벨 행 편집",
   "lang_sl_fit_rows": "글자를 줄이거나 더 큰 라벨을 사용하세요.",

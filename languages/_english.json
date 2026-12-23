@@ -4763,6 +4763,8 @@
   "lang_sales": "sales",
   "lang_sales_2": "· Sales",
   "lang_sales_activity": "Sales activity",
+  "lang_sales_save_quick_items": "Save named quick items to Items after payment",
+  "lang_sales_save_quick_items_hint": "Off by default. Quick Sale and off-menu items stay on the bill. Turn on to add new names after full payment. Existing products and prices stay unchanged.",
   "lang_sales_ask_quantity": "Ask for quantity when choosing a product (default is one)",
   "lang_sales_by_employee": "Sales by employee",
   "lang_sales_concentration": "Sales concentration",

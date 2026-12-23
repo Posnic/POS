@@ -124,7 +124,7 @@ async function editDetails(req) {
   return identifiers.withWriteLock({ licenseId: c.license }, async () => {
     const live = { is_deleted: { $ne: true }, del_status: { $nin: [1, '1', true] } };
     const items = req.db.collection('items');
-    const filter = { ...wall(c), ...live, _id: oid(req.params.id) };
+    const filter = { ...wall(c), ...live, item_status: { $ne: 'instant' }, _id: oid(req.params.id) };
     const row = await items.findOne(filter);
     if (!row) mobile.fail('Item not found in this branch.', 409);
     if (detailsRevision(row) !== expected)
@@ -255,7 +255,10 @@ async function catalogue(req) {
   if (!['items', 'categories', 'suppliers'].includes(kind)) mobile.fail('Invalid catalogue.', 400);
   if (kind === 'suppliers' && !mobile.allowed(req.user, 'supplier', 'read'))
     mobile.fail('Supplier access is required.', 403);
-  const filter = kind === 'items' ? wall(c) : withBranchScope({ license: c.license }, c.branchId);
+  const filter =
+    kind === 'items'
+      ? { ...wall(c), item_status: { $ne: 'instant' } }
+      : withBranchScope({ license: c.license }, c.branchId);
   filter.is_deleted = { $ne: true };
   filter.del_status = { $nin: [1, '1', true] };
   if (req.query?.after) filter._id = { $gt: oid(req.query.after) };
