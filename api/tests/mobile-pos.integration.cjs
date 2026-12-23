@@ -2644,3 +2644,65 @@ test('offline quick sales respect the original permission and current branch pre
     await set(false);
   }
 });
+
+test('paid mobile sale skips a bill number taken by another branch without double posting', async () => {
+  const repository = require('../src/repositories/sale.repository');
+  const sales = db.collection('sales');
+  await repository._ensureSalesIdIndex(db);
+  const taken = 'QA-' + crypto.randomUUID();
+  await sales.insertOne({ license: branch.license, branch_id: new ObjectId(), sales_id: taken });
+  const paid = sale({ receipt: 'QA-recovery' });
+  const actor = { ...req, body: { sale: paid, idempotencyKey: paid.id } };
+  const opening = async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const before = await opening();
+  let calls = 0;
+  const billing = Object.create(repository);
+  billing.generateSalesIdForBranch = async (id, options) => {
+    if (++calls === 1) return taken;
+    assert.equal(options.reseed, true);
+    return repository.generateSalesIdForBranch(id, options);
+  };
+  const ack = await mobile.ingest(actor, { repository: billing });
+  assert.equal(calls, 2);
+  assert.equal((await mobile.ingest(actor)).serverId, ack.serverId);
+  const saved = await sales.findOne({ _id: new ObjectId(ack.serverId) });
+  assert.notEqual(saved.sales_id, taken);
+  assert.equal(saved.sales_total, 21);
+  assert.equal(await opening(), before - 2);
+  assert.equal(await sales.countDocuments({ billing_transaction_id: saved.billing_transaction_id }), 1);
+});
+
+test('mobile bill retry is bounded and never renumbers a duplicate transaction', async () => {
+  const repository = require('../src/repositories/sale.repository');
+  for (const [field, expected] of [['billing_transaction_id', 1], ['sales_id', 5]]) {
+    const paid = sale({ receipt: 'QA-conflict-' + field });
+    const actor = { ...req, body: { sale: paid, idempotencyKey: paid.id } };
+    const error = Object.assign(new Error('duplicate ' + field), {
+      code: 11000,
+      keyPattern: { license: 1, [field]: 1 },
+    });
+    let attempts = 0;
+    const billing = Object.create(repository);
+    billing.generateSalesIdForBranch = async (id, options) => {
+      assert.equal(options.numberingContext.db, db);
+      assert.equal(String(options.numberingContext.license), String(branch.license));
+      return 'QA-' + ++attempts;
+    };
+    class Conflict {
+      static findById() {
+        return { lean: async () => null };
+      }
+      async save() {
+        throw error;
+      }
+    }
+    await assert.rejects(
+      mobile.ingest(actor, { repository: billing, Sale: Conflict }),
+      (e) => e === error
+    );
+    assert.equal(attempts, expected);
+    const journal = await db.collection('mobile_sales').findOne({ 'sale.id': paid.id });
+    assert.equal(journal.state, 'pending');
+    assert.equal(await db.collection('sales').countDocuments({ _id: journal.serverId }), 0);
+  }
+});
