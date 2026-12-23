@@ -167,9 +167,10 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
             }
             return;
         }
-        shelf();
         queue.push(code);
+        // Start the lookup before restoring the catalogue and its images.
         if (!running) void drain();
+        shelf();
     }
     on(find('#cancel-scan'),'click',()=>dialog.close());
     on(mode,'click',()=>{

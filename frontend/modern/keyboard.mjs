@@ -38,7 +38,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     get('.line-count').after(help);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
-    last.append(make('small','',labels.lastChange),make('bdi','','—'));
+    const changedName=make('bdi','','—'), counts=make('bdi','kb-counts');
+    counts.dir='ltr';
+    last.setAttribute('aria-atomic','true');
+    last.append(make('small','',labels.lastChange),changedName,counts);
     get('.search').append(last);
     const columns=make('div','kb-cols');
     for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
@@ -372,14 +375,21 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             choices[step>0?Math.min(step,choices.length)-1:Math.max(0,choices.length+step)]?.focus();
         },
         hints(map){ for(const [id,el] of hints)el.textContent=map.get(id)||''; },
-        render(cart,key){
+        resetChange(){
+            changedName.textContent='—';
+            counts.textContent='';
+        },
+        render(cart,key,previous,number){
             let i=0;
             for(const {row,item} of cart.values()){
                 row.prepend(make('bdi','kb-line',String(++i).padStart(2,'0')),make('bdi','kb-code',item.sku||'—'),make('bdi','kb-amount','…'));
             }
             const current=cart.get(key)?.row || lines.lastElementChild;
             if(current)current.dataset.current='';
-            last.lastChild.textContent=current?.querySelector('b')?.textContent || '—';
+            // Selection moves after removal. Report the removed line, not its neighbour.
+            const changed=cart.get(key);
+            changedName.textContent=(changed || previous)?.row.querySelector('b')?.textContent || '—';
+            counts.textContent=number(previous?.count ?? 0)+' → '+number(changed?.count ?? 0);
         },
         pricing(){ pricing=true; },
         clear(){
@@ -387,7 +397,6 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             resetHelp();
             facts.replaceChildren();
             for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
-            if(!lines.childElementCount)last.lastChild.textContent='—';
             sync();
         },
         price(cart,{items,header}){

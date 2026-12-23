@@ -525,12 +525,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         if (findCode.hidden!==hideLookup) findCode.hidden=hideLookup;
         if ((barcode?.exact() || isSellerBadge(term)) && term) {
             searchState('idle');
-            grid.textContent = 'Press Enter or Find to check this barcode.';
+            const hint='Press Enter or Find to check this barcode.';
+            if (grid.textContent!==hint) grid.textContent=hint;
             return;
         }
         if (products && term) {
             waiting = true;
-            grid.replaceChildren();
+            if (grid.firstChild) grid.replaceChildren();
             searchState('loading',t('lang_loading','Loading…').replace(/&hellip;/g,'…'));
             runSearch = async () => {
                 runSearch=undefined;
@@ -761,7 +762,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
-        keyboard.render(cart,key);
+        keyboard.render(cart,key,previous,number);
         refreshQuantityKey();
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
@@ -774,6 +775,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     }
     function resetCart() {
         barcode?.reset();
+        keyboard.resetChange();
         seller?.reset();
         cart.clear();
         shortages.clear();
