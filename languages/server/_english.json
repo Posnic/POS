@@ -401,7 +401,6 @@
     "src/models/setting.model.js"
   ],
   "Branch not found.": [
-    "src/models/receiving.model.js",
     "src/services/install.service.js"
   ],
   "Branch settings unavailable. Refresh before returning stock.": [
@@ -445,6 +444,9 @@
     "src/services/authorization.service.js"
   ],
   "Cash added successfully": [
+    "src/repositories/register.repository.js"
+  ],
+  "Cash entry reversed.": [
     "src/repositories/register.repository.js"
   ],
   "Cash flow access at the original outlet is required.": [
@@ -526,6 +528,12 @@
   "Chat history is off. Include the local opening time in your request, for example “Show unsold items since 08:00”.": [
     "src/services/ask-posnic-routing.js"
   ],
+  "Check Sales History and the register before retrying this payment.": [
+    "src/services/sale.service.js"
+  ],
+  "Check cash movements before trying again.": [
+    "src/repositories/register.repository.js"
+  ],
   "Check customer availability.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
@@ -547,11 +555,23 @@
   "Check outlet stock tracking before receiving.": [
     "src/models/receiving.model.js"
   ],
+  "Check pending refunds before closing this register.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Check pending sales and refresh the register before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Check quantities and discounts.": [
     "src/controllers/keyboard-sale.controller.js"
   ],
   "Check stock history and retry the same request.": [
     "src/routes/inventory-counts.routes.js"
+  ],
+  "Check the cash received amount.": [
+    "src/services/sale.service.js"
+  ],
+  "Check the entry and enter a reason for the reversal.": [
+    "src/repositories/register.repository.js"
   ],
   "Check the linked purchase order, supplier and items.": [
     "src/models/receiving.model.js"
@@ -836,6 +856,9 @@
   ],
   "Could not read what needs attention": [
     "src/repositories/print-job.repository.js"
+  ],
+  "Could not reconcile this register. Check payments and counts before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Could not register webhook": [
     "app.js"
@@ -1137,6 +1160,9 @@
   ],
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Enter a reason for the cash difference before closing.": [
+    "src/repositories/register.repository.js"
   ],
   "Enter a reply email and a description (up to 6,500 characters).": [
     "src/services/ai-assist-beta.js"
@@ -2184,6 +2210,9 @@
   ],
   "Open an outlet session to view this report.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Open or resume a register at this outlet before taking payment.": [
+    "src/services/sale.service.js"
   ],
   "Open order not found": [
     "src/repositories/sale.repository.js"
@@ -3272,6 +3301,9 @@
   ],
   "The cart or offer changed. Apply the coupon again before payment.": [
     "src/services/sale.service.js"
+  ],
+  "The cash till does not have enough funds.": [
+    "src/repositories/register.repository.js"
   ],
   "The catalog changed during import. ": [
     "src/repositories/item.repository.js"

@@ -122,7 +122,7 @@ PosnicPro.registerreport = {
                             }
                             let trow = '<tr> <td scope="row">' + row_no + '</td> <td><a href="#/registerreport/' + row.id + '/details"><i data-toggle="tooltip" class="table_model_item">' + row.register_name + '</i></a></td> <td>' + openDate + '</td> <td>' + closeDate + '</td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.opening_float + '</span></td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.register_amount + '</span></td></tr>';
                             $('#view_registerreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            table.children('tbody').children('tr').last().find('span.number').number(true, row.digits ?? 2);
                         }
                     } else {
                         var registerreport = [];
@@ -136,7 +136,7 @@ PosnicPro.registerreport = {
                             }
                             var float = val.opening_float;
                             var amount = val.register_amount;
-                            registerreport.push({RegisterName: name, OpenDate: openDate, CloseDate: closeDate, FloatAmount: float, RegisterAmount: amount});
+                            registerreport.push({RegisterName: name, OpenDate: openDate, CloseDate: closeDate, FloatAmount: float, RegisterAmount: amount, CountedCash: val.counted_cash ?? '', CashDifference: val.difference ?? '', Card: (val.tenders || []).find(function (row) { return row.method === 'card'; })?.expected ?? ''});
                         });
                         PosnicPro.JSONToCSVConvertor(registerreport, 'register-reports', true);
                         PosnicPro.registerreport.registerreportTable();
@@ -190,55 +190,29 @@ PosnicPro.registerreport = {
                 $('.register_view_branch').html(response.data.details.branch_name);
                 $('.register_view_opening').html(response.data.details.register_opendate);
                 $('.register_view_closing').html(response.data.details.register_closedate);
-                $('.register_view_status').html(response.data.details.register_status);
+                $('.register_view_status').text(response.data.details.register_status);
+                $('.view_register_reason').text(response.data.details.closing_reason || '—');
                 $('#register_payment_mode').children('tbody').text('');
 
                 // Build Payment Tally dynamically
                 $('#view_payment_tally_tbody').empty();
-                if (response.data.paymentTally) {
-                    // Parse payment tally to extract unique payment methods
-                    var paymentMethods = {};
-                    $.each(response.data.paymentTally, function(key, value) {
-                        // Extract method name from keys like "cash-expected-amount", "card-counted-amount"
-                        var parts = key.split('-');
-                        if (parts.length >= 2) {
-                            var method = parts[0]; // cash, card, upi, etc.
-                            var type = parts[1]; // expected, counted, difference
-                            
-                            if (!paymentMethods[method]) {
-                                paymentMethods[method] = {};
-                            }
-                            paymentMethods[method][type] = value;
-                        }
-                    });
-                    
-                    // Build rows for each payment method
-                    $.each(paymentMethods, function(method, amounts) {
-                        var displayName = method.charAt(0).toUpperCase() + method.slice(1);
-                        if (method.toLowerCase() === 'cash') {
-                            displayName = 'Cash(net cash payment)';
-                        }
-                        
-                        var expectedAmount = amounts.expected || 0;
-                        var countedAmount = amounts.counted || 0;
-                        var difference = amounts.difference || 0;
-                        
-                        var trow = '<tr>' +
-                            '<td>' + displayName + '</td>' +
-                            '<td>' + currency + '' + expectedAmount.toFixed(2) + '</td>' +
-                            '<td>' + currency + '' + countedAmount.toFixed(2) + '</td>' +
-                            '<td>' + currency + '' + difference.toFixed(2) + '</td>' +
-                            '</tr>';
-                        
-                        $('#view_payment_tally_tbody').append(trow);
+                var summary = response.data.reconciliation;
+                var digits = summary ? summary.digits : 2;
+                if (summary) {
+                    summary.rows.forEach(function (row) {
+                        var tr = $('<tr>');
+                        $('<td>').text(row.method).appendTo(tr);
+                        [row.expected, row.counted, row.difference].forEach(function (value) {
+                            $('<td>').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
+                        });
+                        $('#view_payment_tally_tbody').append(tr);
                     });
                 }
-
                 $('#view_registerdetails').children('tbody').text('');
                 for (var i = 0; i < response.data.list.length; i++) {
                     var row = response.data.list[i];
                     var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(2) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(2) + '</td></tr>';
+                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(digits) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(digits) + '</td></tr>';
                     $('#view_registerdetails').children('tbody').append(trow);
                 }
             }
@@ -278,9 +252,10 @@ PosnicPro.registerproductreport = {
                     $('.clear_register_text').html('');
                     $('.clear_register_value').html(currency + '&nbsp;<span class="number">0.00</span>');
                     const commonData = response.data.common_details;
-                    if (commonData.length === 0) {
+                    if (!commonData || !Object.keys(commonData).length) {
                         $('.register_details').hide();
                         $('#no_ecords_img').show();
+                        return;
                     } else {
                         $('#no_ecords_img').hide();
                         $('.register_details').show();
@@ -313,17 +288,17 @@ PosnicPro.registerproductreport = {
                     let card = 0;
                     let cheque = 0;
                     for (var j = 0; j < saleData.length; j++) {
-                        refund += saleData[j].return_total;
-                        count += saleData[j].count;
+                        refund += saleData[j].return_total || 0;
+                        count += saleData[j].count || 0;
                         total += saleData[j].sale_total;
                         if (saleData[j].payment_mode === 'Cash') {
                             cash = saleData[j].sale_total;
                             $("#register_report_cash").html(currency + '&nbsp;<span class="number">' + saleData[j].sale_total + '</span>');
                         } else if (saleData[j].payment_mode === 'Cheque') {
-                            card = saleData[j].sale_total;
+                            cheque = saleData[j].sale_total;
                             $("#register_report_cheque").html(currency + '&nbsp;<span class="number">' + saleData[j].sale_total + '</span>');
                         } else if (saleData[j].payment_mode === 'CreditCard') {
-                            cheque = saleData[j].sale_total;
+                            card = saleData[j].sale_total;
                             $("#register_report_card").html(currency + '&nbsp;<span class="number">' + saleData[j].sale_total + '</span>');
                         }
                         if (saleData[j].payment_mode === 'Pending') {
@@ -332,23 +307,23 @@ PosnicPro.registerproductreport = {
                         }
 
                     }
+                    refund = commonData.refunds ?? refund;
+                    count = commonData.transactions ?? count;
                     let payment_report = parseFloat(total) + parseFloat(refund);
                     let recive_payement = parseFloat(payment_report) - parseFloat(pendingtotal);
-                    let total_amount = parseFloat(total) - parseFloat(pendingtotal);
-                    let payment_data = parseFloat(total_amount) + parseFloat(opening) + parseFloat(cashin);
-                    let expectedval_data = parseFloat(payment_data) - parseFloat(cashout);
+                    let expectedval_data = commonData.expected_cash;
                     let counted_amount = commonData.counted_amount;
-                    let difference = counted_amount - expectedval_data;
+                    let difference = commonData.difference;
                     $("#register_report_expected").html(currency + '&nbsp;<span class="number">' + expectedval_data + '</span>');
-                    $("#register_report_actual").html(currency + '&nbsp;<span class="number">' + counted_amount + '</span>');
-                    $("#register_report_difference").html(currency + '&nbsp;' + parseFloat(difference) + '');
+                    $("#register_report_actual").html(counted_amount == null ? "—" : currency + '&nbsp;<span class="number">' + counted_amount + '</span>');
+                    $("#register_report_difference").text(difference == null ? "—" : currency + " " + difference.toFixed(commonData.digits));
                     $("#register_report_transaction").html(count);
                     $("#register_report_totalamount").html(currency + '&nbsp;<span class="number">' + total + '</span>');
                     $("#register_report_recived").html(currency + '&nbsp;<span class="number">' + recive_payement + '</span>');
                     $("#register_report_refunds").html(currency + '&nbsp;<span class="number">' + refund + '</span>');
                     let netsale = parseFloat(recive_payement) - parseFloat(refund);
                     $("#register_report_netsale").html(currency + '&nbsp;<span class="number">' + netsale + '</span>');
-                    $('span.number').number(true, 2);
+                    $('.register_details span.number').number(true, commonData.digits ?? 2);
 
                     if (type === 'CSV') {
                         let csv = [];
@@ -361,8 +336,8 @@ PosnicPro.registerproductreport = {
                             "cashIn": cashin,
                             "cashOut": cashout,
                             "expectedAmount": expectedval_data,
-                            "actualAmount": counted_amount,
-                            "difference": difference,
+                            "actualAmount": counted_amount ?? "",
+                            "difference": difference ?? "",
                             "cash": cash,
                             "cheque": cheque,
                             "card": card,
