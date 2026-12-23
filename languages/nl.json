@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Rand",
+  "lang_sl_custom_rows": "Etiketregels ontwerpen",
+  "lang_sl_fit_rows": "Verklein de tekst of kies een groter etiket.",
+  "lang_sl_row_tip": "Opeenvolgende velden van dezelfde breedte staan naast elkaar. De barcode heeft een eigen regel.",
+  "lang_sl_was": "Van",
   "lang_receipt_you_saved": "U bespaart",
   "lang_print_savings": "Toon adviesprijs, verkoopprijs en besparing op de bon",
   "lang_print_savings_help": "Alle artikelen moeten een MRP inclusief belasting hebben. Alleen een positieve besparing wordt getoond.",

@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Rėmelis",
+  "lang_sl_custom_rows": "Etiketės eilutės",
+  "lang_sl_fit_rows": "Sumažinkite tekstą arba padidinkite etiketę.",
+  "lang_sl_row_tip": "Gretimi vienodo pločio laukai rodomi šalia. Brūkšninis kodas atskiroje eilutėje.",
+  "lang_sl_was": "Buvo",
   "lang_receipt_you_saved": "Sutaupėte",
   "lang_print_savings": "MRP · Kaina · Sutaupėte",
   "lang_print_savings_help": "Sutaupėte = Iš viso MRP − Bendroji suma (Įskaičiuota į kainą (įskaičiuota))",

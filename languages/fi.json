@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Kehys",
+  "lang_sl_custom_rows": "Etiketin rivit",
+  "lang_sl_fit_rows": "Pienennä tekstiä tai suurenna etikettiä.",
+  "lang_sl_row_tip": "Peräkkäiset samanlevyiset kentät ovat rinnakkain. Viivakoodilla on oma rivi.",
+  "lang_sl_was": "Ennen",
   "lang_receipt_you_saved": "Säästit",
   "lang_print_savings": "MRP · Hinta · Säästit",
   "lang_print_savings_help": "Säästit = Yhteensä MRP − Kokonaissumma (Sisältyy hintaan (sis.))",
