@@ -341,10 +341,23 @@
     .modern-sale > header :is(#open-guide,#about-design) bdi { display:none; }
     .modern-sale > header :is(#open-guide,#about-design) svg { display:block; margin:auto; }
 }
+@media (max-width:760px) {
+    /* Let the shop use the space left by the controls without making a
+       second toolbar. Keep its full name available in the title. */
+    .modern-sale > header > strong {
+        flex: 1 1 6ch;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.25;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+}
 @media (max-width:480px) {
     .modern-sale > header { justify-content:flex-end; padding:6px 10px; gap:4px; }
     .modern-sale > header :is(#open-guide,#about-design,#open-drawer) { padding:6px; min-width:44px; }
-    .modern-sale > header strong { flex:1 0 auto; max-inline-size:100%; font-size:1em; }
+
     .modern-sale .cart-heading button {
         padding-inline: 7px;
         min-inline-size: 44px;

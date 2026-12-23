@@ -161,7 +161,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
     get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
     get('#cancel').textContent = t('lang_back_title', 'Back');
-    get('.customer-label').textContent = t('lang_newcustomer_title', 'Customer');
+    get('.customer-label').textContent = t('lang_customer', 'Customer');
     get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
     get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
     get('#change-panel label').firstChild.nodeValue = t('lang_cash_received', 'Cash received');
@@ -332,7 +332,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         let timer, generation = 0, lookupNow, pendingCustomer, acceptCustomer;
         const edit=get('#edit-sale-customer');
         if (createCustomer && Array.isArray(customerFields)){
-            edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_newcustomer_title','Customer');
+            edit.textContent=t('lang_action_edit','Edit')+' · '+t('lang_customer','Customer');
             customerEntry=mountCustomer(root,{fields:customerFields,allowDeferred,create:createCustomer,on,picker,select,search:input,
                 current:()=>deferred,issue:()=>customerIssue,edit,t});
         }
