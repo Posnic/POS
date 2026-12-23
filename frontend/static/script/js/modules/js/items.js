@@ -918,7 +918,7 @@ PosnicPro.items = {
                 var n = Number(r.count) || 0;
                 html += '<tr>'
                     + '<td>' + esc(r.process) + '</td>'
-                    + '<td class="q-muted">' + esc(r.reference || '-') + '</td>'
+                    + '<td class="q-muted" style="white-space:normal;overflow-wrap:anywhere">' + esc(r.reference || '-') + '</td>'
                     + '<td class="text-right" style="color:' + (n < 0 ? 'var(--theme-danger-color, #c0392b)' : 'var(--theme-success-color, #1a7f37)') + ';">'
                     + (n > 0 ? '+' : '') + n + '</td>'
                     + '<td class="text-right q-muted">' + esc(r.opening_balance) + ' \u2192 ' + esc(r.closing_balance) + '</td>'
