@@ -22,7 +22,7 @@ import { mountDrawer } from './drawer.mjs';
 import { mountReceipt } from './receipt.mjs';
 import { mountSaleTime } from './sale-time.mjs';
 import { mountCamera } from './camera.mjs';
-import { mountBarcode } from './barcode.mjs';
+import { isSellerBadge, mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
@@ -238,7 +238,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
         if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
     },t);
-    seller?.applyCode.classList.add('primary');
+    seller?.applyCode?.classList.add('primary');
     const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     let points;
@@ -512,7 +512,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         const term = search.value.trim();
         if(term)visibleCatalogue=undefined;
         get('#lookup-code').hidden = !barcode?.exact();
-        if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
+        if ((barcode?.exact() || isSellerBadge(term)) && term) {
             searchState('idle');
             grid.textContent = 'Press Enter or Find to check this barcode.';
             return;

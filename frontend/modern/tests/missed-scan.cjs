@@ -24,6 +24,28 @@ module.exports=async function missedScan(page,db) {
     await items.updateOne({name:'Danish Pastry'},{$set:{barcodes:[valid]}});
     await scan('Cro');
     await page.waitForSelector('#kb-save:enabled');
+    // A badge is not a product lookup, even when Sales Team is disabled.
+    const badge='PNSELL1-00000000-0000-4000-8000-000000000000';
+    const badgeRequests=[];
+    const record=req=>{
+        if((req.url()+' '+req.postData()).toUpperCase().includes(badge))badgeRequests.push(req.method());
+    };
+    page.on('request',record);
+    for(const code of [badge,badge.toLowerCase()]){
+        await scan(code);
+        await page.waitForSelector('.missed-scans button',{visible:true,timeout:5000});
+        await quick();
+        assert.equal(sends,0);
+        assert.equal(await page.$eval('#cash',el=>el.open),false);
+        const notice=await page.$eval('.missed-scans',el=>el.innerText);
+        assert.match(notice,/Salesperson.*Unavailable/);
+        assert.ok(!notice.toUpperCase().includes(badge));
+        assert.deepEqual(badgeRequests,[]);
+        await press('Escape');
+        await page.click('#barcode-mode');
+    }
+    page.off('request',record);
+    console.log('Disabled seller badges stayed out of catalogue requests in both modes.');
     await scan(missing);
     await page.waitForSelector('.missed-scans button',{visible:true,timeout:8000});
     assert.ok(await page.$eval('.missed-scans button',el=>el.offsetHeight>=44));

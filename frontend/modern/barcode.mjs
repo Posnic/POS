@@ -1,6 +1,10 @@
 import { canSell } from './units.mjs';
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
+// The badge namespace is reserved even on a till without Sales Team.
+// Never send badge identifiers to product search or show them in errors.
+export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
+
 export function mountBarcode(root, { seller, t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
@@ -130,8 +134,13 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         if (!code) return;
         search.value = '';
         shelf();
-        if(seller && /^PNSELL1-/i.test(code)){
-            seller.scan(code);
+        if(isSellerBadge(code)){
+            if(seller) seller.scan(code);
+            else {
+                missed.set(t('lang_salesperson','Salesperson'),t('lang_unavailable','Unavailable'));
+                showMissed();
+                search.focus();
+            }
             return;
         }
         queue.push(code);
@@ -150,7 +159,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         exact, submit, reset,
         unresolved:()=>missed.size>0,
         enter() {
-            if (!exact() && !(seller && /^PNSELL1-/i.test(search.value.trim())) && !/^\d{7,}$/.test(search.value.trim())) return false;
+            if (!exact() && !isSellerBadge(search.value) && !/^\d{7,}$/.test(search.value.trim())) return false;
             submit();
             return true;
         }
