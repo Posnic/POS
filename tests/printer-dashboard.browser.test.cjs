@@ -1,0 +1,80 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+test('printing in the complete dashboard shell at till and laptop widths',async t=>{
+ const file='frontend/public/dashboard.html';
+ if(!fs.existsSync(file)) return t.skip('Build the dashboard assets first');
+ const html=fs.readFileSync(file,'utf8');
+ const css=html.match(/href="(style\/dashboard\.[\da-f]+\.css)"/)[1];
+ const browser=await chromium.launch({headless:true});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1366,height:820}});
+ await page.route('**/*',route=>route.abort());
+ await page.setContent('<!doctype html><body class="vertical-layout"></body>');
+ await page.addStyleTag({path:path.resolve('frontend/public',css)});
+ await page.addStyleTag({content:"@font-face{font-family:feather;src:url(data:font/woff;base64,"+fs.readFileSync('frontend/public/static/fonts/feather.woff').toString('base64')+") format('woff')} "});
+ await page.addScriptTag({path:require.resolve('jquery')});
+ await page.evaluate(markup=>{
+    const doc=new DOMParser().parseFromString(markup,'text/html');
+    let target=doc.querySelector('#settings');
+    target.querySelectorAll('script,iframe,img,link,object').forEach(n=>n.remove());
+    let container=target;
+    for(let p=target.parentElement;p&&p.tagName!=='BODY';p=p.parentElement){
+      const parent=p.cloneNode(false);parent.append(container);container=parent;
+    }
+    document.body.append(container);
+    target.style.display='block';
+    $('#core-tab-print').siblings().removeClass('show active');
+    $('#core-tab-print').addClass('active show');
+    $('#core_settings_tabs a').removeClass('active').filter('[href="#core-tab-print"]').addClass('active');
+    $('#core_settings_tabs li').slice(5).hide();
+    $('#receipt-print-behaviour').append($('#printall').closest('.form-group').removeClass('col-md-6'));
+    $('#printall').siblings('label').find('small').text('Print a receipt automatically after payment.');
+    const values={};
+    window.PosnicPro={escapeHtml:v=>$('<i>').text(v).html(),i18n:{t:(_k,text)=>text},local:{get:k=>values[k],set:(k,v)=>values[k]=v}};
+ },html);
+ for(const name of ['printer-catalog','print-settings'])await page.addScriptTag({path:path.resolve('frontend/static/script/js/core/'+name+'.js')});
+ await page.evaluate(()=>PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true}));
+ await page.waitForTimeout(220);
+ const capture=async name=>{
+    const host=page.locator('#document-print-settings');
+    assert.ok(await host.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' fits the available width');
+    assert.equal(await page.locator('#tax_discount_add [data-print-save]:visible').count(),1);
+    assert.equal(await page.locator('#core-tab-print .print-settings-tabs').isVisible(),false);
+    assert.ok(await page.locator('[data-edit-receipt]').isVisible());
+    const row=page.locator('.receipt-setup:visible').first();
+    const preview=page.locator('.receipt-live:visible').first();
+    assert.ok(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' controls fit');
+    if((await host.boundingBox()).width>=696){
+      assert.ok((await preview.boundingBox()).x>(await row.boundingBox()).x,'preview to the right');
+      const buttons=await row.locator('[data-reset-print],[data-print-save],[data-print-test]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+      assert.ok(Math.max(...buttons)-Math.min(...buttons)<6,'primary actions on one line '+name);
+    }
+    if(process.env.PRINT_EVIDENCE_DIR)await page.locator('#settings').screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,name+'.png')});
+ };
+ await capture('integrated');
+ await page.setViewportSize({width:1110,height:800});
+ await capture('integrated-small');
+ await page.setViewportSize({width:1366,height:820});
+ await page.locator('[data-profile=sales] [data-setting=paper]').selectOption('custom',{timeout:2500});
+ await capture('integrated-custom');
+ await page.locator('[data-print-tab=purchase]').click({timeout:2500});
+ await page.locator('[data-purchase=paperSize]').selectOption('80mm');
+ await capture('integrated-purchase');
+ await page.locator('[data-print-tab=invoice]').click();
+ await page.locator('[data-profile=invoice] [data-setting=paper]').selectOption('a5');
+ assert.match(await page.locator('[data-print-panel=invoice] [data-sheet-dimensions]').innerText(),/148 × 210/);
+ await capture('integrated-invoice');
+ await page.locator('[data-print-tab=sales]').click();
+ await page.setViewportSize({width:1280,height:800});
+ await page.evaluate(()=>{window.electronAPI={preferences:{},printer:{list:async()=>[{name:'Front counter'}]}};return PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});});
+ await capture('integrated-desktop');
+ await page.setViewportSize({width:390,height:844});
+ await page.waitForTimeout(650);
+ assert.ok(await page.locator('[data-document-picker]').isVisible());
+ assert.ok((await page.locator('.receipt-setup:visible').boundingBox()).y<(await page.locator('.receipt-live:visible').boundingBox()).y);
+ await page.locator('[data-document-picker]').selectOption('quotation');
+ assert.ok(await page.locator('[data-profile=quotation]').isVisible());
+ await page.locator('[data-document-picker]').selectOption('sales');
+ await capture('integrated-mobile');
+});

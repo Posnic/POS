@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const jwt = require('jsonwebtoken');
 const { promisify } = require('util');
 const crypto = require('crypto');
@@ -77,6 +78,9 @@ function observeDenials(req, res, user) {
 }
 
 const continueWithTenant = async (req, res, next, currentUser) => {
+  if (currentUser.activate === false || currentUser.isActive === false) {
+    return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
+  }
   req.user = currentUser;
   res.locals = res.locals || {};
   res.locals.user = currentUser;
@@ -140,6 +144,7 @@ const continueWithTenant = async (req, res, next, currentUser) => {
     }
     if (error instanceof TenantContextError) {
       return res.status(error.statusCode).json({
+        ...(error.code ? { code: error.code } : {}),
         type: 'error',
         status: false,
         message: error.message,
@@ -735,7 +740,7 @@ const { effectiveType } = require('../utils/access-resolver');
 const restrictTo = (...roles) => {
   return (req, res, next) => {
     const type = effectiveType(req.user);
-    const allowed = roles.includes(type) || (type === 'super_admin' && roles.includes('admin'));
+    const allowed = accountAuthority.matchesRole(type, roles);
     if (!allowed) {
       return next(new AppError('You do not have permission to perform this action', 403));
     }
@@ -750,7 +755,7 @@ const restrictTo = (...roles) => {
 // Prevent unauthorized access to user data
 const restrictToUser = (req, res, next) => {
   // Allow the tenant's top accounts to access any user's data
-  if (['admin', 'super_admin'].includes(effectiveType(req.user))) return next();
+  if (accountAuthority.adminType(effectiveType(req.user))) return next();
 
   // User can only access their own data
   if (req.params.id !== req.user.id) {

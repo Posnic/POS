@@ -60,7 +60,14 @@ function registry() {
         .sort()
         .map((x) => JSON.parse(fs.readFileSync(path.join(dir, x), 'utf8')))
     : [];
-  return createRegistry(core, manifests);
+  // Form-specific wording is optional. Keep document and tax labels independent.
+  return createRegistry(
+    {
+      ...core,
+      lang_receive_stock_supplier_invoice_number: 'Supplier invoice number',
+    },
+    manifests
+  );
 }
 function supportedLocales() {
   return require('../catalogs/wording-core.json').locales;
@@ -244,6 +251,24 @@ class WordingProfiles {
       throw error;
     }
     return state;
+  }
+  // Initial setup only. Publish and assign in the same insert so an interrupted
+  // installation can never leave a partial draft or replace an owner's changes.
+  async seedInitial(input, branch, actor) {
+    const draft = validateDraft(input, this.labels, supportedLocales());
+    return this.update(0, actor, (state) => {
+      const revision = {
+        ...draft,
+        id: crypto.randomUUID(),
+        publishedAt: new Date(),
+        publishedBy: String(actor),
+      };
+      const profile = { id: crypto.randomUUID(), draft, revisions: [revision] };
+      state.profiles.push(profile);
+      state.assignments[String(branch)] = {
+        [draft.locale]: { profileId: profile.id, revisionId: revision.id },
+      };
+    });
   }
   async save(input, actor) {
     const draft = validateDraft(input, this.labels, supportedLocales());

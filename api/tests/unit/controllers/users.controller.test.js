@@ -1147,7 +1147,7 @@ describe('getUserDetails', () => {
   });
 
   test('404 when user not found', async () => {
-    mockUserModel.findById.mockReturnValue(buildSelectChain(null));
+    mockUserModel.findOne.mockReturnValue(buildSelectChain(null));
     const res = mockRes();
     await ctrl.getUserDetails(mockReq({ query: { id: 'aabbccddeeff001122334455' } }), res);
     expect(res.status).toHaveBeenCalledWith(404);
@@ -1160,7 +1160,7 @@ describe('getUserDetails', () => {
       registers: [],
       branch_access: [],
     };
-    mockUserModel.findById.mockReturnValue(buildSelectChain(user));
+    mockUserModel.findOne.mockReturnValue(buildSelectChain(user));
     const res = mockRes();
     await ctrl.getUserDetails(mockReq({ query: { id: 'aabbccddeeff001122334455' } }), res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -1909,15 +1909,15 @@ describe('userVerify', () => {
     expect(res.status).toHaveBeenCalledWith(401);
   });
 
-  test('400 when password too short (<5)', async () => {
+  test('400 when password is empty', async () => {
     const res = mockRes();
-    await ctrl.userVerify(mockReq({ query: { password: 'abc' } }), res);
+    await ctrl.userVerify(mockReq({ query: { password: '' } }), res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  test('400 when password too long (>20)', async () => {
+  test('400 when password exceeds 200', async () => {
     const res = mockRes();
-    await ctrl.userVerify(mockReq({ query: { password: 'a'.repeat(21) } }), res);
+    await ctrl.userVerify(mockReq({ query: { password: 'a'.repeat(201) } }), res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
@@ -1951,7 +1951,10 @@ describe('userVerify', () => {
     mockUserModel.findById.mockReturnValue(buildSelectLean(user));
     mockBcrypt.compare.mockResolvedValue(true);
     const res = mockRes();
-    await ctrl.userVerify(mockReq({ query: { password: 'correct12' } }), res);
+    await ctrl.userVerify(
+      mockReq({ query: { password: ' exact existing password longer than 20 ' } }),
+      res
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'Valid Admin' }));
   });
@@ -2008,8 +2011,8 @@ describe('updateNewPassword', () => {
     const req = mockReq({
       body: {
         forgot_key_value: 'key123',
-        update_new_password: 'pass',
-        retype_new_password: 'pass',
+        update_new_password: 'newpass123',
+        retype_new_password: 'newpass123',
       },
     });
     const res = mockRes();
@@ -2020,14 +2023,16 @@ describe('updateNewPassword', () => {
 
   test('200 success when key matches', async () => {
     const key = 'validkey123';
-    mockUserModel.findOne.mockReturnValue(buildFindOneChain({ userkey: key }));
+    mockUserModel.findOne.mockReturnValue(
+      buildFindOneChain({ _id: 'user1', userkey: key, expire_date: new Date(Date.now() + 60000) })
+    );
     mockBcrypt.hash.mockResolvedValue('newhashed');
-    mockUserModel.updateOne.mockResolvedValue({ modifiedCount: 1 });
+    mockUserModel.updateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
     const req = mockReq({
       body: {
         forgot_key_value: key,
-        update_new_password: 'newpass',
-        retype_new_password: 'newpass',
+        update_new_password: 'newpass123',
+        retype_new_password: 'newpass123',
       },
     });
     const res = mockRes();
@@ -2036,6 +2041,53 @@ describe('updateNewPassword', () => {
     expect(res.json.mock.calls[0][0].type).toBe('success');
     expect(mockBcrypt.hash).toHaveBeenCalled();
     expect(mockUserModel.updateOne).toHaveBeenCalled();
+    const [filter, update] = mockUserModel.updateOne.mock.calls[0];
+    expect(filter.expire_date.$gt).toBeInstanceOf(Date);
+    expect(update.$set.updated_date).toBeInstanceOf(Date);
+    expect(update.$inc.authVersion).toBe(1);
+    expect(update.$unset).toEqual({ expire_date: '' });
+  });
+
+  test.each([undefined, new Date(0)])(
+    'rejects a reset without a live expiry (%s)',
+    async (expiry) => {
+      mockUserModel.findOne.mockReturnValue(
+        buildFindOneChain({ userkey: 'key', expire_date: expiry })
+      );
+      const res = mockRes();
+      await ctrl.updateNewPassword(
+        mockReq({
+          body: {
+            forgot_key_value: 'key',
+            update_new_password: 'newpass123',
+            retype_new_password: 'newpass123',
+          },
+        }),
+        res
+      );
+      expect(res.json.mock.calls[0][0].type).toBe('exist');
+      expect(mockUserModel.updateOne).not.toHaveBeenCalled();
+    }
+  );
+
+  test('a reset raced by another request cannot succeed twice', async () => {
+    mockUserModel.findOne.mockReturnValue(
+      buildFindOneChain({ _id: 'user1', userkey: 'key', expire_date: new Date(Date.now() + 60000) })
+    );
+    mockUserModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+    const res = mockRes();
+    await ctrl.updateNewPassword(
+      mockReq({
+        body: {
+          forgot_key_value: 'key',
+          update_new_password: 'newpass123',
+          retype_new_password: 'newpass123',
+        },
+      }),
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].type).toBe('error');
   });
 });
 

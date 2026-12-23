@@ -25,6 +25,31 @@
     ],
     "regime": "vat_credit"
   },
+  "KE": {
+    "label": "VAT",
+    "registration": {
+      "label": "KRA PIN",
+      "regex": "^[A-Z][0-9]{9}[A-Z]$",
+      "onReceipt": true
+    },
+    "components": {
+      "mode": "single"
+    },
+    "display": "inclusive",
+    "rounding": {
+      "granularity": "line",
+      "mode": "half-up"
+    },
+    "receipt": {
+      "breakdownPerRate": true,
+      "wording": null,
+      "itemCode": null
+    },
+    "reports": [
+      "tax-summary-by-rate"
+    ],
+    "regime": "vat_credit"
+  },
   "IN": {
     "label": "GST",
     "registration": {

@@ -101,3 +101,115 @@ test('Add Item persists provenance and item details expose it', async () => {
   assert.equal(detail.status, true, JSON.stringify(detail));
   assert.equal(detail.data.creation_origin.request_id, stored.creation_origin.request_id);
 });
+
+test('two units of two distinct items snapshot both units of cost at checkout', async () => {
+  const records = [11.25, 17.50].map((cost, i) => ({
+    _id: new ObjectId(), license: new ObjectId(context.licenseId),
+    branch_id: new ObjectId(context.branchId), name: 'Multi-quantity ' + i,
+    unit: 'qty', selling_price: 45, company_price: cost, quantity: 12,
+    available_quantity: 12, item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive',
+  }));
+  await db.collection('items').insertMany(records);
+  const cart = records.map(record => ({
+    item_id: String(record._id), item_quantity: '2', sale_inline_item_price: '45',
+    item_price_total: '90', company_price_total: String(record.company_price),
+  }));
+  const payment = { sales_total: '180', sales_total_company_price: '28',
+    customer_name: 'Walk-In-Customer', payment_mode: 'Cash', multi_payment: { Cash: 180 } };
+  const result = await sales.processSale({ ...payment, items: cart }, '', 'Add', context);
+  assert.equal(result.status, true, result.message);
+  const saved = await db.collection('sales').findOne({ 'items.item_id': cart[0].item_id });
+  assert.equal(saved.total_companyprice, 57.5);
+  assert.equal(Number(saved.sales_total), 180);
+  for (const record of records) {
+    const line = saved.items.find(row => row.item_id === String(record._id));
+    assert.equal(line.company_price_total, record.company_price * 2);
+  }
+  // An edit keeps the sale-time unit costs even if the catalogue changes.
+  await db.collection('items').updateMany({ _id: { $in: records.map(record => record._id) } },
+    { $set: { company_price: 80 } });
+  const changed = cart.map((line, i) => ({ ...line, item_quantity: i === 0 ? '3' : '2',
+    item_price_total: i === 0 ? '135' : '90', company_price_total: '80' }));
+  const { runWithRequestContext } = require('../src/utils/request-context');
+  const requestContext = {
+    license: new ObjectId(context.licenseId), currentBranch: new ObjectId(context.branchId),
+    loggedUser: new ObjectId(context.userId),
+  };
+  const edited = await runWithRequestContext(requestContext,
+    () => sales.processSale({ ...payment, sales_total: '225', multi_payment: { Cash: 225 },
+      items: changed }, String(saved._id), 'Edit', context));
+  assert.equal(edited.status, true, edited.message);
+  const updated = await db.collection('sales').findOne({ _id: saved._id });
+  assert.equal(updated.total_companyprice, 68.75);
+
+});
+
+test('day-end uses the extended checkout cost once and preserves historical line costs', async () => {
+  const itemId = new ObjectId();
+  await db.collection('items').insertOne({
+    _id: itemId, license: BaseModel.license, branch_id: BaseModel.currentBranch,
+    name: 'Soda', unit: 'qty', selling_price: 3, company_price: 2,
+    quantity: 12, available_quantity: 12, item_status: 'active', status: 1, tax: 0,
+  });
+  const result = await sales.processSale({
+    sales_total: '6', sales_total_company_price: '2', customer_name: 'Walk-In-Customer',
+    payment_mode: 'Cash', multi_payment: { Cash: 6 }, items: [{
+      item_id: String(itemId), item_quantity: '2', sale_inline_item_price: '3',
+      item_price_total: '6', company_price_total: '2',
+    }],
+  }, '', 'Add', context);
+  assert.equal(result.status, true, result.message);
+  const saved = await db.collection('sales').findOne({ 'items.item_id': String(itemId) });
+  const summary = await sales.getSalesSummaryReportsData({
+    match: { _id: saved._id }, branchObjectIds: [BaseModel.currentBranch],
+  });
+  assert.deepEqual([summary.net_sales, summary.cogs, summary.gross_profit], [6, 4, 2]);
+  assert.equal(saved.total_companyprice, 4);
+  async function dayEnd(id) {
+    const match = { _id: id };
+    const { productAgg: [product] } = await sales.getDailySalesReportAggregates({
+      match, cancellationMatch: match,
+    });
+    return [product.totalQty, product.subtotal, product.totalCompanyPrice,
+      product.subtotal - product.totalCompanyPrice];
+  }
+  assert.deepEqual(await dayEnd(saved._id), [2, 6, 4, 2]);
+  const day = new Date(saved.date).toISOString().slice(0, 10);
+  const controller = require('../src/controllers/sales.controller');
+  const { runWithRequestContext } = require('../src/utils/request-context');
+  const requestContext = { currentBranch: new ObjectId(context.branchId),
+    license: new ObjectId(context.licenseId), loggedUser: new ObjectId(context.userId) };
+  const response = await runWithRequestContext(requestContext, () => controller.dailySalesReports({
+    query: { branch: context.branchId, starting_date: day, ending_date: day },
+    user: { usertype: 'super_admin', license: BaseModel.license },
+  }, { status(code) { this.code = code; return this; }, json(body) { return body; } }));
+  assert.equal(response.status, true, JSON.stringify(response));
+  const soda = response.data.product_details.find(product => product.product_name === 'Soda');
+  assert.deepEqual([soda.product_qty, soda.product_subtotal, soda.product_profit], [2, 6, 2]);
+  await db.collection('items').updateOne({ _id: itemId }, { $set: { quantity: 50, available_quantity: 50 } });
+  for (const submittedCost of ['2', '40']) {
+    const priorIds = await db.collection('sales').distinct('_id');
+    const bulk = await sales.processSale({
+      sales_total: '60', sales_total_company_price: submittedCost, customer_name: 'Walk-In-Customer',
+      payment_mode: 'Cash', multi_payment: { Cash: 60 }, items: [{
+        item_id: String(itemId), item_quantity: '20', sale_inline_item_price: '3',
+        item_price_total: '60', company_price_total: submittedCost,
+      }],
+    }, '', 'Add', context);
+    assert.equal(bulk.status, true, bulk.message);
+    const twenty = await db.collection('sales').findOne({ _id: { $nin: priorIds }, 'items.item_id': String(itemId) });
+    assert.equal(twenty.total_companyprice, 40);
+    assert.deepEqual(await dayEnd(twenty._id), [20, 60, 40, 20]);
+  }
+  for (const [line, cost] of [
+    [{ company_price: '2' }, 4],
+    [{ company_price: '2', company_price_total: '' }, 4],
+    [{ company_price: '2', company_price_total: 0 }, 0],
+    [{ company_price_total: 2 }, 2],
+  ]) {
+    const sale = { items: [{ item_quantity: '2', total_amount: '6', ...line }] };
+    const { insertedId } = await db.collection('sales').insertOne(sale);
+    assert.deepEqual(await dayEnd(insertedId), [2, 6, cost, 6 - cost]);
+    assert.deepEqual(await db.collection('sales').findOne({ _id: insertedId }), sale);
+  }
+});

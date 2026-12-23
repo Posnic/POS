@@ -23,8 +23,8 @@ const MODULES = [
 ];
 
 describe('DEFAULT_ROLES', () => {
-  test('ships the 8 standard system roles in order', () => {
-    expect(DEFAULT_ROLES).toHaveLength(8);
+  test('ships the standard system roles in order', () => {
+    expect(DEFAULT_ROLES).toHaveLength(11);
     expect(DEFAULT_ROLES.map((r) => r.key)).toEqual([
       'owner',
       'admin',
@@ -33,6 +33,9 @@ describe('DEFAULT_ROLES', () => {
       'cashier',
       'inventory_clerk',
       'accountant',
+      'purchasing_buyer',
+      'purchasing_receiver',
+      'accounts_payable',
       'api',
     ]);
   });

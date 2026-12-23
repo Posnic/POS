@@ -48,7 +48,7 @@
             "codeRepository": "https://github.com/Posnic/POS",
             "applicationCategory": "BusinessApplication",
             "operatingSystem": "Windows, macOS, Linux, Web",
-            "softwareVersion": "1.9.2",
+            "softwareVersion": "1.10.0",
             "license": "https://github.com/Posnic/POS/blob/develop/LICENSE",
             "isAccessibleForFree": true,
             "keywords": [
@@ -141,7 +141,7 @@
 
                                             <div class="form-group right-inner-addon input-container">
                                                 <span class="btn addon_btnview current-show_hide_password"> <i class="fa fa-eye-slash"></i></span>
-                                                <input type="password" class="form-control border-control" id="password" name="password" minlength="5" maxlength="20" placeholder="Enter password here" data-t-placeholder="lang_enter_password_here" required autocomplete="current-password">
+                                                <input type="password" class="form-control border-control" id="password" name="password" minlength="5" maxlength="200" placeholder="Enter password here" data-t-placeholder="lang_enter_password_here" required autocomplete="current-password">
                                             </div>    
                                             <div class="form-row mb-3">
                                                 <div class="col-sm-6">
@@ -168,10 +168,11 @@
                                             </div>                          
                                             <button type="submit" class="btn btn-success btn-lg btn-block font-18"><lang class="lang_foget_mail">Reset Password</lang></button>
                                             <p id="offline_recovery_email_help" class="mt-3" hidden><lang class="lang_email_unavailable_use_the_recovery_codes_y">Email unavailable? Use the recovery codes you saved when setting up this shop.</lang></p>
-                                            <p class="mb-0 mt-3"><lang class="lang_remeber_password">Already have a POSNIC account? </lang><a id="Loginslide" href="#"><lang class="lang_login_title">Log in </lang></a></p>
+                                        <p id="offline_recovery_login" class="text-center mt-3" hidden><button type="button" class="btn btn-outline-primary btn-block" id="offline_recovery_open"><lang class="lang_recover_with_an_offline_code">Recover with an offline code</lang></button></p>
+                                            <p class="mt-3"><a href="https://www.posnic.com/contact?topic=password-reset#contactForm" target="_blank" rel="noopener noreferrer"><lang class="lang_recovery_still_need_help">Still need help? Contact us about a password reset</lang></a></p>
+                                            <p class="mb-0 mt-3"><a id="Loginslide" href="#"><lang class="lang_recovery_back_to_login">Back to sign in</lang></a></p>
                                         </form>
 
-                                        <p id="offline_recovery_login" class="text-center mt-3" hidden><button type="button" class="btn btn-link" id="offline_recovery_open"><lang class="lang_recover_with_an_offline_code">Recover with an offline code</lang></button></p>
 
 
                                         <form id="registerselect_form" style="display:none;"> 
@@ -336,7 +337,7 @@
                 password: {
                     required: true,
                     minlength: 5,
-                    maxlength: 20
+                    maxlength: 200
                 }
             },
             messages: {
@@ -348,7 +349,7 @@
                 password: {
                     required: "Please enter a password",
                     minlength: "Must be at least 5 characters",
-                    maxlength: "Should not be more than 20 characters"
+                    maxlength: "Should not be more than 200 characters"
                 }
             }
         });
@@ -389,6 +390,7 @@
         });
         $("#forget_form").submit(function (event) {
             event.preventDefault();
+            $('#email').val(String($('#email').val() || '').trim());
             if ($('#forget_form').valid()) {            // checks form for validity
                 PosnicPro.users.forgotPassword();
             }

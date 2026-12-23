@@ -59,6 +59,11 @@ A setup wizard runs the first time. You will be asked for:
 
 You can change all of it later under **Config → Settings**.
 
+New shops start with **Recycle Bin** enabled, with or without sample data.
+You can change it under **Manage → Features**. This keeps eligible deleted
+records available for restoration. **Allow hard delete of sales** stays off
+by default and requires the Super Admin. Upgrades preserve your existing settings.
+
 ---
 
 ## Tutorial: your first sale in five minutes

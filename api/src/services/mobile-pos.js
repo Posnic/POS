@@ -327,6 +327,7 @@ async function bootstrap(req) {
     defaultUpiAccountId: c.config.defaultUpiAccountId || undefined,
     capabilities: {
       aiAssist,
+      tillProof: true,
       inventory: inventoryEnabled(c.branch) && allowed(req.user, 'item', 'read'),
       saleSync: true,
       devicePairing: true,

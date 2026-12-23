@@ -13,7 +13,7 @@ for (const setting of [undefined, 'false', 'true']) {
     const win = dom.window;
     win.$ = require('jquery')(win);
     let confirmations = 0;
-    win.PosnicPro = {
+    win.PosnicPro = { authority: require('./helpers/ui-authority'),
       local: { get: key => key === 'usertype' ? role : setting },
       i18n: { t: (_key, fallback) => fallback },
       sales: { buildSaleSheet: () => '' },

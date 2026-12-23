@@ -156,3 +156,18 @@ await assert.rejects(service.get({...req,params:{id:String(new ObjectId())},quer
 await db.collection('spoilage_commands').deleteOne({_id:new ObjectId(req.params.id)});
 const shared=await service.get({...req,query:{view:'audit'}});assert.equal(shared.audit[0].action,'Created');
 });
+
+
+test('expired spoilage correction blocks undo without changing stock or history', async () => {
+  const saved = await service.record({...req, body:{clientId:'cutoff-record-test',occurredOn:'2026-10-30',lines:[{itemId:String(product._id),quantity:1000,reason:'Spoilage'}]}});
+  req.params={id:saved.id};
+  await db.collection('branches').updateOne({_id:product.branch_id},{$set:{spoilage_edit_days:0}});
+  await db.collection('spoilage_commands').updateOne({_id:new ObjectId(saved.id)},{$set:{created_date:new Date(Date.now()-3*86400000)}});
+  const before=await stock();
+  await assert.rejects(service.undo({...req,body:{note:'Correction'}}),/outside this branch/);
+  assert.equal(await stock(),before);
+  assert.equal(await db.collection('spoilage_commands').countDocuments(),1);
+  await db.collection('branches').updateOne({_id:product.branch_id},{$set:{spoilage_edit_days:''}});
+  await service.undo({...req,body:{note:'Correction'}});
+  assert.equal(await stock(),10);
+});

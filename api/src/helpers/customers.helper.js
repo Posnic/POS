@@ -3,6 +3,7 @@
  * Utility functions for customer-related operations
  */
 
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const {
   LOYALTY_TIERS,
   LOYALTY_THRESHOLDS,
@@ -28,7 +29,7 @@ const calculateLoyaltyTier = (points) => {
  */
 const isValidEmail = (email) => {
   if (!email) return true; // Email is optional
-  return VALIDATION_PATTERNS.EMAIL.test(email);
+  return typeof email === 'string' && require('validator').isEmail(email);
 };
 
 /**
@@ -48,7 +49,7 @@ const isValidPhone = (phone) => {
  */
 const isValidGSTNumber = (gstNumber) => {
   if (!gstNumber) return true; // GST is optional
-  return VALIDATION_PATTERNS.GST_NUMBER.test(gstNumber);
+  return validCustomerTaxNumber(gstNumber);
 };
 
 /**

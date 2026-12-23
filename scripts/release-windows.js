@@ -209,6 +209,9 @@ function main() {
   }
   console.log(`\n  latest.yml matches ${meta.path}`);
 
+  const releaseState = JSON.parse(run('gh', ['release', 'view', tag, '--json', 'isDraft']));
+  if (!releaseState.isDraft) fail('Windows assets may only be uploaded to an unpublished draft for native verification.');
+
   /* ---- upload ---- */
   /* Same rule as the gate above: the manifests belong to this build, and the
      installers and blockmaps must carry this version - an older build's files
@@ -251,7 +254,7 @@ function main() {
   if (!sums.ok) fail('Could not upload SHA256SUMS.txt:\n  ' + sums.out.trim());
   console.log('  SHA256SUMS.txt updated with the Windows entries');
 
-  console.log(`\n  Windows published to ${tag}, signed and timestamped.\n`);
+  console.log(`\n  Windows uploaded to draft ${tag}, signed and timestamped. Native verification and publication remain pending.\n`);
 }
 
 main();

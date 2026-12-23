@@ -6,6 +6,17 @@ const DEFAULT_SEARCH = ['name', 'sku', 'barcode', 'plu'];
 
 function validate(key, value) {
   if (value === null) return null;
+  if (key === 'sales_customer_fields') {
+    const names = ['phone', 'email', 'date_of_birth', 'address', 'city'];
+    if (
+      !Array.isArray(value) ||
+      value.some((item) => !names.some((name) => item === name || item === name + ':required')) ||
+      new Set(value.map((item) => item.split(':')[0])).size !== value.length
+    ) {
+      throw new Error('Invalid or duplicate checkout customer field.');
+    }
+    return value.slice();
+  }
   const allowed = key === 'sales_search_fields' ? SEARCH : DISPLAY;
   if (
     !Array.isArray(value) ||

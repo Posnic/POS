@@ -698,7 +698,6 @@
   "Template saved successfully": "Șablonul salvat cu succes",
   "Template updated successfully": "Șablonul actualizat cu succes",
   "Templates retrieved successfully": "Șabloane recuperate cu succes",
-  "Thank you for your forgotten password request. If that email address exists in our database, you will receive an email to that address shortly. If you do not receive the password reset message within a few moments, please check your spam folder.": "Vă mulțumim pentru solicitarea de parolă uitată. Dacă această adresă de e-mail există în baza noastră de date, veți primi un e-mail la acea adresă în scurt timp. Dacă nu primiți mesajul de resetare a parolei în câteva momente, vă rugăm să verificați dosarul de spam.",
   "Thanks for the feedback.": "Vă mulțumim pentru feedback.",
   "That AI Assist action is disabled.": "AI AssistAcțiunea este dezactivată.",
   "That branch already has items - nothing was copied": "Această ramură are deja articole - nimic nu a fost copiat",
@@ -961,7 +960,6 @@
   "Item not found or selling price is held. Review it in Edit prices.": "Articolul nu a fost găsit sau prețul de vânzare este menținut. Examinați-l în Editați prețurile.",
   "Branch access required": "Este necesar accesul la su",
   "Branch and supported language required": "cursală Sucursala și limba acceptată",
-  "Password must contain between 5 and 20 characters": "Parola trebuie să conțină între 5 și 20 de caractere",
   "Alternate units are supported for ordinary counter sales. Use the base unit for this selling channel.": "Unitățile alternative sunt acceptate pentru vânzările obișnuite la ghișeu. Utilizați unitatea de bază pentru acest canal de vânzare.",
   "Audience choices": "Opțiuni de audiență",
   "Choose a table first.": "Alegeți mai întâi o masă.",
@@ -1231,5 +1229,14 @@
   "Your current session does not cover both comparison periods.": "Sesiunea dvs. curentă nu acoperă ambele perioade de comparație.",
   "Your role needs sales and receipt reprint permission.": "Rolul dvs. are nevoie de permisiunea de retipărire a vânzărilor și a chitanțelor.",
   "AI Assist access changed.": "AI Assist Accesul a fost schimbat.",
-  "Invalid knowledge page.": "Pagina de cunoștințe nevalidă."
+  "Invalid knowledge page.": "Pagina de cunoștințe nevalidă.",
+  "Password must contain between 8 and 20 characters": "Parola trebuie să conțină între 8 și 20 de caractere",
+  "This reset link has expired or was already used. Request a new link.": "Acest link de resetare a expirat sau a fost deja utilizat. Solicitați un link nou.",
+  "Use 8-20 characters, without spaces at the beginning or end.": "Utilizați 8-20 de caractere, fără spații la început sau sfârșit.",
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Dacă un cont utilizează această adresă de e-mail, vom trimite un link de resetare a parolei. Verificați căsuța de e-mail și folderul spam.",
+  "Supplier invoice number must be text of at most 100 characters.": "Numărul facturii furnizorului trebuie să fie text de cel mult 100 de caractere.",
+  "Branch settings unavailable. Refresh before returning stock.": "Setările sucursalei nu sunt disponibile. Reîmprospătați înainte de a returna stocul.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produsele demo și vânzările aferente au fost eliminate, inclusiv vânzările mixte. Puteți începe cu propriile produse.",
+  "Enter a valid non-negative purchase rate.": "Introduceți o rată de cumpărare validă non-negativă.",
+  "Purchase not found in this branch.": "Achiziția nu a fost găsită în această sucursală."
 }

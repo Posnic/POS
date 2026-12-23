@@ -101,7 +101,7 @@ PosnicPro.messaging = {
 
   can: function (action) {
     return (
-      PosnicPro.local.get("usertype") === "super_admin" ||
+      PosnicPro.authority.installationOwner(PosnicPro.local.get("usertype")) ||
       !!(
         PosnicPro.userACL &&
         PosnicPro.userACL.messaging &&
@@ -121,6 +121,18 @@ PosnicPro.messaging = {
   },
 
   load: function () {
+    // New shops explicitly start with Messaging off. Older shops may have no flag.
+    var settings = {};
+    try {
+      settings = JSON.parse(PosnicPro.local.get("general_settings") || "{}") || {};
+    } catch (_) { /* legacy cache */ }
+    var enabled = settings.module_messaging_enable !== false;
+    $("#messaging_feature_off").prop("hidden", enabled);
+    $("#messaging_content").prop("hidden", !enabled);
+    $("#messaging_load_error").prop("hidden", true);
+    var attempt = (this.loadAttempt = (this.loadAttempt || 0) + 1);
+    this.settingsLoaded = false;
+    if (!enabled) return;
     // Hard gate in the UI; the server enforces it too.
     if (!PosnicPro.messaging.can("read")) {
       $("#v-pills-messagingmodule-tab").hide();
@@ -132,13 +144,22 @@ PosnicPro.messaging = {
     if (PosnicPro.messageCentre) PosnicPro.messageCentre.mount();
     $("#messaging_body").show();
     if (!PosnicPro.messaging.can("manage_settings")) return;
+    function failed() {
+      if (attempt !== PosnicPro.messaging.loadAttempt) return;
+      $("#messaging_load_error").prop("hidden", false);
+      $("#messaging_content").prop("hidden", true);
+    }
     PosnicPro.get("messaging/providers", function (res) {
-      PosnicPro.messaging.providers = (res && res.data) || [];
+      if (attempt !== PosnicPro.messaging.loadAttempt) return;
+      if (!res || res.type !== "success" || !Array.isArray(res.data)) return failed();
+      PosnicPro.messaging.providers = res.data;
       PosnicPro.messaging.fillProviderDropdown();
       PosnicPro.get("messaging/settings", function (r2) {
-        PosnicPro.messaging.render((r2 && r2.data) || {});
-      });
-    });
+        if (attempt !== PosnicPro.messaging.loadAttempt) return;
+        if (!r2 || r2.type !== "success" || !r2.data) return failed();
+        PosnicPro.messaging.render(r2.data);
+      }, failed);
+    }, failed);
   },
 
   fillProviderDropdown: function () {
@@ -173,9 +194,28 @@ PosnicPro.messaging = {
     });
   },
 
+  defaultTestPhonePrefix: function () {
+    var input = $("#messaging_wa_test_phone");
+    if (!input.length || String(input.val() || "").trim()) return;
+    var countries = window.intlTelInputGlobals;
+    if (!countries || !countries.getCountryData) return;
+    var normalize = function (value) {
+      return String(value || "").split(" (")[0].trim().toLowerCase();
+    };
+    var country = normalize(PosnicPro.local.get("country_setting"));
+    if (!country) return;
+    var match = countries.getCountryData().find(function (item) {
+      return item.iso2 === country || normalize(item.name) === country;
+    });
+    if (match && /^\d{1,4}$/.test(match.dialCode)) {
+      input.val("+" + match.dialCode);
+    }
+  },
+
   render: function (s) {
     s = s || {};
     this.settingsLoaded = true;
+    this.defaultTestPhonePrefix();
     $("#messaging_sms_enabled").prop("checked", !!s.sms_enabled);
     $("#messaging_sms_provider").val(s.sms_provider || "");
     $("#messaging_sms_template").val(s.sms_template || "");
@@ -326,6 +366,8 @@ PosnicPro.messaging = {
     PosnicPro.messaging.updateReadiness();
   },
 
+  // Connecting a phone is explicit opt-in. Save only connection fields, never
+  // unrelated provider drafts, receipts, campaigns or automatic-message rules.
   enableForPhoneConnection: function (deviceId, ready, failed) {
     var self = this;
     var fail = function (message) {
@@ -354,6 +396,7 @@ PosnicPro.messaging = {
       ready();
     }, function () { fail(); });
   },
+
   updateReadiness: function () {
     var enabled = $("#messaging_wa_enabled").is(":checked");
     var scan = $("#messaging_wa_mode").val() !== "cloud";
