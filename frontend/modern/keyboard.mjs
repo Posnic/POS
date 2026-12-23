@@ -1,4 +1,4 @@
-import { layoutLabels } from './layout.labels.mjs';
+import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
@@ -382,7 +382,7 @@ export function cashCount({given,on,amounts,scaleMoney,money,load,t,dialog}){
     const details=document.createElement('details');
     details.id='cash-count';
     const summary=document.createElement('summary');
-    summary.textContent=t('lang_denominations','Count denominations');
+    summary.textContent=cashLabels(t).denominations;
     const fields=document.createElement('fieldset');
     details.append(summary,fields);
     given.closest('#change-panel').append(details);

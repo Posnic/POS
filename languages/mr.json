@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "रोख पेमेंट",
+  "lang_modern_cash_due": "देय रोख रक्कम",
+  "lang_modern_confirm_cash": "रोख रकमेची पुष्टी करा",
   "lang_modern_cart": "कार्ट",
   "lang_modern_view_cart": "कार्ट पहा",
   "lang_sale_layout": "विक्री स्क्रीनची मांडणी",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "नमुना उत्पादने, विक्री, खरेदी, कोट, ग्राहक आणि पुरवठादार जातात",
   "lang_demoremove_title": "नमुन्यांसह पूर्ण झाले?",
   "lang_denomination": "संख्येद",
+  "lang_denominations": "नोटा आणि नाणी मोजा",
   "lang_denomination_fields": "रोख संस्कृती",
   "lang_denomination_fields_2": "संख्या फील्ड",
   "lang_description": "वर्णन",

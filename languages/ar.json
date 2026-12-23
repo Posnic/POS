@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "دفع نقدي",
+  "lang_modern_cash_due": "المطلوب نقدًا",
+  "lang_modern_confirm_cash": "تأكيد الدفع النقدي",
   "lang_modern_cart": "السلة",
   "lang_modern_view_cart": "عرض السلة",
   "lang_sale_layout": "تخطيط شاشة البيع",
@@ -816,6 +819,7 @@
   "lang_demopack_reset": "إعادة التعيين إلى نماذج جديدة",
   "lang_demopack_title": "بيانات تجريبية لنشاطك التجاري",
   "lang_denomination": "الفئة النقدية",
+  "lang_denominations": "عدّ الفئات النقدية",
   "lang_denomination_fields": "الفئات النقدية",
   "lang_denomination_fields_2": "حقول الفئات النقدية",
   "lang_description": "الوصف",

@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Płatność gotówką",
+  "lang_modern_cash_due": "Do zapłaty gotówką",
+  "lang_modern_confirm_cash": "Potwierdź gotówkę",
   "lang_modern_cart": "Koszyk",
   "lang_modern_view_cart": "Pokaż koszyk",
   "lang_sale_layout": "Układ sprzedaży",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Przykładowe produkty, sprzedaż, zakupy, wyceny, klienci i dostawcy idą.",
   "lang_demoremove_title": "Skończyłeś z próbkami?",
   "lang_denomination": "NOMINAŁ",
+  "lang_denominations": "Policz według nominałów",
   "lang_denomination_fields": "Nominały gotówkowe",
   "lang_denomination_fields_2": "Pola nominałów",
   "lang_description": "Opis",

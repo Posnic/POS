@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Nakit ödeme",
+  "lang_modern_cash_due": "Nakit ödenecek tutar",
+  "lang_modern_confirm_cash": "Nakdi onayla",
   "lang_modern_cart": "Sepet",
   "lang_modern_view_cart": "Sepeti görüntüle",
   "lang_sale_layout": "Satış düzeni",
@@ -1243,6 +1246,7 @@
   "lang_demoremove_text": "Örnek ürünler, satışlar, alımlar, teklifler, müşteriler ve tedarikçiler gider.",
   "lang_demoremove_title": "Örneklerle işiniz bitti mi?",
   "lang_denomination": "MEZHEP",
+  "lang_denominations": "Banknot ve madeni para say",
   "lang_denomination_fields": "Nakit Para Birimleri",
   "lang_denomination_fields_2": "Mezhep Alanları",
   "lang_description": "Açıklama",

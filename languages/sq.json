@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Pagesë me para në dorë",
+  "lang_modern_cash_due": "Për t’u paguar në dorë",
+  "lang_modern_confirm_cash": "Konfirmo pagesën në dorë",
   "lang_modern_cart": "Shporta",
   "lang_modern_view_cart": "Shiko shportën",
   "lang_sale_layout": "Pamja e shitjes",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Produktet e mostrës, shitjet, blerjet, kuotat, klientët dhe furnizuesit shkojnë.",
   "lang_demoremove_title": "Mbaruar me mostrat?",
   "lang_denomination": "EMËRTIM",
+  "lang_denominations": "Numëro kartëmonedhat dhe monedhat",
   "lang_denomination_fields": "Denominimet e parave të gatshme",
   "lang_denomination_fields_2": "Fushat e Emërtimit",
   "lang_description": "Përshkrimi",

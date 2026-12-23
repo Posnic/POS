@@ -1,4 +1,7 @@
 {
+  "lang_modern_cash_payment": "Оплата готівкою",
+  "lang_modern_cash_due": "До сплати готівкою",
+  "lang_modern_confirm_cash": "Підтвердити готівку",
   "lang_modern_cart": "Кошик",
   "lang_modern_view_cart": "Переглянути кошик",
   "lang_sale_layout": "Вигляд екрана продажу",
@@ -1232,6 +1235,7 @@
   "lang_demoremove_text": "Зразки продуктів, продажів, закупівель, котирувань, клієнтів і постачальників йдуть.",
   "lang_demoremove_title": "Закінчили з зразками?",
   "lang_denomination": "ДЕНОМІНАЦІЯ",
+  "lang_denominations": "Порахувати за номіналами",
   "lang_denomination_fields": "Грошові номінали",
   "lang_denomination_fields_2": "Поля номіналу",
   "lang_description": "опис",
