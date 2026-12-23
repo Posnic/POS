@@ -52,9 +52,7 @@ app.use((req, res, next) => {
 
 // nginx terminates TLS in live environments. Trust only the first proxy hop so
 // Express can correctly recognize HTTPS and emit secure session cookies.
-if (isProduction()) {
-  app.set('trust proxy', 1);
-}
+require('./src/utils/configure-ingress')(app, isProduction());
 
 /*
  * Compress every compressible response. The dependency sat in package.json

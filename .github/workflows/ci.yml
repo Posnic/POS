@@ -106,6 +106,10 @@ jobs:
           node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.ci.config.js --ci --forceExit             --coverageReporters=text-summary --coverage 2>&1 | tee ../.jest-api.log
           exit ${PIPESTATUS[0]}
 
+      - name: Owner ledger replica-set integration
+        working-directory: api
+        run: node --test --test-force-exit tests/owner.integration.cjs
+
       - name: Mobile POS integration
         working-directory: api
         env:
