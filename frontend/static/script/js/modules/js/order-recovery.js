@@ -14,7 +14,8 @@
     }
     // The recovery link can open before the language pack finishes loading.
     // Let the existing translator update only text, without replacing focused controls.
-    function label(tag, key, fallback, className) {
+    // Keep the key and English fallback first for the translation catalog.
+    function text(key, fallback, tag, className) {
         var el=node(tag, PosnicPro.i18n && PosnicPro.i18n.apply ? fallback : t(key,fallback), className);
         el.setAttribute('data-t',key);
         return el;
@@ -114,21 +115,21 @@
         if (!dialog) return;
         renderedOrders=undefined;
         dialog.replaceChildren();
-        var heading=label('h4','lang_pending_submissions','Pending submissions');
+        var heading=text('lang_pending_submissions','Pending submissions','h4');
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
         dialog.dir=document.documentElement.dir || 'ltr';
-        dialog.appendChild(label('p','lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','text-muted'));
+        dialog.appendChild(text('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','p','text-muted'));
         try {
             var saved=entries(), locale=reviewLocale();
             renderedOrders=JSON.stringify(saved.map(identity));
-            if (!saved.length) dialog.appendChild(label('p','lang_no_pending_submissions','No pending submissions.'));
+            if (!saved.length) dialog.appendChild(text('lang_no_pending_submissions','No pending submissions.','p'));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
                 if (entry.payload.table_number) {
                     var table=node('h5');
-                    table.append(label('span','lang_table','Table'),' ',node('bdi',entry.payload.table_number));
+                    table.append(text('lang_table','Table','span'),' ',node('bdi',entry.payload.table_number));
                     section.appendChild(table);
-                } else section.appendChild(label('h5','lang_printsale','Sale'));
+                } else section.appendChild(text('lang_printsale','Sale','h5'));
                 var when=node('p');
                 when.appendChild(timestamp(entry.createdAt,locale));
                 section.appendChild(when);
@@ -137,14 +138,14 @@
                     list.appendChild(node('li',String(item.item_quantity||item.quantity||1)+' × '+String(item.item_name||item.name||item.item_id||'')+(item.item_description||item.item_note ? ' · '+String(item.item_description||item.item_note) : '')));
                 });section.appendChild(list);
                 var total=node('p');
-                total.append(label('span','lang_total','Total'),': ');
+                total.append(text('lang_total','Total','span'),': ');
                 total.appendChild(node('bdi',amount(entry,locale)));
                 section.appendChild(total);
-                var send=label('button','lang_retry','Retry','btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
+                var send=text('lang_retry','Retry','button','btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
                 send.addEventListener('click',function(){retry(entry);});section.appendChild(send);dialog.appendChild(section);
             });
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }
-        var close=label('button','lang_close','Close','btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        var close=text('lang_close','Close','button','btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
         if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
     }
     function show() {
