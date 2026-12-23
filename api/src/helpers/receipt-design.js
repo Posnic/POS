@@ -380,7 +380,61 @@
   function storeAddress(data) {
     return optionalStoreText(data.printing_address) || optionalStoreText(data.store_address);
   }
+  // MRP is per sold unit and tax inclusive. Compare with the final bill once,
+  // never add discount aliases or use cash tendered (which may include change).
+  function savings(data) {
+    if (
+      data.print_savings !== true ||
+      !Array.isArray(data.items) ||
+      !data.items.length ||
+      data.items_return?.length ||
+      data.transferred_bill ||
+      data.items_total == null ||
+      String(data.items_total).trim() === ''
+    )
+      return null;
+    const total = Number(data.items_total);
+    if (!Number.isFinite(total) || total < 0) return null;
+    let retail = 0;
+    const rows = [];
+    for (const item of data.items) {
+      const mrp = Number(item.receipt_mrp);
+      const qty = Number(item.item_quantity ?? item.quantity);
+      const amount = Number(item.total_amount ?? item.total);
+      if (
+        item.return ||
+        !(mrp > 0 && qty > 0 && amount >= 0) ||
+        !Number.isFinite(mrp * qty + amount)
+      )
+        return null;
+      retail += mrp * qty;
+      rows.push({ name: item.item_name || item.name || '', mrp, price: amount / qty });
+    }
+    const saved = Math.round(retail * 100) - Math.round(total * 100);
+    return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / 100 } : null;
+  }
+  function savingsHtml(data, translate, money, escape) {
+    const summary = savings(data);
+    if (!summary) return '';
+    const label = (key, fallback) => escape(translate(key, fallback));
+    const heading = [label('lang_product', 'Product'), label('lang_mrp', 'MRP'), label('lang_receipt_price', 'Price')];
+    const row = (cells, tag) =>
+      '<tr>' +
+      cells.map((cell, i) => '<' + tag + ' style="text-align:' + (i ? 'right' : 'left') +
+          ';padding:2px;overflow-wrap:anywhere">' + cell + '</' + tag + '>').join('') +
+      '</tr>';
+    return (
+      '<div class="receipt-savings" style="margin:8px 0;line-height:1.4;white-space:normal">' +
+      '<table style="width:100%;font-size:inherit;color:inherit"><thead>' +
+      row(heading, 'th') + '</thead><tbody>' +
+      summary.rows.map((line) => row([escape(line.name), money(line.mrp), money(line.price)], 'td')).join('') +
+      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
+      label('lang_receipt_you_saved', 'You saved') + ' ' + money(summary.saved) + '</div></div>'
+    );
+  }
   return {
+    savings,
+    savingsHtml,
     optionalStoreText: optionalStoreText,
     storeAddress: storeAddress,
     numberLocale: numberLocale,
