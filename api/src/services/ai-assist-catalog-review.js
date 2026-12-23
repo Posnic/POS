@@ -507,7 +507,7 @@ async function fromChat(req, question, preferences, intent) {
     intent = 'duplicate_products';
   if (
     !intent &&
-    /^(?:(?:please )?(?:find|identify|review|list|show(?: me)?|check) )?(?:(?:incorrect|inconsistent|duplicate|shared) (?:item|product) names|(?:product|item) nam(?:es|ing)(?: inconsistencies| issues)?)[?.!]?$/i.test(
+    /^(?:(?:please )?(?:find|identify|review|list|show(?: me)?|check) )?(?:(?:incorrect|inconsistent|duplicate|shared)(?: (?:or|and) (?:incorrect|inconsistent|duplicate|shared))? (?:item|product) names|(?:product|item) nam(?:es|ing)(?: inconsistencies| issues)?)[?.!]?$/i.test(
       question.trim()
     )
   )
