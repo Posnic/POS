@@ -6282,5 +6282,10 @@
   "lang_seller_invalid": "销售员不存在或已停用。请重新选择。",
   "lang_seller_unavailable": "销售团队不可用。请重新加载销售页面。",
   "lang_seller_inactive": "之前的销售员已停用。请重新选择。",
-  "lang_seller_short_query": "姓名、编号或工牌"
+  "lang_seller_short_query": "姓名、编号或工牌",
+  "lang_display_basket": "您的购物篮",
+  "lang_display_offline": "显示屏连接已断开",
+  "lang_display_wait": "请向收银员核对总金额。",
+  "lang_display_latest": "最近更改",
+  "lang_display_due": "应付金额"
 }

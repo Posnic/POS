@@ -27,7 +27,9 @@ import { isSellerBadge, mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+import {connectDisplay,customerBasket} from './display-host.mjs';
+
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -91,6 +93,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
       <aside id="sale-cart" aria-label="Cart">
         <div class="cart-heading">
           <h1>Cart</h1><bdi class="line-count"></bdi>
+          <button id="open-customer-display" type="button" hidden></button>
           <button id="sale-note" type="button" aria-haspopup="dialog" hidden></button>
           <button id="back-products" aria-controls="products">Back to products</button>
         </div>
@@ -956,6 +959,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         const version = ++revision;
         keyboard.clear();
         quote = null;
+        display?.publish();
         review.textContent = cashReview;
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
@@ -1053,6 +1057,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             if (discounted && Number.isFinite(pricing.subtotal)) draft.sales_sub_total = pricing.subtotal;
             if (stockCorrection()) return;
             quote = { draft, pricing, total, key: crypto.randomUUID() };
+            display?.publish();
             controls();
         } catch (error) {
             if (version === revision && !life.signal.aborted) {
@@ -1293,8 +1298,9 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         const tender=approval=>{
             if(!active() || occupied())return;
             quote={draft,pricing,total,key:crypto.randomUUID(),approval,fromQuotation,label,done};
+            display?.publish();
             try{openReview();}
-            finally{if(!dialog.open)quote=null;}
+            finally{if(!dialog.open){quote=null;display?.publish();}}
         };
         if(pricing.discountPolicy?.needsApproval){
             if(!requestApproval)throw Error(t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'));
@@ -1409,6 +1415,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         if(!pending && !dialog.open)barcode?.paymentSettled();
         if(!dialog.open && quote?.fromQuotation){
             quote=null;
+            display?.publish();
             get('#quote-to-sale')?.focus();
         }
     });
@@ -1515,6 +1522,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             confirm.textContent = cashText.confirm;
             dialog.close();
             resetCart();
+            display?.saved(money(total));
             if (credit && balance && saved?.sale_number) balance.remember(saved.sale_number);
             const mobileStatus=get('#receipt-status');
             const summary=saleConfirmation(t,money,{total,wallet,allocation,credit,change,
@@ -1556,6 +1564,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
                 dialog.close();
                 for(const row of refusal.shortages) shortages.set(row.item_id,row.item_quantity);
                 quote=null;
+                display?.publish();
                 controls();
                 const action=stockCorrection();
                 if(action) action.focus();
@@ -1571,6 +1580,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             if (declined && refusal.code==='customer_review' && deferred) {
                 dialog.close();
                 quote=null;
+                display?.publish();
                 controls();
                 status.textContent=error.message;
                 customerIssue={field:refusal.customer_field,message:error.message};
@@ -1672,10 +1682,27 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             confirm.click();
         }
     });
+    const displayButton=get('#open-customer-display');
+    const display=connectDisplay({button:displayButton,root,signal:life.signal,check:displayCheck,t,locale,shop,registerName,
+        read(){
+            if(quote){
+                const basket=customerBasket(quote,{money,number,discountText,t});
+                basket.latest=[...cart.values()].findIndex(line=>line.row?.hasAttribute('data-recent'));
+                return basket;
+            }
+            return {kind:cart.size?'pending':'empty'};
+        }
+    });
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     shelf();
     update();
     ready();
+    if(!displayButton.hidden && location.hash==='#customer-display'){
+        const menu=displayButton.closest('details');
+        if(menu)menu.open=true;
+        else if(compact.matches)showCart(true);
+        displayButton.focus();
+    }
     return () => {
         if (quote?.fromQuotation || refund?.dialog.open || receipt?.pending || receipt?.dialog.open || receipt?.searching || balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();

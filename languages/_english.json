@@ -6100,5 +6100,10 @@
   "lang_seller_invalid": "Unknown or inactive seller. Choose again.",
   "lang_seller_unavailable": "Sales Team unavailable. Reload the sale.",
   "lang_seller_inactive": "Previous salesperson is inactive. Choose again.",
-  "lang_seller_short_query": "Name, code or badge"
+  "lang_seller_short_query": "Name, code or badge",
+  "lang_display_basket": "Your basket",
+  "lang_display_offline": "Display disconnected",
+  "lang_display_wait": "Please check the total with your cashier.",
+  "lang_display_latest": "Last change",
+  "lang_display_due": "Total due"
 }

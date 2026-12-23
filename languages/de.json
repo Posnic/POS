@@ -6360,5 +6360,10 @@
   "lang_seller_invalid": "Unbekannte oder inaktive Verkaufsperson. Erneut auswählen.",
   "lang_seller_unavailable": "Verkaufsteam nicht verfügbar. Verkauf neu laden.",
   "lang_seller_inactive": "Die vorige Verkaufsperson ist inaktiv. Erneut auswählen.",
-  "lang_seller_short_query": "Name, Code, Ausweis"
+  "lang_seller_short_query": "Name, Code, Ausweis",
+  "lang_display_basket": "Ihr Einkauf",
+  "lang_display_offline": "Verbindung getrennt",
+  "lang_display_wait": "Bitte prüfen Sie die Summe an der Kasse.",
+  "lang_display_latest": "Zuletzt geändert",
+  "lang_display_due": "Zu zahlen"
 }

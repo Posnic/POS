@@ -6360,5 +6360,10 @@
   "lang_seller_invalid": "البائع غير معروف أو غير نشط. اختر من جديد.",
   "lang_seller_unavailable": "فريق المبيعات غير متاح. أعد تحميل البيع.",
   "lang_seller_inactive": "البائع السابق غير نشط. اختر من جديد.",
-  "lang_seller_short_query": "الاسم أو الرمز أو البطاقة"
+  "lang_seller_short_query": "الاسم أو الرمز أو البطاقة",
+  "lang_display_basket": "سلة المشتريات",
+  "lang_display_offline": "انقطع الاتصال بالشاشة",
+  "lang_display_wait": "يرجى مراجعة المبلغ مع أمين الصندوق.",
+  "lang_display_latest": "آخر تعديل",
+  "lang_display_due": "المبلغ المستحق"
 }
