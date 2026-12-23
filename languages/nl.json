@@ -6317,6 +6317,8 @@
   "lang_f3_add_customer_f6_add_product_your_sale_s": "F3 - Klant toevoegen · F6 - Product toevoegen. Je verkoop blijft open terwijl je gegevens toevoegt.",
   "lang_invoice_payment_tax_details": "Factuur-, betalings- en belastinggegevens",
   "lang_no_items_added_yet": "Nog geen artikelen toegevoegd",
+  "lang_purchase_stock_hint": "Haal het vinkje weg als je deze artikelen al via Snel voorraad bijwerken of Voorraad hebt toegevoegd.",
+  "lang_purchase_stock_separate": "Voorraad apart geregistreerd",
   "lang_purchase_order_saved_stock_has_not_changed": "Inkooporder opgeslagen. De voorraad is niet gewijzigd.",
   "lang_receive_stock": "Voorraad ontvangen",
   "lang_received_on": "Ontvangen op",

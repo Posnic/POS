@@ -2347,6 +2347,8 @@
   "lang_ps_margin_category": "कीमत सेटिंग - मार्जिन श्रेणी",
   "lang_ps_margin_scope": "कीमत सेटिंग - मार्जिन दायरा",
   "lang_purchase": "खरीद",
+  "lang_purchase_stock_hint": "अगर आप ये आइटम त्वरित स्टॉक या इन्वेंट्री में पहले ही जोड़ चुके हैं, तो यह विकल्प हटाएँ।",
+  "lang_purchase_stock_separate": "स्टॉक अलग से दर्ज किया गया",
   "lang_purchase_2": "खरीद #",
   "lang_purchase_3": "खरीद",
   "lang_purchase_4": "खरीद",
