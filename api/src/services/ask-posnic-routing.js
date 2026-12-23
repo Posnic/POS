@@ -463,7 +463,7 @@ function classifyGap(question, intent) {
   // A name, comparison or additional filter must stay with the planner.
   if (intent === 'sales') {
     const dated =
-      /^(?:please )?(?:(?:show(?: me)?|give me|what (?:are|were)) )?(?:(?:our|my|the) )?(?:total )?(?:sales(?: total| summary| report)?|revenue|takings) (.+)$/.exec(
+      /^(?:please )?(?:(?:show(?: me)?|give me|what (?:is|was|are|were)) )?(?:(?:our|my|the) )?(?:total )?(?:sales(?: total| summary| report)?|revenue|takings) (.+)$/.exec(
         text
       );
     if (
@@ -482,7 +482,10 @@ function classifyGap(question, intent) {
     .replace(/\s+/g, ' ')
     .trim();
   const metric = bare
-    .replace(/^(?:please )?(?:show(?: me)?|give me|what (?:are|were)|how are|how many)\s+/, '')
+    .replace(
+      /^(?:please )?(?:show(?: me)?|give me|what (?:is|was|are|were)|how are|how many)\s+/,
+      ''
+    )
     .replace(/^(?:our|my|the)\s+/, '')
     .replace(/\s+for$/, '');
   if (
