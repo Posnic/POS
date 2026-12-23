@@ -152,6 +152,9 @@
     width: 100%;
     height: auto;
     min-height: 46px;
+    display: inline-flex;
+    align-items: center;
+    gap: .5em;
     padding-block: 6px;
     border-radius: 12px;
     justify-content: flex-start;
@@ -163,12 +166,25 @@
     background: var(--paper);
     border-inline-start: 4px solid var(--accent);
 }
-.modern-sale #seller-selection .seller-trigger.assigned span { font: inherit; }
+.modern-sale #seller-selection .seller-trigger.assigned span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .5em; font: inherit; overflow-wrap: anywhere; }
 .modern-sale #seller-selection .seller-trigger.assigned small { font-size: .875em; line-height: 1.3; }
 .modern-sale #seller-selection .seller-picker header { padding: 0; background: var(--paper); border: none; }
 .modern-sale #seller-selection .seller-picker :is(small,p) { color: var(--ink); }
 .modern-sale #seller-selection .seller-trigger.invalid { color: var(--ink); border: 2px dashed currentColor; }
-.modern-sale #seller-selection .seller-picker { max-width: calc(100vw - 16px); max-height: 90dvh; }
+.modern-sale #seller-selection .seller-picker {
+    margin: 0;
+    width: min(420px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    max-height: 90dvh;
+    padding: clamp(14px, 3vw, 22px);
+}
+.modern-sale #seller-selection .seller-picker[open] { display: grid; gap: 14px; }
+.modern-sale #seller-selection .seller-picker header { min-height: 44px; justify-content: space-between; }
+.modern-sale #seller-selection .seller-picker header strong { border: 0; padding: 0; }
+.modern-sale #seller-selection .seller-picker p { margin: 0; }
+.modern-sale #seller-selection .seller-picker > div { display: flex; gap: 10px; flex-wrap: wrap; }
+.modern-sale #seller-selection .seller-picker input { flex: 1 1 11em; min-width: 0; }
+.modern-sale #seller-selection .seller-picker small:empty { display: none; }
 .modern-sale #seller-selection .seller-picker :is(button,select,input) { min-height: 44px; }
 .modern-sale #seller-selection .seller-picker header button { min-width: 44px; }
 .modern-sale .lines { flex: 1; min-height: 110px; overflow: auto; padding: 5px; }

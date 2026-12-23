@@ -6,6 +6,8 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const salesTeam=process.argv.includes('--seller') && require('./seller.cjs');
+        if(salesTeam)await salesTeam.seed(fixture.db);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
@@ -92,6 +94,11 @@ async function run(){
         if(!large)assert.deepEqual(catalog.map(item=>item.name),['Cinnamon Roll','Croissant','Danish Pastry','Sourdough']);
         await page.waitForSelector('.keyboard-sale');
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
+        if(salesTeam){
+            await salesTeam.exercise(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--missed-scan')){
             await require('./missed-scan.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
