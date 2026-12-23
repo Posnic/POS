@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Bordure",
+  "lang_sl_custom_rows": "Composer les lignes",
+  "lang_sl_fit_rows": "Réduisez le texte ou agrandissez l’étiquette.",
+  "lang_sl_row_tip": "Les champs consécutifs de même largeur sont côte à côte. Le code-barres a sa propre ligne.",
+  "lang_sl_was": "Avant",
   "lang_receipt_you_saved": "Vous économisez",
   "lang_print_savings": "MRP · Prix · Vous économisez",
   "lang_print_savings_help": "Vous économisez = Total MRP − Total général (Incluse dans le prix (TTC))",

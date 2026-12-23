@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "边框",
+  "lang_sl_custom_rows": "设计标签行",
+  "lang_sl_fit_rows": "请缩小字号或使用更大的标签。",
+  "lang_sl_row_tip": "连续的等宽字段并排显示。条形码独占一行。",
+  "lang_sl_was": "原价",
   "lang_receipt_you_saved": "您已节省",
   "lang_print_savings": "MRP · 价格 · 您已节省",
   "lang_print_savings_help": "您已节省 = 合计 MRP − 总计 (包含在价格中（包含）)",

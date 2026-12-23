@@ -1,4 +1,9 @@
 {
+  "lang_sl_box": "Fremu",
+  "lang_sl_custom_rows": "Safu za lebo",
+  "lang_sl_fit_rows": "Punguza maandishi au tumia lebo kubwa.",
+  "lang_sl_row_tip": "Sehemu zinazofuatana zenye upana sawa huonekana pamoja. Msimbo pau una safu yake.",
+  "lang_sl_was": "Awali",
   "lang_receipt_you_saved": "Umeokoa",
   "lang_print_savings": "MRP · Bei · Umeokoa",
   "lang_print_savings_help": "Umeokoa = Jumla MRP − Jumla kuu (Imejumuishwa kwenye bei (ndani ya bei))",
