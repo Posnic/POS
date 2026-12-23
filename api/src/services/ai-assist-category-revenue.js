@@ -4,6 +4,7 @@ const { policy, toMinor, fromMinor } = require('../utils/currency');
 const {
   recordedDecimal: decimal,
   recordedCode,
+  salesCurrencyGroup,
   pendingRefund,
   receiptAmountExpression,
   invalidReceiptValue,
@@ -74,7 +75,7 @@ async function read(model, sales, match) {
       {
         $project: {
           items: lines,
-          code: recordedCode(fallback),
+          code: salesCurrencyGroup(recordedCode(fallback)),
           digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
           bill: receiptAmountExpression(),
           usable: {
