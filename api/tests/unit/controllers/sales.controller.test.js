@@ -392,6 +392,20 @@ describe('SalesController', () => {
   });
 
   describe('create', () => {
+    test('sale write access is required even without a discount', async () => {
+      const res = mockRes();
+      await ctrl.create(
+        mockReq({
+          user: restrictedUser(),
+          body: { items: [{ item_id: VALID_ID, item_quantity: 1 }] },
+        }),
+        res,
+        mockNext()
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
     test.each([true, false])(
       'counter price permission comes from staff access (%s)',
       async (allowed) => {
@@ -401,7 +415,7 @@ describe('SalesController', () => {
             user: adminUser({
               usertype: 'cashier',
               role: 'cashier',
-              access: { pos: { price_override: allowed } },
+              access: { sales: { write: true }, pos: { price_override: allowed } },
             }),
             body: {
               allowCounterPriceOverride: true,
@@ -612,6 +626,24 @@ describe('SalesController', () => {
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(salesService.processSale).toHaveBeenCalled();
+    });
+
+    test('a different basket cannot reuse a local discount approval', async () => {
+      const token = signApproval({
+        action: 'discount_apply',
+        cashier_user_id: VALID_ID,
+        discount_scope: require('../../../src/services/checkout-discounts').scope(
+          VALID_BRANCH,
+          discountedBody({ idempotencyKey: 'previous-bill' })
+        ),
+      });
+      const res = mockRes();
+      await ctrl.create(
+        mockReq({ user: cashier(), body: discountedBody({ approval_token: token }) }),
+        res,
+        mockNext()
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     test('rejects a token minted for a different action', async () => {
