@@ -207,6 +207,23 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('legacy instant products are absent from both mobile catalogues even with branch_id', async () => {
+  const row = {...item, _id:new ObjectId(), item_status:'instant', name:'Hidden tea'};
+  const products = db.collection('items');
+  const before = await mobile.bootstrap({...req,query:{catalogue:'paged'}});
+  await products.insertOne(row);
+  try {
+    const paged = await mobile.bootstrap({...req,query:{catalogue:'paged'}});
+    assert.equal(paged.catalogue.count,before.catalogue.count);
+    assert.deepEqual(paged.catalogue.pages,before.catalogue.pages);
+    const full = await mobile.bootstrap({...req,query:{}});
+    assert.ok(!full.items.some(entry => entry.id === String(row._id)));
+    assert.equal(mobile.mapItem(row).active,false);
+  } finally {
+    await products.deleteOne({_id:row._id});
+  }
+});
+
 test('trusted local till proves its own branch without receiving a bearer on discovery', async () => {
   assert.equal(snapshot.shop.capabilities.tillProof, true);
   assert.equal((await call('/mobile/v1/till-trust', {}, null)).status, 401);
@@ -2600,4 +2617,30 @@ test('linked exchange validates the replacement, recovers lost stock response an
   assert.equal(replaced.length, 1);
   assert.equal(replaced[0].exchangeReturn, outcome.returnId);
   assert.equal(replaced[0].exchangeFor, paid.receipt);
+});
+
+test('offline quick sales respect the original permission and current branch preference', async () => {
+  const set = async enabled => db.collection('branches').updateOne({_id:branch._id},
+    {$set:{sales_save_quick_items:enabled}});
+  const pay = async grant => {
+    const s=sale({snapshotVersion:grant.shop.snapshotVersion, total:2000,tax:0,
+      payment:{method:'cash',received:2000,change:0}});
+    Object.assign(s.cart.lines[0],{itemId:'',name:'Special Juice',taxBps:0,taxInclusive:true,saveNamedQuick:true});
+    const result=await call('/mobile/v1/sales',{idempotencyKey:s.id,sale:s});
+    assert.equal(result.status,200,JSON.stringify(result.data));
+  };
+  const count=()=>db.collection('items').countDocuments({name:'Special Juice'});
+  await set(false);
+  const off=(await call('/mobile/v1/bootstrap')).data;
+  await set(true);
+  try {
+    const on=(await call('/mobile/v1/bootstrap')).data;
+    await pay(off);
+    assert.equal(await count(),0);
+    await pay(on);
+    await pay(on);
+    assert.equal(await count(),1);
+  } finally {
+    await set(false);
+  }
 });
