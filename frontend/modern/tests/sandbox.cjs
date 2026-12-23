@@ -12,7 +12,7 @@ async function run(){
     try{
         const scanSeller=process.argv.includes('--seller-scanner');
         const customerDisplay=process.argv.includes('--customer-display');
-        if(scanSeller || customerDisplay || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(scanSeller || customerDisplay || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});

@@ -389,6 +389,7 @@
     width:100%; min-height:44px; text-align:start; overflow-wrap:anywhere; white-space:normal;
 }
 .modern-sale #key-action::after {content:' ▾';}
+.modern-sale #shortcut-actions h2 { margin-block-end:12px; }
 .modern-sale #shortcut-actions > div { max-height:45dvh; overflow:auto; padding:5px; margin-block:8px; }
 .modern-sale #shortcut-actions [aria-current] { background:var(--ink); color:var(--paper); }
 .modern-sale #shortcut-actions div button + button { margin-block-start:5px; }

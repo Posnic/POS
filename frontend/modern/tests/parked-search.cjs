@@ -42,6 +42,7 @@ module.exports=async(page,{db})=>{
         await page.click('#key-action');
         const options='#shortcut-actions div button';
         assert.ok(await page.$$eval(options,items=>items.length)>10);
+        await snap('actions');
         await press('ArrowDown');
         await press('Escape');
         assert.equal(await page.$eval('#key-action',el=>el.value),'F2');
@@ -60,6 +61,7 @@ module.exports=async(page,{db})=>{
         await press('Escape');
         console.log('STATE custom shortcut passed');
         for(const layout of ['keyboard','grid','modern']){
+            await page.setViewport(layout==='grid'?{width:1024,height:768}:{width:1366,height:768});
             await page.select('.layout-choice',layout);
             await page.click('#parked');
             await waitCount(20);

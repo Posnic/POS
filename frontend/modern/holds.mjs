@@ -24,7 +24,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     get('#parked-title').textContent=t('lang_parked_title','Parked');
     get('#reload-parked').textContent=t('lang_refresh','Refresh');
     if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
-    else list.querySelector('p').textContent=t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
+    else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
     const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
     let sequence=0;
@@ -48,7 +48,9 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             const entries=await parked(search.value.trim());
             if(sequence!==version || !list.open)return;
             list.querySelector('p').hidden=!entries.length;
-            message.textContent=entries.length?t('lang_showing','Showing')+' · '+new Intl.NumberFormat(locale).format(entries.length):search.value.trim()?t('lang_no_matches','No matches.'):t('lang_hold_empty','No parked sales.');
+            message.textContent=entries.length
+                ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(entries.length)
+                : search.value.trim()?t('lang_no_matches','No matches.'):t('lang_hold_empty','No parked sales.');
             clearing?.(entries.length>0 && !search.value.trim());
             for(const entry of entries){
                 const button=document.createElement('button');
@@ -58,7 +60,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
                 detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
                 button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
                 button.dir='auto';
-                button.onclick=()=>{if(sequence===version || reviewHold)resume(entry.sales_document_id);};
+                button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
                 rows.append(button);
             }
         }catch{
@@ -73,6 +75,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     on(open,'click',()=>{search.value='';list.showModal();search.focus();load();});
     on(list,'close',()=>{if(!list.open)clearTimeout(timer);});
     on(search,'input',()=>{
+        list.querySelector('p').hidden=true;
         ++sequence;
         clearTimeout(timer);
         rows.replaceChildren();
@@ -244,7 +247,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         get('#resume-help').textContent=info.trackingChanged?
             t('lang_hold_tracking_review','Check item availability and inventory tracking with a manager before taking payment.'):
             info.eligible?t('lang_hold_cash_reserved','Stock is reserved. Confirm only after receiving cash.'):
-            t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
+            t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
         collect.textContent=t('lang_modern_confirm_cash','Confirm cash');
         detail.querySelector('[role=alert]').textContent='';
         if(info.cancelling){
