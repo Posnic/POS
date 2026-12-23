@@ -1950,17 +1950,25 @@ class SalesRepository {
             throw new Error('The sale changed during demo cleanup. Refresh and retry.');
         }
       }
-      const referenceIds = strictCleanup ? objectIds.flatMap((id) => [id, String(id)]) : objectIds;
-      // Clean register_sales references in cashregister collection
+      const referenceIds = salesDocs.flatMap(({ _id }) =>
+        strictCleanup ? [_id, String(_id)] : [_id]
+      );
+      // Deleting an invoice does not move money. Keep posted tenders for
+      // both active and historical sessions, including legacy records.
+      // Only clean loose references in uninitialized register placeholders.
       deletionStarted = true;
       try {
         await cashRegisterCollection.updateMany(
           {
             'register_sales.sales_id': { $in: referenceIds },
+            register_id: { $exists: false },
+            register_status: { $exists: false },
+            register_opendate: { $exists: false },
+            register_closedate: { $exists: false },
+            opening_float: { $exists: false },
+            closing_tenders: { $exists: false },
             ...licenseFilter,
-            ...(strictCleanup && BaseModel.currentBranch
-              ? { branch_id: scopedId(BaseModel.currentBranch) }
-              : {}),
+            ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
           },
           {
             ...(strictCleanup ? { $set: { updated_date: new Date() } } : {}),
