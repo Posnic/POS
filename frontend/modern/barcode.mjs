@@ -133,8 +133,10 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
         const code = value.trim();
         if (!code) return;
         search.value = '';
-        shelf();
         if(isSellerBadge(code)){
+            // A badge does not run the product queue's busy/ready cycle.
+            // Notify both the catalogue and the keyboard toolbar of the clear.
+            search.dispatchEvent(new Event('input',{bubbles:true}));
             if(seller) seller.scan(code);
             else {
                 missed.set(t('lang_salesperson','Salesperson'),t('lang_unavailable','Unavailable'));
@@ -143,6 +145,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
             }
             return;
         }
+        shelf();
         queue.push(code);
         if (!running) void drain();
     }
