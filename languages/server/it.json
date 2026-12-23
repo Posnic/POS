@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Un carrello parcheggiato non è una vendita",
   "A print job needs a branch": "Un lavoro di stampa ha bisogno di una filiale",
   "A sale id is required": "È richiesto un ID di vendita",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Una vendita è già nel cestino. Verifica pagamenti e scorte prima di riprovare.",
   "A supplier email already exists. Nothing was imported.": "Esiste già un'email del fornitore. Non è stato importato nulla.",
   "A username and password are both required": "Nome utente e password sono entrambi obbligatori",
   "A valid id is required": "È richiesto un documento d'identità valido",

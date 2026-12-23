@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "駐車中のカートはセールではありません。",
   "A print job needs a branch": "プリントジョブにはブランチが必要です。",
   "A sale id is required": "販売 ID が必要です。",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "売上の記録が既にごみ箱にあります。再試行する前に支払いと在庫を確認してください。",
   "A supplier email already exists. Nothing was imported.": "サプライヤーのEメールはすでに存在しています。何もインポートされませんでした。",
   "A username and password are both required": "ユーザー名とパスワードの両方が必要です。",
   "A valid id is required": "有効な ID が必要です。",

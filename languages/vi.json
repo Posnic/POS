@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "Bạn đã tiết kiệm",
+  "lang_print_savings": "MRP · Giá · Bạn đã tiết kiệm",
+  "lang_print_savings_help": "Bạn đã tiết kiệm = Tổng cộng MRP − Tổng tổng (Đã bao gồm trong giá (đã bao gồm))",
+  "lang_split_cash_upi": "Chia thanh toán · Tiền mặt + UPI",
+  "lang_split_cash_upi_help": "1. Tiền mặt (Số tiền) → 2. UPI (Cân bằng)",
+  "lang_split_setup": "Tiền mặt + UPI · Thanh toán → Chấp nhận thanh toán chia nhỏ",
   "lang_resume": "Tiếp tục",
   "lang_register_closed_by": "Người đóng",
   "lang_entry_reversed": "Đã đảo bút toán",

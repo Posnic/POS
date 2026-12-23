@@ -280,6 +280,31 @@
 .save_btn#save_btn[disabled] {
     cursor: not-allowed !important;
 }
+#save_btn[aria-busy="true"] {
+    position: relative;
+    overflow: hidden;
+    cursor: progress !important;
+}
+#save_btn[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    height: 3px;
+    background: currentColor;
+    animation: sale-saving 0.85s ease-in-out infinite alternate;
+    pointer-events: none;
+}
+@keyframes sale-saving {
+    to { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #save_btn[aria-busy="true"]::after {
+        animation: none;
+        width: 100%;
+    }
+}
 .save_btn#save_btn:not(:disabled) {
     cursor: pointer;
 }

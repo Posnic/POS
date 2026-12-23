@@ -534,3 +534,24 @@ for (const layout of ['58', '80', 'a4']) {
         dom.window.close();
     });
 }
+
+for (const layout of ['58', '80', 'a4']) {
+    test(layout + ': branch opt-in shows MRP and real savings exactly once', () => {
+        const { dom, $, branch, data, preview } = till();
+        const receipt = { ...data, items_total: 1750, discount: 50, items: [
+            { ...data.items[0], receipt_mrp: 1000, item_quantity: 2, total_amount: 1800 }
+        ] };
+        const render = changes => $('<div>').html(preview.documentFor(branch, { ...receipt, ...changes }, layout));
+        assert.equal(render({}).find('.receipt-savings').length, 0);
+        const shown = render({ print_savings: true });
+        assert.match(shown.find('.receipt-savings').text(), /MRP.*Price.*1,?000\.00.*900\.00.*You saved.*250\.00/);
+        const native = preview.rawData(shown.html());
+        assert.equal(native.savings.rows.length, 2);
+        assert.match(native.savings.highlight, /You saved.*250\.00/);
+        assert.doesNotMatch(native.footer, /You saved/);
+        for (const changes of [{ items_total: 2000 }, { items_return: [{}] }, { items: data.items }]) {
+            assert.equal(render({ print_savings: true, ...changes }).find('.receipt-savings').length, 0);
+        }
+        dom.window.close();
+    });
+}

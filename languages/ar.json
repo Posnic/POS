@@ -1,4 +1,10 @@
 {
+  "lang_receipt_you_saved": "وفّرت",
+  "lang_print_savings": "MRP · السعر · وفّرت",
+  "lang_print_savings_help": "وفّرت = الإجمالي MRP − الإجمالي الكلي (مشمولة في السعر (شاملة))",
+  "lang_split_cash_upi": "تقسيم الدفع · نقدًا + UPI",
+  "lang_split_cash_upi_help": "1. نقدًا (المبلغ) → 2. UPI (الرصيد)",
+  "lang_split_setup": "نقدًا + UPI · المدفوعات → قبول الدفع المقسّم",
   "lang_resume": "استئناف",
   "lang_register_closed_by": "أغلقه",
   "lang_entry_reversed": "تم العكس",

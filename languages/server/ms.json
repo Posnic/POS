@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Kereta yang diparkir bukanlah penjualan",
   "A print job needs a branch": "Kerja cetak memerlukan cawangan",
   "A sale id is required": "ID jualan diperlukan",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Rekod jualan sudah ada dalam tong kitar semula. Semak bayaran dan stok sebelum mencuba lagi.",
   "A supplier email already exists. Nothing was imported.": "E-mel pembekal sudah wujud. Tiada apa-apa yang diimport.",
   "A username and password are both required": "Kedua-dua nama pengguna dan kata laluan diperlukan",
   "A valid id is required": "ID yang sah diperlukan",

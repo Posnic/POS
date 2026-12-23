@@ -54,6 +54,7 @@
             var tax = read('addSalesGstTax_');
             var cached = (sale.SaleTableLineItems || {})[id] || {};
             items.push({
+                receipt_mrp: cached.receipt_mrp,
                 item_name: name,
                 item_price: $('#addSalesLineItemSellingPrice_' + id).length
                     ? read('addSalesLineItemSellingPrice_') : read('addSalesLineItemPrice_'),

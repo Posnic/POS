@@ -8,6 +8,7 @@
   "A parked cart is not a sale": "Park edilmiş bir araba satış değildir",
   "A print job needs a branch": "Bir yazdırma işinin bir şubeye ihtiyacı var",
   "A sale id is required": "Satış kimliği gereklidir",
+  "A selected sale already has a Recycle Bin record. Check payments and stock before retrying.": "Satış kaydı zaten geri dönüşüm kutusunda. Yeniden denemeden önce ödemeleri ve stoku kontrol edin.",
   "A supplier email already exists. Nothing was imported.": "Bir tedarikçi e-postası zaten var. Hiçbir şey ithal edilmedi.",
   "A username and password are both required": "Kullanıcı adı ve şifre gereklidir",
   "A valid id is required": "Geçerli bir kimlik gereklidir",
