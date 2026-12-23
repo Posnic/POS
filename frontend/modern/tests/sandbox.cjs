@@ -6,6 +6,9 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const displayTest=process.argv.includes('--catalog-display');
+        if(displayTest)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
+            {$set:{currency_type:'₹'}});
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
@@ -35,6 +38,7 @@ async function run(){
         await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(displayTest)return await require('./catalog-display.cjs')(page,fixture);
         if(process.argv.includes('--count')){
             await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
             assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);

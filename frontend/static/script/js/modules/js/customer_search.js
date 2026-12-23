@@ -66,7 +66,7 @@ PosnicPro.customersearch = {
 
                         const sellingPrice = Number(getItemdata[i].selling_price) || 0;
                         const price = cataloguePrice(getItemdata[i]);
-                        var sellingPriceList = '<strike class="text_light_cl"><sub><span class="text_light_cl">' + currencySign + '&nbsp;</span><span class="number text_light_cl">' + sellingPrice.toFixed(2) + '</span></sub></strike></span>';
+                        var sellingPriceList = '<strike class="text_light_cl"><sub><span class="text_light_cl">' + currencySign + '&nbsp;</span><span class="number text_light_cl">' + sellingPrice.toFixed(2) + '</span></sub></strike>';
                         if (sellingPrice.toFixed(2) === price.toFixed(2)) {
                             sellingPriceList = '<span style="display:none;"></span>';
                         }
@@ -74,7 +74,7 @@ PosnicPro.customersearch = {
                         app = app + '<div class="col-lg-6 col-xl-3">' +
                                 '<div class="product-bar m-b-30">' +
                                 '<div class="product-head">' +
-                                '<a href="javascript:void(0);" id="' + getItemdata[i]['_id'] + '" onclick="return PosnicPro.customersearch.viewCustomerViewItem(this.id);"><img loading="lazy" decoding="async" src="' + image_path + '" class="img-fluid" alt="product"></a>' +
+                                '<a href="#" data-item-id="' + getItemdata[i]['_id'] + '" onclick="event.preventDefault(); PosnicPro.customersearch.viewCustomerViewItem(this.dataset.itemId);"><img loading="lazy" decoding="async" src="' + image_path + '" class="img-fluid" alt="product"></a>' +
                                 '</div>' +
                                 '<div class="product-body py-3">' +
                                 '<div class="row align-items-center">' +
@@ -92,7 +92,7 @@ PosnicPro.customersearch = {
                                 '<div class="row align-items-center">' +
                                 '<div class="col-6">' +
                                 '<div class="text-left">' +
-                                '<h5 class="f-w-7 mb-0">' + sellingPriceList + '<h5 class="f-w-7 mb-0"><sup class="font-14 text_dark_cl">' + currencySign + '</sup><span class="discount_total text_dark_cl number">' + price.toFixed(2) + '</span></h5>' +
+                                sellingPriceList + '<h5 class="f-w-7 mb-0"><sup class="font-14 text_dark_cl">' + currencySign + '</sup><span class="discount_total text_dark_cl number">' + price.toFixed(2) + '</span></h5>' +
                                 '</div>' +
                                 '</div>' +
                                 '<div class="col-6">' +
