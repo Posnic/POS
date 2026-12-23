@@ -307,7 +307,7 @@
   "lang_after_how_long": "Po jak dlouhé době",
   "lang_ai_anthropic": "Anthropic Claude - váš vlastní účet",
   "lang_ai_assistant_greeting": "První věc, co říká",
-  "lang_ai_assistant_greeting_hint": "Nejprve mluvil při živém hovoru a zobrazen jako první v chatu. Nechte jej prázdný pro standardní řádek, který používá název vašeho vlastního obchodu: „Vítejte v Azure Coastal Kitchen, tabulka 5. Co ti dneska můžu dát?“ Tento název je název obchodu na stránce pobočky, nikdy kód pobočky. Napište to v jazyce, který používá většina vašich zákazníků; asistent odpoví každému zákazníkovi v jakémkoli jazyce, který používá.",
+  "lang_ai_assistant_greeting_hint": "Nejprve mluvil při živém hovoru a zobrazen jako první v chatu. Nechte jej prázdný pro standardní řádek, který používá název vašeho vlastního obchodu: „Vítejte v [Název obchodu], tabulka 5. Co ti dneska můžu dát?“ Tento název je název obchodu na stránce pobočky, nikdy kód pobočky. Napište to v jazyce, který používá většina vašich zákazníků; asistent odpoví každému zákazníkovi v jakémkoli jazyce, který používá.",
   "lang_ai_assistant_greeting_placeholder": "Ahoj! Řekni mi, jak se cítíš, nebo se zeptej, co je tady dobré.",
   "lang_ai_assistant_how_1": "Zákazník na vaší objednávkové stránce klepne na jiskru a zeptá se svými vlastními slovy: co je dobré, něco zeleninového a kořeněného, jídlo pro dva, „přidejte dva, méně pikantní“.",
   "lang_ai_assistant_how_2": "Model vašeho poskytovatele čte vaše menu (jména, popisy, ceny, značky zeleniny, co je právě vypnuto), vaše poznámky k domu a dosavadní objednávku zákazníka a odpovědi v jazyce zákazníka.",

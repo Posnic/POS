@@ -1,4 +1,5 @@
 'use strict';
+const provider = require('./mobile-razorpay');
 const inventoryEnabled = require('../utils/mobile-inventory-policy');
 
 // Mobile writes have a durable intent before any effects. Each effect has its
@@ -86,7 +87,13 @@ async function context(req, requireEnabled = true) {
       : [];
   if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
     config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
-  config.upiAvailable = config.upiAccounts.length > 0;
+  if (
+    config.countryCode === 'IN' &&
+    configuredCurrency(branch) === 'INR' &&
+    config.paymentMethods.includes('upi')
+  )
+    config.gateway = provider.gateway(branch)?.account;
+  config.upiAvailable = !!config.gateway || config.upiAccounts.length > 0;
   if (!config.upiAvailable)
     config.paymentMethods = config.paymentMethods.filter((m) => m !== 'upi');
   if (requireEnabled && !config.enabled)
@@ -315,9 +322,10 @@ async function bootstrap(req) {
         c.branch.enable_multi_payment === true &&
         c.config.paymentMethods.includes('cash') &&
         c.config.paymentMethods.includes('upi') &&
-        c.config.upiAccounts.some((a) => a.active && a.verification === 'manual'),
+        c.config.upiAvailable,
       manualUpi: c.config.paymentMethods.includes('upi') && c.config.upiAccounts.length > 0,
     },
+    ...(c.config.gateway && allowed(req.user, 'sales') ? { razorpay: c.config.gateway } : {}),
     paymentMethods: c.config.paymentMethods,
     upiAccounts: c.config.upiAccounts,
     defaultUpiAccountId: c.config.defaultUpiAccountId || undefined,
@@ -530,17 +538,29 @@ function validateSale(sale, grant, c, grants = new Map()) {
   if (total <= 0 || total > 99999999999 || total !== sale.total || tax !== sale.tax)
     fail('Sale totals do not match.', 409);
   const p = sale.payment;
+  const automatic = ['upi', 'split'].includes(p?.method) && p.status === 'awaiting-provider';
+  if (
+    automatic &&
+    (!c.config.gateway ||
+      grant.shop.razorpay?.id !== c.config.gateway.id ||
+      p.gatewayId !== c.config.gateway.id ||
+      p.reference !== undefined ||
+      p.account !== undefined ||
+      +grant.until < Date.now())
+  )
+    fail('Refresh the UPI gateway before collecting.', 403);
   if (
     (p?.method === 'upi' || p?.method === 'split') &&
     (sale.currency !== 'INR' ||
       !c.config.upiAvailable ||
-      !c.config.upiAccounts.some(
-        (a) =>
-          a.active &&
-          a.verification === 'manual' &&
-          a.id === p.account?.id &&
-          a.vpa === p.account?.vpa
-      ))
+      (!automatic &&
+        !c.config.upiAccounts.some(
+          (a) =>
+            a.active &&
+            a.verification === 'manual' &&
+            a.id === p.account?.id &&
+            a.vpa === p.account?.vpa
+        )))
   )
     fail('UPI is disabled for this branch or account.', 403);
   if (p?.method === 'split') {
@@ -558,9 +578,8 @@ function validateSale(sale, grant, c, grants = new Map()) {
       p.cashAmount <= 0 ||
       p.upiAmount <= 0 ||
       p.cashAmount + p.upiAmount !== total ||
-      typeof p.reference !== 'string' ||
-      !p.reference.trim() ||
-      p.reference.length > 100
+      (!automatic &&
+        (typeof p.reference !== 'string' || !p.reference.trim() || p.reference.length > 100))
     )
       fail('Review the split amounts and payment reference.', 400);
   } else if (grant.shop.paymentMethods && !grant.shop.paymentMethods.includes(p?.method))
@@ -576,15 +595,19 @@ function validateSale(sale, grant, c, grants = new Map()) {
     )
       fail('Card confirmation is invalid.', 403);
   } else if (p?.method === 'upi' || p?.method === 'split') {
-    if (grant.shop.permissions.manualUpi !== true) fail('UPI confirmation is not permitted.', 403);
-    const account = grant.shop.upiAccounts.find(
-      (a) =>
-        a.id === p.account?.id &&
-        a.vpa === p.account?.vpa &&
-        a.active &&
-        a.verification === 'manual'
-    );
-    if (!account || p.status !== 'staff-confirmed') fail('UPI account or confirmation is invalid.');
+    if (!automatic) {
+      if (grant.shop.permissions.manualUpi !== true)
+        fail('UPI confirmation is not permitted.', 403);
+      const account = grant.shop.upiAccounts.find(
+        (a) =>
+          a.id === p.account?.id &&
+          a.vpa === p.account?.vpa &&
+          a.active &&
+          a.verification === 'manual'
+      );
+      if (!account || p.status !== 'staff-confirmed')
+        fail('UPI account or confirmation is invalid.');
+    }
   } else fail('Unsupported payment method.');
   if (sale.cart.customer && !grant.shop.permissions.customerWrite)
     fail('Customer creation is not permitted.', 403);
@@ -608,6 +631,10 @@ async function ingest(req, dependencies = {}) {
     localId = req.body?.idempotencyKey;
   if (typeof localId !== 'string' || !/^[A-Za-z0-9_-]{6,80}$/.test(localId) || sale?.id !== localId)
     fail('Invalid sale identity.');
+  const automatic =
+    ['upi', 'split'].includes(sale.payment?.method) && sale.payment.status === 'awaiting-provider';
+  if (automatic !== (dependencies.collectUpi === true))
+    fail('Use the matching payment endpoint.', 400);
   const key = hash([id(c.license), id(c.branchId), req.handsetDevice, localId].join(':'));
   const immutable = { ...sale };
   delete immutable.sync;
@@ -620,7 +647,28 @@ async function ingest(req, dependencies = {}) {
     fail('Sale belongs to another staff member.', 403);
   if (intent && intent.digest !== digest)
     fail('This sale identity was already used for different data.', 409);
+  if (automatic && dependencies.cancel && !intent) {
+    // Reserve the id even if a delayed create request is still in flight.
+    try {
+      await journal.insertOne({
+        _id: key,
+        license: c.license,
+        branchId: c.branchId,
+        userId: c.userId,
+        digest,
+        state: 'cancelled',
+        created: new Date(),
+      });
+      return { status: 'cancelled' };
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      intent = await journal.findOne({ _id: key });
+      if (!intent || intent.digest !== digest || id(intent.userId) !== id(c.userId))
+        fail('Sale identity conflict.', 409);
+    }
+  }
   if (intent?.state === 'complete') return intent.ack;
+  if (intent?.state === 'cancelled') return { status: 'cancelled' };
   if (!intent) {
     if (
       Array.isArray(sale.cart?.lines) &&
@@ -704,7 +752,7 @@ async function ingest(req, dependencies = {}) {
       lines,
       serverId,
       ack,
-      state: 'pending',
+      state: automatic ? 'awaiting-upi' : 'pending',
       created: new Date(),
       userName: req.user.username || req.user.name || '',
       license: c.license,
@@ -716,13 +764,21 @@ async function ingest(req, dependencies = {}) {
     } catch (e) {
       if (e.code !== 11000) throw e;
       intent = await journal.findOne({ _id: key });
-      if (intent.digest !== digest) fail('Sale identity conflict.', 409);
+      if (intent.digest !== digest || id(intent.userId) !== id(c.userId))
+        fail('Sale identity conflict.', 409);
+      if (intent.state === 'cancelled') return { status: 'cancelled' };
     }
   }
+  if (intent.state === 'awaiting-upi') {
+    const response = await provider.collect(journal, intent, c, dependencies);
+    if (response) return response;
+  }
+  if (intent.state === 'complete') return intent.ack;
   await finish(req.db, intent, c, dependencies);
   return intent.ack;
 }
 async function finish(db, intent, c, deps = {}) {
+  if (intent.state !== 'pending') fail('Payment has not been verified.', 409);
   const Sale = deps.Sale || require('../models/sale.model');
   const repository = deps.repository || require('../repositories/sale.repository');
   const sale = intent.sale;
@@ -874,10 +930,12 @@ async function finish(db, intent, c, deps = {}) {
       ),
       payment_description:
         sale.payment.method === 'upi' || sale.payment.method === 'split'
-          ? 'Staff-confirmed UPI: ' +
-            sale.payment.account.vpa +
-            ' ' +
-            String(sale.payment.reference || '').slice(0, 100)
+          ? sale.payment.status === 'verified'
+            ? 'Razorpay UPI: ' + sale.payment.reference
+            : 'Staff-confirmed UPI: ' +
+              sale.payment.account.vpa +
+              ' ' +
+              String(sale.payment.reference || '').slice(0, 100)
           : sale.payment.method === 'card'
             ? 'Staff-confirmed Card: ' + String(sale.payment.reference || '').slice(0, 100)
             : '',

@@ -1988,3 +1988,117 @@ test('mobile price adjustment checks grant, reason and live cap before recalcula
   assert.equal(doc.items[0].mobile_price_review.reason, 'Shelf label correction');
   assert.equal((await send()).serverId, ack.serverId);
 });
+
+test('Razorpay binds one QR to the validated sale and books only a captured INR UPI payment', async () => {
+  const branches = db.collection('branches'),
+    scope = { _id: branch._id },
+    old = await branches.findOne(scope);
+  try {
+    const payment_gateway = {
+      name: 'razorpay',
+      status: 'true',
+      key: 'rzp_test_' + crypto.randomBytes(8).toString('hex'),
+      secret: crypto.randomBytes(10).toString('hex'),
+    };
+    await branches.updateOne(scope, { $set: { payment_gateway, enable_multi_payment: true } });
+    const { shop } = await mobile.bootstrap(req);
+    assert.equal(shop.razorpay.test, true);
+    assert.ok(!JSON.stringify(shop).includes(payment_gateway.secret));
+    const draft = sale({
+      receipt: 'provider-qr',
+      snapshotVersion: shop.snapshotVersion,
+      payment: {
+        method: 'split',
+        cashAmount: 1000,
+        upiAmount: 1100,
+        status: 'awaiting-provider',
+        gatewayId: shop.razorpay.id,
+      },
+    });
+    let creates = 0,
+      items = [];
+    const qrCode = {
+      create: async (input) => {
+        creates++;
+        assert.equal(input.payment_amount, 1100);
+        assert.equal(input.usage, 'single_use');
+        return {
+          ...input,
+          id: 'qr_Sample1',
+          status: 'active',
+          image_url: 'https://rzp.io/i/sample',
+        };
+      },
+      fetchAllPayments: async (qr) => {
+        assert.equal(qr, 'qr_Sample1');
+        return { items };
+      },
+    };
+    const send = (s = draft, extra = {}) =>
+      mobile.ingest(
+        { ...req, body: { sale: s, idempotencyKey: s.id } },
+        { collectUpi: true, razorpay: { qrCode }, ...extra }
+      );
+    await assert.rejects(send(draft, { collectUpi: false }), /endpoint/);
+    await assert.rejects(
+      send({ ...draft, payment: { ...draft.payment, reference: 'pay_fake' } }),
+      /gateway/
+    );
+    assert.equal((await send()).status, 'waiting');
+    assert.equal((await send()).status, 'waiting');
+    await assert.rejects(send({ ...draft, receipt: 'changed' }), /different data/);
+    const payment = {
+      id: 'pay_Sample1',
+      method: 'upi',
+      amount: 1100,
+      amount_refunded: 0,
+      currency: 'INR',
+      captured: true,
+      status: 'captured',
+    };
+    for (const mismatch of [
+      { amount: 2100 },
+      { method: 'card' },
+      { currency: 'USD' },
+      { amount_refunded: 1 },
+    ]) {
+      items = [{ ...payment, ...mismatch }];
+      await assert.rejects(send(), /needs review/);
+    }
+    items = [{ ...payment, status: 'authorized', captured: false }];
+    assert.equal((await send()).status, 'checking');
+    const journal = db.collection('mobile_sales');
+    const row = await journal.findOne({ 'sale.id': draft.id });
+    assert.equal(row.state, 'awaiting-upi');
+    assert.equal(await db.collection('sales').countDocuments({ _id: row.serverId }), 0);
+    items = [payment];
+    const ack = await send();
+    assert.equal(ack.payment.reference, payment.id);
+    assert.equal(ack.payment.status, 'verified');
+    assert.equal((await send()).serverId, ack.serverId);
+    assert.equal(creates, 1);
+    const stored = await db.collection('sales').findOne({ _id: row.serverId });
+    assert.equal(stored.payment_description, 'Razorpay UPI: pay_Sample1');
+    const delayed = { ...draft, id: crypto.randomUUID() };
+    assert.equal((await send(delayed, { cancel: true })).status, 'cancelled');
+    assert.equal((await send(delayed)).status, 'cancelled');
+    assert.equal(creates, 1);
+    items = [];
+    const cancelled = { ...draft, id: crypto.randomUUID() };
+    assert.equal((await send(cancelled)).status, 'waiting');
+    qrCode.fetch = async (id) => ({ id, status: 'active' });
+    qrCode.close = async (id) => ({
+      id,
+      status: 'closed',
+      payments_count_received: 0,
+      payments_amount_received: 0,
+      close_reason: 'on_demand',
+    });
+    assert.equal((await send(cancelled, { cancel: true })).status, 'cancelled');
+    assert.equal((await send(cancelled)).status, 'cancelled');
+    assert.equal(creates, 2);
+    assert.deepEqual(stored.multi_payment, { Cash: 10, Upi: 11 });
+  } finally {
+    await branches.replaceOne(scope, old);
+  }
+});

@@ -307,7 +307,7 @@
   "lang_after_how_long": "Po kiek laiko",
   "lang_ai_anthropic": "“Anthropic Claude” - jūsų sąskaita",
   "lang_ai_assistant_greeting": "Pirmas dalykas, kurį jis sako",
-  "lang_ai_assistant_greeting_hint": "Pirmiausia kalbėta tiesioginio skambučio metu ir pirmą kartą parodyta pokalbyje. Palikite jį tuščią standartinei eilutei, kurioje naudojamas jūsų pačios parduotuvės pavadinimas: “Sveiki atvykę į Azure Coastal Kitchen, 5 lentelė. Ką aš tau šiandien galiu gauti?” Šis pavadinimas yra parduotuvės pavadinimas jūsų filialo puslapyje, niekada filialo kodas. Parašykite ją kalba, kuria naudojasi dauguma jūsų klientų; asistentas atsako kiekvienam klientui bet kuria kalba, kuria jie vartoja.",
+  "lang_ai_assistant_greeting_hint": "Pirmiausia kalbėta tiesioginio skambučio metu ir pirmą kartą parodyta pokalbyje. Palikite jį tuščią standartinei eilutei, kurioje naudojamas jūsų pačios parduotuvės pavadinimas: “Sveiki atvykę į [Parduotuvės pavadinimas], 5 lentelė. Ką aš tau šiandien galiu gauti?” Šis pavadinimas yra parduotuvės pavadinimas jūsų filialo puslapyje, niekada filialo kodas. Parašykite ją kalba, kuria naudojasi dauguma jūsų klientų; asistentas atsako kiekvienam klientui bet kuria kalba, kuria jie vartoja.",
   "lang_ai_assistant_greeting_placeholder": "Sveiki! Pasakyk man, kaip jautiesi, arba paklausk, kas čia gera.",
   "lang_ai_assistant_how_1": "Klientas jūsų užsakymo puslapyje bakstelėja kibirkštį ir klausia savais žodžiais: kas gerai, kažkas aštraus ir aštraus, valgymas dviems, “pridėkite du iš to, mažiau aštrus”.",
   "lang_ai_assistant_how_2": "Jūsų paslaugų teikėjo modelis skaito jūsų meniu (pavadinimus, aprašymus, kainas, veg ženklus, kas dabar išjungta), jūsų namo pastabas ir kliento užsakymą iki šiol, ir atsako kliento kalba.",

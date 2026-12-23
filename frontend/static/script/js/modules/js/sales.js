@@ -742,7 +742,18 @@ PosnicPro.sales = {
                         .on('input',function(){if(!this.value && facets[key]) {delete facets[key];clear.hide();box.find('.sales-mine').show();self.loadHistory(1);}});
                 });
                 var tender = $('<select aria-label="Payment method" data-t-aria-label="lang_payment_method" class="form-control form-control-sm lf-primary">').appendTo(row);
-                ['', 'Cash', 'Card', 'UPI'].forEach(function(v){tender.append($('<option>').val(v).text(v || 'All payment methods'));});
+                [['', 'lang_payment_method', 'Payment method'], ['Cash', 'lang_cash_title', 'Cash'],
+                    ['Card', 'lang_card', 'Card'], ['UPI', 'lang_upi', 'UPI']].forEach(function (option) {
+                    var item = $('<option>').val(option[0]).text(PosnicPro.i18n.t(option[1], option[2]));
+                    if (option[0] === 'UPI') item.addClass('branch-upi');
+                    tender.append(item);
+                });
+                if (PosnicPro.settings && PosnicPro.settings.refreshRegionalPayments) {
+                    PosnicPro.settings.refreshRegionalPayments(tender);
+                } else {
+                    tender.find('.branch-upi').prop('hidden', true).prop('disabled', true);
+                }
+                if (tender.find('.branch-upi').prop('disabled') && facets.tender === 'UPI') delete facets.tender;
                 tender.val(facets.tender || '').on('change',function(){facets.tender=this.value;self.loadHistory(1);});
                 group('tender', 'Payment method', tender);
             },

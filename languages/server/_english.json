@@ -675,6 +675,9 @@
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
   ],
+  "Choose your country and currency": [
+    "src/models/setting.model.js"
+  ],
   "Claim failed": [
     "app.js"
   ],
@@ -3732,6 +3735,12 @@
   ],
   "UID is missing": [
     "src/controllers/customer-categories.controller.js"
+  ],
+  "UPI (Razorpay verified)": [
+    "src/routes/mobile-pos.routes.js"
+  ],
+  "UPI (staff confirmed)": [
+    "src/routes/mobile-pos.routes.js"
   ],
   "Unable to cancel this review. Check its status.": [
     "src/controllers/ask-posnic.controller.js"

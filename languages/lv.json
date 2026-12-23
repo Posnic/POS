@@ -307,7 +307,7 @@
   "lang_after_how_long": "Pēc cik ilgi",
   "lang_ai_anthropic": "Anthropic Claude - tavs konts",
   "lang_ai_assistant_greeting": "Pirmā lieta, ko tā saka",
-  "lang_ai_assistant_greeting_hint": "Vispirms runāts tiešraidē un vispirms tiek parādīts tērzēšanā. Atstājiet to tukšu standarta līnijai, kurā tiek izmantots jūsu veikala nosaukums: “Laipni lūdzam Azure Coastal Kitchen, 5. tabulā. Ko es jums šodien varu dot?” Šis nosaukums ir veikala nosaukums jūsu filiāles lapā, nevis filiāles kods. Uzrakstiet to valodā, kuru izmanto lielākā daļa klientu; palīgs atbild katram klientam jebkurā valodā, kuru viņš lieto.",
+  "lang_ai_assistant_greeting_hint": "Vispirms runāts tiešraidē un vispirms tiek parādīts tērzēšanā. Atstājiet to tukšu standarta līnijai, kurā tiek izmantots jūsu veikala nosaukums: “Laipni lūdzam [Veikala nosaukums], 5. tabulā. Ko es jums šodien varu dot?” Šis nosaukums ir veikala nosaukums jūsu filiāles lapā, nevis filiāles kods. Uzrakstiet to valodā, kuru izmanto lielākā daļa klientu; palīgs atbild katram klientam jebkurā valodā, kuru viņš lieto.",
   "lang_ai_assistant_greeting_placeholder": "Sveiki! Pastāstiet man, kā jūtaties, vai pajautājiet, kas šeit ir labs.",
   "lang_ai_assistant_how_1": "Klients jūsu pasūtīšanas lapā pieskaras dzirkstelei un ar saviem vārdiem jautā: kas ir labs, kaut kas dārzeņains un pikants, maltīte diviem, “pievienojiet divus no tiem, mazāk pikantu”.",
   "lang_ai_assistant_how_2": "Jūsu pakalpojumu sniedzēja modelis nolasa jūsu izvēlni (nosaukumus, aprakstus, cenas, dārzeņu atzīmes, kas šobrīd ir izslēgts), jūsu mājas piezīmes un klienta līdz šim veikto pasūtījumu un atbild klienta valodā.",

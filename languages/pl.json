@@ -307,7 +307,7 @@
   "lang_after_how_long": "Po jak długim czasie",
   "lang_ai_anthropic": "Anthropic Claude - własne konto",
   "lang_ai_assistant_greeting": "Pierwsza rzecz, którą mówi",
-  "lang_ai_assistant_greeting_hint": "Wypowiadany jako pierwszy podczas rozmowy na żywo i wyświetlany jako pierwszy na czacie. Pozostaw pustą linię standardową, która używa nazwy własnego sklepu: „Witamy w Azure Coastal Kitchen, tabela 5. Co mogę ci dziś przynieść?” Ta nazwa to nazwa sklepu na stronie oddziału, nigdy kod oddziału. Napisz go w języku, którego używa większość klientów; asystent odpowiada każdemu klientowi w dowolnym języku, którego używa.",
+  "lang_ai_assistant_greeting_hint": "Wypowiadany jako pierwszy podczas rozmowy na żywo i wyświetlany jako pierwszy na czacie. Pozostaw pustą linię standardową, która używa nazwy własnego sklepu: „Witamy w [Nazwa sklepu], tabela 5. Co mogę ci dziś przynieść?” Ta nazwa to nazwa sklepu na stronie oddziału, nigdy kod oddziału. Napisz go w języku, którego używa większość klientów; asystent odpowiada każdemu klientowi w dowolnym języku, którego używa.",
   "lang_ai_assistant_greeting_placeholder": "Cześć! Powiedz mi, jak się czujesz, lub zapytaj, co tu jest dobre.",
   "lang_ai_assistant_how_1": "Klient na stronie zamówienia uderza w iskrę i pyta własnymi słowami: co jest dobre, coś warzywnego i pikantnego, posiłek dla dwojga, „dodaj dwa z tego, mniej pikantne”.",
   "lang_ai_assistant_how_2": "Model Twojego dostawcy odczytuje Twoje menu (nazwy, opisy, ceny, znaki warzyw, co jest teraz wyłączone), notatki domu i dotychczasowe zamówienie klienta i odpowiada w języku klienta.",

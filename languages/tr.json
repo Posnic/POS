@@ -319,7 +319,7 @@
   "lang_after_how_long": "Ne kadar süre sonra",
   "lang_ai_anthropic": "Antropik Claude - kendi hesabınız",
   "lang_ai_assistant_greeting": "Söylediği ilk şey",
-  "lang_ai_assistant_greeting_hint": "İlk önce canlı bir aramada konuşulur ve sohbette ilk olarak gösterilir. Kendi mağazanızın adını kullanan standart satır için boş bırakın: “Azure Coastal Kitchen'a hoş geldiniz, tablo 5. Bugün sana ne getirebilirim?” Bu ad, Şube sayfanızdaki mağaza adıdır, asla şube kodu değildir. Müşterilerinizin çoğunun kullandığı dilde yazın; asistan her müşteriye kullandıkları dilde cevap verir.",
+  "lang_ai_assistant_greeting_hint": "İlk önce canlı bir aramada konuşulur ve sohbette ilk olarak gösterilir. Kendi mağazanızın adını kullanan standart satır için boş bırakın: “[Mağaza adı]'a hoş geldiniz, tablo 5. Bugün sana ne getirebilirim?” Bu ad, Şube sayfanızdaki mağaza adıdır, asla şube kodu değildir. Müşterilerinizin çoğunun kullandığı dilde yazın; asistan her müşteriye kullandıkları dilde cevap verir.",
   "lang_ai_assistant_greeting_placeholder": "Selamlar! Bana nasıl hissettiğini söyle, ya da burada neyin iyi olduğunu sor.",
   "lang_ai_assistant_how_1": "Sipariş sayfanızdaki bir müşteri kıvılcıma dokunur ve kendi sözleriyle sorar: ne iyi, sebzeli ve baharatlı bir şey, iki kişilik bir yemek, “bundan ikisini ekleyin, daha az baharatlı”.",
   "lang_ai_assistant_how_2": "Sağlayıcınızın modeli menünüzü (isimler, açıklamalar, fiyatlar, sebze işaretleri, şu anda neyin kapalı olduğu), ev notlarınızı ve müşterinin şimdiye kadarki siparişini okur ve müşterinin dilinde cevaplar okur.",

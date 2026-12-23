@@ -16,6 +16,7 @@ PosnicPro.branches = {
         return true;
     },
     showAdd: function () {
+        $('#branch_tax_number,#branch_printing_address,#branch_website,#branch_pincode').val('');
         PosnicPro.branches.loadSelectBranchState(PosnicPro.local.get('countryid'), 'add');
         var loader = $(".loader-branch");
         loader.find(".loadingSpinner:first").remove();
@@ -73,7 +74,7 @@ PosnicPro.branches = {
             if (!Array.from(timezone[0].options).some(function (option) { return option.value === shop.time_zone; })) timezone.append(new Option(shop.time_zone, shop.time_zone));
             timezone.val(shop.time_zone);
             $('#branch_dateformat').val(shop.client_dateformat || 'dd/mm/yyyy');
-            $('#branch_tax_number,#branch_printing_address,#branch_website,#branch_pincode').val('');
+            // Do not clear values typed while the reference lists were loading.
             PosnicPro.settings.applyTaxProfile($('#branch_country').val(), '#branch_tax_number');
             $('#branchSubmitForm').prop('disabled', false);
         }).catch(function () {
@@ -149,7 +150,7 @@ PosnicPro.branches = {
                 PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '');
                 PosnicPro.settings.applyTaxProfile(d.country || '');
                 $('#currency_setting').val(d.currency_text).trigger('change.select2');
-                var cv = (d.currency_value && d.currency_value[0]) || { currency_text: 'INR', currency_sign: '₹' };
+                var cv = (d.currency_value && d.currency_value[0]) || { currency_text: d.currency_text || '', currency_sign: d.currency || '' };
                 $('#currencyText').val(cv.currency_sign);
                 $('#currencyTextname').val(cv.currency_text);
                 $('#currency_type').empty().append(
@@ -215,6 +216,8 @@ PosnicPro.branches = {
                 return;
             }
             PosnicPro.listDoc.title('branches', d.branch_name || 'Branch');
+            var taxLabel = ['india','in','ind'].includes(String(d.country || '').trim().toLowerCase())
+                ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
             var registers = $.map(d.register || [], function (r) {
                 return (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : null);
             }).filter(Boolean);
@@ -231,7 +234,7 @@ PosnicPro.branches = {
                 + PosnicPro.listDoc.stats([
                     { v: String(registers.length || 1), l: registers.length === 1 ? PosnicPro.i18n.t('lang_records_title', 'Register') : PosnicPro.i18n.t('lang_registers_title', 'Registers') },
                     { v: esc(currency || '\u2014'), l: PosnicPro.i18n.t('lang_currency_title', 'Currency') },
-                    { v: d.branch_gstin_number ? 'GST' : '\u2014', l: d.branch_gstin_number ? PosnicPro.i18n.t('lang_registered', 'Registered') : PosnicPro.i18n.t('lang_no_gstin', 'No GSTIN') }
+                    { v: d.branch_gstin_number ? esc(taxLabel) : '\u2014', l: d.branch_gstin_number ? PosnicPro.i18n.t('lang_registered', 'Registered') : PosnicPro.i18n.t('lang_not_configured', 'Not configured') }
                 ])
                 + '</div></div>'
                 + PosnicPro.listDoc.grid([
@@ -247,7 +250,7 @@ PosnicPro.branches = {
                         (d.state || d.country) ? '<div class="q-muted">' + esc([d.state, d.country].filter(Boolean).join(', ')) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_module_tax', 'Tax'), lines: [
-                        d.branch_gstin_number ? '<div>GSTIN ' + esc(d.branch_gstin_number) + '</div>' : '<div class="q-muted"><lang class="lang_no_gstin_configured">No GSTIN configured</lang></div>'
+                        d.branch_gstin_number ? '<div>' + esc(taxLabel) + ' ' + esc(d.branch_gstin_number) + '</div>' : '<div class="q-muted"><lang class="lang_not_configured">Not configured</lang></div>'
                     ] },
                     { label: PosnicPro.i18n.t('lang_locale', 'Locale'), lines: [
                         currency ? '<div>' + esc(currency) + '</div>' : '',
@@ -892,13 +895,10 @@ $('.remove-field').click(function () {
     $('.add-field', $lastChild).show();
 });
 
-$('#branch_country').one('change', function () {
-    var countrySelect = $('#branch_country');
-    countrySelect.on('select2:select', function (e) {
-        var data = e.params.data;
-        PosnicPro.settings.applyTaxProfile(countrySelect.val(), '#branch_tax_number');
-        PosnicPro.branches.loadSelectBranchState(data.element.attributes['data-setting-id'].value, 'onChange');
-    });
+$('#branch_country').on('change.branchTax', function () {
+    PosnicPro.settings.applyTaxProfile(this.value, '#branch_tax_number');
+}).on('select2:select', function (e) {
+    PosnicPro.branches.loadSelectBranchState(e.params.data.element.attributes['data-setting-id'].value, 'onChange');
 });
 $(function () {
     PosnicPro.lazyPhoneInput('#branch_phone', PosnicPro.branches, 'branch_phone', {

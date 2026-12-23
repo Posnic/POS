@@ -123,7 +123,7 @@ describe('DashboardModel — class structure', () => {
     const fresh = new DashboardModel();
     expect(fresh.branchId).toBeNull();
     expect(fresh.licenseId).toBeNull();
-    expect(fresh.timeZone).toBe('Asia/Kolkata');
+    expect(fresh.timeZone).toBe('UTC');
   });
 });
 

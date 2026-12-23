@@ -242,7 +242,7 @@
   "lang_after_how_long": "Na hoeveel tijd",
   "lang_ai_anthropic": "Anthropic Claude - uw eigen account",
   "lang_ai_assistant_greeting": "Begroeting",
-  "lang_ai_assistant_greeting_hint": "De eerste zin tijdens een livegesprek en in de chat. Laat dit leeg voor de standaardbegroeting met uw winkelnaam, bijvoorbeeld: “Welkom bij Azure Coastal Kitchen, tafel 5. Wat mag het zijn?” De naam komt van de pagina Filialen, nooit van de filiaalcode. Schrijf in de taal van de meeste klanten; de assistent antwoordt elke klant in diens eigen taal.",
+  "lang_ai_assistant_greeting_hint": "De eerste zin tijdens een livegesprek en in de chat. Laat dit leeg voor de standaardbegroeting met uw winkelnaam, bijvoorbeeld: “Welkom bij [Winkelnaam], tafel 5. Wat mag het zijn?” De naam komt van de pagina Filialen, nooit van de filiaalcode. Schrijf in de taal van de meeste klanten; de assistent antwoordt elke klant in diens eigen taal.",
   "lang_ai_assistant_greeting_placeholder": "Hallo! Waar heeft u zin in? Of wilt u een aanbeveling?",
   "lang_ai_assistant_how_1": "Een klant tikt op het vonkje op uw bestelpagina en stelt een vraag, bijvoorbeeld over een vegetarisch en pittig gerecht, een maaltijd voor twee of twee porties met minder kruiden.",
   "lang_ai_assistant_how_2": "Het model van uw aanbieder leest uw menu (namen, beschrijvingen, prijzen, vegetarische aanduidingen en beschikbaarheid), uw instructies en de huidige bestelling. Het antwoordt in de taal van de klant.",
