@@ -10,6 +10,9 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 const { getRequestDeviceId } = require('../utils/device-id.util');
 const { AuditService, AUDIT_EVENTS } = require('../services/audit.service');
 
+const { canPos } = require('../utils/pos-permission.util');
+const { isApprovedFor } = require('../utils/approval-token.util');
+
 class RegistersController extends BaseController {
   // RegisterModel stores mutable branch, license and actor fields across awaits.
   forRequest() {
@@ -273,6 +276,7 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      req.body.may_open = canPos(req.user, 'register_open');
       const result = await this.service.registeraddInsert(req.body);
 
       if (result.status === true) {
@@ -376,6 +380,12 @@ class RegistersController extends BaseController {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
       req.body.request_user_role = req.user?.usertype || req.user?.role || '';
+      if (
+        !canPos(req.user, 'register_close') &&
+        !isApprovedFor(req.body.approval_token, 'register_close', req.user?._id)
+      )
+        return this.error(res, 'Manager approval required to close this register.', 403);
+      req.body.require_close_reason = true;
       const result = await this.service.registercloseUpdate(req.body);
 
       if (result.status === true) {
@@ -390,6 +400,7 @@ class RegistersController extends BaseController {
             closing_expected: result.data?.closing_expected,
             closing_counted: result.data?.closing_counted,
             over_short: result.data?.over_short,
+            closing_reason: result.data?.closing_reason,
           },
         });
         return this.success(res, result.data, result.message);

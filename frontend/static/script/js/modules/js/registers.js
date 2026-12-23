@@ -8,6 +8,8 @@ PosnicPro.registers = {
         PosnicPro.registers.paneInit();
     },
     paneInit: function () {
+        if (PosnicPro.sales) PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
+        $('#salesRegisterModal').modal('hide');
         $('#hide_show_cashbutton').hide();
         $('#cash_button_amount').hide();
         PosnicPro.users.registerMenuDetails();
@@ -305,7 +307,10 @@ PosnicPro.registers = {
                 $('#register_name').html(data.register_name).css('textTransform', 'capitalize');
                 $('#register_opening_amount').number(data.opening_float, digits);
                 $('#open_date').html(data.register_opendate);
-                $('#register_user,.register_user_fields,.currentUser').html(data.current_user);
+                $('#register_user,.register_user_fields,.currentUser').text(data.current_user);
+                if ($('#register_close_reason').attr('data-session') !== String(data._id)) {
+                    $('#register_close_reason').attr('data-session', data._id).val('');
+                }
                 var currency = data.currencyCode || PosnicPro.local.get('currencySign');
                 var total_sum = 0;
                 var return_sum = 0;
@@ -374,12 +379,13 @@ PosnicPro.registers = {
                     $.each(data.paymentTally, function(method, expectedAmount) {
                         var methodLower = method.toLowerCase();
                         var methodId = methodLower.replace(/\s+/g, '_');
+                        var hasCount = Object.prototype.hasOwnProperty.call(countedAmounts, methodLower);
                         var countedAmount = countedAmounts[methodLower] || 0;
                         var difference = countedAmount - expectedAmount;
 
                         var displayName = method;
                         if (methodLower === 'cash') {
-                            displayName = 'Cash(net cash payment)';
+                            displayName = PosnicPro.i18n.t('lang_cash', 'Cash');
                         }
 
                         var trow = '<tr>' +
@@ -388,7 +394,7 @@ PosnicPro.registers = {
                             '<td><div class="form-group mb-0">' +
                             '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedAmount.toFixed(digits) + '</a>' +
                             '</div></td>' +
-                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + difference.toFixed(digits) + '</span></td>' +
+                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + (hasCount ? difference.toFixed(digits) : '—') + '</span></td>' +
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
                             '</tr>';
                         
@@ -664,7 +670,7 @@ PosnicPro.registers = {
         });
     },
     //register closing form when click close button on cash register
-    registercloseFormSubmit: function () {
+    registercloseFormSubmit: function (approvalToken) {
         if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) return false;
         var session = PosnicPro.registers.reportSession;
         var requestId = PosnicPro.registers.reportRequestId;
@@ -674,9 +680,22 @@ PosnicPro.registers = {
                 session === PosnicPro.local.get('cash_register_id');
         }
         if (!session || !current()) return false;
+        var reason = String($('#register_close_reason').val() || '').trim();
+        var difference = Number($('#diffrent_cash_amount').text());
+        if (Number.isFinite(difference) && difference !== 0 && !reason) {
+            $('#register_close_reason').trigger('focus');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_close_reason', 'Reason for cash difference'));
+            return false;
+        }
+        if (!approvalToken && PosnicPro.posCan && !PosnicPro.posCan('register_close')) {
+            PosnicPro.requireManagerApproval('register_close', {}, function (approval) {
+                if (current() && approval && approval.approval_token) PosnicPro.registers.registercloseFormSubmit(approval.approval_token);
+            });
+            return false;
+        }
         PosnicPro.registers.reportReady = false;
         $('#register_cloeButton').prop('disabled', true);
-        let registerCloseData = { cash_register_id: session };
+        let registerCloseData = { cash_register_id: session, closing_reason: reason, approval_token: approvalToken };
         let params = {
             method: 'POST',
             url: 'registers/registerClose',

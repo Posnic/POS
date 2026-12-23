@@ -196,3 +196,23 @@ test('a branch change or another tab selecting a different shift prevents stale 
   assert.equal(s.writes.length, 0);
   s.dom.window.close();
 });
+
+test('an absent count stays unknown and explicit zero requires a discrepancy reason', () => {
+  for (const counted of [false, true]) {
+    const s = screen();
+    s.registers.cashReportRegister('till');
+    respond(s, data({countedAmount: counted ? [{paymenttype:'cash',value:0}] : []}));
+    loaded(s);
+    const difference = s.$('#diffrent_cash_amount').text();
+    if (counted) {
+      assert.ok(Number(difference) < 0);
+      s.dom.window.PosnicPro.alert = () => {};
+      s.registers.registercloseFormSubmit();
+      assert.equal(s.writes.length, 0);
+      s.$('#register_close_reason').val('Count verified twice');
+      s.registers.registercloseFormSubmit();
+      assert.equal(JSON.parse(s.writes[0][0].data).closing_reason, 'Count verified twice');
+    } else assert.equal(difference, '—');
+    s.dom.window.close();
+  }
+});

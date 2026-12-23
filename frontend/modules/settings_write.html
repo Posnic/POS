@@ -885,7 +885,7 @@
 
                                 <div style="max-height: 150px; overflow-y: auto;">
                                     <h6><lang class="lang_openamount_title"> Opening Float</lang></h6>
-                                    <table class="table table-borderless cash_table">
+                                    <table class="table table-sm table-borderless cash_table" style="width:100%;table-layout:fixed">
                                         <thead>
                                             <tr>
                                         <th scope="col"><lang class="lang_users_title"> User</lang></th>                                               
@@ -894,7 +894,7 @@
                                         </thead>
                                         <tbody>
                                             <tr>
-                                        <td><span class="register_username register_user_fields" id="register_user"></span></td>
+                                        <td style="white-space:normal;overflow-wrap:anywhere"><span class="register_username register_user_fields" id="register_user"></span></td>
                                         <td> <span class="sign display-currency">₹</span>&nbsp;<span class="register_opening register_open_fields" id="register_opening_amount"></span></td>
                                         </tr>
                                         </tbody>
@@ -953,6 +953,8 @@
 
                         <div class="m-b-30">
                             <div class="text-center">
+                                <label for="register_close_reason"><lang class="lang_register_close_reason">Reason for cash difference</lang></label>
+                                <textarea class="form-control mb-2" id="register_close_reason" maxlength="500" rows="2"></textarea>
                                 <button type="button" class="btn btn-danger-rgba my-1" id="register_cloeButton" name="register_cloeButton" onclick="return PosnicPro.registers.registercloseFormSubmit();">
                                     <i class="feather icon-x-circle mr-2"></i><lang class="lang_closedregister"> Close Register</lang></button>
                             </div>

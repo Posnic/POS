@@ -1089,6 +1089,10 @@ PosnicPro.users = {
         $selects.each(function () {
             var $sel = $(this);
             $sel.html(html);
+            $sel.find('option').each(function (index) {
+                var item = list[index];
+                if (item && item.in_use_by_me && item.resume_session_id) $(this).attr('data-session', item.resume_session_id);
+            });
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
                 $note = $('<div class="register-inuse-note" style="display:none;"></div>');
@@ -1096,6 +1100,8 @@ PosnicPro.users = {
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
+                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float,#closingopening_float';
+                $(field).closest('.form-group').toggle(!$opt.attr('data-session'));
                 if ($opt.data('inuse') && !$opt.data('mine')) {
                     var who = $opt.data('inuseby');
                     $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
@@ -1192,7 +1198,8 @@ PosnicPro.users = {
         let registerNameType = {
             register_name: registerName,
             register_Id: registerId,
-            opening_float: $('#opening_float').val()
+            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
+            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#opening_float').val()
         };
         let params = {
             method: 'POST',
@@ -1222,7 +1229,8 @@ PosnicPro.users = {
         let registerNameType = {
             register_name: registerName,
             register_Id: registerId,
-            opening_float: $('#closingopening_float').val()
+            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
+            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#closingopening_float').val()
         };
         let params = {
             method: 'POST',

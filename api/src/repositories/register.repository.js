@@ -737,7 +737,12 @@ class RegisterRepository {
         : null;
       if (Array.isArray(branch.register) && !configured)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      if (data.may_open === false)
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const { currencyCode, currencyDigits } = policy(branch);
+      const opening = Number(data.opening_float ?? 0);
+      if (!Number.isFinite(opening) || opening < 0)
+        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
       const registerCollectionData = {
         currencyCode,
         currencyDigits,
@@ -746,7 +751,7 @@ class RegisterRepository {
         date: new Date(),
         branch_id: branchIdToSave,
         branch_name: this.model.branchName || BaseModel.currentBranchName || '',
-        opening_float: parseFloat(data.opening_float) || 0,
+        opening_float: opening,
         register_status: REGISTER_STATUS.OPENED,
         register_opendate: new Date(),
         register_closedate: '',
@@ -802,13 +807,7 @@ class RegisterRepository {
         updateFields.register_name = data.register_name.trim();
       }
 
-      if (data.opening_float !== undefined) {
-        const opening = parseFloat(data.opening_float);
-        if (!Number.isNaN(opening)) {
-          updateFields.opening_float = opening;
-        }
-      }
-
+      // The float is fixed at open. Subsequent adjustments belong in the cash journal.
       if (data.payment_note !== undefined) {
         updateFields.payment_note = (data.payment_note || '').toString();
       }
@@ -1082,7 +1081,18 @@ class RegisterRepository {
         if (counts.length > 1 || (counts.length && counts[0].value == null))
           throw Error('Invalid cash count');
         const counted = counts.length ? toMinor(counts[0].value, money) : null;
+        const reason = typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
+        if (
+          reason.length > 500 ||
+          (data.require_close_reason && counted !== null && counted !== expected && !reason)
+        )
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Enter a reason for the cash difference before closing.',
+          };
         Object.assign(registerCollectionData, {
+          closing_reason: reason,
           closing_tenders: Array.from(totals, ([method, units]) => ({
             method,
             amount: fromMinor(units, money),

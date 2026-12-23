@@ -160,3 +160,15 @@ test('Cash Register offers Resume even when the browser still remembers Open', (
   context.PosnicPro.registers.renderOverview({ register_data: [{ ...row, resume_required: false }] });
   assert.doesNotMatch(rendered, /Resume/);
 });
+
+test('background sales startup cannot cover Cash Register or replace its new session', () => {
+  const screen = registerScreen();
+  screen.context.window.location = { hash: '#/sales/new' };
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  screen.context.window.location.hash = '#/settings/cashregister';
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  assert.equal(screen.requests.length, 1);
+  assert.equal(screen.shown.length, 0);
+  assert.equal(screen.indexed.length, 0);
+});

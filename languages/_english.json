@@ -4296,6 +4296,7 @@
   "lang_register_a_meta_app_add_a_whatsapp_phone_n": "Register a Meta app, add a WhatsApp phone number, and paste its credentials. Marketing messages need an approved Meta template, set its name below.",
   "lang_register_activity": "Register activity",
   "lang_register_click": "it is until open now. If you want to close the register just Click 'Close register' and then reopen.",
+  "lang_register_close_reason": "Reason for cash difference",
   "lang_register_close_unknown": "Close not confirmed. Check the register status and history before continuing.",
   "lang_register_detail": "Overview Report",
   "lang_register_example": "(Note : we suggest closing cash registers on a daily basis for upgrade reporting.)",

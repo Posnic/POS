@@ -1112,6 +1112,9 @@
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Enter a reason for the cash difference before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Enter a reply email and a description (up to 6,500 characters).": [
     "src/services/ai-assist-beta.js"
   ],

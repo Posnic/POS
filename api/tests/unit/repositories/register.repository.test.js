@@ -417,7 +417,7 @@ describe('RegisterRepository', () => {
   });
 
   describe('registerUpdateList', () => {
-    test('updates register name and opening_float', async () => {
+    test('updates the name without changing the recorded opening float', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerUpdateList({
         cash_register_id: FAKE_ID,
@@ -426,7 +426,8 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(r.data.register_name).toBe('New Name');
-      expect(r.data.opening_float).toBe(150.5);
+      expect(r.data).not.toHaveProperty('opening_float');
+      expect(col.updateOne.mock.calls[0][1].$set).not.toHaveProperty('opening_float');
     });
     test('returns error for invalid id', async () => {
       ObjectId.isValid.mockReturnValueOnce(false);

@@ -7636,7 +7636,12 @@ PosnicPro.sales.setSaleDefaults = function () {
     var branchHasNoRegisters = PosnicPro.local.get('branch_has_no_registers');
     // Local 'Open' state can outlive a restart or a resume on another till.
     // Verify ownership before checkout; never silently take over a device lock.
-    if (registerModuleOn && branchHasNoRegisters !== 'true') {
+    // The sales form is also initialized in the background on the settings page.
+    // Its blocking selector must never cover another module or replace a later open.
+    var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
+    PosnicPro.sales.registerCheckId = checkId;
+    var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
+    if (registerModuleOn && branchHasNoRegisters !== 'true' && !onSettings()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7644,7 +7649,7 @@ PosnicPro.sales.setSaleDefaults = function () {
         };
         
         PosnicPro.get(params, function (response) {
-            if (PosnicPro.local.get('branch_id_set') !== branchId) { return; }
+            if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onSettings()) return;
             if (response.type === 'success') {
                 if (PosnicPro.users.restoreRegisterSession(response.data)) {
                     // This device already holds the open session.
@@ -13764,7 +13769,8 @@ PosnicPro.sales.openRegisterFromSales = function () {
     let registerNameType = {
         register_name: registerName,
         register_Id: registerId,
-        opening_float: $('#sales_opening_float').val()
+        resume_session_id: $('#sales_choose_register_model option:selected').attr('data-session') || undefined,
+        opening_float: $('#sales_choose_register_model option:selected').attr('data-session') ? 0 : $('#sales_opening_float').val()
     };
     
     let params = {
@@ -13781,6 +13787,7 @@ PosnicPro.sales.openRegisterFromSales = function () {
             PosnicPro.local.set('register_name', registerName);
             PosnicPro.local.set('userRegisterStatus', 'Open');
             
+            PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
             $('#salesRegisterModal').modal('hide');
             PosnicPro.alert('success', 'Register opened: ' + registerName);
         } else {

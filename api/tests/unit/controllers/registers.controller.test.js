@@ -731,6 +731,17 @@ describe('deleteCashInOut', () => {
 // =============================================================================
 
 describe('registerClose', () => {
+  test('rejects a restricted cashier without approval', async () => {
+    ctrl.service.registercloseUpdate = jest.fn();
+    const req = mockReq({
+      user: { _id: VALID_REG_ID, usertype: 'cashier', access: { pos: { register_close: false } } },
+      body: { cash_register_id: VALID_REG_ID },
+    });
+    const res = mockRes();
+    await ctrl.registerClose(req, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(ctrl.service.registercloseUpdate).not.toHaveBeenCalled();
+  });
   const closeBody = { _id: VALID_REG_ID, closing_float: 600.0 };
 
   test('returns 200 when register is closed successfully', async () => {
