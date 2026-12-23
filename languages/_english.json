@@ -4066,6 +4066,8 @@
   "lang_purchase_report": "Purchase Report",
   "lang_purchase_return_report": "Purchase Return Report",
   "lang_purchase_status": "Purchase status",
+  "lang_purchase_stock_hint": "Uncheck if you already added these items in Quick Stock or Inventory.",
+  "lang_purchase_stock_separate": "Stock recorded separately",
   "lang_purchase_unit_e_g_box": "Purchase unit (e.g. box)",
   "lang_purchase_unit_title": "Purchase unit",
   "lang_purchased": "Purchased",
