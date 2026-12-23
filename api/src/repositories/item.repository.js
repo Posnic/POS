@@ -254,6 +254,9 @@ class ItemRepository extends BaseModel {
       // in production data after a branch rename.
       ...clientFilters,
       ...demoClause,
+      // Quick Sale and off-menu lines retain their IDs for orders and receipts.
+      // Exclude them before counting, sorting or paging the catalogue.
+      item_status: { $ne: ITEM_STATUS.INSTANT },
       'branch_access.branch_id': branchObjectId,
       license: licenseObjectId,
     };
@@ -3500,9 +3503,6 @@ class ItemRepository extends BaseModel {
       const insertResult = await collection.insertOne(document);
       const inserted = { ...document, _id: insertResult.insertedId };
       const simplified = BaseModel.simplifyFields(inserted);
-      simplified.branchSharing = await require('../services/catalogue-sharing').automatic([
-        insertResult.insertedId,
-      ]);
 
       return {
         status: true,

@@ -124,6 +124,7 @@ router.post(
         {
           branch_id: new (require('mongodb').ObjectId)(c.branchId),
           license: new (require('mongodb').ObjectId)(c.licenseId),
+          item_status: { $ne: 'instant' },
           is_deleted: { $ne: true },
           del_status: { $nin: [1, '1', true] },
         },
