@@ -101,6 +101,11 @@ async function run(){
             await press('F9');
             await page.waitForSelector('#cash-given',{visible:true,timeout:5000});
             assert.equal(await focus(),'cash-given');
+            assert.ok(await page.evaluate(()=>{
+                const bounds=id=>document.getElementById(id).getBoundingClientRect();
+                return bounds('change-panel').top>=bounds('cash').top &&
+                    bounds('confirm').bottom+4<=bounds('cash').bottom;
+            }));
             await page.keyboard.type('1');
             await press('Enter');
             assert.equal(await focus(),'cash-given');

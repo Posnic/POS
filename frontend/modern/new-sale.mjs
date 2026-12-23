@@ -1355,7 +1355,15 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         showTender(false);
         get('#cash [role=alert]').textContent = '';
         dialog.showModal();
-        if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation)given.focus();
+        if((byKey || keyboard.active()) && !changePanel.hidden && !quote.fromQuotation){
+            given.focus();
+            // At high zoom keep the cash label and both actions in view together when they fit.
+            const bottom=confirm.getBoundingClientRect().bottom;
+            if(bottom-changePanel.getBoundingClientRect().top+16 <= dialog.clientHeight){
+                const overflow=bottom+8-dialog.getBoundingClientRect().bottom;
+                if(overflow>0)dialog.scrollTop+=Math.ceil(overflow);
+            }
+        }
     }
     on(dialog,'close',()=>{
         if(!dialog.open && quote?.fromQuotation){
