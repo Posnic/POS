@@ -418,6 +418,12 @@ async function reportChoices(req, preferences, payload, session) {
   // General help and greeting text is independent of optional report shortcuts.
   if (choices.some((label) => !conversation.fallbackReport(label)))
     return { ...payload, suggestions: choices };
+  if (req.assistAccess.cloud === false && !choices.length)
+    return {
+      ...payload,
+      suggestions: [],
+      ...require('../services/ai-assist-workflows').cloudPrompt(req.assistAccess.state, 'run live shop reports in chat'),
+    };
   return {
     ...payload,
     suggestions: choices,

@@ -75475,3 +75475,15 @@ test('supplier invoice product photos guide a review without changing inventory'
   assert.equal(photo.tool,'photo');
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
 });
+
+test('offline catalog shortcuts explain the edition instead of blaming the operator',async()=>{
+  cloud=false;
+  for(const [state,offer] of [['community','signup'],['expired','renew']]){
+    subscriptionState=state;
+    const r=await ask('Identify incorrect or inconsistent product names.');
+    assert.equal(r.cloud_offer,offer);
+    assert.match(r.answer,/Cloud.*run live shop reports/i);
+    assert.doesNotMatch(r.answer,/owner|permission/i);
+    assert.deepEqual(r.suggestions||[],[]);
+  }
+});
