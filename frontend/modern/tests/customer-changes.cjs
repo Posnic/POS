@@ -4,7 +4,15 @@ module.exports=async function customerChanges(page,db,session){
     const branches=db.collection('branches'),people=db.collection('customers');
     const branch=await branches.findOne({branch_name:'Test Bakery'});
     assert.equal(String(branch._id),session.branch);
-    const update=fields=>branches.updateOne({_id:branch._id},{$set:{sales_customer_fields:fields}});
+    const update=async fields=>{
+        const status=await page.evaluate(fields=>new Promise(resolve=>window.PosnicPro.put({
+            url:'settings/group/preferences',data:JSON.stringify({sales_customer_fields:fields}),
+            quietStatuses:[400,403,409,422]
+        },res=>resolve(res?.type==='error'?'error':'saved'),xhr=>resolve(xhr.status))),fields);
+        console.log('Settings API',status);
+        assert.equal(status,'saved');
+        assert.deepEqual((await branches.findOne({_id:branch._id})).sales_customer_fields,fields);
+    };
     const original=branch.sales_customer_fields;
     const sales=await db.collection('sales').countDocuments();
     const name='Policy sample '+Date.now();
