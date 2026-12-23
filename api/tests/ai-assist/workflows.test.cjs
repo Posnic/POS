@@ -2328,6 +2328,9 @@ for(const [kind,question,permission] of [
   ['create','Add Apricot Soda Rs70','item'],
   ['create-inclusive','Add Apricot Soda Rs70 including 5% tax','item'],
   ['create-exclusive','Add Apricot Soda to the items price 70rs plus 5% tax','item'],
+  ['create-default-inclusive','Add Apricot Soda Rs70 including tax','item'],
+  ['create-default-exclusive','Add Apricot Soda Rs70 plus tax','item'],
+  ['customer','Add customer Mira Jones phone 2025550168','customer'],
   ['cost','Set unit cost for SKU 0007 to INR 32','item'],
   ['category','Add category Counter Drinks','category'],
   ['price','Edit SKU 0007 to Rs75','item'],
@@ -2351,8 +2354,15 @@ for(const [kind,question,permission] of [
   await customers.insertOne({...scope,_id:customer,name:'Walk-in'});
   await branches.updateOne({_id:branch},{$set:{default_customer:customer,printall:false,footer_print:'Original'}});
   const id=await item('0007',{name:'Coke 300 ml',tax:10,tax_type:'exclusive'});
-  const taxType=kind.startsWith('create-')?kind.slice(7):null;
-  if(taxType)await taxes.insertOne({...scope,name:taxName,rate:5});
+  const useDefault=kind.startsWith('create-default-');
+  const taxType=kind.startsWith('create-')?kind.split('-').at(-1):null;
+  const rate=useDefault?18:5;
+  let taxId;
+  if(taxType){
+    taxId=(await taxes.insertOne({...scope,name:taxName,rate})).insertedId;
+    if(useDefault)await branches.updateOne({_id:branch,license},{$set:{default_tax:taxId}});
+  }
+  if(kind==='customer')t.after(()=>customers.deleteMany({...scope,phone:'2025550168',created_by_id:owner}));
   if(kind==='category')await db.collection('users').updateOne({_id:owner},{$set:{'access.category':{read:true,write:true}}});
   const fields=['categories','items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
   if(kind==='cash'){
@@ -2372,6 +2382,10 @@ for(const [kind,question,permission] of [
   await setMode('ask');
   const before=await snapshot();
   const preview=await ask(question);
+  if(useDefault){
+    const field=taxType==='exclusive'?'additionalTax':'includedTax';
+    assert.equal(preview.review_details[field],'Default tax (18%)');
+  }
   const setting=preview.setting_review;
   if(setting)assert.equal(setting.route,kind);
   else assert.match(String(preview.cash_review||preview.proposal),/^[a-f0-9]{24}$/i,preview.answer);
@@ -2434,12 +2448,24 @@ for(const [kind,question,permission] of [
     assert.equal(added[0].available_quantity,0);
     if(taxType){
       assert.equal(added[0].tax_type,taxType);
-      assert.equal(added[0].tax,5);
+      assert.equal(added[0].tax,rate);
+      assert.equal(String(added[0].tax_id),String(taxId));
       assert.equal(added[0].tax_name,taxName);
       assert.deepEqual(after.grouptax,before.grouptax);
     }
     catalog={amount:added[0].selling_price,opening:added[0].available_quantity,
       ...(taxType?{rate:added[0].tax,taxType:added[0].tax_type}:{})};
+  }else if(kind==='customer'){
+    const added=after.customers.filter(row=>row.phone==='2025550168');
+    assert.equal(added.length,1);
+    const [record]=added;
+    assert.equal(record.name,'Mira Jones');
+    assert.equal(String(record._id),saved.data.customerId);
+    assert.equal(String(record.license),String(license));
+    assert.equal(String(record.branch_id),String(branch));
+    assert.equal(String(record.created_by_id),String(owner));
+    assert.deepEqual(after.customers.filter(row=>!row._id.equals(record._id)),before.customers);
+    for(const field of fields)if(field!=='customers')assert.deepEqual(after[field],before[field],field);
   }else if(kind==='category'){
     const matches=after.categories.filter(c=>c.name==='Counter Drinks');
     assert.equal(matches.length,1);
@@ -74113,7 +74139,10 @@ test('native provider defaults and Claude cache tiers reconcile with persisted u
     group==='preferences'?{ai_provider:provider,ai_model:model,ai_monthly_cap:cap}:
     group==='secrets'?{ai_api_key:'fixture'}:{}}}));
   const sent=[],results=[];
+  // A queued archive delivery can finish while this provider mock is active.
+  const fixtureFetch=global.fetch;
   t.mock.method(global,'fetch',async(url,options)=>{
+    if(new URL(url).origin==='https://assist.invalid')return fixtureFetch(url,options);
     sent.push(JSON.parse(options.body).model);
     return Response.json(reply);
   });
