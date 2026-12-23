@@ -495,6 +495,19 @@ const returnCurrencyFields = Object.fromEntries(
   ])
 );
 
+// The report picker specifies an inclusive minute. Preserve the exact
+// boundary for callers supplying precise timestamps instead.
+function reportEnd(baseModel, value, zone) {
+  const end = baseModel.endingDate(value, zone);
+  if (
+    typeof value === 'string' &&
+    /^\s*\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}\s+(?:AM|PM)\s*$/i.test(value)
+  ) {
+    end.setUTCSeconds(59, 999);
+  }
+  return end;
+}
+
 async function supplierReturnQuery(value, options, byItem = false) {
   const BaseModel = require('./base.model');
   const baseModel = new BaseModel('receivings');
@@ -504,7 +517,8 @@ async function supplierReturnQuery(value, options, byItem = false) {
     value.starting_date,
     BaseModel.currentTimeZone || 'Asia/Kolkata'
   );
-  const toDate = baseModel.endingDate(
+  const toDate = reportEnd(
+    baseModel,
     value.ending_date,
     BaseModel.currentTimeZone || 'Asia/Kolkata'
   );
@@ -1103,7 +1117,8 @@ receivingSchema.statics.supplierReceivingReportPage = async function (value, opt
       value.starting_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
-    const toDate = baseModel.endingDate(
+    const toDate = reportEnd(
+      baseModel,
       value.ending_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
@@ -1240,7 +1255,8 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
       value.starting_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
-    const toDate = baseModel.endingDate(
+    const toDate = reportEnd(
+      baseModel,
       value.ending_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
@@ -1412,7 +1428,8 @@ receivingSchema.statics.receivingsGraphicalReports = async function (value) {
       value.starting_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
-    const toDate = baseModel.endingDate(
+    const toDate = reportEnd(
+      baseModel,
       value.ending_date,
       BaseModel.currentTimeZone || 'Asia/Kolkata'
     );
