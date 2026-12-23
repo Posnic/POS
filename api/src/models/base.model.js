@@ -383,8 +383,7 @@ class BaseModel {
    * Instance wrapper for startingDate
    */
   startingDate(starting_date, timeZone) {
-    const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
+    const resolvedTimeZone = timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.startingDate(starting_date, resolvedTimeZone);
   }
 
@@ -392,8 +391,7 @@ class BaseModel {
    * Instance wrapper for endingDate
    */
   endingDate(ending_date, timeZone) {
-    const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
+    const resolvedTimeZone = timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.endingDate(ending_date, resolvedTimeZone);
   }
 
