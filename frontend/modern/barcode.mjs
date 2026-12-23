@@ -100,7 +100,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     on(find('#cancel-scan'),'click',()=>dialog.close());
     on(mode,'click',()=>{
         mode.setAttribute('aria-pressed', String(!exact()));
-        search.placeholder = exact() ? t('lang_modern_scan', 'Scan or type a barcode') : t('lang_modern_product_hint', 'Name, SKU or barcode');
+        search.placeholder = exact() ? t('lang_modern_scan', t('lang_barcode_title', 'Scan or type a barcode')) : t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
         notice.textContent = '';
         shelf();
         search.focus();
