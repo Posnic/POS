@@ -2754,7 +2754,7 @@ class AskPosnicController {
         if (!Object.hasOwn(granted, windowChoice.key))
           return res
             .status(403)
-            .json({ type: 'error', message: 'Your role needs access to this report.' });
+            .json({ type: 'error', message: 'Financial report access is required.' });
         followup.clarification = 'Which period should I use for ' + windowChoice.subject + '?';
         followup.suggestions =
           preferences.store_conversations === false
