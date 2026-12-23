@@ -814,6 +814,7 @@ test('retail presets adapt to small sheets and rolls without replacing manual si
     const stock=key=>$('#sl-preset').val(key).trigger('change');
     $('[data-sl-retail="framed"]').trigger('click');
     assert.equal(input('price').val(),'20');
+    assert.equal($('#sl-sample .sl-barcode').attr('preserveAspectRatio'),'none');
     stock('label40');
     assert.equal(input('price').val(),'16');
     assert.equal($('#sl-sample .sl-price')[0].style.fontSize,'16px');
