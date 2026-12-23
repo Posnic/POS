@@ -29,7 +29,7 @@ import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
 import {connectDisplay,customerBasket} from './display-host.mjs';
 
-export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { displayCheck, branchCountry, savedPreview, allowDeferred, keyboardActions, loadDenominations, saleTimeZone, invoiceClient, quotationClient, refundClient, authorizeDrawer, readReceipt, findReceipt, lockedReceipt, correctPayment, correctBill, browseReceipts, receiptShare, receiptDesign, previewReceiptQr, sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, resumeClassic, reviewClear, clearParked, reviewHold, cancelHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const life = new AbortController();
@@ -827,7 +827,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             }
         }
     }
-    const holdControls=hold && mountHolds(root,{t,notes,
+    const holdControls=(hold || parked) && mountHolds(root,{t,notes,resumeClassic,
         recoverShift,
         seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
@@ -846,7 +846,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     });
     if (holdControls) {
         get('#parked').textContent = t('lang_parked_title', 'Parked');
-        get('#hold-sale').textContent = t('lang_hold_sale', 'Hold');
+        if(hold)get('#hold-sale').textContent = t('lang_hold_sale', 'Hold');
     }
     if (balance) {
         get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');

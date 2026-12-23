@@ -844,15 +844,16 @@
 
 .modern-sale #parked-list[open] {
     display: grid;
-    grid-template-rows: auto auto auto minmax(0,1fr) auto;
+    grid-template-rows: auto auto auto auto minmax(0,1fr) auto;
     max-height: 92dvh;
 }
 .modern-sale #parked-list > h2 { grid-row: 1; }
 .modern-sale #parked-list > p:first-of-type { grid-row: 2; }
-.modern-sale #parked-list > [aria-live] { grid-row: 3; }
-.modern-sale #parked-list > div { grid-row: 4; overflow: auto; padding: 5px; }
+.modern-sale #parked-list > input { grid-row: 3; width:100%; min-inline-size:0; min-height:44px; }
+.modern-sale #parked-list > [aria-live] { grid-row: 4; }
+.modern-sale #parked-list > div { grid-row: 5; overflow: auto; padding: 5px; }
 .modern-sale #parked-list > div:not(:empty) { border-block-end: var(--edge); }
-.modern-sale #parked-list > footer { grid-row: 5; }
+.modern-sale #parked-list > footer { grid-row: 6; }
 .modern-sale #parked-list footer { gap: 8px; }
 .modern-sale #clear-parked { margin-inline-start: auto; -webkit-tap-highlight-color: transparent; }
 .modern-sale #clear-parked:active { background: var(--theme-body-bg); }

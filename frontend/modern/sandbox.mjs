@@ -98,6 +98,22 @@ async function start(client) {
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
+        ...(session.canPreview ? {
+            async parked(search=''){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'sales/getLatestSales',data:{type:'hold',search,expectedBranch:session.branch},timeout:15000
+                },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
+                check();
+                const entries=response?.data===0?[]:JSON.parse(response.data);
+                if(!Array.isArray(entries))throw Error('Invalid parked sales');
+                return entries.filter(row=>row.sale_process==='Hold' && /^[a-f0-9]{24}$/i.test(row.sales_document_id));
+            },
+            resumeClassic(id){
+                check();
+                location.assign('dashboard.html#/sales/'+encodeURIComponent(id)+'/hold');
+            }
+        }:{}),
         ...(session.canFind?{
             async findCustomers(query){
                 check();

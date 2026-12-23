@@ -1736,12 +1736,21 @@ class SalesController extends BaseController {
       // Resolve branch similar to PHP: use current branch / branch_id
       const branchId = resolveBranchId(req.user, req.session) || BaseModel.currentBranch;
 
+      if (
+        req.query?.type === 'hold' &&
+        req.query.expectedBranch !== undefined &&
+        (!branchId || !BaseModel.license || req.query.expectedBranch !== String(branchId))
+      ) {
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
+
       const latestSales = await salesService.getLatestSales(
         {
           branchId,
           licenseId: BaseModel.license,
           // type=hold: the sale screen's Parked tab - holds only, more rows.
           holdOnly: req.query?.type === 'hold',
+          holdSearch: req.query?.type === 'hold' ? req.query.search : undefined,
         },
         { SaleModel }
       );

@@ -389,6 +389,10 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--parked-search')){
+            await require('./parked-search.cjs')(page,fixture);
+            return;
+        }
         if(process.argv.includes('--checkout')){
             await require('./checkout.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
