@@ -23,7 +23,7 @@ class DashboardModel extends BaseModel {
     super('branches');
     this.branchId = null;
     this.licenseId = null;
-    this.timeZone = 'Asia/Kolkata';
+    this.timeZone = 'UTC';
   }
 
   getContextMatch(baseMatch = {}) {
