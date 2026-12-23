@@ -734,7 +734,8 @@
 
                 <!-- The open flow starts from a row's Open button in the table
                      above; the only question a row cannot answer is the float. -->
-                <div class="modal fade" id="register_open_modal" tabindex="-1" role="dialog" aria-hidden="true">
+                <!-- Bootstrap ignores hide during a fade. A local open can finish before shown. -->
+                <div class="modal" id="register_open_modal" tabindex="-1" role="dialog" aria-hidden="true">
                     <div class="modal-dialog modal-dialog-centered" role="document">
                         <div class="modal-content">
                             <div class="modal-header">

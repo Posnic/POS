@@ -172,3 +172,34 @@ test('background sales startup cannot cover Cash Register or replace its new ses
   assert.equal(screen.shown.length, 0);
   assert.equal(screen.indexed.length, 0);
 });
+
+test('an immediate open response dismisses the real Bootstrap dialog and backdrop', async () => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/settings_write.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    w.$ = w.jQuery = require('jquery')(w);
+    w.eval(read('bootstrap.min.js'));
+    const methods = registers.slice(registers.indexOf('    promptOpen: function'), registers.indexOf('    showDelete: function'));
+    const state = new Map([['branch_id_set', 'counter']]);
+    w.db = { currentregister: { put() {} } };
+    w.PosnicPro = {
+      local: { get: (key) => state.get(key), set: (key, value) => state.set(key, value) },
+      request: (_, done) => done({ type: 'success', data: 'saved-shift' }),
+      users: { registerMenuDetails() {} }, alert() {},
+    };
+    w.eval('PosnicPro.registers = {' + methods + 'renderOverview() {}}');
+    const screen = w.PosnicPro.registers;
+    screen._overviewRows = [{ register_id: 'till', register_name: 'Test' }];
+    screen.promptOpen(0);
+    assert.equal(w.document.querySelectorAll('.modal-backdrop').length, 1);
+    screen.confirmOpen();
+    await new Promise((resolve) => w.setTimeout(resolve, 100));
+    assert.equal(state.get('cash_register_id'), 'saved-shift');
+    assert.equal(w.document.querySelectorAll('.modal-backdrop').length, 0);
+    assert.equal(w.document.body.classList.contains('modal-open'), false);
+  } finally {
+    w.close();
+  }
+});
