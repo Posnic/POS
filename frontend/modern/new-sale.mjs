@@ -1116,6 +1116,9 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
     const split=splitEditor(root,{t,on,amounts,scale:scaleMoney,money,refresh:()=>{
         if(quote && !pending && !uncertain) showTender(!!quote.wallet);
     }});
+    // A direct edit must discard the previous count before validating cash.
+    const counter=loadDenominations ? cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}) : null;
+    if(counter)on(life.signal,'abort',counter.dispose);
     let cashEdited=false;
     function checkCash() {
         const due=quote.cashDue;
@@ -1124,7 +1127,7 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
         given.setAttribute('aria-invalid',String(invalid));
         confirm.disabled=invalid || !!saleTime?.rejected;
         feedback.textContent=change===null
-            ? (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
+            ? counter?.error() || (precision?'Enter cash with up to '+precision+' decimal places.':'Enter cash in whole units.')
             : change<0 ? t('lang_balance_due_2','Balance due')+' · '+money(-change)
             : change>0 ? t('lang_captain_change_to_return','Change to return')+' · '+money(change) : t('lang_exact_amount','Exact amount');
         return !invalid;
@@ -1633,7 +1636,6 @@ export function mountSale(root, { savedPreview, allowDeferred, keyboardActions, 
             confirm.click();
         }
     });
-    if(loadDenominations)on(life.signal,'abort',cashCount({given,on,amounts,scaleMoney,money,load:loadDenominations,t,dialog}));
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact, t,keyboard);
     shelf();
     update();

@@ -3,7 +3,7 @@
 .modern-sale #cash-count summary,.modern-sale .kb-extra summary{cursor:pointer;padding:10px;font-weight:600}
 .modern-sale #cash-count fieldset{border:0;padding:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
 .modern-sale #cash-count fieldset label{display:grid;gap:3px;font-size:.9em}
-.modern-sale #cash-count input{width:100%;padding:6px}
+.modern-sale #cash-count input{width:100%;padding:6px;scroll-margin-block:8px}
 .modern-sale #cash-count input[aria-invalid=true]{outline:2px solid var(--theme-danger-color,currentColor)}
 .modern-sale.keyboard-sale{
     /* Derive each surface from the active theme, including live overrides. */
