@@ -50,14 +50,7 @@ function settings(branch) {
     ...require('./branch-payments').read(branch),
   };
 }
-function configuredCurrency(branch) {
-  const value = branch.currency_value;
-  return (
-    (Array.isArray(value) ? value[0]?.currency_text : '') ||
-    String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
-    ''
-  );
-}
+const { configuredCurrency } = require('./branch-payments');
 function currency(branch) {
   const code = configuredCurrency(branch) || 'INR';
   if (
@@ -81,19 +74,14 @@ async function context(req, requireEnabled = true) {
   // Mobile collects against branch receiving accounts only. Do not infer eligibility
   // from the till's regional method defaults or the legacy INR display fallback.
   config.countryCode = require('../utils/branch-country')(branch);
+  config.canConfigureUpi = config.upiAvailable;
   config.upiAccounts =
-    config.countryCode === 'IN' &&
-    configuredCurrency(branch) === 'INR' &&
-    config.paymentMethods.includes('upi')
+    config.canConfigureUpi && config.paymentMethods.includes('upi')
       ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
       : [];
   if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
     config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
-  if (
-    config.countryCode === 'IN' &&
-    configuredCurrency(branch) === 'INR' &&
-    config.paymentMethods.includes('upi')
-  )
+  if (config.canConfigureUpi && config.paymentMethods.includes('upi'))
     config.gateway = provider.gateway(branch)?.account;
   config.upiAvailable = !!config.gateway || config.upiAccounts.length > 0;
   if (!config.upiAvailable)

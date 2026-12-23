@@ -572,6 +572,44 @@ test(
         path: path.resolve(__dirname, '../../tmp/branch-payments.png'),
         fullPage: true,
       });
+      const branches = db.collection('branches');
+      const identity = { _id: branch._id };
+      const original = await branches.findOne(identity);
+      try {
+        for (const [country, code] of [
+          ['India', 'USD'],
+          ['Singapore', 'SGD'],
+          ['France', 'EUR'],
+          ['', 'INR'],
+        ]) {
+          await branches.updateOne(identity, {
+            $set: { country, currency_value: [{ currency_text: code }], currency_text: '' },
+            $unset: { country_id: '', sortname: '' },
+          });
+          await page.goto(base + '/mobile-pos-setup');
+          await page.locator('#settings').waitFor({ state: 'visible' });
+          assert.equal(await page.locator('[data-nav=branchpayments]').isVisible(), false);
+          assert.doesNotMatch(await page.locator('body').innerText(), /\bUPI\b/i);
+          await page.goto(base + '/mobile-pos-setup?view=payments');
+          await page
+            .getByText('Receiving accounts are unavailable for this branch.')
+            .waitFor({ state: 'visible', timeout: 6000 });
+          assert.equal(await page.locator('#add').isVisible(), false);
+          assert.doesNotMatch(
+            await page.locator('body').innerText(),
+            /\bUPI\b|Shared branch bank/i
+          );
+          if (country === 'Singapore')
+            await page.screenshot({
+              path: path.resolve(__dirname, '../../tmp/singapore-payments.png'),
+            });
+        }
+      } finally {
+        await branches.replaceOne(identity, original);
+      }
+      await page.reload();
+      await page.locator('#add').waitFor({ state: 'visible' });
+      assert.equal((await call('/branch-payments')).data.upiAccounts[0].name, 'Shared branch bank');
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
@@ -1524,6 +1562,14 @@ test('mobile UPI excludes other acceptance markets, non-INR and stale grants', a
         $unset: { sortname: '', country_id: '' },
       });
       const current = (await mobile.bootstrap(req)).shop;
+      const receiving = await call('/branch-payments');
+      assert.equal(receiving.data.upiAvailable, false, country + code);
+      assert.deepEqual(receiving.data.upiAccounts, []);
+      assert.equal(
+        (await call('/branch-payments', { upiAccounts: [], defaultUpiAccountId: '' })).status,
+        422
+      );
+      assert.equal((await call('/mobile/v1/settings')).data.canConfigureUpi, false);
       assert.equal(current.paymentMethods.includes('upi'), false, country + code);
       assert.equal(current.permissions.manualUpi, false);
       assert.equal(current.permissions.splitUpi, false);
