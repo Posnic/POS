@@ -6361,6 +6361,8 @@
   "lang_seller_unavailable": "فريق المبيعات غير متاح. أعد تحميل البيع.",
   "lang_seller_inactive": "البائع السابق غير نشط. اختر من جديد.",
   "lang_seller_short_query": "الاسم أو الرمز أو البطاقة",
+  "lang_scan_badge_item": "امسح رمز الصنف أو بطاقة البائع، أو اكتب اسم الصنف",
+  "lang_scan_badge_barcode": "امسح الباركود أو بطاقة البائع",
   "lang_display_basket": "سلة المشتريات",
   "lang_display_offline": "انقطع الاتصال بالشاشة",
   "lang_display_wait": "يرجى مراجعة المبلغ مع أمين الصندوق.",
