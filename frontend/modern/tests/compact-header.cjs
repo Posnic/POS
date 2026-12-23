@@ -19,6 +19,9 @@ exports.exercise=async(page,session)=>{
                 lang:document.documentElement.lang,dir:document.documentElement.dir,
                 caption:title.textContent,customer:document.querySelector('.customer-label').innerText,
                 action:document.querySelector('#new-customer').innerText,
+                back:document.querySelector('#back-products').textContent,
+                discount:document.querySelector('.discount label').firstChild.nodeValue,
+                payment:document.querySelector('#review').textContent,
                 height:header.offsetHeight,delta:Math.max(...centers)-Math.min(...centers),
                 fits:bounds.every(r=>r.left>=0 && r.right<=innerWidth) && document.documentElement.scrollWidth<=innerWidth
             };
@@ -31,6 +34,11 @@ exports.exercise=async(page,session)=>{
         assert.equal(row.caption,session.shop);
         assert.ok(row.fits && row.delta<=2);
         assert.notEqual(row.customer,row.action);
+        if(row.lang!=='en'){
+            assert.notEqual(row.back,'Back to products');
+            assert.notEqual(row.discount,'Order discount');
+            assert.notEqual(row.payment,'Review cash payment');
+        }
     }
     assert.equal(results[0].customer,'வாடிக்கையாளர்');
     assert.equal(results[2].dir,'rtl');

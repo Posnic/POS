@@ -173,8 +173,11 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     get('.cart-guide span').textContent=t('lang_scan_barcode_or_search_products','Scan barcode or search products');
     get('#sale-cart').setAttribute('aria-label', cartTitle);
     get('.cart-heading h1').textContent = cartTitle;
-    get('#back-products').textContent = t('lang_modern_back_products', 'Back to products');
-    get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
+    get('#back-products').textContent = t('lang_modern_back_products', t('lang_back_to_items', 'Back to products'));
+    const discountCaption=t('lang_modern_order_discount',t('lang_discount_title','Order discount'));
+    const cashReview=t('lang_modern_review_cash',t('lang_kot_workspace_review','Review cash payment'));
+    const paymentReview=t('lang_modern_review_options',t('lang_kot_workspace_review','Review payment options'));
+    get('.discount label').firstChild.nodeValue = discountCaption;
     search.placeholder = t('lang_modern_product_hint', t('lang_search_or_scan_barcode', 'Name, SKU or barcode'));
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount,'discount',t('lang_modern_approve_discount','Approve discount'),t);
     const editLine = quickEdit && mountLineDiscount(root,{on,t,money,currency,locale,digits,signal:life.signal});
@@ -948,7 +951,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         const version = ++revision;
         keyboard.clear();
         quote = null;
-        review.textContent = t('lang_modern_review_cash', 'Review cash payment');
+        review.textContent = cashReview;
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
         get('.line-count').textContent=cart.size ? t('lang_lines','Lines')+' · '+number(cart.size) : '';
@@ -1006,7 +1009,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             if (pricing.header.salesTotalForDoc===0) {
                 if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
                 draft.zero_due_review=pricing.zeroDueReview;
-                if (total===0) review.textContent='Review sale';
+                if (total===0) review.textContent=t('lang_ask_review_sale','Review sale');
             }
             renderPoints(points,pricing.loyalty);
             if (points) {
@@ -1033,7 +1036,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
                 if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
                 describeDiscount(line,priced);
             });
-            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=t('lang_modern_review_options', 'Review payment options');
+            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
             const rule = pricing.discountPolicy;
             if (rule?.cap) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
@@ -1291,7 +1294,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             if(!requestApproval)throw Error(t('lang_modern_approval_declined','Approval declined. Check the manager and try again.'));
             const summary=pricing.items.map(line=>line.name+' × '+line.quantity+
                 (line.unit?' '+line.unit:'')+(discountText(line)?' · '+discountText(line):''));
-            const discountLabel=t('lang_modern_order_discount','Order discount')+' '+money(pricing.header.salesExtraDiscount);
+            const discountLabel=discountCaption+' '+money(pricing.header.salesExtraDiscount);
             const totalLabel=t('lang_sale_total','Sale total')+' '+money(total);
             const approver=get('#discount-approval');
             approver.addEventListener('close',()=>{
@@ -1315,7 +1318,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
                 line.name+' × '+line.quantity+' · '+discountText(line));
-            if (quote.draft.extra_discount) summary.push('Order discount · '+
+            if (quote.draft.extra_discount) summary.push(discountCaption+' · '+
                 (percentage ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(quote.draft.extra_discount/100) + ' · ' : '')+money(quote.pricing.header.salesExtraDiscount));
             if (quote.pricing.tip) summary.push(tipLabel(t,quote.pricing.tip.collect)+' '+money(quote.pricing.tip.amount));
             summary.push('Total '+money(quote.total));
@@ -1323,7 +1326,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
                 policy.textContent = 'Discount approved';
-                review.textContent = quote.total===0 ? 'Review sale' : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? t('lang_modern_review_options', 'Review payment options') : t('lang_modern_review_cash', 'Review cash payment');
+                review.textContent = quote.total===0 ? t('lang_ask_review_sale','Review sale') : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? paymentReview : cashReview;
                 review.focus();
             });
             return;
@@ -1352,7 +1355,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
-        if (header.salesExtraDiscount) row(t('lang_modern_order_discount', 'Order discount'), -header.salesExtraDiscount);
+        if (header.salesExtraDiscount) row(discountCaption, -header.salesExtraDiscount);
         if (quote.draft.redeem_points) row(quote.draft.redeem_points+' points',-quote.draft.loyalty_expected_value);
         if (quote.pricing.coupon) row(t('lang_coupon','Coupon'),-quote.pricing.coupon.discount,quote.pricing.coupon.code);
         for (const charge of quote.draft.charges || []) {
