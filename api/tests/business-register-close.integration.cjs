@@ -288,6 +288,15 @@ test('20 consecutive shifts reconcile net tender and admit only one close each',
     const close = { cash_register_id: id, lock_device_id: 'till-a', require_close_reason: true };
     assert.equal((await f.repository.registercloseUpdate(close)).statusCode, 409);
     close.closing_reason = 'Count verified twice';
+    for (const reviewed_cash of [
+      { expected: 138, counted: null },
+      { expected: 138, counted: 0 },
+      { expected: 137, counted: 136.5 },
+    ]) {
+      const stale = await f.repository.registercloseUpdate({ ...close, reviewed_cash });
+      assert.equal(stale.statusCode, 409);
+    }
+    close.reviewed_cash = { expected: 138, counted: 136.5 };
     const results = await Promise.all([0, 1].map(() => f.repository.registercloseUpdate(close)));
     assert.equal(results.filter((r) => r.status).length, 1);
     const saved = await rows.findOne(filter);

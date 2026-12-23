@@ -263,3 +263,54 @@ test('branch change and daily reminders lead to reconciliation without posting a
     dom.window.close();
   }
 });
+
+test('a pending or unconfirmed count cannot be closed with the previous value', () => {
+  const s = screen();
+  s.$.fn.editable = function (options) {
+    if (typeof options === 'object') this.data('editor', options);
+    return this;
+  };
+  s.registers.cashReportRegister('till');
+  respond(s, data());
+  const editor = s.$('#counted_cash_amount').data('editor');
+  editor.url({value:'12'});
+  s.registers.registercloseFormSubmit();
+  assert.equal(s.writes.length, 1);
+  assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
+  s.writes[0][2]({status:0});
+  s.registers.registercloseFormSubmit();
+  assert.equal(s.writes.length, 1);
+  s.$('.register-load-error button').trigger('click');
+  assert.equal(s.requests.length, 2);
+  respond(s, data({countedAmount:[{paymenttype:'cash', value:12}]}));
+  loaded(s);
+  s.$('#register_close_reason').val('Recounted');
+  s.registers.registercloseFormSubmit();
+  assert.deepEqual(JSON.parse(s.writes[1][0].data).reviewed_cash, {expected:15, counted:12});
+  s.dom.window.close();
+});
+
+test('an old count callback cannot unlock a different report, and saved zero is reviewed', () => {
+  const s = screen();
+  s.$.fn.editable = function (options) {
+    if (typeof options === 'object') this.data('editor', options);
+    return this;
+  };
+  for (const id of ['first','second']) {
+    s.registers.cashReportRegister(id);
+    respond(s, data({_id:id, register_id:id}));
+    s.$('#counted_cash_amount').data('editor').url({value:'0'});
+  }
+  s.writes[0][1]({type:'success'});
+  s.registers.registercloseFormSubmit();
+  assert.equal(s.writes.length, 2);
+  assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
+  s.writes[1][1]({type:'success'});
+  loaded(s);
+  s.$('#register_close_reason').val('Zero confirmed');
+  s.registers.registercloseFormSubmit();
+  const close = JSON.parse(s.writes[2][0].data);
+  assert.equal(close.cash_register_id, 'second');
+  assert.deepEqual(close.reviewed_cash, {expected:15, counted:0});
+  s.dom.window.close();
+});

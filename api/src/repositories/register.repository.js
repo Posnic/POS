@@ -1046,6 +1046,21 @@ class RegisterRepository {
         if (counts.length > 1 || (counts.length && counts[0].value == null))
           throw Error('Invalid cash count');
         const counted = counts.length ? toMinor(counts[0].value, money) : null;
+        // The journal guard below covers changes after this read. Also check
+        // the interval between reviewing the report and submitting Close.
+        if (data.reviewed_cash !== undefined) {
+          const reviewed = data.reviewed_cash;
+          if (
+            !reviewed ||
+            reviewed.expected !== fromMinor(expected, money) ||
+            reviewed.counted !== (counted === null ? null : fromMinor(counted, money))
+          )
+            return {
+              status: false,
+              statusCode: 409,
+              message: 'Cash totals changed. Refresh and review the count before closing.',
+            };
+        }
         const reason = typeof data.closing_reason === 'string' ? data.closing_reason.trim() : '';
         if (
           reason.length > 500 ||
