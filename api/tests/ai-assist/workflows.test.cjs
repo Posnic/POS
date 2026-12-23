@@ -18876,6 +18876,10 @@ test('stock health combines equal ranks with signed movement and refreshes chang
 
 test('stock health load verifies both rankings across catalog sizes and simultaneous users',
   {skip:!process.env.ASSIST_STOCK_LOAD},async t=>{
+  // Keep receipts and "today" on one outlet date even if the load run crosses
+  // midnight. Only Date is fixed. performance.now() still measures elapsed time.
+  const asOf=new Date();
+  t.mock.timers.enable({apis:['Date'],now:+asOf});
   const question='Show my inventory health today';
   const collection=require('mongodb').Collection.prototype;
   const aggregate=collection.aggregate;
@@ -18938,7 +18942,7 @@ test('stock health load verifies both rankings across catalog sizes and simultan
     assert.ok(scans>=10 && scans<=20);
     assert.ok(previews>=10 && previews<=20);
     sizes.push({count,scans,previews,timings,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
-    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,question,sizes}));
+    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,asOf,question,sizes}));
   }
   await post('ask',{question},{bearer:staffToken,status:403});
 });
