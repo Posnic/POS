@@ -9,6 +9,8 @@ async function run(){
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
+        const salesTeam=process.argv.includes('--seller') && require('./seller.cjs');
+        if(salesTeam)await salesTeam.seed(fixture.db);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
@@ -97,6 +99,11 @@ async function run(){
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         if(compactHeader){
             await compactHeader.exercise(page,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(salesTeam){
+            await salesTeam.exercise(page,fixture.db,session);
             assert.deepEqual(errors,[]);
             return;
         }

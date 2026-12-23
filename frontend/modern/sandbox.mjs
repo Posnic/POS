@@ -76,13 +76,26 @@ async function start(client) {
             throw Error('Your session changed. Reopen the till.');
     }
     check();
+    // Keep the Classic picker and its roster requests off tills without Sales Team.
+    // A required seller must never be silently skipped if an asset is missing.
+    let sellerClient=null;
+    if(session.salesTeamEnabled===true){
+        try {
+            await import('../static/script/js/modules/js/salesperson.js');
+            if(typeof window.salespersonPicker!=='function')throw Error();
+        } catch {
+            throw Error(t('lang_salesperson','Salesperson')+' · '+t('lang_could_not_load_try_again','Could not load - try again.'));
+        }
+        check();
+        sellerClient=client;
+    }
     const shift=session.registerId?{register_id:session.registerId}:{};
     const root=document.querySelector('main');
     const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5','Alt+8','F6','F9'],local);
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
     mountSale(root,{
-        ...session,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
+        ...session,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
         ...(session.canFind?{
