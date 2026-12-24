@@ -32,14 +32,13 @@ async function start(client) {
             primary.textContent=t('lang_login','Login');
         }else if(status===409){
             const needsRegister=reason?.code==='REGISTER_REQUIRED';
-            const canOpen=needsRegister && reason.canViewRegisters===true;
             notice.textContent=needsRegister?
                 t('lang_select_register_to_open','Please select a register to open before creating sales'):
                 reason?.code==='CASH_UNAVAILABLE'?
                     t('lang_cash','Cash')+' · '+t('lang_unavailable','Unavailable'):
                     reason?.message||t('lang_unavailable','Unavailable');
-            primary.href=canOpen?'dashboard.html#/registers':'dashboard.html#/sales/new';
-            primary.textContent=canOpen?t('lang_cash_register','Cash Register'):t('lang_new_sale','New sale')+' · Classic';
+            primary.href='dashboard.html#/sales/new';
+            primary.textContent=(needsRegister?t('lang_choose_register','Choose Register'):t('lang_new_sale','New sale'))+' · Classic';
             main.append(dashboard);
         }else if(status===403 || status===404){
             notice.textContent=status===403?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):

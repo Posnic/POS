@@ -64,7 +64,6 @@ async function keyboardSale(req, res, next, operation) {
       if (!register)
         return res.status(409).json({
           code: 'REGISTER_REQUIRED',
-          canViewRegisters: sales.checkPermission('sales', 'read', req.user),
           message: 'Open your register in Classic first.',
         });
     }

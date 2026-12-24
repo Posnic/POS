@@ -101,9 +101,17 @@ async function run(){
             };
             await page.setViewport({width:320,height:568});
             const branches=fixture.db.collection('branches');
-            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true}});
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
+                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
             const classic='dashboard.html#/sales/new';
-            await check('REGISTER_REQUIRED',process.argv.includes('--write-only')?classic:'dashboard.html#/registers','closed');
+            await check('REGISTER_REQUIRED',classic,'closed');
+            await page.setViewport({width:1366,height:768});
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model',{visible:true,timeout:60000});
+            await page.waitForFunction(()=>document.querySelector('#sales_choose_register_model').textContent.includes('Counter 703'));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/choose-register.png'});
+            console.log('STATE Enter reached Classic register picker with assigned counter');
+            await page.setViewport({width:320,height:568});
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:false}});
             await fixture.db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
             await check('CASH_UNAVAILABLE',classic,'cash-disabled');
