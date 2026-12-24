@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "תודה על הקנייה! הנה החשבונית שלך.",
+  "lang_invoice_attachment": "קובץ PDF מצורף",
+  "lang_invoice_pdf_link": "קישור להורדת PDF",
   "lang_login_branch_unavailable": "הסניף הקודם אינו זמין. יש לבחור סניף אחר.",
   "lang_login_branches_loading": "טוען...",
   "lang_login_branches_retry": "לא ניתן לטעון סניפים - נסה שוב.",

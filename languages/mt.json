@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Grazzi tax-xiri tiegħek! Hawn il-fattura tiegħek.",
+  "lang_invoice_attachment": "PDF mehmuż",
+  "lang_invoice_pdf_link": "Link biex tniżżel il-PDF",
   "lang_login_branch_unavailable": "Il-fergħa ta’ qabel mhix disponibbli. Agħżel oħra.",
   "lang_login_branches_loading": "Tagħbija...",
   "lang_login_branches_retry": "Ma setax jgħabbi fergħat - ipprova mill-ġdid.",

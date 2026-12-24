@@ -1044,6 +1044,78 @@ PosnicPro.sales.view = {
     },
     /* Shared by printing and the unsaved sale preview. A detached root keeps
      * preview rendering away from the cart, print modals and payment state. */
+    inlineReceiptSavings: function (root, data, sheet, layout, locale) {
+        var design = window.PosnicReceiptDesign;
+        var summary = design.savings(data);
+        if (!summary) return;
+        var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 && data.currencyDigits <= 4 ? data.currencyDigits : 2;
+        var format = new Intl.NumberFormat(locale || undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+        var currency = data.currency_type || PosnicPro.local.get('currencySign') || '';
+        var money = function (n) { return PosnicPro.escapeHtml((currency + ' ' + format.format(n)).trim()); };
+        var translate = function (key, fallback) {
+            if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
+            return PosnicPro.i18n.t(key, fallback);
+        };
+        var mrp = translate('lang_mrp', 'MRP');
+        var rows = root.find(sheet ? 'td.lineitem_qty' : '.receipt-row-item-holder');
+        if (rows.length !== summary.rows.length) return;
+        if (sheet) {
+            // Keep the existing tax, discount, unit and line-total cells.
+            root.find('th.lineitem_qty, td.lineitem_qty').each(function (index) {
+                var qty = jQuery(this);
+                var price = qty.siblings('.lineitem_price');
+                var head = this.tagName === 'TH';
+                var line = summary.rows[index - 1];
+                var cell = qty.clone().removeClass('lineitem_qty').addClass('receipt-mrp');
+                cell.text(head ? mrp : format.format(line.mrp)).insertAfter(qty);
+                price.insertAfter(cell);
+                if (head) price.data('moved-for-mrp', true);
+                else price.text(format.format(line.price));
+            });
+            rows.closest('table').find('td[colspan="7"]').attr('colspan', 8);
+        } else {
+            var heading = root.find('.invoice-table .item-qty').closest('.row');
+            if (!heading.length) return;
+            var multiple = data.items.some(function (item) { return Number(item.item_quantity) !== 1; });
+            var narrow = String(layout || data.print_width || PosnicPro.local.get('print_width')).includes('58');
+            var compact = narrow && multiple;
+            var stack = narrow || (multiple && String(layout) !== '112');
+            var grid = compact ? '0.52fr 1fr 1fr 1fr' : (stack ? '' : 'minmax(0,1.82fr) ') + 'minmax(0,0.52fr) repeat(' + (multiple ? 3 : 2) + ',minmax(0,1fr))';
+            // Fit the same columns on every line. A narrow roll gives the name its own line.
+            var style = '.receipt-prices{display:grid!important;grid-template-columns:' + grid + ';column-gap:4px;align-items:baseline;break-inside:avoid}' +
+                '.receipt-prices:before,.receipt-prices:after{display:none!important}' +
+                '.receipt-prices>div{float:none!important;width:auto!important;min-width:0;padding:0!important;max-width:none!important}' +
+                '.receipt-prices>div:not(:first-child),.receipt-prices .item-qty{text-align:right!important;font-variant-numeric:tabular-nums}' +
+                '.receipt-prices .item-total{float:none!important;white-space:normal!important}' +
+                '.receipt-prices div{overflow-wrap:anywhere;white-space:normal}' +
+                (compact ? '.receipt-prices{column-gap:2px}.receipt-prices>div:not(:first-child),.receipt-prices>div:not(:first-child) *{font-size:10px!important}' : '') +
+                (stack ? '.receipt-prices>div:first-child{grid-column:1/-1}' : '');
+            root.prepend(jQuery('<style class="receipt-mrp-style">').text(style));
+            var cellAmount = function (n) { return compact ? Number(n).toFixed(digits) : format.format(n); };
+            heading.add(rows).each(function (index) {
+                var row = jQuery(this).addClass('receipt-prices');
+                var line = summary.rows[index - 1];
+                var qty = row.find('.item-qty');
+                var end = row.find('.item-total');
+                var comparison = jQuery('<div class="receipt-mrp gift_receipt_element">').insertAfter(qty.parent());
+                if (!index) {
+                    comparison.append(jQuery('<strong>').text(mrp));
+                    if (multiple) comparison.clone().removeClass('receipt-mrp').addClass('receipt-unit-price').find('strong').text(translate('lang_price_title', 'Price')).end().insertAfter(comparison);
+                    if (multiple) {
+                        var original = end.contents().detach();
+                        end.data('price-label', original).append(jQuery('<strong>').text(translate('lang_amount', 'Amount')));
+                    }
+                    return;
+                }
+                qty.text(qty.text().replace(/\s+qty$/i, ''));
+                comparison.text(cellAmount(line.mrp));
+                row.attr('data-mrp', line.mrp).attr('data-selling-price', line.price).attr('data-line-total', data.items[index - 1].total_amount);
+                if (multiple) comparison.clone().removeClass('receipt-mrp').addClass('receipt-unit-price').text(cellAmount(line.price)).insertAfter(comparison);
+                end.text(cellAmount(data.items[index - 1].total_amount));
+            });
+        }
+        root.find('.footer-content').first().before(design.savingsHtml(data, translate, money, PosnicPro.escapeHtml));
+    },
     renderSaleDocument: function (data, name, isKotHistoryPrint, root, layout) {
         var $ = jQuery;
         if (root) {
@@ -1076,19 +1148,17 @@ PosnicPro.sales.view = {
                 $('#receipt_wrapper').removeClass('receipt_small receipt_medium receipt_large receipt_extra_large');
                 let print_size = data.printing_size || PosnicPro.local.get('printing_size');
                 $('#receipt_wrapper').addClass(print_size);
-                $printContainer.find('.receipt-savings').remove();
-                if (name === 'sale' && data.print_savings === true) {
-                    var formatSaving = function (v) {
-                        return PosnicPro.escapeHtml((data.currency_type || PosnicPro.local.get('currencySign') || '') + ' ' +
-                            v.toLocaleString(window.PosnicReceiptDesign.numberLocale(data, PosnicPro.local.get('country_setting')), {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-                    };
-                    var comparison = window.PosnicReceiptDesign.savingsHtml(data,
-                        function (key, fallback) {
-                            if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
-                            return PosnicPro.i18n.t(key, fallback);
-                        }, formatSaving, PosnicPro.escapeHtml);
-                    if (comparison) $printContainer.find('.footer-content').first().before(comparison);
-                }
+                // The same print modal can show a discounted bill, then a regular one.
+                $printContainer.find('.receipt-savings, .receipt-mrp, .receipt-unit-price, .receipt-mrp-style').remove();
+                $printContainer.find('.receipt-prices').removeClass('receipt-prices');
+                $printContainer.find('.invoice-table .item-total').each(function () {
+                    var label = jQuery(this).data('price-label');
+                    if (label) jQuery(this).empty().append(label).removeData('price-label');
+                });
+                $printContainer.find('th.lineitem_qty').each(function () {
+                    var price = jQuery(this).siblings('th.lineitem_price');
+                    if (price.data('moved-for-mrp')) price.insertBefore(this).removeData('moved-for-mrp');
+                });
                 var receiptFields = window.PosnicReceiptDesign;
                 var address = receiptFields ? receiptFields.storeAddress(data) : data.printing_address;
                 $('.print_store_address').text(address || '').each(function () {
@@ -2048,6 +2118,10 @@ PosnicPro.sales.view = {
                             return formatter.format(Number(value.replace(/,/g, '')));
                         });
                     });
+                }
+
+                if (name === 'sale' && data.print_savings === true) {
+                    PosnicPro.sales.view.inlineReceiptSavings($printContainer, data, isA4Layout, layout, numberLocale);
                 }
 
                 // KOT History prints: temporarily hide plain 'Payment' / 'Payment Status' labels.

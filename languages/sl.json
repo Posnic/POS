@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Hvala za nakup! Tu je vaš račun.",
+  "lang_invoice_attachment": "Priloga PDF",
+  "lang_invoice_pdf_link": "Povezava za prenos PDF",
   "lang_login_branch_unavailable": "Prejšnja poslovalnica ni na voljo. Izberite drugo.",
   "lang_login_branches_loading": "Nalaganje...",
   "lang_login_branches_retry": "Vej ni mogoče naložiti - poskusite znova.",

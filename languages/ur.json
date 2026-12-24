@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "خریداری کا شکریہ! یہ رہا آپ کا بل۔",
+  "lang_invoice_attachment": "منسلک PDF",
+  "lang_invoice_pdf_link": "PDF ڈاؤن لوڈ لنک",
   "lang_login_branch_unavailable": "پچھلی شاخ دستیاب نہیں۔ دوسری منتخب کریں۔",
   "lang_login_branches_loading": "لوڈ ہو رہا ہے...",
   "lang_login_branches_retry": "شاخوں کو لوڈ نہیں کر سکے - دوبارہ کوشش کریں۔",

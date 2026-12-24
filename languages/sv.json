@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Tack för ditt köp! Här är din faktura.",
+  "lang_invoice_attachment": "Bifogad PDF",
+  "lang_invoice_pdf_link": "Nedladdningslänk för PDF",
   "lang_login_branch_unavailable": "Den tidigare filialen är inte tillgänglig. Välj en annan.",
   "lang_login_branches_loading": "Laddar...",
   "lang_login_branches_retry": "Det gick inte att ladda grenar - försök igen.",

@@ -5,7 +5,9 @@ jest.mock('../../../src/services/messaging.service', () =>
   jest.fn().mockImplementation(() => ({ getSettings: jest.fn() }))
 );
 jest.mock('../../../src/utils/email', () => ({ resolveConfiguredShopTransport: jest.fn() }));
-jest.mock('../../../src/services/receipt-document.service', () => ({ prepare: jest.fn() }));
+jest.mock('../../../src/services/receipt-document.service', () => ({
+  prepare: jest.fn(),
+}));
 jest.mock('../../../src/controllers/whatsapp.controller', () => ({ sendMessage: jest.fn() }));
 jest.mock('../../../src/controllers/settings.controller', () => ({ salesSmsReceipt: jest.fn() }));
 jest.mock('../../../src/services/whatsapp.service', () => ({
@@ -222,5 +224,23 @@ test('a disabled sender points to Connections before checking the receipt switch
   expect(res.json).toHaveBeenCalledWith(
     expect.objectContaining({ message: expect.stringMatching(/Connections/) })
   );
+  expect(wa).not.toHaveBeenCalled();
+});
+
+test('invoice preview keeps item details and savings off the message', async () => {
+  Object.assign(records.branches, { print_savings: true, currency_type: 'INR' });
+  Object.assign(records.sales, {
+    sales_total: 900,
+    items: [
+      { item_name: 'Shirt', item_quantity: 1, receipt_mrp: 1000, total_amount: 900, cost: 456 },
+    ],
+  });
+  await run('whatsapp');
+  const data = res.json.mock.calls[0][0].data;
+  expect(data.savingsCaption).toBeUndefined();
+  expect(JSON.stringify(data)).not.toContain('Shirt');
+  expect(JSON.stringify(data)).not.toContain('456');
+  await run('sms');
+  expect(res.json.mock.calls[1][0].data.savingsCaption).toBeUndefined();
   expect(wa).not.toHaveBeenCalled();
 });

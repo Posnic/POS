@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "شكرًا لشرائك! إليك فاتورتك.",
+  "lang_invoice_attachment": "مرفق PDF",
+  "lang_invoice_pdf_link": "رابط تنزيل PDF",
   "lang_login_branch_unavailable": "الفرع السابق غير متاح. اختر فرعًا آخر.",
   "lang_login_branches_loading": "جارٍ التحميل…",
   "lang_login_branches_retry": "تعذّر تحميل الفروع - حاول مجددًا.",

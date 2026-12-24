@@ -477,6 +477,9 @@
   "Choose a valid number format.": [
     "src/models/setting.model.js"
   ],
+  "Choose an active invoice caption without an item list.": [
+    "src/controllers/whatsapp.controller.js"
+  ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
   ],
@@ -552,6 +555,9 @@
   ],
   "Could not email the report": [
     "app.js"
+  ],
+  "Could not fill in the invoice message. Choose another template.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Could not list deliveries": [
     "app.js"
@@ -1224,6 +1230,9 @@
   ],
   "Invoice issued - booked as sale ": [
     "src/services/invoice-booking.js"
+  ],
+  "Invoice link unavailable. No message was sent.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Invoice not found": [
     "src/repositories/invoice.repository.js"
@@ -1940,6 +1949,9 @@
   ],
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
+  ],
+  "Receipt unavailable.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Receiving Data Exported": [
     "src/models/receiving.model.js"
@@ -2825,6 +2837,12 @@
   "Use 8-20 characters, without spaces at the beginning or end.": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
+  ],
+  "Use a short invoice message with only the listed fields. The PDF or link is added automatically.": [
+    "src/controllers/whatsapp.controller.js"
+  ],
+  "Use an invoice caption of 1 to 1024 characters.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"

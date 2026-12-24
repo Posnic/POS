@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Asante kwa ununuzi wako! Hii hapa ankara yako.",
+  "lang_invoice_attachment": "Kiambatisho cha PDF",
+  "lang_invoice_pdf_link": "Kiungo cha kupakua PDF",
   "lang_login_branch_unavailable": "Tawi la awali halipatikani. Chagua jingine.",
   "lang_login_branches_loading": "Inapakia…",
   "lang_login_branches_retry": "Imeshindwa kupakia matawi - jaribu tena.",

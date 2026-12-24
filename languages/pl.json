@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Dziękujemy za zakup! Oto faktura.",
+  "lang_invoice_attachment": "Załącznik PDF",
+  "lang_invoice_pdf_link": "Link do pobrania PDF",
   "lang_login_branch_unavailable": "Poprzedni oddział jest niedostępny. Wybierz inny.",
   "lang_login_branches_loading": "Ładowanie...",
   "lang_login_branches_retry": "Nie można załadować gałęzi - spróbuj ponownie.",

@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Kiitos ostoksestasi! Tässä on laskusi.",
+  "lang_invoice_attachment": "PDF-liite",
+  "lang_invoice_pdf_link": "PDF-latauslinkki",
   "lang_login_branch_unavailable": "Edellinen toimipiste ei ole käytettävissä. Valitse toinen.",
   "lang_login_branches_loading": "Ladataan...",
   "lang_login_branches_retry": "Haaroja ei voitu ladata - yritä uudelleen.",

@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "വാങ്ങിയതിന് നന്ദി! ഇതാ നിങ്ങളുടെ ബിൽ.",
+  "lang_invoice_attachment": "അറ്റാച്ച് ചെയ്ത PDF",
+  "lang_invoice_pdf_link": "PDF ഡൗൺലോഡ് ലിങ്ക്",
   "lang_login_branch_unavailable": "മുമ്പത്തെ ശാഖ ലഭ്യമല്ല. മറ്റൊന്ന് തിരഞ്ഞെടുക്കുക.",
   "lang_login_branches_loading": "ലോഡ് ചെയ്യുന്നു…",
   "lang_login_branches_retry": "ബ്രാഞ്ചുകൾ ലോഡ് ചെയ്യാനായില്ല - വീണ്ടും ശ്രമിക്കുക.",

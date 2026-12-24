@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "感谢您的购买！这是您的发票。",
+  "lang_invoice_attachment": "PDF 附件",
+  "lang_invoice_pdf_link": "PDF 下载链接",
   "lang_login_branch_unavailable": "原门店已不可用，请选择其他门店。",
   "lang_login_branches_loading": "加载中...",
   "lang_login_branches_retry": "无法加载分支-重试。",

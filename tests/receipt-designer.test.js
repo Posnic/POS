@@ -1961,3 +1961,20 @@ test('four-inch numbered unit rows reclaim empty space and wrap names within the
     assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
     dom.window.close();
 });
+
+test('designer keeps MRP next to quantity and only the saving below the total', () => {
+    const { dom, $, sale, engine } = setup();
+    try {
+        for (const format of ['58', '80', '112', 'a4']) {
+            const data = { ...sale, print_savings: true, items_total: 1800, items: [{ ...sale.items[0], item_name: 'Oxford shirt', receipt_mrp: 1000, total_amount: 1800 }] };
+            const root = $('<div>').html(engine.render(data, format, true));
+            assert.equal(root.find('th.rd-quantity').next().text(), 'MRP');
+            assert.equal(root.find('th.rd-quantity').next().next().text(), 'Price');
+            assert.equal(root.find('.rd-mrp').text(), '1000.00');
+            assert.equal(root.find('.rd-price').text(), '900.00');
+            assert.equal(root.text().split('Oxford shirt').length, 2);
+            assert.match(root.find('.receipt-savings').text(), /You saved.*200\.00/);
+            assert.equal(root.find('.receipt-savings table').length, 0);
+        }
+    } finally { dom.window.close(); }
+});

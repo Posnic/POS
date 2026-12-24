@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Ačiū, kad pirkote! Štai jūsų sąskaita.",
+  "lang_invoice_attachment": "PDF priedas",
+  "lang_invoice_pdf_link": "PDF atsisiuntimo nuoroda",
   "lang_login_branch_unavailable": "Ankstesnis filialas nepasiekiamas. Pasirinkite kitą.",
   "lang_login_branches_loading": "Įkeliama...",
   "lang_login_branches_retry": "Nepavyko įkelti šakų - pabandykite dar kartą.",
