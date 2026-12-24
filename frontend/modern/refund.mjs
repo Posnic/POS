@@ -99,7 +99,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
-        add(row,'bdi',money(amount));
+        if(amount!==undefined)add(row,'bdi',money(amount));
     }
     const walletLabel=t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'');
     const walletReview=t('lang_wallet_return_review','Return saved. Check the wallet, stock and register before taking any further action. Do not refund again.');
@@ -288,7 +288,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     async function confirm(lines,cash,swapping=false) {
         lock(true);
         try {
-            const input={id:saved._id,revision:review.revision,lines,cash,...(swapping?{forExchange:true}:{})};
+            const input={id:saved._id,revision:review.revision,lines,cash,
+                ...(client.cashOnly?{count:review.history.length}:{}),...(swapping?{forExchange:true}:{})};
             const result=await client.review(input);
             if(result.limits){allocate(result,lines,swapping);return;}
             if(swapping){

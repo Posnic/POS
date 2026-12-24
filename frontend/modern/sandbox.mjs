@@ -49,6 +49,7 @@ async function start(client) {
                 else resolve(result);
             },xhr=>{
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
+                error.status=xhr.status;
                 error.response=xhr.responseJSON;
                 if(xhr.status===400)error.refusedAttempt=xhr.getResponseHeader?.('X-Posnic-Stock-Rejected');
                 error.uncertain=!xhr.status || xhr.status===408 || xhr.status>=500;
@@ -125,7 +126,21 @@ async function start(client) {
             throw error;
         }
     }
+    async function refundRequest(input,record=false){
+        check();
+        const result=await post(record?'sales/keyboard-return':'sales/keyboard-return-review',{
+            ...input,...shift,branch:session.branch,user:session.user,
+            currency:session.currency,digits:session.digits
+        });
+        check();
+        return record?result.data:result;
+    }
     mountSale(root,{
+        ...(session.canReturn?{refundClient:{
+            cashOnly:true,
+            review:input=>refundRequest(input),
+            record:input=>refundRequest(input,true)
+        }}:{}),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,

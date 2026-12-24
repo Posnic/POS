@@ -1551,6 +1551,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 appendNumber(saved.sale_number,status,mobileStatus);
                 if (receipt && saved._id) receipt.offer(forcePrint ? {...saved,print:true} : saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !(wallet && allocation) &&
+                    (!refundClient.cashOnly || (!wallet && !allocation && !quoteCustomer)) &&
                     (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
                     refund.offer(saved,status,mobileStatus);
             }
