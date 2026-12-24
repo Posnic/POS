@@ -2491,9 +2491,13 @@ input:checked + .slider:before {
     .global-search-trigger { width: 36px; padding: 0; justify-content: center; }
 }
 #posnic-mobile-search { width: 36px; padding: 0; justify-content: center; }
+/* Keep the customer dialog's Save action clear until the dialog closes. */
+body:has(#infobar-settings-sidebar-customer.sidebarshow) > :is(#ai-assist-launch, #posnic-desktop-fab) {
+    display: none !important;
+}
 #header_add_list {
     width: min(292px, calc(100vw - 28px));
-    max-height: min(560px, calc(100vh - 100px));
+    max-height: min(560px, max(130px, calc(100vh - 160px)));
     overflow-y: auto;
     scroll-padding-top: 64px;
     padding: 0 0 6px;

@@ -54,6 +54,18 @@ module.exports=async page=>{
    await page.waitForFunction(()=>location.hash==='#/customers/new',{timeout:8000});
    await page.waitForFunction(()=>[...document.querySelectorAll('input')].some(el=>el.offsetHeight && /customer.*name/i.test(el.id)),{timeout:12000});
    await capture('new-customer');
+   for(const width of [700,390,320]){
+     await page.setViewport({width,height:640});
+     await new Promise(r=>setTimeout(r,450));
+     await capture('customer-'+width);
+     assert.ok(await page.$eval('#customerSubmitForm',el=>{
+       const rect=el.getBoundingClientRect();
+       return rect.bottom<=innerHeight && [0.15,0.5,0.8].every(ratio=>
+         el.contains(document.elementFromPoint(rect.x+rect.width*ratio,rect.y+rect.height/2)));
+     }),'Customer Save must be clear of floating controls at '+width);
+   }
+   await page.click('#infobar-settings-sidebar-customer .infobar-settings-close');
+   await page.waitForSelector('#infobar-settings-sidebar-customer.sidebarshow',{hidden:true});
  }
  console.log('PASS Add menu',limited?'limited':'authorized');
 };
