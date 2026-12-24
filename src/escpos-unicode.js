@@ -144,17 +144,18 @@ thead{border-bottom:2px solid #000;}th{font-size:20px;}td.name{padding-top:8px;f
 </style></head><body><main id="receipt">${plan.body}</main></body></html>`;
 }
 
-async function loadDocument(win, plan) {
-  const { app } = require('electron');
+async function loadDocument(win, plan, temp = require('electron').app.getPath('temp')) {
   // Keep the document small and load fonts directly from the application.
   // Inlining several fonts exceeds Chromium's data-URL navigation limit.
-  const directory = fs.mkdtempSync(path.join(app.getPath('temp'), 'posnic-receipt-'));
+  const directory = fs.mkdtempSync(path.join(temp, 'posnic-receipt-'));
   try {
     const file = path.join(directory, 'receipt.html');
     fs.writeFileSync(file, plan.document || documentFor(plan), { mode: 0o600, flag: 'wx' });
     await win.loadFile(file);
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    // Windows can briefly retain the loaded HTML handle after loadFile resolves.
+    // Retry cleanup asynchronously, never the print job itself.
+    await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
   }
 }
 
