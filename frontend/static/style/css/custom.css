@@ -2538,7 +2538,8 @@ input:checked + .slider:before {
     .topbar #profilelink .live-icon { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .topbar .infobar > ul > li.list-inline-item { margin: 0; }
 }
-#header_branch_search::placeholder { color: var(--theme-text-secondary, #53647a); opacity: 1; }
+#header_branch_search::placeholder { color: var(--theme-text-secondary, #53647a) !important; opacity: 1; }
+#header_branch_search:focus { outline: 2px solid var(--theme-primary-color, #506fe4); outline-offset: 1px; }
 #header_branch_list [hidden] { display: none !important; }
 #cmdk-input::placeholder { color: var(--theme-text-secondary, #53647a); opacity: 1; }
 #cmdk-overlay {position:fixed;inset:clamp(10px,6vh,56px) 0 auto;width:min(820px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - clamp(10px,6vh,56px) - 10px);margin:0 auto;padding:0;border:0;border-radius:10px;color:var(--theme-text-primary,#16203a);background:var(--theme-card-bg,#fff);box-shadow:0 0 0 2px var(--theme-primary-color,#506fe4),0 16px 48px #172a5145;}

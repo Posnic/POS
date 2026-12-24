@@ -27,6 +27,7 @@ module.exports=async page=>{
    await page.waitForSelector('#header_branch_list.show',{visible:true,timeout:4500});
    await new Promise(r=>setTimeout(r,300));
    console.log('STATE menu',width,await page.$eval('#header_branch_list',el=>JSON.stringify([el.getBoundingClientRect().x,el.offsetWidth,el.getBoundingClientRect().bottom,el.querySelectorAll('button').length])));
+   assert.notEqual(await page.$eval('#header_branch_search',el=>getComputedStyle(el,'::placeholder').color),'rgb(227, 226, 226)');
    await capture('branch-'+width);
    const search='#header_branch_search';
    await page.waitForFunction(()=>document.activeElement.id==='header_branch_search',{timeout:4000});
