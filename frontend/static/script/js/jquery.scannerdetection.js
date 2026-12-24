@@ -96,7 +96,7 @@
 			// Else, just re-initialize
 			if(stringWriting.length>=options.minLength && lastCharTime-firstCharTime<stringWriting.length*options.avgTimeByChar){
 		        if(options.onScanButtonLongPressed && scanButtonCounter > options.scanButtonLongPressThreshold) options.onScanButtonLongPressed.call(self,stringWriting,scanButtonCounter);
-                    else if(options.onComplete) options.onComplete.call(self,stringWriting,scanButtonCounter);
+                    else if(options.onComplete) options.onComplete.call(self,stringWriting,scanButtonCounter,callIsScanner);
                     $self.trigger('scannerDetectionComplete',{string:stringWriting});
                     initScannerDetection();
                     return true;

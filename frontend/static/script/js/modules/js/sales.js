@@ -11707,6 +11707,9 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
+        // The detector still owns the trailing characters after a mid-scan pause.
+        if (PosnicPro.sales._searchScanPending && PosnicPro.sales.seller &&
+            /^PNSELL1-/i.test(code)) return;
         if (!/^\d{7,}$/.test(code) && !(PosnicPro.sales.seller && /^PNSELL1-/i.test(code))) { return; }
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -11719,8 +11722,22 @@ $('#sales_new_item_name').scannerDetection({
     avgTimeByChar: 40, // it's not a barcode if a character takes longer than 100ms
     preventDefault: true,
     endChar: [13],
-    onComplete: function (barcode, qty) {
+    onComplete: function (barcode, qty, terminated) {
         PosnicPro.sales._searchScanPending = false;
+        if (PosnicPro.sales.seller) {
+            var search = $('#sales_new_item_name');
+            var combined = String(search.val() || '') + barcode;
+            // A busy till can split the prefix or UUID across detection windows.
+            // Only a complete generated badge can resolve without an Enter suffix.
+            if (/^PNSELL1-/i.test(combined) || 'PNSELL1-'.indexOf(combined.toUpperCase()) === 0) {
+                if (!terminated && combined.length < 44) {
+                    search.val(combined);
+                    return;
+                }
+                barcode = combined;
+                search.val('');
+            }
+        }
         validScan = true;
         PosnicPro.sales.addByBarcode(barcode);
     },

@@ -25,9 +25,23 @@ module.exports.exercise = async (page, {db}) => {
     const scan = '#sales_new_item_name';
     const enter = () => page.keyboard.press('Enter');
     await page.focus(scan);
-    await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+    const lookups = [];
+    const trackScan = request => {
+        const path = new URL(request.url()).pathname;
+        if (/\/(sales-team\/resolve|items\/getOnlineItemsAjaxList)$/.test(path)) lookups.push(path);
+    };
+    page.on('request', trackScan);
+    await page.keyboard.type('PNSELL1-00000000');
+    await wait(320);
+    assert.equal(await page.$eval(scan, field => field.value), 'PNSELL1-00000000');
+    assert.deepEqual(lookups, []);
+    await page.keyboard.type('-0000-4000-8000-000000000154');
     await enter();
     await page.waitForSelector('#classic-salesperson .seller-trigger.assigned', {visible:true});
+    page.off('request', trackScan);
+    assert.deepEqual(lookups, ['/sales-team/resolve']);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'sales_new_item_name');
+    console.log('STATE interrupted badge resolved once without product lookup');
     await page.focus(scan);
     await enter();
     await page.waitForFunction(() => document.activeElement.id === 'tendered_amount' &&
