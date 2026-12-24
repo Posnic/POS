@@ -37,6 +37,30 @@ function rank(rows, terms, names) {
     .filter((r) => !terms.length || r.score === terms.length)
     .map((r) => r.row);
 }
+function pageDirections(question) {
+  const topic = words(question);
+  // Match the whole destination. Keep product names, dates and other qualifiers
+  // intact so requests for business data cannot silently become page directions.
+  const destination = topic.match(
+    /^(?:please )?(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
+  )?.[1];
+  if (destination) {
+    const guide = workflows.find((w) => w.aliases.includes(destination));
+    if (guide) return guide.directions || guide.guide;
+    const lookup = {
+      client: 'customers',
+      vendor: 'suppliers',
+      product: 'items',
+      sale: 'sales history',
+      bill: 'sales history',
+    };
+    const noun = destination.replace(/ list$/, '').replace(/s$/, '');
+    const labels = Object.hasOwn(lookup, noun) ? [lookup[noun]] : [destination, noun + 's'];
+    const pages = inventory.pages.filter(([, name]) => labels.includes(words(name)));
+    if (pages.length === 1) return 'Open ' + pages[0][1] + ' from the POS menu.';
+  }
+  return null;
+}
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
   if (
@@ -77,17 +101,8 @@ async function answer(req, question, extensions = visibleExtensions) {
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
   if (!fields && !filter) {
     const topic = words(question);
-    // Match the whole destination. Keep product names, dates and other qualifiers
-    // intact so requests for business data cannot silently become page directions.
-    const destination = topic.match(
-      /^(?:please )?(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is)) (?:the |my )?(.+?)(?: page| screen)?$/
-    )?.[1];
-    if (destination) {
-      const guide = workflows.find((w) => w.aliases.includes(destination));
-      if (guide) return guide.guide;
-      const pages = inventory.pages.filter(([, name]) => words(name) === destination);
-      if (pages.length === 1) return 'Open ' + pages[0][1] + ' from the POS menu.';
-    }
+    const directions = pageDirections(question);
+    if (directions) return directions;
     const target = topic
       .replace(/^please /, '')
       .replace(
@@ -179,4 +194,4 @@ function needsDirections(question) {
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
-module.exports = { answer, supportGuide, needsDirections };
+module.exports = { answer, supportGuide, needsDirections, pageDirections };

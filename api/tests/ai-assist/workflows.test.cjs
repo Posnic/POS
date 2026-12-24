@@ -13105,6 +13105,18 @@ test('short page directions distinguish how to find stock from a live stock requ
     }
     const other=await ask('How can I find the cash book?');
     assert.match(other.answer,/Open Cash Book/);
+    assert.ok(other.answer.length<150);
+    for(const [target,page] of [
+      ['a customer','Customers'],['supplier','Suppliers'],['the customer list','Customers'],
+      ['products','Items'],['a vendor','Suppliers'],['a sale','Sales History'],
+      ['scheduled reports','Schedules'],['product availability','Product availability']
+    ]){
+      const result=await ask('Where can I find '+target+'?');
+      assert.equal(result.mode,'directory',target+' '+edition+' '+result.intent+' '+result.answer);
+      assert.ok(result.answer.includes(page)&&result.answer.length<150,result.answer);
+      assert.doesNotMatch(result.answer,/Add Customer|Add Supplier|confirm|save|Relevant passages/i);
+    }
+    assert.match((await ask('How do I add a customer?')).answer,/Add Customer/);
   }
   assert.equal((await ask('Show low stock')).intent,'low_stock');
   const directory=require('../../src/services/assist-directory');
