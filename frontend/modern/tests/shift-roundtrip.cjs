@@ -170,9 +170,14 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForSelector('#register_delete_cancel:focus');
         assert.equal(await page.$eval('#register_delete_amount', el => el.textContent), 'INR 130.00');
         if (cancel) {
-            assert.ok(await page.$eval('#register_delete_cancel', el =>
-                el.getBoundingClientRect().height >= 44 && parseFloat(getComputedStyle(el).outlineWidth) >= 2));
+            const dialog = await page.$eval('#register_delete_cancel', el => ({
+                focused: el.matches(':focus'), height: el.getBoundingClientRect().height,
+                outline: parseFloat(getComputedStyle(el).outlineWidth),
+                fade: el.closest('.modal').classList.contains('fade')
+            }));
+            console.log('STATE dialog bounds', JSON.stringify(dialog));
             await capture('remove-sheet');
+            assert.ok(dialog.focused && !dialog.fade && dialog.height >= 44 && dialog.outline >= 2);
             await press('Escape');
             await page.waitForSelector('#register_delete_sheet:focus');
             assert.equal((await registers.findOne()).cashDenomDetail.length,1);

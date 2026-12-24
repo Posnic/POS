@@ -620,7 +620,7 @@ test('worksheet removal locks close and resubmission, recovers on failure and ig
   const { $, registers: reg, writes } = s;
   const alerts = [];
   s.dom.window.PosnicPro.alert = (...args) => alerts.push(args);
-  $('body').append($(read('frontend/modules/register_write.html')).filter('#delete_denomination_modal').removeClass('fade'));
+  $('body').append($(read('frontend/modules/register_write.html')).filter('#delete_denomination_modal'));
   function load(count) {
     reg.cashReportRegister('till');
     respond(s, data({currencyCode:'INR',currencyDigits:2,
