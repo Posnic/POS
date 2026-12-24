@@ -312,4 +312,55 @@ async function main() {
   console.log('');
 }
 
-main().catch((e) => die(e.stack || e.message));
+// Explicit develop-only opt-in. Never part of normal seed, reset or tenant startup.
+const qaExpiry = new Date('2026-12-25T12:00:00Z');
+async function ownerReads(db, access, ObjectId, now) {
+  if (db.databaseName !== 'PosnicDevelop' || now >= qaExpiry || now < new Date('2026-12-24T00:00:00Z')) return 0;
+  const license = new ObjectId(Buffer.from('developsandbox').toString('hex').slice(0, 24));
+  const user = await db.collection('users').findOne({
+    license, email: USERS[0].email, usertype: 'super_admin',
+  });
+  if (!access.active(user, now.getTime())) return 0;
+  const caps = access.capabilities(user);
+  if (!caps.includes('overview.read') || !caps.includes('stock.read')) return 0;
+  const ids = [...new Set((user.branch_access || []).map(b => String(b.branch_id)))];
+  if (ids.length !== 3 || !ids.every(id => /^[a-f0-9]{24}$/.test(id))) return 0;
+  const branches = await db.collection('branches').find({
+    license, _id: { $in: ids.map(id => new ObjectId(id)) },
+  }).toArray();
+  const rows = branches.map(access.branchInfo);
+  if (rows.length !== 3 || rows.some(b => b.currency !== 'INR' || b.timezone !== 'Asia/Kolkata')) return 0;
+  const grants = db.collection('owner_grants');
+  const userId = user._id;
+  if (await grants.findOne({ license, userId, expiresAt: { $gt: now } })) return 0;
+  await grants.insertMany(rows.map(({ id, currency }) => ({
+    _id: 'develop-read-1224-' + id, license, userId, branchId: id,
+    currency, companyId: 'develop-synthetic', actions: ['summary', 'stock'],
+    verified: true, expiresAt: qaExpiry,
+  })));
+  return rows.length;
+}
+
+async function seedOwnerReads() {
+  const dir = path.join(process.env.HOME, 'posnic-develop');
+  if (APP_DIR !== dir || __dirname !== dir || process.argv.length !== 3) return;
+  const uri = 'mongodb://127.0.0.1:27017/PosnicDevelop';
+  if (![uri, uri.replace('127.0.0.1', 'localhost')].includes(envValue('MONGODB_URI') || uri)) return;
+  const { MongoClient, ObjectId } = require(path.join(dir, 'api', 'node_modules', 'mongodb'));
+  const access = require(path.join(dir, 'api', 'src', 'services', 'business-access'));
+  const client = await MongoClient.connect(uri, { serverSelectionTimeoutMS: 5000 });
+  try {
+    say('Temporary owner read grants added: ' + await ownerReads(client.db(), access, ObjectId, new Date()));
+  } finally {
+    await client.close();
+  }
+}
+
+module.exports = { ownerReads };
+if (require.main === module) {
+  if (process.argv.includes('--owner-reads')) {
+    seedOwnerReads().catch(() => { console.error('Sandbox read grants unavailable'); process.exitCode = 1; });
+  } else {
+    main().catch((e) => die(e.stack || e.message));
+  }
+}
