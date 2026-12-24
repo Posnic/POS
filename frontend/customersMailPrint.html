@@ -23,10 +23,7 @@
 
             .receipt { max-width: 100%; }
             /* Never let an image or the generated barcode exceed the receipt width */
-            .receipt img,
-            #barcodeTarget svg,
-            #barcodeTarget img,
-            #barcodeTarget canvas { max-width: 100%; height: auto; }
+            .receipt img { max-width: 100%; height: auto; }
 
             .receipt {
                 font-family: "Courier New", Courier, monospace; /* Classic receipt font */
@@ -150,7 +147,8 @@
             .receipt { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
             #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
             #receipt .info > .text-center { justify-content: center; }
-            #receipt canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+            #receipt canvas[hidden] { display: none !important; }
+            #receipt canvas:not([hidden]) { display: block; max-width: 100%; height: auto; margin: 0 auto; }
             @media (max-width: 360px) {
                 #receipt .info p:not(.text-center) { display: contents; }
                 #receipt .info { display: grid; gap: 4px; text-align: start; }
@@ -251,9 +249,7 @@
                 </div>
                 <hr>
                 <div>
-                    <input type="hidden" class="barcodeValue" id="barcodeValue" name="barcodeValue">
-                    <div id="barcodeTarget"></div>
-                    <canvas id="canvasTarget"></canvas>
+                    <canvas id="canvasTarget" hidden aria-hidden="true"></canvas>
                 </div>
                 <div class="footer">
                     <p>THANK YOU FOR SHOPPING WITH US<br>THANK YOU VISIT AGAIN!</p>

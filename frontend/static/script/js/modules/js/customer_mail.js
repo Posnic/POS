@@ -1,5 +1,34 @@
 PosnicPro.customermail = {
 
+    renderBarcode: function (saleId) {
+        const canvas = document.getElementById('canvasTarget');
+        if (!canvas) return;
+        canvas.hidden = true;
+        const value = String(saleId ?? '');
+        if (!value || value.length > 256) return;
+        try {
+            // Leave room for Code 128 switches and quiet zones. The plugin draws
+            // from the top left and doesn't resize the default 300 x 150 canvas.
+            canvas.width = 100 + value.length * 22;
+            canvas.height = 72;
+            if (!PosnicPro.printBarcode(value)) return;
+            const context = canvas.getContext('2d');
+            // The painted white background includes both quiet zones. Trim only
+            // transparent columns, retaining the encoded bars at native scale.
+            const row = context.getImageData(0, 0, canvas.width, 1).data;
+            let width = canvas.width;
+            while (width && !row[width * 4 - 1]) width--;
+            if (!width || width === canvas.width) return;
+            const barcode = context.getImageData(0, 0, width, canvas.height);
+            canvas.width = width;
+            context.putImageData(barcode, 0, 0);
+            canvas.hidden = false;
+        } catch {
+            // The bill number remains available even when canvas is unavailable.
+            canvas.hidden = true;
+        }
+    },
+
     customerMailPrint: function () {
         // Links are URL-encoded at creation. Decode once before the HTTP client encodes the query.
         const ids = new URLSearchParams(window.location.search).getAll('id');
@@ -36,8 +65,7 @@ PosnicPro.customermail = {
                 $('.customer_phone_view').text(data.customer_phone ?? '');
                 $('.customer_email_view').text(data.customer_email ?? '');
                 $('.customer_address_view').text(data.customer_address ?? '');
-                $('#barcodeValue').val(data.sales_id);
-                PosnicPro.printBarcode();
+                PosnicPro.customermail.renderBarcode(data.sales_id);
 
                 let discount = '--';
                 if (data.discount > 0) {

@@ -34,6 +34,23 @@ module.exports=async function recipient(page,{db}){
             [...document.querySelectorAll('#customer_item_list td:last-child')].every(el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<55)),true);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt-'+width+'.png',fullPage:true});
     }
+    // A long Code 128 value must keep both quiet zones and stay centred.
+    await page.evaluate(()=>{
+        const render=window.PosnicPro.customermail.renderBarcode;
+        render('T-ABCDEFGHIJKLMNOPQRSTUVWXYZ-123456789');
+    });
+    assert.ok(await page.$eval('#canvasTarget',el=>{
+        const rect=el.getBoundingClientRect();
+        const row=el.getContext('2d').getImageData(0,10,el.width,1).data;
+        const dark=Array.from({length:el.width},(_,i)=>row[i*4]<128 && row[i*4+3]>0);
+        return el.width>300 && rect.width>0 && rect.width<=el.parentNode.clientWidth &&
+            Math.abs(rect.left+rect.width/2-el.parentNode.getBoundingClientRect().left-el.parentNode.clientWidth/2)<2 &&
+            dark.indexOf(true)===10 && dark.lastIndexOf(true)===el.width-11;
+    }));
+    await page.evaluate(()=>window.PosnicPro.customermail.renderBarcode('無'));
+    assert.ok(await page.$eval('#canvasTarget',el=>!el.offsetHeight));
+    await page.evaluate(()=>window.PosnicPro.customermail.renderBarcode('T-0304'));
+    assert.ok(await page.$eval('#canvasTarget',el=>el.offsetHeight>0 && el.width<200 && el.height<80));
     // Capture the actual generated document without invoking the OS download dialog.
     await page.evaluate(()=>{
         const Original=window.jspdf.jsPDF;
