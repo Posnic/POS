@@ -1,0 +1,56 @@
+const assert=require('node:assert/strict');
+module.exports=async function catalogDisplay(page,{db}){
+    const origin=new URL(page.url()).origin;
+    assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    const items=db.collection('items');
+    const pastry=await items.findOne({name:'Danish Pastry'});
+    assert.ok(pastry);
+    await page.goto(origin+'/public/customersearch.html',{waitUntil:'domcontentloaded'});
+    const query='#sales_new_item_name';
+    const loaded=count=>page.waitForFunction(n=>document.querySelectorAll('#list-item button').length===n &&
+        !document.querySelector('#list-item').hasAttribute('aria-busy'),{timeout:10000},count);
+    const snap=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    await loaded(4);
+    assert.doesNotMatch(await page.$eval('#list-item',el=>el.innerText),/Unavailable/);
+    for(const width of [1366,390,320]){
+        await page.setViewport({width,height:width===1366?768:844});
+        await page.evaluate(()=>Promise.all([...document.images].filter(el=>el.offsetWidth).map(el=>el.decode().catch(()=>{}))));
+        await snap('catalog-'+width);
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
+            document.querySelector('#sales_new_item_name').offsetWidth>=innerWidth*.5),true);
+    }
+    console.log('STATE product list four visible, widths passed');
+    await page.focus(query);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#customer_item_name')?.innerText==='Danish Pastry',{timeout:6500});
+    await new Promise(resolve=>setTimeout(resolve,400));
+    await snap('detail');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#list-item button:focus',{timeout:6000});
+    const {_id,...template}=pastry;
+    await items.insertMany(Array.from({length:55},(_,i)=>({...template,name:'Packet '+i,itemid:'Pack'+i,selling_price:4.5+i})));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await loaded(52);
+    await page.click('.catalog-pager .next');
+    await loaded(7);
+    await page.type(query,'nIsH');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Danish Pastry/);
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.click('#price-toggle');
+    await page.type('#catalog-low','4.40');
+    await page.type('#catalog-high','4.60');
+    await page.keyboard.press('Enter');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Packet 0/);
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.select('#filter_customer_search','high');
+    await page.waitForFunction(()=>document.querySelector('#list-item strong')?.innerText==='Sourdough',{timeout:5000});
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    console.log('STATE focus returned, paging, mixed case, decimal range and price sort passed');
+};

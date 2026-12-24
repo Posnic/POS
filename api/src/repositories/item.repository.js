@@ -4339,29 +4339,44 @@ class ItemRepository extends BaseModel {
       const page = parseInt(options.page, 10) || 1;
       const skip = Math.max(0, (page - 1) * limit);
 
+      const query = String(params.query || '').trim();
+      const term = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+      const range = { $gte: Math.max(0, Number(startingPrice) || 0) };
+      if (endingPrice != null && endingPrice !== '' && Number.isFinite(Number(endingPrice))) {
+        range.$lte = Number(endingPrice);
+      }
       const filter = {
         $and: [
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { available_for_sale: { $ne: false } },
-          {
-            selling_price: {
-              $gte: parseInt(startingPrice, 10) || 0,
-              $lte: parseInt(endingPrice, 10) || 999999,
-            },
-          },
+          { selling_price: range },
+          ...(term
+            ? [
+                {
+                  $or: [
+                    { name: term },
+                    { 'translations.name': term },
+                    { itemid: term },
+                    { barcode_id: term },
+                    { barcodes: term },
+                    { stock_locations: term },
+                  ],
+                },
+              ]
+            : []),
           { license: licenseObjectId }, // Required like PHP (line 1901)
         ],
       };
 
       // Match PHP sort logic (item_model.php lines 1907-1912)
-      let sort = { name: 1 };
+      let sort = { name: 1, _id: 1 };
       if (filterValue === 'new') {
         sort = { _id: -1 }; // Sort by ObjectId descending = newest first
       } else if (filterValue === 'low') {
-        sort = { selling_price: 1 }; // TODO: Should use calculated price with tax/discount
+        sort = { selling_price: 1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       } else if (filterValue === 'high') {
-        sort = { selling_price: -1 }; // TODO: Should use calculated price with tax/discount
+        sort = { selling_price: -1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       }
 
       const [total, items] = await Promise.all([
@@ -6888,7 +6903,7 @@ class ItemRepository extends BaseModel {
               }
             : {},
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: ITEM_STATUS.INSTANT } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { available_for_sale: { $ne: false } },
           ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
         ].filter((f) => Object.keys(f).length > 0),

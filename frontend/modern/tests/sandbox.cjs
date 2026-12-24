@@ -57,6 +57,7 @@ async function run(){
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
+        if(process.argv.includes('--catalog-display'))return await require('./catalog-display.cjs')(page,fixture);
         if(customerDisplay){
             process.env.DEMO_MODE='true';
             await require('./customer-display.cjs')(page,fixture);
