@@ -83,7 +83,7 @@ export function mountLineDiscount(root,{on,t,money,currency,locale,digits,signal
                 if (!Number.isFinite(due) || due<0) throw Error(t('lang_invoice_money_invalid','Check the discount and amount due.'));
                 result.textContent=(catalog?catalogLabel+' · ':'')+totalLabel+' '+money(due)+
                     (pricing.discountPolicy?.needsApproval?' · '+t('lang_needs_manager_approval','Manager approval required'):'');
-                save.disabled=false;
+                save.disabled=!!pricing.discountPolicy?.needsApproval && !current.approvalAvailable;
             } catch (error) {
                 if (id===version) result.textContent=error.message;
             }

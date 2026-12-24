@@ -2,7 +2,7 @@ import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,lineDiscount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -95,6 +95,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     if(get('#seller-selection .seller-trigger')){
         actions.push(['page:keyboard-sale.seller',t('lang_salesperson','Salesperson'),'#seller-selection .seller-trigger']);
         defaults.set('page:keyboard-sale.seller','Alt+T');
+    }
+    if(lineDiscount){
+        const id='page:keyboard-sale.line-discount';
+        actions.push([id,t('lang_line_discount','Line discount'),'.lines [data-current] .edit-discount']);
+        defaults.set(id,'Alt+9');
     }
     // Only host-resolved, authorized actions. Never interpret manifest code.
     const ids=new Set();

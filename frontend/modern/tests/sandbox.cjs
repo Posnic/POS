@@ -96,6 +96,12 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--line-discount')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./line-discount.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--first-scan')){
             assert.ok(large,'--first-scan requires --large');
             await page.waitForSelector('.keyboard-sale');
