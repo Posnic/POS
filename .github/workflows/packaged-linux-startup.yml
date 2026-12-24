@@ -2,6 +2,10 @@ name: Packaged native startup
 on:
   pull_request:
   workflow_dispatch:
+# Only the newest revision of each PR is useful. Manual checks are independent.
+concurrency:
+  group: native-startup-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
