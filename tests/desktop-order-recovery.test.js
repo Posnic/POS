@@ -179,3 +179,71 @@ test('a held order stays on the unpaid endpoint through reload, retry and duplic
   assert.deepEqual(a.journal.pending().map(e=>e.id),['request-1']);
  }finally{a.dom.window.close();}
 });
+
+test('hide and restore survive reload, never post, and preserve the original sale',()=>{
+ const a=app(), doc=a.w.document;
+ a.recovery.show();
+ const header=doc.querySelector('#desktop-pending-orders');
+ doc.querySelector('[data-t="lang_hide"]').click();
+ assert.equal(a.journal.pending().length,0);
+ assert.equal(header.hidden,false);
+ assert.match(header.textContent,/Pending submissions .0.*Hidden .1/);
+ assert.equal(doc.querySelector('[data-t="lang_retry"]'),null);
+ assert.equal(doc.activeElement.id,'desktop-recovery-title');
+ const reloaded=create(a.w.localStorage,()=>a.scope);
+ assert.deepEqual(reloaded.pending(true)[0].payload,a.entry.payload);
+ a.recovery.retry(a.entry);
+ assert.equal(a.calls.length,0);
+ a.recovery.show();
+ doc.querySelector('summary').click();
+ doc.querySelector('[data-t="lang_restore_title"]').click();
+ assert.deepEqual(reloaded.pending(),[a.entry]);
+ assert.equal(a.calls.length,0);
+ assert.equal(header.textContent,'Pending submissions (1)');
+ a.dom.window.close();
+});
+
+test('hiding one entry never affects another branch, a busy retry or a different order',()=>{
+ const a=app(),doc=a.w.document;
+ a.journal.saveHold({idempotencyKey:'hold',items:[]});
+ a.recovery.show();
+ a.scope.branch='other';
+ doc.querySelector('[data-t="lang_hide"]').click();
+ a.scope.branch='branch';
+ assert.equal(a.journal.pending().length,2);
+ a.recovery.retry(a.entry);
+ assert.equal(doc.querySelector('[data-t="lang_hide"]').disabled,true);
+ a.calls[0][2]({responseJSON:{type:'error',data:{submission_outcome:'not_saved',request_id:'other'}}});
+ assert.equal(a.journal.pending().length,2);
+ doc.querySelector('[data-t="lang_hide"]').click();
+ assert.equal(a.journal.pending()[0].operation,'hold');
+ assert.equal(doc.querySelector('#desktop-pending-orders').textContent,'Pending submissions (1)');
+ a.dom.window.close();
+});
+
+test('missing item releases only the identified request and keeps the reason visible',()=>{
+ const a=app();
+ a.w.PosnicPro.sales._orderRequestId='another-cart';
+ a.w.PosnicPro.sales.resetOrderRequest=()=>assert.fail('unrelated cart reset');
+ a.recovery.show();
+ a.recovery.retry(a.entry);
+ a.calls[0][2]({responseJSON:{type:'error',message:'Item removed',data:{submission_outcome:'not_saved',request_id:a.entry.id}}});
+ assert.equal(a.journal.pending(true).length,0);
+ assert.equal(a.w.document.querySelector('dialog [role="alert"]').textContent,'Item removed');
+ assert.equal(a.w.document.querySelector('#desktop-pending-orders').hidden,true);
+ assert.equal(a.alerts.length,0);
+ a.dom.window.close();
+});
+
+test('a long submission keeps its actions visible and all lines available',()=>{
+ const a=app();
+ a.journal.save({idempotencyKey:'long',items:Array.from({length:16},(_,i)=>({item_name:'Line '+i}))});
+ a.recovery.show();
+ const lines=a.w.document.querySelector('section details');
+ assert.equal(lines.open,false);
+ assert.equal(lines.querySelector('summary').textContent,'Items (16)');
+ assert.equal(lines.parentNode.querySelectorAll('button').length,2);
+ lines.querySelector('summary').click();
+ assert.equal(lines.querySelectorAll('li').length,16);
+ a.dom.window.close();
+});

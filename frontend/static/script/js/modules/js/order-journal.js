@@ -59,15 +59,26 @@
             storage.setItem(key(scope, id), JSON.stringify(entry));
             return entry;
         }
-        function pending() {
+        function pending(includeHidden) {
             var scope = owner(), starts = prefix + scope + ':', entries = [];
             for (var index = 0; index < storage.length; index++) {
                 var name = storage.key(index);
                 if (!name || !name.startsWith(starts)) continue;
                 var entry = read(scope, decodeURIComponent(name.slice(starts.length)));
-                if (entry && entry.state === 'pending') entries.push(entry);
+                if (entry && entry.state === 'pending' && (includeHidden || !entry.hidden)) entries.push(entry);
             }
             return entries.sort(function (a, b) { return a.createdAt - b.createdAt; });
+        }
+        // A local review preference only. Never settle a request or modify its payload.
+        function setHidden(entry, hidden) {
+            var scope = owner();
+            if (entry.owner !== scope) throw new Error(t('lang_submission_original_account', 'Sign in to the original account and branch to retry this order.'));
+            var saved = read(scope, entry.id);
+            if (!saved || saved.state !== 'pending' || saved.operation !== entry.operation ||
+                saved.createdAt !== entry.createdAt || !!saved.hidden !== !!entry.hidden) return;
+            if (hidden) saved.hidden = true;
+            else delete saved.hidden;
+            storage.setItem(key(scope, entry.id), JSON.stringify(saved));
         }
         function confirm(entry, response) {
             var scope = owner();
@@ -94,7 +105,7 @@
             storage.setItem(key(scope, entry.id), JSON.stringify(saved));
             return true;
         }
-        return { save: save, saveHold: saveHold, pending: pending, confirm: confirm, reject: reject };
+        return { save: save, saveHold: saveHold, pending: pending, setHidden: setHidden, confirm: confirm, reject: reject };
     }
     if (typeof module === 'object' && module.exports) module.exports = { create: create };
     else root.PosnicOrderJournal = { create: create };
