@@ -352,6 +352,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       res.json(
         await require('../services/extension-connector').requestConnector({
           ...req.extension,
+          db: req.db,
           input: req.body,
         })
       );
