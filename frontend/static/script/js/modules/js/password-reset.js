@@ -7,7 +7,7 @@
         const input = document.getElementById(button.getAttribute('aria-controls'));
         const show = input.type === 'password';
         button.dataset.t = show ? 'lang_show' : 'lang_hide';
-        button.textContent = PosnicPro.i18n.t(button.dataset.t, show ? 'Show' : 'Hide');
+        button.textContent = show ? PosnicPro.i18n.t('lang_show', 'Show') : PosnicPro.i18n.t('lang_hide', 'Hide');
     };
     const toggles = resetForm.querySelectorAll('button[aria-controls]');
     toggles.forEach(button => {

@@ -20,6 +20,7 @@ module.exports=async page=>{
  });
  await page.goto(origin+'/public/forgotpassword.html?forgotpassword_Id=practice&source=mail',{waitUntil:'networkidle2'});
  await page.waitForSelector('#forgotpassword_form',{visible:true,timeout:4000});
+ await page.evaluate(()=>window.PosnicPro.commonDate());
  const first='#update_new_password',second='#retype_new_password';
  const snap=async name=>{
   if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});

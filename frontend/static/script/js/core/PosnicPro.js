@@ -3990,6 +3990,8 @@ PosnicPro = {
     },
 
     commonDate: function () {
+        // The shared minute timer also runs on lightweight pages without date fields.
+        if (typeof $.fn.datepicker !== 'function') return;
         let timeZone = PosnicPro.timeZone();
         let dateTime = new Date();
         let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
