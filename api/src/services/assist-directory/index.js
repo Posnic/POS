@@ -49,7 +49,22 @@ function directionQuestion(question) {
     .replace(/ (?:in|on) posnic$/, '')
     .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1');
 }
-function pageDirections(question) {
+const pageAccess = new Map(inventory.pageAccess);
+const pageLabels = new Map(inventory.pages);
+function permittedDirections(user, route, text, workflow) {
+  if (!user) return text;
+  const { moduleAccessAllowed } = require('../../utils/access-resolver');
+  const rule = pageAccess.get(route);
+  if (rule && !moduleAccessAllowed(user, ...rule))
+    return 'Ask your shop admin for access to ' + pageLabels.get(route) + '.';
+  if (
+    workflow?.readOnlyGuide &&
+    !workflow.actionAccess.some((permission) => moduleAccessAllowed(user, ...permission))
+  )
+    return workflow.readOnlyGuide;
+  return text;
+}
+function pageDirections(question, user) {
   const topic = directionQuestion(question);
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
@@ -58,7 +73,7 @@ function pageDirections(question) {
   )?.[1];
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
-    if (guide) return guide.directions || guide.guide;
+    if (guide) return permittedDirections(user, guide.page, guide.directions || guide.guide, guide);
     const lookup = {
       client: 'customers',
       vendor: 'suppliers',
@@ -69,7 +84,8 @@ function pageDirections(question) {
     const noun = destination.replace(/ list$/, '').replace(/s$/, '');
     const labels = Object.hasOwn(lookup, noun) ? [lookup[noun]] : [destination, noun + 's'];
     const pages = inventory.pages.filter(([, name]) => labels.includes(words(name)));
-    if (pages.length === 1) return 'Open ' + pages[0][1] + ' from the POS menu.';
+    if (pages.length === 1)
+      return permittedDirections(user, pages[0][0], 'Open ' + pages[0][1] + ' from the POS menu.');
   }
   return null;
 }
@@ -87,7 +103,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /^(?:please\s+)?(?:why|what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
     );
-  if (!asking) return pageDirections(question);
+  if (!asking) return pageDirections(question, req.user);
   if (
     /\b(?:installed|enabled|available)?\s*extensions?\b/i.test(question) &&
     /\b(list|available|installed|enabled|pages|forms|routes)\b/i.test(question)
@@ -113,7 +129,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
   if (!fields && !filter) {
     const topic = words(question);
-    const directions = pageDirections(question);
+    const directions = pageDirections(question, req.user);
     if (directions) return directions;
     const target = topic
       .replace(/^please /, '')
@@ -125,7 +141,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     const workflow =
       workflows.find((w) => w.aliases.includes(topic)) ||
       workflows.find((w) => w.aliases.includes(target));
-    if (workflow) return workflow.guide;
+    if (workflow) return permittedDirections(req.user, workflow.page, workflow.guide, workflow);
   }
   const report = /\breports?\b/i.test(question);
   const topic = ' ' + words(question) + ' ';
