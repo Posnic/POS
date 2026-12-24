@@ -370,23 +370,24 @@ async function history(req) {
     .sort({ created_date: -1, _id: -1 })
     .limit(51)
     .toArray();
-  const page = rows.slice(0, 50);
+  const original = rows.slice(0, 50);
+  const page = await require('./stock-movement-labels')(req, original);
   const canReadSales = mobile.allowed(req.user, 'sales', 'read');
-  const staffLabel = req.user.name || req.user.username;
-  // Older sale logs store a staff ID. Resolve only the signed-in user here,
-  // without changing the original audit record or looking up other accounts.
   return {
-    rows: page.map((r) => ({
+    rows: page.map((r, index) => ({
       id: String(r._id),
       at: r.created_date || r.date || null,
       reason: String(r.process || ''),
-      note: String(r.note || (canReadSales && r.process === 'Add Sale' && r.reference) || ''),
+      note: String(
+        r.note ||
+          (canReadSales && r.process === 'Add Sale' && r.reference) ||
+          (r.process === 'Return Sale' && r.reference !== original[index].reference && r.reference) ||
+          ''
+      ),
       opening: String(r.opening_balance ?? ''),
       closing: String(r.closing_balance ?? ''),
       quantity: String(r.count ?? ''),
-      actor: String(
-        staffLabel && String(r.changed_by) === String(c.userId) ? staffLabel : r.changed_by || ''
-      ),
+      actor: String(r.changed_by || ''),
     })),
     next:
       rows.length > 50
