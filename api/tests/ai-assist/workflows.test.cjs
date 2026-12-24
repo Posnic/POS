@@ -28182,9 +28182,13 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   const plot=report.getByTestId('trend-plot');
   const reading=report.getByTestId('trend-reading');
   await plot.locator('svg path').waitFor();
-  const points=await plot.locator('svg path').getAttribute('d');
+  // A layout update can resize the plot between browser calls. Read the
+  // rendered path and its viewport together, then verify every point.
+  const [points,svgWidth,svgHeight]=await plot.locator('svg path').evaluate(line=>{
+    const box=line.ownerSVGElement.getBoundingClientRect();
+    return [line.getAttribute('d'),box.width,box.height];
+  });
   const coordinates=points.slice(1).split('L').map(pair=>pair.trim().split(/\s+/).map(Number));
-  const [svgWidth,svgHeight]=await plot.locator('svg').evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]);
   assert.equal(coordinates.length,8);
   for(const [i,[x,y]] of coordinates.entries()){
     assert.ok(Math.abs(x-(8+i*(svgWidth-16)/7))<0.1);
