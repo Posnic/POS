@@ -137,3 +137,28 @@ test('language picker browses with arrows, commits once and clears stale filters
   assert.deepEqual(picked, ['nl', 'ur']);
   dom.window.close();
 });
+
+test('sale modes keep a complete translatable heading when the operator switches language', () => {
+  const html = fs.readFileSync(path.join(root, 'frontend/modules/sales_write.html'), 'utf8');
+  const heading = html.match(/<h4[^>]*>\s*<span id="sales-text-change">[\s\S]*?<\/h4>/)[0];
+  const dom = new JSDOM(heading, { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(fs.readFileSync(path.join(root, 'frontend/static/script/js/jquery.min.js'), 'utf8'));
+  const modes = ['lang_new_sale', 'lang_edit_sale', 'lang_return_sale'];
+  for (const file of ['sales.js', 'sales_view.js']) {
+    const code = fs.readFileSync(path.join(root, 'frontend/static/script/js/modules/js', file), 'utf8');
+    for (const line of code.split('\n').filter(line => line.includes('$("#sales-text-change")'))) {
+      const key = modes.shift();
+      w.eval(line.trim());
+      const label = w.document.querySelector('h4 lang');
+      assert.equal(label.className, key);
+      for (const pack of [require('../languages/ar.json'), require('../languages/ta.json'), english]) {
+        assert.ok(pack[key]);
+        label.textContent = pack[key];
+        assert.equal(w.document.querySelector('h4').textContent.trim(), pack[key]);
+      }
+    }
+  }
+  assert.equal(modes.length, 0);
+  w.close();
+});
