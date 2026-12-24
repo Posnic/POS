@@ -8271,8 +8271,8 @@ PosnicPro.sales.itemsMenu = {
                                 var _aq = getItemdata[i]['available_quantity'];
                                 _aq = (_aq === undefined || _aq === null || _aq === '') ? 0 : _aq;
                                 _stockHtml = '<div class="text-center wsk-cp-stock">' + (Number(_aq) <= 0
-                                    ? PosnicPro.i18n.t('lang_out_of_stock_2', 'Out of stock')
-                                    : Number(_aq) + ' in stock') + '</div>';
+                                    ? '<lang class="lang_out_of_stock_2">Out of stock</lang>'
+                                    : Number(_aq) + ' <lang class="lang_in_stock">in stock</lang>') + '</div>';
                             }
                             /* Tile colour (Loyverse study L2): an item without a real
                                image but with a chosen colour renders a coloured tile
@@ -8367,7 +8367,7 @@ PosnicPro.sales.itemsMenu = {
            product shot, and it must not be framed like one. */
         var placeholderClass = rows[0]['image'] === 'item.svg' ? ' wsk-cp-img-placeholder' : '';
         var stockHtml = tracked
-            ? '<div class="text-center wsk-cp-stock">' + stock + ' in stock</div>' : '';
+            ? '<div class="text-center wsk-cp-stock">' + stock + ' <lang class="lang_in_stock">in stock</lang></div>' : '';
         /*
          * The group id is on the tile as DATA, not only inside the onclick.
          * The hover path finds the tile first and has to ask it what family it
