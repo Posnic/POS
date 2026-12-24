@@ -68,8 +68,7 @@ const liveCookie = (token) => {
 /* A token is bound to a credential the browser already has but JavaScript
    cannot read. The browser learns only the derived value in a CORS-exposed
    response header and reflects it on its next write. */
-const credentialFor = (req) => {
-  const cookie = req.cookies && req.cookies.jwt;
+const credentialFor = (req, cookie = req.cookies?.jwt) => {
   if (cookie && liveCookie(cookie)) return `jwt:${cookie}`;
   if (req.session && req.session.userId && req.sessionID) return `session:${req.sessionID}`;
   return null;
@@ -93,8 +92,8 @@ const matches = (actual, expected) => {
  * carry the reflected token. This is deliberately after the session middleware
  * so session-only logins have a credential to bind to.
  */
-const protect = (req, res, next) => {
-  const credential = credentialFor(req);
+const protect = (req, res, next, cookie = req.cookies?.jwt) => {
+  const credential = credentialFor(req, cookie);
   if (!credential) return next();
 
   const expected = tokenFor(credential);
