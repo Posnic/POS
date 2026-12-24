@@ -2610,6 +2610,9 @@
   "Receipt sharing is unavailable. Configure receipt file storage before sending an SMS bill.": [
     "src/models/setting.model.js"
   ],
+  "Receipt unavailable.": [
+    "src/controllers/whatsapp.controller.js"
+  ],
   "Receive this purchase in Purchases. Stock is recorded separately.": [
     "src/models/receiving.model.js"
   ],
@@ -3942,6 +3945,9 @@
   ],
   "Use a paired handset and a current print request.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Use a short invoice message with only the listed fields. The PDF or link is added automatically.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Use an invoice caption of 1 to 1024 characters.": [
     "src/controllers/whatsapp.controller.js"

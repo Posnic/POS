@@ -32,7 +32,7 @@ function setup() {
     post(payload, cb, failure) {
       writes.push({ payload, cb, failure });
     },
-    whatsapp: { init() {}, loadWhatsAppReceipt() {} },
+    whatsapp: { init() {}, loadWhatsAppReceipt() {}, loadTemplates() {} },
     credit: { load() {} },
     cashback: { load() {} },
   };

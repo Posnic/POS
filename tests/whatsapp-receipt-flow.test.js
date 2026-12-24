@@ -78,10 +78,13 @@ test('invoice remains separate from searchable captions and stale replies cannot
  panel.prop('open',true).trigger('toggle');
  search.val('12 sh').trigger('input').trigger($.Event('keydown',{key:'Enter'}));
  assert.equal($('#customer_sms_message').val(),'Thanks 12');
- assert.equal($('#customer_sms_message').prop('readOnly'),true);
+ assert.equal($('#customer_sms_message').prop('readOnly'),false);
+ $('#customer_sms_message').val('Once only').trigger('input');
  w.sendReceipt();
  const payload=JSON.parse(requests[0][0].data);
- assert.equal(payload.template_id,'12');
+ assert.equal(payload.template_id,undefined);
+ assert.equal(payload.message,'Once only');
+ assert.equal(rows[12].message,'Thanks 12');
  assert.equal(payload.sale_id,'new');
  dom.window.close();
 });
