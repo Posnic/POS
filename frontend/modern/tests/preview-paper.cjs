@@ -37,9 +37,15 @@ module.exports=async function previewPaper(page,{db}){
         }),true);
         await page.screenshot({path:folder+'/paper-'+width+'.png'});
     }
+    await page.focus('.sandbox-receipt section');
+    await key('End');
+    await page.waitForFunction(()=>{
+        const region=document.querySelector('.sandbox-receipt section');
+        return region.scrollTop>0 && region.scrollTop+region.clientHeight>=region.scrollHeight-1;
+    });
     await page.emulateMediaType('print');
     const metrics=await page.$eval('.sandbox-receipt',el=>({
-        clipped:[el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
+        clipped:[document.body,el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
             ['auto','scroll','hidden','clip'].includes(getComputedStyle(n).overflowY)).map(n=>n.tagName),
         showFooter:getComputedStyle(el.querySelector('footer')).display!=='none'
     }));

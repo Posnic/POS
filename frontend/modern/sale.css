@@ -1748,6 +1748,7 @@
 .modern-sale .sandbox-receipt {
     inline-size:min(30rem,92vw); box-sizing:border-box; overflow-wrap:anywhere;
 }
+.modern-sale .sandbox-receipt > section { display:block; padding:0; overflow:visible; }
 @media screen {
     .modern-sale .sandbox-receipt[open] { display:flex; flex-direction:column; max-height:90dvh; }
     .modern-sale .sandbox-receipt > section { overflow:auto; overscroll-behavior:contain; padding-inline-end:.5rem; }
@@ -1762,6 +1763,7 @@
 .modern-sale .sandbox-receipt dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale .sandbox-receipt footer { display:flex; justify-content:flex-end; gap:.65rem; margin-block-start:1.2rem; }
 @media print {
+    :is(html,body):has(.sandbox-receipt[open]) { background:white !important; height:auto; overflow:visible; }
     body:has(.sandbox-receipt[open]) > :not(.modern-sale),
     .modern-sale:has(.sandbox-receipt[open]) > :not(.sandbox-receipt),
     .modern-sale .sandbox-receipt footer { display:none !important; }
