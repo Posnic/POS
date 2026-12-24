@@ -38,6 +38,27 @@ module.exports = async page => {
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+code+'-'+lang+'.png',captureBeyondViewport:false});
         console.log('STATE recovery',code,lang,width,state.theme);
     }
+    const samples=await page.evaluate(async ()=>{
+        const manager=window.PosnicPro.themeManager;
+        const lum=value=>{
+            const [r,g,b]=value.match(/\d+/g).map(channel=>{
+                const v=Number(channel)/255;
+                return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+            });
+            return 0.2126*r+0.7152*g+0.0722*b;
+        };
+        const samples=[];
+        for(const preset of [...Object.keys(manager.presets),'custom']){
+            const overrides=preset==='custom'?{bodyBg:'#fffaee',textPrimary:'#243932'}:{};
+            manager.applyTheme({preset,overrides});
+            const link=getComputedStyle(document.querySelector('main a'));
+            const fg=lum(link.color),bg=lum(link.backgroundColor);
+            samples.push([preset,(Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05)]);
+        }
+        return samples;
+    });
+    assert.deepEqual(samples.filter(([,contrast])=>!(contrast>=4.5)),[]);
+    console.log('STATE recovery link contrast samples',samples.length);
     await page.setJavaScriptEnabled(false);
     try {
         await page.goto(origin+'/public/error-email.html');

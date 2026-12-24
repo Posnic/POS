@@ -7,9 +7,9 @@ html[data-recovery-page] body {
 .recovery img { display:block; width:124px; max-width:100%; margin-block-end:36px }
 .recovery h1 { font-size:clamp(1.65em,4vw,2.15em); line-height:1.14; letter-spacing:-.025em; margin:0 0 16px; text-wrap:balance }
 .recovery p { margin:0 0 28px }
-.recovery a {
+html[data-recovery-page] .recovery a {
     display:inline-flex; align-items:center; gap:20px; min-height:48px; box-sizing:border-box;
-    background:var(--theme-text-primary,#152e42); color:var(--theme-body-bg,#f7f8f6);
+    background:var(--theme-text-primary,#152e42); color:var(--theme-body-bg,#f7f8f6)!important;
     border-radius:8px; padding:8px 18px; font-weight:600; text-decoration:none;
 }
 .recovery a:hover { text-decoration:underline; text-underline-offset:4px }
