@@ -786,12 +786,14 @@ PosnicPro.items = {
         }
         $('#items_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
         PosnicPro.get('items/' + id, function (response) {
+            if (self._openDocId !== String(id)) { return; }
             if (response.type !== 'success') {
                 $('#items_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_item">Could not open this item.</lang></div>');
                 return;
             }
             PosnicPro.items.renderItemDoc(response.data);
         }, function () {
+            if (self._openDocId !== String(id)) { return; }
             $('#items_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_item">Could not open this item.</lang></div>');
         });
     },
@@ -901,11 +903,12 @@ PosnicPro.items = {
        transition machinery writes. */
     loadStockMoves: function (d) {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
-        var nameExact = String(d.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        var itemId = String(d._id || PosnicPro.items._openDocId);
         PosnicPro.get({
             url: 'stocklogs',
-            data: { page: 1, limit: 5, filters: JSON.stringify({ item_name: { $regex: '^' + nameExact + '$', $options: 'i' } }) }
+            data: { page: 1, limit: 5, filters: JSON.stringify({ view_item_id: itemId }) }
         }, function (response) {
+            if (PosnicPro.items._openDocId !== itemId) { return; }
             var list = ((response && response.data) || {}).list || [];
             if (!list.length) {
                 $('#i_doc_moves').html('<div class="text-muted"><lang class="lang_no_stock_movements_yet">No stock movements yet.</lang></div>');
@@ -916,9 +919,15 @@ PosnicPro.items = {
                 + '</tr></thead><tbody>';
             list.forEach(function (r) {
                 var n = Number(r.count) || 0;
+                var ref = String(r.reference || '-');
+                var reference = esc(ref);
+                if (/^(?:[a-f0-9]{64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(ref)) {
+                    reference = '<details><summary style="cursor:pointer">' + ref.slice(0, 6)
+                        + '…' + ref.slice(-4) + '</summary>' + reference + '</details>';
+                }
                 html += '<tr>'
                     + '<td>' + esc(r.process) + '</td>'
-                    + '<td class="q-muted" style="white-space:normal;overflow-wrap:anywhere">' + esc(r.reference || '-') + '</td>'
+                    + '<td class="q-muted" style="white-space:normal;overflow-wrap:anywhere">' + reference + '</td>'
                     + '<td class="text-right" style="color:' + (n < 0 ? 'var(--theme-danger-color, #c0392b)' : 'var(--theme-success-color, #1a7f37)') + ';">'
                     + (n > 0 ? '+' : '') + n + '</td>'
                     + '<td class="text-right q-muted">' + esc(r.opening_balance) + ' \u2192 ' + esc(r.closing_balance) + '</td>'
@@ -929,10 +938,14 @@ PosnicPro.items = {
                lives on Inventory Logs; this door lands there pre-filtered
                to the item (owner: "let him search in inventory logs"). */
             html += '<div style="margin-top:8px; font-size:13px;">'
-                + '<a href="javascript:void(0)" onclick="PosnicPro.stocklogs.openForItem(' + JSON.stringify(String(d.name || '')).replace(/"/g, '&quot;') + ');">'
-                + 'All movements for this item &rarr;</a></div>';
+                + '<a href="#/stocklogs" class="item-all-movements"><lang class="lang_view_all">View All</lang> &rarr;</a></div>';
             $('#i_doc_moves').html(html);
+            $('#i_doc_moves .item-all-movements').on('click', function (event) {
+                event.preventDefault();
+                PosnicPro.stocklogs.openForItem({ id: itemId, name: d.name || '' });
+            });
         }, function () {
+            if (PosnicPro.items._openDocId !== itemId) { return; }
             $('#i_doc_moves').html('<div class="text-muted"><lang class="lang_stock_history_unavailable">Stock history unavailable.</lang></div>');
         });
     },

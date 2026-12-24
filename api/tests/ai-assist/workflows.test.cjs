@@ -5910,6 +5910,68 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
+test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
+  await setMode('read');
+  await item('CK01',{name:'Coke',available_quantity:7,selling_price:40});
+  await item('CK02',{name:'Diet Coke',available_quantity:0});
+  await item('OTHER',{name:'Coke',branch_id:otherBranch,available_quantity:98});
+  await item('OLD',{name:'Coke',is_deleted:true});
+  await item('LIME',{name:'Lime Soda',available_quantity:3});
+  await item('SEVEN',{name:'7 Up',available_quantity:6});
+  const sales=await ask('What are sales today?');
+  assert.equal(sales.intent,'sales');
+  const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
+  for(const question of ['Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
+    'Coke already added?','Is Coke in my item list?','Does Coke exist?','Check if we already have Coke','Do we sell Coke?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/Coke \(SKU CK01\).*7 on hand.*In stock/,question);
+    assert.doesNotMatch(reply.answer,/OTHER|98|OLD|sales|best-selling/i);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  for(const question of ['Coke available?','Coke in stock?','Any Coke left?','do we have any Coke?',
+    'Is there any Coke left?','Do we have any Coke in stock?','any CK01 available?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/Coke.*7 on hand.*In stock/,question);
+  }
+  assert.match((await chat('Have we got 8 Coke?')).answer,/Short by 1/);
+  assert.match((await chat('Do we have 9 Coke available?')).answer,/Short by 2/);
+  assert.match((await chat('Do we have any 7 Up?')).answer,/7 Up.*Available/);
+  assert.match((await chat('Is Diet Coke there?')).answer,/already exists.*0 on hand.*Out of stock/);
+  assert.match((await chat('Do you carry Lime Soda?')).answer,/Lime Soda.*3 on hand/);
+  assert.match((await chat('Is stock available?')).answer,/Which product/);
+  for(const question of ['Does this customer exist?','Any orders left?','Did we sell Coke today?','What features do we have?']){
+    const reply=await chat(question);
+    assert.notEqual(reply.intent,'item_availability',question);
+    assert.doesNotMatch(reply.answer,/CK01|no sellable item/i);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter product follow-ups refresh a single active item without reusing a retired SKU',async()=>{
+  await setMode('read');
+  const id=await item('MINT',{name:'Mint Soda',available_quantity:7,selling_price:40});
+  const lookup=()=>ask('Have we got Mint Soda?');
+  const next=(prior,question)=>post('ask',{conversation_id:prior.conversation_id,question});
+  const initial=await lookup();
+  await db.collection('items').updateOne({_id:id},{$set:{available_quantity:3}});
+  assert.match((await next(initial,'How many are left?')).answer,/Mint Soda.*3 on hand/);
+  assert.match((await next(await lookup(),'Is it available?')).answer,/Mint Soda.*Available/);
+  const price=await next(await lookup(),'What is its price?');
+  assert.equal(price.intent,'price_estimate');assert.match(price.answer,/INR 40\.00/);
+  const old=await lookup();
+  await db.collection('items').updateOne({_id:id},{$set:{is_deleted:true}});
+  await item('MINT',{name:'Replacement Soda',available_quantity:97});
+  const retired=await next(old,'How many are left?');
+  assert.doesNotMatch(retired.answer,/Replacement|97|3 on hand/);assert.ok(!retired.proposal);
+  await item('M1',{name:'Mint Soda'});await item('M2',{name:'Mint Soda'});
+  assert.match((await next(await lookup(),'What is its price?')).answer,/Which item/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  for(const question of ['Have we got Mint Soda?','Mint Soda available?'])
+    await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('offline item additions and existence questions give a manual path without reading the catalog',async()=>{
   await item('HIDDEN42',{name:'Club Soda'});
   cloud=false;subscriptionState='community';
@@ -5918,6 +5980,12 @@ test('offline item additions and existence questions give a manual path without 
   const check=await post('ask',{question:'We have club soda already?',conversation_id:start.conversation_id});
   assert.equal(check.intent,'help');assert.match(check.answer,/Inventory → Items.*club soda/);
   assert.doesNotMatch(check.answer,/HIDDEN42|already exists|on hand/i);
+  for(const question of ['Have we got Club Soda?','Club Soda in stock?']){
+    const manual=await ask(question);
+    assert.equal(manual.intent,'help');assert.equal(manual.cloud_offer,'signup');
+    assert.equal(manual.answer,'Open Inventory → Items and search for “Club Soda”.\nLive catalog checks require Posnic Cloud.');
+    assert.ok(!manual.presentation&&!manual.proposal);
+  }
 });
 test('catalog and catalogue are destinations, not part of the new item name',async()=>{
   for(const spelling of ['catalog','catalogue']){
@@ -20946,7 +21014,10 @@ for (const scenario of ['native plain','native race','native short','plain','rac
     responses.push(await submit(original));
     fault.mock.restore();
     interrupted=await state();
-    assert.equal(responses[0].message,'Simulated interruption',JSON.stringify(responses));
+    // Once the receipt is saved, the operator must not be prompted to collect twice.
+    const expectedMessage=rollback?'Simulated interruption':
+      'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.';
+    assert.equal(responses[0].message,expectedMessage,JSON.stringify(responses));
     if(registered){
       const repo=new (require('../../src/repositories/register.repository'))({
         branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:name=>db.collection(name)
@@ -40779,6 +40850,33 @@ test('standardize names opens an editable review and persists through the native
   if(process.env.NAME_SAVE_REPORT) fs.writeFileSync(process.env.NAME_SAVE_REPORT,JSON.stringify({question,review,endpoint,before:{name:before.name,sku:before.itemid,barcode:before.barcode_id,stock:before.available_quantity},after:{name:after.name,sku:after.itemid,barcode:after.barcode_id,stock:after.available_quantity}},null,2));
 });
 
+test('catalog snapshots detect renamed and removed products outside the alphabetical preview',async()=>{
+  const docs=Array.from({length:203},(_,i)=>({...scope,_id:new ObjectId(),itemid:'GAP'+i,name:'Product '+String(i).padStart(3,'0'),selling_price:null}));
+  const items=db.collection('items');
+  await items.insertMany(docs);
+  const report=await ask('List items without a photo and selling price');
+  const params={report_branch:report.catalog_branch,intent:report.intent,gaps:report.gaps};
+  assert.equal(report.presentation.catalogCount,203);
+  assert.equal(report.presentation.rows.length,50);
+  assert.ok(!report.presentation.itemIds.includes(String(docs[202]._id)));
+  const first=await post('reports/catalog',params);
+  const next={...params,after:first.after};
+  const last=await post('reports/catalog',next);
+  assert.deepEqual(report.pageHashes,[first.pageHash,last.pageHash]);
+  for(const page of [first,last]){
+    const pairs=page.itemIds.map((id,i)=>[id,page.rows[i]]);
+    assert.equal(page.pageHash,require('node:crypto').createHash('sha256').update(JSON.stringify([page.columns,pairs])).digest('hex'));
+  }
+  await items.updateOne({_id:docs[202]._id},{$set:{name:'Renamed product'}});
+  const changed=await post('reports/catalog',next);
+  assert.equal(changed.rows.length,3);
+  assert.notEqual(changed.pageHash,last.pageHash);
+  await items.updateOne({_id:docs[202]._id},{$set:{selling_price:25}});
+  const removed=await post('reports/catalog',next);
+  assert.equal(removed.rows.length,2);
+  assert.notEqual(removed.pageHash,last.pageHash);
+});
+
 test('catalog export retrieves the full scoped result across pages',async()=>{
   await setMode('read');
   const docs=Array.from({length:205},(_,i)=>({...scope,name:'Unpriced '+i,itemid:'SKU-'+i,selling_price:null}));
@@ -40790,6 +40888,8 @@ test('catalog export retrieves the full scoped result across pages',async()=>{
   const params={report_branch:report.catalog_branch,intent:report.intent};
   const first=await post('reports/catalog',params);
   const second=await post('reports/catalog',{...params,after:first.after});
+  assert.equal(report.presentation.catalogCount,205);
+  assert.deepEqual(report.pageHashes,[first.pageHash,second.pageHash]);
   assert.equal(first.rows.length,200);
   assert.equal(second.rows.length,5);
   assert.equal(second.after,null);
@@ -75251,7 +75351,8 @@ test('saved collected tax follows current session restrictions without exposing 
     'access.dashboard.financials':true,'access.dashboard.read':true,
     'access.sales.session_filter':false,'access.report.read':true,
   }});
-  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-120000),sale_process:'Add',payment_status:'Paid',tax_amount:123.45});
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-86400000),sale_process:'Add',payment_status:'Paid',tax_amount:123.45});
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-8*86400000),sale_process:'Add',payment_status:'Paid',tax_amount:99});
   const question='Show tax collected in the last 7 days';
   const result=await post('ask',{question},auth);
   assert.equal(result.intent,'tax',result.answer);

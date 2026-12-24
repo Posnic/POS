@@ -1880,6 +1880,9 @@ class RegisterRepository {
     previous,
     stock,
     editToken,
+    sourceProcess,
+    sourceRegisterId,
+    partial,
   }) {
     const sale = new ObjectId(saleId);
     const collection = await this.model.getCollection(registerId ? 'cashregister' : 'sales');
@@ -1895,17 +1898,51 @@ class RegisterRepository {
           }
         : { _id: sale, sale_process: 'Hold', payment_status: 'Unpaid' }),
     };
+    // An unpaid order can survive close. Its pending row stays on that
+    // immutable shift. A payment in the same shift replaces just that row.
+    const ids = [sale, String(sale)];
+    const pending = {
+      register_paymentmode: 'Pending',
+      $or: [{ sales_id: { $in: ids } }, { sale_id: { $in: ids } }],
+    };
+    const replace = Boolean(sourceRegisterId && String(sourceRegisterId) === String(registerId));
+    if (sourceRegisterId) {
+      const origin = await collection.findOne(
+        {
+          _id: new ObjectId(sourceRegisterId),
+          branch_id: branchId,
+          license: licenseId,
+          register_status: replace ? REGISTER_STATUS.OPENED : REGISTER_STATUS.CLOSED,
+        },
+        { projection: { register_sales: 1 } }
+      );
+      const rows = origin?.register_sales?.filter(
+        (row) => sale.equals(row.sales_id) || sale.equals(row.sale_id)
+      );
+      if (rows?.length !== 1 || rows[0].register_paymentmode !== 'Pending')
+        throw Object.assign(
+          new Error('Check the original register and pending order before collecting payment.'),
+          { statusCode: 409 }
+        );
+    }
     const attempt = new ObjectId().toHexString();
     if (stock)
       Object.assign(stock.audit, { attempt, document: scope._id, register: Boolean(registerId) });
     const lock = { sale, attempt, entry, stock, previous: previous || null, started: new Date() };
     if (editToken) lock.editToken = editToken;
+    if (sourceProcess) lock.sourceProcess = sourceProcess;
+    if (replace) lock.replacePending = true;
+    if (partial) lock.partial = true;
     const claimed = await collection.updateOne(
       {
         ...scope,
         'parked_checkout_locks.sale': { $ne: sale },
-        'register_sales.sales_id': { $nin: [sale, String(sale)] },
-        'register_sales.sale_id': { $nin: [sale, String(sale)] },
+        ...(replace
+          ? { register_sales: { $elemMatch: pending } }
+          : {
+              'register_sales.sales_id': { $nin: ids },
+              'register_sales.sale_id': { $nin: ids },
+            }),
       },
       {
         ...(registerId ? { $currentDate: { updated_date: true } } : {}),
@@ -2044,7 +2081,9 @@ class RegisterRepository {
         }
       : null;
     const push = {};
-    if (committed && registered) push.register_sales = lock.entry;
+    const replace = committed && registered && lock.replacePending;
+    const ids = [lock.sale, String(lock.sale)];
+    if (committed && registered && !replace) push.register_sales = lock.entry;
     if (marker) push.parked_stock_cleanup = marker;
     const result = await collection.updateOne(
       {
@@ -2053,13 +2092,34 @@ class RegisterRepository {
         license: session.license,
         ...(registered ? { register_status: REGISTER_STATUS.OPENED } : {}),
         'parked_checkout_locks.attempt': lock.attempt,
+        ...(replace
+          ? {
+              register_sales: {
+                $elemMatch: {
+                  register_paymentmode: 'Pending',
+                  $or: [{ sales_id: { $in: ids } }, { sale_id: { $in: ids } }],
+                },
+              },
+            }
+          : {}),
       },
       {
-        ...(registered ? { $currentDate: { updated_date: true } } : {}),
         $pull: { parked_checkout_locks: { attempt: lock.attempt } },
         $inc: { payment_correction_revision: 1 },
+        $currentDate: { updated_date: true },
+        ...(replace ? { $set: { 'register_sales.$[pending]': lock.entry } } : {}),
         ...(Object.keys(push).length ? { $push: push } : {}),
-      }
+      },
+      replace
+        ? {
+            arrayFilters: [
+              {
+                'pending.register_paymentmode': 'Pending',
+                $or: [{ 'pending.sales_id': { $in: ids } }, { 'pending.sale_id': { $in: ids } }],
+              },
+            ],
+          }
+        : {}
     );
     if (!result.modifiedCount)
       throw new Error('Check the saved payment and register before retrying.');
@@ -2080,9 +2140,9 @@ class RegisterRepository {
     if (!saved) return;
     if (saved.parked_checkout_attempt === lock.attempt) {
       if (
-        saved.payment_status !== 'Paid' ||
+        saved.payment_status !== (lock.partial ? 'Partialy Paid' : 'Paid') ||
         (session.register_status && saved.cashregister_id !== String(session._id)) ||
-        saved.sales_total !== lock.entry.register_amount ||
+        (lock.partial ? saved.partial_balance : saved.sales_total) !== lock.entry.register_amount ||
         saved.payment_mode !== lock.entry.register_paymentmode
       )
         return;
@@ -2091,11 +2151,12 @@ class RegisterRepository {
     } else if (Date.now() - lock.started.getTime() >= PARKED_TIMEOUT_MS) {
       // Fence a stalled writer before releasing its reservation. Any delayed
       // save still requires the original attempt value in its write predicate.
-      if (saved.sale_process === 'Hold') {
+      const sourceProcess = lock.sourceProcess || 'Hold';
+      if (saved.sale_process === sourceProcess && saved.payment_status === 'Unpaid') {
         const fenced = await sales.updateOne(
           {
             ...key,
-            sale_process: 'Hold',
+            sale_process: sourceProcess,
             payment_status: 'Unpaid',
             parked_checkout_attempt: lock.previous,
           },
@@ -2110,7 +2171,7 @@ class RegisterRepository {
         await sales.updateOne(
           {
             ...key,
-            sale_process: 'Hold',
+            sale_process: sourceProcess,
             payment_status: 'Unpaid',
             captain_edit_token: lock.editToken,
           },
