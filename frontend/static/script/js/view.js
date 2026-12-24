@@ -29,6 +29,7 @@ $("#checkall").click(function () {
     }
 });
 $(function () {
+    PosnicPro.bindHeaderFilter('add', $('#dropdownMenuButton'), $('#header_add_list'), 'a.dropdown-item');
     PosnicPro.getBranchDropdownOption();
     PosnicPro.getBranchTaxList();
 });
