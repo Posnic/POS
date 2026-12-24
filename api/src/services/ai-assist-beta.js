@@ -90,7 +90,12 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
     if (fallback && Array.isArray(documents)) {
       const retrieval = require('./ask-posnic-retrieval');
       const matches = retrieval.rank(documents, question);
-      if (matches.length)
+      if (
+        matches.length &&
+        (matches[0].exact ||
+          matches[0].manual ||
+          !require('./assist-directory').needsDirections(question))
+      )
         return {
           answer: retrieval.excerptAnswer(matches),
           mode: 'retrieval',

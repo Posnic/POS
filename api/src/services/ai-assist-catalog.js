@@ -262,8 +262,12 @@ function parse(question) {
   if (fieldRequest) {
     const kind = /cost|purchase|buying/i.test(fieldRequest[1]) ? 'cost' : 'price';
     const [, , sku, value] = fieldRequest;
-    if (sku && value && !/^\d/.test(value)) return pricedSku(kind, sku, value);
+    if (sku && value && !/^\d/.test(value)) return pricedItem(kind, sku, value);
     return { kind, priceIntake: true, sku, value };
+  }
+  if (!taxSuffix) {
+    const named = namedPriceRequest(setupRequest);
+    if (named) return named;
   }
   // Extract the field before resolving the product. Never fall through to a sale price edit.
   const costRequest =
@@ -758,6 +762,8 @@ async function lookup(db, req, op, allowChoice = false) {
           : 'No item with that exact name exists in this outlet.'
       );
     }
+    if (op.selectedItemId && op.selectedItemId !== String(matches[0]._id))
+      fail('The selected product changed. Ask for a new price review.', 409);
     if (op.kind === 'cost') {
       const product = matches[0];
       if (
@@ -809,6 +815,7 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
   return {
     intent: 'catalog_existing',
     catalogItemName: item.name,
+    catalog_branch: String(req.tenantContext.branchId),
     answer,
     conversation_id,
     itemId: String(item._id),
@@ -991,15 +998,50 @@ async function resumeAvailability(req, question) {
   };
 }
 
+// Parse the field separately so "the price of ..." and pronouns cannot become
+// literal product names. Leave a currency-free amount for outlet resolution.
+function namedPriceRequest(text) {
+  const request =
+    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:to|at)\s+((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
+      text
+    );
+  if (!request) return;
+  const prefix =
+    /^(?:the )?((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost) (?:of|for|on) (.+)$/i.exec(
+      request[1]
+    );
+  const suffix =
+    /^(.+?) ((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost)$/i.exec(
+      request[1]
+    );
+  if (!prefix && !suffix) return;
+  const field = prefix ? prefix[1] : suffix[2];
+  const target = (prefix ? prefix[2] : suffix[1]).trim();
+  if (target.length > 200 || /[<>\r\n]/.test(target)) return;
+  const kind = /cost|purchase|buying/i.test(field) ? 'cost' : 'price';
+  const value = request[2].trim().replace(/^(\d+(?:\.\d+)?)\s*(rs\.?|inr|rupees?)$/i, 'INR $1');
+  const sku = /^sku ([\w-]{1,64})$/i.exec(target)?.[1];
+  if (/^(?:it|its|this|that|(?:this|that|the) (?:item|product))$/i.test(target))
+    return { kind, priceIntake: true, previousItem: true, value };
+  if (/^\d/.test(value))
+    return { kind, priceIntake: true, sku, target: sku ? undefined : target, value };
+  return pricedItem(kind, sku, value, target);
+}
+
 // Use the catalog's amount and currency parser for both fields. The requested
 // field remains fixed even if the next message contains only a number.
-function pricedSku(kind, sku, value) {
+function pricedItem(kind, sku, value, name) {
   const match = /^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,2})?)$/i.exec(value);
-  if (!match || !/^[\w-]{1,64}$/.test(sku)) return null;
+  if (!match || (!sku && !name) || (sku && !/^[\w-]{1,64}$/.test(sku))) return null;
   const token = match[1].toUpperCase();
   const currency = aliases.get(token) || token;
   if (currency !== '$' && !knownCurrencies.has(currency)) return null;
-  return { kind, sku, name: 'SKU ' + sku, currency, amount: Number(match[2]) };
+  return {
+    kind,
+    ...(sku ? { sku, name: 'SKU ' + sku } : { name }),
+    currency,
+    amount: Number(match[2]),
+  };
 }
 
 async function resumePrice(req, question) {
@@ -1043,8 +1085,36 @@ async function priceInput(req, db, question, op) {
     fail('The outlet currency changed. Start the price change again.', 409);
   const field = op.kind === 'cost' ? 'purchase cost' : 'selling price';
   const value = op.value && (/^\d/.test(op.value) ? currency + ' ' + op.value : op.value);
-  if (op.sku && value) {
-    const edit = pricedSku(op.kind, op.sku, value);
+  let selectedItemId;
+  if (op.previousItem && req.body.conversation_id) {
+    const last = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    const id =
+      last?.intent === 'item_availability'
+        ? last.catalogTargetId
+        : ['catalog_saved', 'catalog_existing'].includes(last?.intent)
+          ? last.itemId
+          : null;
+    if (last?.catalog_branch === String(scope.branch_id) && /^[a-f0-9]{24}$/i.test(id)) {
+      const selected = await db.collection('items').findOne(
+        {
+          ...scope,
+          ...activeCatalog(),
+          ...(await require('./demo-data').filter(req.tenantContext)),
+          _id: new ObjectId(id),
+        },
+        { projection: { itemid: 1 } }
+      );
+      if (selected && /^[\w-]{1,64}$/.test(String(selected.itemid ?? ''))) {
+        op = { ...op, sku: String(selected.itemid) };
+        selectedItemId = String(selected._id);
+      }
+    }
+  }
+  if ((op.sku || op.target) && value) {
+    const edit = pricedItem(op.kind, op.sku, value, op.target);
+    if (edit && selectedItemId) edit.selectedItemId = selectedItemId;
     if (!edit) fail('Check the SKU, amount and currency.');
     return { edit };
   }
@@ -2321,7 +2391,7 @@ async function applyReview(req, id, automatic) {
             op.taxRate +
             (op.useDefaultTax ? '% default tax.' : '% tax.')
           : op.name + ' created.',
-    ...(itemId ? { itemId } : {}),
+    ...(itemId ? { itemId, catalog_branch: String(scope.branch_id) } : {}),
     ...(op.kind === 'tax' ? { taxId: result.data } : {}),
   };
   const audit = { proposal: id, kind: op.kind, itemId, automatic };

@@ -1076,7 +1076,12 @@ class AskPosnicController {
       // In a list of report dimensions, "daily" and "weekday" describe grouping.
       // Explicit schedule verbs or delivery details cannot match this closed grammar.
       const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
-      if (req.assistAccess.cloud && !requestedViews && schedules.managementRequest(question)) {
+      // An exact page lookup needs help access, not a read of saved schedules.
+      const checkSchedules =
+        req.assistAccess.cloud &&
+        !requestedViews &&
+        !require('../services/assist-directory').pageDirections(question);
+      if (checkSchedules && schedules.managementRequest(question)) {
         if (!isOwner(req))
           return res
             .status(403)
@@ -1087,8 +1092,7 @@ class AskPosnicController {
           data: await schedules.managementSummary(await scheduleDisplayContext(req), question),
         });
       }
-      const scheduleDraft =
-        req.assistAccess.cloud && !requestedViews && schedules.setupFromQuestion(question);
+      const scheduleDraft = checkSchedules && schedules.setupFromQuestion(question);
       if (scheduleDraft) {
         if (['replenishment', 'stockout_alert'].includes(scheduleDraft.report) && isOwner(req)) {
           const { branch } = await require('../utils/branch-access').context(req);
@@ -3436,7 +3440,11 @@ class AskPosnicController {
         }
         // An explicitly irrelevant source must not become an answer just because
         // retrieval found a keyword match. Keep the evidence checks intact.
-        if (reason === 'unsupported') matches = [];
+        if (
+          reason === 'unsupported' ||
+          (!answer && require('../services/assist-directory').needsDirections(question))
+        )
+          matches = [];
         if (!answer && matches.length) answer = excerptAnswer(matches);
         let hostedKnowledge;
         if (!answer && !matches.length && reason !== 'unsupported') {
