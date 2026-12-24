@@ -907,7 +907,7 @@ function renderSale(sale, options = {}, renderer) {
   if (sale.roundOff) r.pair('Round off', money(sale.roundOff));
 
   // Keep the same digit size as Subtotal. Hardware tests have no design.
-  const layouts = sale.receipt_designs?.layouts ?? sale.receiptDocument?.receipt_designs?.layouts;
+  const layouts = sale.receiptDocument?.receipt_designs?.layouts;
   const layout = layouts?.[r.paper] ?? (String(r.paper) === '112' ? layouts?.['80'] : undefined);
   const totals = Array.isArray(layout?.blocks) && layout.blocks.find(block => block?.type === 'totals');
   r.rule('=');

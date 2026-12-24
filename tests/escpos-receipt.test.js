@@ -186,7 +186,7 @@ test('thermal totals use normal size and respect explicit emphasis on each roll'
     for (const bold of [undefined, false, true]) {
       const sale = { ...SALE, subTotal: 45, total: 47.25, payments: [{ label: 'Cash', amount: 47.25 }], taxes: [{ label: 'Tax', amount: 2.25 }] };
       if (bold !== undefined) {
-        sale.receipt_designs = { layouts: { [paperWidth]: { blocks: [{ type: 'totals', bold }] } } };
+        sale.receiptDocument = { receipt_designs: { layouts: { [paperWidth]: { blocks: [{ type: 'totals', bold }] } } } };
       }
       const { lines, wide, emphasized } = decode(renderSale(sale, { paperWidth }));
       const index = lines.findIndex(line => line.startsWith('TOTAL'));
