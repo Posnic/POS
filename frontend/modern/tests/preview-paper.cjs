@@ -30,6 +30,11 @@ module.exports=async function previewPaper(page,{db}){
     for(const width of [1366,320]){
         await page.setViewport({width,height:width===320?568:768});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(await page.$eval('.sandbox-receipt',el=>{
+            const btn=el.querySelector('footer .primary');
+            return document.activeElement===btn && btn.getBoundingClientRect().bottom<=innerHeight &&
+                el.scrollWidth<=el.clientWidth && el.querySelector('section').scrollWidth<=el.querySelector('section').clientWidth;
+        }),true);
         await page.screenshot({path:folder+'/paper-'+width+'.png'});
     }
     await page.emulateMediaType('print');
