@@ -10,6 +10,7 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');
         const denied=process.argv.includes('--line-denied');
         const quickEditOff=process.argv.includes('--line-disabled');
@@ -18,13 +19,13 @@ async function run(){
         }});
         if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{sale_quick_edit_enable:false}});
-        if(process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(scanSeller || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
         const keySearch=process.argv.includes('--key-search');
         const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
-        if(salesTeam)await salesTeam.seed(fixture.db);
+        if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
@@ -49,6 +50,11 @@ async function run(){
         await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(scanSeller){
+            process.env.DEMO_MODE='true';
+            await require('./seller-scanner.cjs')(page,fixture);
+            return;
+        }
         if(process.argv.includes('--classic-fields')){
             await require('./classic-fields.cjs')(page,fixture);
             return;

@@ -95,7 +95,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
-    if(get('#seller-selection .seller-trigger')){
+    const acceptsBadge=!!get('#seller-selection .seller-trigger');
+    if(acceptsBadge){
         actions.push(['page:keyboard-sale.seller',t('lang_salesperson','Salesperson'),'#seller-selection .seller-trigger']);
         defaults.set('page:keyboard-sale.seller','Alt+T');
     }
@@ -136,6 +137,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     function fitSearch(){
         if(signal.aborted)return;
         const exact=barcodeMode?.getAttribute('aria-pressed')==='true';
+        const badgeHint=acceptsBadge && active() && (exact
+            ? t('lang_scan_badge_barcode','Scan a barcode or seller badge')
+            : t('lang_scan_badge_item','Scan an item or seller badge, or type an item name'));
+        if(badgeHint)search.setAttribute('aria-description',badgeHint);
+        else search.removeAttribute('aria-description');
         const full=exact ? t('lang_modern_scan',t('lang_barcode_title','Scan or type a barcode'))
             : active() ? t('lang_scan_search',t('lang_search_or_scan_barcode','Scan or type an item name')) : placeholder;
         if(!active()){
@@ -150,7 +156,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         context.font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(' ');
         const short=exact?t('lang_barcode_title','Barcode'):t('lang_search_products','Search products');
         const compact=exact?short:t('lang_search','Search');
-        search.placeholder=[full,short].find(text=>context.measureText(text).width<=available)||compact;
+        search.placeholder=[badgeHint,full,short].find(text=>text && context.measureText(text).width<=available)||compact;
     }
     const sizing=new ResizeObserver(fitSearch);
     sizing.observe(search,{box:'border-box'});
