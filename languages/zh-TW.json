@@ -6267,5 +6267,22 @@
   "lang_supplier_invoices_and_payments": "供應商 · 發票 + 付款",
   "lang_system_payment": "系統 &amp; 付款",
   "lang_modern_customer_saved_now": "客戶資料會立即儲存，即使取消銷售也會保留。",
-  "lang_modern_customer_unconfirmed": "無法確認是否已儲存。請先搜尋客戶，再決定是否重試。"
+  "lang_modern_customer_unconfirmed": "無法確認是否已儲存。請先搜尋客戶，再決定是否重試。",
+  "lang_choose_seller": "選擇銷售員",
+  "lang_seller_query": "姓名、代碼或識別證",
+  "lang_seller_me": "我",
+  "lang_seller_scheduled": "已排班",
+  "lang_seller_required": "必須指定銷售員 · 收銀員保持登入。",
+  "lang_seller_optional": "收銀員保持登入。",
+  "lang_seller_unassign": "暫不指派",
+  "lang_move": "移動",
+  "lang_seller_replace": "將 {previous} 換成 {next} 嗎？",
+  "lang_seller_none": "未指派",
+  "lang_seller_check": "確認銷售員",
+  "lang_seller_invalid": "銷售員不存在或已停用，請重新選擇。",
+  "lang_seller_unavailable": "無法使用銷售團隊，請重新載入銷售頁面。",
+  "lang_seller_inactive": "原銷售員已停用，請重新選擇。",
+  "lang_seller_short_query": "姓名、代碼或識別證",
+  "lang_scan_badge_item": "掃描商品或識別證，或輸入商品名稱",
+  "lang_scan_badge_barcode": "掃描條碼或識別證"
 }

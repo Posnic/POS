@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Dobavljač · Fakture + Плаћања",
   "lang_system_payment": "Sistem &amp; Plaćanje",
   "lang_modern_customer_saved_now": "Купац ће бити сачуван одмах и остаће сачуван чак и ако откажете продају.",
-  "lang_modern_customer_unconfirmed": "Чување није потврђено. Потражите купца пре него што покушате поново."
+  "lang_modern_customer_unconfirmed": "Чување није потврђено. Потражите купца пре него што покушате поново.",
+  "lang_choose_seller": "Изабери продавца",
+  "lang_seller_query": "Име, код или картица",
+  "lang_seller_me": "Ја",
+  "lang_seller_scheduled": "У смени",
+  "lang_seller_required": "Потребан је продавац · Касир остаје пријављен.",
+  "lang_seller_optional": "Касир остаје пријављен.",
+  "lang_seller_unassign": "Остави недодељено",
+  "lang_move": "Помери",
+  "lang_seller_replace": "Заменити {previous} са {next}?",
+  "lang_seller_none": "Недодељено",
+  "lang_seller_check": "Провери продавца",
+  "lang_seller_invalid": "Непознат или неактиван продавац. Изаберите поново.",
+  "lang_seller_unavailable": "Тим није доступан. Поново учитајте продају.",
+  "lang_seller_inactive": "Претходни продавац није активан. Изаберите поново.",
+  "lang_seller_short_query": "Име, код или картица",
+  "lang_scan_badge_item": "Скенирајте производ или картицу или упишите назив производа",
+  "lang_scan_badge_barcode": "Скенирајте бар-код или картицу"
 }

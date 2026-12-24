@@ -6345,5 +6345,22 @@
   "lang_supplier_invoices_and_payments": "සැපයුම්කරු · ඉන්වොයිසි + ගෙවීම්",
   "lang_system_payment": "පද්ධතිය &amp; ගෙවීම",
   "lang_modern_customer_saved_now": "පාරිභෝගික තොරතුරු දැන්ම සුරැකේ. විකිණීම අවලංගු කළත් එම තොරතුරු පවතී.",
-  "lang_modern_customer_unconfirmed": "සුරැකීම තහවුරු කළ නොහැකි විය. නැවත උත්සාහ කිරීමට පෙර පාරිභෝගිකයා සොයන්න."
+  "lang_modern_customer_unconfirmed": "සුරැකීම තහවුරු කළ නොහැකි විය. නැවත උත්සාහ කිරීමට පෙර පාරිභෝගිකයා සොයන්න.",
+  "lang_choose_seller": "විකුණුම්කරු තෝරන්න",
+  "lang_seller_query": "නම, කේතය හෝ ලාංඡනය",
+  "lang_seller_me": "මම",
+  "lang_seller_scheduled": "සේවා මුරයේ",
+  "lang_seller_required": "විකුණුම්කරු අවශ්‍යයි · මුදල් අයකැමි පද්ධතියට පිවිස සිටී.",
+  "lang_seller_optional": "මුදල් අයකැමි පද්ධතියට පිවිස සිටී.",
+  "lang_seller_unassign": "පවරන්නේ නැතිව තබන්න",
+  "lang_move": "ගෙනයන්න",
+  "lang_seller_replace": "{previous} වෙනුවට {next} තෝරන්නද?",
+  "lang_seller_none": "පවරා නැත",
+  "lang_seller_check": "විකුණුම්කරු පරීක්ෂා කරන්න",
+  "lang_seller_invalid": "විකුණුම්කරු නොදන්නා හෝ අක්‍රිය අයෙකි. නැවත තෝරන්න.",
+  "lang_seller_unavailable": "විකුණුම් කණ්ඩායම නොමැත. විකිණීම නැවත පූරණය කරන්න.",
+  "lang_seller_inactive": "පෙර විකුණුම්කරු අක්‍රියයි. නැවත තෝරන්න.",
+  "lang_seller_short_query": "නම, කේතය හෝ ලාංඡනය",
+  "lang_scan_badge_item": "භාණ්ඩය හෝ ලාංඡනය ස්කෑන් කරන්න හෝ භාණ්ඩයේ නම ලියන්න",
+  "lang_scan_badge_barcode": "තීරු කේතය හෝ ලාංඡනය ස්කෑන් කරන්න"
 }

@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Toimittaja · Laskut + Maksut",
   "lang_system_payment": "Järjestelmä &amp; Maksu",
   "lang_modern_customer_saved_now": "Asiakas tallennetaan heti ja tiedot säilyvät, vaikka peruisit myynnin.",
-  "lang_modern_customer_unconfirmed": "Tallennusta ei voitu vahvistaa. Hae asiakasta ennen kuin yrität uudelleen."
+  "lang_modern_customer_unconfirmed": "Tallennusta ei voitu vahvistaa. Hae asiakasta ennen kuin yrität uudelleen.",
+  "lang_choose_seller": "Valitse myyjä",
+  "lang_seller_query": "Nimi, koodi tai tunniste",
+  "lang_seller_me": "Minä",
+  "lang_seller_scheduled": "Työvuorossa",
+  "lang_seller_required": "Myyjä vaaditaan · Kassahenkilö pysyy kirjautuneena.",
+  "lang_seller_optional": "Kassahenkilö pysyy kirjautuneena.",
+  "lang_seller_unassign": "Jätä määrittämättä",
+  "lang_move": "Siirry",
+  "lang_seller_replace": "Korvataanko {previous} henkilöllä {next}?",
+  "lang_seller_none": "Ei määritetty",
+  "lang_seller_check": "Tarkista myyjä",
+  "lang_seller_invalid": "Tuntematon tai passiivinen myyjä. Valitse uudelleen.",
+  "lang_seller_unavailable": "Myyntitiimi ei ole käytettävissä. Lataa myynti uudelleen.",
+  "lang_seller_inactive": "Edellinen myyjä ei ole aktiivinen. Valitse uudelleen.",
+  "lang_seller_short_query": "Nimi, koodi tai tunniste",
+  "lang_scan_badge_item": "Skannaa tuote tai tunniste tai kirjoita tuotteen nimi",
+  "lang_scan_badge_barcode": "Skannaa viivakoodi tai tunniste"
 }

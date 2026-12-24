@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Leverandør · Fakturaer + Betalinger",
   "lang_system_payment": "Systemet &amp; Betaling",
   "lang_modern_customer_saved_now": "Kunden gemmes nu og forbliver gemt, selvom du annullerer salget.",
-  "lang_modern_customer_unconfirmed": "Vi kunne ikke bekræfte, at kunden blev gemt. Søg efter kunden, før du prøver igen."
+  "lang_modern_customer_unconfirmed": "Vi kunne ikke bekræfte, at kunden blev gemt. Søg efter kunden, før du prøver igen.",
+  "lang_choose_seller": "Vælg sælger",
+  "lang_seller_query": "Navn, kode eller kort",
+  "lang_seller_me": "Mig",
+  "lang_seller_scheduled": "På vagt",
+  "lang_seller_required": "Sælger påkrævet · Kassemedarbejderen forbliver logget ind.",
+  "lang_seller_optional": "Kassemedarbejderen forbliver logget ind.",
+  "lang_seller_unassign": "Lad stå uden sælger",
+  "lang_move": "Flyt",
+  "lang_seller_replace": "Erstat {previous} med {next}?",
+  "lang_seller_none": "Ikke tildelt",
+  "lang_seller_check": "Tjek sælger",
+  "lang_seller_invalid": "Ukendt eller inaktiv sælger. Vælg igen.",
+  "lang_seller_unavailable": "Salgsteam utilgængeligt. Genindlæs salget.",
+  "lang_seller_inactive": "Tidligere sælger inaktiv. Vælg igen.",
+  "lang_seller_short_query": "Navn, kode eller kort",
+  "lang_scan_badge_item": "Scan vare eller kort, eller skriv varenavn",
+  "lang_scan_badge_barcode": "Scan stregkode eller kort"
 }

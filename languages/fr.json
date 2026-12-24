@@ -6347,5 +6347,22 @@
   "lang_supplier_invoices_and_payments": "Fournisseur · Factures + Paiements",
   "lang_system_payment": "Système &amp; Paiement",
   "lang_modern_customer_saved_now": "Le client sera enregistré immédiatement et sa fiche sera conservée même si vous annulez la vente.",
-  "lang_modern_customer_unconfirmed": "Enregistrement non confirmé. Recherchez le client avant de réessayer."
+  "lang_modern_customer_unconfirmed": "Enregistrement non confirmé. Recherchez le client avant de réessayer.",
+  "lang_choose_seller": "Choisir le vendeur",
+  "lang_seller_query": "Nom, code ou badge",
+  "lang_seller_me": "Moi",
+  "lang_seller_scheduled": "De service",
+  "lang_seller_required": "Vendeur requis · La session de caisse reste ouverte.",
+  "lang_seller_optional": "La session de caisse reste ouverte.",
+  "lang_seller_unassign": "Ne pas attribuer",
+  "lang_move": "Naviguer",
+  "lang_seller_replace": "Remplacer {previous} par {next} ?",
+  "lang_seller_none": "Non attribué",
+  "lang_seller_check": "Vérifier le vendeur",
+  "lang_seller_invalid": "Vendeur inconnu ou inactif. Choisissez à nouveau.",
+  "lang_seller_unavailable": "Équipe indisponible. Rechargez la vente.",
+  "lang_seller_inactive": "Vendeur précédent inactif. Choisissez à nouveau.",
+  "lang_seller_short_query": "Nom, code ou badge",
+  "lang_scan_badge_item": "Scannez un article ou un badge, ou saisissez le nom de l’article",
+  "lang_scan_badge_barcode": "Scannez un code-barres ou un badge"
 }

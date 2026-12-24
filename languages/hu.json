@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Beszállító · Számlák + Fizetések",
   "lang_system_payment": "Rendszer &amp; Fizetés",
   "lang_modern_customer_saved_now": "A vevő adatait azonnal mentjük, és az értékesítés megszakításakor is megmaradnak.",
-  "lang_modern_customer_unconfirmed": "A mentés nem igazolható. Újabb próbálkozás előtt keressen rá a vevőre."
+  "lang_modern_customer_unconfirmed": "A mentés nem igazolható. Újabb próbálkozás előtt keressen rá a vevőre.",
+  "lang_choose_seller": "Eladó kiválasztása",
+  "lang_seller_query": "Név, kód vagy kártya",
+  "lang_seller_me": "Én",
+  "lang_seller_scheduled": "Beosztva",
+  "lang_seller_required": "Eladó megadása kötelező · A pénztáros bejelentkezve marad.",
+  "lang_seller_optional": "A pénztáros bejelentkezve marad.",
+  "lang_seller_unassign": "Maradjon üresen",
+  "lang_move": "Mozgatás",
+  "lang_seller_replace": "{previous} helyett {next} legyen?",
+  "lang_seller_none": "Nincs hozzárendelve",
+  "lang_seller_check": "Eladó ellenőrzése",
+  "lang_seller_invalid": "Ismeretlen vagy inaktív eladó. Válasszon újra.",
+  "lang_seller_unavailable": "A csapat nem elérhető. Töltse újra az eladást.",
+  "lang_seller_inactive": "Az előző eladó inaktív. Válasszon újra.",
+  "lang_seller_short_query": "Név, kód vagy kártya",
+  "lang_scan_badge_item": "Olvassa be a terméket vagy kártyát, vagy írja be a termék nevét",
+  "lang_scan_badge_barcode": "Olvassa be a vonalkódot vagy a kártyát"
 }

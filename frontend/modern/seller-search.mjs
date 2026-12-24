@@ -1,7 +1,9 @@
+import { pickerLabels } from './seller.labels.mjs';
 // Keep the input focused for both scanners and keyboards. The shared picker
 // owns identity, permission checks, confirmation and barcode resolution.
 let sequence=0;
 export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
+    const sellerText=pickerLabels(t);
     const id='seller-options-'+(++sequence);
     const node=(tag,text='',cls='')=>{
         const el=document.createElement(tag);
@@ -11,7 +13,7 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
     };
     picker.classList.add('seller-search');
     const header=picker.querySelector('header');
-    const title=t('lang_choose_seller','Choose salesperson');
+    const title=sellerText.choose_seller;
     header.querySelector('strong').textContent=title;
     picker.setAttribute('aria-label',title);
     const cancel=header.querySelector('button');
@@ -21,7 +23,7 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
     picker.querySelector('p').remove();
     const search=node('label','','seller-query');
     search.innerHTML='<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
-    input.placeholder=t('lang_seller_query','Name, code or badge');
+    input.placeholder=sellerText.seller_query;
     input.setAttribute('aria-label',input.placeholder);
     input.spellcheck=false;
     input.setAttribute('role','combobox');
@@ -33,14 +35,14 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
     const count=node('small');
     count.setAttribute('role','status');
     const select=t('lang_select','Select');
-    guide.append(count,node('small','↑ ↓ '+t('lang_move','Move')+'　Enter '+select));
+    guide.append(count,node('small','↑ ↓ '+sellerText.move+'　Enter '+select));
     const list=node('section','','seller-options');
     list.id=id;
     list.setAttribute('role','listbox');
     list.setAttribute('aria-label',title);
     const help=node('section','','seller-help');
     const hint=node('span');
-    clear.textContent=t('lang_seller_unassign','Leave unassigned');
+    clear.textContent=sellerText.seller_unassign;
     help.append(hint,clear);
     picker.append(search,guide,list,message,help);
     const number=new Intl.NumberFormat(locale);
@@ -73,8 +75,8 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
                 name.replaceChildren(p.name.slice(0,start),node('mark',p.name.slice(start,start+query.length)),
                     p.name.slice(start+query.length));
             }
-            if(p.self)name.append(' · '+t('lang_seller_me','Me'));
-            if(p.scheduled)name.append(' · '+t('lang_seller_scheduled','Scheduled'));
+            if(p.self)name.append(' · '+sellerText.seller_me);
+            if(p.scheduled)name.append(' · '+sellerText.seller_scheduled);
             const code=node('bdi',p.code);
             code.dir='ltr';
             option.append(name,code,node('span',select+' ↵'));
@@ -102,8 +104,8 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
         load(rows,mode){
             people=rows.map(person=>({person,name:person.name,code:person.code,
                 nameKey:fold(person.name),codeKey:fold(person.code),self:person.self,scheduled:person.scheduled}));
-            hint.textContent=mode==='required'?t('lang_seller_required','Seller required · Cashier stays signed in.'):
-                t('lang_seller_optional','Cashier stays signed in.');
+            hint.textContent=mode==='required'?sellerText.seller_required:
+                sellerText.seller_optional;
         },
         set selected(person){current=person?.id;},
         set disabled(value){
@@ -113,8 +115,8 @@ export function sellerSearch({picker,input,message,clear,choose,scan,t,locale}){
             draw();
         },
         open(){
-            input.placeholder=picker.clientWidth<360?t('lang_seller_short_query','Name, code or badge'):
-                t('lang_seller_query','Name, code or badge');
+            input.placeholder=picker.clientWidth<360?sellerText.seller_short_query:
+                sellerText.seller_query;
             input.setAttribute('aria-expanded','true');
             draw();
         },

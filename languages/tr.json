@@ -6267,5 +6267,22 @@
   "lang_supplier_invoices_and_payments": "Tedarikçi · Faturalar + Ödemeler",
   "lang_system_payment": "SİSTEMİ &amp; Ödeme",
   "lang_modern_customer_saved_now": "Müşteri hemen kaydedilir ve satışı iptal etseniz bile kaydı korunur.",
-  "lang_modern_customer_unconfirmed": "Kayıt doğrulanamadı. Tekrar denemeden önce müşteriyi arayın."
+  "lang_modern_customer_unconfirmed": "Kayıt doğrulanamadı. Tekrar denemeden önce müşteriyi arayın.",
+  "lang_choose_seller": "Satış görevlisi seç",
+  "lang_seller_query": "Ad, kod veya kart",
+  "lang_seller_me": "Ben",
+  "lang_seller_scheduled": "Vardiyada",
+  "lang_seller_required": "Satış görevlisi gerekli · Kasiyerin oturumu açık kalır.",
+  "lang_seller_optional": "Kasiyerin oturumu açık kalır.",
+  "lang_seller_unassign": "Atama yapma",
+  "lang_move": "Taşı",
+  "lang_seller_replace": "{previous} yerine {next} atansın mı?",
+  "lang_seller_none": "Atanmadı",
+  "lang_seller_check": "Görevliyi kontrol et",
+  "lang_seller_invalid": "Görevli bulunamadı veya etkin değil. Tekrar seçin.",
+  "lang_seller_unavailable": "Satış ekibine ulaşılamıyor. Satışı yeniden yükleyin.",
+  "lang_seller_inactive": "Önceki görevli etkin değil. Tekrar seçin.",
+  "lang_seller_short_query": "Ad, kod veya kart",
+  "lang_scan_badge_item": "Ürünü veya kartı okutun ya da ürün adını yazın",
+  "lang_scan_badge_barcode": "Barkodu veya kartı okutun"
 }

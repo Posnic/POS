@@ -1,3 +1,4 @@
+import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
@@ -96,6 +97,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
     const acceptsBadge=!!get('#seller-selection .seller-trigger');
+    const sellerText=acceptsBadge && badgeLabels(t);
     if(acceptsBadge){
         actions.push(['page:keyboard-sale.seller',t('lang_salesperson','Salesperson'),'#seller-selection .seller-trigger']);
         defaults.set('page:keyboard-sale.seller','Alt+T');
@@ -138,8 +140,8 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         if(signal.aborted)return;
         const exact=barcodeMode?.getAttribute('aria-pressed')==='true';
         const badgeHint=acceptsBadge && active() && (exact
-            ? t('lang_scan_badge_barcode','Scan a barcode or seller badge')
-            : t('lang_scan_badge_item','Scan an item or seller badge, or type an item name'));
+            ? sellerText.scan_badge_barcode
+            : sellerText.scan_badge_item);
         if(badgeHint)search.setAttribute('aria-description',badgeHint);
         else search.removeAttribute('aria-description');
         const full=exact ? t('lang_modern_scan',t('lang_barcode_title','Scan or type a barcode'))

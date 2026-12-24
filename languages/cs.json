@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Dodavatel · Faktury + Platby",
   "lang_system_payment": "Systém &amp; Platba",
   "lang_modern_customer_saved_now": "Zákazník se uloží hned a zůstane uložený i po zrušení prodeje.",
-  "lang_modern_customer_unconfirmed": "Uložení nebylo potvrzeno. Před dalším pokusem zákazníka vyhledejte."
+  "lang_modern_customer_unconfirmed": "Uložení nebylo potvrzeno. Před dalším pokusem zákazníka vyhledejte.",
+  "lang_choose_seller": "Vybrat prodejce",
+  "lang_seller_query": "Jméno, kód nebo průkaz",
+  "lang_seller_me": "Já",
+  "lang_seller_scheduled": "Na směně",
+  "lang_seller_required": "Prodejce je povinný · Pokladní zůstává přihlášen.",
+  "lang_seller_optional": "Pokladní zůstává přihlášen.",
+  "lang_seller_unassign": "Nepřiřazovat",
+  "lang_move": "Posun",
+  "lang_seller_replace": "Nahradit {previous} za {next}?",
+  "lang_seller_none": "Nepřiřazeno",
+  "lang_seller_check": "Ověřit prodejce",
+  "lang_seller_invalid": "Neznámý nebo neaktivní prodejce. Vyberte znovu.",
+  "lang_seller_unavailable": "Tým není dostupný. Načtěte prodej znovu.",
+  "lang_seller_inactive": "Předchozí prodejce je neaktivní. Vyberte znovu.",
+  "lang_seller_short_query": "Jméno, kód nebo průkaz",
+  "lang_scan_badge_item": "Načtěte zboží nebo průkaz nebo zadejte název zboží",
+  "lang_scan_badge_barcode": "Načtěte čárový kód nebo průkaz"
 }
