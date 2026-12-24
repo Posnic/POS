@@ -1362,7 +1362,7 @@ test('four-inch fixed columns give HSN its own column and keep quantity totals a
     assert.equal(output.find('.rd-hsn').last().text(), '');
     assert.equal(output.find('.rd-total-quantity td').first().attr('colspan'), '3');
     assert.equal(output.find('.rd-total-quantity .rd-number').text(), '3');
-    assert.equal(output.find('col').toArray().reduce((sum, el) => sum + parseFloat(el.style.width), 0), 100);
+    assert.equal(output.find('.rd-fit-columns col').length, 5);
     for (const format of ['58', '80']) {
         const narrow = $('<div>').html(engine.render(sale, format, false));
         assert.equal(narrow.find('thead th').length, 4);
@@ -1952,9 +1952,10 @@ test('four-inch numbered unit rows reclaim empty space and wrap names within the
         items.hsn = hsn;
         const output = $('<div>').html(engine.render(sale, '112', false));
         assert.equal(output.find('.rd-item-wrap').first().text(), 'Reusable travel cup');
-        const widths = output.find('col').toArray().map(el => parseFloat(el.style.width));
-        assert.equal(widths.reduce((a,b) => a+b), 100);
-        assert.ok(widths[1] >= (hsn ? 24 : 40));
+        assert.equal(output.find('.rd-fit-columns col').length, hsn ? 7 : 6);
+        assert.equal(output.find('col[style]').length, 0);
+        assert.match(output.find('style').text(), /rd-fit-columns\{table-layout:auto/);
+        assert.equal($('<div>').html(engine.render(sale, '80', false)).find('.rd-fit-columns').length, 0);
     }
     items.nameMaxChars = 12;
     assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
