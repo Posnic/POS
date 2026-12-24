@@ -60,3 +60,11 @@ Use synthetic outlets, isolated storage and a command sink. Keep redacted revisi
 - [ ] Cover India, another country, UTC, DST and midnight, 0/2/3 decimals, RTL, localized labels, compact touch and keyboard, cashier, manager, owner, multiple tills and branches.
 - [ ] Test automatic printing and drawer settings in all combinations, failed printer, reprint, retry and manual permission using a sink. Never operate a live drawer.
 - [ ] Review the full diff and required CI, packaging and attribution. Verify the merged revision in Deploy develop, signed-in sandbox, isolated Windows Electron and BrowserStack Android/iOS. Close only owned sessions.
+
+## Reconnecting an offline till
+
+Keep one device responsible for the drawer while offline. Before handing it over, reconnect, wait for sync and compare the session ID, last receipt and cash movements on the receiving device. Two disconnected databases cannot enforce a single owner. A successful local close alone does not prove the other device has received it.
+
+If sync reports a register conflict, stop taking payments on the affected till. Preserve both copies and receipt numbers. Ask a manager to compare the session, counted cash, tenders and movements with the last confirmed sync. Do not reset a lock, delete local data, repeat a payment or reopen the closed shift to clear the warning. Escalate unresolved differences for audited reconciliation.
+
+Before enabling incremental register updates, verify that the receiver rejects stale uploads and every participating device preserves unsent changes on pull. Run the opt-in register-reconnect.integration.cjs test with the authorized sync checkout on standalone MongoDB and a replica set. Verify a repeated upload after acknowledgement loss, a legacy undated shift, a device transfer, split payment, two successive closes and divergent offline writes. Hold rollout if either side silently replaces the other.

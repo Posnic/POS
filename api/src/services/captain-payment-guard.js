@@ -28,9 +28,12 @@ async function mutable(db, sale) {
         branch_id: sale.branch_id,
         license: sale.license,
         captain_payment_locks: id,
+        register_status: { $in: ['Opened', null] },
+        closing_tenders: { $exists: false },
+        closing_expected: { $exists: false },
         register_closedate: { $in: [null, ''] },
       },
-      { $pull: { captain_payment_locks: id } }
+      { $currentDate: { updated_date: true }, $pull: { captain_payment_locks: id } }
     );
     await plans.deleteOne({ _id: id, state: 'releasing' });
     if (typeof sale.set === 'function') sale.set('captain_payment_plan', undefined);
