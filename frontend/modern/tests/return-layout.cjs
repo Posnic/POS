@@ -57,6 +57,13 @@ module.exports.exercise = async (page, {db}) => {
     assert.deepEqual(lookups, ['/sales-team/resolve']);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'sales_new_item_name');
     console.log('STATE interrupted badge resolved once without product lookup');
+    await page.evaluate(() => {
+        window.previewResizeErrors = 0;
+        window.previewResizeWatch = event => {
+            if (/^ResizeObserver loop/.test(event.message)) window.previewResizeErrors++;
+        };
+        window.addEventListener('error', window.previewResizeWatch);
+    });
     await page.focus(scan);
     await enter();
     await page.waitForFunction(() => document.activeElement.id === 'tendered_amount' &&
@@ -97,6 +104,13 @@ module.exports.exercise = async (page, {db}) => {
     await enter();
     await page.waitForFunction(() => document.activeElement.id === 'sales_new_item_name');
     await wait(700);
+    assert.equal(await page.evaluate(() => {
+        window.removeEventListener('error', window.previewResizeWatch);
+        delete window.previewResizeWatch;
+        const errors = window.previewResizeErrors;
+        delete window.previewResizeErrors;
+        return errors;
+    }), 0, 'payment preview resize loop');
     console.log('STATE paid with seller, receipt dismissed, scan focused');
 
     if (process.argv.includes('--commit-return')) {
