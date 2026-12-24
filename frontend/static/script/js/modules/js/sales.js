@@ -152,7 +152,7 @@ PosnicPro.sales = {
         $('#image_sidebar_newsale').show();
         /* The words are the same call either way; only the type sizes below
            still depend on the language. */
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_addvariant_title', 'New'));
+        $("#sales-text-change").html('<lang class="lang_new_sale">New sale</lang>');
         $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
         if (PosnicPro.i18n.is('ta')) {
             $('.payment_detail').addClass('tm_payment');
@@ -246,7 +246,7 @@ PosnicPro.sales = {
 
         $('#time-format').removeClass('commonDate');
         $('#time-format').addClass('commonEditDate');
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_action_edit', 'Edit'));
+        $("#sales-text-change").html('<lang class="lang_edit_sale">Edit Sale</lang>');
         $(".sale_table_head_hide").text('');
         $(".sale_table_head_text").text(PosnicPro.i18n.t('lang_action', 'Action'));
         $('.return_sale_only_show').hide();
@@ -8271,8 +8271,8 @@ PosnicPro.sales.itemsMenu = {
                                 var _aq = getItemdata[i]['available_quantity'];
                                 _aq = (_aq === undefined || _aq === null || _aq === '') ? 0 : _aq;
                                 _stockHtml = '<div class="text-center wsk-cp-stock">' + (Number(_aq) <= 0
-                                    ? PosnicPro.i18n.t('lang_out_of_stock_2', 'Out of stock')
-                                    : Number(_aq) + ' in stock') + '</div>';
+                                    ? '<lang class="lang_out_of_stock_2">Out of stock</lang>'
+                                    : Number(_aq) + ' <lang class="lang_in_stock">in stock</lang>') + '</div>';
                             }
                             /* Tile colour (Loyverse study L2): an item without a real
                                image but with a chosen colour renders a coloured tile
@@ -8367,7 +8367,7 @@ PosnicPro.sales.itemsMenu = {
            product shot, and it must not be framed like one. */
         var placeholderClass = rows[0]['image'] === 'item.svg' ? ' wsk-cp-img-placeholder' : '';
         var stockHtml = tracked
-            ? '<div class="text-center wsk-cp-stock">' + stock + ' in stock</div>' : '';
+            ? '<div class="text-center wsk-cp-stock">' + stock + ' <lang class="lang_in_stock">in stock</lang></div>' : '';
         /*
          * The group id is on the tile as DATA, not only inside the onclick.
          * The hover path finds the tile first and has to ask it what family it
@@ -11707,6 +11707,9 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
             PosnicPro.sales.openTenderModel(false, true);
             return;
         }
+        // The detector still owns the trailing characters after a mid-scan pause.
+        if (PosnicPro.sales._searchScanPending && PosnicPro.sales.seller &&
+            /^PNSELL1-/i.test(code)) return;
         if (!/^\d{7,}$/.test(code) && !(PosnicPro.sales.seller && /^PNSELL1-/i.test(code))) { return; }
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -11719,8 +11722,22 @@ $('#sales_new_item_name').scannerDetection({
     avgTimeByChar: 40, // it's not a barcode if a character takes longer than 100ms
     preventDefault: true,
     endChar: [13],
-    onComplete: function (barcode, qty) {
+    onComplete: function (barcode, qty, terminated) {
         PosnicPro.sales._searchScanPending = false;
+        if (PosnicPro.sales.seller) {
+            var search = $('#sales_new_item_name');
+            var combined = String(search.val() || '') + barcode;
+            // A busy till can split the prefix or UUID across detection windows.
+            // Only a complete generated badge can resolve without an Enter suffix.
+            if (/^PNSELL1-/i.test(combined) || 'PNSELL1-'.indexOf(combined.toUpperCase()) === 0) {
+                if (!terminated && combined.length < 44) {
+                    search.val(combined);
+                    return;
+                }
+                barcode = combined;
+                search.val('');
+            }
+        }
         validScan = true;
         PosnicPro.sales.addByBarcode(barcode);
     },
@@ -12423,6 +12440,12 @@ $(function () {
         deferRequestBy: 0,
         lookup: function (query, done) {
             var seq = ++itemLookupSeq;
+            // A scanner pause can expose a badge to autocomplete before Enter.
+            // Invalidate old results, but never send seller codes to item search.
+            if (PosnicPro.sales.seller && /^PNSELL1-/i.test(query.trim())) {
+                done({ suggestions: [] });
+                return;
+            }
             var result = {};
             var suggestions = [];
             var params = {
@@ -14240,7 +14263,9 @@ PosnicPro.sales.saleDoneTimer = {
         self.stop();
 
         var $card = self._card();
-        if (!$card.length) { return; }
+        var $drawer = $card.closest('#infobar-settings-sidebar-tender-details');
+        var route = window.location.hash;
+        if (!$card.length || ($drawer.length && !$drawer.hasClass('sidebarview'))) { return; }
         // The tender input is now hidden. A fresh Enter can start the next sale.
         var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
         if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
@@ -14278,15 +14303,20 @@ PosnicPro.sales.saleDoneTimer = {
         void $card.get(0).offsetWidth;
         $card.addClass('is-closing');
 
-        self._timer = window.setTimeout(function () {
+        var timer = self._timer = window.setTimeout(function () {
+            if (timer !== self._timer) return;
             self._timer = null;
             /* Only if the card is still the thing on screen. Navigating away
                during the countdown must not drag the shop back here. */
-            if (!$('#newsalespage').is(':visible')) { return; }
             $card.removeClass('is-closing');
+            // A closed drawer can still have dimensions. Never dispatch a click
+            // into the next visit to the same route or another transaction.
+            if (window.location.hash !== route || self._card().get(0) !== $card.get(0) ||
+                ($drawer.length && !$drawer.hasClass('sidebarview')) ||
+                !$('#newsalespage').is(':visible') || !nextSale || !nextSale.isConnected) return;
             /* The same path the button takes, rather than a second way to
                start a sale that could drift away from the first. */
-            $('#newsalespage .sale-done-primary').get(0).click();
+            nextSale.click();
         }, seconds * 1000);
     },
 
