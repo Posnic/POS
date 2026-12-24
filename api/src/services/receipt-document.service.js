@@ -26,7 +26,7 @@ function savingsCaption(sale, branch) {
 
 // Receipt files are generated from the current tenant's sale. Never accept a
 // caller-supplied file URL or filesystem path for a customer document.
-async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
+async function prepare(saleId, branchId, { publish = true, recipient, captionTemplate } = {}) {
   const sales = require('./sale.service');
   const sale = await sales.getSaleForPdf(saleId);
   const saleBranch = sale && (sale.branch_id || sale.branch || sale.branchId);
@@ -41,6 +41,9 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
     throw new Error('The receipt recipient or payment status changed.');
   }
   const branch = await sales.getBranchById(branchId);
+  const invoiceCaption = captionTemplate
+    ? require('./receipt-caption').render(captionTemplate, sale, branch)
+    : null;
   const { PassThrough } = require('stream');
   const sink = new PassThrough();
   sink.setHeader = () => {};
@@ -84,7 +87,13 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
     url = publicUrlFor(key);
   }
   const caption = savingsCaption(sale, branch);
-  return { buffer, filename, url, ...(caption ? { savingsCaption: caption } : {}) };
+  return {
+    buffer,
+    filename,
+    url,
+    ...(invoiceCaption ? { invoiceCaption } : {}),
+    ...(caption ? { savingsCaption: caption } : {}),
+  };
 }
 
 module.exports = { prepare, savingsCaption };
