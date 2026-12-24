@@ -40,6 +40,22 @@ module.exports=async(page,{db})=>{
         const trigger=classic?'#classic-salesperson .seller-trigger':'.seller-trigger';
         const input=classic?'#sales_new_item_name':'#product-query';
         const rows=classic?'#sales_new_items_tbody tr[id^="touch_row_"]':'.lines > div';
+        if(classic && process.argv.includes('--late-settings')){
+            await page.waitForSelector('#classic-salesperson');
+            await page.waitForFunction(()=>PosnicPro.shiftWidget._setting('sales_team_enable',false));
+            // Recreate a direct sale link before the branch settings arrive.
+            await page.evaluate(()=>{
+                const {local,sales,settings}=PosnicPro;
+                local.set('general_settings','{}');
+                sales.mountSalesperson();
+                if(sales.seller)throw Error('Expected initial picker to be unavailable');
+                settings.viewSettings(local.get('branch_id_set'));
+            });
+            await page.waitForFunction(()=>PosnicPro.shiftWidget._setting('sales_team_enable',false));
+            await page.waitForSelector(trigger,{visible:true,timeout:3500});
+            assert.equal(await page.$$eval(trigger,nodes=>nodes.length),1);
+            console.log('Late settings mounted one seller picker');
+        }
         await page.waitForSelector(trigger,{visible:true});
         await page.waitForSelector(classic?'#classic-salesperson select:enabled':'.seller-query input:not([readonly])');
         if(layout==='keyboard'){
@@ -71,6 +87,13 @@ module.exports=async(page,{db})=>{
             await waitLines(2);
         }finally{await held.continue();}
         await page.waitForSelector(trigger+'.assigned',{visible:true,timeout:10000});
+        if(classic){
+            assert.ok(await page.evaluate(()=>{
+                const before=PosnicPro.sales.seller;
+                PosnicPro.sales.syncSalesperson();
+                return before===PosnicPro.sales.seller;
+            }));
+        }
         assert.match(await page.$eval(trigger,el=>el.textContent),/Meena/);
         assert.ok(await focused());
         const names=await page.$$eval(rows,nodes=>nodes.map(el=>el.textContent));

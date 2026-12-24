@@ -11606,12 +11606,27 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
 PosnicPro.sales.mountSalesperson = function(sale) {
     var mount = document.getElementById('classic-salesperson');
     PosnicPro.sales.seller = null;
+    PosnicPro.sales.syncSalesperson = null;
     if (!mount) return;
     mount.hidden = true;
-    if (!PosnicPro.shiftWidget._setting('sales_team_enable', false) ||
-        (sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
-    PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
-        function(){ $('#sales_new_item_name').focus(); });
+    mount.replaceChildren();
+    if ((sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
+    // New Sale can render before the first branch settings response. A
+    // later refresh must not replace an existing selection or its lookup.
+    const branch = PosnicPro.local.get('branch_id_set');
+    PosnicPro.sales.syncSalesperson = function () {
+        if (!mount.isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+        if (!PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+            mount.hidden = true;
+            mount.replaceChildren();
+            PosnicPro.sales.seller = null;
+            return;
+        }
+        if (PosnicPro.sales.seller || PosnicPro.sales.saleProcess === 'KOT') return;
+        PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
+            function(){ $('#sales_new_item_name').focus(); });
+    };
+    PosnicPro.sales.syncSalesperson();
 };
 PosnicPro.sales.addByBarcode = function (barcode) {
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
