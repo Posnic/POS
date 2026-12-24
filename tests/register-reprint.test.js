@@ -172,10 +172,12 @@ test('late history reads never replace the current register or cross branches',t
 
 test('history detail failure hides the previous tally until the current shift is reloaded',t=>{
   const {view,button,requests,details,w,$}=fixture(t);
-  view();requests.shift().ok(details());
+  view();const previous=details();previous.data.details.register_name='First till';requests.shift().ok(previous);
   const pane=$('#infobar-settings-sidebar-register-details');
   assert.ok(pane.find('#view_payment_tally_tbody tr').length);
+  assert.equal(pane.find('.register_view_name').text(),'First till');
   w.PosnicPro.record_id='next';view();
+  assert.equal(pane.find('.register_view_name').text(),'');
   assert.equal(pane.find('.slider-modal-body').prop('hidden'),true);
   requests.shift().fail({responseText:'connection lost'});
   assert.equal(button.prop('hidden'),true);

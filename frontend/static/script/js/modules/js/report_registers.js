@@ -188,7 +188,9 @@ PosnicPro.registerreport = {
         var request = (report.detailRequest || 0) + 1;
         report.detailRequest = request;
         var branch = PosnicPro.local.get('branch_id_set');
-        var pane = $('#infobar-settings-sidebar-register-details .loader-register');
+        var sidebar = $('#infobar-settings-sidebar-register-details');
+        sidebar.find('.register_view_name').empty();
+        var pane = sidebar.find('.loader-register');
         pane.children('.register-report-error,.loadingSpinner').remove();
         var body = pane.find('.slider-modal-body').prop('hidden', true);
         var busy = $('<div class="loadingSpinner"></div>').prependTo(pane);
