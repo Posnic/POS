@@ -388,3 +388,37 @@ describe('WhatsApp provider switching', () => {
     expect(axios.mock.calls[0][0].url).toBe('https://api.brevo.com/v3/whatsapp/sendMessage');
   });
 });
+
+describe('WhatsApp receipt default scope', () => {
+  afterEach(() => {
+    BaseModel.getDb = undefined;
+  });
+
+  test.each([true, false])(
+    'rejects non-scalar keys before any database access (%s)',
+    async (on) => {
+      BaseModel.getDb = jest.fn();
+      const svc = new MessagingService();
+      for (const bad of [null, {}, [BRANCH], '']) {
+        await expect(svc.setReceiptDefault(bad, BRANCH, on)).rejects.toThrow('Invalid receipt');
+        await expect(svc.setReceiptDefault(BRANCH, bad, on)).rejects.toThrow('Invalid receipt');
+      }
+      expect(BaseModel.getDb).not.toHaveBeenCalled();
+    }
+  );
+
+  test('stores a typed branch and only clears the matching template', async () => {
+    const updateOne = jest.fn();
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ messaging_settings: { updateOne } }));
+    const svc = new MessagingService();
+    const id = new ObjectId();
+    await svc.setReceiptDefault(BRANCH, id, true);
+    await svc.setReceiptDefault(new ObjectId(BRANCH), String(id), false);
+    const scope = { license: BaseModel.license, branch_id: new ObjectId(BRANCH) };
+    expect(updateOne.mock.calls[0][0]).toEqual(scope);
+    expect(updateOne.mock.calls[1][0]).toEqual({
+      ...scope,
+      whatsapp_receipt_template_id: String(id),
+    });
+  });
+});
