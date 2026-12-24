@@ -115,3 +115,25 @@ test('branch wording waits for the dashboard when a previous operator is cached'
     PosnicPro.wording.refresh();
     assert.equal(requests, 1);
 });
+
+test('Enter on branch controls never resubmits the login form', () => {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM('<form id="login_form"><input id="username"><input id="password"><button type="button" id="login_button"></button></form><button id="branch"></button>');
+    const $ = require('jquery')(dom.window);
+    const html = fs.readFileSync(require.resolve('../frontend/login.html'), 'utf8');
+    const start = html.indexOf("$('#login_form').on('keydown'");
+    assert.ok(start > 0);
+    const end = html.indexOf('});', start);
+    let attempts = 0;
+    $('#login_button').on('click', () => attempts++);
+    vm.runInNewContext(html.slice(start, end + 3), { $ });
+    for (const [target, options, total] of [
+        ['branch', {}, 0], ['password', { isComposing: true }, 0],
+        ['username', { repeat: true }, 0], ['username', {}, 1], ['password', {}, 2]
+    ]) {
+        dom.window.document.getElementById(target).dispatchEvent(new dom.window.KeyboardEvent('keydown',
+            { key: 'Enter', bubbles: true, cancelable: true, ...options }));
+        assert.equal(attempts, total);
+    }
+    dom.window.close();
+});
