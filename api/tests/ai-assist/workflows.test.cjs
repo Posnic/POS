@@ -42050,7 +42050,7 @@ test('Community inventory help keeps manual steps short and separate from live f
     ['ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',/ठीक 0/],
     ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?',/கொள்முதல்/],
     ['Quais itens estão com exatamente zero no estoque agora?',/igual a 0/],
-    ['¿Qué artículos tienen exactamente cero existencias ahora?',/igual a 0/],
+    ['¿Qué artículos tienen exactamente cero existencias ahora?',/iguales a 0/],
     ['What products are at or below their reorder level right now?',/Low Stock/],
   ]){
     const r=await ask(question);
