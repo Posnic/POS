@@ -142,31 +142,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const queue = require('../services/extension-install-queue');
       const options = queue.configuration();
-      if (
-        !/^[a-z][a-z0-9.-]{2,99}$/.test(req.body?.id || '') ||
-        !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(req.body?.version || '')
-      )
-        access.fail('Invalid extension identity.', 422);
-      const verified = require('../services/extension-package-loader').loadVerifiedDirectory(
-        require('node:path').join(options.root, req.body.id, 'versions', req.body.version),
-        options.publicKey
-      );
-      const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
-      // Legacy packages remain usable by existing provisioned installations, but
-      // cannot use the new customer installation flow without an access declaration.
-      await extensionAccess.save(
-        req.db,
-        req.installScope,
-        descriptor,
-        { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
-        req.body?.approval,
-        { pending: true }
-      );
-      const pending = queue.queue({
+      const pending = await queue.queue({
         ...options,
         id: req.body?.id,
         version: req.body?.version,
         scope: req.installScope,
+        beforeQueue: (descriptor) =>
+          extensionAccess.save(
+            req.db,
+            req.installScope,
+            descriptor,
+            { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
+            req.body?.approval,
+            { pending: true }
+          ),
       });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });
     } catch (error) {

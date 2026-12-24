@@ -2,6 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { readExtensionFile } = require('./extension-file');
+const { deviceAuthorization } = require('./cloud-activation');
 
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -70,7 +72,7 @@ async function provision({ cloud, identity, extensionId, packageDigest, branchId
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
     headers: {
-      authorization: 'Bearer ' + cloud.deviceToken,
+      authorization: deviceAuthorization(cloud.deviceToken),
       'content-type': 'application/json',
     },
     body: JSON.stringify({ extensionId, packageDigest, branchId }),
@@ -107,9 +109,9 @@ async function retireLegacy({ profile, name, binding, db, storage }) {
   const list = path.join(profile, 'extension-connectors.json');
   function read(file) {
     try {
-      const info = fs.lstatSync(file);
-      if (!info.isFile() || info.nlink !== 1 || info.size > 1048576) invalid();
-      return fs.readFileSync(file);
+      const bytes = readExtensionFile(file, 1048576);
+      if (fs.lstatSync(file).nlink !== 1) invalid();
+      return bytes;
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
       return null;
@@ -199,7 +201,7 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
       const configFile = path.join(profile, 'connector-runtime', dep.name + '.config.json');
       let prior = null;
       try {
-        prior = JSON.parse(fs.readFileSync(configFile));
+        prior = JSON.parse(readExtensionFile(configFile, 1048576));
       } catch (e) {
         if (e.code !== 'ENOENT') throw e;
       }
@@ -207,8 +209,8 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         outcomes.push({ id: descriptor.id, state: 'disabled' });
         continue;
       }
-      const cloud = JSON.parse(fs.readFileSync(path.join(profile, 'posnic-cloud.json')));
-      const identity = JSON.parse(fs.readFileSync(path.join(profile, 'cloud-shop-identity.json')));
+      const cloud = JSON.parse(readExtensionFile(path.join(profile, 'posnic-cloud.json'), 65536));
+      const identity = JSON.parse(readExtensionFile(path.join(profile, 'cloud-shop-identity.json'), 65536));
       const setup = await provision({
         cloud,
         identity,

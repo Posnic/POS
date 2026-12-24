@@ -31,3 +31,12 @@ test('missing consent prevents setup and network access',async()=>{
  assert.equal(calls,0);assert.equal(outcomes[0].state,'setup-required');assert.ok(!fs.existsSync(path.join(profile,'extension-connectors.json')));
  }finally{fs.rmSync(profile,{recursive:true,force:true});}
 });
+
+test('malformed device credentials cannot reach the gateway', async () => {
+  let calls = 0;
+  await assert.rejects(provision({
+    ...input, cloud: { ...input.cloud, deviceToken: 'invalid\r\nheader' },
+    fetcher: async () => { calls++; },
+  }), /Invalid device credentials/);
+  assert.equal(calls, 0);
+});

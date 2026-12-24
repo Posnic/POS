@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const runtimeCopies = [
+  { from: 'src/cloud-activation.js', to: 'src/cloud-activation.js' },
   { from: 'src/extension-desktop-connector.js', to: 'src/extension-desktop-connector.js' },
   { from: 'src/extension-access-policy.js', to: 'src/extension-access-policy.js' },
   { from: 'src/asset-updater.js', to: 'src/asset-updater.js' },
