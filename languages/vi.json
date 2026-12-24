@@ -6358,5 +6358,6 @@
   "lang_wallet_return_review": "Trả lại đã được lưu. Kiểm tra ví, cổ phiếu và đăng ký trước khi thực hiện bất kỳ hành động nào khác. Không hoàn lại tiền lần nữa.",
   "lang_wallet_return_split": "Nhập khoản hoàn tiền mặt để xem số tiền được ghi vào ví.",
   "lang_wallet_return_unavailable": "Không có khả năng trả lại ví. Kiểm tra sổ cái thanh toán và ví ban đầu trên thanh toán phát hành.",
-  "lang_wallet_return_unknown": "Kiểm tra lịch sử hoàn tiền và ví của khách hàng trước khi thực hiện bất kỳ hành động nào khác. Đừng ghi nợ hai lần"
+  "lang_wallet_return_unknown": "Kiểm tra lịch sử hoàn tiền và ví của khách hàng trước khi thực hiện bất kỳ hành động nào khác. Đừng ghi nợ hai lần",
+  "lang_refund_currency_check": "Kiểm tra loại tiền và số chữ số thập phân của biên lai trong lịch sử bán hàng."
 }

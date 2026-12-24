@@ -6358,5 +6358,6 @@
   "lang_wallet_return_review": "退貨已保存。在採取任何進一步行動之前，請檢查錢包，庫存和註冊。不要再退款。",
   "lang_wallet_return_split": "輸入現金退款以查看要存入錢包的金額。",
   "lang_wallet_return_unavailable": "錢包退貨無法使用。檢查發行帳單上的原始付款和錢包賬簿。",
-  "lang_wallet_return_unknown": "在採取任何進一步行動之前，請檢查退款歷史記錄和客戶錢包。不要用兩次信用。"
+  "lang_wallet_return_unknown": "在採取任何進一步行動之前，請檢查退款歷史記錄和客戶錢包。不要用兩次信用。",
+  "lang_refund_currency_check": "請在銷售紀錄中核對收據的幣別和小數位數。"
 }

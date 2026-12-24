@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Ritorn iffrankat. Iċċekkja l-kartiera, l-istokk u r-reġistra qabel ma tieħu xi azzjoni ulterjuri. Terġax tirrifużax.",
   "lang_wallet_return_split": "Daħħal ir-rifużjoni tal-flus kontanti biex tara l-ammont biex tikkredita lill-kartiera.",
   "lang_wallet_return_unavailable": "Ir-ritorn tal-kartiera mhux disponibbli. Iċċekkja l-ledger oriġinali tal-ħlas u l-kartiera fuq it-till tal-ħruġ.",
-  "lang_wallet_return_unknown": "Iċċekkja l-istorja tar-rifużjoni u l-kartiera tal-klijent qabel ma tieħu xi azzjoni ulterjuri. M'għandekx ikkredita darbtejn."
+  "lang_wallet_return_unknown": "Iċċekkja l-istorja tar-rifużjoni u l-kartiera tal-klijent qabel ma tieħu xi azzjoni ulterjuri. M'għandekx ikkredita darbtejn.",
+  "lang_refund_currency_check": "Iċċekkja l-munita u n-numru ta’ ċifri deċimali tal-irċevuta fl-istorja tal-bejgħ."
 }

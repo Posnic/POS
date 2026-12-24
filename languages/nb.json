@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Retur lagret. Sjekk lommeboken, aksjen og registrer deg før du tar ytterligere tiltak. Ikke refusjon igjen.",
   "lang_wallet_return_split": "Angi kontantrefusjonen for å se beløpet som skal krediteres lommeboken.",
   "lang_wallet_return_unavailable": "Lommebokretur utilgjengelig. Sjekk den opprinnelige betalings- og lommebokboken på utstedelseskassen.",
-  "lang_wallet_return_unknown": "Sjekk refusjonshistorikken og kundelommeboken før du tar ytterligere tiltak. Ikke krediter to ganger."
+  "lang_wallet_return_unknown": "Sjekk refusjonshistorikken og kundelommeboken før du tar ytterligere tiltak. Ikke krediter to ganger.",
+  "lang_refund_currency_check": "Sjekk valutaen og antall desimaler på kvitteringen i salgshistorikken."
 }

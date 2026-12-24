@@ -6436,5 +6436,6 @@
   "lang_wallet_return_review": "Kurudi iliyohifadhiwa. Angalia mkoba, hisa na usajili kabla ya kuchukua hatua yoyote zaidi. Usirejeshe tena.",
   "lang_wallet_return_split": "Ingiza kurudisha pesa taslimu ili uone kiasi cha kukopo kwenye mkoba.",
   "lang_wallet_return_unavailable": "Kurudi la mkoba haipatikani. Angalia kitabu cha malipo ya awali na mkoba kwenye mpaka utoaji.",
-  "lang_wallet_return_unknown": "Angalia historia ya kurudisha na mkoba wa mteja kabla ya kuchukua hatua yoyote zaidi. Usikopo mara mbili."
+  "lang_wallet_return_unknown": "Angalia historia ya kurudisha na mkoba wa mteja kabla ya kuchukua hatua yoyote zaidi. Usikopo mara mbili.",
+  "lang_refund_currency_check": "Angalia sarafu na idadi ya nafasi za desimali za risiti katika historia ya mauzo."
 }

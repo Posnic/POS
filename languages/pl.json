@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Zwrot zapisany. Sprawdź portfel, zapasy i zarejestruj się przed podjęciem dalszych działań. Nie zwracaj ponownie pieniędzy.",
   "lang_wallet_return_split": "Wprowadź zwrot gotówki, aby zobaczyć kwotę do przelewu do portfela.",
   "lang_wallet_return_unavailable": "Zwrot portfela niedostępny. Sprawdź oryginalną księgę płatności i portfela na liście wydającej.",
-  "lang_wallet_return_unknown": "Sprawdź historię zwrotów i portfel klienta przed podjęciem dalszych działań. Nie kredytuj dwa razy."
+  "lang_wallet_return_unknown": "Sprawdź historię zwrotów i portfel klienta przed podjęciem dalszych działań. Nie kredytuj dwa razy.",
+  "lang_refund_currency_check": "Sprawdź walutę i liczbę miejsc po przecinku na paragonie w historii sprzedaży."
 }

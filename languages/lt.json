@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Grąžinimas išsaugotas. Patikrinkite piniginę, atsargas ir užsiregistruokite prieš imdamiesi bet kokių tolesnių veiksmų. Dar kartą negrąžinkite pinigų.",
   "lang_wallet_return_split": "Įveskite pinigų grąžinimą, kad pamatytumėte sumą, kurią reikia įskaityti į piniginę.",
   "lang_wallet_return_unavailable": "Piniginės grąžinimas nepasiekiamas. Patikrinkite originalią mokėjimo ir piniginės knygą išdavimo etiketėje.",
-  "lang_wallet_return_unknown": "Prieš imdamiesi bet kokių tolesnių veiksmų, patikrinkite pinigų grąžinimo istoriją ir kliento piniginę. Negalima kredituoti du kartus."
+  "lang_wallet_return_unknown": "Prieš imdamiesi bet kokių tolesnių veiksmų, patikrinkite pinigų grąžinimo istoriją ir kliento piniginę. Negalima kredituoti du kartus.",
+  "lang_refund_currency_check": "Pardavimo istorijoje patikrinkite kvito valiutą ir skaitmenų po kablelio skaičių."
 }

@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Povratak sačuvan. Provjerite novčanik, zalihe i registrirajte se prije poduzimanja bilo kakvih daljnjih radnji. Nemojte ponovo vraćati novac.",
   "lang_wallet_return_split": "Unesite povrat gotovine da biste vidjeli iznos za kredit novčaniku.",
   "lang_wallet_return_unavailable": "Povratak novčanika nedostupan. Provjerite originalnu knjigu plaćanja i novčanika na datoru za izdavanje.",
-  "lang_wallet_return_unknown": "Provjerite povijest povrata novca i novčanik kupca prije poduzimanja bilo kakvih daljnjih radnji. Ne kreditirajte dva puta."
+  "lang_wallet_return_unknown": "Provjerite povijest povrata novca i novčanik kupca prije poduzimanja bilo kakvih daljnjih radnji. Ne kreditirajte dva puta.",
+  "lang_refund_currency_check": "U historiji prodaje provjerite valutu i broj decimala na računu."
 }

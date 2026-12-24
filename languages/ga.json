@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Filleadh sábháilte. Seiceáil an sparán, an stoc agus cláraigh sula ndéanann tú aon ghníomhaíocht bhreise. Ná aisíoc arís.",
   "lang_wallet_return_split": "Cuir isteach an aisíocaíocht airgid chun an méid atá le creidmheas don sparán a fheiceáil.",
   "lang_wallet_return_unavailable": "Tuairisceán sparán ar fáil. Seiceáil an mórleabhar íocaíochta agus sparán bunaidh ar an dtús eisiúna.",
-  "lang_wallet_return_unknown": "Seiceáil stair aisíocaíochta agus sparán an chustaiméara sula ndéanann tú aon ghníomh Ná creidmheas faoi dhó."
+  "lang_wallet_return_unknown": "Seiceáil stair aisíocaíochta agus sparán an chustaiméara sula ndéanann tú aon ghníomh Ná creidmheas faoi dhó.",
+  "lang_refund_currency_check": "Seiceáil airgeadra agus líon na n-ionad deachúlach ar an admháil i stair na ndíolachán."
 }

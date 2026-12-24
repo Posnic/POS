@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Întoarceți-vă salvat. Verificați portofelul, stocul și înregistrați-vă înainte de a lua orice acțiune suplimentară. Nu rambursați din nou.",
   "lang_wallet_return_split": "Introduceți rambursarea în numerar pentru a vedea suma de creditat în portofel.",
   "lang_wallet_return_unavailable": "Returnarea portofelului nu este disponibilă. Verificați registrul original de plată și portofel de pe caseta emitentă.",
-  "lang_wallet_return_unknown": "Verificați istoricul rambursărilor și portofelul clientului înainte de a întreprinde orice acțiune suplimentară. Nu creditați de două ori."
+  "lang_wallet_return_unknown": "Verificați istoricul rambursărilor și portofelul clientului înainte de a întreprinde orice acțiune suplimentară. Nu creditați de două ori.",
+  "lang_refund_currency_check": "Verifică moneda și numărul de zecimale de pe bon în istoricul vânzărilor."
 }

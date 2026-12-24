@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Afturköllun vistuð. Athugaðu veskið, lager og skráðu þig áður en þú grípur til frekari aðgerða. Ekki endurgreiða aftur.",
   "lang_wallet_return_split": "Sláðu inn endurgreiðsluna í reiðufé til að sjá upphæðina sem á að inneigna í veskið.",
   "lang_wallet_return_unavailable": "Veskisskil ófáanleg. Athugaðu upprunalegu greiðslu- og veskisbókina á útgáfunni.",
-  "lang_wallet_return_unknown": "Athugaðu endurgreiðslusögu og veskið viðskiptavinarins áður en þú grípur til frekari aðgerða. Ekki skuldbinda tvisvar."
+  "lang_wallet_return_unknown": "Athugaðu endurgreiðslusögu og veskið viðskiptavinarins áður en þú grípur til frekari aðgerða. Ekki skuldbinda tvisvar.",
+  "lang_refund_currency_check": "Athugaðu gjaldmiðil og fjölda aukastafa á kvittuninni í sölusögunni."
 }

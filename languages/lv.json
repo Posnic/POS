@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Atgriešanās saglabāts. Pirms jebkādu turpmāku darbību veikšanas pārbaudiet maku, krājumu un reģistrējieties. Neatgrieziet atmaksu vēlreiz.",
   "lang_wallet_return_split": "Ievadiet skaidras naudas atmaksu, lai redzētu summu, kas jāieskaita makā.",
   "lang_wallet_return_unavailable": "Maka atgriešana nav pieejama. Pārbaudiet sākotnējo maksājumu un seifa virsgrāmatu izdevējā.",
-  "lang_wallet_return_unknown": "Pirms jebkādu turpmāku darbību veikšanas pārbaudiet atmaksas vēsturi un klienta maku. Nekreditējiet divreiz."
+  "lang_wallet_return_unknown": "Pirms jebkādu turpmāku darbību veikšanas pārbaudiet atmaksas vēsturi un klienta maku. Nekreditējiet divreiz.",
+  "lang_refund_currency_check": "Pārdošanas vēsturē pārbaudiet čeka valūtu un zīmju skaitu aiz komata."
 }

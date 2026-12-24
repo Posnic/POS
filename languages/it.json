@@ -6436,5 +6436,6 @@
   "lang_wallet_return_review": "Reso salvato. Controlla il portafoglio, le scorte e registrati prima di intraprendere ulteriori azioni. Non effettuare nuovamente il rimborso.",
   "lang_wallet_return_split": "Inserisci il rimborso in contanti per visualizzare l'importo da accreditare sul portafoglio.",
   "lang_wallet_return_unavailable": "Restituzione del portafoglio non disponibile. Controlla il registro originale dei pagamenti e del portafoglio sulla cassa di emissione.",
-  "lang_wallet_return_unknown": "Controlla la cronologia dei rimborsi e il portafoglio del cliente prima di intraprendere ulteriori azioni. Non accreditare due volte."
+  "lang_wallet_return_unknown": "Controlla la cronologia dei rimborsi e il portafoglio del cliente prima di intraprendere ulteriori azioni. Non accreditare due volte.",
+  "lang_refund_currency_check": "Controlla la valuta e il numero di decimali della ricevuta nella cronologia delle vendite."
 }

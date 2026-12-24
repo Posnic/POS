@@ -6358,5 +6358,6 @@
   "lang_wallet_return_review": "반품이 저장되었습니다.추가 조치를 취하기 전에 지갑, 재고 및 등록을 확인하세요.다시 환불하지 마세요.",
   "lang_wallet_return_split": "현금 환불을 입력하면 지갑에 입금할 금액을 확인할 수 있습니다.",
   "lang_wallet_return_unavailable": "월렛 반품은 불가능합니다.발행 청구서에 있는 원래 결제 및 지갑 원장을 확인하십시오.",
-  "lang_wallet_return_unknown": "추가 조치를 취하기 전에 환불 내역과 고객 지갑을 확인하세요.두 번 입금하지 마세요."
+  "lang_wallet_return_unknown": "추가 조치를 취하기 전에 환불 내역과 고객 지갑을 확인하세요.두 번 입금하지 마세요.",
+  "lang_refund_currency_check": "판매 내역에서 영수증의 통화와 소수 자릿수를 확인하세요."
 }

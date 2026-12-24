@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Palautus tallennettu. Tarkista lompakko, varasto ja rekisteröidy ennen lisätoimenpiteiden aloittamista. Älä hyvitä uudelleen.",
   "lang_wallet_return_split": "Anna käteispalautus nähdäksesi lompakkoon hyvitettävän summan.",
   "lang_wallet_return_unavailable": "Lompakon palautus ei ole käytettävissä. Tarkista liikkeeseenlaskun alkuperäinen maksu- ja lompakon kirjanpito.",
-  "lang_wallet_return_unknown": "Tarkista hyvityshistoria ja asiakkaan lompakko ennen lisätoimenpiteiden aloittamista. Älä hyvitä kahdesti."
+  "lang_wallet_return_unknown": "Tarkista hyvityshistoria ja asiakkaan lompakko ennen lisätoimenpiteiden aloittamista. Älä hyvitä kahdesti.",
+  "lang_refund_currency_check": "Tarkista kuitin valuutta ja desimaalien määrä myyntihistoriasta."
 }

@@ -34,7 +34,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     (sale.currencyCode || sale.currency_code) !== input.currency ||
     sale.currencyDigits !== input.digits
   )
-    return res.sendStatus(409);
+    return res.status(409).json({ code: 'RECEIPT_CURRENCY_MISMATCH' });
   const revision = version(sale);
   const history = (sale.return_refund_transactions || []).map((row) => ({
     reference: row.return_id,

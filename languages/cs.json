@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Návrat uložen. Před provedením jakékoli další akce zkontrolujte peněženku, zásoby a zaregistrujte se. Nevracejte peníze znovu.",
   "lang_wallet_return_split": "Zadejte hotovostní refundaci, abyste viděli částku, která má být připsána do peněženky.",
   "lang_wallet_return_unavailable": "Návrat peněženky není k dispozici. Zkontrolujte původní účetní knihu plateb a peněženky na vydávajícím pokladně.",
-  "lang_wallet_return_unknown": "Před provedením jakékoli další akce zkontrolujte historii vrácení peněz a peněženku zákazníka. Nepoužívejte úvěr dvakrát."
+  "lang_wallet_return_unknown": "Před provedením jakékoli další akce zkontrolujte historii vrácení peněz a peněženku zákazníka. Nepoužívejte úvěr dvakrát.",
+  "lang_refund_currency_check": "V historii prodeje zkontrolujte měnu a počet desetinných míst na účtence."
 }

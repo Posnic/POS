@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Bumalik na naka-save. Suriin ang wallet, stock at magparehistro bago gumawa ng anumang karagdagang aksyon. Huwag mag-ibalik muli.",
   "lang_wallet_return_split": "Ipasok ang cash return upang makita ang halagang kredito sa wallet.",
   "lang_wallet_return_unavailable": "Hindi magagamit ang pagbabalik ng wallet. Suriin ang orihinal na pagbabayad at wallet ledger sa publish till.",
-  "lang_wallet_return_unknown": "Suriin ang kasaysayan ng pagbabalik at ang wallet ng customer bago gumawa ng anumang karagdagang aksyon. Huwag mag-credit nang dalawang beses."
+  "lang_wallet_return_unknown": "Suriin ang kasaysayan ng pagbabalik at ang wallet ng customer bago gumawa ng anumang karagdagang aksyon. Huwag mag-credit nang dalawang beses.",
+  "lang_refund_currency_check": "Tingnan ang pera at bilang ng decimal na lugar ng resibo sa kasaysayan ng mga benta."
 }

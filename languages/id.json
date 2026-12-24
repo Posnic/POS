@@ -6436,5 +6436,6 @@
   "lang_wallet_return_review": "Kembali disimpan. Periksa dompet, stok, dan daftar sebelum mengambil tindakan lebih lanjut. Jangan mengembalikan uang lagi.",
   "lang_wallet_return_split": "Masukkan pengembalian uang tunai untuk melihat jumlah yang akan dikreditkan ke dompet.",
   "lang_wallet_return_unavailable": "Pengembalian dompet tidak tersedia. Periksa pembayaran asli dan buku besar dompet pada kasir penerbitan.",
-  "lang_wallet_return_unknown": "Periksa riwayat pengembalian dana dan dompet pelanggan sebelum mengambil tindakan lebih lanjut. Jangan kredit dua kali."
+  "lang_wallet_return_unknown": "Periksa riwayat pengembalian dana dan dompet pelanggan sebelum mengambil tindakan lebih lanjut. Jangan kredit dua kali.",
+  "lang_refund_currency_check": "Periksa mata uang dan jumlah angka desimal pada struk di riwayat penjualan."
 }

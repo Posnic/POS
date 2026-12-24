@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Vrnite shranjeno. Pred nadaljnjim ukrepanjem preverite denarnico, zalogo in se registrirajte. Ne vračajte več.",
   "lang_wallet_return_split": "Vnesite vračilo gotovine, da si ogledate znesek, ki ga želite pripisati denarnici.",
   "lang_wallet_return_unavailable": "Vračilo denarnice ni na voljo. Preverite originalno knjigo plačil in denarnice na izdajatelju.",
-  "lang_wallet_return_unknown": "Pred nadaljnjim ukrepanjem preverite zgodovino vračila in denarnico strank. Ne kreditujte dvakrat."
+  "lang_wallet_return_unknown": "Pred nadaljnjim ukrepanjem preverite zgodovino vračila in denarnico strank. Ne kreditujte dvakrat.",
+  "lang_refund_currency_check": "V zgodovini prodaje preverite valuto in število decimalnih mest na računu."
 }

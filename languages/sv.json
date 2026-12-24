@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Retur sparad. Kontrollera plånboken, lager och registrera dig innan du vidtar ytterligare åtgärder. Återbetala inte igen.",
   "lang_wallet_return_split": "Ange kontantåterbetalningen för att se beloppet som ska krediteras till plånboken.",
   "lang_wallet_return_unavailable": "Plånboksretur är inte tillgänglig. Kontrollera den ursprungliga betalnings- och plånboksboken på den utfärdande kassan.",
-  "lang_wallet_return_unknown": "Kontrollera återbetalningshistoriken och kundplånboken innan du vidtar ytterligare åtgärder. Kreditera inte två gånger."
+  "lang_wallet_return_unknown": "Kontrollera återbetalningshistoriken och kundplånboken innan du vidtar ytterligare åtgärder. Kreditera inte två gånger.",
+  "lang_refund_currency_check": "Kontrollera kvittots valuta och antal decimaler i försäljningshistoriken."
 }

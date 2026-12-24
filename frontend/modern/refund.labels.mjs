@@ -1,5 +1,6 @@
 export function refundLabels(t) {
     return {
+        currencyCheck: t('lang_refund_currency_check', 'Check the receipt currency and decimal places in Sales history.'),
         back: t('lang_back', 'Back'),
         approveReturn: t('lang_modern_approve_return', 'Approve refund'),
         cashOnlyReturn: t('lang_modern_cash_only_return', 'Cash refund unavailable. Check the original payment in Sales history.'),

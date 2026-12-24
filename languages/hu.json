@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Visszatérés mentve. További intézkedések megtétele előtt ellenőrizze a pénztárcát, a készletet és regisztráljon. Ne térítse vissza újra.",
   "lang_wallet_return_split": "Írja be a készpénz-visszatérítést, hogy megnézze a pénztárcának jóváírásra kerülő összeget.",
   "lang_wallet_return_unavailable": "A pénztárca visszatérése nem elérhető. Ellenőrizze az eredeti fizetési és pénztárca főkönyvét a kibocsátó ábrán.",
-  "lang_wallet_return_unknown": "További intézkedések megtétele előtt ellenőrizze a visszatérítési előzményeket és az ügyfél pénztárcáját. Ne adjon kétszer jóváírást."
+  "lang_wallet_return_unknown": "További intézkedések megtétele előtt ellenőrizze a visszatérítési előzményeket és az ügyfél pénztárcáját. Ne adjon kétszer jóváírást.",
+  "lang_refund_currency_check": "Ellenőrizze a nyugta pénznemét és a tizedesjegyek számát az értékesítési előzményekben."
 }

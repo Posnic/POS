@@ -235,6 +235,8 @@ module.exports=async function cashReturn(page,{db},session){
                 assert.equal(await page.$eval('#refund-number',el=>el.value),sale.sales_id);
                 assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
                 assert.ok(!await page.$eval('#refund section',el=>el.textContent.includes('120')));
+                const pack=localized?require('../../../languages/nl.json'):require('../../../languages/_english.json');
+                assert.equal(await page.$eval('#refund [role=alert]',el=>el.textContent),pack.lang_refund_currency_check);
                 await capture('currency-blocked');
             }
         }

@@ -283,7 +283,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             if(number){
                 lookup(number);
                 alert.textContent=error.status===404?words.returnMissing:
-                    words.returnLoad;
+                    error.response?.code==='RECEIPT_CURRENCY_MISMATCH'?words.currencyCheck:words.returnLoad;
                 return;
             }
             if(checkOnly && client.cashOnly){

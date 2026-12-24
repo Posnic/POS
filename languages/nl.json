@@ -6542,5 +6542,6 @@
   "lang_wallet_return_review": "Retour opgeslagen. Controleer het klanttegoed, de voorraad en de kassa voordat je verdergaat. Betaal niet opnieuw terug.",
   "lang_wallet_return_split": "Voer de contante terugbetaling in om te zien hoeveel klanttegoed wordt bijgeschreven.",
   "lang_wallet_return_unavailable": "Terugbetaling als klanttegoed is niet beschikbaar. Controleer de oorspronkelijke betaling en het tegoedoverzicht op de oorspronkelijke kassa.",
-  "lang_wallet_return_unknown": "Controleer de eerdere terugbetalingen en het klanttegoed voordat je verdergaat. Schrijf het bedrag niet dubbel bij."
+  "lang_wallet_return_unknown": "Controleer de eerdere terugbetalingen en het klanttegoed voordat je verdergaat. Schrijf het bedrag niet dubbel bij.",
+  "lang_refund_currency_check": "Controleer in de verkoopgeschiedenis de valuta en het aantal decimalen op de bon."
 }

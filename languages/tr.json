@@ -6358,5 +6358,6 @@
   "lang_wallet_return_review": "Geri dönüş kaydedildi. Daha fazla işlem yapmadan önce cüzdanı, stokunu kontrol edin ve kayıt olun. Tekrar para iadesi yapmayın.",
   "lang_wallet_return_split": "Cüzdana yatırılacak tutarı görmek için nakit geri ödemeyi girin.",
   "lang_wallet_return_unavailable": "Cüzdan iadesi kullanılamıyor. Verilen kasadaki orijinal ödeme ve cüzdan defterini kontrol edin.",
-  "lang_wallet_return_unknown": "Daha fazla işlem yapmadan önce geri ödeme geçmişini ve müşteri cüzdanını kontrol edin. İki kez kredi vermeyin."
+  "lang_wallet_return_unknown": "Daha fazla işlem yapmadan önce geri ödeme geçmişini ve müşteri cüzdanını kontrol edin. İki kez kredi vermeyin.",
+  "lang_refund_currency_check": "Satış geçmişinde fişin para birimini ve ondalık basamak sayısını kontrol edin."
 }

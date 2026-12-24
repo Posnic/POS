@@ -6438,5 +6438,6 @@
   "lang_wallet_return_review": "Retour enregistré. Vérifiez le portefeuille, le stock et enregistrez-vous avant de prendre toute autre mesure. Ne remboursez pas à nouveau.",
   "lang_wallet_return_split": "Entrez le remboursement en espèces pour voir le montant à créditer sur le portefeuille.",
   "lang_wallet_return_unavailable": "Le retour du portefeuille n'est pas disponible. Vérifiez le paiement original et le registre du portefeuille sur la caisse émettrice.",
-  "lang_wallet_return_unknown": "Vérifiez l'historique des remboursements et le portefeuille du client avant de prendre d'autres mesures. Ne créditez pas deux fois."
+  "lang_wallet_return_unknown": "Vérifiez l'historique des remboursements et le portefeuille du client avant de prendre d'autres mesures. Ne créditez pas deux fois.",
+  "lang_refund_currency_check": "Vérifiez la devise et le nombre de décimales du reçu dans l’historique des ventes."
 }

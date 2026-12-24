@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Tagastus salvestatud. Enne edasiste meetmete võtmist kontrollige rahakotti, varu ja registreeruge. Ärge tagastage uuesti.",
   "lang_wallet_return_split": "Sisestage sularaha tagasimakse, et näha rahakotile krediteeritava summa.",
   "lang_wallet_return_unavailable": "Rahakoti tagastamine pole saadaval. Kontrollige makse- ja rahakotide algset pearaamatut väljaandmisel.",
-  "lang_wallet_return_unknown": "Enne edasiste meetmete võtmist kontrollige tagasimaksete ajalugu ja kliendi rahakotti. Ärge krediteerige kaks korda."
+  "lang_wallet_return_unknown": "Enne edasiste meetmete võtmist kontrollige tagasimaksete ajalugu ja kliendi rahakotti. Ärge krediteerige kaks korda.",
+  "lang_refund_currency_check": "Kontrolli müügiajaloost kviitungi valuutat ja komakohtade arvu."
 }

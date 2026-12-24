@@ -4488,6 +4488,7 @@
   "lang_refund_cash_invalid": "Cash refund must be between {min} and {max}.",
   "lang_refund_cash_range": "Cash refund from {min} to {max}",
   "lang_refund_check_cash": "No matching refund found yet. Check cash and the register before reviewing the items again.",
+  "lang_refund_currency_check": "Check the receipt currency and decimal places in Sales history.",
   "lang_refund_not_verified_check_sales_history_be": "Refund not verified. Check Sales History before returning any money.",
   "lang_refund_return": "Refund / return",
   "lang_refund_review": "Refund recorded. Check stock and the register. Do not refund again.",

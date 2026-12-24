@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Retur gemt. Tjek tegnebogen, lageret og registrer dig, før du tager yderligere handlinger. Refund ikke igen.",
   "lang_wallet_return_split": "Indtast kontantrefusion for at se det beløb, der skal krediteres til tegnebogen.",
   "lang_wallet_return_unavailable": "Wallet-retur er ikke tilgængelig. Kontroller den oprindelige betalings- og tegnebogsbog på den udstedende kasse.",
-  "lang_wallet_return_unknown": "Tjek refusionshistorikken og kundens tegnebog, før du foretager yderligere handlinger. Kredit ikke to gange."
+  "lang_wallet_return_unknown": "Tjek refusionshistorikken og kundens tegnebog, før du foretager yderligere handlinger. Kredit ikke to gange.",
+  "lang_refund_currency_check": "Kontrollér kvitteringens valuta og antal decimaler i salgshistorikken."
 }

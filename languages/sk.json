@@ -6355,5 +6355,6 @@
   "lang_wallet_return_review": "Vráťte uložené. Pred vykonaním akýchkoľvek ďalších krokov skontrolujte peňaženku, zásoby a zaregistrujte sa. Znovu nevráťte peniaze.",
   "lang_wallet_return_split": "Zadajte refundáciu v hotovosti a zobrazte sumu, ktorá sa má pripísať peňaženke.",
   "lang_wallet_return_unavailable": "Vrátenie peňaženky nie je k dispozícii. Skontrolujte pôvodnú platobnú a peňaženkovú knihu na vydávajúcom kalendári.",
-  "lang_wallet_return_unknown": "Pred vykonaním akýchkoľvek ďalších krokov skontrolujte históriu vrátenia peňazí a zákaznícku peňaženku. Nedávajte kredity dvakrát."
+  "lang_wallet_return_unknown": "Pred vykonaním akýchkoľvek ďalších krokov skontrolujte históriu vrátenia peňazí a zákaznícku peňaženku. Nedávajte kredity dvakrát.",
+  "lang_refund_currency_check": "V histórii predaja skontrolujte menu a počet desatinných miest na účtenke."
 }

@@ -6450,5 +6450,6 @@
   "lang_wallet_return_review": "Devolución guardada. Comprueba la cartera, el stock y el registro antes de realizar cualquier otra acción. No vuelva a reembolsar.",
   "lang_wallet_return_split": "Introduce el reembolso en efectivo para ver el importe que quieres abonar en el monedero.",
   "lang_wallet_return_unavailable": "La devolución en cartera no está disponible. Comprueba el libro de pagos y monedero original en la caja registradora emisora.",
-  "lang_wallet_return_unknown": "Comprueba el historial de reembolsos y el monedero del cliente antes de realizar cualquier otra acción. No acredite dos veces."
+  "lang_wallet_return_unknown": "Comprueba el historial de reembolsos y el monedero del cliente antes de realizar cualquier otra acción. No acredite dos veces.",
+  "lang_refund_currency_check": "Comprueba la moneda y el número de decimales del recibo en el historial de ventas."
 }

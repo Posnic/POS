@@ -6358,5 +6358,6 @@
   "lang_wallet_return_review": "Kembalikan disimpan. Semak dompet, stok dan daftar sebelum mengambil tindakan selanjutnya. Jangan bayar balik lagi.",
   "lang_wallet_return_split": "Masukkan bayaran balik tunai untuk melihat jumlah kredit ke dompet.",
   "lang_wallet_return_unavailable": "Pulangan dompet tidak tersedia. Semak lejar pembayaran asal dan dompet pada tangga penerbitan.",
-  "lang_wallet_return_unknown": "Semak sejarah bayaran balik dan dompet pelanggan sebelum mengambil tindakan selanjutnya. Jangan kredit dua kali."
+  "lang_wallet_return_unknown": "Semak sejarah bayaran balik dan dompet pelanggan sebelum mengambil tindakan selanjutnya. Jangan kredit dua kali.",
+  "lang_refund_currency_check": "Semak mata wang dan bilangan tempat perpuluhan pada resit dalam sejarah jualan."
 }
