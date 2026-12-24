@@ -12,7 +12,7 @@ module.exports=async function cashReturn(page,{db},session){
         url,data:JSON.stringify(data),quietStatuses:[400,403,404,409]
     },()=>resolve(200),xhr=>resolve(xhr.status))),{url,data});
     const read='sales/keyboard-return-review',write='sales/keyboard-return';
-    const scope={branch:session.branch,user:session.user,currency:session.currency,digits:session.digits};
+    const scope={expectedBranch:session.branch,expectedUser:session.user,currency:session.currency,digits:session.digits};
     if(process.argv.includes('--write-only')){
         assert.equal(session.canReturn,false);
         assert.equal(await page.$('#find-return'),null);
@@ -48,8 +48,8 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(sale.sales_total,120);
     assert.equal(await stock(),before-3);
     console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
-    assert.equal(await request(read,{...scope,number:sale.sales_id,branch:'000000000000000000000000'}),409);
-    assert.equal(await request(read,{...scope,number:sale.sales_id,user:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,expectedBranch:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,expectedUser:'000000000000000000000000'}),409);
     assert.equal(await request(read,{...scope,number:sale.sales_id+'-missing'}),404);
     const attempts=[];
     page.on('request',request=>{

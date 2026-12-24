@@ -129,7 +129,7 @@ async function start(client) {
     async function refundRequest(input,record=false){
         check();
         const result=await post(record?'sales/keyboard-return':'sales/keyboard-return-review',{
-            ...input,...shift,branch:session.branch,user:session.user,
+            ...input,...shift,expectedBranch:session.branch,expectedUser:session.user,
             currency:session.currency,digits:session.digits
         });
         check();

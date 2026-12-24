@@ -78,8 +78,8 @@ async function keyboardSale(req, res, next, operation) {
       if (!canReturn) return res.sendStatus(403);
       const input = req.body || {};
       if (
-        input.branch !== String(branchId) ||
-        input.user !== String(scope.userId) ||
+        input.expectedBranch !== String(branchId) ||
+        input.expectedUser !== String(scope.userId) ||
         input.currency !== currencyCode ||
         input.digits !== money.currencyDigits
       )

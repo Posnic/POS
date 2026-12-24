@@ -21,7 +21,7 @@ module.exports = async function tillCashReturn(req, res, context) {
     .find({
       license,
       branch_id: branchId,
-      user_id: new ObjectId(input.user),
+      user_id: new ObjectId(input.expectedUser),
       ...(byNumber ? { sales_id: input.number } : { _id: new ObjectId(input.id) }),
     })
     .limit(2)
