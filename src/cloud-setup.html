@@ -70,12 +70,12 @@
             <h3>Sync Status</h3>
             <div class="status-row"><span>Connection</span><span class="value" id="connState">checking…</span></div>
             <div class="status-row"><span>Sync</span><span class="value" id="syncState">, </span></div>
+            <div class="error-box" id="lastErrorBox" role="status" style="display:none"></div>
             <div class="status-row"><span>Initial data download</span><span class="value" id="initialSync">, </span></div>
             <div class="status-row"><span>Last successful sync</span><span class="value" id="lastSync">, </span></div>
             <div class="status-row"><span>Waiting to upload</span><span class="value" id="pending">, </span></div>
             <div class="status-row"><span>Live lane (sales/stock)</span><span class="value muted" id="laneRealtime">, </span></div>
             <div class="status-row"><span>Batch lane (masters)</span><span class="value muted" id="laneBatch">, </span></div>
-            <div class="error-box" id="lastErrorBox" role="status" style="display:none"></div>
             <section id="cloudPaused" hidden aria-live="polite">
                 <h3 id="pauseTitle">Cloud access is paused</h3>
                 <p id="trialGuidance" hidden>Only records already available on this computer can be used offline. For an eligible extension, check your registered email for the secure link.</p>
@@ -174,8 +174,8 @@
                     : 'In progress…');
             $('initialSync').className = 'value ' + (sync.initialSyncComplete ? 'ok' : 'warn');
             $('lastSync').textContent = fmtTime(sync.lastSuccessAt);
-            $('pending').textContent = sync.pending == null ? '—' : `${sync.pending} record(s)`;
-            $('pending').className = 'value ' + (sync.pending > 0 ? 'warn' : 'ok');
+            $('pending').textContent = heldRegister && !sync.pending ? 'Review required' : sync.pending == null ? '—' : `${sync.pending} record(s)`;
+            $('pending').className = 'value ' + (heldRegister || sync.pending > 0 ? 'warn' : 'ok');
             $('laneRealtime').textContent = fmtLane(sync.last_realtime);
             $('laneBatch').textContent = fmtLane(sync.last_batch);
 

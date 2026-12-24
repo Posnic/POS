@@ -64,6 +64,8 @@ test('a connected till shows the held journal and clears the warning only after 
   assert.match(state.textContent, /register needs review/i);
   assert.ok(state.classList.contains('warn'));
   assert.equal(notice.style.display, 'block');
+  assert.equal(d.getElementById('pending').textContent, 'Review required');
+  assert.equal(state.parentElement.nextElementSibling, notice);
   assert.match(notice.textContent, /stop taking payments/i);
   assert.match(notice.textContent, /manager/i);
   assert.match(notice.textContent, /do not repeat/i);
@@ -75,4 +77,5 @@ test('a connected till shows the held journal and clears the warning only after 
   await w.refreshStatus();
   assert.equal(notice.style.display, 'none');
   assert.equal(state.textContent, 'Online, syncing');
+  assert.equal(d.getElementById('pending').textContent, '0 record(s)');
 });
