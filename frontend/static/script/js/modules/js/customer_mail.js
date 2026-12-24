@@ -239,31 +239,56 @@ $("#downloadPDF").click(async function () {
         // and file size reasonable.
         const scale = Math.min(4, Math.max(3, (window.devicePixelRatio || 1) * 2));
 
-        const canvas = await html2canvas(receiptElement, {
-            scale: scale,
-            useCORS: true, // Ensures cross-origin images work
-            backgroundColor: "#ffffff", // solid white, no transparency artifacts
-            // Lay out the cloned receipt at its full paper width. Measuring the
-            // live phone view here would scale up the stacked preview or crop it.
-            windowWidth: 1024,
-            logging: false
-        });
-        const imgData = canvas.toDataURL("image/png"); // PNG = lossless
-
-        // Keep the complete receipt inside an 80 mm roll, including print margins.
+        // Use the full paper layout in the cloned document, without resizing
+        // the cashier's preview. Split long rolls between whole item rows
+        // before allocating a bitmap. Only the last page carries totals.
         const pageWidth = 80;
         const margin = 4;
         const contentWidth = pageWidth - 2 * margin;
-        const contentHeight = canvas.height * contentWidth / canvas.width;
-        const pageHeight = contentHeight + 2 * margin;
-        const pdf = new jsPDF({
-            unit: "mm",
-            orientation: pageHeight < pageWidth ? "landscape" : "portrait",
-            format: [pageWidth, pageHeight],
-            compress: true
-        });
+        const maxHeight = 2400;
+        const itemCount = receiptElement.querySelectorAll('tbody tr').length;
+        let start = 0;
+        let pdf;
+        do {
+            let next = itemCount;
+            const canvas = await html2canvas(receiptElement, {
+                scale,
+                useCORS: true,
+                backgroundColor: "#ffffff",
+                windowWidth: 1024,
+                logging: false,
+                onclone(doc, copy) {
+                    const table = copy.querySelector('#customer_item_list');
+                    const rows = [...table.querySelectorAll('tbody tr')];
+                    if (rows.length !== itemCount) throw Error('Receipt changed');
+                    if (start) {
+                        copy.querySelector('.header').remove();
+                        copy.querySelector('hr').remove();
+                        for (const row of rows.slice(0, start)) row.remove();
+                    }
+                    if (copy.getBoundingClientRect().height <= maxHeight) return;
 
-        pdf.addImage(imgData, "PNG", margin, margin, contentWidth, contentHeight, undefined, "FAST");
+                    // Keep the bill number and column headings on every page.
+                    // Leave at least one item with the payment summary.
+                    while (table.nextElementSibling) table.nextElementSibling.remove();
+                    const limit = copy.getBoundingClientRect().top + maxHeight - 16;
+                    next = start;
+                    while (next < itemCount - 1 && rows[next].getBoundingClientRect().bottom <= limit) next++;
+                    if (next === start) throw Error('Receipt item exceeds page capacity');
+                    for (const row of rows.slice(next)) row.remove();
+                    if (copy.getBoundingClientRect().height > maxHeight) throw Error('Receipt page too tall');
+                }
+            });
+            const contentHeight = canvas.height * contentWidth / canvas.width;
+            const pageHeight = contentHeight + 2 * margin;
+            const orientation = pageHeight < pageWidth ? "landscape" : "portrait";
+            const format = [pageWidth, pageHeight];
+            if (!pdf) pdf = new jsPDF({unit: "mm", orientation, format, compress: true});
+            else pdf.addPage(format, orientation);
+            pdf.addImage(canvas, "PNG", margin, margin, contentWidth, contentHeight, undefined, "FAST");
+            canvas.width = canvas.height = 0;
+            start = next;
+        } while (start < itemCount);
         let saleId = $('.sales_id').text();
         await pdf.save(saleId + ".pdf", {returnPromise: true});
     } catch {
