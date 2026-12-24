@@ -2620,7 +2620,20 @@ class AskPosnicController {
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const rankingScope =
-        intent === 'top_items' && (rankingHours || language.quantityLeaderScope(question));
+        intent === 'top_items' &&
+        (rankingHours ||
+          language.receiptProduct(question) ||
+          language.quantityLeaderScope(question));
+      if (
+        req.assistAccess.cloud &&
+        !followup.clarification &&
+        !rankingScope &&
+        language.unresolvedQuantity(question) &&
+        ['sales', 'recorded_total', 'unknown', 'top_items'].includes(intent)
+      ) {
+        followup.clarification =
+          'I can count one item at this outlet. Give me its receipt name or SKU and a period, such as “How many Tea did we sell today?”';
+      }
       const stockWindow = require('../services/ai-assist-stock-window');
       const requestedHours =
         followup.stockHours ||
@@ -3067,7 +3080,8 @@ class AskPosnicController {
           data: null,
         });
       if (followup.rankingDownload) {
-        const { scope, period, ranking_export, ranking_category, ranking_hours } = previous;
+        const { scope, period, ranking_export, ranking_category, ranking_product, ranking_hours } =
+          previous;
         if (!ranking_export)
           return res.status(409).json({
             type: 'error',
@@ -3079,6 +3093,7 @@ class AskPosnicController {
           from: scope.from,
           to: scope.to,
           category: ranking_category,
+          product: ranking_product,
           check: ranking_export.check,
         });
         if (verified.status)
@@ -3092,6 +3107,7 @@ class AskPosnicController {
           scope,
           ranking_export,
           ...(ranking_category ? { ranking_category } : {}),
+          ...(ranking_product ? { ranking_product } : {}),
           ...(ranking_hours ? { ranking_hours } : {}),
           ...(previous.presentation ? { presentation: previous.presentation } : {}),
           ...(previous.presentations ? { presentations: previous.presentations } : {}),
@@ -4479,15 +4495,16 @@ class AskPosnicController {
           data: null,
         });
       if (ranking.intents.includes(intent)) {
-        const category =
-          intent === 'top_items'
-            ? rankingScope?.category ||
-              (followup.intent === 'top_items' &&
-              followup.period &&
-              previous?.scope?.branch_id === String(model.branchId)
-                ? previous.ranking_category
-                : undefined)
+        const priorRanking =
+          intent === 'top_items' &&
+          !rankingScope &&
+          followup.intent === 'top_items' &&
+          followup.period &&
+          previous?.scope?.branch_id === String(model.branchId)
+            ? previous
             : undefined;
+        const category = rankingScope?.category || priorRanking?.ranking_category;
+        const product = rankingScope?.product || priorRanking?.ranking_product;
         const selectedPeriod = stockHours
           ? stockWindow.label(filtered, model.timeZone, range.partial)
           : period;
@@ -4497,7 +4514,8 @@ class AskPosnicController {
           intent,
           selectedPeriod,
           category,
-          Boolean(stockHours)
+          Boolean(stockHours),
+          product
         );
         const data = {
           intent,

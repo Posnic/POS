@@ -88,7 +88,14 @@ function breakdown(model, range, intent, answer) {
   return snapshot(model, range, intent, answer, columns, ids, rows);
 }
 
-async function read(model, range, intent, period, category, hourly = false) {
+async function read(model, range, intent, period, category, hourly = false, product) {
+  if (
+    product !== undefined &&
+    (category !== undefined ||
+      intent !== 'top_items' ||
+      !require('./ai-assist-report-language').validReceiptProduct(product))
+  )
+    throw new TypeError('Invalid receipt product');
   if (
     category !== undefined &&
     (intent !== 'top_items' ||
@@ -103,7 +110,8 @@ async function read(model, range, intent, period, category, hourly = false) {
         ending_date: range.end_date,
       },
       true,
-      category
+      category,
+      product
     );
     if (!result.status) throw new Error('Could not load the product ranking.');
     const all = result.data.best_selling_products;
@@ -127,6 +135,33 @@ async function read(model, range, intent, period, category, hourly = false) {
       },
       period
     );
+    if (product) {
+      const when = /^(week|month|year)$/.test(period) ? 'this ' + period : period.replace(/_/g, ' ');
+      answer.ranking_product = product;
+      answer.presentation.title = 'Units sold by receipt product';
+      answer.answer =
+        rows.length === 1
+          ? rows[0][0] +
+            ' · ' +
+            rows[0][1] +
+            (rows[0][1] === 1 ? ' unit' : ' units') +
+            ' sold ' +
+            when +
+            '.'
+          : rows.length
+            ? rows.length +
+              ' receipt products match “' +
+              product +
+              '” for ' +
+              when +
+              '. See the separate quantities below.'
+            : 'No units sold for “' +
+              product +
+              '” ' +
+              when +
+              '.';
+      answer.source = 'Receipt products by base units';
+    }
     if (category) {
       answer.ranking_category = category;
       answer.presentation.title = 'Best sellers · ' + category;
@@ -182,6 +217,7 @@ function snapshot(model, range, intent, answer, columns, ids, rows) {
           intent,
           range.start_date === null ? null : new Date(range.start_date).toISOString(),
           new Date(range.end_date).toISOString(),
+          ...(answer.ranking_product ? [answer.ranking_product] : []),
           columns,
           ids,
           rows,
@@ -200,7 +236,7 @@ function snapshot(model, range, intent, answer, columns, ids, rows) {
 }
 
 // Both chat and the file endpoint must revalidate the original snapshot.
-async function verifiedExport(req, { intent, from, to, report_branch, check, category }) {
+async function verifiedExport(req, { intent, from, to, report_branch, check, category, product }) {
   const platform = require('./ask-posnic-platform.service');
   const dashboard = require('../controllers/dashboard.controller');
   const denied = () => ({
@@ -224,6 +260,10 @@ async function verifiedExport(req, { intent, from, to, report_branch, check, cat
     new Date(to)
   );
   if (
+    (product !== undefined &&
+      (category !== undefined ||
+        intent !== 'top_items' ||
+        !require('./ai-assist-report-language').validReceiptProduct(product))) ||
     (category !== undefined &&
       (intent !== 'top_items' ||
         !require('./ai-assist-report-language').validRankingCategory(category))) ||
@@ -264,7 +304,7 @@ async function verifiedExport(req, { intent, from, to, report_branch, check, cat
           )
         : insights.answer(await insights.read(model, range, intent), intent, 'selected period');
     result = breakdown(model, range, intent, report);
-  } else result = await read(model, range, intent, 'selected period', category);
+  } else result = await read(model, range, intent, 'selected period', category, false, product);
   const { answer, rows, columns } = result;
   if (answer.ranking_export?.check !== check)
     return {

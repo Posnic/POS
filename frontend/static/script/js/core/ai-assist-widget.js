@@ -5318,7 +5318,7 @@ $(function () {
             downloadButton(actions,report.scope.branch_id,async current=>{
                 const {check,count,digest}=report.ranking_export;
                 const {branch_id,from,to}=report.scope;
-                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category});
+                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category,product:report.ranking_product});
                 if(!current())return 0;
                 const bytes=new TextEncoder().encode(JSON.stringify([result.columns,result.rows]));
                 const hash=await window.crypto.subtle.digest('SHA-256',bytes);
