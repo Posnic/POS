@@ -1113,6 +1113,33 @@ async function searchCustomers(req) {
     customers: customers.map(customerSummary),
   };
 }
+// The journal retains the original purchase. The scoped till bill retains only
+// units still held by the buyer, including after an exchange or a damaged return.
+function receiptLines(row, allowedToReturn) {
+  const remaining = new Map();
+  for (const item of row.remainingItems || []) {
+    const key = String(item.lineId || item.itemId);
+    remaining.set(key, remaining.has(key) ? 0 : item.quantity);
+  }
+  return (row.lines || row.sale.cart.lines).map((line) => {
+    const key = line.modifiers ? line.id : String(line.itemId);
+    const balance = remaining.get(key);
+    const quantity =
+      Number.isSafeInteger(balance) && balance > 0 && balance <= line.quantity ? balance : 0;
+    return {
+      name: line.name,
+      quantity: line.quantity,
+      price: line.price,
+      ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
+      ...(line.itemId && allowedToReturn
+        ? { returnableQuantity: quantity, ...(quantity ? { returnKey: key } : {}) }
+        : {}),
+      ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
+      ...(line.unit ? { unit: line.unit } : {}),
+    };
+  });
+}
+
 // Receipt lookup is scoped to the signed-in cashier and branch, including owners.
 // It cannot expose another cashier's receipts through a client-supplied identity.
 async function receipts(req) {
@@ -1164,6 +1191,17 @@ async function receipts(req) {
               _id: 0,
               sales_id: 1,
               mobileReviews: '$return_refund_transactions.mobile_review_id',
+              remainingItems: {
+                $map: {
+                  input: { $ifNull: ['$items', []] },
+                  as: 'item',
+                  in: {
+                    lineId: '$$item.line_id',
+                    itemId: '$$item.item_id',
+                    quantity: '$$item.item_quantity',
+                  },
+                },
+              },
               returnIds: {
                 $map: {
                   input: { $ifNull: ['$items_return', []] },
@@ -1181,6 +1219,7 @@ async function receipts(req) {
       $set: {
         mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
+        remainingItems: { $arrayElemAt: ['$bill.remainingItems', 0] },
         returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
       },
     },
@@ -1211,6 +1250,7 @@ async function receipts(req) {
       created: 1,
       billNumber: 1,
       returnIds: 1,
+      remainingItems: 1,
     },
   });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
@@ -1285,19 +1325,10 @@ async function receipts(req) {
       ...(row.sale.payment.method === 'cash'
         ? { received: row.sale.payment.received, change: row.sale.payment.change }
         : {}),
-      lines: (row.lines || row.sale.cart.lines).map((line) => ({
-        name: line.name,
-        quantity: line.quantity,
-        price: line.price,
-        ...(line.adjustment ? { originalPrice: line.adjustment.original } : {}),
-        ...(line.itemId &&
-        canReturn(row) &&
-        require('./mobile-returns').eligible(req.user, c.branch)
-          ? { returnKey: line.modifiers ? line.id : String(line.itemId) }
-          : {}),
-        ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
-        ...(line.unit ? { unit: line.unit } : {}),
-      })),
+      lines: receiptLines(
+        row,
+        canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+      ),
     })),
     next:
       rows.length > 50

@@ -1859,6 +1859,9 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   );
   const [updated] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
   assert.deepEqual(updated.returnIds, [outcome.returnId]);
+  assert.equal(updated.lines[0].quantity, 2);
+  assert.equal(updated.lines[0].returnableQuantity, 1);
+  assert.equal(updated.lines[0].returnKey, receipt.lines[0].returnKey);
   await assert.rejects(returns.preview({ ...actor, body }), /Refresh/);
   await assert.rejects(
     returns.preview({
@@ -1872,6 +1875,10 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   });
   const next = await returns.confirm({ ...actor, body: { review: damaged.review } });
   assert.equal(next.amount, 1050);
+  const [closed] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+  assert.equal(closed.lines[0].quantity, 2);
+  assert.equal(closed.lines[0].returnableQuantity, 0);
+  assert.equal(closed.lines[0].returnKey, undefined);
   assert.equal(await stock(), before + 1);
 });
 
@@ -2507,6 +2514,15 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
       },
     });
     assert.equal(quote.amount, 1700);
+    await require('../src/services/mobile-returns').confirm({
+      ...req,
+      body: { review: quote.review },
+    });
+    const [afterReturn] = (await mobile.receipts({ ...req, query: { q: draft.receipt } })).receipts;
+    assert.equal(afterReturn.lines[0].returnableQuantity, 0);
+    assert.equal(afterReturn.lines[0].returnKey, undefined);
+    assert.equal(afterReturn.lines[1].returnableQuantity, 1);
+    assert.equal(afterReturn.lines[1].returnKey, draft.cart.lines[1].id);
     if (process.env.MOBILE_CHOICES === '1') {
       const { chromium, expect } = require(
         process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
@@ -2612,6 +2628,9 @@ test('linked exchange validates the replacement, recovers lost stock response an
   const outcome = await confirm();
   assert.deepEqual(await confirm(), outcome);
   assert.equal(await stock(), before - 1);
+  const [exchanged] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+  assert.equal(exchanged.lines[0].quantity, 2);
+  assert.equal(exchanged.lines[0].returnableQuantity, 1);
   const replaced = (await mobile.receipts({ ...actor, query: { q: review.replacement.receipt } }))
     .receipts;
   assert.equal(replaced.length, 1);
