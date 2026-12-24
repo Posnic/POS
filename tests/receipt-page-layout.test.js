@@ -195,3 +195,17 @@ test('designed receipts measure the selected print head before fitting the page'
     assert.equal(fitDocument(doc, { roll: '58', rollDots: 512 }).width, 48000);
     dom.window.close();
 });
+
+test('a 100 mm receipt reflows wide and legacy designs before measuring the short page', () => {
+    for (const format of ['80','112']) {
+        const dom = new JSDOM('<article class="rd-document" data-receipt-design="'+format+'"></article>');
+        const doc = dom.window.document;
+        doc.querySelector('article').getBoundingClientRect = () => ({
+            height: doc.getElementById('rd-print-head-limit')?.textContent.includes('99.5mm') ? 300 : 500
+        });
+        assert.deepEqual(fitDocument(doc,{roll:'100'}),{width:100000,height:79700});
+        assert.equal(fitDocument(doc,{roll:'100',usePrinterPaper:true}).width,100000);
+        assert.match(doc.querySelector('#rd-fitted-paper').textContent,/@page\{size:auto;margin:0/);
+        dom.window.close();
+    }
+});
