@@ -129,6 +129,8 @@
         var button = entry.hidden ? text('lang_restore_title','Restore','button','btn btn-outline-secondary')
             : text('lang_hide','Hide','button','btn btn-outline-secondary');
         button.type = 'button';
+        button.style.color = 'inherit';
+        button.style.background = 'transparent';
         button.disabled = busy.has(identity(entry)) || !!PosnicPro.sales.submissionInProgress;
         button.addEventListener('click', function() {
             if (busy.has(identity(entry)) || PosnicPro.sales.submissionInProgress) return;
@@ -149,7 +151,9 @@
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
         dialog.dir=document.documentElement.dir || 'ltr';
         if (rejection) {
-            var notice = node('p',rejection,'alert alert-warning');
+            var notice = node('p',undefined,'border rounded p-3');
+            notice.style.borderInlineStart = '4px solid #c57900';
+            notice.append(text('lang_not_saved','Not saved','strong'),' · ',rejection);
             notice.setAttribute('role','alert');
             dialog.appendChild(notice);
         }

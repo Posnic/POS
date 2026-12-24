@@ -229,7 +229,7 @@ test('missing item releases only the identified request and keeps the reason vis
  a.recovery.retry(a.entry);
  a.calls[0][2]({responseJSON:{type:'error',message:'Item removed',data:{submission_outcome:'not_saved',request_id:a.entry.id}}});
  assert.equal(a.journal.pending(true).length,0);
- assert.equal(a.w.document.querySelector('dialog [role="alert"]').textContent,'Item removed');
+ assert.equal(a.w.document.querySelector('dialog [role="alert"]').textContent,'Not saved · Item removed');
  assert.equal(a.w.document.querySelector('#desktop-pending-orders').hidden,true);
  assert.equal(a.alerts.length,0);
  a.dom.window.close();
