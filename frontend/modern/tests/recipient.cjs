@@ -68,12 +68,12 @@ module.exports=async function recipient(page,{db}){
                 window.margins=[x,y,size.getWidth()-x-w,size.getHeight()-y-h];
                 return addImage.apply(this,args);
             };
-            pdf.save=name=>{window.captured={name,width:pdf.internal.pageSize.getWidth(),margins:window.margins,
+            pdf.save=name=>{window.captured={name,width:pdf.internal.pageSize.getWidth(),height:pdf.internal.pageSize.getHeight(),margins:window.margins,
                 pages:pdf.getNumberOfPages(),data:pdf.output('datauristring').split(',')[1]};};
             return pdf;
         };
     });
-    let bytes;
+    let bytes,paperHeight;
     for(const width of [1366,320]){
         await page.setViewport({width,height:844});
         if(width===320){
@@ -95,6 +95,9 @@ module.exports=async function recipient(page,{db}){
         assert.equal(captured.pages,1);
         assert.ok(Math.abs(captured.width-80)<0.01);
         assert.ok(captured.margins.every(mm=>Math.abs(mm-4)<0.01));
+        if(width===1366)paperHeight=captured.height;
+        assert.ok(Math.abs(captured.height-paperHeight)<0.1,'Paper length changed with screen width');
+        assert.equal(await page.evaluate(()=>innerWidth),width);
         const file=Buffer.from(captured.data,'base64');
         bytes=file.length;
         assert.ok(bytes>10000 && bytes<1000000,'Unexpected two-item PDF size');

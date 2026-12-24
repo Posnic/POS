@@ -243,9 +243,9 @@ $("#downloadPDF").click(async function () {
             scale: scale,
             useCORS: true, // Ensures cross-origin images work
             backgroundColor: "#ffffff", // solid white, no transparency artifacts
-            width: receiptElement.scrollWidth,   // capture full content width (no right-edge clipping)
-            height: receiptElement.scrollHeight,
-            windowWidth: document.documentElement.clientWidth,
+            // Lay out the cloned receipt at its full paper width. Measuring the
+            // live phone view here would scale up the stacked preview or crop it.
+            windowWidth: 1024,
             logging: false
         });
         const imgData = canvas.toDataURL("image/png"); // PNG = lossless
