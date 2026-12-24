@@ -2,13 +2,16 @@ module.exports=async page=>{
  const assert=require('node:assert/strict');
  const origin=new URL(page.url()).origin;
  assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
- const blocked=[],errors=[];
+ const blocked=[],errors=[],lookups=[];
  page.on('pageerror',err=>errors.push(err.message));
  await page.setRequestInterception(true);
  page.on('request',req=>{
    if(req.isInterceptResolutionHandled())return;
    const url=new URL(req.url());
-   if(url.pathname.endsWith('/users/getUserKeyDetails'))return req.respond({contentType:'application/json',body:JSON.stringify({type:'success',data:''})});
+   if(url.pathname.endsWith('/users/getUserKeyDetails')){
+     lookups.push(url.searchParams.get('user_key')==='practice');
+     return req.respond({contentType:'application/json',body:JSON.stringify({type:'success',data:''})});
+   }
    if(req.method()!=='GET'||(!['data:','blob:'].includes(url.protocol)&&url.origin!==origin)){
      if(url.pathname.endsWith('/users/updateNewPassword'))blocked.push(req.method());
      return req.abort();
@@ -45,6 +48,7 @@ module.exports=async page=>{
  await page.waitForSelector('span.error-message',{visible:true,timeout:4000});
  assert.ok(await page.$(first+':focus'));
  await snap('reset-required');
+ assert.deepEqual(lookups,[true]);
  assert.deepEqual(blocked,[]);
  assert.deepEqual(errors,[]);
  console.log('STATE labels and keyboard, independent reveal, required errors, no write');

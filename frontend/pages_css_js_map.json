@@ -353,7 +353,8 @@
             "static/script/js/core/wording-profiles.js",
             "static/script/js/jquery.toast.min.js",
             "static/script/js/core/themeManager.js",
-            "static/script/js/modules/js/users.js"
+            "static/script/js/modules/js/users.js",
+            "static/script/js/modules/js/password-reset.js"
         ],
         "css": [
             "static/style/css/bootstrap.min.css",
