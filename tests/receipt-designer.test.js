@@ -1915,3 +1915,30 @@ test('fast emphasis follows the design and never guesses from the product name',
         assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
     } finally { dom.window.close(); }
 });
+
+test('a four-inch driver uses the wide header, preserves its paper and skips blank branch names', async () => {
+    const { w, dom, $, engine, sale, design } = setup();
+    const jobs = [];
+    const target = { name:'Counter', pageSize:'100mm', printMode:'driver', copies:1 };
+    w.PosnicPro.printSettings = { ready:async()=>{}, get:()=>[target], saleFormat:()=>target.pageSize };
+    w.electronAPI = { printer:{print:async(html, options)=>{ jobs.push({html,options}); return { success:true }; }} };
+    sale.branch_name = '   ';
+    sale.store_name = 'மாதிரி & Co';
+    design.layouts['80'].blocks.find(b=>b.type==='store').showName = false;
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs.length,1);
+    const {html,options} = jobs[0];
+    assert.equal(options.pageSize,'100mm');
+    assert.equal(options.fitReceipt,true);
+    assert.equal(options.thermalRaster,false);
+    assert.equal($('<div>').html(html).find('.rd-store h1').text(),sale.store_name);
+    assert.match(html,/data-receipt-design="112"/);
+    const store = design.layouts['112'].blocks.find(b=>b.type==='store');
+    store.showName = false;
+    assert.doesNotMatch(engine.render(sale,'112',false),/மாதிரி/);
+    target.printMode = 'exact';
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs[1].options.pageSize,'80mm');
+    assert.equal(jobs[1].options.thermalRaster,true);
+    dom.window.close();
+});

@@ -58,13 +58,22 @@
         canvas.barcode(String(text), 'code128', { output: 'canvas', barWidth: 2, barHeight: 42, showHRI: true });
         return canvas[0].toDataURL('image/png');
     }
+    // Older four-inch profiles store a physical roll instead of a template.
+    // Use the wide design, but keep the 100 mm driver form for measurement.
+    function fourInch(size) { return /^(100(mm)?|4inch)$/i.test(String(size)); }
     function formatFor(data, requested) {
+        if (fourInch(requested)) return '112';
         if (!data.receipt_designs) return requested;
         if (requested === 'a4' || requested === 'a5' || requested === 'letter') return requested;
         if (['58', '80', '112'].indexOf(requested) !== -1) return requested;
-        if (requested === 'standard') return PosnicPro.local.get('print_width') ? PosnicPro.resolvePaperWidth() : data.receipt_designs.defaultFormat;
+        if (requested === 'standard') {
+            var stored = PosnicPro.local.get('print_width');
+            if (fourInch(stored)) return '112';
+            return stored ? PosnicPro.resolvePaperWidth() : data.receipt_designs.defaultFormat;
+        }
         if (PosnicPro.printSettings) {
             var paper = PosnicPro.printSettings.saleFormat();
+            if (fourInch(paper)) return '112';
             if (contract.formats[paper]) return paper;
         }
         return data.receipt_designs.defaultFormat;
@@ -252,7 +261,8 @@
             if (b.type === 'field' && !contract.fieldAvailable(b.field, data)) return '';
             if (b.type === 'store') {
                 function storeText(key, fallback) { return String(b[key] || '').trim() || fallback || ''; }
-                var storeName = storeText('nameText', data.branch_name || data.store_name || PosnicPro.local.get('branchname'));
+                var storeName = storeText('nameText', String(data.branch_name || '').trim() ||
+                    String(data.store_name || '').trim() || PosnicPro.local.get('branchname'));
                 var storeAddress = contract.optionalStoreText(plain(b.addressText)) ||
                     contract.optionalStoreText(plain(data.printing_address)) ||
                     contract.optionalStoreText(plain(data.store_address));
@@ -645,13 +655,14 @@
                         mode = PosnicPro.printSettings.receiptMode(name);
                     }
                     var roll = ['58', '80', '112'].indexOf(format) !== -1;
+                    var legacyRoll = format === '112' && fourInch(target?.pageSize) && !target.receiptLayout && ['driver','pdf','save-pdf'].includes(mode);
                     const boldRows = [];
                     const lines = mode === 'fast' ? fastLines(html, boldRows) : null;
                     const design = lines && roll ? fastDesign(html, format).catch(() => null) : null;
                     return Promise.resolve(design).then(bitmap => {
                         options.beforeDispatch?.();
                         return printer.print(doc, {
-                        printerName: name, pageSize: roll ? format + 'mm' : format,
+                        printerName: name, pageSize: legacyRoll ? '100mm' : roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
                         receiptLog: options.receiptLog || null, fitReceipt: roll,
                         thermalRaster: roll && ['exact','fast'].indexOf(mode || 'exact') !== -1,
@@ -682,7 +693,7 @@
                 clearTimeout(loadTimeout);
                 var win = frame[0].contentWindow;
                 Promise.resolve().then(function () { return PosnicPro.waitForPrintAssets(win.document); }).then(function () {
-                    if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
+                    if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true, roll: format === '112' && fourInch(webTarget?.pageSize) ? '100' : undefined });
                     win.onafterprint = function () { frame.remove(); resolve({ success: true, dialog: true }); };
                     options.beforeDispatch?.();
                     win.focus(); win.print();
@@ -738,6 +749,13 @@
             }
             for (var target of targets) {
                 var paper = target ? target.pageSize.replace('mm', '') : null;
+                if (!target && fourInch(PosnicPro.printSettings?.saleFormat?.())) paper = '100';
+                // A direct printer has a fixed raster width. Only driver jobs
+                // can size a wide design to the physical 100 mm form.
+                if (target && fourInch(paper)) {
+                    var method = target.printMode || PosnicPro.printSettings.receiptMode?.(target.name);
+                    if (!['driver', 'pdf', 'save-pdf'].includes(method)) paper = '80';
+                }
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
