@@ -1942,3 +1942,21 @@ test('a four-inch driver uses the wide header, preserves its paper and skips bla
     assert.equal(jobs[1].options.thermalRaster,true);
     dom.window.close();
 });
+
+test('four-inch numbered unit rows reclaim empty space and wrap names within the configured limit', () => {
+    const { dom, engine, sale, design, $ } = setup();
+    const items = { type: 'items', itemLayout: 'columns', showRowNumbers: true, showUnit: true, nameMaxChars: 20 };
+    design.layouts['112'].blocks = [items];
+    sale.items[0].item_name = 'Reusable travel cup';
+    for (const hsn of [false, true]) {
+        items.hsn = hsn;
+        const output = $('<div>').html(engine.render(sale, '112', false));
+        assert.equal(output.find('.rd-item-wrap').first().text(), 'Reusable travel cup');
+        const widths = output.find('col').toArray().map(el => parseFloat(el.style.width));
+        assert.equal(widths.reduce((a,b) => a+b), 100);
+        assert.ok(widths[1] >= (hsn ? 24 : 40));
+    }
+    items.nameMaxChars = 12;
+    assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
+    dom.window.close();
+});
