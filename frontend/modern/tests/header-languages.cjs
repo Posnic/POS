@@ -67,6 +67,14 @@ module.exports=async page=>{
    await pause(500);
    await capture('chosen-'+code);
    assert.ok(await page.evaluate(()=>{
+     const tools=['#header_branch_button','#profilelink','#themelink','#languagelink']
+       .map(q=>document.querySelector(q).getBoundingClientRect().top);
+     const close=document.querySelector('#infobar-settings-sidebar-table-selection .table-selection-close');
+     const rect=close.getBoundingClientRect();
+     return Math.max(...tools)-Math.min(...tools)<15 &&
+       !close.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+   }),'Closed table picker and single toolbar row for '+code);
+   assert.ok(await page.evaluate(()=>{
      const selectors=['#posnic-mobile-search','.topbar-toggle-hamburger','.topbar-mobile .menu-hamburger','#languagelink','#profilelink'];
      return selectors.every(q=>{
        const el=document.querySelector(q),r=el.getBoundingClientRect();

@@ -57,7 +57,10 @@
 [dir="rtl"] .topbar .infobar > ul,
 [dir="rtl"] .topbar .togglebar > ul { padding-inline: 0; }
 [dir="rtl"] .topbar-mobile .mobile-togglebar li.list-inline-item,
-[dir="rtl"] .topbar .infobar > ul > li.list-inline-item { margin-inline: 0; }
+[dir="rtl"] .topbar .infobar > ul > li.list-inline-item { margin-inline: 0 !important; }
+
+/* The closed restaurant drawer has zero width but its close button can spill over the logo. */
+[dir="rtl"] #infobar-settings-sidebar-table-selection:not(.sidebarview) { visibility: hidden; }
 
 /* Compact navigation is an overlay. Changing direction must not open it. */
 @media (max-width: 767px) {
