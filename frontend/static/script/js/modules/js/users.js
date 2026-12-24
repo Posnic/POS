@@ -1464,27 +1464,12 @@ PosnicPro.users = {
                         }
                         $('.loader').show();
                         $("#body").addClass("body");
-//                        if (response.data['branchCount'] === 1 || response.data['usertype'] === 'super_admin') 
-
-                        db.currentbranch.get('1').then(function (data) {
-                            if (data.user_id === response.data['sid']) {
-                                $(response.data['print_type']).each(function (index, val) {
-                                    if (data.branch_id === val.branch_id.$oid) {
-                                        PosnicPro.local.set('print_type', val.printing_design);
-                                        PosnicPro.local.set('printing_max_char', val.printing_max_char);
-                                        PosnicPro.local.set('printing_size', val.printing_size);
-                                    }
-                                });
-                                PosnicPro.local.set("branch_id_set", data.branch_id);
-                                PosnicPro.local.set('branchname', data.branch_name);
-                                PosnicPro.users.selectedUserBranchDisplay(data.branch_id);
-//                                loader.find(".loadingSpinner:first").remove();
-                                var loader = $(".loader-login");
-                                $("<div class='loadingSpinner'></div>").appendTo(loader);
-                            } else {
-                                PosnicPro.users.selectedBranch(response);
-                            }
-                        }).catch(function () {
+                        // A saved branch is a preference, never proof of current membership.
+                        db.currentbranch.get('1').then(function (saved) {
+                            var preferred = saved && saved.user_id && saved.user_id === response.data.sid
+                                ? saved.branch_id : null;
+                            PosnicPro.users.selectedBranch(response, preferred);
+                        }, function () {
                             PosnicPro.users.selectedBranch(response);
                         });
 
@@ -1507,7 +1492,7 @@ PosnicPro.users = {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_enter_username', 'Please enter username'));
         }
     },
-    selectedBranch: function (response) {
+    selectedBranch: function (response, preferred) {
         if (response.data['branchCount'] === 1) {
             $(response.data['print_type']).each(function (index, val) {
                 if (response.data['branchId'] === val.branch_id.$oid) {
@@ -1525,9 +1510,25 @@ PosnicPro.users = {
             $('#login_form,#forgotslide').hide();
             $('#Loginslide,#Branch_selection_form').show();
             $('.formhead').html(PosnicPro.i18n.t('lang_choosebranch_title', 'Choose Branch'));
+            var designs = response.data.print_type || [];
             PosnicPro.get('users/userBranchSelection', function (response) {
                 PosnicPro.useBranchList = true;
                 var data = response.data;
+                var match = preferred && data.branch_id.find(function (row) {
+                    return row.branch_access === preferred;
+                });
+                if (match) {
+                    PosnicPro.local.set('print_type', match.printing_design);
+                    PosnicPro.local.set('printing_max_char', match.printing_max_char);
+                    var design = designs.find(function (entry) {
+                        var branch = entry.branch_id;
+                        return branch && (branch.$oid || branch) === match.branch_access;
+                    });
+                    var size = match.printing_size || (design && design.printing_size);
+                    if (size) PosnicPro.local.set('printing_size', size);
+                    PosnicPro.users.selectedUserBranchDisplay(match.branch_access);
+                    return;
+                }
                 var i;
                 $('.multi_branch_selection').html('');
                 for (i = 0; i < data.branch_id.length; ++i) {
