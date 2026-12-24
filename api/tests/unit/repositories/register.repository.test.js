@@ -876,7 +876,9 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(r.message).toBe('Cash added successfully');
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+      expect(r.data.cashfield[0]).toEqual([100]);
+      expect(r.data.cashfield[1]).toEqual([200]);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
