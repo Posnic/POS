@@ -12,11 +12,12 @@ const { photoList } = require('../utils/online-ordering');
 
 const incompleteInquiry =
   /^(?:(?:please )?(?:find|list|show(?: me)?|identify|which) )?(?:all )?(?:incomplete (?:items|products|listings)|(?:items|products|listings) (?:with incomplete (?:details|information)|(?:are )?missing (?:information|details)|are incomplete))[?.!]?$/i;
-const imageInquiry =
-  /^(?:(?:please )?(?:list|show(?: me)?|find|which|are there) )?(?:all |any )?(?:items|products|skus) (?:without|with no|missing|that (?:lack|have no)|are missing) (?:an? |their )?(?:product )?(?:images?|photos?|pictures?)[?.!]?$/i;
-
-const inquiry =
-  /^(?:(?:please )?(?:list|show(?: me)?|find|which|are there) )?(?:all |any )?(?:items|products|skus) (?:with(?:out| no)|missing|(?:that )?(?:have no|lack|are missing)) (?:a |their )?((?:(?:retail|selling|sale) )?prices?|(?:purchase|purchasing|supplier|buying|acquisition) (?:costs?|prices?))[?.!]?$/i;
+const singleGapReports = new Map([
+  ['price', 'missing_selling_prices'],
+  ['cost', 'missing_purchase_costs'],
+  ['image', 'missing_product_images'],
+]);
+const reportFields = new Map([...singleGapReports].map(([field, intent]) => [intent, field]));
 
 // Current catalogue only. A historical sale or a change in price requires a different workflow.
 const tamilBelowCost =
@@ -321,7 +322,7 @@ const gapFields = {
   name: /^(?:(?:product|item) )?names?$/,
   sku: /^(?:skus?|item codes?)$/,
   price: /^(?:(?:selling|sale|retail) )?prices?$/,
-  cost: /^(?:(?:purchase|supplier|buying|purchasing) )?(?:costs?|prices?)$/,
+  cost: /^(?:costs?|(?:purchase|supplier|buying|purchasing|acquisition) (?:costs?|prices?))$/,
   image: /^(?:(?:item|product) )?(?:images?|photos?|pictures?)$/,
 };
 function validGaps(gaps) {
@@ -340,14 +341,13 @@ function parseGaps(question) {
     .toLowerCase()
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[?.!]+$/, '');
+    .replace(/\s*[?.!]+$/, '');
   const request =
-    /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:items?|products?|skus?) (?:(?:are |is |with )?missing|without|with no|don['’]t have|do not have|have no) (.+)$/.exec(
+    /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:items?|products?|skus?) (?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing)) (.+)$/.exec(
       text
     );
   if (!request) return;
-  const gaps = parseFieldList(request[1]);
-  if (gaps && (gaps.fields.length > 1 || ['name', 'sku'].includes(gaps.fields[0]))) return gaps;
+  return parseFieldList(request[1]);
 }
 function parseFieldList(text) {
   const list = text.replace(/, (and|or) /g, ' $1 ');
@@ -386,17 +386,9 @@ async function refineGaps(req, question) {
   if (!mode && !selection) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);
   if (!previous || previous.catalog_branch !== String(req.tenantContext.branchId)) return;
-  const single = {
-    missing_product_images: 'image',
-    missing_purchase_costs: 'cost',
-    missing_selling_prices: 'price',
-  };
-  const prior =
-    previous.intent === 'incomplete_catalog'
-      ? previous.gaps
-      : Object.hasOwn(single, previous.intent)
-        ? { fields: [single[previous.intent]], match: 'any' }
-        : null;
+  const field = reportFields.get(previous.intent);
+  const prior = field ? { fields: [field], match: 'any' } : previous.gaps;
+  if (!field && previous.intent !== 'incomplete_catalog') return;
   if (!validGaps(prior)) return;
   if (mode) {
     if (['all', 'any'].includes(mode[1]) && !/\b(?:missing|fields)\b/.test(text)) return;
@@ -471,9 +463,13 @@ async function fromChat(req, question, preferences, intent) {
       tamilBelowCost.test(question.normalize('NFC').trim()))
   )
     intent = 'below_purchase_cost';
-  const gaps = parseGaps(question) || (!intent ? await refineGaps(req, question) : undefined);
+  // Keep the existing single-field reports, permissions and export contracts.
+  // Refinements use the combined report so the next turn can reuse the filter.
+  const parsed = parseGaps(question);
+  const single = parsed?.fields.length === 1 && singleGapReports.get(parsed.fields[0]);
+  if (!intent && single) intent = single;
+  const gaps = intent ? undefined : parsed || (await refineGaps(req, question));
   if (gaps) intent = 'incomplete_catalog';
-  const request = inquiry.exec(question.trim());
   if (
     !intent &&
     /\b(?:items?|products?|skus?|stock|inventory|quantity on hand)\b/i.test(question)
@@ -491,12 +487,6 @@ async function fromChat(req, question, preferences, intent) {
     )
   )
     intent = 'out_of_stock';
-  if (!intent && request) {
-    intent = /^(purchase|purchasing|supplier|buying|acquisition) /i.test(request[1])
-      ? 'missing_purchase_costs'
-      : 'missing_selling_prices';
-  }
-  if (!intent && imageInquiry.test(question.trim())) intent = 'missing_product_images';
   if (!intent && incompleteInquiry.test(question.trim())) intent = 'incomplete_catalog';
   if (
     !intent &&

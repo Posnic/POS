@@ -40376,6 +40376,44 @@ test('reopening catalog costs requires current item permission as well as financ
   assert.equal((await history()).intent,'restricted');
 });
 
+test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
+  await setMode('read');
+  await item('PRICE',{selling_price:null,image:'a.jpg'});
+  await item('COST',{company_price:null,image:'b.jpg'});
+  await item('PHOTO',{company_price:0,selling_price:0});
+  await item('OTHER',{company_price:null,selling_price:null,branch_id:otherBranch});
+  await item('GONE',{company_price:null,selling_price:null,is_deleted:true});
+  const results=[];
+  for(const [field,intent,phrases] of [
+    ['COST','missing_purchase_costs',["What products don't have a purchase cost?",'which items have no cost ?','List items missing acquisition prices.']],
+    ['PRICE','missing_selling_prices',["Which products don't have a selling price?",'what items are missing their price ?','Show all products that lack retail prices']],
+    ['PHOTO','missing_product_images',["What items don't have a photo?",'which items have no image ?','Show me products that lack pictures.']]
+  ]){
+    for(const question of phrases){
+      const result=await ask(question);
+      assert.equal(result.intent,intent,question+' / '+result.answer);
+      assert.deepEqual(result.presentation.rows.map(row=>row[1]),[field],question);
+      assert.ok(!result.proposal&&!result.action);
+      const payload={intent,report_branch:result.catalog_branch};
+      const exported=await post('reports/catalog',payload);
+      assert.deepEqual(exported.rows,result.presentation.rows);
+      if(field==='COST'){
+        await post('ask',{question},{bearer:staffToken,status:403});
+        await post('reports/catalog',payload,{bearer:staffToken,status:403});
+      }else{
+        const staff=await post('ask',{question},{bearer:staffToken});
+        assert.deepEqual(staff.presentation.rows,result.presentation.rows);
+      }
+      results.push({question,intent,answer:result.answer,rows:exported.rows});
+    }
+  }
+  for(const question of ['Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){
+    const result=await ask(question);
+    assert.ok(!['incomplete_catalog','missing_purchase_costs','missing_selling_prices','missing_product_images'].includes(result.intent),question);
+  }
+  if(process.env.CATALOG_LANGUAGE_PROOF)fs.writeFileSync(process.env.CATALOG_LANGUAGE_PROOF,JSON.stringify(results,null,2));
+});
+
 test('missing purchase costs cover legacy fields and restrict financial insights', async () => {
   await setMode('read');
   await item('FREE',{company_price:0});
