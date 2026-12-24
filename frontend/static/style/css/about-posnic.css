@@ -21,17 +21,27 @@
 .posnic-about-link:focus-visible, .posnic-feedback-link:focus-visible { outline: 2px solid var(--theme-primary-color); outline-offset: 4px; }
 .posnic-about-dialog { max-width: 480px; }
 .posnic-feedback-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-.posnic-about-product { font-size: 24px; font-weight: 600; margin-bottom: 6px; }
-.posnic-about-details {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px 20px;
-    margin: 24px 0 0;
-}
-.posnic-about-details dt { font-weight: 400; color: var(--theme-text-muted); }
-.posnic-about-details dd { margin: 0; overflow-wrap: anywhere; user-select: all; }
+#posnic_about_dialog .modal-content { border-radius:16px; background:var(--theme-card-bg); color:var(--theme-text-primary); overflow:hidden; border:1px solid var(--theme-border-color) }
+#posnic_about_dialog .modal-header { background:transparent!important; color:inherit; align-items:center; padding:12px 16px 0; border:none }
+#posnic_about_dialog .modal-title { color:inherit!important; font-size:1rem; font-weight:600 }
+#posnic_about_dialog .close { color:inherit!important; margin:0; padding:0; min-width:44px; min-height:44px; opacity:1 }
+#posnic_about_dialog .modal-body { padding:12px 18px 0; overflow-wrap:anywhere }
+#posnic_about_dialog .posnic-about-product { font-size:1.65rem; letter-spacing:-.03em; font-weight:600; margin-bottom:4px; color:inherit }
+#posnic_about_dialog #posnic_about_help { color:var(--theme-text-secondary)!important; margin-bottom:16px }
+#posnic_about_dialog .posnic-about-details { margin:0; gap:0 14px; grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+#posnic_about_dialog .posnic-about-details :is(dt,dd) { border-top:1px solid var(--theme-border-color); padding-block:10px; line-height:1.4; color:inherit }
+#posnic_about_dialog dd { text-align:end; font-weight:600; margin:0; user-select:all; unicode-bidi:isolate }
+#posnic_about_dialog .posnic-about-copy-status { font-size:inherit; margin:0; min-height:0 }
+#posnic_about_dialog .posnic-about-copy-status:not(:empty) { margin-block:12px }
+#posnic_about_dialog .modal-footer { padding:10px 16px 16px; border:0; flex-wrap:wrap; gap:8px }
+#posnic_about_dialog .modal-footer .btn { min-height:44px; margin:0; padding:8px 14px; border-radius:8px; white-space:normal }
+#posnic_about_dialog button:focus-visible { outline:3px solid var(--theme-text-primary)!important; outline-offset:2px }
+#posnic_about_dialog .close svg { display:block; margin:auto; color:var(--theme-text-primary); stroke:currentColor }
+#posnic_about_dialog .modal-footer .btn-light { background:var(--theme-card-bg); color:var(--theme-text-primary)!important; border:1px solid var(--theme-border-color) }
+#posnic_about_dialog .modal-footer button:hover { text-decoration:underline; text-underline-offset:4px }
+#posnic_about_dialog .modal-footer .btn-primary { background:var(--theme-text-primary); color:var(--theme-card-bg)!important; border-color:transparent }
+#posnic_about_dialog .close:hover { background:var(--theme-table-row-hover) }
 .posnic-about-build { font-family: ui-monospace, Consolas, monospace; }
-.posnic-about-copy-status { min-height: 1.5em; margin: 24px 0 0; font-size: 13px; }
 @media (max-width: 575px) {
     .posnic-app-footer { padding: 12px 15px 20px; }
     .posnic-about-dialog { margin: 12px; }
