@@ -45938,6 +45938,17 @@ test('worst sellers include unsold legacy stock and rank packs by inventory unit
   if(process.env.WORST_SELLERS_PROOF)fs.writeFileSync(process.env.WORST_SELLERS_PROOF,JSON.stringify({prompts,rows:expected,unsold:unsold.presentation},null,2));
 });
 
+test('receipt product units give short manual steps without live data on Community',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const q of ['How many Coke did we sell today?', 'Did we sell Coke today?', 'Any sales today?']){
+    const r=await ask(q);
+    assert.equal(r.cloud_offer,'signup');
+    assert.match(r.answer,/^Open Sales History.*\nLive reports in chat require Posnic Cloud\.$/);
+    if(q.includes('Coke'))assert.match(r.answer,/“Coke”/);
+    assert(!r.presentation&&!r.ranking_export&&!r.action);
+  }
+});
+
 test('receipt product units keep exact names, periods, exports and permissions separate from outlet totals',async()=>{
   await setMode('read');
   const coke=await item('CK01',{name:'Renamed'}),diet=await item('CK02',{name:'Diet Coke'});

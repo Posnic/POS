@@ -3069,6 +3069,18 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer && (rankingScope?.product || language.salesActivity(question))) {
+          const instruction = rankingScope?.product
+            ? 'Open Sales History, filter by date and check receipt quantities for “' +
+              rankingScope.product +
+              '”.'
+            : 'Open Sales History and filter by date to see the sales recorded at this outlet.';
+          data.answer =
+            instruction +
+            (data.cloud_offer === 'renew'
+              ? '\nRenew Posnic Cloud for live reports in chat.'
+              : '\nLive reports in chat require Posnic Cloud.');
+        }
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
