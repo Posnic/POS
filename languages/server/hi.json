@@ -1,4 +1,6 @@
 {
+  "Refund posted. Refresh the register and review the count before closing.": "रिफ़ंड दर्ज हुआ। कैश रजिस्टर रीफ़्रेश करें और बंद करने से पहले गिनी हुई रकम जाँचें।",
+  "Refund recorded. Do not refund again. Check the receipt and review the register before closing.": "रिफ़ंड दर्ज हुआ। दोबारा पैसे न लौटाएँ। रसीद जाँचें और बंद करने से पहले कैश रजिस्टर की समीक्षा करें।",
   "Check the active register on this device before collecting payment.": "भुगतान लेने से पहले इस डिवाइस पर सक्रिय कैश रजिस्टर जाँचें।",
   "Choose a single payment method.": "भुगतान का केवल एक तरीका चुनें।",
   "Check the invoice amount and register currency.": "बिल की राशि और कैश रजिस्टर की मुद्रा जाँचें।",

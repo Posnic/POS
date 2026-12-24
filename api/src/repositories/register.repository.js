@@ -1014,12 +1014,36 @@ class RegisterRepository {
             message: 'Check the invoice payment and refresh the register before closing.',
           };
         }
-        if (session.refund_locks?.length)
+        if (session.refund_locks?.length) {
+          if (override && !manager)
+            return {
+              status: false,
+              statusCode: 409,
+              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+            };
+          const sales = await this.model.getCollection('sales');
+          const { recoverRefund } = require('../services/business-return-register');
+          let recovered = false;
+          for (const lock of session.refund_locks) {
+            if (
+              await recoverRefund(
+                { registers: collection, sales },
+                session,
+                lock,
+                currentUserId,
+                override ? data.closing_reason.trim() : null
+              )
+            )
+              recovered = true;
+          }
           return {
             status: false,
             statusCode: 409,
-            message: 'Check pending refunds before closing this register.',
+            message: recovered
+              ? 'Refund posted. Refresh the register and review the count before closing.'
+              : 'Check pending refunds before closing this register.',
           };
+        }
         if (session.captain_payment_locks?.length)
           return {
             status: false,
