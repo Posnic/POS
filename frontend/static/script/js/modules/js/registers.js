@@ -781,6 +781,7 @@ PosnicPro.registers = {
                 $('#editCashcalculation').hide();
                 PosnicPro.local.set('Registerstatus', 'Closed');
                 PosnicPro.local.set('userRegisterStatus', 'Closed');
+                PosnicPro.local.set('cash_register_id', '');
                 PosnicPro.registers.printRegisterscreen(session);
                 $('.register_details_data').hide();
                 PosnicPro.registers.renderOverview();
@@ -800,8 +801,15 @@ PosnicPro.registers = {
         return false;
     },
 
-    // cash register button closed then click print screen function
-    printRegisterscreen: function (id) {
+    // Close and history both fetch the saved session before printing.
+    printRegisterscreen: function (id, finish) {
+        var branch = PosnicPro.local.get('branch_id_set');
+        function current() {
+            return branch === PosnicPro.local.get('branch_id_set') && (!finish || finish());
+        }
+        function unavailable() {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_print_unknown', 'Check the saved register report before printing.'));
+        }
         let params = {
             url: 'registers/getCashRegister',
             data: {
@@ -809,21 +817,25 @@ PosnicPro.registers = {
             }
         };
         PosnicPro.get(params, function (response) {
+            if (!current()) return;
             var data = response.data;
             var summary = data && data.reconciliation;
-            if (!summary || String(data._id) !== String(id)) {
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_print_unknown', 'Check the saved register report before printing.'));
+            if (!summary || !Array.isArray(summary.rows) || !summary.rows.length || data.register_status !== 'Closed' || String(data._id) !== String(id)) {
+                unavailable();
                 return;
             }
-            if (PosnicPro.local.get('cash_register_id') === id) PosnicPro.local.set('cash_register_id', '');
-            $('.print_register_name').text(data.register_name);
-            $('.print_registeropendate').text(data.register_opendate);
-            $('.print_registerclosedate').text(data.register_closedate);
-            $('.print_register_session').text(data._id);
-            $('.print_register_actor').text(data.register_closed_by || '—');
-            $('.print_register_note').text(data.payment_note || '—');
-            $('.print_register_reason').text(data.closing_reason || '—');
-            var body = $('#payment_types_print_tbody').empty();
+            // A historical print must not rewrite the current operator or till.
+            var sheet = $('#printRegister_a4_form').clone();
+            if (!sheet.length) { unavailable(); return; }
+            sheet.find('.print_store_name').text(data.branch_name || '—');
+            sheet.find('.print_register_name').text(data.register_name);
+            sheet.find('.print_registeropendate').text(data.register_opendate);
+            sheet.find('.print_registerclosedate').text(data.register_closedate);
+            sheet.find('.print_register_session').text(data._id);
+            sheet.find('.print_register_actor').text(data.register_closed_by || '—');
+            sheet.find('.print_register_note').text(data.payment_note || '—');
+            sheet.find('.print_register_reason').text(data.closing_reason || '—');
+            var body = sheet.find('#payment_types_print_tbody').empty();
             summary.rows.forEach(function (row) {
                 var tr = $('<tr>');
                 $('<td>').text(row.method).appendTo(tr);
@@ -832,48 +844,44 @@ PosnicPro.registers = {
                 });
                 body.append(tr);
             });
-            $('.currentUser').text(data.current_user);
-            $('#opening_Amount').text(Number(data.opening_float).toFixed(summary.digits));
-            $('#in_Amount').text(summary.cashIn.toFixed(summary.digits));
-            $('#out_Amount').text(summary.cashOut.toFixed(summary.digits));
-            $('#received_Amount').text(summary.received.toFixed(summary.digits));
-            $('#refund_Amount').text(summary.refunds.toFixed(summary.digits));
-            $('#net_Amount').text(summary.net.toFixed(summary.digits));
-            $('#total_sale').text(summary.total.toFixed(summary.digits));
-            $('#total_transaction').text(summary.transactions);
+            sheet.find('.currentUser').text(data.current_user);
+            sheet.find('#opening_Amount').text(data.opening_float == null ? '—' : Number(data.opening_float).toFixed(summary.digits));
+            sheet.find('#in_Amount').text(summary.cashIn.toFixed(summary.digits));
+            sheet.find('#out_Amount').text(summary.cashOut.toFixed(summary.digits));
+            sheet.find('#received_Amount').text(summary.received.toFixed(summary.digits));
+            sheet.find('#refund_Amount').text(summary.refunds.toFixed(summary.digits));
+            sheet.find('#net_Amount').text(summary.net.toFixed(summary.digits));
+            sheet.find('#total_sale').text(summary.total.toFixed(summary.digits));
+            sheet.find('#total_transaction').text(summary.transactions);
 
-            var contents = $("#printRegister_a4_form").html();
-            var frame1 = $('<iframe />');
-            frame1[0].name = "frame1";
-            frame1.css({
-                "position": "absolute",
-                "top": "-1000000px"
-            });
-            let printUrl = PosnicPro.local.get('print_url');
-            let url = ((printUrl === 'true') ? '<div class="col-md-12 col-sm-12 col-xs-12 text-center" style="margin-top: -30px;">' + PosnicPro.BRAND_URL + '</div>' : '');
-            $("body").append(frame1);
-            var frameDoc = frame1[0].contentWindow ? frame1[0].contentWindow : frame1[0].contentDocument.document ? frame1[0].contentDocument.document : frame1[0].contentDocument;
-            frameDoc.document.open();
-            //Create a new HTML document.
-            frameDoc.document.write('<html><head><title>.</title>');
-            frameDoc.document.write('</head><body style="margin-top:15px;" onload="window.print();">');
-            //Append the external CSS file.
-            //frameDoc.document.write('<link href="static/pages/a4print.css" rel="stylesheet" type="text/css" />');
-            frameDoc.document.write('<style type="text/css" media="print">@page {    size: auto;   /* auto is the initial value */    margin: 0;  /* this affects the margin in the printer settings */}</style>');
-            frameDoc.document.write(contents);
-            frameDoc.document.write(url);
-            frameDoc.document.write('</body></html>');
-            frameDoc.document.close();
-            frame1.focus();
-            frame1.onafterprint = () => {
-                this.remove();
+            try {
+                PosnicPro.registers.printSummaryFrame(sheet.html());
+            } catch (_) {
+                unavailable();
             }
-
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+        }, function () {
+            if (current()) unavailable();
         });
         return false;
+    },
+    printSummaryFrame: function (contents) {
+        var frame = $('<iframe aria-hidden="true">')
+            .css({ position: 'absolute', top: '-1000000px' }).appendTo('body');
+        var view = frame[0].contentWindow;
+        var doc = view.document;
+        doc.documentElement.dir = document.documentElement.dir;
+        doc.head.innerHTML = '<style>@page{size:auto;margin:0}body{margin:15px;overflow-wrap:anywhere}</style>';
+        doc.body.innerHTML = contents;
+        if (PosnicPro.local.get('print_url') === 'true') {
+            $('<div>').css('text-align', 'center').text(PosnicPro.BRAND_URL).appendTo(doc.body);
+        }
+        view.onafterprint = function () { frame.remove(); };
+        try {
+            view.print();
+        } catch (error) {
+            frame.remove();
+            throw error;
+        }
     },
     // register in /out detail saved cash register collection
     registerInOutSubmit: function () {
