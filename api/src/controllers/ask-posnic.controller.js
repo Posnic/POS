@@ -4313,6 +4313,7 @@ class AskPosnicController {
       if (intent === 'comparison' && period === 'today') range.end_date = new Date();
       if (
         [
+          'tax',
           'tax_payable',
           'business_performance',
           'daily_discounts',
