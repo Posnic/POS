@@ -135,9 +135,16 @@
                             /* however long they have explored, let the page
                                they just opened breathe before interrupting */
                             var delay = Math.max(180000 - waited, 30000);
-                            setTimeout(function () {
+                            // The hash router keeps this document alive through checkout.
+                            // Only invite on the dashboard, never over a working till.
+                            setTimeout(function inviteOnDashboard() {
                                 try {
                                     if (localStorage.getItem('posnic_demo_nudge_done')) { return; }
+                                    if (!/^#\/?dashboard\/?$/.test(window.location.hash) ||
+                                        document.hidden || document.querySelector('.modal.show, .swal2-container, [role="dialog"][aria-modal="true"], .dropdown-menu.show, :focus:is(input,textarea,select,[contenteditable])')) {
+                                        setTimeout(inviteOnDashboard, 30000);
+                                        return;
+                                    }
                                     localStorage.setItem('posnic_demo_nudge_done', '1');
                                     var veil = document.createElement('div');
                                     veil.id = 'posnic_demo_nudge';
@@ -162,10 +169,12 @@
                                     var close = function () {
                                         if (veil.parentElement) { veil.parentElement.removeChild(veil); }
                                         document.removeEventListener('keydown', onKey);
+                                        window.removeEventListener('hashchange', close);
                                     };
                                     var onKey = function (ev) { if (ev.key === 'Escape') { close(); } };
                                     veil.onclick = function (ev) { if (ev.target === veil) { close(); } };
                                     document.addEventListener('keydown', onKey);
+                                    window.addEventListener('hashchange', close);
                                     document.body.appendChild(veil);
                                     card.querySelector('#posnic_demo_nudge_close').onclick = close;
                                 } catch (e) { /* no nudge over a broken page, ever */ }
