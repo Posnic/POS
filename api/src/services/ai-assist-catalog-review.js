@@ -73,6 +73,50 @@ function reportPage(sort, exportPage, projection) {
   };
 }
 
+async function catalogPages(cursor, columns, exportPage, rowFor, compare) {
+  const fingerprint = (batch) =>
+    require('node:crypto')
+      .createHash('sha256')
+      .update(JSON.stringify([columns, batch]))
+      .digest('hex');
+  // Keep the first 50 ranked items in the preview, but hash every export
+  // page in cursor order so an off-screen change cannot go unnoticed.
+  const preview = [],
+    batch = [],
+    pageHashes = [];
+  // Sort by the stored name, even when the table displays a fallback label.
+  const rank = (a, b) => compare(a.pair, b.pair, a.name, b.name);
+  let count = 0;
+  for await (const item of cursor) {
+    const pair = [String(item._id), rowFor(item)];
+    count++;
+    if (exportPage) {
+      preview.push(pair);
+      continue;
+    }
+    batch.push(pair);
+    if (batch.length === 200) {
+      pageHashes.push(fingerprint(batch));
+      batch.length = 0;
+    }
+    const entry = { pair, name: item.name };
+    if (preview.length < 50 || rank(entry, preview[49]) < 0) {
+      preview.push(entry);
+      preview.sort(rank);
+      if (preview.length > 50) preview.pop();
+    }
+  }
+  if (batch.length) pageHashes.push(fingerprint(batch));
+  const pairs = exportPage ? preview : preview.map((entry) => entry.pair);
+  const table = { columns, itemIds: pairs.map((p) => p[0]), rows: pairs.map((p) => p[1]) };
+  return {
+    table,
+    count,
+    pageHashes,
+    pageHash: exportPage ? fingerprint(preview.slice(0, 200)) : undefined,
+  };
+}
+
 async function depletedStock(items, match, exportPage, model, intent) {
   const balance = stockBalances[intent];
   const { branch_id: outlet, ...catalog } = match;
@@ -110,45 +154,22 @@ async function depletedStock(items, match, exportPage, model, intent) {
     { maxTimeMS: 15000, allowDiskUse: true }
   );
   const columns = ['Product', 'SKU', 'On hand'];
-  const fingerprint = (batch) =>
-    require('node:crypto')
-      .createHash('sha256')
-      .update(JSON.stringify([columns, batch]))
-      .digest('hex');
-  // Keep the most depleted items in the preview, but hash every export
-  // page in cursor order so an off-screen stock change cannot go unnoticed.
-  const preview = [],
-    batch = [],
-    pageHashes = [];
   const compare = (a, b) =>
     a[1][2] - b[1][2] ||
     Buffer.compare(Buffer.from(a[1][0]), Buffer.from(b[1][0])) ||
     a[0].localeCompare(b[0]);
-  let count = 0;
-  for await (const item of cursor) {
-    const pair = [
-      String(item._id),
-      [String(item.name || 'Unnamed product'), String(item.itemid || item.sku || '—'), item.onHand],
-    ];
-    count++;
-    if (exportPage) {
-      preview.push(pair);
-      continue;
-    }
-    batch.push(pair);
-    if (batch.length === 200) {
-      pageHashes.push(fingerprint(batch));
-      batch.length = 0;
-    }
-    if (preview.length < 50 || compare(pair, preview[49]) < 0) {
-      preview.push(pair);
-      preview.sort(compare);
-      if (preview.length > 50) preview.pop();
-    }
-  }
-  if (batch.length) pageHashes.push(fingerprint(batch));
-  const table = { columns, itemIds: preview.map((p) => p[0]), rows: preview.map((p) => p[1]) };
-  if (exportPage) return { presentation: table, pageHash: fingerprint(preview.slice(0, 200)) };
+  const { table, count, pageHashes, pageHash } = await catalogPages(
+    cursor,
+    columns,
+    exportPage,
+    (item) => [
+      String(item.name || 'Unnamed product'),
+      String(item.itemid || item.sku || '—'),
+      item.onHand,
+    ],
+    compare
+  );
+  if (exportPage) return { presentation: table, pageHash };
   return {
     pageHashes,
     intent,
@@ -575,6 +596,7 @@ async function exportRows(req, res) {
       columns,
       ...(intent === valuation.intent ||
       intent === margin.intent ||
+      report.pageHash ||
       Object.hasOwn(stockBalances, intent)
         ? { itemIds: itemIds.slice(0, 200) }
         : {}),
@@ -831,15 +853,42 @@ async function reviewFields(
     Object.assign(projection, { open_price: 1, selling_price: 1, image: 1, multi_image: 1 });
   if (combined && financials)
     Object.assign(projection, { company_price: 1, cost_price: 1, purchase_price: 1 });
-  const [result] = await items
-    .aggregate([
+  const cursor = items.aggregate(
+    [
       { $match: match },
       ...(exportPage?.after ? [{ $match: { _id: { $gt: exportPage.after } } }] : []),
       { $match: { [gaps?.match === 'all' ? '$and' : '$or']: checks.map((check) => check.match) } },
-      reportPage({ name: 1, _id: 1 }, exportPage, projection),
-    ])
-    .toArray();
-  const count = result.count[0]?.value || 0;
+      { $sort: { _id: 1 } },
+      ...(exportPage ? [{ $limit: 201 }] : []),
+      { $project: projection },
+    ],
+    { maxTimeMS: 15000, allowDiskUse: true }
+  );
+  const columns = combined ? ['Product', 'SKU', 'Missing details'] : ['Product', 'SKU'];
+  const rowFor = (item) => {
+    const sku = [item.itemid, item.sku].find((value) => !empty(value)) || '\u2014';
+    const row = [empty(item.name) ? 'Unnamed product' : item.name, sku];
+    if (combined)
+      row.push(
+        checks
+          .filter((check) => check.missing(item))
+          .map((check) => check.label)
+          .join(', ')
+      );
+    return row;
+  };
+  const compare = (a, b, nameA, nameB) =>
+    Number(nameA != null) - Number(nameB != null) ||
+    Buffer.compare(Buffer.from(String(nameA ?? '')), Buffer.from(String(nameB ?? ''))) ||
+    a[0].localeCompare(b[0]);
+  const { table, count, pageHashes, pageHash } = await catalogPages(
+    cursor,
+    columns,
+    exportPage,
+    rowFor,
+    compare
+  );
+  if (exportPage) return { presentation: table, pageHash };
   const label = images ? 'product image' : cost ? 'purchase cost' : 'selling price';
   const answer = gaps
     ? (count === 1 ? '1 product matches' : count + ' products match') +
@@ -891,6 +940,7 @@ async function reviewFields(
   // Persist this on the snapshot so later role changes cannot broaden its scope.
   return {
     intent,
+    pageHashes,
     ...(combined ? { checks_purchase_cost: checksPurchaseCost } : {}),
     ...(gaps ? { gaps } : {}),
     ...(suggestions ? { suggestions } : {}),
@@ -907,20 +957,8 @@ async function reviewFields(
           : cost
             ? 'Missing purchase costs'
             : 'Missing selling prices',
-      columns: combined ? ['Product', 'SKU', 'Missing details'] : ['Product', 'SKU'],
-      itemIds: result.preview.map((item) => String(item._id)),
-      rows: result.preview.map((item) => {
-        const sku = [item.itemid, item.sku].find((value) => !empty(value)) || '\u2014';
-        const row = [empty(item.name) ? 'Unnamed product' : item.name, sku];
-        if (combined)
-          row.push(
-            checks
-              .filter((check) => check.missing(item))
-              .map((check) => check.label)
-              .join(', ')
-          );
-        return row;
-      }),
+      ...table,
+      catalogCount: count,
       note: (count > 50 ? 'Showing the first 50 products. ' : '') + note,
     },
   };
