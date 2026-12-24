@@ -982,6 +982,8 @@
   // Link page labels in plain answer text using destinations from this operator's menu.
   function linkPageMentions(element) {
     const text = element.textContent;
+    // A freshly denied page can still be present in an older menu.
+    if (text?.startsWith('Ask your shop admin for access to ')) return;
     if (!text) return;
     const destinations = new Map();
     function register(label, hash) {
