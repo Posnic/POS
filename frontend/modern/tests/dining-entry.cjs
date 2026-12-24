@@ -33,12 +33,16 @@ module.exports = async function diningEntry(page,{db,origin}) {
     const reason=await first.json();
     assert.equal(reason.code,'RESTAURANT_WORKSPACE');
     assert.equal(reason.canReadOrders,!writeOnly);
-    assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/sales/new');
-    assert.equal(await page.$('#kb-save,#find-return'),null);
+    if(writeOnly){
+        assert.equal(await page.$('.restaurant-entry,#kb-save,a[href*="kot"],a[href*="sales/new"]'),null);
+        assert.equal(await page.$eval('a:focus',a=>new URL(a.href).pathname),'/public/dashboard.html');
+        console.log('STATE write-only role has no read links');
+        return;
+    }
+    assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/kot_v2');
+    assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
     const history='a[href="dashboard.html#/kothistory"]';
-    const kitchen='a[href="dashboard.html#/kot"]';
-    assert.equal(!!await page.$(history),!writeOnly);
-    assert.equal(!!await page.$(kitchen),!writeOnly);
+    assert.ok(await page.$(history));
     await snap('dining');
     if(!desktop){
         await page.setViewport({width:320,height:568});
@@ -53,28 +57,22 @@ module.exports = async function diningEntry(page,{db,origin}) {
         await page.evaluate(()=>localStorage.setItem('language_code','en'));
         await visit(1,409);
     }
-    if(!writeOnly){
-        await page.keyboard.press('Tab');
-        assert.ok(await page.$(kitchen+':focus'));
-        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
-        await page.waitForSelector('#kot',{visible:true,timeout:90000});
-        await snap('kitchen');
-        console.log('STATE kitchen workspace reached by keyboard');
-        await visit('1',409);
-        await page.keyboard.press('Tab');
-        await page.keyboard.press('Tab');
-        assert.ok(await page.$(history+':focus'));
-        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
-        await page.waitForSelector('#kothistory',{visible:true,timeout:90000});
-        await snap('table-history');
-        console.log('STATE kitchen history reached by keyboard');
-    }
-    await visit('enable',409);
+    await visit(true,409);
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
-    await page.waitForSelector('#sales_new',{visible:true,timeout:90000});
-    await snap('dining-sale');
+    try{
+        await page.waitForSelector('#kot_v2 .kv2-floor',{visible:true,timeout:90000});
+    }finally{
+        await snap('kitchen');
+    }
+    console.log('STATE kitchen workspace reached by keyboard');
+    await visit(true,409);
+    await page.keyboard.press('Tab');
+    assert.ok(await page.$(history+':focus'));
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+    await page.waitForSelector('#kothistory',{visible:true,timeout:90000});
+    await snap('table-history');
     assert.equal(await db.collection('sales').countDocuments(),0);
-    console.log('STATE new sale reached without posting');
+    console.log('STATE kitchen history reached without posting');
     await visit('unknown',409);
     assert.equal(await page.$('.restaurant-entry,#kb-save'),null);
     for(const value of ['false','disable','0']){

@@ -11,6 +11,9 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--dining-entry')){
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{table_options:true}});
+        }
         if(process.argv.includes('--shift-roundtrip')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,currency_code:'INR',currency:'\u20b9',
                 register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
