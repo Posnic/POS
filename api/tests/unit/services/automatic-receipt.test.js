@@ -57,7 +57,9 @@ test.each([null, 'https://example.test/bill'])(
     expect(sendWhatsapp).toHaveBeenCalledWith(
       'shop',
       '447700900123',
-      url ? expect.stringContaining(url) : 'Receipt A100',
+      url
+        ? expect.stringContaining(url)
+        : 'Thank you for your purchase! Here is your invoice A100.',
       { purpose: 'Sales receipt', document }
     );
   }
@@ -69,7 +71,7 @@ test('disabled sender does not prepare or upload documents', async () => {
   expect(documents.prepare).not.toHaveBeenCalled();
 });
 
-test('automatic WhatsApp includes savings before the receipt link', async () => {
+test('automatic WhatsApp leaves savings in the PDF and adds one link', async () => {
   const sendWhatsapp = jest.fn().mockResolvedValue({ ok: true });
   Messaging.mockImplementation(() => ({
     getSettings: async () => ({ whatsapp_enabled: true, whatsapp_mode: 'cloud' }),
@@ -81,6 +83,6 @@ test('automatic WhatsApp includes savings before the receipt link', async () => 
   });
   await receipts.deliver('shop', 'sale', 'A100', '447700900123');
   expect(sendWhatsapp.mock.calls[0][2]).toBe(
-    'Receipt A100\n\nYou saved INR 200.00\n\nView or download your bill:\nhttps://bill.example/test'
+    'Thank you for your purchase! Here is your invoice A100.\n\nhttps://bill.example/test'
   );
 });

@@ -64,3 +64,44 @@ test('the kitchen status does not promise a five second poll that does not exist
   assert.match(kot, /const KOT_FALLBACK_POLL_MS = 30000;/,
     'the fallback interval moved; check the wording on the screen still fits');
 });
+
+test('hardware diagnostics compare the same amounts in native text and raster without opening the drawer', async () => {
+  const { renderReceipt, needsRaster } = require('../src/escpos-unicode');
+  const source = HTML.slice(HTML.indexOf('async function rpTestPrint('), HTML.indexOf('async function cdInit('));
+  const buttons = { rpTestBtn: {}, rpRasterTestBtn: {} };
+  const jobs = [];
+  const printReceipt = async (sale, options) => {
+    jobs.push({ sale, options });
+    return { success: true, bytes: 42 };
+  };
+  const run = require('node:vm').runInNewContext(source + '\nrpTestPrint', {
+    document: { getElementById: id => buttons[id] },
+    window: { electronAPI: { printer: { printReceipt } } },
+    _collectTargets: () => [{ name: 'Test roll', pageSize: '80mm' }, { name: 'Other' }],
+    rpShowStatus: () => {},
+  });
+  await run();
+  await run(true);
+  assert.equal(jobs.length, 2);
+  for (const [index, {sale, options}] of jobs.entries()) {
+    assert.equal(options.printerName, 'Test roll');
+    assert.equal(options.openDrawer, false);
+    assert.equal(options.forceRaster, index === 1);
+    assert.equal(needsRaster(sale), false);
+    assert.match(sale.footer, /TEST ONLY/);
+    assert.equal(sale.items.reduce((sum, item) => sum + item.amount, 0), sale.subTotal);
+    assert.equal(sale.subTotal + sale.taxes[0].amount, sale.total);
+    assert.equal(sale.total + sale.change, sale.payments[0].amount);
+    let painted = false;
+    const data = await renderReceipt(sale, options, async plan => {
+      painted = true;
+      assert.match(plan.body, /804\.00/);
+      assert.match(plan.body, /844\.20/);
+      return [{ width: 8, height: 1, data: '/w==' }];
+    });
+    assert.equal(painted, index === 1);
+    if (!painted) assert.match(data.toString('latin1'), /Subtotal +804\.00[\s\S]+TOTAL +844\.20/);
+    assert.ok(!data.includes(Buffer.from([0x1b, 0x70])));
+  }
+  assert.match(IPC, /forceRaster: options\.forceRaster === true/);
+});

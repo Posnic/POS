@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Благодарим за покупката! Ето вашата фактура.",
+  "lang_invoice_attachment": "Прикачен PDF",
+  "lang_invoice_pdf_link": "Връзка за изтегляне на PDF",
   "lang_login_branch_unavailable": "Предишният обект е недостъпен. Изберете друг.",
   "lang_login_branches_loading": "Зареждане...",
   "lang_login_branches_retry": "Не можах да заредите клони - опитайте отново.",
