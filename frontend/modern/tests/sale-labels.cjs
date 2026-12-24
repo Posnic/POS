@@ -41,6 +41,11 @@ module.exports=async function saleLabels(page){
             await page.click('#open-guide');
             await page.click('#edit-keys');
             await page.click('#key-action');
+            const search='.sale-choice input';
+            await page.type(search,'no-match-9987');
+            assert.equal(await page.$eval('.sale-choice [role=status]',e=>e.textContent),labels.lang_no_matches_found);
+            await page.keyboard.press('Escape');
+            await page.click('#key-action');
             await page.click('#key-action-options [role=option]:first-child');
             assert.equal(await page.$eval('#key-message bdi',e=>e.textContent),reset?'Ctrl+Shift+F8':'F2');
             if(reset)await page.click('#key-reset');

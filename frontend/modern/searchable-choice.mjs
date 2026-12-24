@@ -42,7 +42,7 @@ export function searchableChoice(host,{id,on,t,label,changed}) {
             option.textContent=text;
             return option;
         }));
-        empty.textContent=shown.length?'':t('lang_no_results','No results');
+        empty.textContent=shown.length?'':t('lang_no_matches_found','No results');
         input.removeAttribute('aria-activedescendant');
         index=-1;
         if(shown.length)highlight(query?0:Math.max(0,shown.findIndex(([value])=>value===selected)));
@@ -72,8 +72,8 @@ export function searchableChoice(host,{id,on,t,label,changed}) {
         }
     });
     on(input,'input',filter);
-    on(input,'keydown',e=>{if(e.key==='Tab')close(true);});
     on(input,'keydown',event=>{
+        if(event.key==='Tab'){close(true);return;}
         if(event.isComposing || !['ArrowDown','ArrowUp','Enter','Escape'].includes(event.key))return;
         event.preventDefault();
         event.stopPropagation();

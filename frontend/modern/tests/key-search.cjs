@@ -36,10 +36,18 @@ module.exports=async(page,db)=>{
     await press('Enter');
     assert.equal(await current(),'Line discount');
     await page.focus('#key-choice');
+    await page.keyboard.down('Alt');
+    await press('5');
+    await page.keyboard.up('Alt');
+    assert.ok(await page.$('#key-save:disabled'));
     await custom();
     await click('#key-save');
     await click('#close-guide');
     assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Ctrl+Shift+F8');
+    await page.reload();
+    await page.waitForSelector('.keyboard-sale');
+    assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Ctrl+Shift+F8');
+    assert.equal(await page.$eval('#kb-discount kbd',el=>el.textContent),'Alt+5');
     await press('F2');
     await page.keyboard.sendCharacter('Croissant');
     await press('Enter');
@@ -52,6 +60,7 @@ module.exports=async(page,db)=>{
     await click('#key-action');
     await page.type(input,'line dis');
     await click(options);
+    assert.equal(await current(),'Line discount');
     await click('#key-reset');
     await click('#close-guide');
     assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Alt+9');
