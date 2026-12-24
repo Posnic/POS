@@ -34,6 +34,11 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(sale.sales_total,120);
     assert.equal(await stock(),before-3);
     console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
+    const attempts=[];
+    page.on('request',request=>{
+        if(new URL(request.url()).pathname==='/sales/keyboard-return')
+            attempts.push(JSON.parse(request.postData()));
+    });
     for(let i=0;i<2;i++){
         await wait('#find-return');
         await page.focus('#find-return');
@@ -50,10 +55,17 @@ module.exports=async function cashReturn(page,{db},session){
             document.querySelector('#refund section').textContent.includes('40'),{timeout:10000});
         await capture('review'+i);
         assert.equal(await stock(),before-3+i);
-        await page.focus('#refund .primary');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);
+        await key('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
         await key('Enter');
         await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
             document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+        assert.equal(attempts.length,i*2+1);
+        const replay=await page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+            url:'sales/keyboard-return',data:JSON.stringify(data),quietStatuses:[409]
+        },()=>resolve(200),xhr=>resolve(xhr.status))),attempts.at(-1));
+        assert.equal(replay,409);
         const current=await sales.findOne({_id:sale._id});
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));

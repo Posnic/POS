@@ -27,7 +27,7 @@ module.exports = async function tillCashReturn(req, res, context) {
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
   const available = new Map(rows.map(line => [key(line), line]));
-  const eligible = sale.sale_process === 'Add' && sale.payment_status === 'Paid' &&
+  const eligible = sale.sale_process === (prior ? 'PartialReturn' : 'Add') && sale.payment_status === 'Paid' &&
     sale.payment_mode === 'Cash' && !sale.payment_pending && !sale.wallet_amount &&
     !sale.loyalty_redeem_value && !sale.loyalty_redeem_points && !sale.customer_id &&
     !sale.refund_reconciliation_pending && !sale.return_refund_lock &&
