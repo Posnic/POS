@@ -18,6 +18,12 @@ module.exports=async function cashReturn(page,{db},session){
     const stock=async()=> (await db.collection('items').findOne({name:'Croissant'})).available_quantity;
     const before=await stock();
     assert.equal(await sales.countDocuments(),0);
+    if(session.salesTeamEnabled){
+        await page.focus('#product-query');
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('.seller-trigger')?.textContent.includes('Meena'));
+    }
     for(let i=1;i<=3;i++){
         await page.focus('#product-query');
         await page.keyboard.type('Cro');
@@ -31,6 +37,7 @@ module.exports=async function cashReturn(page,{db},session){
     await page.keyboard.up('Shift');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount);
     const sale=await sales.findOne({});
+    if(session.salesTeamEnabled)assert.equal(sale.salesperson_credit.id,'000000000000000000000154');
     assert.equal(sale.sales_total,120);
     assert.equal(await stock(),before-3);
     console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
@@ -75,5 +82,8 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(new Set(current.return_refund_transactions.map(r=>r.return_id)).size,i+1);
         console.log('STATE confirmed refund',i+1,current.items_return_total);
         await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#refund').open);
+        assert.equal(await page.$('.sandbox-preview'),null);
+        await capture('outcome'+i);
     }
 };

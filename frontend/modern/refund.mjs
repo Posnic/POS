@@ -2,7 +2,7 @@ import { mountExchange } from './exchange.mjs';
 import { decimalValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,pointsChanged,exchanged,pickUnit,measure}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,pointsChanged,exchanged,pickUnit,measure}) {
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
     dialog.id='refund';
@@ -340,6 +340,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         try {
             const result=await client.record({...command,approval_token:token});
             show('done',t('lang_modern_refund_recorded','Refund recorded.'));
+            recorded?.(saved,result);
             if(Number.isInteger(result.points_reversed)){
                 pointsChanged?.(saved.sale_number);
                 if(!result.review_required?.includes('loyalty')){

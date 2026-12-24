@@ -220,6 +220,7 @@ async function start(client) {
             return submit(draft,total,key,allocation || {Cash:total});
         }
     });
+    if(location.hash==='#return')root.querySelector('#find-return:enabled')?.click();
 }
 start(window.PosnicPro).catch(error=>{
     document.querySelector('#notice').textContent=error.message;

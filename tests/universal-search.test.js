@@ -68,6 +68,18 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(display(), undefined);
   w.PosnicPro.palette.close();
   d.documentElement.dataset.receiptDemo = 'true';
+  const returns = () => matches('cash refund').find(row => row.textContent.includes('Return items'));
+  w.PosnicPro.posCan = action => action === 'refund';
+  assert.equal(returns(), undefined);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.sales.read = true;
+  returns().click();
+  assert.equal(opened, 'keyboard-sale.html#return');
+  w.PosnicPro.posCan = () => false;
+  assert.equal(returns(), undefined);
+  w.PosnicPro.palette.close();
+  delete w.PosnicPro.posCan;
+  delete w.PosnicPro.userACL.sales.read;
   display().click();
   assert.equal(opened, 'keyboard-sale.html#customer-display');
   w.PosnicPro.userACL.sales.write = false;
