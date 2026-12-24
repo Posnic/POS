@@ -1863,3 +1863,25 @@
     .modern-sale #seller-selection .seller-search header button { padding-inline:4px; font-size:.8rem; }
     .modern-sale #seller-selection .seller-query { padding-inline:8px; gap:6px; }
 }
+
+.sale-recovery:has(.table-orders) { margin-block:clamp(8px,3vh,32px); }
+.table-orders { display:grid; gap:.65rem; margin-block-start:1.5rem; }
+.table-orders label { font-size:1.1em; font-weight:600; }
+.table-orders div, .table-orders footer:not([hidden]) { display:flex; gap:.6rem; }
+.table-orders :is(input,button) {
+    min-inline-size:0; min-block-size:44px; padding:.5rem .75rem; font:inherit;
+    color:inherit; background:inherit; border:1px solid currentColor; border-radius:6px;
+}
+.table-orders input { flex:1; }
+.table-orders button { cursor:pointer; }
+.table-orders button:disabled { opacity:.55; cursor:default; }
+.table-orders :is(input,button):focus-visible { outline:3px solid currentColor; outline-offset:2px; }
+.table-orders [role=status]:empty { display:none; }
+.table-orders nav a {
+    display:flex; align-items:center; justify-content:space-between; gap:1rem;
+    min-height:44px; text-decoration:none; font-variant-numeric:tabular-nums;
+    border-block-end:1px solid color-mix(in srgb,currentColor 22%,transparent);
+}
+.table-orders nav a:is(:focus,:hover), .table-orders button:enabled:hover {
+    background:color-mix(in srgb,var(--theme-primary-color) 12%,transparent);
+}

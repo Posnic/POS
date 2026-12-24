@@ -23,6 +23,16 @@ module.exports = async function diningEntry(page,{db,origin}) {
         if(status!==200)await page.waitForSelector('.sale-recovery a:focus');
         return response;
     }
+    if(restricted || writeOnly){
+        await visit(true,restricted?403:409);
+        const code=await page.evaluate(()=>new Promise(resolve=>{
+            const client=window.PosnicPro;
+            client.get({url:'sales/keyboard-preview',data:{kind:'table-orders',
+                expectedUser:client.local.get('userid'),expectedBranch:client.local.get('branch_id_set')},
+                quietStatuses:[403]},()=>resolve(200),xhr=>resolve(xhr.status));
+        }));
+        assert.equal(code,403);
+    }
     if(restricted){
         await visit(true,403);
         assert.equal(await page.$('.restaurant-entry,#kb-save,a[href*="sales/new"],a[href*="kothistory"]'),null);
@@ -48,6 +58,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         return Math.abs(history.width-home.width)<1 && Math.abs(history.top-home.top)<1 &&
             Math.abs(home.right-entry.right)<1;
     }));
+    await page.waitForSelector('.table-orders [role=status]:not(:empty)');
+    await page.waitForFunction(()=>document.querySelector('.table-orders [role=status]').textContent==='No active orders');
     await snap('dining');
     if(!desktop){
         await page.setViewport({width:320,height:568});
@@ -92,4 +104,47 @@ module.exports = async function diningEntry(page,{db,origin}) {
         assert.equal(await page.$('.restaurant-entry'),null);
     }
     console.log('STATE legacy off flags open retail, unknown flag keeps safe fallback');
+
+    const shop=await branches.findOne(branch);
+    const tickets=db.collection('sales');
+    const now=new Date();
+    const base={license:shop.license,branch_id:shop._id,sale_process:'KOT',payment_status:'Unpaid',
+        dine_type:'Dine-in',table_number:'Patio [12]',sales_id:'K-204',person_count:2,
+        date:now,created_date:now,updated_date:now,sales_total:60,
+        items:[{item_name:'Tea',item_quantity:2,item_price:30,line_id:'first'}]};
+    const target=await tickets.insertOne(base);
+    const { _id, ...template }=base;
+    await tickets.insertMany([...Array.from({length:12},(_,i)=>({table_number:i+1,sales_id:'K-'+(205+i)})),
+        {payment_status:'Paid'},{payment_status:'Cancelled'},{order_state:'rejected'},
+        {floor_closed_at:now},{dine_type:'Take away'},{branch_id:new shop._id.constructor()},
+        {license:new shop._id.constructor()}].map(row=>({...template,...row})));
+    const count=await tickets.countDocuments();
+    await visit(true,409);
+    const rows='.table-orders nav a';
+    await page.waitForSelector(rows);
+    assert.equal(await page.$$eval(rows,els=>els.length),6);
+    await snap('occupied');
+    await page.keyboard.press('/');
+    await page.waitForSelector('#table-query:focus');
+    await page.keyboard.type('tIo [');
+    await page.waitForFunction(()=>document.querySelector('.table-orders nav a')?.textContent.includes('Patio'));
+    assert.equal(await page.$$eval(rows,els=>els.length),1);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(rows);
+    await page.click('.table-orders footer button:last-child');
+    await page.waitForSelector(rows+':focus');
+    await page.click('.table-orders footer button:last-child');
+    await page.waitForSelector(rows+':focus');
+    assert.equal(await page.$$eval(rows,els=>els.length),1);
+    await page.keyboard.press('/');
+    await page.keyboard.type('k-204');
+    await page.waitForSelector(rows);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.$eval(rows+':focus',el=>el.hash),'#/kot_v2/'+target.insertedId);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+    await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
+    await snap('chosen');
+    assert.equal(await tickets.countDocuments(),count);
+    assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
+    console.log('STATE active table paging, literal search, exclusions and keyboard detail passed');
 };

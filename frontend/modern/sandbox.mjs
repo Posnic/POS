@@ -1,3 +1,4 @@
+import { tableOrders } from './table-orders.mjs';
 import { language, direction, checkoutText } from './language.mjs';
 import { savedPreview } from './sandbox-receipt.mjs';
 import { mountSale } from './new-sale.mjs';
@@ -52,6 +53,7 @@ async function start(client) {
                 orders.textContent=t('lang_table_kot_activity','Table / KOT activity');
                 choices.append(orders,dashboard);
                 main.append(choices);
+                tableOrders(main,primary,client,owner,t);
                 primary.focus();
                 return;
             }
