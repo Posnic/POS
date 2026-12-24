@@ -13223,6 +13223,33 @@ test('short page directions distinguish how to find stock from a live stock requ
   for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
+test('short page directions follow the current operator grants on every turn',async()=>{
+  const staff={bearer:staffToken};
+  const askStaff=question=>post('ask',{question},staff);
+  const grant=fields=>db.collection('users').updateOne({_id:cashier},{$set:fields});
+  await grant({'access.item.read':false,'access.item.write':false,'access.receiving.write':false,
+    'access.customer.read':false});
+  for(const question of ['how to find low stock ?','Where can I find my products?',
+    'Where to find a customer?', 'Can you tell me where to find low stock?']){
+    const denied=await askStaff(question);
+    assert.equal(denied.mode,'directory',question);
+    assert.match(denied.answer,/access/i);
+    assert.doesNotMatch(denied.answer,/Open |Restock|Relevant passages/);
+    assert.ok(!denied.proposal&&!denied.action);
+  }
+  await grant({'access.item.read':true});
+  const view=await askStaff('how to find low stock ?');
+  assert.match(view.answer,/Open Low Stock/);
+  assert.doesNotMatch(view.answer,/Restock/);
+  for(const permission of ['access.item.write','access.receiving.write']){
+    await grant({[permission]:true});
+    assert.match((await askStaff('where to find low stock')).answer,/Restock/);
+    await grant({[permission]:false});
+  }
+  await grant({'access.item.read':false});
+  assert.doesNotMatch((await askStaff('Where is low stock?')).answer,/Open |Restock/);
+  assert.match((await ask('how to find low stock ?')).answer,/Restock/);
+});
 test('conversational directions preserve the entire destination and any qualifiers',async()=>{
   const directory=require('../../src/services/assist-directory');
   for(const edition of [false,true]){
@@ -28155,9 +28182,13 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   const plot=report.getByTestId('trend-plot');
   const reading=report.getByTestId('trend-reading');
   await plot.locator('svg path').waitFor();
-  const points=await plot.locator('svg path').getAttribute('d');
+  // A layout update can resize the plot between browser calls. Read the
+  // rendered path and its viewport together, then verify every point.
+  const [points,svgWidth,svgHeight]=await plot.locator('svg path').evaluate(line=>{
+    const box=line.ownerSVGElement.getBoundingClientRect();
+    return [line.getAttribute('d'),box.width,box.height];
+  });
   const coordinates=points.slice(1).split('L').map(pair=>pair.trim().split(/\s+/).map(Number));
-  const [svgWidth,svgHeight]=await plot.locator('svg').evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]);
   assert.equal(coordinates.length,8);
   for(const [i,[x,y]] of coordinates.entries()){
     assert.ok(Math.abs(x-(8+i*(svgWidth-16)/7))<0.1);
@@ -28391,7 +28422,12 @@ if(process.env.ASSIST_HANDSET_ROOT)test('mobile purchase review warns when confi
   await login();
   await page.getByTestId('assist-question').fill('Buy 7 Up @ 8 and twenty-one 25 grams Gum at INR 2.50 each');
   await btn('Send').click();
-  await page.getByTestId('assist-purchase-save').click();
+  // The warning may render while the automatic status read is still in flight.
+  const [status]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='GET'&&/\/ask-posnic\/actions\/[a-f0-9]{24}$/.test(new URL(r.url()).pathname)),
+    page.getByTestId('assist-purchase-save').click()
+  ]);
+  assert.equal(status.status(),200);
   await page.getByText(/Check the server status before retrying/).waitFor();
   assert.equal(await page.getByText(/Purchase drafts saved|PO-000001/).count(),0);
   assert.equal(await db.collection('purchase_orders').countDocuments({...scope,status:'draft'}),2);
@@ -69819,12 +69855,15 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const kind of [...Object.keys(rankingAcce
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
-  const trace=[];
+  const trace=[],accessChecks=[];
   const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
-    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+    const query=new URL(request.url()).search;
+    const res=await nativeFetch(url+pathname+query,{method:request.method(),body:request.postData()||undefined,
       headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
     const json=await res.json();
-    if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
+    if(pathname.includes('/history/')&&query==='?view=report_access')
+      accessChecks.push({status:res.status,exchanges:json.data?.exchanges});
+    else if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
     await route.fulfill({status:res.status,json});
   },String(branch),{id:shop,staffId:String(owner)});
   const base=path.join(dir,kind+'Mobile-'+width);
@@ -69869,7 +69908,11 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
     assert.equal(staleDownload,false);
     assert.deepEqual(trace.map(x=>x.status),[200,200,200,200,409,409]);
     assert.deepEqual(trace[3].data.rows,expected);
-    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+    if(kind==='payments'||kind==='categories'){
+      assert.ok(accessChecks.length>=4);
+      assert.ok(accessChecks.every(x=>x.status===200&&x.exchanges.includes(trace[0].data.exchange_id)));
+    }
+    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace,accessChecks},null,2));
   }catch(err){
     console.log('RANKING',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
     throw err;
