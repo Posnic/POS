@@ -43,6 +43,7 @@ before(async () => {
     req.db = db;
     next();
   });
+  delete process.env.POSNIC_OWNER_V1;
   app.use('/api/business/v1', require('../src/routes/business-access.routes'));
   app.get(
     '/pos-only',
@@ -1769,4 +1770,180 @@ test('approval writes recheck primary authority after the ledger lookup and leav
     if (prior === undefined) delete process.env.POSNIC_BUSINESS_DECISIONS;
     else process.env.POSNIC_BUSINESS_DECISIONS = prior;
   }
+});
+
+test('customer sales isolate branch, audience, pages, walk-ins and refund dates', async (t) => {
+  const previous = process.env.POSNIC_BUSINESS_CUSTOMER_SALES;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_BUSINESS_CUSTOMER_SALES;
+    else process.env.POSNIC_BUSINESS_CUSTOMER_SALES = previous;
+  });
+  delete process.env.POSNIC_BUSINESS_CUSTOMER_SALES;
+  const f = await fixture(),
+    walk = new ObjectId(),
+    branchId = String(f.branch._id);
+  const update = (values) =>
+    db.collection('users').updateOne({ _id: f.user._id }, { $set: values });
+  await update({ usertype: 'admin', 'access.customer.read': true });
+  await db
+    .collection('branches')
+    .updateOne({ _id: f.branch._id }, { $set: { default_customer: walk } });
+  const value = await grant(f);
+  const headers = { 'x-forwarded-proto': 'https', authorization: 'Bearer ' + value.token };
+  const get = async (path, status = 200) => {
+    const response = await fetch(base + '/api/business/v1/' + path, { headers });
+    const body = await response.json();
+    assert.equal(response.status, status, body.error || path);
+    return body;
+  };
+  const discover = 'discovery?insights=1&customers=1';
+  const report = 'insights?branchId=' + branchId + '&from=2026-10-05&to=2026-10-05';
+  const url = report + '&customers=1';
+  assert.equal((await get(discover)).customerReporting, undefined);
+  await get(url, 404);
+  process.env.POSNIC_BUSINESS_CUSTOMER_SALES = '1';
+  assert.equal((await get(discover)).customerReporting, 'customer-sales-v1');
+  for (const path of ['discovery?insights=1', 'discovery?customers=1'])
+    assert.equal((await get(path)).customerReporting, undefined);
+  assert.doesNotMatch(JSON.stringify(await get('context')), /customerRead|defaultCustomerId/);
+  const scope = { license: f.license, branch_id: f.branch._id };
+  const people = Array.from({ length: 21 }, () => ({
+    ...scope,
+    _id: new ObjectId(),
+    name: 'Synthetic',
+    phone: 'DO-NOT-SEND',
+    email: 'DO-NOT-SEND',
+  }));
+  people[0].name = 'DO-NOT-SEND@example.invalid';
+  await db.collection('customers').insertMany(people);
+  const item = {
+    item_id: 'cccccccccccccccccccccccc',
+    item_name: 'Tea',
+    item_unit: 'plate',
+    item_quantity: 1,
+    total_amount: 500,
+  };
+  const sale = {
+    ...scope,
+    customer_name: 'DO-NOT-SEND',
+    sale_process: 'Add',
+    payment_status: 'Paid',
+    date: new Date('2026-10-05T06:00:00Z'),
+    sales_total: 500,
+    items_return_total: 0,
+    created_by: 'Test',
+    payment_mode: 'Cash',
+    items: [item],
+  };
+  const sales = people.map((c) => ({ ...sale, customer_id: c._id }));
+  sales[0]._id = new ObjectId();
+  sales[0].business_item_origin = require('../src/services/business-item-origin').originalItemFacts(
+    sales[0], sale.date
+  );
+  sales[0].items_return_total = 500;
+  sales[0].items_return = [
+    {
+      returnArray: {
+        returnObjId: new ObjectId(),
+        returnDate: new Date('2026-10-06T06:00:00Z'),
+        itemsTotalAmount: 500,
+        returnValue: [item],
+      },
+    },
+  ];
+  await db
+    .collection('sales')
+    .insertMany([
+      ...sales,
+      { ...sale, customer_id: String(walk) },
+      { ...sale },
+      { ...sale, branch_id: new ObjectId() },
+      { ...sale, license: new ObjectId() },
+      { ...sale, sale_process: 'Draft' },
+    ]);
+  assert.equal((await get(report)).customers, undefined);
+  const first = await get(url),
+    page = first.customers;
+  assert.doesNotMatch(JSON.stringify(first), /DO-NOT-SEND/);
+  assert.equal(page.customerCount, 21);
+  assert.equal(page.rows.length, 20);
+  assert.equal(page.walkIn.id, 'walk-in');
+  assert.equal(page.walkIn.bills, 2);
+  assert.equal(page.walkIn.salesAfterReturnsMinor, 100000);
+  assert.equal(page.walkIn.items[0].quantities[0].soldMilli, 2000);
+  const next = (await get(url + '&customerOffset=20')).customers;
+  assert.equal(next.rows.length, 1);
+  const rows = page.rows.concat(next.rows);
+  assert.deepEqual(
+    rows.map((x) => x.id),
+    people.map((c) => String(c._id)).sort()
+  );
+  assert.equal(rows[0].name, 'Customer');
+  assert.ok(
+    rows.every(
+      (x) =>
+        x.billedSalesMinor === 50000 && x.itemCount === 1 && x.items[0].billedSalesMinor === 50000
+    )
+  );
+  const refunds = (await get(url.replaceAll('10-05', '10-06'))).customers;
+  assert.equal(refunds.walkIn, null);
+  assert.equal(refunds.rows[0].bills, 0);
+  assert.equal(refunds.rows[0].refundsMinor, 50000);
+  assert.equal(refunds.rows[0].salesAfterReturnsMinor, -50000);
+  assert.equal(refunds.rows[0].items[0].quantities[0].returnedMilli, 1000);
+  await get(url.replace(branchId, String(new ObjectId())), 403);
+  await get(url + '&customerOffset=1', 400);
+  const many = Array.from({ length: 21 }, () => ({ ...item, item_id: String(new ObjectId()) }));
+  const extra = await db.collection('sales').insertOne({
+    ...sale,
+    customer_id: people[1]._id,
+    date: new Date('2026-10-07T06:00:00Z'),
+    items: many,
+    sales_total: 10500,
+  });
+  const large = (await get(url.replaceAll('10-05', '10-07'))).customers.rows[0];
+  assert.equal(large.itemCount, 21);
+  assert.equal(large.items.length, 20);
+  assert.equal(large.billedSalesMinor, 1050000);
+  await db.collection('sales').deleteOne({ _id: extra.insertedId });
+  await db.collection('sales').updateOne(
+    { _id: sales[0]._id },
+    { $unset: { business_item_origin: '' } }
+  );
+  await get(url, 503);
+  await db.collection('sales').updateOne(
+    { _id: sales[0]._id },
+    { $set: { business_item_origin: sales[0].business_item_origin } }
+  );
+  await get(report + '&customerOffset=20', 400);
+  await db
+    .collection('customers')
+    .updateOne({ _id: people[0]._id }, { $set: { branch_id: new ObjectId() } });
+  await get(url, 503);
+  await update({ 'access.customer.read': false });
+  await get(url, 403);
+  await update({ 'access.customer.read': true, 'access.item.read': false });
+  await get(url, 403);
+  await update({ 'access.item.read': true, usertype: 'manager' });
+  await get(url, 403);
+});
+
+test('disabled owner pilot hides discovery and rejects even authenticated reads and writes', async () => {
+  const f = await fixture();
+  const value = await grant(f);
+  const headers = {
+    'x-forwarded-proto': 'https',
+    authorization: 'Bearer ' + value.token,
+    'content-type': 'application/json',
+  };
+  const root = base + '/api/business/v1';
+  const discovery = await fetch(root + '/discovery?owner=1&insights=1', { headers });
+  assert.equal(discovery.status, 200);
+  const info = await discovery.json();
+  assert.equal(info.owner, undefined);
+  assert.equal(info.insightReporting, 'bounded-insights-v1');
+  assert.equal((await fetch(root + '/owner/v1/summary', { headers })).status, 404);
+  const result = await fetch(root + '/owner/v1/transfers', { method: 'POST', headers, body: '{}' });
+  assert.equal(result.status, 404);
+  assert.equal(await db.collection('owner_transfers').countDocuments({ license: f.license }), 0);
 });

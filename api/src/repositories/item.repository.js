@@ -100,15 +100,139 @@ const TRACKED_FIELDS = [
   { field: 'selling_price', label: 'Selling price', type: 'money' },
 ];
 
+const { saveAdjustmentJournal } = require('./stock-adjustment-journal');
+
+// Keep the reviewed transfer primitive separate from the existing stock adjustment UI.
+async function applyQuantityAdjustment(
+  collection,
+  filter,
+  mode,
+  qty,
+  context,
+  options,
+  journalFields
+) {
+  for (;;) {
+    const item = await collection.findOne(filter, {
+      ...options,
+      projection: {
+        available_quantity: 1,
+        name: 1,
+        barcode_id: 1,
+        track_inventory: 1,
+        branch_id: 1,
+      },
+    });
+    if (!item) return null;
+    const oldV = Number(item.available_quantity) || 0;
+    const newV = mode === 'set' ? qty : mode === 'add' ? oldV + qty : Math.max(0, oldV - qty);
+    if (newV === oldV) return null;
+    const changedAt = new Date();
+    const journal =
+      item.track_inventory === true
+        ? {
+            ...journalFields,
+            operationId: new ObjectId(),
+            view_item_id: item._id,
+            item_barcode_id: item.barcode_id,
+            item_name: item.name,
+            reference: item.barcode_id,
+            item_quantity: String(newV),
+            date: changedAt,
+            opening_balance: String(oldV),
+            closing_balance: String(newV),
+            count: String(newV - oldV),
+          }
+        : null;
+    const update = {
+      $set: {
+        available_quantity: newV,
+        updated_date: changedAt,
+        updated_by: context.userName || '',
+        updated_by_id: context.userId || null,
+      },
+    };
+    if (journal && !options.session) update.$push = { pending_stock_journals: journal };
+    const write = await collection.updateOne(
+      { ...filter, available_quantity: item.available_quantity ?? null },
+      update,
+      options
+    );
+    if (write.matchedCount) return { item, journal };
+  }
+}
+
 /**
  * Item Repository
  * Handles all database operations for items
  * Separates data access logic from business logic
  */
-
 class ItemRepository extends BaseModel {
   constructor() {
     super('items');
+  }
+
+  async postTransferLeg(db, leg, outgoing, quantity, id, context, options) {
+    if (!options.session?.inTransaction()) throw new Error('Transaction required');
+    const items = db.collection('items');
+    {
+      const filter = {
+        _id: new ObjectId(leg.item),
+        license: context.license,
+        available_quantity: leg.before,
+      };
+      const direction = outgoing ? 'subtract' : 'add';
+      const movement = await applyQuantityAdjustment(
+        items,
+        filter,
+        direction,
+        quantity,
+        context,
+        options,
+        {
+          stocklog: true,
+          branch_id: new ObjectId(leg.branch),
+          process: outgoing ? 'Transfer Out' : 'Transfer In',
+          note: 'Transfer ' + id,
+          action: direction,
+          adjustment_mode: direction,
+          changed_by_userid: context.userId,
+          changed_by: context.userName,
+        }
+      );
+      if (!movement?.journal || Number(movement.journal.closing_balance) !== leg.after)
+        throw Object.assign(new Error('Stock changed. Review the transfer again.'), {
+          statusCode: 409,
+        });
+      movement.journal.reference = String(id);
+      await saveAdjustmentJournal(db, items, filter, movement.journal, {
+        ...options,
+        journalLicense: context.license,
+      });
+      const updated = await items.findOne({ ...filter, available_quantity: leg.after }, options);
+      // Verify the actual entry in the transaction against the approved leg.
+      // Closing stock alone cannot prove the signed movement or its attribution.
+      const entry = await db.collection('stocklogs').findOne(
+        {
+          _id: movement.journal.operationId,
+          license: context.license,
+          branch_id: new ObjectId(leg.branch),
+          view_item_id: filter._id,
+          reference: String(id),
+          changed_by_userid: context.userId,
+          stocklog: true,
+          process: outgoing ? 'Transfer Out' : 'Transfer In',
+          action: direction,
+          adjustment_mode: direction,
+          count: String(leg.after - leg.before),
+          opening_balance: String(leg.before),
+          closing_balance: String(leg.after),
+        },
+        options
+      );
+      if (!updated || !entry)
+        throw Object.assign(new Error('Transfer verification failed.'), { statusCode: 409 });
+    }
   }
 
   /*

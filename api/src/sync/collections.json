@@ -42,6 +42,11 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
+    "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",
+    "owner_transfers": "Cross-location state belongs to the transactional authority. Only posted stock and journals follow their usual sync paths.",
+    "owner_operations": "Immutable receipt and retry records prevent double posting on the issuing authority.",
+    "owner_outbox": "Authority-local event queue. Do not send cross-branch events through generic till sync.",
     "supplier_bills": "The cloud records supplier invoices and atomically applies payments. Staff consult the cloud purchase order for the authoritative balance. Payment commands must never replay from a till.",
     "spoilage_commands": "Authoritative approval/rejection and stock execution journal belongs to the originating installation. Read-only spoilage_entries snapshots sync for reports; another till must never execute their commands. Review actions direct users to the originating cloud or till.",
     "app_brand": "White-label branding is provisioned by the tenant/build configuration, not by catalogue replication between installations.",

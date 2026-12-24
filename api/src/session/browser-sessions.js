@@ -2,6 +2,9 @@
 
 const { createHmac } = require('node:crypto');
 const session = require('express-session');
+const { parse } = require('cookie');
+const { Router } = require('express');
+const { protect } = require('../middleware/csrf');
 const { authCookieOptions, isProduction } = require('../utils/auth-cookie');
 const directLocal = require('../middleware/direct-local');
 
@@ -32,8 +35,11 @@ module.exports = function browserSessions(options, createStore) {
     cookie: { httpOnly: true, sameSite: 'strict', secure: 'auto', maxAge },
   });
 
-  return {
-    middleware(req, res, next) {
+  // Expose only the protected chain. Both stores must finish loading the
+  // credential before validation, and no application route can run in between.
+  const middleware = Router();
+  middleware.use(
+    function loadSession(req, res, next) {
       if (directLocal(req)) return local(req, res, next);
       return standard(req, res, (err) => {
         // Also restore the policy on rolling sessions loaded from storage.
@@ -43,6 +49,23 @@ module.exports = function browserSessions(options, createStore) {
         next(err);
       });
     },
+    function protectBrowser(req, res, next) {
+      // express-session verifies its own signed cookie. Only the JWT is needed
+      // by application handlers. Publish it after checking the browser write.
+      const jwt = parse(req.headers.cookie || '').jwt;
+      return protect(
+        req,
+        res,
+        () => {
+          req.cookies = jwt ? { jwt } : {};
+          next();
+        },
+        jwt
+      );
+    }
+  );
+  return {
+    middleware,
     async close() {
       // Standalone only. Do not instantiate an unused pool or close tenant clients.
       await Promise.all([networkStore, localStore].map(async (store) => store._baseStore?.close()));
