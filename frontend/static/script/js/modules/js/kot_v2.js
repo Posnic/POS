@@ -7,6 +7,7 @@
     const enabled = () =>
         ['enable', 'true', '1', 'enabled'].includes(String(P.local.get('table_options')).toLowerCase());
     let activeScope = '';
+    let waitingForSettings = null;
     const state = {
         floor: [],
         sales: [],
@@ -223,7 +224,10 @@
             el.addEventListener('click', onClick);
         }
         root().style.display = 'block';
+        waitingForSettings = null;
         if (!enabled()) {
+            // A direct link can open before the branch settings have arrived.
+            waitingForSettings = { scope: activeScope, saleId, hash: location.hash };
             root().innerHTML =
                 '<p><lang class="lang_enable_restaurant_to_use_table_orders">Enable Restaurant to use table orders.</lang></p>';
             return;
@@ -1462,6 +1466,14 @@ default: return text; } };
         });
     }
     P.kot_v2 = {
+        settingsLoaded() {
+            const pending = waitingForSettings;
+            if (!pending) return;
+            waitingForSettings = null;
+            if (pending.scope !== scopeKey() || pending.hash !== location.hash ||
+                root()?.style.display !== 'block' || !enabled()) return;
+            open(pending.saleId);
+        },
         showDataTablePage: open,
         showAdd: open,
         showDetails: (saleId) => open(saleId),

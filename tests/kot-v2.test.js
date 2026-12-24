@@ -446,3 +446,25 @@ test('reconnecting refreshes the open item picker without changing a pending rou
   assert.equal(requests.filter(x=>x.startsWith('items/')).length,2);
  } finally { h.close(); }
 });
+
+test('late branch settings resume only the same visible kitchen link once', async () => {
+    for(const change of ['same','disabled','branch','navigation','hidden']){
+        const h=setup();
+        try {
+            const get=h.w.PosnicPro.local.get;
+            let active=false;
+            h.w.PosnicPro.local.get=k=>k==='table_options'?(active?'enable':'disable'):
+                k==='branch_id_set' && active && change==='branch'?'other':get(k);
+            h.app.showDataTablePage();
+            assert.equal(h.calls.length,0);
+            active=change!=='disabled';
+            if(change==='navigation')h.w.location.hash='#/dashboard';
+            if(change==='hidden')h.w.document.querySelector('#kot_v2').style.display='none';
+            h.app.settingsLoaded();
+            h.app.settingsLoaded();
+            await flush();
+            assert.equal(h.calls.filter(c=>c.url==='captain/v1/tables').length,change==='same'?1:0);
+            assert.ok(h.calls.every(c=>c.method==='get'));
+        } finally { h.close(); }
+    }
+});

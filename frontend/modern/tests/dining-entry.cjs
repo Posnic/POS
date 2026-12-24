@@ -62,6 +62,12 @@ module.exports = async function diningEntry(page,{db,origin}) {
     try{
         await page.waitForSelector('#kot_v2 .kv2-floor',{visible:true,timeout:90000});
     }finally{
+        console.log('STATE floor entry',JSON.stringify(await page.evaluate(()=>({
+            ready:!!document.querySelector('.kv2-floor'),
+            enabled:window.PosnicPro?.local.get('table_options')==='enable',
+            panel:!!document.querySelector('#kot_v2'),
+            route:location.hash==='#/kot_v2'
+        }))));
         await snap('kitchen');
     }
     console.log('STATE kitchen workspace reached by keyboard');
