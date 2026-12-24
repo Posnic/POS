@@ -3672,3 +3672,49 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     outline-offset: 3px;
     box-shadow: none !important;
 }
+
+/* Register worksheet: a fixed target for each note, even at zero. */
+#register_render_amount {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr));
+    gap: .6rem;
+    margin-bottom: 1rem;
+}
+#register_render_amount .register-note {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 3.5rem 2.75rem;
+    align-items: stretch;
+    border-radius: 6px;
+    border: 1px solid var(--theme-border-color, #acb4bb);
+    color: var(--theme-text-primary, #212529);
+    font-variant-numeric: tabular-nums;
+}
+#register_render_amount .register-note > * {
+    min-width: 0;
+    min-height: 44px;
+    text-align: center;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: transparent;
+    padding: .25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+}
+#register_render_amount .register-note input {
+    border-inline: 1px solid var(--theme-border-color, #acb4bb);
+    background: var(--theme-body-bg, #f5f6f8);
+}
+#register_render_amount button:enabled:hover,
+#register_render_amount button:enabled:active {
+    color: var(--theme-card-bg, white);
+    background: var(--theme-text-primary, #212529);
+}
+#register_render_amount :disabled { opacity: .55; cursor: not-allowed; }
+#register_render_amount input[aria-invalid=true] { border: 2px dashed currentColor; }
+#register_render_amount .register-note > :focus,
+#apply_register_count:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+#apply_register_count, #saveDenominationBtn { min-height: 44px; white-space: normal; }

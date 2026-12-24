@@ -852,7 +852,7 @@
                             </div>
                             <div class="card-body">
                                 <!-- Denomination Button Grid -->
-                                <div class="row" id="register_render_amount" style="margin-bottom: 15px;"></div>
+                                <div id="register_render_amount"></div>
                                 
                                 <table class="table" id="denomination_table">
                                     <tbody>
@@ -866,6 +866,9 @@
                                 </table>
                                 
                                 <div class="text-center" style="margin-top: 10px;">
+                                    <button type="button" class="btn btn-outline-primary" id="apply_register_count" disabled aria-controls="counted_cash_amount">
+                                        <lang class="lang_apply">Apply</lang> · <lang class="lang_counted">Counted</lang>
+                                    </button>
                                     <button type="button" class="btn btn-primary" id="saveDenominationBtn" onclick="PosnicPro.registers.saveDenominationData();" style="display: none;">
                                         <i class="feather icon-save mr-2"></i><lang class="lang_save_title">Save</lang>
                                     </button>

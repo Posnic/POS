@@ -193,6 +193,35 @@ test('real denomination and editable plugins load a normal report', () => {
   s.dom.window.close();
 });
 
+test('worksheet reload keeps saved coins, precise totals, keyboard edits and confirmed cash separate', () => {
+  const s = screen(true);
+  s.dom.window.PosnicPro.sales.SaleDenomination = [{amount:'1'}, {amount:'0.25'}];
+  s.registers.cashReportRegister('till');
+  respond(s, data({currencyCode:'KWD',currencyDigits:3,
+    cashDenomDetail:[{remove_id:'session',0:[{cash:'0.005',value:'3',amount:'0.015'}]}]}));
+  loaded(s);
+  s.registers.checkDenominationAccess(15);
+  const coin = s.$('#register_render_amount input[data-face="0.25"]');
+  assert.equal(s.$('#denomTotal').text(),'0.015');
+  coin.val('3').trigger('input');
+  assert.equal(s.$('#denomTotal').text(),'0.765');
+  coin.trigger(s.$.Event('keydown',{key:'ArrowUp'}));
+  assert.equal(s.$('#denomTotal').text(),'1.015');
+  assert.equal(s.$('#close_cash_counted').text(),'—');
+  coin.val('1.5').trigger('input');
+  assert.equal(s.$('#apply_register_count').prop('disabled'),true);
+  assert.equal(s.$('#denomTotal').text(),'—');
+  coin.val('1').trigger('input');
+  s.dom.window.PosnicPro.record_id = 'unrelated-document';
+  s.registers.saveDenominationData();
+  s.registers.saveDenominationData();
+  assert.equal(s.writes.length,1);
+  const write = JSON.parse(s.writes[0][0].data);
+  assert.equal(write.register_id,'session');
+  assert.deepEqual(write.denomination_values,[{cash:'0.005',value:'3',amount:'0.015'},{cash:'0.25',value:'1',amount:'0.250'}]);
+  s.dom.window.close();
+});
+
 test('valid multi-payment reports do not require an unused single-payment amount', () => {
   const s = screen(true);
   s.registers.cashReportRegister('till');
