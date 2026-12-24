@@ -226,3 +226,39 @@ test('Core saves leave feature selections to the separate Features form', () => 
         assert.equal(settings._featuresDirty,true);
     } finally { h.dom.window.close(); }
 });
+
+test('inventory settings clear previously checked controls on branch change', () => {
+    const h = setup();
+    try {
+        const { $, w } = h;
+        $('body').append('<input type="checkbox" id="stock_management"><input type="checkbox" id="stock_log_management">');
+        const lines = source.split('\n').filter(line => /^(?:.*)data\.stock_management(?:_log)? === true/.test(line));
+        assert.equal(lines.length, 2);
+        const load = w.Function('data', lines.join('\n'));
+        for (const value of [true, false, 'true', 'false']) {
+            load({ stock_management: value, stock_management_log: value });
+            for (const id of ['stock_management', 'stock_log_management']) {
+                assert.equal($('#' + id).prop('checked'), String(value) === 'true');
+            }
+        }
+    } finally { h.dom.window.close(); }
+});
+
+test('tracking changes refresh the current inventory menu after updating its cache', () => {
+    const h = setup();
+    try {
+        const p = h.w.PosnicPro;
+        const start = source.indexOf('let generalSettings;', source.indexOf('    updateCommonSetting: function ('));
+        const end = source.indexOf("if (response.type !== 'success' || !done)", start);
+        assert.ok(start > 0 && end > start);
+        const apply = h.w.Function('was','trackInventory','checkoutPolicy','checkoutChanges',source.slice(start, end).trim().slice(0,-1));
+        let saved = JSON.stringify({stock_management:false, module_mobile_pos_enable:true});
+        const observed = [];
+        p.features = { keepFirstRunFlag: () => true };
+        p.local.set = (key, value) => { if (key === 'general_settings') saved = value; };
+        p.applyModuleSidebar = () => observed.push(JSON.parse(saved).stock_management);
+        for (const value of [false, true, true, false]) apply({general:saved}, value);
+        assert.deepEqual(observed, [true,false]);
+        assert.equal(JSON.parse(saved).module_mobile_pos_enable,true);
+    } finally { h.dom.window.close(); }
+});
