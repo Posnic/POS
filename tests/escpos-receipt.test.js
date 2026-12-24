@@ -181,6 +181,21 @@ test('the rupee sign becomes Rs., because the code page has no glyph for it', ()
     'substituting the symbol moved the amount off the margin: ' + line);
 });
 
+test('centered bold headings cannot darken the address, bill number or footer', () => {
+  for (const paperWidth of Object.keys(COLUMNS)) {
+    const sale = { ...SALE, storeName: 'TEST SHOP', storeAddress: '444 Main Street', footer: 'CHECK 444',
+      savings: { rows: [['Item','MRP','Price'], ['Rice','45','44']], highlight: 'Saved 1' } };
+    const { lines, emphasized, wide } = decode(renderSale(sale, { paperWidth }));
+    for (const label of [sale.storeName, sale.title, sale.savings.highlight]) {
+      assert.ok(emphasized.has(lines.indexOf(label)), label);
+    }
+    for (const label of [sale.storeAddress, sale.billNo, sale.footer]) {
+      const row = lines.findIndex(line => line.includes(label));
+      assert.ok(row >= 0 && !emphasized.has(row) && !wide.has(row), label + ' on ' + paperWidth);
+    }
+  }
+});
+
 test('thermal totals use normal size and respect explicit emphasis on each roll', () => {
   for (const paperWidth of ['58', '80', '112']) {
     for (const bold of [undefined, false, true]) {
