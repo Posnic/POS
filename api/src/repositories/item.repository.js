@@ -179,7 +179,7 @@ function catalogQuote(digits) {
       vars: { scaled: { $multiply: [value, 10 ** digits] } },
       in: {
         $divide: [
-          { $trunc: { $add: ['$scaled', { $cond: [{ $lt: ['$scaled', 0] }, -0.5, 0.5] }] } },
+          { $trunc: { $add: ['$$scaled', { $cond: [{ $lt: ['$$scaled', 0] }, -0.5, 0.5] }] } },
           10 ** digits,
         ],
       },
@@ -192,7 +192,7 @@ function catalogQuote(digits) {
       {
         $subtract: [
           '$$price',
-          rounded({ $divide: [{ $multiply: ['$price', '$tax'] }, { $add: [100, '$tax'] }] }),
+          rounded({ $divide: [{ $multiply: ['$$price', '$$tax'] }, { $add: [100, '$$tax'] }] }),
         ],
       },
       '$$price',

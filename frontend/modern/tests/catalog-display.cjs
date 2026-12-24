@@ -47,7 +47,12 @@ module.exports=async function catalogDisplay(page,{db}){
     // The two prices cross after tax and discount. Filter and sort before paging.
     await items.updateOne({itemid:'Pack54'},{$set:{discount_percentage:50,selling_price:6}});
     await items.updateOne({itemid:'Pack53'},{$set:{tax_type:'exclusive',tax:10,selling_price:3}});
+    await items.updateOne({itemid:'Pack52'},{$set:{tax_type:'inclusive',tax:10,selling_price:5.5,discount_amount:1}});
+    const prices=page.waitForResponse(r=>r.url().includes('itemSearchTable') && new URL(r.url()).searchParams.get('filter')==='low',{timeout:10000});
     await page.select('#filter_customer_search','low');
+    const sorted=(await (await prices).json()).data;
+    assert.equal(sorted.total,59);
+    assert.deepEqual(sorted.list.slice(0,3).map(x=>x.display_price),[3,3.3,4.4]);
     await page.waitForFunction(()=>document.querySelector('#list-item strong')?.innerText.startsWith('Packet'),{timeout:8000});
     const firstTwo=await page.$$eval('#list-item strong',els=>els.slice(0,2).map(el=>el.innerText));
     console.log('STATE two lowest displayed prices',firstTwo);
@@ -61,6 +66,7 @@ module.exports=async function catalogDisplay(page,{db}){
     assert.equal(await page.$eval('#list-item strong',el=>el.innerText),'Packet 54');
     await items.updateOne({itemid:'Pack54'},{$set:{discount_percentage:0,selling_price:58.5}});
     await items.updateOne({itemid:'Pack53'},{$set:{tax:0,selling_price:57.5}});
+    await items.updateOne({itemid:'Pack52'},{$set:{discount_amount:0,tax:0,tax_type:'exclusive',selling_price:56.5}});
     await page.click('#catalog-clear');
     await loaded(52);
     await page.click('.catalog-pager .next');
