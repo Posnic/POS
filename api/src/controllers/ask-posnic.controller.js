@@ -1833,6 +1833,13 @@ class AskPosnicController {
                       : 'check stock received in chat'
               ),
             };
+        if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
+          data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
+            'received',
+            question,
+            preferences,
+            req.body?.client
+          );
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
@@ -3080,6 +3087,13 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (intent === 'recent_sales' && data.cloud_offer === 'signup')
+          data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
+            'view',
+            question,
+            preferences,
+            req.body?.client
+          );
         if (data.cloud_offer && (rankingScope?.product || language.salesActivity(question))) {
           const instruction = rankingScope?.product
             ? 'Open Sales History, filter by date and check receipt quantities for “' +
