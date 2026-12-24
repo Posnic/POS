@@ -8852,7 +8852,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(5) { grid-area: discount; --return-field: var(--return-label-5); }
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(6) { grid-area: tax; --return-field: var(--return-label-6); }
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(7) { grid-area: total; --return-field: var(--return-label-7); }
-    #sales_new :is(#table_return_page, #table_sale_page) td:has(button:is([data-t-aria-label="lang_move_back_to_sale"], [data-t-aria-label="lang_move_to_returns"])) { grid-area: action; --return-field: var(--return-label-8); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:has(button:is([data-t-aria-label="lang_move_back_to_sale"], [data-t-aria-label="lang_move_to_returns"])) { grid-area: action; --return-field: var(--return-action); }
     #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td:is(:first-child, :nth-child(7)) {
         font-size: 1rem !important;
         font-weight: 650;

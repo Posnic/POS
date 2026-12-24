@@ -666,6 +666,7 @@ PosnicPro.sales.view = {
                 head.querySelectorAll('th').forEach(function (cell, index) {
                     const label = cell.textContent.trim().replace(/\s+/g, ' ');
                     table.style.setProperty('--return-label-' + (index + 1), JSON.stringify(label));
+                    if (!cell.nextElementSibling) table.style.setProperty('--return-action', JSON.stringify(label));
                 });
             };
             refreshLabels();

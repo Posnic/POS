@@ -75,6 +75,9 @@ module.exports.exercise = async (page, {db}) => {
             const row=host.querySelector('tr:has(> td[id^="addSalesRemoveLineItem_"]), tr[id^="touch_row_return_"]');
             const wrapper=row.closest('.table-responsive');
             const grid=getComputedStyle(row).display==='grid';
+            const action=row.querySelector('button[data-t-aria-label^="lang_move_"]').closest('td');
+            const actionTitle=row.closest('table').tHead.rows[0].lastElementChild.textContent.trim();
+
             const cells=[...row.querySelectorAll('td[name="addSalesLineItemPrice"],td[name="addSalesLineTotal"],td[id^="returnSalesLineItemPrice_"],td[id^="returnSalesLineTotal_"]')];
             return {
                 count: cells.length,
@@ -84,13 +87,14 @@ module.exports.exercise = async (page, {db}) => {
                     return cell.scrollWidth>cell.clientWidth+1 || ![.15,.5,.85].every(k=>cell.contains(
                         document.elementFromPoint(rect.x+rect.width*k,rect.y+rect.height/2)));
                 }),
+                missingAction: grid && (!actionTitle || getComputedStyle(action,'::before').content !== JSON.stringify(actionTitle)),
                 missingLabel: grid && cells.some(cell=>{
                     const header=row.closest('table').tHead.rows[0].cells[cell.cellIndex];
                     return getComputedStyle(cell,'::before').content !== JSON.stringify(header.textContent.trim());
                 })
             };
         });
-        assert.deepEqual(state,{count:2,clipped:false,covered:false,missingLabel:false},selector+' '+JSON.stringify(state));
+        assert.deepEqual(state,{count:2,clipped:false,covered:false,missingAction:false,missingLabel:false},selector+' '+JSON.stringify(state));
     };
     const language = async (name, code) => {
         await page.click('#languagelink');
