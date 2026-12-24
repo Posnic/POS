@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Salamat sa pagbili! Narito ang iyong invoice.",
+  "lang_invoice_attachment": "Kalakip na PDF",
+  "lang_invoice_pdf_link": "Link para i-download ang PDF",
   "lang_login_branch_unavailable": "Hindi available ang dating sangay. Pumili ng iba.",
   "lang_login_branches_loading": "Nag-load...",
   "lang_login_branches_retry": "Hindi ma-load ang mga sanga - subukang muli.",

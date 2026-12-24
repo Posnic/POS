@@ -94,7 +94,10 @@ async function move(db, scope, line, audit, reverse = false) {
     ]);
     const item = await items.findOne(key, { projection: { [field]: 1, parked_stock_revision: 1 } });
     saved = item?.parked_stock?.[line.forward];
-    if (saved || (item?.parked_stock_revision ?? null) === revision) break;
+    // A competing checkout can retire its receipt after our revision read.
+    // The original debit still exists then, but it proves nothing about undo.
+    if (reverse ? saved?.undo : saved) break;
+    if ((item?.parked_stock_revision ?? null) === revision) return false;
   }
   if (!saved || (!reverse && saved.undo)) return false;
   if (saved.undo?.cancelled) return true;

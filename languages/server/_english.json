@@ -685,6 +685,9 @@
   "Choose a valid receipt.": [
     "src/services/ai-assist-receipts.js"
   ],
+  "Choose an active invoice caption without an item list.": [
+    "src/controllers/whatsapp.controller.js"
+  ],
   "Choose an available AI Assist model.": [
     "src/services/ai-assist-models.js"
   ],
@@ -823,6 +826,9 @@
   ],
   "Could not email the report": [
     "app.js"
+  ],
+  "Could not fill in the invoice message. Choose another template.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Could not finish the correction. Reopen this payment to recover it safely.": [
     "src/routes/sales.routes.js"
@@ -1692,6 +1698,9 @@
   ],
   "Invoice issued - booked as sale ": [
     "src/services/invoice-booking.js"
+  ],
+  "Invoice link unavailable. No message was sent.": [
+    "src/controllers/whatsapp.controller.js"
   ],
   "Invoice not found": [
     "src/repositories/invoice.repository.js"
@@ -3388,9 +3397,6 @@
   "The live voice service did not answer": [
     "src/services/ai.service.js"
   ],
-  "The operation needs recovery. Do not submit another payment.": [
-    "src/routes/extensions.routes.js"
-  ],
   "The order stands": [
     "src/repositories/sale.repository.js"
   ],
@@ -3507,6 +3513,9 @@
     "src/services/ask-posnic-routing.js"
   ],
   "This API key has been deactivated.": [
+    "src/middleware/api-key.js"
+  ],
+  "This API key is restricted to its approved endpoint.": [
     "src/middleware/api-key.js"
   ],
   "This Branch details already exist in our system": [
@@ -3934,8 +3943,14 @@
   "Use a paired handset and a current print request.": [
     "src/services/ai-assist-receipts.js"
   ],
+  "Use an invoice caption of 1 to 1024 characters.": [
+    "src/controllers/whatsapp.controller.js"
+  ],
   "Use the latest return request in this chat.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Use the marketplace extension to record the refund and physical return separately.": [
+    "src/repositories/sale.repository.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"

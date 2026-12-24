@@ -15,7 +15,7 @@
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
     ['Item Report', 'itemreport', ['report', 'read'], 'product analytics'],
-    ['Low Stock', 'lowstock', ['item', 'read'], 'reorder empty'],
+    ['Low Stock', 'lowstockitems', ['item', 'read'], 'reorder empty'],
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
     ['Categories', 'categories', ['category', 'read'], 'groups import export csv excel'],
     ['Customers', 'customers', ['customer', 'read'], 'clients import export csv excel'],
@@ -982,6 +982,8 @@
   // Link page labels in plain answer text using destinations from this operator's menu.
   function linkPageMentions(element) {
     const text = element.textContent;
+    // A freshly denied page can still be present in an older menu.
+    if (text?.startsWith('Ask your shop admin for access to ')) return;
     if (!text) return;
     const destinations = new Map();
     function register(label, hash) {

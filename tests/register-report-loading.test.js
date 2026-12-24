@@ -419,3 +419,116 @@ test('carried totals are visible without attributing them to the cashier or offe
   assert.equal(rows.find('.delete-cashinout-btn').closest('tr').attr('data-index'), '1');
   s.dom.window.close();
 });
+
+test('report picker rejects late outlet loads and retries without showing another till', () => {
+  const s = screen();
+  const { $, dom, requests, storage } = s;
+  const w = dom.window;
+  const app = w.PosnicPro;
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const source = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('$(document).ready')));
+  let loads = 0;
+  app.registerreport.registerreportTable = () => { loads++; };
+  app.registerproductreport.registerproductreportTable = () => assert.fail('hidden summary requested');
+  storage.set('branch_id_set', 'one');
+  app.registerroot.registerLoad();
+  storage.set('branch_id_set', 'two');
+  app.registerroot.registerLoad();
+  assert.equal(requests[1].params.data.branch, 'two');
+  const response = name => ({ type: 'success', data: [{ register_id: name, register_name: name }] });
+  requests[1].success(response('QA <North>'));
+  requests[0].success(response('Wrong'));
+  assert.equal($('#register_report_value option').text(), 'QA <North>');
+  assert.equal(loads, 1);
+  app.registerroot.registerLoad();
+  requests[2].failure({});
+  assert.equal($('#register_report_value option').length, 0);
+  $('.register-report-error button').first().trigger('click');
+  assert.equal(requests.length, 4);
+  requests[3].success({ type: 'success', data: [] });
+  assert.equal(loads, 1);
+  assert.equal($('.register-report-error').length, 0);
+  dom.window.close();
+});
+
+test('a late summary cannot export or render after a branch change, even for the same register id', () => {
+  const { $, dom, requests, storage } = screen();
+  const w = dom.window;
+  const app = w.PosnicPro;
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const source = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('$(document).ready')));
+  // Some layouts omit the optional summary tab.
+  $('#registerreport_new').append('<div class="loader-table-register"></div>');
+  $('#register_report_value').append(new w.Option('Till', 'till', true, true));
+  $('#register_report_value option').attr('data-register-id', 'till');
+  $('.view_register_report_daterange').val('a-b');
+  $.fn.select2 = () => [{ element: $('#register_report_value option')[0] }];
+  storage.set('branch_id_set', 'one');
+  app.registerproductreport.registerReportCsv();
+  storage.set('branch_id_set', 'two');
+  requests[0].success({ type: 'success', get data() { throw Error('stale response consumed'); } });
+  assert.equal($('.loader-table-register .loadingSpinner').length, 0);
+  app.registerproductreport.registerproductreportTable();
+  requests[1].failure({});
+  $('.loader-table-register .register-report-error button').trigger('click');
+  assert.equal(requests.length, 3);
+  requests[2].success({ type: 'success', data: { common_details: {} } });
+  assert.equal($('.loader-table-register .register-report-error,.loader-table-register .loadingSpinner').length, 0);
+  dom.window.close();
+});
+
+test('the report register search browses 12 tills and supports partial search, arrows, Enter and Escape', () => {
+  const { $, dom, requests, storage } = screen();
+  const w = dom.window;
+  const app = w.PosnicPro;
+  $('body').html(read('frontend/modules/registerReport.html'));
+  w.eval(read('frontend/static/script/js/plugins/select2/select2.min.js'));
+  const source = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('$(document).ready')));
+  app.registerreport.registerreportTable = () => {};
+  const panel = $('<dialog open class="lf-report-dialog">').appendTo('body');
+  const fields = $('<div class="lf-dialog-fields">').appendTo(panel);
+  const label = $('<label for="register_report_value">Select Register</label>').appendTo(fields);
+  app.i18n.t = (key, fallback) => key === 'lang_select_register' ? 'اختر الصندوق' : fallback;
+  const picker = $('#register_report_value').appendTo(fields).select2({ width: '100%', dropdownParent: panel });
+  $('<footer>').appendTo(panel);
+  const css = read('frontend/static/style/css/custom.css');
+  $('<style>').text(css.slice(css.indexOf('.lf-report-dialog .lf-entity'), css.indexOf('@container', css.indexOf('.lf-report-dialog .lf-entity')))).appendTo('head');
+  storage.set('branch_id_set', 'QA');
+  storage.set('RegisterId', '3');
+  app.registerroot.registerLoad();
+  requests[0].success({ type: 'success', data: Array.from({ length: 12 }, (_, i) =>
+    ({ register_id: String(i + 1), register_name: 'Counter ' + (i + 1) + ' QA' })) });
+  assert.equal(label.text(), 'اختر الصندوق');
+  assert.equal(picker.attr('aria-label'), label.text());
+  assert.equal(picker.val(), '3');
+  const open = () => { $('.select2-selection').trigger($.Event('mousedown', { which: 1 })); };
+  const key = which => $('.select2-search__field').trigger($.Event('keydown', { which, keyCode: which }));
+  const options = () => $('.select2-results__option[aria-selected]');
+  open();
+  assert.equal(options().length, 12);
+  // The native modal clips a floating menu beyond its bottom edge.
+  const menu = panel.children('.select2-container--open');
+  assert.equal(menu.length, 1);
+  assert.equal(menu.css('position'), 'static');
+  assert.equal(menu.find('.select2-dropdown').css('position'), 'static');
+  assert.equal(panel.find('footer').css('order'), '1');
+  $('.select2-search__field').val('TER 1').trigger('input');
+  assert.equal(options().length, 4);
+  key(40);
+  key(27);
+  assert.equal(picker.val(), '3');
+  open();
+  // Touch keyboards and paste can insert an entire query without a keydown.
+  $('.select2-search__field').val('ter 1').trigger('input');
+  assert.equal(options().length, 4);
+  key(40);
+  key(13);
+  assert.equal(picker.val(), '10');
+  open();
+  options().last().trigger('mouseup');
+  assert.equal(picker.val(), '12');
+  dom.window.close();
+});

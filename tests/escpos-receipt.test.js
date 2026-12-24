@@ -55,10 +55,9 @@ function decode(buf) {
   const notes = [];
   let line = '';
   let i = 0;
-  // GS ! packs width in the high nibble and height in the low one, so a line
-  // can be enlarged in either direction independently: the store name is
-  // double both, the total is double height only and keeps the full width.
   let doubled = false;
+  let bold = false;
+  const emphasized = new Set();
   const wide = new Set();
 
   while (i < buf.length) {
@@ -66,7 +65,8 @@ function decode(buf) {
     if (b === ESC) {
       const c = buf[i + 1];
       if (c === 0x40) { notes.push('init'); i += 2; continue; }
-      if (c === 0x61 || c === 0x45 || c === 0x74) { i += 3; continue; }
+      if (c === 0x45) { bold = buf[i + 2] !== 0; i += 3; continue; }
+      if (c === 0x61 || c === 0x74) { i += 3; continue; }
       /*
        * ESC & y c1 c2 x d... - a downloaded character, and the only variable
        * length command on a receipt. Its bitmap is arbitrary bytes, so a
@@ -96,6 +96,7 @@ function decode(buf) {
       i += 2; continue;
     }
     if (b === 0x0a) {
+      if (bold) emphasized.add(lines.length);
       if (doubled) wide.add(lines.length);
       lines.push(line);
       line = '';
@@ -106,7 +107,7 @@ function decode(buf) {
     i += 1;
   }
   if (line) lines.push(line);
-  return { lines, notes, wide };
+  return { lines, notes, wide, emphasized };
 }
 
 const SALE = {
@@ -180,10 +181,42 @@ test('the rupee sign becomes Rs., because the code page has no glyph for it', ()
     'substituting the symbol moved the amount off the margin: ' + line);
 });
 
-test('the total is the one line printed double height', () => {
-  const { lines, wide } = decode(renderSale(SALE, { paperWidth: '80' }));
-  const totals = [...wide].map((n) => lines[n]).filter((l) => l.startsWith('TOTAL'));
-  assert.strictEqual(totals.length, 1, 'expected exactly one enlarged TOTAL line');
+test('centered bold headings cannot darken the address, bill number or footer', () => {
+  for (const paperWidth of Object.keys(COLUMNS)) {
+    const sale = { ...SALE, storeName: 'TEST SHOP', storeAddress: '444 Main Street', footer: 'CHECK 444',
+      savings: { rows: [['Item','MRP','Price'], ['Rice','45','44']], highlight: 'Saved 1' } };
+    const { lines, emphasized, wide } = decode(renderSale(sale, { paperWidth }));
+    for (const label of [sale.storeName, sale.title, sale.savings.highlight]) {
+      assert.ok(emphasized.has(lines.indexOf(label)), label);
+    }
+    for (const label of [sale.storeAddress, sale.billNo, sale.footer]) {
+      const row = lines.findIndex(line => line.includes(label));
+      assert.ok(row >= 0 && !emphasized.has(row) && !wide.has(row), label + ' on ' + paperWidth);
+    }
+  }
+});
+
+test('thermal totals use normal size and respect explicit emphasis on each roll', () => {
+  for (const paperWidth of ['58', '80', '112']) {
+    for (const bold of [undefined, false, true]) {
+      const sale = { ...SALE, subTotal: 45, total: 47.25, payments: [{ label: 'Cash', amount: 47.25 }], taxes: [{ label: 'Tax', amount: 2.25 }] };
+      if (bold !== undefined) {
+        sale.receiptDocument = { receipt_designs: { layouts: { [paperWidth]: { blocks: [{ type: 'totals', bold }] } } } };
+      }
+      const { lines, wide, emphasized } = decode(renderSale(sale, { paperWidth }));
+      const index = lines.findIndex(line => line.startsWith('TOTAL'));
+      assert.ok(index >= 0);
+      assert.match(lines[index], /47[.]25$/);
+      assert.equal(wide.has(index), false);
+      assert.equal(emphasized.has(index), bold === true);
+      const cash = lines.findIndex(line => line.startsWith('Cash'));
+      assert.ok(cash > index && !emphasized.has(cash));
+      const html = require('../src/receipt-media').saleDocument(sale, paperWidth);
+      const style = html.match(/class="pair" style="([^"]+)"><div dir="auto">TOTAL</)[1];
+      assert.ok(style.includes('font-size:12px;'));
+      assert.equal(style.includes('font-weight:700;'), bold === true);
+    }
+  }
 });
 
 test('a drawer opens only when asked, and the paper is always cut', () => {
@@ -217,4 +250,20 @@ test('UK thermal printer output preserves the VAT registration label',()=>{
   const {lines}=decode(renderSale({...SALE,gstin:'464448078',taxRegistrationLabel:'VAT No.'},{paperWidth}));
   const text=lines.join('\n');assert.match(text,/VAT No\.: 464448078/);assert.doesNotMatch(text,/GSTIN/);
  }
+});
+test('native receipt keeps subtotal and final emphasis independent', () => {
+  for (const weight of ['normal', 'medium', 'bold', 'black']) {
+    const block = { type: 'totals', bold: true, subtotalWeight: 'normal', grandTotalWeight: weight, grandTotalSize: 15 };
+    const receiptDocument = { receipt_designs: { layouts: { '80': { blocks: [block] } } } };
+    const { lines, emphasized } = decode(renderSale({ ...SALE, receiptDocument }, { paperWidth: '80' }));
+    const subtotal = lines.findIndex(line => line.startsWith('Subtotal'));
+    const total = lines.findIndex(line => line.startsWith('TOTAL'));
+    assert.ok(subtotal >= 0 && total > subtotal);
+    assert.equal(emphasized.has(subtotal), false);
+    assert.equal(emphasized.has(total), ['bold', 'black'].includes(weight));
+    const html = require('../src/receipt-media').saleDocument({ ...SALE, receiptDocument }, '80');
+    const style = html.match(/class="pair" style="([^"]+)"><div dir="auto">TOTAL</)[1];
+    assert.ok(style.includes('font-size:15px;'));
+    assert.ok(style.includes('font-weight:' + ({normal:400, medium:500, bold:700, black:900})[weight] + ';'));
+  }
 });

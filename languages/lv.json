@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Paldies par pirkumu! Šeit ir jūsu rēķins.",
+  "lang_invoice_attachment": "PDF pielikums",
+  "lang_invoice_pdf_link": "PDF lejupielādes saite",
   "lang_login_branch_unavailable": "Iepriekšējā filiāle nav pieejama. Izvēlieties citu.",
   "lang_login_branches_loading": "Ielādē...",
   "lang_login_branches_retry": "Nevarēja ielādēt zarus - mēģiniet vēlreiz.",

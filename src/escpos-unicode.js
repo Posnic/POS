@@ -59,8 +59,14 @@ class GraphicReceipt {
   centreWrapped(value) { return this.centre(value); }
   rule(ch = '-') { this.parts.push(`<hr${ch === '=' ? ' class="heavy"' : ''}>`); return this; }
   feed(n = 1) { this.parts.push(`<div style="height:${n * 24}px"></div>`); return this; }
-  pair(left, right, { bold = false } = {}) {
-    this.parts.push(`<div class="pair" style="${this.style()}${bold ? 'font-weight:700;' : ''}"><div dir="auto">${escape(left)}</div><div dir="auto">${escape(right)}</div></div>`);
+  pair(left, right, { bold = false, weight, size } = {}) {
+    // Raster output is rendered at twice the designer's CSS pixel size.
+    let style = this.style() + (bold ? 'font-weight:700;' : '');
+    if (Number.isInteger(size) && size >= 8 && size <= 32) style += 'font-size:' + size * 2 + 'px;';
+    if (weight === 'medium' || weight === 'black') {
+      style += 'font-weight:' + (weight === 'black' ? 900 : 500) + ';-webkit-text-stroke:0.025em currentColor;';
+    }
+    this.parts.push(`<div class="pair" style="${style}"><div dir="auto">${escape(left)}</div><div dir="auto">${escape(right)}</div></div>`);
     return this;
   }
   pairAtColumn(left, right) { return this.pair(left, right); }
@@ -72,10 +78,13 @@ class GraphicReceipt {
     const rate = rows.some(row => row.rate != null && row.rate !== '');
     const hsn = rows.some(row => row.hsn != null && row.hsn !== '');
     // Narrow rolls and extra tax columns need a separate row for names.
-    const keys = [...(hsn ? ['hsn'] : []), ...(rate ? ['rate'] : []), 'qty', 'amount'];
+    const keys = [...(hsn ? ['hsn'] : []), ...(rate && !header.mrp ? ['rate'] : []), 'qty',
+      ...(header.mrp ? ['mrp', ...(rate ? ['rate'] : [])] : []), 'amount'];
     const cells = (row, tag) => keys.map(key => `<${tag} dir="auto">${escape(row[key])}</${tag}>`).join('');
-    if (this.compactItems && this.paper !== '58' && !hsn) {
-      const widths = rate ? [32, 21, 14, 33] : [48, 18, 34];
+    if ((this.compactItems || header.mrp) && this.paper !== '58' && !hsn && (!header.mrp || !rate || this.paper === '112')) {
+      const widths = header.mrp
+        ? (rate ? [31, 10, 20, 18, 21] : [39, 13, 24, 24])
+        : (rate ? [32, 21, 14, 33] : [48, 18, 34]);
       const columns = widths.map(w => `<col style="width:${w}%">`).join('');
       this.parts.push(`<table><colgroup>${columns}</colgroup><thead><tr><th class="name">${escape(header.name)}</th>${cells(header, 'th')}</tr></thead><tbody>`);
       for (const row of rows) {
@@ -84,7 +93,8 @@ class GraphicReceipt {
       this.parts.push('</tbody></table>');
       return this;
     }
-    this.parts.push(`<table><thead><tr><th colspan="${keys.length}" class="name">${escape(header.name)}</th></tr><tr>${cells(header, 'th')}</tr></thead><tbody>`);
+    const size = header.mrp && this.paper === '58' && rate ? ' style="font-size:19px"' : '';
+    this.parts.push(`<table${size}><thead><tr><th colspan="${keys.length}" class="name">${escape(header.name)}</th></tr><tr>${cells(header, 'th')}</tr></thead><tbody>`);
     for (const row of rows) {
       this.parts.push(`<tr><td colspan="${keys.length}" class="name"><div dir="auto">${escape(row.name)}</div></td></tr><tr>${cells(row, 'td')}</tr>`);
     }
@@ -134,17 +144,18 @@ thead{border-bottom:2px solid #000;}th{font-size:20px;}td.name{padding-top:8px;f
 </style></head><body><main id="receipt">${plan.body}</main></body></html>`;
 }
 
-async function loadDocument(win, plan) {
-  const { app } = require('electron');
+async function loadDocument(win, plan, temp = require('electron').app.getPath('temp')) {
   // Keep the document small and load fonts directly from the application.
   // Inlining several fonts exceeds Chromium's data-URL navigation limit.
-  const directory = fs.mkdtempSync(path.join(app.getPath('temp'), 'posnic-receipt-'));
+  const directory = fs.mkdtempSync(path.join(temp, 'posnic-receipt-'));
   try {
     const file = path.join(directory, 'receipt.html');
     fs.writeFileSync(file, plan.document || documentFor(plan), { mode: 0o600, flag: 'wx' });
     await win.loadFile(file);
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    // Windows can briefly retain the loaded HTML handle after loadFile resolves.
+    // Retry cleanup asynchronously, never the print job itself.
+    await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
   }
 }
 
@@ -332,7 +343,7 @@ async function rasterize(plan) {
 }
 
 async function renderReceipt(sale, options = {}, render = rasterize) {
-  if (!needsRaster(sale)) return renderSale(sale, options);
+  if (options.forceRaster !== true && !needsRaster(sale)) return renderSale(sale, options);
   const plan = layout(sale, options);
   const strips = await render(plan);
   const receipt = new Receipt(plan.paper, { glyphs: false });

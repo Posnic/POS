@@ -282,7 +282,16 @@ test('activation queue persists only a verified package identity and rejects par
       assert.throws(() => queue.queue({ ...input, ...patch }), /extension_install_queue_invalid/);
     }
     assert.equal(fs.existsSync(path.join(root, '.activation-request.json')), false);
-    const result = queue.queue(input);
+    await assert.rejects(queue.queue({
+      ...input,
+      beforeQueue: async (descriptor) => {
+        assert.equal(descriptor.id, installed.id);
+        assert.equal(descriptor.packageDigest, installed.packageDigest);
+        throw new Error('consent refused');
+      },
+    }), /consent refused/);
+    assert.equal(queue.read(root), null);
+    const result = await queue.queue({ ...input, beforeQueue: async () => {} });
     assert.deepEqual(result, {
       id: installed.id,
       version: installed.version,

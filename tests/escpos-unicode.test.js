@@ -255,3 +255,28 @@ test('legacy international sale uses one driver job for the Star and a named ali
     assert.match(app.jobs[0].html, /[\u0600-\u06ff]/);
   }
 });
+
+test('temporary receipt cleanup retries file locks without loading a bill twice', async t => {
+  const { loadDocument } = require('../src/escpos-unicode');
+  const temp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'receipt-cleanup-test-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const remove = fs.promises.rm.bind(fs.promises);
+  const cleanup = t.mock.method(fs.promises, 'rm', async (dir, options) => {
+    assert.equal(path.dirname(dir), temp);
+    assert.ok(options.maxRetries > 0 && options.retryDelay > 0);
+    return remove(dir, options);
+  });
+  let loads = 0;
+  const win = { async loadFile(file) {
+    loads++;
+    assert.equal(fs.readFileSync(file, 'utf8'), '<p>844.20</p>');
+    if (loads === 2) throw new Error('load failed');
+  } };
+  const plan = { document: '<p>844.20</p>' };
+  await loadDocument(win, plan, temp);
+  assert.deepEqual(fs.readdirSync(temp), []);
+  await assert.rejects(loadDocument(win, plan, temp), /load failed/);
+  assert.deepEqual(fs.readdirSync(temp), []);
+  assert.equal(loads, 2);
+  assert.equal(cleanup.mock.callCount(), 2);
+});

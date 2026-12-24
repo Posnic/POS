@@ -16,7 +16,11 @@ for (const file of ['layouts/sidebar.html', 'layouts/header.html']) {
   }
 }
 const palette = read('frontend/static/script/js/core/command-palette.js');
-for (const m of palette.matchAll(/^\s*\['([^']+)', '([\w/-]+)', \['[^']+', '[^']+'\]/gm)) pages.set(m[2], m[1]);
+const pageAccess = new Map();
+for (const m of palette.matchAll(/^\s*\['([^']+)', '([\w/-]+)', \['([^']+)', '([^']+)'\]/gm)) {
+  pages.set(m[2], m[1]);
+  pageAccess.set(m[2], [m[3], m[4]]);
+}
 const patterns = Array.from(read('frontend/static/script/js/routes.js').matchAll(/crossroads\.addRoute\('([^']+)'/g), m => m[1]);
 const views = [];
 for (const dir of ['frontend', 'frontend/layouts', 'frontend/modules', 'frontend/modals']) {
@@ -58,7 +62,7 @@ for (const entry of JSON.parse(read('api/src/services/assist-directory/workflows
   }
 }
 const dest = path.join(root, 'api/src/services/assist-directory/inventory.json');
-const collections = {pages:[...pages].sort(), patterns, views, operations};
+const collections = {pages:[...pages].sort(), pageAccess:[...pageAccess].sort(), patterns, views, operations};
 const output = '{\n' + Object.entries(collections).map(([key, rows]) =>
   JSON.stringify(key) + ':[\n' + rows.map(row => JSON.stringify(row)).join(',\n') + '\n]').join(',\n') + '\n}\n';
 if (process.argv.includes('--check')) {

@@ -166,6 +166,19 @@ test('Assist links names to permitted POS pages while preserving the exact reply
     assert.deepEqual([...answer.querySelectorAll('a')].map(a=>a.hash),['#/sales/new','#/sales']);
     assert.equal(answer.textContent,text);
     assert.equal(answer.querySelector('b'),null);
+    answer.textContent='Open Low Stock to see items in this branch.';
+    w.PosnicPro.palette.linkPageMentions(answer);
+    assert.equal(answer.querySelector('a'),null);
+    w.PosnicPro.userACL={item:{read:true}};
+    w.PosnicPro.palette.linkPageMentions(answer);
+    const tab=JSDOM.fragment(fs.readFileSync(path.join(__dirname,'../frontend/modules/inventoryCounts.html'),'utf8'))
+      .querySelector('[data-count-view="lowstock"]');
+    assert.equal(answer.querySelector('a').hash,tab.getAttribute('href'));
+    const denied='Ask your shop admin for access to Low Stock.';
+    answer.textContent=denied;
+    w.PosnicPro.palette.linkPageMentions(answer);
+    assert.equal(answer.textContent,denied);
+    assert.equal(answer.querySelector('a'),null);
     w.PosnicPro.userACL={};
     answer.textContent=text;
     w.PosnicPro.palette.linkPageMentions(answer);

@@ -1,31 +1,44 @@
 [
   {
+    "page": "lowstockitems",
+    "actionAccess": [["item", "write"], ["receiving", "write"]],
+    "readOnlyGuide": "Open Low Stock to see what’s running low in this branch.",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
+    "guide": "Open Low Stock to see what’s running low in this branch.\nSelect Restock beside an item to add it to your list."
+  },
+  {
     "page": "settings/cashbook",
     "operation": "get_expenses",
+    "directions": "Open Cash Book. Choose Money Out for an expense or Money In for money received.",
     "aliases": ["cash book", "cashbook", "record an expense", "record a cash movement", "money out", "money in"],
     "guide": "Open Cash Book to record money received or spent outside sales. Choose Money Out for an expense or Money In for a receipt. Check the amount and category before saving. These entries do not adjust the expected cash in an open register."
   },
   {
     "page": "settings/ai",
     "operation": "post_ask_posnic_schedules",
+    "directions": "Open Settings → AI Assist → Schedules. Choose History for the last result or Edit for retry settings.",
     "aliases": ["schedule retries", "how do i change schedule retries", "why did my scheduled report stop", "my scheduled report stopped", "why is my schedule paused"],
     "guide": "Open Settings → AI Assist → Schedules and check History. A failed preparation retries every 15 minutes, twice by default. Choose Edit to set zero to three retries. If retries ran out, check your permissions and report settings, save any corrections, then choose Resume. An uncertain delivery needs operator review first to avoid a duplicate."
   },
   {
     "page": "settings/ai",
     "operation": "post_ask_posnic_schedules_id_run",
+    "directions": "Open Settings → AI Assist → Schedules. Choose History to see past runs.",
     "aliases": ["scheduled reports", "schedule history", "recurring reports", "how do i pause a scheduled report", "how do i resume a scheduled report", "how do i run a scheduled report now"],
     "guide": "Open Settings → AI Assist → Schedules. As the schedule owner, choose Edit to change delivery, Pause to stop future checks or Resume to restart them. Run now requests a check using the saved recipient. Refresh schedules and choose History to see the outcome. If a delivery needs review, check with the operator before sending again."
   },
   {
     "page": "items",
     "operation": "post_mobile_v1_inventory_availability",
+    "directions": "Open Items → Tools → Product availability. Search by SKU to find the product.",
     "aliases": ["product availability", "archive discontinued product", "restore product for sale", "take a product off the till"],
     "guide": "Open Items and choose Product availability. Search for the SKU, change Available for sale, then review and confirm. AI Assist can withdraw a product when you give its exact name or SKU. Check the affected bundles before approving. To offer it again, choose Product availability on the confirmation and turn Available for sale back on. Earlier receipts remain available for returns."
   },
   {
     "page": "invoices",
     "operation": "post_invoices_id_payment",
+    "directions": "Open Invoices and select the invoice to see its payments.",
     "aliases": ["invoice payment", "collect invoice payment", "record payment against invoice"],
     "guide": "Open the outstanding invoice and choose Record payment. Enter the amount received, select the payment method and confirm. In AI Assist, give the invoice number, amount and payment method. Check the remaining balance before confirming. Retry the same payment request if its result is uncertain."
   },
@@ -33,6 +46,7 @@
     "page": "customers/new",
     "form": "customer_add_form",
     "operation": "post_customers",
+    "directions": "Open Customers and search by name or phone number.",
     "aliases": [
       "customer",
       "client"
@@ -43,6 +57,7 @@
     "page": "suppliers/new",
     "form": "supplier_add",
     "operation": "post_suppliers",
+    "directions": "Open Suppliers and search for the supplier by name.",
     "aliases": [
       "supplier",
       "vendor"
@@ -51,6 +66,7 @@
   },
   {
     "page": "salereport",
+    "directions": "Open Sales Report. Use Filter to choose the branch and date range.",
     "view": "modules/salesReport.html",
     "aliases": [
       "sales report",

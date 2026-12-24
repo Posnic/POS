@@ -1362,7 +1362,7 @@ test('four-inch fixed columns give HSN its own column and keep quantity totals a
     assert.equal(output.find('.rd-hsn').last().text(), '');
     assert.equal(output.find('.rd-total-quantity td').first().attr('colspan'), '3');
     assert.equal(output.find('.rd-total-quantity .rd-number').text(), '3');
-    assert.equal(output.find('col').toArray().reduce((sum, el) => sum + parseFloat(el.style.width), 0), 100);
+    assert.equal(output.find('.rd-fit-columns col').length, 5);
     for (const format of ['58', '80']) {
         const narrow = $('<div>').html(engine.render(sale, format, false));
         assert.equal(narrow.find('thead th').length, 4);
@@ -1913,5 +1913,116 @@ test('fast emphasis follows the design and never guesses from the product name',
         await engine.print(html, '80', { sample: true, target: {name:'Counter', copies:1, printMode:'fast'} });
         assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
         assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
+    } finally { dom.window.close(); }
+});
+
+test('a four-inch driver uses the wide header, preserves its paper and skips blank branch names', async () => {
+    const { w, dom, $, engine, sale, design } = setup();
+    const jobs = [];
+    const target = { name:'Counter', pageSize:'100mm', printMode:'driver', copies:1 };
+    w.PosnicPro.printSettings = { ready:async()=>{}, get:()=>[target], saleFormat:()=>target.pageSize };
+    w.electronAPI = { printer:{print:async(html, options)=>{ jobs.push({html,options}); return { success:true }; }} };
+    sale.branch_name = '   ';
+    sale.store_name = 'மாதிரி & Co';
+    design.layouts['80'].blocks.find(b=>b.type==='store').showName = false;
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs.length,1);
+    const {html,options} = jobs[0];
+    assert.equal(options.pageSize,'100mm');
+    assert.equal(options.fitReceipt,true);
+    assert.equal(options.thermalRaster,false);
+    assert.equal($('<div>').html(html).find('.rd-store h1').text(),sale.store_name);
+    assert.match(html,/data-receipt-design="112"/);
+    const store = design.layouts['112'].blocks.find(b=>b.type==='store');
+    store.showName = false;
+    assert.doesNotMatch(engine.render(sale,'112',false),/மாதிரி/);
+    target.printMode = 'exact';
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs[1].options.pageSize,'80mm');
+    assert.equal(jobs[1].options.thermalRaster,true);
+    dom.window.close();
+});
+
+test('four-inch numbered unit rows reclaim empty space and wrap names within the configured limit', () => {
+    const { dom, engine, sale, design, $ } = setup();
+    const items = { type: 'items', itemLayout: 'columns', showRowNumbers: true, showUnit: true, nameMaxChars: 20 };
+    design.layouts['112'].blocks = [items];
+    sale.items[0].item_name = 'Reusable travel cup';
+    for (const hsn of [false, true]) {
+        items.hsn = hsn;
+        const output = $('<div>').html(engine.render(sale, '112', false));
+        assert.equal(output.find('.rd-item-wrap').first().text(), 'Reusable travel cup');
+        assert.equal(output.find('.rd-fit-columns col').length, hsn ? 7 : 6);
+        assert.equal(output.find('col[style]').length, 0);
+        assert.match(output.find('style').text(), /rd-fit-columns\{table-layout:auto/);
+        assert.equal($('<div>').html(engine.render(sale, '80', false)).find('.rd-fit-columns').length, 0);
+    }
+    items.nameMaxChars = 12;
+    assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
+    dom.window.close();
+});
+
+test('designer keeps MRP next to quantity and only the saving below the total', () => {
+    const { dom, $, sale, engine } = setup();
+    try {
+        for (const format of ['58', '80', '112', 'a4']) {
+            const data = { ...sale, print_savings: true, items_total: 1800, items: [{ ...sale.items[0], item_name: 'Oxford shirt', receipt_mrp: 1000, total_amount: 1800 }] };
+            const root = $('<div>').html(engine.render(data, format, true));
+            assert.equal(root.find('th.rd-quantity').next().text(), 'MRP');
+            assert.equal(root.find('th.rd-quantity').next().next().text(), 'Price');
+            assert.equal(root.find('.rd-mrp').text(), '1000.00');
+            assert.equal(root.find('.rd-price').text(), '900.00');
+            assert.equal(root.text().split('Oxford shirt').length, 2);
+            assert.match(root.find('.receipt-savings').text(), /You saved.*200\.00/);
+            assert.equal(root.find('.receipt-savings table').length, 0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('amount styles persist independently per roll, override block bold, and reset', () => {
+    const { dom, w, $, branch, engine, sale } = setup();
+    try {
+        let saved;
+        w.PosnicPro.put = (request, done) => {
+            saved = contract.normalize(JSON.parse(request.data).receipt_designs);
+            done({ type: 'success', data: { receipt_designs: saved } });
+        };
+        function edit(data) {
+            w.PosnicPro.receiptDesignerEditor.load(data);
+            $('.rd-block-card').filter((i, e) => $(e).find('.rd-select').text().startsWith('Totals')).find('.rd-select').trigger('click');
+        }
+        const prop = key => $('[data-prop="' + key + '"]');
+        edit(branch);
+        prop('bold').prop('checked', true).trigger('change');
+        prop('subtotalWeight').val('black').trigger('change');
+        prop('grandTotalWeight').val('normal').trigger('change');
+        prop('subtotalSize').val('12').trigger('change');
+        prop('grandTotalSize').val('15').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        assert.equal(saved.layouts['58'].blocks.find(b => b.type === 'totals').grandTotalWeight, undefined);
+        edit({ ...branch, receipt_designs: saved });
+        assert.equal(prop('grandTotalSize').val(), '15');
+        assert.equal(prop('grandTotalWeight').val(), 'normal');
+        const html = engine.render({ ...sale, receipt_designs: saved }, '80', false);
+        const output = $('<div>').html(html);
+        assert.equal(output.find('.rd-grand-total')[0].style.fontWeight, '400');
+        assert.equal(output.find('.rd-grand-total')[0].style.fontSize, '15px');
+        assert.equal(output.find('.rd-total-row')[0].style.fontWeight, '900');
+        output.find('img,svg,canvas').remove();
+        const rows = [], lines = engine.fastLines(output.html(), rows);
+        const index = lines.findIndex(line => line.includes('26.00'));
+        assert.ok(index >= 0 && !rows.includes(index));
+        assert.ok(rows.includes(lines.findIndex(line => line.startsWith('Subtotal'))));
+        prop('grandTotalSize').val('').trigger('change');
+        prop('grandTotalWeight').val('').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        const block = saved.layouts['80'].blocks.find(b => b.type === 'totals');
+        assert.equal(block.grandTotalSize, undefined);
+        assert.equal(block.grandTotalWeight, undefined);
+        block.grandTotalSize = 99;
+        assert.throws(() => contract.normalize(saved), /size/);
+        delete block.grandTotalSize;
+        block.grandTotalWeight = 'invalid';
+        assert.throws(() => contract.normalize(saved), /weight/);
     } finally { dom.window.close(); }
 });
