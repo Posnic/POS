@@ -68,7 +68,13 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
         document.activeElement.id==='product-query',{timeout:8000});
     assert.deepEqual(await page.$$eval('.kb-last bdi',els=>els.map(el=>el.textContent)),['—','']);
-    await page.focus('.sandbox-preview');
+    const previewButtons=await page.$$eval('.sandbox-preview',buttons=>buttons.map(el=>({
+        host:el.parentElement.id,visible:!!el.getClientRects().length
+    })));
+    console.log('STATE saved preview controls',JSON.stringify(previewButtons));
+    assert.equal(previewButtons.filter(button=>button.visible).length,1);
+    for(let i=0;i<30 && !await page.$('.sandbox-preview:focus');i++)await press('Tab');
+    assert.ok(await page.$('.sandbox-preview:focus'),'Tab reaches the visible saved preview');
     await press('Enter');
     await wait('.sandbox-receipt[open]');
     const preview=await page.$$eval('.sandbox-receipt dl:first-of-type > div',rows=>rows.map(row=>({
