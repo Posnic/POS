@@ -2041,8 +2041,77 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
       items: Array.from({ length: 21 }, () => ({ ...item, item_id: String(new ObjectId()) })),
     });
   assert.equal((await get('sales/' + large.insertedId + range)).items.length, 21);
+  const orders = url + '&orders=only';
+  assert.equal((await get(discovery + '&orders=1')).onlineOrders, 'online-orders-v1');
+  assert.equal((await get(discovery)).onlineOrders, undefined);
+  const pending = {
+    ...sale,
+    channel: 'online',
+    fulfilment: 'delivery',
+    sale_process: 'KOT',
+    payment_status: 'Unpaid',
+    order_state: 'pending',
+    token_id: 'DO-NOT-SEND',
+    sales_id: 'O1',
+  };
+  const before = await get(url);
+  const placed = await db
+    .collection('sales')
+    .insertMany([
+      pending,
+      { ...pending, channel: null, sale_method: 'Self-Order', order_state: 'accepted' },
+      { ...pending, channel: 'marketplace', order_state: 'rejected' },
+      { ...pending, channel: 'ecommerce', sale_process: 'cancelled' },
+      { ...pending, channel: 'tableside', sale_method: 'Self-Order' },
+      { ...pending, branch_id: new ObjectId() },
+      { ...pending, license: new ObjectId() },
+      { ...pending, training: true },
+    ]);
+  const list = await get(orders);
+  assert.deepEqual(
+    list.rows.map((r) => r.online.state),
+    ['cancelled', 'rejected', 'accepted', 'pending']
+  );
+  assert.equal(list.rows.at(-1).orderTotalMinor, 50000);
+  assert.deepEqual((await get(url)).rows, before.rows);
+  const one = 'sales/' + placed.insertedIds[0] + range;
+  await get(one, 404);
+  const open = await get(one + '&orders=only');
+  assert.equal(open.order.online.payment, 'unpaid');
+  assert.equal(open.order.online.fulfilment, 'delivery');
+  assert.deepEqual(open.lines, [{ name: 'Tea', unit: 'plate', quantity: 1 }]);
+  assert.doesNotMatch(JSON.stringify([list, open]), /DO-NOT-SEND/);
+  await get(orders + '&cursor=' + first.nextCursor, 400);
+  await get('sales/' + placed.insertedIds[5] + range + '&orders=only', 404);
+  await get('sales/' + rows[0]._id + range + '&orders=only', 404);
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: placed.insertedIds[0] },
+      { $set: { payment_status: 'Paid', order_state: 'accepted' } }
+    );
+  assert.equal((await get(one)).receipt.online, undefined);
+  assert.equal((await get(one + '&orders=include')).receipt.online.channel, 'online');
+  assert.equal((await get(orders)).rows.length, 4);
+  assert.equal((await get(url + '&orders=include')).rows.filter((r) => r.online).length, 1);
+
+  await db.collection('sales').insertMany(
+    Array.from({ length: 21 }, (_, i) => ({
+      ...pending,
+      _id: new ObjectId(),
+      sales_id: 'O-' + i,
+    }))
+  );
+  const batch = await get(orders);
+  const rest = await get(orders + '&cursor=' + batch.nextCursor);
+  assert.equal(batch.rows.length, 20);
+  assert.equal(rest.rows.length, 5);
+  assert.equal(new Set([...batch.rows, ...rest.rows].map((r) => r.id)).size, 25);
+  await get(url + '&cursor=' + batch.nextCursor, 400);
+
   await db.collection('users').updateOne({ _id: f.user._id }, { $set: { usertype: 'staff' } });
   await get(url, 403);
+  await get(orders, 403);
 
   assert.doesNotMatch(JSON.stringify(detail), /DO-NOT-SEND/);
 });
