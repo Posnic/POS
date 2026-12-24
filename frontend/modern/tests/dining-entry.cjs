@@ -36,18 +36,32 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await page.$eval('a:focus',a=>a.getAttribute('href')),'dashboard.html#/sales/new');
     assert.equal(await page.$('#kb-save,#find-return'),null);
     const history='a[href="dashboard.html#/kothistory"]';
+    const kitchen='a[href="dashboard.html#/kot"]';
     assert.equal(!!await page.$(history),!writeOnly);
+    assert.equal(!!await page.$(kitchen),!writeOnly);
     await snap('dining');
     if(!desktop){
         await page.setViewport({width:320,height:568});
-        await page.evaluate(()=>document.documentElement.dir='rtl');
+        await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+        await visit('true',409);
+        assert.equal(await page.evaluate(()=>document.documentElement.dir),'rtl');
+        assert.match(await page.$eval('.restaurant-entry',el=>el.textContent),/\p{Script=Arabic}/u);
         assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
             [...document.querySelectorAll('.restaurant-entry a')].every(a=>a.getBoundingClientRect().height>=44)));
         await snap('dining-narrow');
         await page.setViewport({width:1366,height:768});
-        await page.evaluate(()=>document.documentElement.dir='ltr');
+        await page.evaluate(()=>localStorage.setItem('language_code','en'));
+        await visit(1,409);
     }
     if(!writeOnly){
+        await page.keyboard.press('Tab');
+        assert.ok(await page.$(kitchen+':focus'));
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('#kot',{visible:true,timeout:90000});
+        await snap('kitchen');
+        console.log('STATE kitchen workspace reached by keyboard');
+        await visit('1',409);
+        await page.keyboard.press('Tab');
         await page.keyboard.press('Tab');
         assert.ok(await page.$(history+':focus'));
         await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);

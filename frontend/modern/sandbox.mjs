@@ -32,6 +32,7 @@ async function start(client) {
             primary.textContent=t('lang_login','Login');
         }else if(status===409){
             if(reason?.code==='RESTAURANT_WORKSPACE'){
+                title.dir=notice.dir='auto';
                 title.textContent=t('lang_restaurant','Restaurant')+' · Classic';
                 notice.textContent=t('lang_dine_in_orders_by_table_kots_to_the_kitche','Dine-in orders by table, KOTs to the kitchen.');
                 primary.href='dashboard.html#/sales/new';
@@ -40,6 +41,10 @@ async function start(client) {
                 choices.className='restaurant-entry';
                 choices.append(primary);
                 if(reason.canReadOrders===true){
+                    const kitchen=document.createElement('a');
+                    kitchen.href='dashboard.html#/kot';
+                    kitchen.textContent=t('lang_open_kot','Open KOT');
+                    choices.append(kitchen);
                     const orders=document.createElement('a');
                     orders.href='dashboard.html#/kothistory';
                     orders.textContent=t('lang_table_kot_activity','Table / KOT activity');

@@ -37,6 +37,7 @@
     text-align:center;
     min-height:44px;
 }
+.sale-recovery .restaurant-entry a:first-child { grid-column:1/-1; }
 .sale-recovery a:hover { text-decoration:underline; }
 .sale-recovery a:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:3px; }
 .modern-titlebar {
