@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8"/>
         <title> <lang class="lang_posnic_title"> Posnic - POS </lang> </title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
         <meta content="Posnic - Point of Sale" name="description"/>
         <meta content="Posnic" name="author"/>
         <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
@@ -12,18 +12,10 @@
         <!-- css -->
         <link crossorigin="anonymous" media="all" rel="stylesheet" href="style/customersMailPrint.css" />
         <style>
-            /* Center the receipt horizontally on screen with a clean backdrop.
-               Flex justify-content:center gives equal gaps on both sides;
-               align-items:flex-start keeps a tall receipt from clipping at top.
-               overflow-x:hidden prevents a too-wide child (barcode, dates) from
-               widening the page and shoving the receipt off-centre to the left. */
-            html, body { overflow-x: hidden; }
             body {
                 margin: 0;
                 min-height: 100vh;
-                display: flex;
-                justify-content: center;
-                align-items: flex-start;
+                display: block;
                 padding: 24px 12px;
                 box-sizing: border-box;
                 background: #f2f3f5;
@@ -38,7 +30,7 @@
 
             .receipt {
                 font-family: "Courier New", Courier, monospace; /* Classic receipt font */
-                width: 80mm;
+                width: 380px;
                 background: #fff;
                 padding: 15px;
                 margin: 0 auto;
@@ -100,11 +92,11 @@
 
             /* Column widths: item name wraps, QTY narrow centered, PRICE right */
             #customer_item_list th:nth-child(1),
-            #customer_item_list td:nth-child(1) { width: 56%; }
+            #customer_item_list td:nth-child(1) { width: 49%; }
             #customer_item_list th:nth-child(2),
             #customer_item_list td:nth-child(2) { width: 16%; text-align: center; }
             #customer_item_list th:nth-child(3),
-            #customer_item_list td:nth-child(3) { width: 28%; text-align: right; }
+            #customer_item_list td:nth-child(3) { width: 35%; text-align: right; }
 
             .summary p {
                 text-align: left;
@@ -153,16 +145,50 @@
                 font-size: 12px;
                 text-align: left;
             }
+            #receipt-progress, #receipt-error { margin: 12vh auto; text-align: center; }
+            #receipt-error button, #downloadPDF { min-height: 44px; }
+            .receipt { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+            #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+            #receipt .info > .text-center { justify-content: center; }
+            #receipt canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+            @media (max-width: 360px) {
+                #receipt .info p:not(.text-center) { display: contents; }
+                #receipt .info { display: grid; gap: 4px; text-align: start; }
+                #receipt .info p > span { display: flex; justify-content: space-between; gap: 8px; }
+            }
+            #downloadPDF { margin-bottom: 18px; font: 600 15px system-ui, sans-serif; }
+            .receipt .logo { width: 48px; max-width: 100%; }
+            #receipt { font-family: system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+            #receipt p, #customer_item_list { font-size: 14px; }
+            #receipt .sum-total { font-size: 16px; }
+            #receipt .footer { font-family: inherit; }
+            #receipt .info p { margin-block: 6px; }
+            #receipt .info { margin-bottom: 16px; }
+            #receipt .info span { float: none; }
+            #customer_item_list td, #customer_item_list th { word-break: normal; padding: 6px 4px; }
+            @media print {
+                #downloadPDF, #pdf-error { display: none; }
+                body[data-public-receipt], .receipt { padding: 0; background: white; box-shadow: none; border: 0; }
+            }
         </style>
     </head>
-    <body>
+    <body data-public-receipt>
 
-        <div class="receipt">
-            <button id="downloadPDF" class="btn btn-outline-danger btn-sm pull-right"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
+        <div id="receipt-progress" role="status">
+            <p data-t="lang_loading_3">Loading…</p>
+        </div>
+        <div id="receipt-error" role="alert" hidden>
+            <h1 data-t="lang_receipt_title">Receipt</h1>
+            <p data-t="lang_unavailable">Unavailable</p>
+            <button type="button" data-t="lang_retry" class="btn btn-primary">Retry</button>
+        </div>
+        <div class="receipt" hidden>
+            <button id="downloadPDF" disabled class="btn btn-primary btn-block"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
+            <p role="alert" id="pdf-error" hidden data-t="lang_something_went_wrong_please_try_again">Something went wrong. Please try again.</p>
             <span id="receipt">
                 <div class="header">
 
-                    <img src="/" alt="Company Logo" class="branch_image logo">
+                    <img alt="" hidden class="branch_image logo">
                     <h1><span class="branch-name"></span></h1>
                     <p><span class="branch-address"></span></p>
                     <p>
@@ -173,7 +199,7 @@
                 <div class="info">
                     <p class="text-center"><span class="customer_name_view"></span></p>
                     <p><span class="pull-left">PAYMENT MODE: <strong><span class="customer_payment_mode_view"></span></strong></span> <span class="pull-right">DATE: <strong><span class="customer_date_view"></span></strong></span></p>
-                    <p><span class="pull-left">BILL NO: <strong><span class="sales_id"></span></strong></span><span class="pull-right">TIME: <strong><span class="customer_time_view"></span></strong></span></p><br>
+                    <p><span class="pull-left">BILL NO: <strong><span class="sales_id"></span></strong></span><span class="pull-right">TIME: <strong><span class="customer_time_view"></span></strong></span></p>
                 </div>
                 <hr>
                 <table id="customer_item_list">
@@ -227,7 +253,7 @@
                 <div>
                     <input type="hidden" class="barcodeValue" id="barcodeValue" name="barcodeValue">
                     <div id="barcodeTarget"></div>
-                    <canvas id="canvasTarget" style="margin-left: 80px; margin-bottom: -70px;"></canvas>
+                    <canvas id="canvasTarget"></canvas>
                 </div>
                 <div class="footer">
                     <p>THANK YOU FOR SHOPPING WITH US<br>THANK YOU VISIT AGAIN!</p>

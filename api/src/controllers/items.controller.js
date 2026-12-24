@@ -830,6 +830,9 @@ class ItemsController extends BaseController {
   async itemSearchTable(req, res) {
     try {
       await this.ensureContext(req);
+      // Match the existing Catalog Display plan toggle. Legacy sessions may omit it.
+      if (req.user?.access?.plan?.read === false)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
 
       const limit = parseInt(req.query.limit) > 0 ? parseInt(req.query.limit) : 52;
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
@@ -843,7 +846,8 @@ class ItemsController extends BaseController {
           startingPrice,
           endingPrice,
           itemId: req.query.item_id,
-          search: req.query.search,
+          search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
+          includeCurrency: req.query.includeCurrency === 'true',
           filterValue: filter,
           options,
         },
@@ -1293,6 +1297,9 @@ class ItemsController extends BaseController {
   async getCustomerSearchItemsAjaxList(req, res) {
     try {
       await this.ensureContext(req);
+      // Match the existing Catalog Display plan toggle. Legacy sessions may omit it.
+      if (req.user?.access?.plan?.read === false)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       const query = req.query.query || '';
 
       const response = await this.service.getCustomerSearchItems(query, {

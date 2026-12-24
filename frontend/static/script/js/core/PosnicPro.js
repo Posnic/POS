@@ -3182,7 +3182,8 @@ PosnicPro = {
         } else {
             /* How many, before anything is said: a shop whose samples are all
                gone but whose switch is still on is told nothing. */
-            PosnicPro.demoSamples.load();
+            // Public receipts and sign-in have no authenticated demo controls.
+            if (!document.querySelector('body[data-public-receipt], #login_form')) PosnicPro.demoSamples.load();
         }
         $('#manage_li_quotes').toggle(on('quotes_enable'));
         $('#manage_li_invoices').toggle(on('invoices_enable'));
@@ -3982,6 +3983,8 @@ PosnicPro = {
     },
 
     commonDate: function () {
+        // The shared minute timer also runs on lightweight pages without date fields.
+        if (typeof $.fn.datepicker !== 'function') return;
         let timeZone = PosnicPro.timeZone();
         let dateTime = new Date();
         let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
@@ -4250,12 +4253,12 @@ PosnicPro = {
             'itemexpiry': '<tr><th>#</th><th><lang class="lang_itemname_title">Item Name</lang></th><th><lang class="lang_newcategory_title">Category</lang></th><th><lang class="lang_sku_title">SKU</lang></th><th><lang class="lang_expiry_date">Expiry Date</lang></th><th class="text-right"><lang class="lang_quantity">Quantity</lang></th><th class="text-right"><lang class="lang_company_price_2">Company Price</lang></th><th class="text-right"><lang class="lang_total_amount">Total Amount</lang></th></tr>',
             'categoryreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th class="text-center"><lang class="lang_total_no_of_item_sold">Total no. of item sold</lang></th><th class="text-right"><lang class="lang_profit">Profit</lang></th><th class="text-right"><lang class="lang_avg_sale">Avg.sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
             'customerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_no_of_purchase">No. of purchase</lang></th><th class="text-right"><lang class="lang_return_title">Return</lang></th><th class="text-right"><lang class="lang_avg_purchase">Avg.Purchase</lang></th><th class="text-right"><lang class="lang_total_purchase_2">Total purchase</lang></th></tr>',
-            'supplierreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_no_of_sale">No. of sale</lang></th><th class="text-right"><lang class="lang_avg_sale">Avg.sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
+            'supplierreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_purchases">Purchases</lang></th><th class="text-right"><lang class="lang_avg_purchase">Avg.Purchase</lang></th><th class="text-right"><lang class="lang_total_purchase">Total purchase</lang></th></tr>',
             'userreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th class="text-center"><lang class="lang_no_of_sale">No. of sale</lang></th><th class="text-right"><lang class="lang_return_title">Return</lang></th><th class="text-right"><lang class="lang_profit">Profit</lang></th><th class="text-right"><lang class="lang_avg_sale_2">Avg.Sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
             'paymentsalesreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newcustomer_title">Customer</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'paymentreceivingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'taxsalesreport': '<tr><th>#</th><th><lang class="lang_tax_name">Tax Name</lang></th><th class="text-right"><lang class="lang_amount_title">Amount</lang></th></tr>',
-            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th></tr>',
+            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th><th class="text-right"><lang class="lang_counted">Counted</lang></th><th class="text-right"><lang class="lang_differ">Difference</lang></th><th class="text-right"><lang class="lang_card">Card</lang></th></tr>',
             'pendingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th class="text-center"><lang class="lang_no_of_product">No. of product</lang></th><th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-right"><lang class="lang_partial">Partial</lang></th><th class="text-right"><lang class="lang_due">Due</lang></th></tr>',
             'returnreport': '<tr><th>#</th><th><lang class="lang_sales_id">Sales Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_customer_name">Customer name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
             'returnreceivingreport': '<tr><th>#</th><th><lang class="lang_receiving_id">Receiving Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_supplier_name_2">Supplier name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
@@ -6040,6 +6043,11 @@ PosnicPro.demoSamples = {
      */
     paint: function () {
         var show = PosnicPro.demoSamples.showable();
+        // Draw the dashboard card from the same response before showing a
+        // transient header bar that would displace the cashier's shortcuts.
+        if (PosnicPro.dashboard && PosnicPro.dashboard.renderDemoCard && $('#dashboard').is(':visible')) {
+            PosnicPro.dashboard.renderDemoCard(PosnicPro.demoSamples._status);
+        }
         var onCard = show && $('#demo_data_card').is(':visible');
         $('#demo_data_bar').toggle(show && !onCard);
     },

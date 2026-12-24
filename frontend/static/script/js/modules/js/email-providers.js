@@ -31,6 +31,7 @@ PosnicPro.emailProviders = {
     this.render();
   },
   fetch: function () {
+    if (!PosnicPro.messaging || !PosnicPro.messaging.can('manage_settings')) return;
     this.mount();
     $('#message_email_save').prop('disabled',true);
     PosnicPro.get('messaging/email',function(res) {

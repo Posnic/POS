@@ -7,7 +7,7 @@ const itemText = require('../utils/item-localization');
 const gtin = require('../utils/gtin');
 const { searchPattern } = require('../utils/safe-search');
 const tradingDay = require('../utils/trading-day');
-
+// src/repositories/item.repository.js
 const BaseModel = require('../models/base.model');
 const demoData = require('../services/demo-data');
 const Item = require('../models/item.model');
@@ -184,7 +184,6 @@ function catalogueMatch(text) {
   };
 }
 
-// src/repositories/item.repository.js
 class ItemRepository extends BaseModel {
   constructor() {
     super('items');
@@ -3265,9 +3264,8 @@ class ItemRepository extends BaseModel {
         $and: [
           searchConditions.length ? { $or: searchConditions } : null,
           Object.keys(demoClause).length ? demoClause : null,
-          { del_status: { $nin: [1, '1', true] } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
           { available_for_sale: { $ne: false } },
           ...(categoryId ? [{ category_id: new ObjectId(categoryId) }] : []),
           ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
@@ -3464,9 +3462,8 @@ class ItemRepository extends BaseModel {
       const match = {
         $and: [
           ...(Object.keys(demoClause).length ? [demoClause] : []),
-          { del_status: { $nin: [1, '1', true] } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
           { available_for_sale: { $ne: false } },
           ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
         ],
@@ -4354,7 +4351,7 @@ class ItemRepository extends BaseModel {
         return Number.isFinite(value) && value >= 0 ? value : fallback;
       };
       const startingPrice = bound(params.startingPrice, 0);
-      const endingPrice = bound(params.endingPrice, 999999);
+      const endingPrice = bound(params.endingPrice, null);
       const filterValue = params.filterValue;
       const options = params.options || {};
 
@@ -4370,7 +4367,7 @@ class ItemRepository extends BaseModel {
           {
             selling_price: {
               $gte: startingPrice,
-              $lte: endingPrice,
+              ...(endingPrice !== null ? { $lte: endingPrice } : {}),
             },
           },
           { license: licenseObjectId }, // Required like PHP (line 1901)
@@ -4394,7 +4391,7 @@ class ItemRepository extends BaseModel {
       }
 
       // Match PHP sort logic (item_model.php lines 1907-1912)
-      let sort = { name: 1 };
+      let sort = { name: 1, _id: 1 };
       if (filterValue === 'new') {
         sort = { _id: -1 }; // Sort by ObjectId descending = newest first
       } else if (filterValue === 'low') {
@@ -4403,13 +4400,30 @@ class ItemRepository extends BaseModel {
         sort = { selling_price: -1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       }
 
-      const [total, items] = await Promise.all([
+      const [total, items, outlet] = await Promise.all([
         collection.countDocuments(filter),
         collection.find(filter).sort(sort).skip(skip).limit(limit).toArray(),
+        params.includeCurrency && licenseObjectId && branchObjectId
+          ? Promise.resolve(this.getCollection('branches')).then((branches) =>
+              branches.findOne(
+                { _id: branchObjectId, license: licenseObjectId },
+                {
+                  projection: {
+                    currency: 1,
+                    currency_type: 1,
+                    currency_symbol: 1,
+                    currencyCode: 1,
+                    currencyDigits: 1,
+                  },
+                }
+              )
+            )
+          : null,
       ]);
 
       const list = items.map((item) => ({
         _id: item._id?.toString() || '',
+        itemid: item.itemid || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
         discount_amount: item.discount_amount || 0,
@@ -4424,6 +4438,7 @@ class ItemRepository extends BaseModel {
 
       return {
         status: true,
+        ...(outlet ? { money: require('../utils/currency').policy(outlet) } : {}),
         total,
         current_page: page,
         total_pages: Math.ceil(total / limit),

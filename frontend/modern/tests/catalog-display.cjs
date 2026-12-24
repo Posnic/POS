@@ -1,72 +1,160 @@
 const assert=require('node:assert/strict');
-module.exports=async(page,{db})=>{
- const origin=new URL(page.url()).origin;
- assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
- assert.equal(await db.collection('branches').countDocuments({branch_name:'Test Bakery'}),1);
- const items=db.collection('items');
- const {_id,...template}=await items.findOne({name:'Croissant'});
- const fake=Array.from({length:55},(_,n)=>({ ...template,barcodes:[],short_code:'SC-'+n,name:'Scone '+(n+1),itemid:'SC-'+n,selling_price:200+n}));
- fake[0].name=fake[1].name='Sesame & Oat';
- fake[2].name='A+B & Tea';
- await items.insertMany(fake);
- await items.updateOne({_id},{$set:{tax_type:'exclusive',tax:10,discount_percentage:10,barcodes:['8123000001199']}});
- const input='#sales_new_item_name';
- const snap=async id=>process.env.BOARD && page.screenshot({path:process.env.BOARD+'/'+id+'.png'});
- const total=n=>page.waitForFunction(v=>document.querySelector('#view_customersearch_total').textContent===String(v),{timeout:12000},n);
- const rowCount=()=>page.$$eval('#list-item .product-bar',els=>els.length);
- const clear=async()=>{await page.click('#clear-catalogue');await total(59);assert.equal(await page.evaluate(()=>document.activeElement.id),'sales_new_item_name')};
- const search=async word=>{await page.focus(input);await page.keyboard.type(word)};
- try{
- await page.setViewport({width:1366,height:768});
- await page.goto(origin+'/public/customersearch.html',{waitUntil:'domcontentloaded'});
- await total(59);
- assert.match(await page.$eval('.irs-from',e=>e.textContent),/₹/);
- assert.equal(await rowCount(),52);
- assert.doesNotMatch(await page.$eval('#list-item',e=>e.innerText),/Unavailable|Croissant/);
- await page.click('button.next');
- await page.waitForFunction(()=>document.querySelector('#view_customersearch_page_total').textContent==='2' && document.querySelectorAll('#list-item .product-bar').length===7,{timeout:8000});
- assert.equal(await rowCount(),7);
- await search('Cro');
- await total(1);
- console.log('Query count',await rowCount());
- await page.waitForSelector('.autocomplete-suggestion',{visible:true,timeout:9000});
- const suggestion=await page.$eval('.autocomplete-suggestion',el=>el.innerText);
- console.log('Suggestion',JSON.stringify(suggestion));
- assert.match(suggestion,/39\.60/);
- await page.keyboard.press('Enter');
- await page.waitForFunction(()=>document.querySelector('#sales_new_item_name').value==='Croissant',{timeout:5000});
- await snap('selected');
- assert.match(await page.$eval('#list-item',e=>e.innerText),/39\.60/);
- assert.equal(await page.$eval('button.next',e=>e.disabled),true);
- await page.select('#filter_customer_search','high');
- await page.waitForFunction(()=>!document.querySelector('.loadingSpinner'),{timeout:5000});
- assert.equal(await rowCount(),1);
- await clear();
- await search('A+B & Tea');
- await total(1);
- assert.match(await page.$eval('#list-item',el=>el.innerText),/A\+B & Tea/);
- await clear();await search('Sesame');await total(2);
- await page.waitForSelector('.autocomplete-suggestion',{visible:true,timeout:6000});
- await page.waitForFunction(()=>document.querySelectorAll('.autocomplete-suggestion').length===2);
- await page.keyboard.press('Enter');await total(1);
- await clear();
- await search('8123000001199');await total(1);
- await page.setViewport({width:360,height:720});
- await page.waitForSelector('.autocomplete-suggestion',{visible:true});
- await page.waitForFunction(()=>document.querySelector('.rightbar').getBoundingClientRect().left===0);
- const aligned=await page.evaluate(()=>{
-   const form=document.querySelector('#catalogue-search').getBoundingClientRect();
-   const list=document.querySelector('.autocomplete-suggestions').getBoundingClientRect();
-   return Math.abs(list.left-form.left)<2 && Math.abs(list.top-form.bottom)<2 &&
-     list.width>=form.width-2 && list.right<=innerWidth;
- });
- assert.equal(aligned,true);
- await snap('narrow');
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
- await page.focus(input);await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.press('Backspace');await total(59);
- await search('Unavailable');await total(0);
- assert.equal(await rowCount(),0);
- assert.equal(await db.collection('sales').countDocuments(),0);
- console.log('Paging, scope, discount, search, duplicate name, sorting, clearing and barcode passed');
- }catch(e){console.log('STATE',JSON.stringify(await page.evaluate(()=>document.body.innerText.slice(0,360))));await snap('issue');throw e}
+module.exports=async function catalogDisplay(page,{db}){
+    const origin=new URL(page.url()).origin;
+    assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    const restricted=process.argv.includes('--restricted');
+    const items=db.collection('items');
+    const pastry=await items.findOne({name:'Danish Pastry'});
+    assert.ok(pastry);
+    await page.goto(origin+'/public/customersearch.html',{waitUntil:'domcontentloaded'});
+    const query='#catalog-query';
+    const loaded=count=>page.waitForFunction(n=>document.querySelectorAll('#list-item button').length===n &&
+        !document.querySelector('#list-item').hasAttribute('aria-busy'),{timeout:10000},count);
+    const snap=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    if(restricted){
+        await page.waitForFunction(()=>document.querySelector('#catalog-form')?.hidden,{timeout:8500});
+        assert.equal(await page.$$eval('#list-item button',list=>list.length),0);
+        assert.ok(await page.$eval('#catalog-status',el=>el.textContent.trim().length>0));
+        console.log('STATE restricted user has no product rows and sees the access message');
+        return;
+    }
+    await loaded(4);
+    assert.doesNotMatch(await page.$eval('#list-item',el=>el.innerText),/Unavailable/);
+    for(const width of [1366,390,320]){
+        await page.setViewport({width,height:width===1366?768:844});
+        await page.evaluate(()=>Promise.all([...document.images].filter(el=>el.offsetWidth).map(el=>el.decode().catch(()=>{}))));
+        await snap('catalog-'+width);
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
+            document.querySelector('#catalog-query').offsetWidth>=innerWidth*.5),true);
+    }
+    console.log('STATE product list four visible, widths passed');
+    await page.focus(query);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#customer_item_name')?.innerText==='Danish Pastry',{timeout:6500});
+    await new Promise(resolve=>setTimeout(resolve,400));
+    await page.waitForFunction(()=>document.querySelector('#catalog-photo').naturalWidth>0,{timeout:6500});
+    assert.ok(await page.$eval('#catalog-secondary',el=>el.hidden || el.querySelector('.show-branch-list button')!==null));
+    await snap('detail');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#list-item button:focus',{timeout:6000});
+    const {_id,...template}=pastry;
+    await items.insertMany(Array.from({length:55},(_,i)=>({...template,name:'Packet '+i,itemid:'Pack'+i,selling_price:4.5+i})));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await loaded(52);
+    await page.click('.catalog-pager .next');
+    await loaded(7);
+    await page.type(query,'nIsH');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Danish Pastry/);
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.click('#price-toggle');
+    await page.type('#catalog-low','4.40');
+    await page.type('#catalog-high','4.60');
+    await page.keyboard.press('Enter');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Packet 0/);
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.select('#filter_customer_search','high');
+    await page.waitForFunction(()=>document.querySelector('#list-item strong')?.innerText==='Sourdough',{timeout:5000});
+    await page.type(query,'Unavailable');
+    await loaded(0);
+    await page.waitForFunction(()=>document.querySelector('#catalog-status').textContent.includes('No matches'),{timeout:5000});
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.type(query,'Pack54');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Packet 54/);
+    await page.click('#catalog-clear');
+    await loaded(52);
+    const duplicate='Sesame & Oat';
+    await items.updateMany({itemid:{$in:['Pack0','Pack1']}},{$set:{name:duplicate}});
+    await items.updateOne({itemid:'Pack2'},{$set:{name:'A+B & Tea'}});
+    await items.updateOne({name:'Croissant'},{$set:{tax_type:'exclusive',tax:10,discount_percentage:10,barcodes:['8123000001199']}});
+    async function search(text,count) {
+        await page.focus(query);
+        await page.keyboard.sendCharacter(text);
+        await loaded(count);
+        await page.waitForSelector('#catalog-options:not([hidden]) [role=option]',{visible:true,timeout:5000});
+    }
+    async function clear(){
+        await page.click('#catalog-clear');
+        await loaded(52);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'catalog-query');
+    }
+    await search('A+B & Tea',1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/A\+B & Tea/);
+    await clear();
+    await search('Sesame',2);
+    await page.keyboard.press('ArrowDown');
+    const picked=await page.$eval('[role=option][aria-selected=true]',el=>el.querySelector('bdi').innerText);
+    await page.keyboard.press('Enter');
+    await loaded(1);
+    assert.equal(await page.$eval(query,el=>el.value),duplicate);
+    assert.equal(await page.$eval('#list-item bdi',el=>el.innerText.replace(/\s/g,'')),picked.replace(/\s/g,''));
+    await page.select('#filter_customer_search','high');
+    await loaded(1);
+    assert.equal(await page.$eval('#list-item bdi',el=>el.innerText.replace(/\s/g,'')),picked.replace(/\s/g,''));
+    await clear();
+    await search('8123000001199',1);
+    await page.setViewport({width:360,height:720});
+    const aligned=await page.evaluate(()=>{
+        const a=document.querySelector('#catalogue-search').getBoundingClientRect();
+        const b=document.querySelector('#catalog-options').getBoundingClientRect();
+        return Math.abs(a.left-b.left)<2 && Math.abs(a.bottom-b.top)<2 && Math.abs(a.width-b.width)<2;
+    });
+    assert.ok(aligned);
+    await snap('suggestions');
+    assert.match(await page.$eval('#catalog-options',el=>el.innerText),/39\.60/);
+    await page.keyboard.press('Enter');
+    await loaded(1);
+    assert.equal(await page.$eval(query,el=>el.value),'Croissant');
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/39\.60/);
+    await clear();
+    await search('Cro',1);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('#catalog-options',el=>el.hidden),true);
+    await clear();
+    await page.setViewport({width:320,height:844});
+    console.log('STATE duplicate identity, literal search, barcode and discounted price, resize and clear passed');
+    const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    for(const preset of [...presets,'custom']){
+        const sample=await page.evaluate(name=>{
+            const custom=name==='custom';
+            PosnicPro.themeManager.applyTheme({preset:name,overrides:custom?{bodyBg:'#f9f0e5',cardBg:'#fffaf4',textPrimary:'#241709'}:{}});
+            const card=getComputedStyle(document.querySelector('#list-item button'));
+            const field=document.querySelector('#catalog-query');
+            function luminance(rgb){
+                const linear=rgb.match(/\d+/g).slice(0,3).map(channel=>Number(channel)/255)
+                    .map(n=>n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4));
+                return linear[0]*.2126+linear[1]*.7152+linear[2]*.0722;
+            }
+            function ratio(fg,bg){
+                const a=luminance(fg),b=luminance(bg);
+                return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+            }
+            return {card:ratio(card.color,card.backgroundColor),
+                hint:ratio(getComputedStyle(field,'::placeholder').color,getComputedStyle(field).backgroundColor),
+                overflow:document.documentElement.scrollWidth-innerWidth};
+        },preset);
+        assert.ok(sample.card>=4.5 && sample.hint>=4.5 && sample.overflow<=0,preset+' '+JSON.stringify(sample));
+        if(['dark','comfort','custom'].includes(preset))await snap('catalog-'+preset);
+    }
+    console.log('STATE theme samples',presets.length,'presets and custom passed');
+    await page.evaluate(()=>{
+        document.documentElement.dir='rtl';
+        document.querySelector('#list-item strong').textContent='قهوة عربية · SKU 123';
+    });
+    await snap('catalog-rtl');
+    const edges=await page.evaluate(()=>{
+        const button=document.querySelector('#list-item button');
+        return [button.getBoundingClientRect().right,button.querySelector('bdi').getBoundingClientRect().right];
+    });
+    assert.ok(Math.abs(edges[0]-edges[1])<=2);
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    console.log('STATE focus returned, paging, mixed case, decimal range and price sort passed');
 };

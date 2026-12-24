@@ -1144,7 +1144,7 @@ class ReceivingsController extends BaseController {
       }
       const result = await Receiving.receivingReportPage(data, options);
       if (result.status === true) {
-        const list = this.mongoDateFilter(this.mongoIDFilter(result.data?.list || []));
+        const list = this.mongoIDFilter(result.data?.list || []);
         return this.success(
           res,
           {
@@ -1772,116 +1772,28 @@ class ReceivingsController extends BaseController {
         return this.error(res, 'Unauthorized', 403);
       }
 
-      const limit = parseInt(req.query.limit) || 5;
-      const pageParam = parseInt(req.query.page);
-      const page = pageParam && pageParam > 0 ? pageParam : 1;
-      const skip = Math.max(0, (page - 1) * limit);
-
-      // Get branch IDs from query
-      const branchIds = permittedReportBranches(req);
-      if (!branchIds || !req.user.license) return this.error(res, 'Branch access required', 403);
-
-      // Parse dates
-      const startingDate = req.query.starting_date;
-      const endingDate = req.query.ending_date;
-
-      if (!startingDate || !endingDate) {
+      const branchid = permittedReportBranches(req);
+      if (!branchid || !req.user.license) return this.error(res, 'Branch access required', 403);
+      const { starting_date, ending_date, supplier_id } = req.query;
+      if (!starting_date || !ending_date) {
         return this.error(res, 'Starting date and ending date are required', 400);
       }
-
-      // Convert branch IDs to ObjectId
-      const branchObjectIds = branchIds.map((id) => new ObjectId(id));
-
-      // Build date filter
-      const fromDate = new Date(startingDate);
-      const toDate = new Date(endingDate);
-
-      // Build filter
-      const filter = {
-        $and: [
-          {
-            branch_id: { $in: branchObjectIds },
-            // For supplier receiving summary, only include completed/partially returned
-            // documents; exclude "Open" receivings from the report.
-            /* Deny-list, not allow-list. Legacy and imported rows carry other
-           spellings ('completed', absent entirely) and an allow-list of two
-           words silently dropped them from every purchase report and
-           dashboard number - the owner's "purchase not showing report".
-           Goods are IN unless the status says they never arrived. */
-            receiving_status: { $nin: ['Open', 'Cancelled', 'FullReturn'] },
-          },
-          {
-            updated_date: { $gte: fromDate, $lte: toDate },
-            license: new ObjectId(req.user.license),
-          },
-        ],
-      };
-
-      // Add supplier filter if provided
-      if (req.query.supplier_id) {
-        filter.supplier_id = new ObjectId(req.query.supplier_id);
-      }
-
-      const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
-
-      // Aggregate to group by supplier
-      const receivingList = await receivingsCollection
-        .aggregate([
-          { $match: filter },
-          {
-            $group: {
-              _id: '$supplier_id',
-              name: { $first: '$supplier_name' },
-              phone: { $first: '$supplier_phone' },
-              receiving_avg: { $avg: '$items_total' },
-              receiving_total: { $sum: '$items_total' },
-              receiving_count: { $sum: 1 },
-            },
-          },
-          { $sort: { receiving_total: -1, _id: 1 } },
-          { $skip: skip },
-          { $limit: limit },
-        ])
-        .toArray();
-
-      // Get total count
-      const totalList = await receivingsCollection
-        .aggregate([
-          { $match: filter },
-          {
-            $group: {
-              _id: '$supplier_id',
-              name: { $first: '$supplier_name' },
-              phone: { $first: '$supplier_phone' },
-            },
-          },
-        ])
-        .toArray();
-
-      const total = totalList.length;
-
-      // Format response
-      const receivingValues = receivingList.map((item) => ({
-        supplier_name: item.name || '',
-        supplier_phone: item.phone || '',
-        supplier_id: item._id?.toString() || '',
-        receiving_payment: Math.round(item.receiving_total * 100) / 100,
-        receiving_count: item.receiving_count,
-        receiving_avg: Math.round(item.receiving_avg * 100) / 100,
-      }));
-
-      return res.status(200).json({
-        type: 'success',
-        message: 'Get Successfully',
-        data: {
-          status: true,
-          total: total,
-          current_page: page,
-          total_pages: Math.ceil(total / limit),
-          per_page: limit,
-          list: receivingValues,
+      if (supplier_id && !ObjectId.isValid(supplier_id))
+        return this.error(res, 'Invalid supplier ID', 400);
+      const data = await Receiving.supplierReceivingReportPage(
+        {
+          branchid,
+          license: req.user.license,
+          starting_date,
+          ending_date,
+          supplierId: supplier_id ? new ObjectId(supplier_id) : undefined,
         },
-      });
+        {
+          page: Math.max(1, parseInt(req.query.page, 10) || 1),
+          limit: Math.max(1, parseInt(req.query.limit, 10) || 5),
+        }
+      );
+      return res.status(200).json({ type: 'success', message: 'Get Successfully', data });
     } catch (error) {
       console.error('Error in supplierReceivingReportTable:', error);
       return this.error(res, error.message, 500);

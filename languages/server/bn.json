@@ -1,4 +1,6 @@
 {
+  "Cash totals changed. Refresh and review the count before closing.": "নগদ টাকার মোট বদলেছে। বন্ধ করার আগে রিফ্রেশ করে গণনা যাচাই করুন।",
+  "Enter a reason for closing another till.": "অন্য ক্যাশ রেজিস্টার বন্ধ করার কারণ লিখুন।",
   "Saving quick items must be on or off": "সংরক্ষণ চালু বা বন্ধ করুন",
   "A \"from\" date is required": "একটি “থেকে” তারিখ প্রয়োজন",
   "A branch cannot copy its catalogue from itself": "কোনও শাখা তার ক্যাটালগ নিজেই থেকে অনুলিপি করতে পারে না",

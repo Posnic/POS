@@ -689,36 +689,6 @@
     border-bottom: 1px solid #f9f6f6;
 }
 
-#catalogue-search .autocomplete-suggestions {
-    position: absolute;
-    inset-inline-start: 0;
-    top: 100%;
-    width: 100%;
-}
-#catalogue-search .autocomplete-suggestion {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px;
-    white-space: normal;
-}
-#catalogue-search .autocomplete-suggestion img {
-    border-radius: 6px;
-    object-fit: cover;
-}
-#catalogue-search .catalogue-name {
-    flex: 1;
-    overflow-wrap: anywhere;
-}
-#catalogue-search .catalogue-price {
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-}
-#catalogue-search .catalogue-price del {
-    display: block;
-    font-size: 0.875em;
-}
-
 .autocomplete-no-suggestion {
     padding: 2px 5px
 }
@@ -763,6 +733,11 @@ label{
 }
 .error {
     color: #f9616d;
+}
+/* Catalogue progress belongs below the payment drawer, including during a slow lookup. */
+#sales_new_productList,
+#sales_new_categoryList {
+    isolation: isolate;
 }
 .loadingSpinner {
     position: absolute;

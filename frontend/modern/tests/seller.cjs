@@ -1,13 +1,20 @@
 // Isolated Test Bakery only. Exercise the real lookup and save endpoints.
 const assert=require('node:assert/strict');
 const badge='00000000-0000-4000-8000-000000000154';
-exports.seed=async db=>{
+exports.seed=async (db,expanded=false)=>{
     const team=require('../../../api/src/services/sales-team');
     const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
     const scope=team.scope(branch.license,branch._id);
     const settings=await team.read(db,scope);
     const person={id:'000000000000000000000154',code:'S014',name:'Meena',active:true,badge};
-    await db.collection('settings').insertOne({...settings,revision:1,mode:'required',people:[person]});
+    const people=[person];
+    if(expanded){
+        const names=['Aarav Shah','Anika Nair','Daniel Thomas','Fatima Khan','Hana Chen','Kiran Das','Lakshmi Raman',
+            'Maya Roy','Mohammed Ali','Nina Krishnan','Ravi Paul','Sofia Lee','Vikram Patel'];
+        names.forEach((name,i)=>people.push({name,active:true,code:'S'+String(i+1).padStart(3,'0'),
+            id:String(i+1).padStart(24,'0'),badge:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}));
+    }
+    await db.collection('settings').insertOne({...settings,revision:1,mode:'required',people});
     await db.collection('branches').updateOne({_id:branch._id},{$set:{sales_team_enable:true}});
 };
 exports.exercise=async(page,db,session)=>{
@@ -31,7 +38,34 @@ exports.exercise=async(page,db,session)=>{
     });
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:8000});
     await wait('.seller-trigger');
-    await page.waitForSelector('.seller-picker select:enabled',{timeout:8000});
+    const field='.seller-picker input[role=combobox]';
+    await page.waitForSelector(field+':not([readonly])',{timeout:15000});
+    await page.click('.seller-trigger');
+    await wait(field);
+    const option='.seller-options [role=option]';
+    const names=()=>page.$$eval(option,nodes=>nodes.map(el=>el.firstChild.textContent));
+    assert.equal((await names()).length,14);
+    await page.keyboard.type('AN');
+    assert.equal((await names()).length,7);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/filter.png'});
+    await press('ArrowDown');
+    await press('ArrowUp');
+    await press('ArrowDown');
+    const second=(await names())[1];
+    await press('Enter');
+    await wait('.seller-trigger.assigned');
+    assert.ok((await page.$eval('.seller-trigger',el=>el.textContent)).includes(second));
+    await page.click('.seller-trigger');
+    await page.keyboard.type('nomatch');
+    await press('Enter');
+    assert.equal((await names()).length,0);
+    await press('Escape');
+    assert.ok((await page.$eval('.seller-trigger',el=>el.textContent)).includes(second));
+    assert.equal(writes,0);
+    // A fresh empty ticket must still require a valid badge or explicit selection.
+    await page.reload({waitUntil:'domcontentloaded'});
+    await wait('.seller-trigger');
+    await page.waitForSelector(field+':not([readonly])',{timeout:15000});
     await scan('Cro');
     await wait('#kb-save:enabled');
     await quick();
@@ -79,10 +113,16 @@ exports.exercise=async(page,db,session)=>{
             return [left,right,top,bottom,el.scrollWidth-el.clientWidth];
         });
         assert.ok(bounds[0]>=0 && bounds[1]<=width && bounds[2]>=0 && bounds[3]<=768 && bounds[4]<=1);
+        assert.ok(bounds[3]-bounds[2]<560);
         console.log('Seller picker',width,bounds);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/picker-'+width+'.png'});
-        await press('Escape');
+        await page.keyboard.type('s014');
+        assert.equal((await names()).length,1);
+        if(layout==='keyboard')await press('Enter');
+        else if(layout==='modern')await page.click(option);
+        else await press('Escape');
         await page.waitForSelector('.seller-picker:not([open])');
+        assert.match(await page.$eval('.seller-trigger',el=>el.textContent),/Meena/);
     }
     await page.setViewport({width:1366,height:768});
     await page.select('.layout-choice','keyboard');

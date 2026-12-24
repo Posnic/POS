@@ -17,6 +17,7 @@ module.exports=async function saleLabels(page){
         await page.keyboard.press('Enter');
         await page.waitForSelector('#kb-save:enabled',{timeout:10000});
         assert.ok((await page.$eval('#kb-discount',el=>el.textContent)).startsWith(labels.lang_discount_title));
+        assert.equal(await page.$eval('.kb-line-discount',el=>el.firstChild.textContent),labels.lang_line_discount);
         assert.equal(await page.$eval('#new-customer',el=>el.textContent),labels.lang_new_customer);
         await page.keyboard.press('ArrowUp');
         assert.ok((await page.$eval('.kb-line-help',el=>el.textContent)).includes(labels.lang_scan_next));
@@ -39,7 +40,14 @@ module.exports=async function saleLabels(page){
         const remap=async reset=>{
             await page.click('#open-guide');
             await page.click('#edit-keys');
-            await page.select('#key-action','F2');
+            await page.click('#key-action');
+            const search='.sale-choice input';
+            await page.type(search,'no-match-9987');
+            assert.equal(await page.$eval('.sale-choice [role=status]',e=>e.textContent),labels.lang_no_matches_found);
+            await page.keyboard.press('Escape');
+            await page.click('#key-action');
+            await page.click('#key-action-options [role=option]:first-child');
+            assert.equal(await page.$eval('#key-message bdi',e=>e.textContent),reset?'Ctrl+Shift+F8':'F2');
             if(reset)await page.click('#key-reset');
             else{
                 await page.focus('#key-choice');

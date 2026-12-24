@@ -2,18 +2,33 @@ const assert=require('node:assert/strict');
 const puppeteer=require('../../../api/node_modules/puppeteer');
 
 async function run(){
+    const scannerInterval=process.argv.includes('--scanner-interval');
+    if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
+        throw Error('--scanner-interval requires --minute --barcodes');
+    }
     const restricted=process.argv.includes('--restricted');
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
-        const displayTest=process.argv.includes('--catalog-display');
-        if(displayTest)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
-            {$set:{currency_type:'₹'}});
+        const scanSeller=process.argv.includes('--seller-scanner');
+        const limit=process.argv.includes('--line-limit');
+        const denied=process.argv.includes('--line-denied');
+        const quickEditOff=process.argv.includes('--line-disabled');
+        if(limit || denied)await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
+            usertype:'cashier','access.pos':{discount_apply:!denied,price_override:true,discount_max_percent:10}
+        }});
+        if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
+            {$set:{sale_quick_edit_enable:false}});
+        const customerDisplay=process.argv.includes('--customer-display');
+        const settleHold=process.argv.includes('--hold-settle');
+        const holdRetry=settleHold || process.argv.includes('--hold-retry') || process.argv.includes('--hold-reload');
+        if(scanSeller || customerDisplay || holdRetry || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
-        const salesTeam=process.argv.includes('--seller') && require('./seller.cjs');
-        if(salesTeam)await salesTeam.seed(fixture.db);
+        const keySearch=process.argv.includes('--key-search');
+        const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
+        if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
@@ -31,14 +46,32 @@ async function run(){
         process.env.DEMO_MODE='false';
         await page.goto(fixture.origin+'/public/login.html');
         await page.waitForSelector('#username',{visible:true});
+        if(process.argv.includes('--recipient'))return await require('./recipient.cjs')(page,fixture);
+        if(process.argv.includes('--role-card'))return await require('./role-card.cjs')(page);
         await page.evaluate(()=>{for(const field of ['username','password'])document.getElementById(field).value='';});
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
-        await page.click('#login_button');
+        if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
+        else await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
-        if(displayTest)return await require('./catalog-display.cjs')(page,fixture);
+        if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
+        if(process.argv.includes('--catalog-display'))return await require('./catalog-display.cjs')(page,fixture);
+        if(customerDisplay){
+            process.env.DEMO_MODE='true';
+            await require('./customer-display.cjs')(page,fixture);
+            return;
+        }
+        if(scanSeller){
+            process.env.DEMO_MODE='true';
+            await require('./seller-scanner.cjs')(page,fixture);
+            return;
+        }
+        if(process.argv.includes('--classic-fields')){
+            await require('./classic-fields.cjs')(page,fixture);
+            return;
+        }
         if(process.argv.includes('--count')){
             await page.waitForFunction(()=>typeof window.PosnicPro?.sales?.defaultDenominations==='function');
             assert.deepEqual(await page.evaluate(()=>PosnicPro.sales.defaultDenominations()),[1,2,5,10,20,50,100,200,500]);
@@ -91,6 +124,32 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--hold-permissions')){
+            await page.waitForSelector('.keyboard-sale');
+            const deniedRead=process.argv.includes('--write-only');
+            assert.equal(!!await page.$('#parked'),!deniedRead);
+            assert.equal(!!await page.$('#hold-sale'),!deniedRead);
+            const result=await page.evaluate(expectedBranch=>new Promise(resolve=>window.PosnicPro.get({
+                url:'sales/getLatestSales',data:{type:'hold',search:'Guest',expectedBranch},quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),deniedRead?session.branch:'000000000000000000000000');
+            assert.equal(result,403);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
+            return;
+        }
+        if(limit || denied || quickEditOff || process.argv.includes('--line-discount')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || quickEditOff});
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--first-scan')){
+            assert.ok(large,'--first-scan requires --large');
+            await page.waitForSelector('.keyboard-sale');
+            await require('./first-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(large && !process.argv.includes('--minute')){
             await page.waitForSelector('.keyboard-sale');
             await require('./catalogue.cjs').exercise(page,fixture.db,session);
@@ -106,8 +165,23 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(keySearch){
+            await require('./key-search.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(salesTeam){
             await salesTeam.exercise(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--scan-retry')){
+            await require('./scan-retry.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--early-scan')){
+            await require('./early-scan.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
             return;
         }
@@ -311,6 +385,21 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-sessions')){
+            await require('./customer-sessions.cjs')(page,fixture,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--customer-changes')){
+            await require('./customer-changes.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--customer-fields')){
+            await require('./customer-fields.cjs')(page,fixture.db,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--no-customers')){
             assert.equal(await page.$('#choose-customer,#new-customer'),null);
             // Startup may already have provisioned the branch's walk-in customer.
@@ -334,9 +423,27 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--customer-recovery')){
+            const recovery=require('./customer-recovery.cjs');
+            await recovery(page,fixture.db);
+            await recovery.checkReload(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--customer-keys')){
             await require('./customer-keys.cjs')(page);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(holdRetry){
+            process.env.DEMO_MODE='true';
+            if(settleHold)await require('./hold-settle.cjs')(page,fixture);
+            else await require('./hold-retry.cjs')(page,fixture,process.argv.includes('--hold-reload'));
+            return;
+        }
+        if(process.argv.includes('--parked-search')){
+            await require('./parked-search.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }
@@ -345,31 +452,103 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        // --minute paces starts at one per second. --barcodes uses 13 digits
+        // outside the synthetic large catalogue and exercises uncached lookup.
         const count=process.argv.includes('--minute')?60:2;
+        const barcodes=process.argv.includes('--barcodes');
+        const codes=barcodes?['8123000002124','8123000002123']:['Cro','Cin'];
+        const items=fixture.db.collection('items');
+        const baseline=[];
+        for(const [index,name] of ['Croissant','Cinnamon Roll'].entries()){
+            const product=await items.findOne({name});
+            baseline.push(product);
+            if(barcodes)await items.updateOne({_id:product._id},{$set:{barcodes:[codes[index]]}});
+        }
+        const isSale=r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST';
+        const keys=[],confirmed=[];
+        let scans=0,reprices=0;
+        const track=request=>{
+            if(barcodes){
+                const url=new URL(request.url());
+                if(url.pathname==='/sales/keyboard-preview'){
+                    if(request.method()==='POST')reprices++;
+                    if(url.searchParams.get('firstUnit')==='true')scans++;
+                }
+            }
+            if(isSale(request))keys.push(JSON.parse(request.postData()).idempotencyKey);
+        };
+        page.on('request',track);
         const start=performance.now();
-        const durations=[];
+        const durations=[],samples=[];
+        let completedInMinute=0;
         for(let i=0;i<count;i++){
             if(count===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
             const begin=performance.now();
             if(!i)await page.focus('#product-query');
-            await page.keyboard.type(i%2?'Cin':'Cro',{delay:35});
+            if(scannerInterval){
+                // Include transport time in the gap, with no catch-up burst if a key is delayed.
+                for(const digit of codes[i%2]){
+                    const sent=performance.now();
+                    await page.keyboard.press(digit);
+                    const remaining=35-(performance.now()-sent);
+                    if(remaining>0)await new Promise(done=>setTimeout(done,Math.ceil(remaining)));
+                }
+            }else{
+                await page.keyboard.type(codes[i%2],{delay:35});
+            }
             await page.keyboard.press('Enter');
+            const typed=performance.now();
             await page.waitForSelector('#kb-save:enabled');
+            const priced=performance.now();
+            const reply=page.waitForResponse(r=>isSale(r.request()));
             await page.keyboard.down('Shift');
             await page.keyboard.press('F9');
             await page.keyboard.up('Shift');
+            const result=await (await reply).json();
+            const received=performance.now();
+            assert.equal(result.type,'success');
+            confirmed.push(result.data._id);
             await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount&&document.activeElement.id==='product-query');
-            durations.push(performance.now()-begin);
+            const end=performance.now();
+            if(end-start<60000)completedInMinute++;
+            samples.push({sale:i+1,input:typed-begin,pricing:priced-typed,save:received-priced,
+                reset:end-received,finished:end-start});
+            durations.push(end-begin);
         }
         const elapsed=performance.now()-start;
+        page.off('request',track);
+        if(barcodes){
+            assert.equal(scans,count,'each fresh sale uses one live scan');
+            assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
+        }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
         assert.equal(sales.length,count);
-        for(const [i,sale] of sales.entries())assert.equal(Number(sale.sales_total),i%2?60:40);
+        assert.equal(keys.length,count);
+        assert.equal(new Set(keys).size,count);
+        assert.ok(keys.every(Boolean));
+        assert.equal(new Set(sales.map(sale=>sale.sales_id)).size,count);
+        // Check the persisted desktop-submission identity independently. The
+        // controller normalizes the payload before computing its separate fingerprint.
+        const {createHash}=require('node:crypto');
+        for(const [i,sale] of sales.entries()){
+            assert.equal(confirmed[i],String(sale._id));
+            assert.ok(sale.sales_id);
+            const identity=JSON.stringify([session.branch,session.user,keys[i]]);
+            assert.equal(sale.idempotency_key,'desktop-sale-'+createHash('sha256').update(identity).digest('hex'));
+            assert.equal(Number(sale.sales_total),i%2?60:40);
+        }
+        for(const product of baseline){
+            const current=await items.findOne({_id:product._id});
+            assert.equal(current.available_quantity,product.available_quantity-count/2);
+        }
         assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
-        assert.ok(elapsed<60000);
+        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,
+            inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
+            p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
+        if(count===60)console.log(JSON.stringify({samples}));
+        assert.equal(completedInMinute,count);
         await fixture.db.collection('branches').updateOne({},{$set:{cash_register_enable:true}});
         const [locked]=await Promise.all([response(),open()]);
         assert.equal(locked.status(),409);

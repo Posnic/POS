@@ -49,6 +49,12 @@
 
   var ACTIONS = [
     {
+      name: 'Catalog Display', nameKey: 'lang_customersearch_title', group: 'Inventory',
+      keywords: 'catalogue customer product search price lookup browse products',
+      visible: () => aclCan('plan', 'read'),
+      run: () => window.open('customersearch.html', '_blank', 'noopener'),
+    },
+    {
       name: 'Keyboard sales',
       group: 'Sales',
       keywords: 'keyboard till quick new sale touch modern cash barcode',
@@ -57,6 +63,17 @@
       },
       run: function () {
         window.open('keyboard-sale.html', '_blank', 'noopener');
+      },
+    },
+    {
+      name: 'Customer Display', nameKey: 'lang_customerview_title', group: 'Sales',
+      keywords: 'second screen facing till cart basket customer display',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write') &&
+          !!window.BroadcastChannel && !!window.crypto?.randomUUID;
+      },
+      run: function () {
+        window.open('keyboard-sale.html#customer-display', '_blank', 'noopener');
       },
     },
     {

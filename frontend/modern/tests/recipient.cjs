@@ -1,0 +1,100 @@
+const assert=require('node:assert/strict');
+const api=require('node:module').createRequire(require.resolve('../../../api/package.json'));
+module.exports=async function recipient(page,{db}){
+    const origin=new URL(page.url()).origin;
+    assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+    assert.ok(branch);
+    const records=db.collection('sales');
+    assert.equal(await records.countDocuments(),0);
+    const fixture={branch_id:branch._id,license:branch.license,sales_id:'T-0304',number_of_items:2,
+        customer_name:'Lea + Co.',payment_mode:'Cash',sales_total:180,sales_sub_total:200,discount:20,
+        payment_status:'Paid',sale_process:'Add',date:new Date(),tax:0,partial_balance:0,payment_pending:0,
+        items:[{item_name:'Croissant',item_quantity:2,item_price:40},{item_name:'Café latte · 350 ml',item_quantity:1,item_price:120}].map(item=>({...item,tax:0,tax_type:'exclusive'}))};
+    await db.collection('branches').updateOne({_id:branch._id},{$set:{currency_type:'₹',store_address:'12 Market Street',store_email:'test@example.invalid',store_telephone:'0000',time_zone:'Asia/Kolkata',logo:'store.png'}});
+    const {insertedId}=await records.insertOne(fixture);
+    const id=api('./src/utils/encryption').generateEncryptedId(String(insertedId));
+    assert.ok(id);
+    const start=origin+'/public/customersMailPrint.html';
+    await page.setViewport({width:390,height:844});
+    let demoRequests=0;
+    page.on('request',r=>{if(new URL(r.url()).pathname==='/items/demo/status') demoRequests++;});
+    const result=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/getCustomerPrint',{timeout:15000}).then(r=>r.status(),()=>0);
+    await page.goto(start+'?id='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
+    assert.equal(await result,200);
+    await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:7000});
+    await page.evaluate(()=>window.PosnicPro.commonDate());
+    assert.equal(demoRequests,0);
+    assert.equal(await page.$$eval('#customer_item_list tbody tr',rows=>rows.length),2);
+    assert.equal(await page.$eval('.customer_total_view',el=>el.textContent.replace(/\s/g,'')),'₹180.00');
+    for(const width of [390,320,1366]){
+        await page.setViewport({width,height:844});
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
+            document.querySelector('.receipt').offsetWidth>=Math.min(290,innerWidth-24) &&
+            [...document.querySelectorAll('#customer_item_list td:last-child')].every(el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<55)),true);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt-'+width+'.png',fullPage:true});
+    }
+    // Capture the actual generated document without invoking the OS download dialog.
+    await page.evaluate(()=>{
+        const Original=window.jspdf.jsPDF;
+        window.jspdf.jsPDF=function(options){
+            const pdf=new Original(options);
+            pdf.save=name=>{window.captured={name,data:pdf.output('datauristring').split(',')[1]};};
+            return pdf;
+        };
+    });
+    await page.click('#downloadPDF');
+    await page.waitForFunction(()=>window.captured || !document.querySelector('#pdf-error').hidden);
+    const captured=await page.evaluate(()=>window.captured);
+    assert.equal(captured?.name,'T-0304.pdf');
+    const file=Buffer.from(captured.data,'base64');
+    assert.ok(file.length<1000000,'Two-item receipt exceeds 1 MB');
+    assert.equal(file.subarray(0,5).toString(),'%PDF-');
+    if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+'/receipt.pdf',file);
+    await page.evaluate(()=>{window.jspdf.jsPDF=function(){throw new Error('Unavailable');};});
+    await page.click('#downloadPDF');
+    await page.waitForSelector('#pdf-error',{visible:true});
+    assert.ok(await page.$eval('#downloadPDF',el=>!el.disabled));
+    // Interrupt one receipt read. Retry must re-read the same link without a write.
+    let interrupt=true;
+    const intercept=r=>{
+        if (r.isInterceptResolutionHandled()) return;
+        if (interrupt && new URL(r.url()).pathname==='/sales/getCustomerPrint') {
+            interrupt=false;
+            return r.abort('failed');
+        }
+        return r.continue();
+    };
+    await page.setRequestInterception(true);
+    page.on('request',intercept);
+    try {
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector('#receipt-error',{visible:true,timeout:8000});
+        assert.ok(await page.$eval('#downloadPDF',el=>el.disabled));
+        await page.focus('#receipt-error button');
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:8000});
+        assert.equal(await page.$eval('.sales_id',el=>el.innerText),'T-0304');
+    } finally {
+        await page.setRequestInterception(false);
+        page.off('request',intercept);
+    }
+    // Reopen synthetic records with their original currency while the branch uses rupees.
+    for(const [code,digits,amount,expected] of [['KWD',3,1.235,'KWD1.235'],['JPY',0,125,'JPY125']]){
+        await records.updateOne({_id:insertedId},{$set:{
+            currencyCode:code,currencyDigits:digits,sales_total:amount,sales_sub_total:amount,
+            discount:0,number_of_items:1,items:[{...fixture.items[1],item_price:amount}]
+        }});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:8000});
+        for(const selector of ['.customer_total_view','.customer_subtotal_view','#customer_item_list tbody td:last-child']){
+            assert.equal(await page.$eval(selector,el=>el.textContent.replace(/\s/g,'')),expected);
+        }
+    }
+    console.log('STATE KWD 1.235 and JPY 125 preserved after outlet change');
+    await page.goto(start,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#receipt-error',{visible:true});
+    assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));
+    assert.equal(await records.countDocuments(),1);
+    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',file.length,'missing link blocked, keyboard retry recovered');
+};

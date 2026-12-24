@@ -45,6 +45,9 @@
 .keyboard-sale .kb-customer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0;max-width:100%;margin-inline-start:auto}
 .keyboard-sale .kb-customer>label{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
 .keyboard-sale .cart-heading select{min-height:36px;padding:5px}
+/* A cashier without customer search gets only the walk-in selector. */
+.keyboard-sale #sale-cart .kb-customer>label>select{width:auto;min-width:0;max-width:100%}
+.keyboard-sale #sale-cart .kb-customer>label:has(>select:not([hidden])){flex-wrap:wrap}
 .keyboard-sale #sale-cart .lines{flex:1 0 105px;overflow:auto;display:block;border:0;padding:0}
 .keyboard-sale #sale-cart .lines>div,.keyboard-sale #sale-cart .kb-cols{
     display:grid;grid-template-columns:var(--ledger);gap:0;align-items:center;text-align:end;
@@ -84,7 +87,9 @@
 .keyboard-sale #sale-cart .discount:not(:focus-within):has(input:placeholder-shown){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
 
 .keyboard-sale #sale-cart .kb-customer>label{width:auto;overflow-wrap:anywhere}
-.keyboard-sale #products .search>.kb-last{display:grid;justify-content:stretch;gap:2px}
+.keyboard-sale #products .search>.kb-last{display:grid;justify-content:stretch;grid-template-columns:minmax(0,1fr) auto;gap:2px .75em}
+.keyboard-sale .kb-last small{grid-column:1/-1}
+.keyboard-sale .kb-last .kb-counts{font-variant-numeric:tabular-nums;max-width:100%}
 .keyboard-sale #sale-cart .lines>div>.kb-line{grid-column:1}
 .keyboard-sale #sale-cart .lines>div>.kb-code{grid-column:3}
 .keyboard-sale #sale-cart .lines>div>.kb-amount{grid-column:8}
@@ -177,6 +182,16 @@
 .keyboard-sale #cash :is(#cash-given,#cash-count input)[aria-invalid=true]{border:2px solid var(--ink);outline:2px dashed var(--ink)}
 
 .modern-sale.keyboard-sale #sale-cart .lines>div[data-current]{padding-inline-start:8px}
+.keyboard-sale .kb-cols>:nth-child(2){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+.keyboard-sale .kb-line-discount{padding-inline-end:14px}
+.keyboard-sale .kb-line-discount kbd:not(:empty){
+    margin-inline-start:6px;padding:1px 4px;border:1px solid currentColor;border-radius:4px;
+    font:inherit;letter-spacing:normal;text-transform:none;display:inline-block;
+}
+.keyboard-sale #sale-cart #discount-reason:not([hidden]){
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;
+}
+.keyboard-sale #sale-cart #discount-note{flex:1 1 15em;min-width:0;width:auto}
 .keyboard-sale #sale-cart .lines .edit-discount{
     background:transparent;color:var(--kb-mark);font-size:.83em;font-weight:600;
     text-underline-offset:4px;text-decoration:underline;text-decoration-thickness:1px;

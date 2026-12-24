@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const { isDemoMode } = require('../config/demo-mode');
 const BaseModel = require('../models/base.model');
+const { canPos } = require('../utils/pos-permission.util');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
@@ -11,7 +12,11 @@ const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
 const { searchPattern } = require('../utils/safe-search');
-const { conditions, exactNumericCodes } = require('../helpers/sales-search-fields');
+const {
+  conditions,
+  exactNumericCodes,
+  checkoutCustomerFields,
+} = require('../helpers/sales-search-fields');
 const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
@@ -71,6 +76,55 @@ module.exports = async function keyboardSale(req, res, next) {
       ...(await demoData.filter(scope)),
       available_for_sale: { $ne: false },
     };
+    async function price({ items, customer_id, extra_discount, extra_discount_type }) {
+      const payload = {
+        dine_type: '',
+        customer_id: customer_id || '',
+        register_id: register?._id?.toString() || '',
+        extra_discount,
+        extra_discount_type,
+        items: items.map(
+          ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          }) => ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          })
+        ),
+      };
+      // Preview the same catalogue-relative limits as save, without accepting
+      // proofs here. Saving independently enforces approval on the final basket.
+      let discountPolicy;
+      const context = { ...scope };
+      if (
+        Number(extra_discount) > 0 ||
+        items.some(
+          (item) =>
+            item.sale_inline_discount_value != null || item.sale_inline_discount_pervalue != null
+        )
+      ) {
+        const review = sales.reviewDiscounts({ user: req.user }, payload, {});
+        context.reviewDiscounts = (lines) => {
+          discountPolicy = {
+            needsApproval: Boolean(review(lines)),
+            cap: Number(req.user.access?.pos?.discount_max_percent) || 0,
+          };
+        };
+      }
+      const result = await service.previewSale(payload, context);
+      if (!result.status) return result;
+      // Record only manual tenders, never initiate a provider charge.
+      const manualMethods =
+        branch.enable_multi_payment === true
+          ? methods.filter((method) => ['Card', 'Upi'].includes(method))
+          : [];
+      return { status: true, data: { ...result.data, manualMethods, discountPolicy } };
+    }
     if (req.method === 'GET') {
       // Older clients have no pager. Never let them mistake one page for the full shop.
       const paged = req.query.paged === 'true';
@@ -122,15 +176,45 @@ module.exports = async function keyboardSale(req, res, next) {
         return res.status(409).json({ message: 'Too many matching products. Search by name.' });
       if (!paged && rows.length > size)
         return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
+      let canCreate = canFind && sales.checkPermission('customer', 'write', req.user);
+      let customerFields;
+      // Only the opening catalogue needs the branch's checkout form. An empty
+      // selection is intentional (name only). Never return other branch settings.
+      if (canCreate && kind === 'tiles' && start === 0) {
+        try {
+          customerFields = checkoutCustomerFields(branch);
+        } catch {
+          // A damaged field list must not silently drop requirements or block walk-in sales.
+          canCreate = false;
+        }
+      }
+      // The exact lookup has already applied the item, shop and branch filters.
+      // Only a unique match can price one ordinary walk-in unit. No writes.
+      let firstPricing;
+      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1) {
+        const preview = await price({
+          items: [{ item_id: String(rows[0]._id), item_quantity: 1 }],
+          customer_id: '',
+          extra_discount: 0,
+          extra_discount_type: 'price',
+        });
+        if (preview.status) firstPricing = preview.data;
+      }
       return res.json({
+        ...(firstPricing ? { firstPricing } : {}),
         branch: String(branchId),
         user: String(scope.userId),
         shop: branch.branch_name,
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
+        quickEdit:
+          branch.sale_quick_edit_enable !== false &&
+          canPos(req.user, 'price_override') &&
+          canPos(req.user, 'discount_apply'),
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
-        canCreate: canFind && sales.checkPermission('customer', 'write', req.user),
+        canCreate,
+        customerFields,
         canPreview: sales.checkPermission('sales', 'read', req.user),
         digits: money.currencyDigits,
         registerName: register?.register_name,
@@ -188,36 +272,9 @@ module.exports = async function keyboardSale(req, res, next) {
       (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
     )
       return res.status(422).json({ message: 'Check item availability.' });
-    const result = await service.previewSale(
-      {
-        dine_type: '',
-        customer_id: customer_id || '',
-        register_id: register?._id?.toString() || '',
-        extra_discount,
-        extra_discount_type,
-        items: items.map(
-          ({
-            item_id,
-            item_quantity,
-            sale_inline_discount_value,
-            sale_inline_discount_pervalue,
-          }) => ({
-            item_id,
-            item_quantity,
-            sale_inline_discount_value,
-            sale_inline_discount_pervalue,
-          })
-        ),
-      },
-      scope
-    );
+    const result = await price({ items, customer_id, extra_discount, extra_discount_type });
     if (!result.status) return res.status(422).json({ message: result.message });
-    // Record only manual tenders, never initiate a provider charge.
-    const manualMethods =
-      branch.enable_multi_payment === true
-        ? methods.filter((method) => ['Card', 'Upi'].includes(method))
-        : [];
-    return res.json({ ...result.data, manualMethods });
+    return res.json(result.data);
   } catch (err) {
     return next(err);
   }
