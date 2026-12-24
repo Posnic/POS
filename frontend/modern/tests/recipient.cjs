@@ -79,6 +79,19 @@ module.exports=async function recipient(page,{db}){
         await page.setRequestInterception(false);
         page.off('request',intercept);
     }
+    // Reopen synthetic records with their original currency while the branch uses rupees.
+    for(const [code,digits,amount,expected] of [['KWD',3,1.235,'KWD1.235'],['JPY',0,125,'JPY125']]){
+        await records.updateOne({_id:insertedId},{$set:{
+            currencyCode:code,currencyDigits:digits,sales_total:amount,sales_sub_total:amount,
+            discount:0,number_of_items:1,items:[{...fixture.items[1],item_price:amount}]
+        }});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:8000});
+        for(const selector of ['.customer_total_view','.customer_subtotal_view','#customer_item_list tbody td:last-child']){
+            assert.equal(await page.$eval(selector,el=>el.textContent.replace(/\s/g,'')),expected);
+        }
+    }
+    console.log('STATE KWD 1.235 and JPY 125 preserved after outlet change');
     await page.goto(start,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#receipt-error',{visible:true});
     assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));

@@ -1989,6 +1989,26 @@ describe('SalesController', () => {
 
   // ── getCustomerPrint ──────────────────────────────────────────────────────────
   describe('getCustomerPrint', () => {
+    test('keeps saved precision and denomination after the branch changes currency', async () => {
+      salesService.getSaleForCustomerPrint.mockResolvedValueOnce({
+        branch_id: { currency_type: 'INR' },
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+        sales_total: 1.235,
+        round_off: -0.001,
+        items: [],
+      });
+      const res = mockRes();
+      await ctrl.getCustomerPrint(mockReq({ query: { id: VALID_ID } }), res);
+      expect(res.json.mock.calls[0][0].data).toMatchObject({
+        branch_currency: 'KWD',
+        currencyDigits: 3,
+        total_amount: 1.235,
+        round_off: -0.001,
+      });
+    });
+
+
     test('200 success', async () => {
       const res = mockRes();
       await ctrl.getCustomerPrint(mockReq({ query: { id: VALID_ID } }), res);

@@ -5971,13 +5971,17 @@ class SalesController extends BaseController {
       const saleMoment = sale.date ? moment(sale.date).tz(tz) : null;
       const num = (v) => (v === undefined || v === null || v === '' ? 0 : parseFloat(v) || 0);
 
+      // Reuse the reprint policy so an outlet change cannot relabel a saved sale.
+      const receiptBranch = require('../helpers/bill-payload').receiptBranch(sale, branch);
+      const money = require('../utils/currency').policy(receiptBranch);
       const branchDetails = {
         branch_image: branch.logo,
         branch_name: branch.branch_name,
         branch_address: branch.store_address,
         branch_phone: branch.store_telephone,
         branch_email: branch.store_email,
-        branch_currency: branch.currency_type,
+        branch_currency: receiptBranch.currencySymbol || branch.currency_type || money.currencySymbol,
+        currencyDigits: money.currencyDigits,
       };
 
       const salesDetails = {
@@ -6000,7 +6004,7 @@ class SalesController extends BaseController {
         payment_pending: num(sale.payment_pending),
         partial_check: sale.partial_check,
         gst: sale.gst,
-        round_off: Math.round(num(sale.round_off) * 100) / 100,
+        round_off: num(sale.round_off),
       };
 
       const printDetails = { ...branchDetails, ...salesDetails };

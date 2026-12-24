@@ -18,6 +18,8 @@ PosnicPro.customermail = {
             if (response.type === 'success' && Array.isArray(response.data?.items) && response.data.items.length) {
 
                 let data = response.data;
+                const digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 &&
+                    data.currencyDigits <= 4 ? data.currencyDigits : 2;
                 const escape = value => $('<span>').text(value ?? '').html();
                 let image_path = (data.branch_image !== "store.png") ? data.branch_image : 'static/images/default/' + data.branch_image;
                 if (image_path) $('.branch_image').one('load', function () { this.hidden = false; }).attr('src', image_path);
@@ -39,16 +41,16 @@ PosnicPro.customermail = {
 
                 let discount = '--';
                 if (data.discount > 0) {
-                    discount = (data.discount).toFixed(2);
+                    discount = (data.discount).toFixed(digits);
                 } else {
                     $('#customer_discount_view').hide();
                 }
                 $('.customer_discount_view').text([data.branch_currency, discount].join(' '));
 
-                $('.customer_subtotal_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.sales_sub_total.toFixed(2));
-                $('.customer_total_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.total_amount.toFixed(2));
-                $('.customer_Credits_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.partial_balance.toFixed(2));
-                $('.customer_BalanceDue_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.payment_pending.toFixed(2));
+                $('.customer_subtotal_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.sales_sub_total.toFixed(digits));
+                $('.customer_total_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.total_amount.toFixed(digits));
+                $('.customer_Credits_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.partial_balance.toFixed(digits));
+                $('.customer_BalanceDue_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.payment_pending.toFixed(digits));
                 $('.customer_PaymentStatus_view').text(data.payment_status ?? '');
 
                 (typeof (data.payment_status) === "undefined" || data.payment_status === null || data.payment_status === 'Paid') ?
@@ -88,16 +90,16 @@ PosnicPro.customermail = {
                     let rowHTMLLine = ' <tr> ' +
                             '<td class="text-left">' + escape(data.items[i].item_name) + '</td>' +
                             '<td class="text-center">' + data.items[i].item_quantity + '</td>' +
-                            '<td class="text-right">' + escape(data.branch_currency) + '&nbsp;' + (price * data.items[i].item_quantity).toFixed(2) + ' </td>' +
+                            '<td class="text-right">' + escape(data.branch_currency) + '&nbsp;' + (price * data.items[i].item_quantity).toFixed(digits) + ' </td>' +
                             '</tr>';
                     $('#customer_item_list tbody').append(rowHTMLLine);
 
                     var discountVal = (data.items[i].item_discount > 0) ? data.items[i].item_discount : data.items[i].item_discount_percentage;
                     var discountSign = (data.items[i].item_discount > 0) ? data.branch_currency : '%';
                     if (discountSign === '%') {
-                        var priceAmount = (((price.toFixed(2)) * data.items[i].item_quantity) - (((price.toFixed(2)) * data.items[i].item_quantity) * (discountVal / 100)));
+                        var priceAmount = (((price.toFixed(digits)) * data.items[i].item_quantity) - (((price.toFixed(digits)) * data.items[i].item_quantity) * (discountVal / 100)));
                     } else {
-                        var priceAmount = (((price.toFixed(2)) * data.items[i].item_quantity) - (discountVal * data.items[i].item_quantity));
+                        var priceAmount = (((price.toFixed(digits)) * data.items[i].item_quantity) - (discountVal * data.items[i].item_quantity));
                     }
 
                     if (data.items[i].tax_fields.length > 0) {
@@ -129,7 +131,7 @@ PosnicPro.customermail = {
                         var rowHTMLTaxLine = '<p>' +
                                 '<span class="lbl" style="display:none;">' + escape(val.tax_id) + '</span>' +
                                 '<span class="lbl">' + escape(val.tax_name) + '</span>' +
-                                '<span class="amt">' + escape(data.branch_currency) + '&nbsp;<span class="number">' + (val.amount).toFixed(2) + '</span></span>' +
+                                '<span class="amt">' + escape(data.branch_currency) + '&nbsp;<span class="number">' + (val.amount).toFixed(digits) + '</span></span>' +
                                 '</p>';
                         $('#tax_details_customerprint').append(rowHTMLTaxLine);
                     }
@@ -149,12 +151,12 @@ PosnicPro.customermail = {
                         $('.customer_hide-show-igst').show();
                         $('.customer_hide-show-scgst').hide();
                         $('.customer_gst-text-value').html(PosnicPro.removeDuplicates(taxText));
-                        $('.print_igst_tax_view').html(escape(data.branch_currency) + '&nbsp;<span class="number">' + igst.toFixed(2) + '</span>');
+                        $('.print_igst_tax_view').html(escape(data.branch_currency) + '&nbsp;<span class="number">' + igst.toFixed(digits) + '</span>');
                     } else if (parseFloat(cgst) > 0) {
                         $('.customer_hide-show-scgst').show();
                         $('.customer_hide-show-igst').hide();
                         $('.customer_cgst-text-value').html(PosnicPro.removeDuplicates(taxCgstText));
-                        $('.print_csgst_tax_view').html(escape(data.branch_currency) + '&nbsp;<span class="number">' + cgst.toFixed(2) + '</span>');
+                        $('.print_csgst_tax_view').html(escape(data.branch_currency) + '&nbsp;<span class="number">' + cgst.toFixed(digits) + '</span>');
                     } else {
                         $('.customer_indian-gstr').hide();
                     }
@@ -165,7 +167,7 @@ PosnicPro.customermail = {
                 }
                 var tax = '--';
                 if (data.tax !== 0 && data.tax !== '') {
-                    tax = (data.tax).toFixed(2);
+                    tax = (data.tax).toFixed(digits);
                 } else {
                     $('.customer_indian-gstr,.customer_tax_print_hide,#customer_tax_value').hide();
                 }
@@ -176,7 +178,7 @@ PosnicPro.customermail = {
                 $('#customer_roundoff_view').hide();
                 if (roundOffValue !== 0) {
                     $('#customer_roundoff_view').show();
-                    $('.customer_roundoff_view').html(escape(data.branch_currency) + '<span class="number">' + roundOffValue.toFixed(2));
+                    $('.customer_roundoff_view').html(escape(data.branch_currency) + '<span class="number">' + roundOffValue.toFixed(digits));
                 }
 
                 $('#receipt-progress').prop('hidden', true);
