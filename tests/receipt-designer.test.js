@@ -1362,7 +1362,7 @@ test('four-inch fixed columns give HSN its own column and keep quantity totals a
     assert.equal(output.find('.rd-hsn').last().text(), '');
     assert.equal(output.find('.rd-total-quantity td').first().attr('colspan'), '3');
     assert.equal(output.find('.rd-total-quantity .rd-number').text(), '3');
-    assert.equal(output.find('col').toArray().reduce((sum, el) => sum + parseFloat(el.style.width), 0), 100);
+    assert.equal(output.find('.rd-fit-columns col').length, 5);
     for (const format of ['58', '80']) {
         const narrow = $('<div>').html(engine.render(sale, format, false));
         assert.equal(narrow.find('thead th').length, 4);
@@ -1914,4 +1914,50 @@ test('fast emphasis follows the design and never guesses from the product name',
         assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
         assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
     } finally { dom.window.close(); }
+});
+
+test('a four-inch driver uses the wide header, preserves its paper and skips blank branch names', async () => {
+    const { w, dom, $, engine, sale, design } = setup();
+    const jobs = [];
+    const target = { name:'Counter', pageSize:'100mm', printMode:'driver', copies:1 };
+    w.PosnicPro.printSettings = { ready:async()=>{}, get:()=>[target], saleFormat:()=>target.pageSize };
+    w.electronAPI = { printer:{print:async(html, options)=>{ jobs.push({html,options}); return { success:true }; }} };
+    sale.branch_name = '   ';
+    sale.store_name = 'மாதிரி & Co';
+    design.layouts['80'].blocks.find(b=>b.type==='store').showName = false;
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs.length,1);
+    const {html,options} = jobs[0];
+    assert.equal(options.pageSize,'100mm');
+    assert.equal(options.fitReceipt,true);
+    assert.equal(options.thermalRaster,false);
+    assert.equal($('<div>').html(html).find('.rd-store h1').text(),sale.store_name);
+    assert.match(html,/data-receipt-design="112"/);
+    const store = design.layouts['112'].blocks.find(b=>b.type==='store');
+    store.showName = false;
+    assert.doesNotMatch(engine.render(sale,'112',false),/மாதிரி/);
+    target.printMode = 'exact';
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs[1].options.pageSize,'80mm');
+    assert.equal(jobs[1].options.thermalRaster,true);
+    dom.window.close();
+});
+
+test('four-inch numbered unit rows reclaim empty space and wrap names within the configured limit', () => {
+    const { dom, engine, sale, design, $ } = setup();
+    const items = { type: 'items', itemLayout: 'columns', showRowNumbers: true, showUnit: true, nameMaxChars: 20 };
+    design.layouts['112'].blocks = [items];
+    sale.items[0].item_name = 'Reusable travel cup';
+    for (const hsn of [false, true]) {
+        items.hsn = hsn;
+        const output = $('<div>').html(engine.render(sale, '112', false));
+        assert.equal(output.find('.rd-item-wrap').first().text(), 'Reusable travel cup');
+        assert.equal(output.find('.rd-fit-columns col').length, hsn ? 7 : 6);
+        assert.equal(output.find('col[style]').length, 0);
+        assert.match(output.find('style').text(), /rd-fit-columns\{table-layout:auto/);
+        assert.equal($('<div>').html(engine.render(sale, '80', false)).find('.rd-fit-columns').length, 0);
+    }
+    items.nameMaxChars = 12;
+    assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
+    dom.window.close();
 });

@@ -58,13 +58,22 @@
         canvas.barcode(String(text), 'code128', { output: 'canvas', barWidth: 2, barHeight: 42, showHRI: true });
         return canvas[0].toDataURL('image/png');
     }
+    // Older four-inch profiles store a physical roll instead of a template.
+    // Use the wide design, but keep the 100 mm driver form for measurement.
+    function fourInch(size) { return /^(100(mm)?|4inch)$/i.test(String(size)); }
     function formatFor(data, requested) {
+        if (fourInch(requested)) return '112';
         if (!data.receipt_designs) return requested;
         if (requested === 'a4' || requested === 'a5' || requested === 'letter') return requested;
         if (['58', '80', '112'].indexOf(requested) !== -1) return requested;
-        if (requested === 'standard') return PosnicPro.local.get('print_width') ? PosnicPro.resolvePaperWidth() : data.receipt_designs.defaultFormat;
+        if (requested === 'standard') {
+            var stored = PosnicPro.local.get('print_width');
+            if (fourInch(stored)) return '112';
+            return stored ? PosnicPro.resolvePaperWidth() : data.receipt_designs.defaultFormat;
+        }
         if (PosnicPro.printSettings) {
             var paper = PosnicPro.printSettings.saleFormat();
+            if (fourInch(paper)) return '112';
             if (contract.formats[paper]) return paper;
         }
         return data.receipt_designs.defaultFormat;
@@ -172,9 +181,10 @@
             '.rd-block-items{break-inside:auto;}.rd-document h1{font-size:1.7em;line-height:1.2;margin:0 0 5px;color:#111;}' +
             '.rd-store-contact{white-space:pre-line;}.rd-document p{margin:2px 0;}.rd-document img{height:auto;max-width:100%;object-fit:contain;}' +
             '.rd-document table{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit;color:inherit;}' +
+            '.rd-document .rd-fit-columns{table-layout:auto;}.rd-fit-columns th,.rd-fit-columns .rd-unit{overflow-wrap:break-word;}.rd-document .rd-fit-columns .rd-unit{text-align:center;padding-left:2px!important;}.rd-fit-columns .rd-number:not(.rd-amount,.rd-quantity,.rd-hsn){padding-right:1em;}' +
             '.rd-document th{font-weight:bold;border-top:1px solid #333;border-bottom:1px solid #333;text-align:left;padding:7px 3px;}' +
             '.rd-document td{padding:6px 3px;vertical-align:top;border-bottom:1px solid #ddd;}.rd-document tr{break-inside:avoid;}.rd-document thead{display:table-header-group;}' +
-            '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-fixed{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.rd-total-quantity{font-weight:bold;}' +
+            '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-wrap{white-space:normal;overflow-wrap:anywhere;}.rd-item-fixed{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.rd-total-quantity{font-weight:bold;}' +
             '.rd-document:not(.rd-sheet) .rd-amount{padding-right:0;}.rd-unit{padding-left:6px!important;}' +
             '.rd-number{text-align:right!important;white-space:normal;}.rd-line-detail{font-size:.88em;color:#444;}' +
             '.rd-total-row{display:flex;justify-content:space-between;gap:12px;margin:3px 0;}.rd-grand-total{font-size:1.3em;font-weight:bold;border-top:2px solid #111;padding-top:7px;margin-top:8px;}' +
@@ -252,7 +262,8 @@
             if (b.type === 'field' && !contract.fieldAvailable(b.field, data)) return '';
             if (b.type === 'store') {
                 function storeText(key, fallback) { return String(b[key] || '').trim() || fallback || ''; }
-                var storeName = storeText('nameText', data.branch_name || data.store_name || PosnicPro.local.get('branchname'));
+                var storeName = storeText('nameText', String(data.branch_name || '').trim() ||
+                    String(data.store_name || '').trim() || PosnicPro.local.get('branchname'));
                 var storeAddress = contract.optionalStoreText(plain(b.addressText)) ||
                     contract.optionalStoreText(plain(data.printing_address)) ||
                     contract.optionalStoreText(plain(data.store_address));
@@ -306,7 +317,12 @@
                 }
                 if (b.showUnit) widths.splice(sheet ? 1 : widths.length - 1, 0, unitWidth);
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
-                content = '<table' + (columns ? ' class="rd-fixed-columns"' : '') + '><colgroup>' + (b.showRowNumbers ? '<col style="width:' + serialWidth + '%">' : '') + '<col style="width:' + itemWidth + '%">' + widths.map(function (width) { return '<col style="width:' + width + '%">'; }).join('') + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
+                // Let wide rolls measure the actual header and body text together.
+                var fitColumns = columns && format === '112';
+                var colgroup = (b.showRowNumbers ? [serialWidth] : []).concat(itemWidth, widths).map(function (width) {
+                    return fitColumns ? '<col>' : '<col style="width:' + width + '%">';
+                }).join('');
+                content = '<table' + (columns ? ' class="rd-fixed-columns' + (fitColumns ? ' rd-fit-columns' : '') + '"' : '') + '><colgroup>' + colgroup + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
                 receiptItems.forEach(function (item, index) {
                     var qty = Number(item.item_quantity || 0);
                     var hsn = item.hsncode || item.hsn_code || item.hsn || (/^\d{4,8}$/.test(item.tax_name || '') ? item.tax_name : '');
@@ -319,7 +335,7 @@
                         var limit = b.nameMaxChars || 24;
                         name = chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : chars.join('');
                     }
-                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (columns ? ' class="rd-item-fixed"' : '') + '>' + esc(name) + (compact ? ' × ' + esc(qty) : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
+                    content += '<tr>' + (b.showRowNumbers ? '<td class="rd-row-number">' + (index + 1) + '</td>' : '') + '<td' + (columns ? (format === '112' ? ' class="rd-item-wrap"' : ' class="rd-item-fixed"') : '') + '>' + esc(name) + (compact ? ' × ' + esc(qty) : '') + (showHsn && !hsnColumn && hsn ? '<div class="rd-line-detail">HSN/SAC: ' + esc(hsn) + '</div>' : '');
                     if (!sheet && !compact && !columns) content += '<div class="rd-line-detail">' + esc(qty + ' ' + (item.item_unit || '') + ' × ') + money(item.item_price) + '</div>';
                     if (Number(item.item_discount) || Number(item.item_discount_percentage)) content += '<div class="rd-line-detail">' + esc(label('Discount')) + ': ' + (Number(item.item_discount_percentage) ? esc(item.item_discount_percentage) + '%' : money(item.item_discount)) + '</div>';
                     var unitCell = b.showUnit ? '<td class="rd-unit">' + esc(item.item_unit || '') + '</td>' : '';
@@ -645,11 +661,12 @@
                         mode = PosnicPro.printSettings.receiptMode(name);
                     }
                     var roll = ['58', '80', '112'].indexOf(format) !== -1;
+                    var legacyRoll = format === '112' && fourInch(target?.pageSize) && !target.receiptLayout && ['driver','pdf','save-pdf'].includes(mode);
                     const boldRows = [];
                     const lines = mode === 'fast' ? fastLines(html, boldRows) : null;
                     const design = lines && roll ? fastDesign(html, format).catch(() => null) : null;
                     return Promise.resolve(design).then(bitmap => printer.print(doc, {
-                        printerName: name, pageSize: roll ? format + 'mm' : format,
+                        printerName: name, pageSize: legacyRoll ? '100mm' : roll ? format + 'mm' : format,
                         copies: options.target ? options.target.copies : 1,
                         receiptLog: options.receiptLog || null, fitReceipt: roll,
                         thermalRaster: roll && ['exact','fast'].indexOf(mode || 'exact') !== -1,
@@ -680,7 +697,7 @@
                 clearTimeout(loadTimeout);
                 var win = frame[0].contentWindow;
                 Promise.resolve().then(function () { return PosnicPro.waitForPrintAssets(win.document); }).then(function () {
-                    if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
+                    if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true, roll: format === '112' && fourInch(webTarget?.pageSize) ? '100' : undefined });
                     win.onafterprint = function () { frame.remove(); resolve({ success: true, dialog: true }); };
                     win.focus(); win.print();
                     if (!options.sample) PosnicPro.afterPrint();
@@ -733,6 +750,13 @@
             }
             for (var target of targets) {
                 var paper = target ? target.pageSize.replace('mm', '') : null;
+                if (!target && fourInch(PosnicPro.printSettings?.saleFormat?.())) paper = '100';
+                // A direct printer has a fixed raster width. Only driver jobs
+                // can size a wide design to the physical 100 mm form.
+                if (target && fourInch(paper)) {
+                    var method = target.printMode || PosnicPro.printSettings.receiptMode?.(target.name);
+                    if (!['driver', 'pdf', 'save-pdf'].includes(method)) paper = '80';
+                }
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
