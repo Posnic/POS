@@ -75,9 +75,40 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.focus('#counted_cash_amount');
     await press('Enter');
     await page.waitForSelector('.editable-input input', { visible: true });
+    let closes = 0;
+    page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/registers/registerClose') closes++;
+    });
+    await page.keyboard.type('130');
+    await press('Enter');
+    await page.waitForFunction(() => document.querySelector('#close_cash_difference')?.textContent.endsWith('-10.00'));
+    await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
+    await page.focus('#register_cloeButton');
+    await press('Enter');
+    await page.waitForSelector('#register_close_reason:focus');
+    assert.equal(closes, 0);
+    assert.equal((await registers.findOne()).register_status, 'Opened');
+    await capture('shortage');
+    const recount = async () => {
+        await page.waitForSelector('#close_cash_edit:focus');
+        await press('Enter');
+        await page.waitForSelector('.editable-input input:focus', { visible: true });
+        assert.equal(await page.$eval('.editable-input input:focus', el => Number(el.value)), 130);
+    };
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await page.keyboard.up('Shift');
+    await recount();
+    await press('Escape');
+    await recount();
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
     await page.keyboard.type('140');
     await press('Enter');
     await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
+    await page.waitForSelector('#close_cash_edit:focus');
+    console.log('STATE shortage blocked, Escape retained 130, keyboard recount returned focus');
     await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
     await page.focus('#register_cloeButton');
     await page.waitForSelector('#close_cash_review', { visible: true });
@@ -112,6 +143,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     const closing = watch('/registers/registerClose');
     await press('Enter');
     assert.equal((await closing).status(), 200);
+    assert.equal(closes, 1);
     await page.waitForFunction(id => window.capturedShift?.includes(id), {}, sessionId);
     assert.ok(await page.evaluate(() => window.capturedShift.includes('Counter 703')));
     console.log('STATE captured saved report for the same shift before printing');

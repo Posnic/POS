@@ -177,6 +177,7 @@ PosnicPro.registers = {
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
         function clearReview() {
+            $('#close_cash_edit').off('.closeCash');
             $('#close_cash_review').prop('hidden', true).find('bdi').text('—');
         }
         clearReview();
@@ -556,6 +557,21 @@ PosnicPro.registers = {
 
                         $('#counted_' + methodId + '_amount').editable('setValue', hasCount ? countedAmount.toFixed(digits) : null);
                         
+                        if (methodLower === 'cash') {
+                            var cashLink = $('#counted_cash_amount');
+                            var editCount = $('#close_cash_edit');
+                            editCount.off('.closeCash').on('click.closeCash', function (event) {
+                                event.stopPropagation();
+                                if (!currentReport() || register.countPending || register.movementPending) return;
+                                cashLink.off('hidden.closeCash').one('hidden.closeCash', function (_, reason) {
+                                    if (currentReport() && (reason === 'save' || reason === 'cancel' || reason === 'nochange')) {
+                                        editCount.trigger('focus');
+                                    }
+                                });
+                                cashLink.trigger('focus').editable('show');
+                            });
+                        }
+
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {
                             total_cash_sum = expectedAmount - parseFloat(data.opening_float) - cash_inData + cash_outData;

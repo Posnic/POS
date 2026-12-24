@@ -340,6 +340,32 @@ test('a pending or unconfirmed count cannot be closed with the previous value', 
   s.dom.window.close();
 });
 
+test('recount opens the current cash editor only and ignores stale or pending shifts', () => {
+  const s = screen();
+  const opens = [];
+  s.$.fn.editable = function (action) {
+    if (action === 'show') opens.push(this.attr('id'));
+    return this;
+  };
+  for (const id of ['first','second']) {
+    s.registers.cashReportRegister(id);
+    respond(s, data({_id:id,register_id:id,paymentTally:{Cash:15,Card:2}}));
+  }
+  const edit = s.$('#close_cash_edit');
+  s.registers.countPending = true;
+  edit.trigger('click');
+  s.registers.countPending = false;
+  edit.trigger('click');
+  assert.deepEqual(opens, ['counted_cash_amount']);
+  s.$('#counted_cash_amount').trigger('hidden', ['cancel']);
+  assert.equal(s.dom.window.document.activeElement, edit[0]);
+  s.storage.set('cash_register_id','other');
+  edit.trigger('click');
+  assert.equal(opens.length,1);
+  assert.equal(s.writes.length,0);
+  s.dom.window.close();
+});
+
 test('close review separates a missing count from zero and preserves branch precision', () => {
   const s = screen();
   for (const [currencyCode,currencyDigits,expected,counted,difference] of [
