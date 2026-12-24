@@ -410,7 +410,7 @@
 .modern-sale .sale-choice [role=option]:hover { text-decoration:underline; text-underline-offset:4px; }
 .modern-sale .sale-choice [data-highlight] { color:var(--paper);background:var(--ink); }
 .modern-sale .sale-choice [role=status]:not(:empty) { padding:12px; }
-.modern-sale #parked kbd { margin-inline-start:8px; }
+.modern-sale :is(#parked,#hold-sale) kbd { margin-inline-start:8px; }
 .modern-sale #key-back { margin-block-start: 14px; }
 .modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
 .modern-sale kbd {

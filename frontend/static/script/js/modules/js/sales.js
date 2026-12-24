@@ -9160,6 +9160,7 @@ PosnicPro.sales.recentMenu = {
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
+            salesperson_credit: result.salesperson_credit,
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),
             updated_date: result.updated_date,
@@ -9317,6 +9318,8 @@ PosnicPro.sales.recentMenu = {
             PosnicPro.sales.editSaleAction = true;
             /* Edit Sale Document Id store in array editSaleId*/
             PosnicPro.sales.editSaleId = id;
+            // Restore the seller once per document, before rendering its lines.
+            PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
             $('.highlight-select').removeClass('table-highlight-row');
             /*Table Blinking*/
             var row = "recent_sales_table_row_" + id;
@@ -9392,7 +9395,6 @@ PosnicPro.sales.recentMenu = {
             $('#click_discount_description').css({ color: '#5fd799' });
         }
 
-        PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
         // For KOT edit screens opened from KOT History (kotsales/{id}/edit),
         // always show "Update" as the primary action, even if the original
         // sale_process was "Hold". Other edit flows keep the existing
@@ -11614,6 +11616,7 @@ PosnicPro.sales.mountSalesperson = function(sale) {
     // New Sale can render before the first branch settings response. A
     // later refresh must not replace an existing selection or its lookup.
     const branch = PosnicPro.local.get('branch_id_set');
+    const heldId = sale && PosnicPro.sales.editSaleId;
     PosnicPro.sales.syncSalesperson = function () {
         if (!mount.isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
         if (!PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
@@ -11623,7 +11626,9 @@ PosnicPro.sales.mountSalesperson = function(sale) {
             return;
         }
         if (PosnicPro.sales.seller || PosnicPro.sales.saleProcess === 'KOT') return;
-        PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
+        const previous = heldId && heldId === PosnicPro.sales.editSaleId
+            ? PosnicPro.sales.EditRecentSaleParams?.salesperson_credit : undefined;
+        PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,previous,
             function(){ $('#sales_new_item_name').focus(); });
     };
     PosnicPro.sales.syncSalesperson();

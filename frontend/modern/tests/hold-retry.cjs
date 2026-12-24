@@ -42,7 +42,29 @@ module.exports=async(page,{db},reload=false)=>{
         await page.keyboard.press('Escape');
         await page.waitForSelector('#park-cart[open]',{hidden:true});
         assert.equal(attempts.length,0);
+        const hint=()=>page.$eval('#hold-sale',el=>[el.querySelector('kbd')?.textContent,el.getAttribute('aria-keyshortcuts')]);
+        assert.deepEqual(await hint(),['F4','F4']);
+        await page.click('#open-guide');
+        await page.click('#edit-keys');
+        await page.click('#key-action');
+        await page.keyboard.type('hold');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.$eval('#key-action',el=>el.value),'F4');
+        await page.focus('#key-choice');
+        const remapped=async()=>{
+            await page.keyboard.down('Alt');
+            await page.keyboard.press('j');
+            await page.keyboard.up('Alt');
+        };
+        await remapped();
+        await page.click('#key-save');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await hint(),['Alt+J','Alt+J']);
+        await page.focus('#product-query');
         await page.keyboard.press('F4');
+        assert.equal(await page.$('#park-cart[open]'),null);
+        await snap('remapped');
+        await remapped();
         await wait('#park-cart[open]');
         await snap('confirm');
         await page.keyboard.press('Enter');
@@ -94,6 +116,24 @@ module.exports=async(page,{db},reload=false)=>{
         await wait('#parked-list div button');
         await snap('held');
         console.log('Held retry passed');
+        let lookups=0;
+        page.on('request',request=>{
+            if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;
+        });
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
+            page.click('#parked-list div button')]);
+        await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===1 &&
+            window.PosnicPro?.sales?.seller?.value()==='S014',{timeout:45000});
+        await wait('#classic-salesperson .seller-trigger');
+        assert.match(await page.$eval('#classic-salesperson .seller-trigger',el=>el.innerText),/Meena/);
+        assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
+        assert.equal(await page.$eval('[id^=touchsale_item_qty]',el=>Number(el.value)),1);
+        assert.equal(lookups,1);
+        assert.deepEqual(await sales.findOne({}),held);
+        assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+        assert.equal(paid,0);
+        await snap('restored');
+        console.log('Restored parked seller, quantity and total with one roster lookup');
     }catch(error){
         console.log('STATE failure',await page.evaluate(()=>document.body.innerText.slice(-420)));
         await snap('hold-error');
