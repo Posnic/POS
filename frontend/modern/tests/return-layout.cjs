@@ -46,7 +46,7 @@ module.exports.exercise = async (page, {db}) => {
     const language = async (name, code) => {
         await page.click('#languagelink');
         await page.waitForFunction(() => document.activeElement.matches('[data-language-search]'));
-        await page.keyboard.type(name);
+        await page.keyboard.type(name,{delay:50});
         await page.keyboard.press('ArrowDown');
         assert.equal(await page.evaluate(() => document.activeElement.dataset.code), code);
         await enter();

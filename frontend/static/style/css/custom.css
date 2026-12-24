@@ -8758,26 +8758,36 @@ dialog.lf-options-panel header button[aria-label="Close"] {
         min-height: 40px;
         margin: 0 !important;
     }
-    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] input { max-width: 48px; }
-    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] .input-group {
-        width: 112px;
-        min-width: 0;
+    #sales_new :is(#table_return_page, #table_sale_page) table { min-width: 660px; }
+    #sales_new #table_return_page table { table-layout: fixed; width: 660px; }
+    #sales_new #table_return_page th:first-child { width: clamp(78px, 100cqi - 211px, 140px); }
+    #sales_new #table_return_page th:nth-child(2) { width: 118px; }
+    #sales_new #table_return_page td { white-space: normal; overflow-wrap: anywhere; }
+    #sales_new #table_return_page .input-group {
+        width: 104px !important;
+        min-width: 0 !important;
         isolation: isolate;
+        flex-wrap: nowrap;
     }
-    #sales_new #table_return_page .button_qty_check { width: 33px; padding-inline: 4px; }
-    #sales_new #table_return_page .cart-qty { padding-inline: 2px; min-width: 0; }
-    #sales_new #table_return_page :is(th:first-child, td[id^="addSalesLineItemName_"]) {
-        max-width: max(70px, 100cqi - 240px);
-        overflow-wrap: anywhere;
-        white-space: normal;
+    #sales_new #table_return_page .input-group .button_qty_check {
+        width: 32px !important;
+        min-width: 32px !important;
+        padding-inline: 4px !important;
+    }
+    #sales_new #table_return_page .input-group .cart-qty {
+        flex: 1 1 40px;
+        padding-inline: 2px;
+        min-width: 0 !important;
+        max-width: 48px;
     }
     #sales_new #table_return_page :is(th:last-child, td[id^="addSalesRemoveLineItem_"]) {
         padding-inline: 2px;
-        min-width: 88px;
-        max-width: 91px;
+        width: 93px;
+        min-width: 93px;
+        max-width: 93px;
+        overflow-wrap: anywhere;
     }
     #sales_new #table_sale_page td:has(.table_cart_content) { max-width: 90cqi; white-space: normal; }
-    #sales_new #table_return_page th { overflow-wrap: anywhere; }
 }
 @media (max-width: 1024px) {
     body:has(#sales_new:not([style*="display: none"]) #sales-text-change .lang_return_sale) > :is(#ai-assist-launch, #posnic-desktop-fab) {
