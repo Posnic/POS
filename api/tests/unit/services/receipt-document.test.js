@@ -70,3 +70,44 @@ test('automatic desktop receipt generates an actual PDF without publishing it', 
     'recipient'
   );
 });
+
+test('WhatsApp uses the saved unit prices and final total including cart discount once', async () => {
+  const sale = {
+    branch_id: 'outlet',
+    sale_process: 'Add',
+    sales_total: 1750,
+    items: [{ item_name: 'Oxford shirt', item_quantity: 2, receipt_mrp: 1000, total_amount: 1800 }],
+  };
+  const branch = { print_savings: true, currency_type: 'INR' };
+  sales.getSaleForPdf.mockResolvedValueOnce(sale);
+  sales.getBranchById.mockResolvedValueOnce(branch);
+  const doc = await receipt.prepare('sale', 'outlet');
+  expect(doc.savingsCaption).toBe(
+    '2 × Oxford shirt\nMRP INR 1000.00  ·  Price INR 900.00\n\nTotal INR 1750.00\nYou saved INR 250.00'
+  );
+  expect(receipt.savingsCaption({ ...sale, sale_process: 'Edit' }, branch)).toBe(
+    doc.savingsCaption
+  );
+  expect(receipt.savingsCaption(sale, {})).toBe('');
+  for (const delta of [
+    { items_return: [{}] },
+    { items: [...sale.items, {}] },
+    { transferred_bill: true },
+    { sale_process: 'Return' },
+    { sales_total: 2000 },
+  ])
+    expect(receipt.savingsCaption({ ...sale, ...delta }, branch)).toBe('');
+  for (const [currencyCode, currencyDigits, value] of [
+    ['JPY', 0, '250'],
+    ['KWD', 3, '250.000'],
+  ])
+    expect(receipt.savingsCaption({ ...sale, currencyCode, currencyDigits }, branch)).toContain(
+      'You saved ' + currencyCode + ' ' + value
+    );
+  expect(
+    receipt.savingsCaption(
+      { ...sale, items: Array(30).fill(sale.items[0]), sales_total: 54000 },
+      branch
+    )
+  ).toBe('Total INR 54000.00\nYou saved INR 6000.00');
+});

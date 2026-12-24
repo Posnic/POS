@@ -31,6 +31,7 @@ async function deliver(branchId, saleId, number, phone) {
     recipient: phone,
   });
   let text = 'Receipt ' + number;
+  if (document.savingsCaption) text += '\n\n' + document.savingsCaption;
   if (document.url) text += '\n\nView or download your bill:\n' + document.url;
   const result = await service.sendWhatsapp(branchId, phone, text, {
     purpose: 'Sales receipt',

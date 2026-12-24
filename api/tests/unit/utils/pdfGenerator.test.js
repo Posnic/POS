@@ -11,6 +11,7 @@ const mockDoc = () => {
     restore: jest.fn().mockReturnThis(),
     font: jest.fn().mockReturnThis(),
     fontSize: jest.fn().mockReturnThis(),
+    fill: jest.fn().mockReturnThis(),
     fillColor: jest.fn().mockReturnThis(),
     opacity: jest.fn().mockReturnThis(),
     rotate: jest.fn().mockReturnThis(),
@@ -169,4 +170,32 @@ describe('pdfGenerator', () => {
     expect(doc.text).toHaveBeenCalledWith('Main Store', 50, 40);
     expect(doc.end).toHaveBeenCalled();
   });
+});
+
+test.each([
+  [true, 1000, true],
+  [false, 1000, false],
+  [true, undefined, false],
+])('invoice savings switch %s and snapshot %s', (enabled, mrp, visible) => {
+  generateInvoicePDF({
+    data: {
+      sales_total: 1800,
+      items: [
+        {
+          item_name: 'Shirt',
+          item_quantity: 2,
+          item_price: 950,
+          receipt_mrp: mrp,
+          total_amount: 1800,
+        },
+      ],
+    },
+    branch: { currency_type: 'INR', print_savings: enabled },
+    res: { setHeader: jest.fn() },
+  });
+  const text = PDFDocument.mock.results.at(-1).value.text.mock.calls.map((call) => call[0]);
+  expect(text.includes('MRP')).toBe(visible);
+  expect(text.includes('You saved')).toBe(visible);
+  if (visible)
+    expect(text).toEqual(expect.arrayContaining(['INR 1000.00', 'INR 900.00', 'INR 200.00']));
 });
