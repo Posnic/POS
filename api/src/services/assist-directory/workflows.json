@@ -8,7 +8,7 @@
   {
     "page": "settings/cashbook",
     "operation": "get_expenses",
-    "directions": "Open Cash Book to see Money In and Money Out.",
+    "directions": "Open Cash Book. Choose Money Out for an expense or Money In for money received.",
     "aliases": ["cash book", "cashbook", "record an expense", "record a cash movement", "money out", "money in"],
     "guide": "Open Cash Book to record money received or spent outside sales. Choose Money Out for an expense or Money In for a receipt. Check the amount and category before saving. These entries do not adjust the expected cash in an open register."
   },
@@ -29,7 +29,7 @@
   {
     "page": "items",
     "operation": "post_mobile_v1_inventory_availability",
-    "directions": "Open Items and choose Product availability. Search by SKU to find the product.",
+    "directions": "Open Items → Tools → Product availability. Search by SKU to find the product.",
     "aliases": ["product availability", "archive discontinued product", "restore product for sale", "take a product off the till"],
     "guide": "Open Items and choose Product availability. Search for the SKU, change Available for sale, then review and confirm. AI Assist can withdraw a product when you give its exact name or SKU. Check the affected bundles before approving. To offer it again, choose Product availability on the confirmation and turn Available for sale back on. Earlier receipts remain available for returns."
   },
