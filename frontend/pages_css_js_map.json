@@ -352,6 +352,7 @@
             "static/script/js/core/ajax.js",
             "static/script/js/core/wording-profiles.js",
             "static/script/js/jquery.toast.min.js",
+            "static/script/js/core/themeManager.js",
             "static/script/js/modules/js/users.js"
         ],
         "css": [
@@ -359,6 +360,8 @@
             "static/style/css/jquery.toast.min.css",
             "static/style/css/modules/font.css",
             "static/style/scss/style.scss",
+            "static/style/css/theme-variables.css",
+            "static/style/css/modules/password-reset.css",
             "static/style/css/rtl.css"
         ]
     },
