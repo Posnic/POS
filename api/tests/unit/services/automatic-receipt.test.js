@@ -68,3 +68,19 @@ test('disabled sender does not prepare or upload documents', async () => {
   await receipts.deliver('shop', 'sale', 'A100', '447700900123');
   expect(documents.prepare).not.toHaveBeenCalled();
 });
+
+test('automatic WhatsApp includes savings before the receipt link', async () => {
+  const sendWhatsapp = jest.fn().mockResolvedValue({ ok: true });
+  Messaging.mockImplementation(() => ({
+    getSettings: async () => ({ whatsapp_enabled: true, whatsapp_mode: 'cloud' }),
+    sendWhatsapp,
+  }));
+  documents.prepare.mockResolvedValue({
+    url: 'https://bill.example/test',
+    savingsCaption: 'You saved INR 200.00',
+  });
+  await receipts.deliver('shop', 'sale', 'A100', '447700900123');
+  expect(sendWhatsapp.mock.calls[0][2]).toBe(
+    'Receipt A100\n\nYou saved INR 200.00\n\nView or download your bill:\nhttps://bill.example/test'
+  );
+});
