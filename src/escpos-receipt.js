@@ -574,6 +574,7 @@ class Receipt {
         hsn: ascii(r.hsn == null ? '' : r.hsn),
         value,
         unit,
+        mrp: ascii(r.mrp ?? ''),
         amount: ascii(r.amount == null ? '' : r.amount),
       };
     });
@@ -584,6 +585,7 @@ class Receipt {
             name: ascii(header.name),
             rate: ascii(header.rate == null ? '' : header.rate),
             hsn: ascii(header.hsn == null ? '' : header.hsn),
+            mrp: ascii(header.mrp ?? ''),
             ...split(header.qty),
             amount: ascii(header.amount),
           },
@@ -601,13 +603,14 @@ class Receipt {
     const rateW = anyRate ? widest((c) => c.rate) : 0;
     const anyHsn = cells.some((c) => c.hsn);
     const hsnW = anyHsn ? widest((c) => c.hsn) : 0;
+    const mrpW = cells.some(c => c.mrp) ? widest(c => c.mrp) : 0;
     const qtyW = widest((c) => c.value);
     const unitW = widest((c) => c.unit);
     const amtW = widest((c) => c.amount);
 
     /* One gutter before each column that is actually present. */
     const gutters = (hsnW ? 1 : 0) + (rateW ? 1 : 0) + 1 + (unitW ? 1 : 0) + 1;
-    const nameW = this.width - hsnW - rateW - qtyW - unitW - amtW - gutters;
+    const nameW = this.width - (mrpW ? mrpW + 1 : 0) - hsnW - rateW - qtyW - unitW - amtW - gutters;
 
     /*
      * If the numbers leave the name no usable room - a narrow roll, or prices
@@ -637,7 +640,7 @@ class Receipt {
      */
     this.qtyColumn = stacked
       ? 0
-      : nameW + 1 + (hsnW ? hsnW + 1 : 0) + (rateW ? rateW + 1 : 0) + qtyW;
+      : nameW + 1 + (hsnW ? hsnW + 1 : 0) + (rateW && !mrpW ? rateW + 1 : 0) + qtyW;
 
     const numbers = (c) => {
       /* Rate before quantity, the way a bill is read: this many, at this
@@ -646,9 +649,13 @@ class Receipt {
       /* Code, then price, then how many - the order the reference invoice uses
          and the order a line is read in. */
       if (hsnW) parts.push(c.hsn.padStart(hsnW));
-      if (rateW) parts.push(c.rate.padStart(rateW));
+      if (rateW && !mrpW) parts.push(c.rate.padStart(rateW));
       parts.push(c.value.padStart(qtyW));
       if (unitW) parts.push(c.unit.padEnd(unitW));
+      if (mrpW) {
+        parts.push(c.mrp.padStart(mrpW));
+        if (rateW) parts.push(c.rate.padStart(rateW));
+      }
       parts.push(c.amount.padStart(amtW));
       return parts.join(' ');
     };
@@ -682,6 +689,7 @@ class Receipt {
         name: ascii(header.name),
         rate: ascii(header.rate == null ? '' : header.rate),
         hsn: ascii(header.hsn == null ? '' : header.hsn),
+        mrp: ascii(header.mrp ?? ''),
         ...split(header.qty),
         amount: ascii(header.amount),
       });
@@ -883,15 +891,21 @@ function renderSale(sale, options = {}, renderer) {
    * The column is omitted entirely when the payload carries no rates, so a
    * counter receipt is unchanged.
    */
+  const items = sale.items || [];
+  const comparison = sale.savings && items.length && items.every(it => it.mrp > 0 && Number.isFinite(it.sellingPrice));
+  const extended = comparison && items.some(it => parseFloat(it.qty) !== 1);
   r.itemTable(
-    (sale.items || []).map((it) => ({
+    items.map((it) => ({
       name: it.name,
       hsn: it.hsn,
-      rate: formatter && it.rate != null && it.rate !== '' && Number.isFinite(Number(it.rate)) ? amount(it.rate) : it.rate,
+      rate: comparison ? (extended ? amount(it.sellingPrice) : '') :
+        formatter && it.rate != null && it.rate !== '' && Number.isFinite(Number(it.rate)) ? amount(it.rate) : it.rate,
       qty: it.qty,
-      amount: money(it.amount),
+      ...(comparison ? { mrp: amount(it.mrp) } : {}),
+      amount: comparison ? amount(it.amount) : money(it.amount),
     })),
-    { name: 'ITEM', hsn: 'HSN', rate: 'RATE', qty: 'QTY', amount: 'AMOUNT' },
+    { name: 'ITEM', hsn: 'HSN', rate: comparison ? 'PRICE' : 'RATE', qty: 'QTY',
+      ...(comparison ? { mrp: 'MRP' } : {}), amount: comparison && !extended ? 'PRICE' : 'AMOUNT' },
     { afterHeader: (rec) => rec.rule() },
   );
 
@@ -959,14 +973,7 @@ function renderSale(sale, options = {}, renderer) {
    * 'Thank you, please visit again' to them would be the till talking over the
    * shop.
    */
-  if (Array.isArray(sale.savings?.rows) && sale.savings.rows.length > 1) {
-    const [labels, ...lines] = sale.savings.rows;
-    r.rule();
-    r.pair(labels[1], labels[2], { bold: true });
-    for (const [name, mrp, price] of lines) {
-      r.centreWrapped(name);
-      r.pair(mrp, price);
-    }
+  if (sale.savings?.highlight) {
     r.rule();
     r.centre(sale.savings.highlight, { bold: true });
     r.rule();
