@@ -34,6 +34,7 @@ function install({ app, BrowserWindow, ipcMain }) {
       },
     );
   }
+  const retiredWorkers = new WeakSet();
   const create = () => {
     windowRef = new BrowserWindow({
       show: false,
@@ -47,11 +48,14 @@ function install({ app, BrowserWindow, ipcMain }) {
         preload: path.join(__dirname, 'preload.js'),
       },
     });
-    windowRef.webContents.on('render-process-gone', () => {
-      if (windowRef) windowRef.destroy();
+    const player = windowRef;
+    const sender = player.webContents;
+    sender.on('render-process-gone', () => {
+      if (windowRef === player) player.destroy();
     });
-    windowRef.on('closed', () => {
-      windowRef = null;
+    player.on('closed', () => {
+      retiredWorkers.add(sender);
+      if (windowRef === player) windowRef = null;
     });
     windowRef
       .loadFile(path.join(__dirname, 'kitchen-audio.html'))
@@ -61,6 +65,9 @@ function install({ app, BrowserWindow, ipcMain }) {
     if (!windowRef || event.sender !== windowRef.webContents) throw Error('Audio worker only.');
   };
   ipcMain.handle('kitchen-audio:next', (e) => {
+    // A poll already in transit can arrive after its window closes.
+    // A retired player must never take a job from its replacement.
+    if (retiredWorkers.has(e.sender)) return null;
     worker(e);
     return queue.next();
   });
