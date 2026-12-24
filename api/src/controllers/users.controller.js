@@ -1015,57 +1015,56 @@ class UsersController extends BaseController {
 
       const user = await this.userModel
         .findById(req.user._id)
-        .select('+branch_access +default_branch_id +branch')
+        .select('+branch_access +default_branch_id +branch +license')
         .lean();
 
-      const branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
-
+      // The picker and report must use the same outlet. A saved default
+      // cannot override the current request or grant access to another till.
+      const access = Array.isArray(user?.branch_access) ? user.branch_access : [];
+      const requested = [
+        req.tenantContext?.branchId,
+        req.query?.branch_id,
+        req.query?.branch,
+        req.headers?.['x-branch-id'],
+      ].filter((value) => value != null && value !== '');
       const branchId =
-        req.query?.branch ||
-        user?.default_branch_id ||
-        user?.branch?.toString?.() ||
-        branchAccess[0]?.branch_id ||
+        requested[0] ||
+        req.session?.selectedBranchId ||
         req.user.branch_id ||
-        null;
-
-      let registerData = [];
-
-      // Try to find branch and get registers
-      if (branchId) {
-        try {
-          const branch = await (
-            req.tenantContext
-              ? Branch.findOne({ _id: branchId, license: req.tenantContext.licenseId })
-              : Branch.findById(branchId)
-          ).lean();
-
-          if (branch && Array.isArray(branch.register) && branch.register.length > 0) {
-            registerData = branch.register.map((register) => ({
-              register_id: register.register_id?.toString?.() || register.id?.toString?.() || '',
-              register_name: register.register_name || '',
-            }));
-          }
-        } catch (branchError) {}
+        user?.default_branch_id ||
+        user?.branch?._id ||
+        user?.branch ||
+        access[0]?.branch_id;
+      const license = req.tenantContext?.licenseId || req.user.license || user?.license;
+      if (
+        !branchId ||
+        !license ||
+        !user?.license ||
+        String(user.license) !== String(license) ||
+        requested.some((value) => Array.isArray(value) || String(value) !== String(branchId)) ||
+        !access.some((entry) => String(entry?.branch_id) === String(branchId))
+      ) {
+        return res.status(403).json({
+          type: 'error',
+          message: 'You do not have access to the selected branch',
+          data: null,
+        });
       }
 
-      // If no registers found, try to get any branch with registers
-      if (registerData.length === 0) {
-        try {
-          const anyBranch = await Branch.findOne({
-            'register.0': { $exists: true },
-          }).lean();
-
-          if (anyBranch && Array.isArray(anyBranch.register)) {
-            registerData = anyBranch.register.map((register) => ({
-              register_id: register.register_id?.toString?.() || register.id?.toString?.() || '',
-              register_name: register.register_name || '',
-            }));
-          }
-        } catch (fallbackError) {}
+      const branch = await Branch.findOne({ _id: String(branchId), license }).lean();
+      if (!branch) {
+        return res.status(403).json({
+          type: 'error',
+          message: 'You do not have access to the selected branch',
+          data: null,
+        });
       }
-
-      // If still no registers, return empty array
-      // Frontend should handle the empty case and not make API calls
+      const registerData = (Array.isArray(branch.register) ? branch.register : [])
+        .map((register) => ({
+          register_id: String(register?.register_id || register?.id || ''),
+          register_name: register?.register_name || '',
+        }))
+        .filter((register) => register.register_id);
       return res.status(200).json({
         type: 'success',
         message: registerData.length === 0 ? 'No registers found' : 'success',
@@ -1076,10 +1075,7 @@ class UsersController extends BaseController {
       return res.status(500).json({
         type: 'error',
         message: 'Unable to load register list. Please try again later.',
-        data: {
-          error: error.message,
-          stack: error.stack,
-        },
+        data: null,
       });
     }
   }
