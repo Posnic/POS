@@ -675,3 +675,27 @@ test('supplier search matches the displayed legacy label within the active branc
   const page = await inventory.catalogue(req);
   assert.deepEqual(page.rows.map((entry) => entry.name), [supplier.supplier_name]);
 });
+test('sale movement identifies the signed-in cashier and respects receipt access', async () => {
+  req.params = { id: String(row._id) };
+  const movement = {
+    license: row.license,
+    branch_id: row.branch_id,
+    view_item_id: row._id,
+    created_date: new Date(),
+    process: 'Add Sale',
+    reference: 'M-TEST-000031',
+    changed_by: String(req.user._id),
+  };
+  await db.collection('stocklogs').insertOne(movement);
+  const read = async () => (await inventory.history(req)).rows[0];
+  assert.equal((await read()).actor, 'test');
+  assert.equal((await read()).note, movement.reference);
+  req.user.usertype = 'staff';
+  req.user.access = { item: { read: true }, sales: { read: false, write: false } };
+  assert.equal((await read()).note, '');
+  const other = String(new ObjectId());
+  await db.collection('stocklogs').updateOne({}, { $set: { changed_by: other, note: 'Existing note' } });
+  assert.equal((await read()).actor, other);
+  assert.equal((await read()).note, 'Existing note');
+  assert.equal((await db.collection('stocklogs').findOne({})).changed_by, other);
+});
