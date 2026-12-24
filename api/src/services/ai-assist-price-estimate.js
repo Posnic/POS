@@ -669,6 +669,7 @@ async function catalogPresence(req, text, prefs, question) {
     .toArray();
   const { activeCatalog } = require('./ask-posnic-catalog');
   const data = { intent: 'item_availability', catalogItemName: name };
+  let catalogTargetId;
   if (exact.length === 1) {
     const item = exact[0];
     const active = await items.findOne(
@@ -679,6 +680,7 @@ async function catalogPresence(req, text, prefs, question) {
       .collection('branches')
       .findOne({ _id: branch_id, license }, { projection: { time_zone: 1, branch_name: 1 } });
     if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+    if (active) catalogTargetId = String(item._id);
     const [, amount, state] = stockRow(item, outletDay(branch));
     data.answer =
       'Yes, ' +
@@ -732,7 +734,12 @@ async function catalogPresence(req, text, prefs, question) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
-  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  await platform.saveMessage(
+    req,
+    conversation_id,
+    'assistant',
+    catalogTargetId ? { ...data, catalogTargetId, catalog_branch: String(branch_id) } : data
+  );
   return { ...data, conversation_id };
 }
 
