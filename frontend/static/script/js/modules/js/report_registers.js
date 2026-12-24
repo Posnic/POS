@@ -16,7 +16,9 @@ PosnicPro.registerreport = {
         $('.page-title-box,#registerreport_new').show();
         $('#v-pills-report-tab,#viewregisterreport_page').addClass('active');
         $('#v-pills-report').addClass('show active');
-        if ($('a#register-tab-line').hasClass('active')) {
+        if (PosnicPro.registerroot.loadedBranch !== PosnicPro.local.get('branch_id_set')) {
+            PosnicPro.registerroot.registerLoad();
+        } else if ($('a#register-tab-line').hasClass('active')) {
             PosnicPro.registerreport.registerTableTabClick();
         } else {
             PosnicPro.registerproductreport.registerProductTabClick();
@@ -296,8 +298,12 @@ PosnicPro.registerreport = {
 
 PosnicPro.registerproductreport = {
     registerproductreportTable: function (type) {
-        let loader = $(".loader-table-register");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
+        var report = PosnicPro.registerproductreport;
+        var request = {};
+        report.pending = request;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var loader = $('#registerreport_new .loader-table-register');
+        loader.find('.loadingSpinner,.register-report-error').remove();
         var registerId = $("#register_report_value").val() ? $("#register_report_value").val().toString() : '';
         if (registerId !== '') {
             var daterange = $(".view_register_report_daterange").val();
@@ -313,8 +319,24 @@ PosnicPro.registerproductreport = {
                 url: 'registers/getRegisterReportDetails',
                 data: data
             };
+            var busy = $("<div class='loadingSpinner'></div>").appendTo(loader);
+            function current() {
+                return report.pending === request && PosnicPro.local.get('branch_id_set') === branch &&
+                    String($('#register_report_value').val() || '') === registerId &&
+                    $('.view_register_report_daterange').val() === daterange;
+            }
+            function failed() {
+                busy.remove();
+                if (!current()) return;
+                loader.show().find('.clear_register_text,.clear_register_value').text('—');
+                PosnicPro.registerreport.reportError(loader, function () {
+                    if (current()) report.registerproductreportTable(type);
+                });
+            }
             PosnicPro.get(params, function (response) {
-                if (response.type === 'success') {
+                busy.remove();
+                if (!current()) return;
+                if (response?.type === 'success' && response.data) {
                     var currency = PosnicPro.local.get('currencySign');
                     $('.clear_register_text').html('');
                     $('.clear_register_value').html(currency + '&nbsp;<span class="number">0.00</span>');
@@ -418,11 +440,10 @@ PosnicPro.registerproductreport = {
                         PosnicPro.JSONToCSVConvertor(csv, 'CSV', true);
                     }
 
+                } else {
+                    failed();
                 }
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
-            });
+            }, failed);
         }
     },
     registerProductTabClick: function () {
@@ -454,24 +475,53 @@ PosnicPro.registerroot = {
         }
     },
     registerLoad: function () {
-        let loader = $(".loader-table-register");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.get('users/getUserRegisterList', function (response) {
-            if (response.type === 'success') {
-                var data = response.data;
-                var registerOption = [];
-                $.each(data, function (index, value) {
-                    registerOption += '<option value="' + value.register_id + '" data-register-name="' + value.register_name + '" data-register-id="' + value.register_id + '" >' + value.register_name + '</option>';
-                });
-                $('#register_report_value').html(registerOption);
-                $("#register_report_value option[value='" + PosnicPro.local.get('RegisterId') + "']").prop("selected", true);
-                PosnicPro.registerreport.registerreportTable();
-                PosnicPro.registerproductreport.registerproductreportTable();
-                loader.find(".loadingSpinner:first").remove();
-            } else {
-                PosnicPro.alert(response.type, response.message);
+        var root = PosnicPro.registerroot;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var request = {};
+        root.loading = request;
+        var picker = $('#register_report_value');
+        var loader = $('#registerreport_new .loader-register-report');
+        root.loadedBranch = null;
+        PosnicPro.registerproductreport.pending = null;
+        PosnicPro.registerreport.listReady = null;
+        PosnicPro.registerreport.listRequest = (PosnicPro.registerreport.listRequest || 0) + 1;
+        picker.empty().trigger('change.select2');
+        loader.find('.loadingSpinner,.register-report-error').remove();
+        $('#view_registerreport tbody').empty();
+        $('#registerreport_new .reportregister_header,#reportregister_img_hide,#registerreport_new .reportregister_norecord,#registerreport_new .register_details').hide();
+        $('#registerreport_exportbtn').prop('disabled', true);
+        var busy = $("<div class='loadingSpinner'></div>").appendTo(loader);
+        function current() {
+            return request === root.loading && branch === PosnicPro.local.get('branch_id_set');
+        }
+        function failed() {
+            busy.remove();
+            if (!current()) return;
+            PosnicPro.registerreport.reportError(loader, root.registerLoad);
+        }
+        if (!branch) return failed();
+        PosnicPro.get({ url: 'users/getUserRegisterList', data: { branch: branch } }, function (response) {
+            busy.remove();
+            if (!current()) return;
+            if (response?.type !== 'success' || !Array.isArray(response.data)) return failed();
+            root.loadedBranch = branch;
+            var preferred = PosnicPro.local.get('RegisterId');
+            response.data.forEach(function (value) {
+                if (!value?.register_id) return;
+                var option = new Option(value.register_name, value.register_id, false, String(value.register_id) === String(preferred));
+                option.dataset.registerName = value.register_name;
+                option.dataset.registerId = value.register_id;
+                picker.append(option);
+            });
+            picker.trigger('change.select2');
+            if (!picker.val()) {
+                $('#reportregister_img_hide').show();
+                $('#registerreport_new .reportregister_norecord').text(PosnicPro.i18n.t('lang_no_records', 'No Records')).show();
+                return;
             }
-        });
+            PosnicPro.registerreport.registerreportTable();
+            if ($('#registerreport_new .loader-table-register').length) PosnicPro.registerproductreport.registerproductreportTable();
+        }, failed);
     }
 };
 
@@ -482,5 +532,5 @@ PosnicPro.registerdetails = {
 };
 
 $(document).ready(function () {
-    PosnicPro.registerroot.registerLoad();
+    if (PosnicPro.local.get('branch_id_set')) PosnicPro.registerroot.registerLoad();
 });
