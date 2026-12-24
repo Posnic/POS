@@ -13436,6 +13436,25 @@ async function seedReceiptReview() {
   return {rows,tea,milk,sales,effects,originalEffects};
 }
 
+test('latest receipt actions ignore future business dates without hiding explicit numbers',async()=>{
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  const future={...rows[1],_id:new ObjectId(),sales_id:'FUTURE-004',date:new Date(Date.now()+5*3600000)};
+  await sales.insertOne(future);
+  for(const [question,intent] of [
+    ['Show the latest sale','recent_sales'],
+    ['¿Puedes abrir la última venta para corregir un error en ella?','sale_editor'],
+    ['Refund the latest sale','sale_return'],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id),question);
+  }
+  const explicit=await ask('Edit receipt FUTURE-004');
+  assert.equal(explicit.receipt_context,String(future._id),explicit.answer);
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),[...rows,future]);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
       'Can I see the details of the last receipt that went through?',
