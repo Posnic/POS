@@ -34,31 +34,6 @@ module.exports = async function tillCashReturn(req, res, context) {
     amount: row.amount,
   }));
   const info = { id: String(sale._id), number: sale.sales_id, revision, history };
-  // Identical partial refunds are valid. A matching amount or a new history
-  // entry alone does not establish that this particular request was saved.
-  if (operation === 'review' && input.checkRequest !== undefined) {
-    if (byNumber || !validId(input.checkRequest) || input.lines !== undefined)
-      return res.sendStatus(400);
-    const hits = (sale.return_refund_transactions || []).filter(
-      (row) =>
-        row.till_request_id === input.checkRequest && String(row.created_by) === input.expectedUser
-    );
-    const hit = hits.length === 1 && hits[0];
-    const verified =
-      hit &&
-      !sale.refund_reconciliation_pending &&
-      !sale.return_refund_lock &&
-      !sale.register_review_required &&
-      String(hit.cashregister_id || '') === String(register?._id || '') &&
-      (sale.currencyCode || sale.currency_code) === input.currency &&
-      sale.currencyDigits === input.digits &&
-      sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
-    return res.json({
-      ...info,
-      unavailable: true,
-      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount } } : {}),
-    });
-  }
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
   const available = new Map(rows.map((line) => [key(line), line]));
@@ -89,18 +64,47 @@ module.exports = async function tillCashReturn(req, res, context) {
     rows.every(
       (line) => line.item_id && line.item_quantity > 0 && Number.isFinite(line.total_amount)
     );
+  // Identical partial refunds are valid. A matching amount or a new history
+  // entry alone does not establish that this particular request was saved.
+  if (operation === 'review' && input.checkRequest !== undefined) {
+    if (byNumber || !validId(input.checkRequest) || input.lines !== undefined)
+      return res.sendStatus(400);
+    const hits = (sale.return_refund_transactions || []).filter(
+      (row) =>
+        row.till_request_id === input.checkRequest && String(row.created_by) === input.expectedUser
+    );
+    const hit = hits.length === 1 && hits[0];
+    const verified =
+      hit &&
+      !sale.refund_reconciliation_pending &&
+      !sale.return_refund_lock &&
+      !sale.register_review_required &&
+      String(hit.cashregister_id || '') === String(register?._id || '') &&
+      (sale.currencyCode || sale.currency_code) === input.currency &&
+      sale.currencyDigits === input.digits &&
+      sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
+    // Allow a new selection only against the same unchanged receipt. A
+    // late first attempt still races under the native version/count guard.
+    if (!hits.length && eligible && input.revision === revision && input.count === prior)
+      return res.json({ ...info, lines: availableLines(), reviewAgain: true });
+    return res.json({
+      ...info,
+      unavailable: true,
+      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount } } : {}),
+    });
+  }
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible)
       return res.json({ ...info, unavailable: true, complete: !rows.length && prior > 0 });
-    return res.json({
-      ...info,
-      lines: rows.map((line) => ({
-        key: key(line),
-        name: line.item_name,
-        quantity: line.item_quantity,
-        amount: line.total_amount,
-      })),
-    });
+    return res.json({ ...info, lines: availableLines() });
+  }
+  function availableLines() {
+    return rows.map((line) => ({
+      key: key(line),
+      name: line.item_name,
+      quantity: line.item_quantity,
+      amount: line.total_amount,
+    }));
   }
   if (!eligible || byNumber || input.revision !== revision || input.count !== prior)
     return res.sendStatus(409);

@@ -207,7 +207,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         try {
             const uncertainWallet=checkOnly&&review?.wallet;
             const checkRequest=checkOnly && client.cashOnly && command?.requestId;
-            review=await client.review(number?{number}:{id:saved._id,...(checkRequest?{checkRequest}:{})});
+            review=await client.review(number?{number}:{id:saved._id,...(checkRequest?{checkRequest,revision:command.revision,count:command.count}:{})});
+            if(checkRequest && review.reviewAgain){
+                show('restart',t('lang_refund_check_cash','No matching refund found yet. Check cash and the register before reviewing the items again.'),
+                    t('lang_modern_return_items','Return items'));
+                history(review);
+                return;
+            }
             if(checkRequest && review.recorded && review.recorded.return_amount===command.confirm){
                 const result=review.recorded;
                 show('done',t('lang_modern_refund_recorded','Refund recorded.'));
@@ -423,6 +429,17 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     on(get('form'),'submit',event=>{
         event.preventDefault();
         if(busy||submit.hidden)return;
+        if(state==='restart'){
+            try{
+                client.acknowledge(saved._id,command.requestId);
+                select();
+                get('input')?.focus();
+                get('input')?.select();
+            }catch{
+                show('unknown',unknownMessage(),t('lang_modern_check_refund','Check refund history'));
+            }
+            return;
+        }
         if(state==='points'){
             if(review.approval)approve(finishLabel+' · #'+saved.sale_number,finishPoints);
             else finishPoints();

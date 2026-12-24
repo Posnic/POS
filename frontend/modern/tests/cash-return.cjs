@@ -105,6 +105,36 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);
         await key('Tab');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
+        if(i===2){
+            // A different failure: the request never leaves the browser.
+            await page.evaluate(()=>{
+                const post=window.PosnicPro.post;
+                window.PosnicPro.post=function(params,done,fail){
+                    if(params.url!=='sales/keyboard-return')return post.call(this,params,done,fail);
+                    window.PosnicPro.post=post;
+                    fail({status:0});
+                };
+            });
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Check refund history');
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Return items');
+            await capture('missing');
+            assert.equal(attempts.length,4);
+            assert.equal(await stock(),before-1);
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await wait('#refund .refund-line input');
+            assert.equal(await page.$eval('#refund input',el=>el.value),'0');
+            await key('ArrowUp');
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Record refund');
+            assert.equal(attempts.length,4);
+            await key('Tab');
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
+            console.log('STATE missing request required new quantity and explicit confirmation');
+        }
         if(i===1){
             // Drop only the second response after the real server has committed.
             // Also fail the first history read. Neither action may repeat the POST.

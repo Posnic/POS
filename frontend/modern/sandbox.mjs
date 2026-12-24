@@ -144,7 +144,7 @@ async function start(client) {
         const {id,requestId,confirm}=input;
         if(pendingReturn(id))throw Error('Check refund history.');
         localStorage.setItem(returnKey(id),JSON.stringify({
-            requestId,confirm,currency:session.currency,digits:session.digits
+            requestId,confirm,revision:input.revision,count:input.count,currency:session.currency,digits:session.digits
         }));
         try{
             return await refundRequest(input,true);
