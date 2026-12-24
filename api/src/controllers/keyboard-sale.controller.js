@@ -3,6 +3,7 @@
 const { ObjectId } = require('mongodb');
 const { isDemoMode } = require('../config/demo-mode');
 const BaseModel = require('../models/base.model');
+const { canPos } = require('../utils/pos-permission.util');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
@@ -76,36 +77,53 @@ module.exports = async function keyboardSale(req, res, next) {
       available_for_sale: { $ne: false },
     };
     async function price({ items, customer_id, extra_discount, extra_discount_type }) {
-      const result = await service.previewSale(
-        {
-          dine_type: '',
-          customer_id: customer_id || '',
-          register_id: register?._id?.toString() || '',
-          extra_discount,
-          extra_discount_type,
-          items: items.map(
-            ({
-              item_id,
-              item_quantity,
-              sale_inline_discount_value,
-              sale_inline_discount_pervalue,
-            }) => ({
-              item_id,
-              item_quantity,
-              sale_inline_discount_value,
-              sale_inline_discount_pervalue,
-            })
-          ),
-        },
-        scope
-      );
+      const payload = {
+        dine_type: '',
+        customer_id: customer_id || '',
+        register_id: register?._id?.toString() || '',
+        extra_discount,
+        extra_discount_type,
+        items: items.map(
+          ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          }) => ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          })
+        ),
+      };
+      // Preview the same catalogue-relative limits as save, without accepting
+      // proofs here. Saving independently enforces approval on the final basket.
+      let discountPolicy;
+      const context = { ...scope };
+      if (
+        Number(extra_discount) > 0 ||
+        items.some(
+          (item) =>
+            item.sale_inline_discount_value != null || item.sale_inline_discount_pervalue != null
+        )
+      ) {
+        const review = sales.reviewDiscounts({ user: req.user }, payload, {});
+        context.reviewDiscounts = (lines) => {
+          discountPolicy = {
+            needsApproval: Boolean(review(lines)),
+            cap: Number(req.user.access?.pos?.discount_max_percent) || 0,
+          };
+        };
+      }
+      const result = await service.previewSale(payload, context);
       if (!result.status) return result;
       // Record only manual tenders, never initiate a provider charge.
       const manualMethods =
         branch.enable_multi_payment === true
           ? methods.filter((method) => ['Card', 'Upi'].includes(method))
           : [];
-      return { status: true, data: { ...result.data, manualMethods } };
+      return { status: true, data: { ...result.data, manualMethods, discountPolicy } };
     }
     if (req.method === 'GET') {
       // Older clients have no pager. Never let them mistake one page for the full shop.
@@ -189,6 +207,10 @@ module.exports = async function keyboardSale(req, res, next) {
         shop: branch.branch_name,
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
+        quickEdit:
+          branch.sale_quick_edit_enable !== false &&
+          canPos(req.user, 'price_override') &&
+          canPos(req.user, 'discount_apply'),
         salesTeamEnabled: branch.sales_team_enable === true,
         canFind,
         canCreate,
