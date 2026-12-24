@@ -881,7 +881,9 @@ describe('deleteTemplate', () => {
   test('success: deletes template by id', async () => {
     const req = mockReq({ body: { template_id: 'tpl001' } });
     const res = mockRes();
+    MockTemplate.deleteOne.mockResolvedValueOnce({ deletedCount: 1 });
     await ctrl.deleteTemplate(req, res);
+    expect(mockMessaging.setReceiptDefault).toHaveBeenCalledWith('branch001', 'tpl001', false);
     expect(MockTemplate.deleteOne).toHaveBeenCalledWith({ _id: 'tpl001', branch_id: 'branch001' });
     expect(res.json).toHaveBeenCalledWith({
       type: 'success',

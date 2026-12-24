@@ -520,6 +520,7 @@ PosnicPro.sales = {
         caption.on('input', () => {
             version++;
             pending(false);
+            group.find('summary').text(t('lang_use_template_optional','Use Template (Optional)'));
             $('#whatsapp_receipt_template').val('');
         });
         PosnicPro.get({ url: 'whatsapp/getTemplates?receipt=1' }, (response) => {
@@ -552,6 +553,7 @@ PosnicPro.sales = {
                     pending(false);
                     selected.val(row?._id || '');
                     caption.val(text);
+                    toggle.text(row ? row.name : t('lang_use_template_optional','Use Template (Optional)'));
                 };
                 const failed = () => {
                     if (!current()) return;
@@ -568,7 +570,8 @@ PosnicPro.sales = {
             const render = () => {
                 list.empty();
                 const query = search.val().trim().toLocaleLowerCase();
-                for (const row of [{name:t('lang_default','Default')}, ...options.filter(option => option !== preferred)]) {
+                const label = t('lang_default','Default') + (preferred ? ' · ' + preferred.name : '');
+                for (const row of [{name:label}, ...options.filter(option => option !== preferred)]) {
                     if (!row.name.toLocaleLowerCase().includes(query)) continue;
                     $('<button type="button" class="list-group-item list-group-item-action py-2"></button>')
                         .text(row.name).on('click', () => {

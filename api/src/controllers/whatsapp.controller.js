@@ -726,8 +726,6 @@ class WhatsAppController extends BaseController {
       }
       const { name, message, template_type } = req.body;
 
-      console.log('saveTemplate - Request body:', { name, message, template_type });
-
       // Get branch_id from parameter first, then fallback to session
       const branchId = activeBranchId(req);
 
@@ -865,6 +863,14 @@ class WhatsAppController extends BaseController {
       }
 
       if (req.body.invoice_caption === true) {
+        if (
+          typeof template_id !== 'string' ||
+          typeof sale_id !== 'string' ||
+          !/^[a-f0-9]{24}$/i.test(template_id) ||
+          !/^[a-f0-9]{24}$/i.test(sale_id)
+        ) {
+          return res.json({ type: 'error', message: 'Receipt unavailable.' });
+        }
         const branchId = activeBranchId(req);
         const Template = require('../models/whatsapp-template.model');
         const template = await Template.findOne({
