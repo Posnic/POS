@@ -1904,6 +1904,12 @@
   "No branch IDs provided": [
     "src/models/branch.model.js"
   ],
+  "No branch is assigned to this account. Ask your administrator for access, then sign in again.": [
+    "src/controllers/users.controller.js"
+  ],
+  "No branch is available for this account. Ask your administrator to assign a branch, then sign in again.": [
+    "src/controllers/users.controller.js"
+  ],
   "No branches available for this user": [
     "src/controllers/users.controller.js"
   ],
@@ -2635,6 +2641,12 @@
     "src/repositories/sale.repository.js"
   ],
   "Refund is already processing or already completed for this sale": [
+    "src/repositories/sale.repository.js"
+  ],
+  "Refund posted. Refresh the register and review the count before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Refund recorded. Do not refund again. Check the receipt and review the register before closing.": [
     "src/repositories/sale.repository.js"
   ],
   "Register and financial report access at the original outlet is required.": [
@@ -3937,9 +3949,6 @@
   "User Data Exported": [
     "src/models/user.model.js"
   ],
-  "User Have not Any Branch": [
-    "src/controllers/users.controller.js"
-  ],
   "User Key Verified Successfully": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
@@ -3959,9 +3968,6 @@
   "User details update successfully": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
-  ],
-  "User don't have valid branch. Please contact Administrator": [
-    "src/controllers/users.controller.js"
   ],
   "User key is required": [
     "src/controllers/users.controller.js"

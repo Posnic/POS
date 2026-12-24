@@ -75,7 +75,10 @@ router.get('/discovery', (_req, res) =>
     ...(_req.query.sales === '1' &&
     _req.query.insights === '1' &&
     process.env.POSNIC_BUSINESS_RECEIPTS === '1'
-      ? { salesReporting: 'receipt-history-v1' }
+      ? {
+          salesReporting: 'receipt-history-v1',
+          ...(_req.query.orders === '1' ? { onlineOrders: 'online-orders-v1' } : {}),
+        }
       : {}),
     ...(_req.query.insights === '1' &&
     _req.query.customers === '1' &&

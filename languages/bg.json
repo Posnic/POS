@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Предишният обект е недостъпен. Изберете друг.",
+  "lang_login_branches_loading": "Зареждане...",
+  "lang_login_branches_retry": "Не можах да заредите клони - опитайте отново.",
+  "lang_login_no_branches": "Няма достъпен обект. Поискайте достъп от администратора и обновете страницата.",
   "lang_sales_save_quick_items": "Запазвай именуваните бързи артикули след плащане",
   "lang_sales_save_quick_items_hint": "По подразбиране е изключено. Само нови имена след пълно плащане.",
   "lang_sl_box": "Рамка",

@@ -1420,8 +1420,8 @@ if ($wrapper.length) {
                     $newSaleLi.show();
                 }
 
-                (data.stock_management === true) ? $('#stock_management').prop("checked", true).attr('checked', 'checked') : $('#stock_management').removeAttr('checked');
-                (data.stock_management_log === true) ? $('#stock_log_management').prop("checked", true).attr('checked', 'checked') : $('#stock_log_management').removeAttr('checked');
+                $('#stock_management').prop('checked', data.stock_management === true || data.stock_management === 'true');
+                $('#stock_log_management').prop('checked', data.stock_management_log === true || data.stock_management_log === 'true');
                 (data.sales_mail === true) ? $('#sales_mail').prop("checked", true).attr('checked', 'checked') : $('#sales_mail').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.customer_print === true) ? $('#customer_print').prop("checked", true).attr('checked', 'checked') : $('#customer_print').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.print_logoimg === true) ? $('#print_logoimg').prop("checked", true).attr('checked', 'checked') : $('#print_logoimg').prop("checked", false).attr('unchecked', 'unchecked');
@@ -2399,6 +2399,7 @@ if ($wrapper.length) {
         const checkoutPolicy = $('#checkout_customer_settings').data('checkoutPolicy');
         const checkoutChanges = PosnicPro.settings.checkoutChanges(checkoutPolicy);
         const receiptChanges = PosnicPro.settings.receiptPreferenceChanges();
+        const trackInventory = $('#stock_management').is(':checked');
         var params = {
             url: 'setting/updateCommonSettings',
             data: JSON.stringify({
@@ -2457,7 +2458,7 @@ if ($wrapper.length) {
                     ? { footer_image: $('#footer_image_value').val() || '' }
                     : {}),
                 stock_log_management: ($('#stock_log_management').is(":checked")) ? 'true' : 'false',
-                stock_management: ($('#stock_management').is(":checked")) ? 'true' : 'false',
+                stock_management: trackInventory ? 'true' : 'false',
                 printall: ($('#printall').is(":checked")) ? 'true' : 'false',
                 roundOff: ($('#decimal_Round').is(":checked")) ? 'true' : 'false',
                 receipt_barcode: ($('#receipt_barcode').is(":checked")) ? 'true' : 'false',
@@ -2586,8 +2587,9 @@ if ($("#sale_quick_edit").is(":checked")) {
                 let generalSettings;
                 try { generalSettings = JSON.parse(was.general); } catch (_) { generalSettings = null; }
                 if (!generalSettings || typeof generalSettings !== 'object' || Array.isArray(generalSettings)) generalSettings = {};
+                const trackingChanged = ![false, 'false'].includes(generalSettings.stock_management) !== trackInventory;
                 Object.assign(generalSettings, {
-                    stock_management: $('#stock_management').is(':checked'),
+                    stock_management: trackInventory,
                     sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
                     sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
                     sales_save_quick_items: $('#sales_save_quick_items').is(':checked'),
@@ -2608,6 +2610,10 @@ if ($("#sale_quick_edit").is(":checked")) {
                 var generalNow = JSON.stringify(generalSettings);
                 if (generalNow !== was.general) {
                     PosnicPro.local.set('general_settings', generalNow);
+                }
+                if (trackingChanged) {
+                    PosnicPro.quickstock?.refresh();
+                    $('#stockModule, #inventoryCountsModule, #itemLowModule').toggle(trackInventory);
                 }
             }
             if (response.type !== 'success' || !done) PosnicPro.alert(response.type,
@@ -2969,12 +2975,14 @@ loadSelectSettingCountry: function (force) {
             data: { name: 'countries' }
         };
         PosnicPro.get(params, function (response) {
-            countrySelect.empty();
-            suggestions: $.map(response.data['countries'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-setting-id="' + dataItem.id + '">' + dataItem.value + ' </option>';
-                countrySelect.append(option).select2();
+            var options = $.map(response.data['countries'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-setting-id', dataItem.id);
+                return option;
             });
+            countrySelect.empty().append(options);
+            // Resolve widths once per picker, never once per country.
+            countrySelect.not('.select2-hidden-accessible').select2();
             countrySelect.val(PosnicPro.local.get("country_setting")).trigger('change.select2');
             ready.resolve();
         }, function (xhr) {
@@ -3031,12 +3039,14 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONCurrency'
         };
         PosnicPro.get(params, function (response) {
-            currencySelect.empty();
-            suggestions: $.map(response.data['currency'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-currency-id="' + dataItem.id + '" data-currency-text="' + dataItem.text + '" data-currency-symbol="' + dataItem.symbol + '">' + dataItem.value + ' </option>';
-                currencySelect.append(option).trigger('change');
+            var options = $.map(response.data['currency'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-currency-id', dataItem.id);
+                option.setAttribute('data-currency-text', dataItem.text);
+                option.setAttribute('data-currency-symbol', dataItem.symbol);
+                return option;
             });
+            currencySelect.empty().append(options);
             currencySelect.val(PosnicPro.local.get("currency_setting")).trigger('change.select2');
             currencySelect.off('select2:select.settingCurrency').on('select2:select.settingCurrency', function (e) {
                 let data = e.params.data;
@@ -3075,12 +3085,12 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONTimeZone'
         };
         PosnicPro.get(params, function (response) {
-            timezoneSelect.empty();
-            suggestions: $.map(response.data, function (dataItem) {
-                var options;
-                options += '<option value="' + dataItem.text + '" data-timezone-name="' + dataItem.text + '">' + dataItem.value + ' </option>';
-                timezoneSelect.append(options).trigger('change');
+            var options = $.map(response.data, function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.text);
+                option.setAttribute('data-timezone-name', dataItem.text);
+                return option;
             });
+            timezoneSelect.empty().append(options);
             let timezone = PosnicPro.timeZone();
             timezoneSelect.val(timezone).trigger('change.select2');
             ready.resolve();

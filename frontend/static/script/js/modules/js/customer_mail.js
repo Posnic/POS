@@ -1,5 +1,37 @@
 PosnicPro.customermail = {
 
+    renderBarcode: function (saleId) {
+        const canvas = document.getElementById('canvasTarget');
+        if (!canvas) return;
+        canvas.hidden = true;
+        const value = String(saleId ?? '');
+        if (!value || value.length > 256) return;
+        try {
+            // Leave room for Code 128 switches and quiet zones. The plugin draws
+            // from the top left and doesn't resize the default 300 x 150 canvas.
+            canvas.width = 200 + value.length * 44;
+            canvas.height = 72;
+            if (!PosnicPro.printBarcode(value)) return;
+            const context = canvas.getContext('2d');
+            // The painted white background includes both quiet zones. Trim only
+            // transparent columns, retaining the encoded bars at native scale.
+            const row = context.getImageData(0, 0, canvas.width, 1).data;
+            let width = canvas.width;
+            while (width && !row[width * 4 - 1]) width--;
+            if (!width || width === canvas.width) return;
+            const barcode = context.getImageData(0, 0, width, canvas.height);
+            canvas.width = width;
+            context.putImageData(barcode, 0, 0);
+            // The legacy renderer calls jQuery.show() while hidden, leaving
+            // an inline display override that prevents block auto margins.
+            canvas.style.removeProperty('display');
+            canvas.hidden = false;
+        } catch {
+            // The bill number remains available even when canvas is unavailable.
+            canvas.hidden = true;
+        }
+    },
+
     customerMailPrint: function () {
         // Links are URL-encoded at creation. Decode once before the HTTP client encodes the query.
         const ids = new URLSearchParams(window.location.search).getAll('id');
@@ -36,8 +68,7 @@ PosnicPro.customermail = {
                 $('.customer_phone_view').text(data.customer_phone ?? '');
                 $('.customer_email_view').text(data.customer_email ?? '');
                 $('.customer_address_view').text(data.customer_address ?? '');
-                $('#barcodeValue').val(data.sales_id);
-                PosnicPro.printBarcode();
+                PosnicPro.customermail.renderBarcode(data.sales_id);
 
                 let discount = '--';
                 if (data.discount > 0) {
@@ -219,21 +250,20 @@ $("#downloadPDF").click(async function () {
         });
         const imgData = canvas.toDataURL("image/png"); // PNG = lossless
 
-        // Set PDF dimensions. The receipt keeps its 80mm width; a left margin is
-        // added to the PDF only (the on-screen receipt is unaffected).
-        const contentWidth = 80; // receipt width in mm
-        const leftMarginMm = 60 * 25.4 / 96; // 60px -> ~15.88mm at 96dpi
-        const pageWidth = contentWidth + leftMarginMm;
-        const pdfHeight = (canvas.height * contentWidth) / canvas.width; // keep aspect ratio
-
+        // Keep the complete receipt inside an 80 mm roll, including print margins.
+        const pageWidth = 80;
+        const margin = 4;
+        const contentWidth = pageWidth - 2 * margin;
+        const contentHeight = canvas.height * contentWidth / canvas.width;
+        const pageHeight = contentHeight + 2 * margin;
         const pdf = new jsPDF({
             unit: "mm",
-            format: [pageWidth, pdfHeight],
+            orientation: pageHeight < pageWidth ? "landscape" : "portrait",
+            format: [pageWidth, pageHeight],
             compress: true
         });
 
-        // Lossless PNG compression keeps text sharp and small enough to share.
-        pdf.addImage(imgData, "PNG", leftMarginMm, 0, contentWidth, pdfHeight, undefined, "FAST");
+        pdf.addImage(imgData, "PNG", margin, margin, contentWidth, contentHeight, undefined, "FAST");
         let saleId = $('.sales_id').text();
         await pdf.save(saleId + ".pdf", {returnPromise: true});
     } catch {

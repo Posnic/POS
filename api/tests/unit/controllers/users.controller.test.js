@@ -73,6 +73,7 @@ const mockUserModel = {
 };
 
 const mockBranchModel = {
+  find: jest.fn(),
   findOne: jest.fn(),
   findById: jest.fn(),
 };
@@ -469,7 +470,7 @@ describe('legacyVerifyLogin', () => {
     await ctrl.legacyVerifyLogin(req, res);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'User Have not Any Branch' })
+      expect.objectContaining({ message: expect.stringContaining('Ask your administrator') })
     );
   });
 
@@ -506,6 +507,22 @@ describe('legacyVerifyLogin', () => {
     );
     expect(res.json.mock.calls[0][0].data).toHaveProperty('jwt_token');
     expect(res.json.mock.calls[0][0].data).toHaveProperty('sid');
+  });
+
+  test('saved session uses the verified branch even when the final assignment has been removed', async () => {
+    mockUserModel.findOne.mockReturnValue(
+      buildUserChain({
+        ...fakeUser,
+        branch_access: [{ branch_id: 'bid1' }, { branch_id: 'removed' }],
+      })
+    );
+    mockBcrypt.compare.mockResolvedValue(true);
+    mockBranchModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(fakeBranch) });
+    const req = mockReq({ body: { username: 'admin', password: 'pass' }, session: {} });
+    const res = mockRes();
+    await ctrl.legacyVerifyLogin(req, res);
+    expect(req.session.selectedBranchId).toBe('bid1');
+    expect(res.json.mock.calls[0][0].data.branchId).toBe('bid1');
   });
 
   test('verify() delegates to legacyVerifyLogin', async () => {
@@ -600,13 +617,23 @@ describe('userBranchSelection', () => {
       branch_access: [{ branch_id: 'b1', branch_name: 'Branch1', branch_image: 'img.png' }],
       printing_design: [{ branch_id: 'b1', printing_design: 'thermal', printing_max_char: '40' }],
     };
+    user.branch_access.push({ branch_id: 'removed' });
+    mockBranchModel.find.mockReturnValue(branchChain([{ _id: 'b1', branch_name: 'Current' }]));
     mockUserModel.findById.mockReturnValue(branchChain(user));
     const res = mockRes();
     await ctrl.userBranchSelection(mockReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);
     const responseData = res.json.mock.calls[0][0].data.branch_id;
+    expect(mockBranchModel.find).toHaveBeenCalledWith({
+      license: mockReq().user.license,
+      _id: { $in: ['b1', 'removed'] },
+    });
     expect(responseData).toHaveLength(1);
-    expect(responseData[0]).toMatchObject({ branch_access: 'b1', printing_design: 'thermal' });
+    expect(responseData[0]).toMatchObject({
+      branch_name: 'Current',
+      branch_access: 'b1',
+      printing_design: 'thermal',
+    });
   });
 });
 

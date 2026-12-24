@@ -1319,6 +1319,26 @@ describe('SalesService', () => {
       expect(result.message).toBe(ERROR_MESSAGES.ITEM_REMOVED);
     });
 
+    test.each([false, true])(
+      'releases missing items before writes (second read: %s)',
+      async (second) => {
+        if (second) mockItemRepositoryInstance.findItemById.mockResolvedValueOnce(makeItemDoc());
+        mockItemRepositoryInstance.findItemById.mockResolvedValueOnce(null);
+        const result = await salesService.processSale(
+          makeSaleData({ idempotencyKey: 'missing-item' }),
+          '',
+          'Add',
+          makeContext()
+        );
+        expect(result.message).toBe(ERROR_MESSAGES.ITEM_REMOVED);
+        expect(result.data).toEqual({
+          submission_outcome: 'not_saved',
+          request_id: 'missing-item',
+        });
+        if (second) expect(result.stockRejected).toBe(true);
+      }
+    );
+
     test('returns INVALID_ITEM_ID when document._id does not match item_id', async () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue({
         ...makeItemDoc(),
