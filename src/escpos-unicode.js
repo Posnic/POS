@@ -59,8 +59,14 @@ class GraphicReceipt {
   centreWrapped(value) { return this.centre(value); }
   rule(ch = '-') { this.parts.push(`<hr${ch === '=' ? ' class="heavy"' : ''}>`); return this; }
   feed(n = 1) { this.parts.push(`<div style="height:${n * 24}px"></div>`); return this; }
-  pair(left, right, { bold = false } = {}) {
-    this.parts.push(`<div class="pair" style="${this.style()}${bold ? 'font-weight:700;' : ''}"><div dir="auto">${escape(left)}</div><div dir="auto">${escape(right)}</div></div>`);
+  pair(left, right, { bold = false, weight, size } = {}) {
+    // Raster output is rendered at twice the designer's CSS pixel size.
+    let style = this.style() + (bold ? 'font-weight:700;' : '');
+    if (Number.isInteger(size) && size >= 8 && size <= 32) style += 'font-size:' + size * 2 + 'px;';
+    if (weight === 'medium' || weight === 'black') {
+      style += 'font-weight:' + (weight === 'black' ? 900 : 500) + ';-webkit-text-stroke:0.025em currentColor;';
+    }
+    this.parts.push(`<div class="pair" style="${style}"><div dir="auto">${escape(left)}</div><div dir="auto">${escape(right)}</div></div>`);
     return this;
   }
   pairAtColumn(left, right) { return this.pair(left, right); }
