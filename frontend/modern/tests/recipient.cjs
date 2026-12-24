@@ -47,8 +47,13 @@ module.exports=async function recipient(page,{db}){
     const captured=await page.evaluate(()=>window.captured);
     assert.equal(captured?.name,'T-0304.pdf');
     const file=Buffer.from(captured.data,'base64');
+    assert.ok(file.length<1000000,'Two-item receipt exceeds 1 MB');
     assert.equal(file.subarray(0,5).toString(),'%PDF-');
     if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+'/receipt.pdf',file);
+    await page.evaluate(()=>{window.jspdf.jsPDF=function(){throw new Error('Unavailable');};});
+    await page.click('#downloadPDF');
+    await page.waitForSelector('#pdf-error',{visible:true});
+    assert.ok(await page.$eval('#downloadPDF',el=>!el.disabled));
     await page.goto(start,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#receipt-error',{visible:true});
     assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));

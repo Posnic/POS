@@ -43,7 +43,7 @@ PosnicPro.customermail = {
                 } else {
                     $('#customer_discount_view').hide();
                 }
-                $('.customer_discount_view').html(discount);
+                $('.customer_discount_view').text([data.branch_currency, discount].join(' '));
 
                 $('.customer_subtotal_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.sales_sub_total.toFixed(2));
                 $('.customer_total_view').html(escape(data.branch_currency) + '&nbsp;' + '' + data.total_amount.toFixed(2));
@@ -227,11 +227,11 @@ $("#downloadPDF").click(async function () {
         const pdf = new jsPDF({
             unit: "mm",
             format: [pageWidth, pdfHeight],
-            compress: false // keep the receipt image at full quality
+            compress: true
         });
 
-        // Offset by the left margin; "NONE" = no re-compression -> max sharpness
-        pdf.addImage(imgData, "PNG", leftMarginMm, 0, contentWidth, pdfHeight, undefined, "NONE");
+        // Lossless PNG compression keeps text sharp and small enough to share.
+        pdf.addImage(imgData, "PNG", leftMarginMm, 0, contentWidth, pdfHeight, undefined, "FAST");
         let saleId = $('.sales_id').text();
         await pdf.save(saleId + ".pdf", {returnPromise: true});
     } catch {

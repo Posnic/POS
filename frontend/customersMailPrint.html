@@ -12,18 +12,10 @@
         <!-- css -->
         <link crossorigin="anonymous" media="all" rel="stylesheet" href="style/customersMailPrint.css" />
         <style>
-            /* Center the receipt horizontally on screen with a clean backdrop.
-               Flex justify-content:center gives equal gaps on both sides;
-               align-items:flex-start keeps a tall receipt from clipping at top.
-               overflow-x:hidden prevents a too-wide child (barcode, dates) from
-               widening the page and shoving the receipt off-centre to the left. */
-            html, body { overflow-x: hidden; }
             body {
                 margin: 0;
                 min-height: 100vh;
                 display: block;
-                justify-content: center;
-                align-items: flex-start;
                 padding: 24px 12px;
                 box-sizing: border-box;
                 background: #f2f3f5;
@@ -156,10 +148,14 @@
             #receipt-progress, #receipt-error { margin: 12vh auto; text-align: center; }
             #receipt-error button, #downloadPDF { min-height: 44px; }
             .receipt { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
-            #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+            #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
             #receipt .info > .text-center { justify-content: center; }
             #receipt canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-            body[data-public-receipt] { display: block; }
+            @media (max-width: 360px) {
+                #receipt .info p:not(.text-center) { display: contents; }
+                #receipt .info { display: grid; gap: 4px; text-align: start; }
+                #receipt .info p > span { display: flex; justify-content: space-between; gap: 8px; }
+            }
             #downloadPDF { margin-bottom: 18px; font: 600 15px system-ui, sans-serif; }
             .receipt .logo { width: 48px; max-width: 100%; }
             #receipt { font-family: system-ui, sans-serif; font-variant-numeric: tabular-nums; }
@@ -203,7 +199,7 @@
                 <div class="info">
                     <p class="text-center"><span class="customer_name_view"></span></p>
                     <p><span class="pull-left">PAYMENT MODE: <strong><span class="customer_payment_mode_view"></span></strong></span> <span class="pull-right">DATE: <strong><span class="customer_date_view"></span></strong></span></p>
-                    <p><span class="pull-left">BILL NO: <strong><span class="sales_id"></span></strong></span><span class="pull-right">TIME: <strong><span class="customer_time_view"></span></strong></span></p><br>
+                    <p><span class="pull-left">BILL NO: <strong><span class="sales_id"></span></strong></span><span class="pull-right">TIME: <strong><span class="customer_time_view"></span></strong></span></p>
                 </div>
                 <hr>
                 <table id="customer_item_list">
