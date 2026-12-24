@@ -132,12 +132,10 @@ PosnicPro.stocklogs = {
         PosnicPro.listFilter.render('stocklogs');
         this.loadList(1);
     },
-    openForItem: function (name) {
+    openForItem: function (item) {
+        // The route consumes this once, after its filter controls have mounted.
+        this._historyItem = item;
         hasher.setHash('stocklogs');
-        setTimeout(function () {
-            PosnicPro.stocklogs.mountFilters();
-            PosnicPro.listFilter.preset('stocklogs', { search: name, field: 'item_name', exact: true });
-        }, 200);
     },
     openReference: function (kind, ref) {
         var exact = String(ref).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -184,7 +182,19 @@ PosnicPro.stocklogs = {
     },
     showDataTablePage: function () {
         PosnicPro.stocklogs._chrome();
+        var logs = PosnicPro.stocklogs;
         var item = PosnicPro.palette?.takeItem('stocklogs');
+        if (logs._historyItem) {
+            item = logs._historyItem;
+            logs._historyItem = null;
+            logs.mountFilters();
+            // All movements includes older entries and entries before a rename.
+            Object.assign(PosnicPro.listFilter.state('stocklogs'), {
+                field: 'all', exact: false, _picked: false, pickedId: null,
+                preset: 'all', from: null, to: null, extra: {}
+            });
+            logs.movementSort = '';
+        }
         if (item) return PosnicPro.stocklogs.filterItem(item);
         PosnicPro.stocklogs.loadList(1);
     },
