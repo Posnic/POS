@@ -2157,7 +2157,11 @@ test('website read grant is pinned, cannot rotate, write or outlive administrato
   const http = (path, method = 'GET') =>
     fetch(base + '/api/business/v1/' + path, {
       method,
-      headers: { 'x-forwarded-proto': 'https', authorization: 'Bearer ' + value.token },
+      headers: {
+        'x-forwarded-proto': 'https',
+        'x-forwarded-for': '192.0.2.38',
+        authorization: 'Bearer ' + value.token,
+      },
     });
   const summary = await http('owner/v1/summary');
   assert.equal(summary.status, 200);
