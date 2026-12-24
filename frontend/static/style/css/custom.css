@@ -8789,6 +8789,69 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     }
     #sales_new #table_sale_page td:has(.table_cart_content) { max-width: 90cqi; white-space: normal; }
 }
+/* Never cover a monetary value with a pinned action on smaller tills. */
+@container posnic-return (width < 970px) {
+    #sales_new :is(#table_return_page, #table_sale_page) .table-responsive {
+        max-height: max(240px, 40vh);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td[id^="addSalesRemoveLineItem_"]) {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td[id^="addSalesRemoveLineItem_"]) thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tbody:has(td[id^="addSalesRemoveLineItem_"]) {
+        display: block;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) {
+        display: grid;
+        grid-template-columns: minmax(116px, 1fr) minmax(0, 1fr) minmax(96px, 1fr);
+        grid-template-areas: "item item total" "qty unit action" "price discount tax";
+        padding: 4px 0 !important;
+        align-items: start;
+        border-block-end: 1px solid var(--theme-border-color);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td {
+        position: static;
+        min-width: 0;
+        max-width: none;
+        width: auto !important;
+        padding: 5px 4px;
+        text-align: start !important;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        border: 0;
+        font-variant-numeric: tabular-nums;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td::before {
+        content: var(--return-field);
+        display: block;
+        font-size: .8rem;
+        font-weight: 500;
+        color: var(--theme-text-secondary);
+        line-height: 1.35;
+        margin-bottom: 3px;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(1) { grid-area: item; --return-field: var(--return-label-1); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(2) { grid-area: qty; --return-field: var(--return-label-2); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(3) { grid-area: unit; --return-field: var(--return-label-3); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(4) { grid-area: price; --return-field: var(--return-label-4); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(5) { grid-area: discount; --return-field: var(--return-label-5); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(6) { grid-area: tax; --return-field: var(--return-label-6); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(7) { grid-area: total; --return-field: var(--return-label-7); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(8) { grid-area: action; --return-field: var(--return-label-8); }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td:is(:first-child, :nth-child(7)) {
+        font-size: 1rem !important;
+        font-weight: 650;
+    }
+}
 @media (max-width: 1024px) {
     body:has(#sales_new:not([style*="display: none"]) #sales-text-change .lang_return_sale) > :is(#ai-assist-launch, #posnic-desktop-fab) {
         position: static !important;

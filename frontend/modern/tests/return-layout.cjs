@@ -70,6 +70,28 @@ module.exports.exercise = async (page, {db}) => {
     await wait(700);
     console.log('STATE paid with seller, receipt dismissed, scan focused');
 
+    const readableAmounts = async selector => {
+        const state = await page.$eval(selector, host => {
+            const row=host.querySelector('tr:has(> td[id^="addSalesRemoveLineItem_"])');
+            const wrapper=row.closest('.table-responsive');
+            const grid=getComputedStyle(row).display==='grid';
+            const cells=[...row.querySelectorAll('td[name="addSalesLineItemPrice"],td[name="addSalesLineTotal"]')];
+            return {
+                count: cells.length,
+                clipped: wrapper.scrollWidth > wrapper.clientWidth + 1,
+                covered: cells.some(cell=>{
+                    const rect=cell.getBoundingClientRect();
+                    return cell.scrollWidth>cell.clientWidth+1 || ![.15,.5,.85].every(k=>cell.contains(
+                        document.elementFromPoint(rect.x+rect.width*k,rect.y+rect.height/2)));
+                }),
+                missingLabel: grid && cells.some(cell=>{
+                    const header=row.closest('table').tHead.rows[0].cells[cell.cellIndex];
+                    return getComputedStyle(cell,'::before').content !== JSON.stringify(header.textContent.trim());
+                })
+            };
+        });
+        assert.deepEqual(state,{count:2,clipped:false,covered:false,missingLabel:false},selector+' '+JSON.stringify(state));
+    };
     const language = async (name, code) => {
         await page.click('#languagelink');
         await page.waitForFunction(() => document.activeElement.matches('[data-language-search]'));
@@ -117,6 +139,7 @@ module.exports.exercise = async (page, {db}) => {
                     };
                 });
                 assert.deepEqual(result,{overflow:0,plus:true,visible:true,refund:true,tax:0,labels:2},code+width+' '+JSON.stringify(result));
+                await readableAmounts('#table_return_page');
                 console.log('STATE return',code,width);
             }
             await page.setViewport({width:1366,height:768});
@@ -126,6 +149,10 @@ module.exports.exercise = async (page, {db}) => {
     await page.click('#table_return_page button[data-t-aria-label="lang_move_to_returns"]');
     await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
     await capture('moved');
+    await page.setViewport({width:390,height:844});
+    await wait(500);
+    await capture('moved-narrow');
+    await readableAmounts('#table_sale_page');
     await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
     await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
     assert.equal(await sales.countDocuments(),1);

@@ -657,6 +657,20 @@ PosnicPro.sales.view = {
         var return_table = $("#return_table").html();
         $("#table_sale_page").html(return_table);
         $('#table_sale_page thead th:last-child').html('<lang class="lang_cancel_return">Cancel Return</lang>');
+        // Mirror the translated headings on compact rows without inserting text
+        // into price cells that the return calculation reads. Both the observer
+        // and its target belong to this table and disappear when it is replaced.
+        document.querySelectorAll('#table_return_page thead, #table_sale_page thead').forEach(function (head) {
+            const table = head.closest('table');
+            const refreshLabels = function () {
+                head.querySelectorAll('th').forEach(function (cell, index) {
+                    const label = cell.textContent.trim().replace(/\s+/g, ' ');
+                    table.style.setProperty('--return-label-' + (index + 1), JSON.stringify(label));
+                });
+            };
+            refreshLabels();
+            new MutationObserver(refreshLabels).observe(head, { childList: true, subtree: true, characterData: true });
+        });
         $("#return_view_hide").hide();
         //call edit value load function
         PosnicPro.sales.view.showReturnSalesProcess(id);
