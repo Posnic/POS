@@ -306,6 +306,7 @@ async function catalogue(req) {
       { itemid: { $regex: escaped, $options: 'i' } },
       { name: { $regex: escaped, $options: 'i' } },
       ...(kind === 'categories' ? [{ category_name: { $regex: escaped, $options: 'i' } }] : []),
+      ...(kind === 'suppliers' ? [{ supplier_name: { $regex: escaped, $options: 'i' } }] : []),
       ...(kind === 'items' ? [{ stock_locations: { $regex: escaped, $options: 'i' } }] : []),
       { barcode_id: q },
       { barcodes: q },
@@ -356,7 +357,7 @@ async function history(req) {
   const itemId = oid(req.params?.id);
   const product = await req.db.collection('items').findOne({ _id: itemId, ...wall(c) });
   if (!product) mobile.fail('Item not found in this branch.', 404);
-  const filter = { ...wall(c), view_item_id: itemId };
+  const filter = { ...wall(c), view_item_id: itemId, is_deleted: { $ne: true } };
   if (req.query?.before) {
     const [date, id] = String(req.query.before).split('|');
     const at = new Date(date);
