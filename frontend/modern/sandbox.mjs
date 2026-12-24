@@ -13,7 +13,7 @@ async function start(client) {
     }
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
-    function unavailable(status){
+    function unavailable(status,reason){
         const main=document.querySelector('main');
         const notice=main.querySelector('#notice');
         const title=document.createElement('h1');
@@ -30,6 +30,17 @@ async function start(client) {
             notice.textContent=t('lang_unavailable','Unavailable');
             primary.href='login.html';
             primary.textContent=t('lang_login','Login');
+        }else if(status===409){
+            const needsRegister=reason?.code==='REGISTER_REQUIRED';
+            const canOpen=needsRegister && reason.canViewRegisters===true;
+            notice.textContent=needsRegister?
+                t('lang_select_register_to_open','Please select a register to open before creating sales'):
+                reason?.code==='CASH_UNAVAILABLE'?
+                    t('lang_cash','Cash')+' · '+t('lang_unavailable','Unavailable'):
+                    reason?.message||t('lang_unavailable','Unavailable');
+            primary.href=canOpen?'dashboard.html#/registers':'dashboard.html#/sales/new';
+            primary.textContent=canOpen?t('lang_cash_register','Cash Register'):t('lang_new_sale','New sale')+' · Classic';
+            main.append(dashboard);
         }else if(status===403 || status===404){
             notice.textContent=status===403?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):
                 t('lang_unavailable','Unavailable');
@@ -92,10 +103,10 @@ async function start(client) {
     const catalogue=data=>new Promise((resolve,reject)=>client.get({
         url:'sales/keyboard-preview',data:{register_id,paged:'true',...data},timeout:15000,quietStatuses:[403,404,409]
     },resolve,xhr=>reject(Object.assign(Error(xhr.responseJSON?.message||
-        t('lang_unavailable','Unavailable')),{status:xhr.status}))));
+        t('lang_unavailable','Unavailable')),{status:xhr.status,reason:xhr.responseJSON}))));
     let session;
     try{session=await catalogue({});}
-    catch(error){return unavailable(error.status);}
+    catch(error){return unavailable(error.status,error.reason);}
     async function fetchPage(data){
         check();
         const result=await catalogue(data);

@@ -62,12 +62,19 @@ async function keyboardSale(req, res, next, operation) {
           { projection: { register_name: 1 } }
         ));
       if (!register)
-        return res.status(409).json({ message: 'Open your register in Classic first.' });
+        return res.status(409).json({
+          code: 'REGISTER_REQUIRED',
+          canViewRegisters: sales.checkPermission('sales', 'read', req.user),
+          message: 'Open your register in Classic first.',
+        });
     }
     const methods = await paymentMethods.read(db, branch);
     const canFind = sales.checkPermission('customer', 'read', req.user);
     if (!methods.includes('Cash'))
-      return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
+      return res.status(409).json({
+        code: 'CASH_UNAVAILABLE',
+        message: 'Cash is unavailable. Use Classic.',
+      });
     res.set('Cache-Control', 'no-store');
     const canReturn =
       sales.checkPermission('sales', 'read', req.user) &&

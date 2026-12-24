@@ -87,6 +87,31 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--register-recovery')){
+            const check=async(code,route,name)=>{
+                const [blocked]=await Promise.all([response(),open()]);
+                assert.equal(blocked.status(),409);
+                const result=await blocked.json();
+                assert.equal(result.code,code);
+                await page.waitForSelector('.sale-recovery a:focus');
+                assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.getAttribute('href')),route);
+                assert.equal(await page.$('#kb-save,#find-return,a[href="login.html"]'),null);
+                assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+            };
+            await page.setViewport({width:320,height:568});
+            const branches=fixture.db.collection('branches');
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true}});
+            const classic='dashboard.html#/sales/new';
+            await check('REGISTER_REQUIRED',process.argv.includes('--write-only')?classic:'dashboard.html#/registers','closed');
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:false}});
+            await fixture.db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
+            await check('CASH_UNAVAILABLE',classic,'cash-disabled');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.equal(await fixture.db.collection('cashregister').countDocuments(),0);
+            console.log('STATE closed register and disabled cash routed without opening a shift or saving a sale');
+            return;
+        }
         if(process.argv.includes('--route-recovery')){
             process.env.DEMO_MODE='false';
             await page.setViewport({width:320,height:568});
