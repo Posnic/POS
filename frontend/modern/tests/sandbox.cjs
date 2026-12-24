@@ -460,6 +460,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--preview-paper')){
+            await require('./preview-paper.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--checkout')){
             await require('./checkout.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
