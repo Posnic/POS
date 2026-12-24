@@ -53,3 +53,20 @@ test('a valid preference keeps print settings and a single branch supersedes sta
     assert.equal(result.cache.printing_size, 80);
     assert.deepEqual((await login({ user_id: 'user', branch_id: 'removed' }, 1)).selected, ['new']);
 });
+
+test('branch wording waits for the dashboard when a previous operator is cached', () => {
+    let login = true, requests = 0;
+    const noop = () => {};
+    const PosnicPro = { local: { get: () => 'cached' }, i18n: { apply: noop, code: () => 'en' },
+        get: () => { requests++; } };
+    vm.runInNewContext(read('core/wording-profiles.js'), {
+        PosnicPro, setTimeout: noop, setInterval: noop, location: { origin: 'https://example.test' },
+        window: { addEventListener: noop },
+        document: { addEventListener: noop, getElementById: id => login && id === 'login_form' }
+    });
+    PosnicPro.wording.refresh();
+    assert.equal(requests, 0);
+    login = false;
+    PosnicPro.wording.refresh();
+    assert.equal(requests, 1);
+});
