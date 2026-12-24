@@ -127,3 +127,90 @@ test('empty shift has a zero range and a later sales history page keeps its row 
   assert.deepEqual(show(2,7,2),['6','7','7']);
   assert.ok($('#view_payment_tally_tbody').closest('.table-responsive').length);
 });
+
+function historyList(t) {
+  const env=fixture(t), {$,w}=env;
+  $('body').append(read('modules/registerReport.html'));
+  $('#register_report_value').append('<option value="a" data-register-id="a">A</option><option value="b" data-register-id="b">B</option>').val('a');
+  $.fn.select2=function(){return [{element:this[0].selectedOptions[0]}]};
+  $('.view_register_report_daterange').val('today-today');
+  w.PosnicPro.convertDate=x=>x;
+  const load=()=>w.PosnicPro.registerreport.registerreportTable();
+  const page=name=>({type:'success',data:{total:1,current_page:1,total_pages:1,per_page:5,data:[],list:[{id:name,register_name:name,tenders:[]}]}});
+  return {...env,load,page};
+}
+
+test('history clears stale rows and retries the selected till after a non-JSON failure',t=>{
+  const {load,requests,$,page}=historyList(t);
+  load();requests.shift().ok(page('first'));
+  assert.equal($('#view_registerreport tbody a').text(),'first');
+  $('#register_report_value').val('b');load();
+  requests.shift().fail({responseText:'offline'});
+  assert.equal($('#view_registerreport tbody a').length,0);
+  assert.equal($('#registerreport_new .loadingSpinner').length,0);
+  const retry=$('#registerreport_new [role=alert] button');
+  assert.equal(retry.text(),'Retry');
+  retry.trigger('click').trigger('click');
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].params.data.register,'b');
+  requests.shift().ok(page('second'));
+  assert.equal($('#view_registerreport tbody a').text(),'second');
+  assert.equal($('#registerreport_new [role=alert]').length,0);
+});
+
+test('late history reads never replace the current register or cross branches',t=>{
+  const {load,requests,$,page,state}=historyList(t);
+  load();const first=requests.shift();
+  $('#register_report_value').val('b');load();requests.shift().ok(page('second'));
+  first.ok(page('first'));
+  assert.equal($('#view_registerreport tbody a').text(),'second');
+  load();state.set('branch_id_set','elsewhere');requests.shift().ok(page('wrong branch'));
+  assert.equal($('#view_registerreport tbody a').length,0);
+  load();requests.shift().ok({type:'success',data:{total:0,list:[],data:[],current_page:1,per_page:5,total_pages:0}});
+  assert.equal($('#view_registerreport_page_total').text(),'0');
+});
+
+test('history detail failure hides the previous tally until the current shift is reloaded',t=>{
+  const {view,button,requests,details,w,$}=fixture(t);
+  view();const previous=details();previous.data.details.register_name='First till';requests.shift().ok(previous);
+  const pane=$('#infobar-settings-sidebar-register-details');
+  assert.ok(pane.find('#view_payment_tally_tbody tr').length);
+  assert.equal(pane.find('.register_view_name').text(),'First till');
+  w.PosnicPro.record_id='next';view();
+  assert.equal(pane.find('.register_view_name').text(),'');
+  assert.equal(pane.find('.slider-modal-body').prop('hidden'),true);
+  requests.shift().fail({responseText:'connection lost'});
+  assert.equal(button.prop('hidden'),true);
+  pane.find('[role=alert] button').trigger('click');
+  assert.equal(requests[0].params.data.id,'next');
+  requests.shift().ok(details('Opened'));
+  assert.equal(pane.find('.slider-modal-body').prop('hidden'),false);
+  assert.equal(pane.find('[role=alert]').length,0);
+  assert.equal(button.prop('hidden'),true);
+});
+
+test('register export stops when another till replaces the full-page request',t=>{
+  const {load,requests,$,page,w}=historyList(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const method=core.slice(core.indexOf('    _fullExportRun: function'),core.indexOf('    pageExport: function'));
+  w.eval('Object.assign(PosnicPro,{'+method+'});');
+  let tick,downloads=0;
+  w.setInterval=fn=>{tick=fn;return 1;};
+  const cfg={root:'#registerreport_new',full:[{table:'#view_registerreport',per:'#view_registerreport_per_page',load:'registerreport.registerreportTable'}]};
+  const download=()=>w.PosnicPro._fullExportRun(cfg,done=>{downloads++;done();},()=>downloads++);
+  load();
+  const first=page('A');first.data.total=2;
+  requests.shift().ok(first);
+  download();
+  const original=requests.shift();
+  $('#register_report_value').val('b');load();
+  const next=page('B');next.data.total=2;next.data.list.push({id:'B2',register_name:'B2'});
+  requests.shift().ok(next);original.ok(first);
+  tick();
+  assert.equal(downloads,0);
+  assert.equal($('#view_registerreport_per_page').val(),'5');
+  if(requests.length)requests.shift().ok(next);
+  download();assert.equal(downloads,1);
+  load();requests.shift().fail({});download();
+  assert.equal(downloads,1);
+});

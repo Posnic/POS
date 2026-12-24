@@ -72,6 +72,11 @@ router.get('/discovery', (_req, res) =>
       ? { owner: 'owner-v1' }
       : {}),
     ...(_req.query.wording === '1' ? { wordingProfiles: 'published-wording-v1' } : {}),
+    ...(_req.query.sales === '1' &&
+    _req.query.insights === '1' &&
+    process.env.POSNIC_BUSINESS_RECEIPTS === '1'
+      ? { salesReporting: 'receipt-history-v1' }
+      : {}),
     ...(_req.query.insights === '1' &&
     _req.query.customers === '1' &&
     process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1'
@@ -471,6 +476,18 @@ router.get(
     )
   )
 );
+const listBusinessReceipts = wrap(async (req, res) =>
+  res.json(
+    await require('../services/business-receipts').readReceipts(
+      req.db,
+      await req.businessAccess.contextFor(req.businessIdentity.user, { reporting: true }),
+      req.query,
+      req.params.id
+    )
+  )
+);
+router.get('/sales', listBusinessReceipts);
+router.get('/sales/:id', listBusinessReceipts);
 router.get(
   '/insights',
   wrap(async (req, res) =>
