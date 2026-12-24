@@ -24,3 +24,46 @@ test('stock ledger rows and CSV show three-decimal quantities without floating-p
     assert.equal(logs.quantity(1.769000000000001), 1.769);
   } finally { w.close(); }
 });
+
+test('All movements opens the selected item by ID across dates without stale text or activity filters', () => {
+  const dom = new JSDOM('<div id="i_doc_moves"></div>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    w.eval(fs.readFileSync('frontend/static/script/js/jquery.min.js', 'utf8'));
+    const id = 'a'.repeat(24);
+    const name = 'Tea / Large & "new"';
+    const state = { search: 'Old', field: 'process', exact: true, _picked: true, pickedId: 'b'.repeat(24),
+      preset: 'today', from: 'yesterday', to: 'today', extra: { process: 'Add Sale' } };
+    let destination;
+    w.hasher = { setHash: value => { destination = value; } };
+    w.PosnicPro = {
+      get: (_, done) => done({ data: { list: [{ reference: 'QA1', count: 1 }] } }),
+      listFilter: { state: () => state, render() {} },
+    };
+    const read = file => fs.readFileSync('frontend/static/script/js/modules/js/' + file + '.js', 'utf8');
+    w.eval(read('stocklog'));
+    const items = read('items');
+    w.eval(items.slice(0, items.indexOf('PosnicPro.itemdetails =')));
+    const app = w.PosnicPro;
+    app.items._openDocId = id;
+    app.items.loadStockMoves({ _id: id, name });
+    const logs = app.stocklogs;
+    logs._chrome = logs.mountFilters = () => {};
+    let loads = 0;
+    logs.loadList = () => { loads++; };
+    w.$('#i_doc_moves a')[0].click();
+    assert.equal(destination, 'stocklogs');
+    logs.showDataTablePage();
+    assert.equal(loads, 1);
+    assert.deepEqual({ ...state.extra }, { view_item_id: id });
+    assert.equal(state.itemLabel, name);
+    assert.equal(state.search, '');
+    assert.equal(state.preset, 'all');
+    assert.equal(state.from, null);
+    assert.equal(state.to, null);
+    assert.ok(!state._picked && !state.exact);
+    state.preset = 'last7';
+    logs.showDataTablePage();
+    assert.equal(state.preset, 'last7');
+  } finally { w.close(); }
+});
