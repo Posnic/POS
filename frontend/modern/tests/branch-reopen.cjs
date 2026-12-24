@@ -49,9 +49,17 @@ exports.exercise=async function(page,fixture,open,response,{_id,west}){
     async function change(id){
         const answer=classic.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/users/changeBranch'),{timeout:15000});
         await classic.evaluate(branch=>location.hash='#/branches/'+branch+'/change',String(id));
-        assert.equal((await answer).status(),200);
-        await classic.waitForFunction(branch=>localStorage.getItem('branch_id_set')===branch,{timeout:10000},String(id));
+        const changed=await answer;
+        assert.equal(changed.status(),200);
+        const result=await changed.json();
+        assert.equal(result.type,'success');
+        assert.equal(String(result.data.branch_id),String(id));
+        // The open till, not just the dashboard that changed branches, must
+        // see the new scope before we try the original payment again.
         await page.bringToFront();
+        await page.waitForFunction(branch=>localStorage.getItem('branch_id_set')===branch,
+            {timeout:10000,polling:100},String(id));
+        assert.equal(await classic.evaluate(()=>window.PosnicPro.local.get('branch_id_set')),String(id));
     }
     await change(west);
     await press('Enter');
