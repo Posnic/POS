@@ -16,8 +16,8 @@ on:
 # Use the merged branch's workflow. No checkout or access to repository
 # contents. Fork and Dependabot tokens cannot label the PR.
 permissions:
-  issues: write
-  pull-requests: read
+  # PR labels and comments require write access on the pull request.
+  pull-requests: write
 
 jobs:
   label:
