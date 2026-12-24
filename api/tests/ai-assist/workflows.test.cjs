@@ -69819,12 +69819,15 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const kind of [...Object.keys(rankingAcce
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
-  const trace=[];
+  const trace=[],accessChecks=[];
   const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
-    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+    const query=new URL(request.url()).search;
+    const res=await nativeFetch(url+pathname+query,{method:request.method(),body:request.postData()||undefined,
       headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
     const json=await res.json();
-    if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
+    if(pathname.includes('/history/')&&query==='?view=report_access')
+      accessChecks.push({status:res.status,exchanges:json.data?.exchanges});
+    else if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
     await route.fulfill({status:res.status,json});
   },String(branch),{id:shop,staffId:String(owner)});
   const base=path.join(dir,kind+'Mobile-'+width);
@@ -69869,7 +69872,11 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
     assert.equal(staleDownload,false);
     assert.deepEqual(trace.map(x=>x.status),[200,200,200,200,409,409]);
     assert.deepEqual(trace[3].data.rows,expected);
-    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+    if(kind==='payments'||kind==='categories'){
+      assert.ok(accessChecks.length>=4);
+      assert.ok(accessChecks.every(x=>x.status===200&&x.exchanges.includes(trace[0].data.exchange_id)));
+    }
+    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace,accessChecks},null,2));
   }catch(err){
     console.log('RANKING',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
     throw err;
