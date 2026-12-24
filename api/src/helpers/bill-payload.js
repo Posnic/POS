@@ -823,7 +823,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
       items_total: payload.total,
       currencyDigits: payload.currencyDigits,
     });
-    if (summary) {
+    if (summary && summary.rows.length === payload.items.length) {
       const price = (amount) =>
         (
           payload.currency +
@@ -833,13 +833,13 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
             maximumFractionDigits: payload.currencyDigits,
           })
         ).trim();
-      payload.savings = {
-        rows: [
-          ['Product', 'MRP', 'Price'],
-          ...summary.rows.map((line) => [line.name, price(line.mrp), price(line.price)]),
-        ],
-        highlight: 'You saved ' + price(summary.saved),
-      };
+      payload.items = payload.items.map((item, index) => ({
+        ...item,
+        mrp: summary.rows[index].mrp,
+        sellingPrice: summary.rows[index].price,
+        amount: Number(sale.items[index].total_amount ?? sale.items[index].total),
+      }));
+      payload.savings = { highlight: 'You saved ' + price(summary.saved) };
     }
   }
   return payload;
