@@ -1144,7 +1144,7 @@ class ReceivingsController extends BaseController {
       }
       const result = await Receiving.receivingReportPage(data, options);
       if (result.status === true) {
-        const list = this.mongoDateFilter(this.mongoIDFilter(result.data?.list || []));
+        const list = this.mongoIDFilter(result.data?.list || []);
         return this.success(
           res,
           {

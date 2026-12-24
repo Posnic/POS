@@ -497,6 +497,13 @@ const returnCurrencyFields = Object.fromEntries(
 
 // The report picker specifies an inclusive minute. Preserve the exact
 // boundary for callers supplying precise timestamps instead.
+// Capture the same branch zone for both query boundaries and displayed events.
+// Invalid configured zones follow BaseModel.startingDate's UTC fallback.
+function reportTimeZone() {
+  const zone = String(BaseModel.currentTimeZone || 'Asia/Kolkata').trim();
+  return require('moment-timezone').tz.zone(zone) ? zone : 'UTC';
+}
+
 function reportEnd(baseModel, value, zone) {
   const end = baseModel.endingDate(value, zone);
   if (
@@ -513,16 +520,9 @@ async function supplierReturnQuery(value, options, byItem = false) {
   const baseModel = new BaseModel('receivings');
   const { ObjectId } = require('mongodb');
 
-  const fromDate = baseModel.startingDate(
-    value.starting_date,
-    BaseModel.currentTimeZone || 'Asia/Kolkata'
-  );
-  const toDate = reportEnd(
-    baseModel,
-    value.ending_date,
-    BaseModel.currentTimeZone || 'Asia/Kolkata'
-  );
-
+  const timeZone = reportTimeZone();
+  const fromDate = baseModel.startingDate(value.starting_date, timeZone);
+  const toDate = reportEnd(baseModel, value.ending_date, timeZone);
   const branchIds = [];
   if (Array.isArray(value.branchid)) {
     value.branchid.forEach((id) => {
@@ -593,15 +593,13 @@ async function supplierReturnQuery(value, options, byItem = false) {
     if (byItem) unwindStages.push(textFilter);
     else unwindStages.splice(2, 0, textFilter);
   }
-  return { collection, matchFilter, unwindStages, skip, page, limit };
+  return { collection, matchFilter, unwindStages, skip, page, limit, timeZone };
 }
 
 receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
   try {
-    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(
-      value,
-      options
-    );
+    const { collection, matchFilter, unwindStages, skip, page, limit, timeZone } =
+      await supplierReturnQuery(value, options);
     const listPipeline = [
       { $match: matchFilter },
       ...unwindStages,
@@ -655,7 +653,7 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
       const currency = require('../utils/currency').snapshot(doc.receiptCurrency);
       const digits = currency.currencyDigits;
       return {
-        date: id.date ? formatDate(id.date) : null,
+        date: id.date ? formatDate(id.date, { timeZone }) : null,
         id: id.id ? id.id.toString?.() || id.id : '',
         receiving_id: id.receiving_id || '',
         supplier_name: id.supplier_name || '',
@@ -1020,11 +1018,8 @@ receivingSchema.statics.productBasedReceivingReturnReportPage = async function (
   options = {}
 ) {
   try {
-    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(
-      value,
-      options,
-      true
-    );
+    const { collection, matchFilter, unwindStages, skip, page, limit, timeZone } =
+      await supplierReturnQuery(value, options, true);
     // Page actual return lines. A SKU can occur on several different credits.
     const source = [{ $match: matchFilter }, ...unwindStages];
     const sort = ['new', 'old'].includes(options.sort)
@@ -1075,7 +1070,7 @@ receivingSchema.statics.productBasedReceivingReturnReportPage = async function (
         supplier_id: String(doc.supplier_id || ''),
         supplier_name: doc.supplier_name || '',
         return_id: String(line.return_id || ''),
-        return_date: formatDate(doc.eventDate),
+        return_date: formatDate(doc.eventDate, { timeZone }),
       };
     });
     const [count] = await collection.aggregate([...source, { $count: 'total' }]).toArray();
@@ -1103,15 +1098,9 @@ async function purchaseReportQuery(value, options) {
   const BaseModel = require('./base.model');
   const { ObjectId } = require('mongodb');
   const baseModel = new BaseModel('receivings');
-  const fromDate = baseModel.startingDate(
-    value.starting_date,
-    BaseModel.currentTimeZone || 'Asia/Kolkata'
-  );
-  const toDate = reportEnd(
-    baseModel,
-    value.ending_date,
-    BaseModel.currentTimeZone || 'Asia/Kolkata'
-  );
+  const timeZone = reportTimeZone();
+  const fromDate = baseModel.startingDate(value.starting_date, timeZone);
+  const toDate = reportEnd(baseModel, value.ending_date, timeZone);
   const branchIds = [];
   if (Array.isArray(value.branchid)) {
     value.branchid.forEach((id) => {
@@ -1176,7 +1165,7 @@ async function purchaseReportQuery(value, options) {
       2,
     ],
   };
-  return { collection, filters, invoiceAmount, numeric, limit, page, skip };
+  return { collection, filters, invoiceAmount, numeric, limit, page, skip, timeZone };
 }
 
 receivingSchema.statics.supplierReceivingReportPage = async function (value, options = {}) {
@@ -1235,7 +1224,7 @@ receivingSchema.statics.supplierReceivingReportPage = async function (value, opt
  */
 receivingSchema.statics.receivingReportPage = async function (value, options = {}) {
   try {
-    const { collection, filters, invoiceAmount, numeric, limit, page, skip } =
+    const { collection, filters, invoiceAmount, numeric, limit, page, skip, timeZone } =
       await purchaseReportQuery(value, options);
     const [summary = { count: 0, purchased: 0, paid: 0, outstanding: 0, unknown: 0 }] =
       await collection
@@ -1307,7 +1296,8 @@ receivingSchema.statics.receivingReportPage = async function (value, options = {
         current_page: page,
         total_pages: Math.ceil(total / limit),
         per_page: limit,
-        list: results,
+        // A later edit or return must not move an invoice to a different minute.
+        list: results.map((row) => ({ ...row, string_date: formatDate(row.date, { timeZone }) })),
       },
     };
   } catch (error) {
