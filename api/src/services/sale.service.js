@@ -406,6 +406,8 @@ const processSale = async (
     // Fetch Existing Sale if Edit
     let existingSale = null;
     let resumingParked = false;
+    let paymentBranch;
+    let pendingCounterOrder = false;
     let settlement;
     if (id !== '') {
       existingSale = await salesRepository.getById(id);
@@ -413,10 +415,14 @@ const processSale = async (
         resumingParked =
           existingSale.sale_process === 'Hold' &&
           existingSale.billing_transaction_id?.startsWith('assist-hold-');
-        if (
-          resumingParked ||
-          (existingSale.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid')
-        ) {
+        // The general checkout endpoint records an unpaid counter order as
+        // Add, then Edit. Only the dedicated hold route records Hold.
+        pendingCounterOrder =
+          existingSale.payment_status === 'Unpaid' &&
+          (['Hold', 'KOT'].includes(existingSale.sale_process) ||
+            (Boolean(existingSale.cashregister_id) &&
+              ['Add', 'Edit'].includes(existingSale.sale_process)));
+        if (resumingParked || pendingCounterOrder) {
           const message = await registerRepository.checkParkedAttempt({
             saleId: id,
             registerId: existingSale.get?.('parked_checkout_locks')?.length
@@ -432,12 +438,12 @@ const processSale = async (
         }
         if (
           existingSale.parked_checkout_attempt &&
-          existingSale.sale_process !== 'Hold' &&
+          existingSale.payment_status !== 'Unpaid' &&
           !preparePaidEdit
         ) {
           if (
             !preview &&
-            existingSale.payment_status === 'Paid' &&
+            ['Paid', 'Partialy Paid'].includes(existingSale.payment_status) &&
             String(existingSale.cashregister_id || '') === String(data.register_id || '')
           ) {
             try {
@@ -472,7 +478,7 @@ const processSale = async (
           return { status: false, message: 'Review the paid bill correction before saving.' };
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
-        const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
+        paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
           resumingParked &&
           !data.register_id &&
@@ -1449,6 +1455,18 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
+    const deferredPayment = settlingTheBill && pendingCounterOrder && !resumingParked;
+    if (
+      deferredPayment &&
+      !data.register_id &&
+      paymentBranch?.cash_register_enable !== false &&
+      (existingSale.cashregister_id || paymentBranch?.register?.length)
+    ) {
+      return {
+        status: false,
+        message: 'Open or resume a register at this outlet before taking payment.',
+      };
+    }
     if (saleMethod === 'Table-Order') {
       saleProcess = 'KOT';
       wasKotProceeded = true;
@@ -2237,6 +2255,7 @@ const processSale = async (
       doc.$where = { ...(doc.$where || {}) };
       for (const field of [
         'payment_correction_pending',
+        'cashregister_id',
         'payment_corrections',
         'payment_status',
         'paid_amount',
@@ -2285,8 +2304,8 @@ const processSale = async (
       }
       doc.set(updateData);
       // A counter hold can also add a tracked SKU while taking payment.
-      // Use the same atomic stock claim as a reviewed basket, without changing
-      // partial payments, table orders or edits to an already paid receipt.
+      // Also reserve the receiving shift for an unpaid hold or kitchen ticket.
+      // An edit cannot update a journal row that belongs to an earlier close.
       if (
         existingSale.sale_process === 'Hold' &&
         existingSale.payment_status === 'Unpaid' &&
@@ -2296,8 +2315,9 @@ const processSale = async (
         !existingSale.cashregister_id
       )
         resumingParked = true;
+      if (deferredPayment && data.register_id) resumingParked = true;
       if (resumingParked && (data.register_id || changes_items.length)) {
-        if (paymentStatus !== 'Paid' || !updateData.payment_mode)
+        if ((!deferredPayment && paymentStatus !== 'Paid') || !updateData.payment_mode)
           return { status: false, message: 'Collect full payment to complete this parked sale.' };
         settlement = await registerRepository.beginParkedCheckout({
           registerId: data.register_id,
@@ -2307,6 +2327,9 @@ const processSale = async (
           deviceId: context.deviceId,
           saleId: id,
           previous: existingSale.parked_checkout_attempt,
+          sourceProcess: deferredPayment ? existingSale.sale_process : undefined,
+          sourceRegisterId: deferredPayment ? existingSale.cashregister_id : undefined,
+          partial: paymentStatus === 'Partialy Paid',
           editToken: finishCaptainEdit?.token,
           stock: await require('./parked-sale-stock').plan(
             await BaseModel.getDb(),
@@ -2323,7 +2346,7 @@ const processSale = async (
             sales_id: new ObjectId(id),
             sale_no: existingSale.sales_id,
             date: mongo_date,
-            register_amount: salesTotalForDoc,
+            register_amount: registerEntry.register_amount,
             register_discount: sale_discount_amount,
             register_tax: sale_tax_amount,
             registerItems_return_total: 0,
@@ -2513,7 +2536,19 @@ const processSale = async (
     // Update Register (PHP lines 713 (Add), 781 (Edit))
     // On an ambiguous save, the register keeps its reservation until the
     // close workflow has checked the actual persisted sale.
-    if (settlement) await settlement.finish();
+    if (settlement) {
+      try {
+        await settlement.finish();
+      } catch {
+        return {
+          status: false,
+          stockUncertain: true,
+          savedNumber: salePrefixedId,
+          message:
+            'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.',
+        };
+      }
+    }
     if (checkout) {
       // A committed bill must not be charged again on a posting timeout.
       // The durable reservation also allows close to replay this publication.
