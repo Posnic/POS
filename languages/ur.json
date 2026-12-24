@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "پچھلی شاخ دستیاب نہیں۔ دوسری منتخب کریں۔",
+  "lang_login_branches_loading": "لوڈ ہو رہا ہے...",
+  "lang_login_branches_retry": "شاخوں کو لوڈ نہیں کر سکے - دوبارہ کوشش کریں۔",
+  "lang_login_no_branches": "کوئی شاخ دستیاب نہیں۔ منتظم سے رسائی لے کر صفحہ تازہ کریں۔",
   "lang_sales_save_quick_items": "ادائیگی کے بعد فوری فروخت کی نام والی اشیا محفوظ کریں",
   "lang_sales_save_quick_items_hint": "پہلے سے بند ہے۔ مکمل ادائیگی کے بعد صرف نئے نام شامل ہوتے ہیں۔",
   "lang_sl_box": "کنارہ",
