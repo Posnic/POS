@@ -125,7 +125,7 @@ async function select(req, text) {
       q
     );
   if (
-    req.body?.conversation_id &&
+    req?.body?.conversation_id &&
     (next ||
       switchTo ||
       /^(?:all categories|by category|அனைத்து வகைகள்|सभी श्रेणियाँ|todas las categorías)$/i.test(q))

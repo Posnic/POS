@@ -1962,20 +1962,31 @@ class AskPosnicController {
       if (platform.capabilityAllowed(preferences, 'help', req.user)) {
         const directory = require('../services/assist-directory');
         const answer = await directory.answer(req, question);
-        if (answer) {
+        const guide =
+          !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
+            ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
+                question,
+                preferences.response_language,
+                req.body?.client
+              )
+            : undefined;
+        if (answer || guide) {
           const conversation_id = await platform.saveMessage(
             req,
             req.body.conversation_id,
             'user',
             { question }
           );
-          const localized = await require('../services/ai-assist-feature-guides').localized(
-            req,
-            question,
-            preferences,
-            answer
-          );
+          const localized =
+            guide ||
+            (await require('../services/ai-assist-feature-guides').localized(
+              req,
+              question,
+              preferences,
+              answer
+            ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
+          if (guide) data.cloud_offer = 'signup';
           if (answer === directory.supportGuide) data.tool = 'support';
           await platform.saveMessage(req, conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });

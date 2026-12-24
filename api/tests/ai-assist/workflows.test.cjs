@@ -42042,6 +42042,31 @@ test('Portuguese stock valuation keeps price basis and refuses an unsupported su
   assert.notEqual(scoped.intent,'stock_valuation',scoped.answer);
   assert.doesNotMatch(scoped.answer,/21\.00/);
 });
+test('Community inventory help keeps manual steps short and separate from live figures',async()=>{
+  cloud=false;subscriptionState='community';
+  await item('PRIVATE',{available_quantity:0});
+  for(const [question,words] of [
+    ['What items have zero stock left right now?',/exactly 0/],
+    ['ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',/ठीक 0/],
+    ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?',/கொள்முதல்/],
+    ['Quais itens estão com exatamente zero no estoque agora?',/igual a 0/],
+    ['¿Qué artículos tienen exactamente cero existencias ahora?',/igual a 0/],
+    ['What products are at or below their reorder level right now?',/Low Stock/],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.equal(r.cloud_offer,'signup');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.match(r.answer,words);
+    assert.doesNotMatch(r.answer,/PRIVATE/);
+    assert(!r.presentation&&!r.proposal&&!r.action);
+  }
+  const guide=require('../../src/services/ai-assist-inventory-guide').inventoryGuide;
+  for(const question of ['Show stock valuation for category Drinks','Which items have zero stock in London?', 'How much stock was sold yesterday?']){
+    assert.equal(await guide(question),undefined,question);
+  }
+});
+
 test('current inventory wording keeps zero distinct from negative, threshold and stock value',async()=>{
   await setMode('read');
   await item('PAPER',{available_quantity:3,reorder_point:3,company_price:7,selling_price:11});
