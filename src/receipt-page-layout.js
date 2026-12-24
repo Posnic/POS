@@ -7,12 +7,16 @@
   function fitDocument(doc, options) {
     var receipt = doc.querySelector('.rd-document[data-receipt-design]');
     var format = receipt ? receipt.getAttribute('data-receipt-design') : options && options.roll;
-    if (!['58', '80', '112'].includes(format)) return null;
+    // Legacy 100 mm queues can carry an 80 or 112 template. The physical
+    // page must match the selected queue before measuring the wrapped text.
+    var fourInch = options && options.roll === '100';
+    if (fourInch) format = '100';
+    if (!['58', '80', '100', '112'].includes(format)) return null;
     // Thermal drivers address the print head, not the edge-to-edge roll.
     // Sending an 80 mm raster to a 72 mm (576-dot) head crops its right edge;
     // centring 72 mm content on that page adds another unwanted 4 mm offset.
     // The printer itself supplies the unprintable sides of the physical roll.
-    var width = { '58': 48, '80': 72, '112': 104 }[format];
+    var width = { '58': 48, '80': 72, '100': 100, '112': 104 }[format];
     if (format === '80' && options && options.rollDots === 512) width = 64;
     // Reflow the design before measuring height. A preview can switch back
     // to standard paper, so remove the previous constraint on every refit.
@@ -20,10 +24,12 @@
     if (headLimit) headLimit.remove();
     // Chromium rounds the paper box and glyph advances independently.
     // Leave half a millimetre inside the head for the rightmost amount.
-    if (receipt && format === '80') {
+    if (receipt && (format === '80' || fourInch)) {
       headLimit = doc.createElement('style');
       headLimit.id = 'rd-print-head-limit';
-      headLimit.textContent = '.rd-document[data-receipt-design="80"]{max-width:' + (width - 0.5) + 'mm!important;}';
+      headLimit.textContent = fourInch
+        ? '.rd-document[data-receipt-design]{box-sizing:border-box!important;width:99.5mm!important;max-width:99.5mm!important;margin:0!important}'
+        : '.rd-document[data-receipt-design="80"]{max-width:' + (width - 0.5) + 'mm!important;}';
       (doc.body || doc.head).appendChild(headLimit);
     }
     // Plain HTML slips have no designer marker. Constrain their containing
