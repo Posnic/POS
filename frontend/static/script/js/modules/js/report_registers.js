@@ -171,6 +171,15 @@ PosnicPro.registerreport = {
         PosnicPro.registerreport.registerreportTable(type);
     },
     registerdetailsTable: function (id) {
+        var report = PosnicPro.registerreport;
+        var request = (report.detailRequest || 0) + 1;
+        report.detailRequest = request;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var print = $('#register_summary_print').prop('hidden', true).prop('disabled', true).off('click.summary');
+        function current() {
+            return report.detailRequest === request && data.id === PosnicPro.record_id &&
+                branch === PosnicPro.local.get('branch_id_set');
+        }
         PosnicPro.appendReportTableBody('registerdetails');
         var table = $('#view_registerdetails');
         var current_page = table.data('current_page');
@@ -185,6 +194,7 @@ PosnicPro.registerreport = {
             data: data
         };
         PosnicPro.get(params, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
                 table.data('total', response.data.total);
                 table.data('total_pages', response.data.total_pages);
@@ -210,6 +220,17 @@ PosnicPro.registerreport = {
                 // Build Payment Tally dynamically
                 $('#view_payment_tally_tbody').empty();
                 var summary = response.data.reconciliation;
+                if (summary && response.data.details.register_status === 'Closed') {
+                    print.prop('hidden', false).prop('disabled', false).on('click.summary', function () {
+                        if (!current() || print.prop('disabled') || !$('#infobar-settings-sidebar-register-details').hasClass('sidebarview')) return;
+                        print.prop('disabled', true);
+                        PosnicPro.registers.printRegisterscreen(data.id, function () {
+                            if (!current() || !$('#infobar-settings-sidebar-register-details').hasClass('sidebarview')) return false;
+                            print.prop('disabled', false);
+                            return true;
+                        });
+                    });
+                }
                 var digits = summary ? summary.digits : 2;
                 if (summary) {
                     summary.rows.forEach(function (row) {
@@ -230,6 +251,7 @@ PosnicPro.registerreport = {
                 }
             }
         }, function (xhr) {
+            if (!current()) return;
             var response = jQuery.parseJSON(xhr.responseText);
             PosnicPro.alert(response.type, response.message);
         });
