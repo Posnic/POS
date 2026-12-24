@@ -1772,6 +1772,7 @@
         color:black; background:white; border:0; box-shadow:none; width:auto; padding:0; margin:0;
     }
     .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; max-width:none; }
+    .modern-sale .sandbox-receipt > section:focus { outline:none; }
     .modern-sale .sandbox-receipt::backdrop { background:none; }
 }
 .modern-sale #seller-selection .seller-search {

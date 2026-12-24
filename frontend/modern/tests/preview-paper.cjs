@@ -47,12 +47,13 @@ module.exports=async function previewPaper(page,{db}){
     const metrics=await page.$eval('.sandbox-receipt',el=>({
         clipped:[document.body,el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
             ['auto','scroll','hidden','clip'].includes(getComputedStyle(n).overflowY)).map(n=>n.tagName),
+        outline:getComputedStyle(el.querySelector('section')).outlineStyle,
         showFooter:getComputedStyle(el.querySelector('footer')).display!=='none'
     }));
     console.log('STATE paper layout',JSON.stringify(metrics));
     if(typeof page.pdf==='function')await page.pdf({path:folder+'/paper.pdf',format:'A5',printBackground:true});
     await page.emulateMediaType('screen');
-    assert.deepEqual(metrics,{clipped:[],showFooter:false});
+    assert.deepEqual(metrics,{clipped:[],outline:'none',showFooter:false});
     await key('Escape');
     await page.waitForFunction(()=>document.activeElement.id==='product-query');
     assert.equal(await sales.countDocuments(),1);
