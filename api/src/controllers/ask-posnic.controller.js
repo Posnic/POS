@@ -3622,6 +3622,17 @@ class AskPosnicController {
           conversation_id: conversationId,
           scope: { branch_id: String(model.branchId), as_of: new Date().toISOString() },
         };
+        const locale = require('../services/ai-assist-valuation-language').language(
+          question,
+          preferences.response_language,
+          req.body?.client
+        );
+        require('../services/ai-assist-inventory-guide').localizeCount(
+          data,
+          locale,
+          snapshot?.exact ? 'exact' : snapshot?.below ? 'below' : 'low',
+          data.presentation.stats[0][1]
+        );
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });

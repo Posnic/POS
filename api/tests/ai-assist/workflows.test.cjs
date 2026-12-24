@@ -42077,12 +42077,16 @@ test('current inventory wording keeps zero distinct from negative, threshold and
     'What items have zero stock left right now?', 'ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',
     'Quais produtos têm zero no estoque?', '¿Qué artículos tienen exactamente cero existencias ahora?']){
     const r=await ask(q);
+    if(q.startsWith('ठीक'))assert.match(r.answer,/शून्य.*1$/);
+    if(q.startsWith('Quais'))assert.match(r.answer,/estoque zerado.*1$/);
+    if(q.startsWith('¿'))assert.match(r.answer,/existencias en cero.*1$/);
     assert.equal(r.intent,'zero_stock',q);
     assert.deepEqual(r.presentation.rows,[['Drink NONE','NONE',0]]);
     assert.equal(require('../../src/services/ai-assist-stock-snapshot').zeroNow(q.replace('?',' except Paper?')),false);
   }
   const low=await ask('वर्तमान में अपने नए आदेश के थ्रेशहोल्ड पर या उसके नीचे वाले उत्पाद कौन से हैं?');
   assert.equal(low.intent,'low_stock');
+  assert.match(low.answer,/कम स्टॉक.*3$/);
   assert.match(JSON.stringify(low.presentation.rows),/PAPER/);
   for(const [q,basis,amount] of [
     ['खरीद मूल्य के आधार पर वर्तमान स्टॉक मूल्य क्या है?','cost','21.00'],

@@ -55,4 +55,38 @@ async function inventoryGuide(question, preference, client) {
   const guide = guides[locale] || guides.en;
   if (Object.hasOwn(guide, topic)) return guide[topic] + '\n' + guide.limit;
 }
-module.exports = { inventoryGuide };
+// Keep the full count from the report. The visible page may be shorter.
+const titles = {
+  hi: {
+    zero: 'शून्य स्टॉक वाले आइटम',
+    low: 'कम स्टॉक वाले आइटम',
+    below: 'रीऑर्डर स्तर से नीचे के आइटम',
+    exact: 'ठीक रीऑर्डर स्तर पर आइटम',
+  },
+  ta: {
+    zero: 'இருப்பு பூஜ்யமாக உள்ள பொருட்கள்',
+    low: 'இருப்பு குறைவான பொருட்கள்',
+    below: 'மறுஆர்டர் அளவுக்குக் கீழே உள்ள பொருட்கள்',
+    exact: 'மறுஆர்டர் அளவில் உள்ள பொருட்கள்',
+  },
+  es: {
+    zero: 'Artículos con existencias en cero',
+    low: 'Artículos con pocas existencias',
+    below: 'Artículos por debajo del punto de pedido',
+    exact: 'Artículos en el punto de pedido',
+  },
+  pt: {
+    zero: 'Produtos com estoque zerado',
+    low: 'Produtos com estoque baixo',
+    below: 'Produtos abaixo do ponto de reposição',
+    exact: 'Produtos no ponto de reposição',
+  },
+};
+
+function localizeCount(report, locale, topic, count) {
+  const title = titles[locale]?.[topic];
+  if (!title || !Number.isSafeInteger(count) || count < 0) return;
+  report.answer = title + ' · ' + count;
+}
+
+module.exports = { inventoryGuide, localizeCount };
