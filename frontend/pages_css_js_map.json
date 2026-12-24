@@ -291,11 +291,9 @@
             "static/script/js/core/ajax.js",
             "static/script/js/core/wording-profiles.js",
             "static/script/js/modules/js/customer_search.js",
-            "static/script/js/plugins/slick/slick.min.js",
             "static/script/js/plugins/select2/select2.min.js"
         ],
         "css": [
-            "static/style/plugins/slick/slick.css",
             "static/style/css/bootstrap.min.css",
             "static/style/plugins/select2/select2.css",
             "static/style/css/custom.css",

@@ -34,10 +34,23 @@ body.catalog-display {
 #list-item del { font-size:.8em; margin-inline-end:.5em }
 @media(max-width:720px) {
     #catalog-form { grid-template-columns:repeat(2,minmax(0,1fr)) }
-    #sales_new_item_name { grid-column:1/-1 }
+    #catalog-query { grid-column:1/-1 }
     #list-item { gap:10px }
     #list-item button { font-size:.95rem }
 }
 @media(max-width:300px) { #catalog-form, #list-item { grid-template-columns:minmax(0,1fr) } }
 #catalog-form input { width:100%; max-width:none }
 #catalog-form input::placeholder { color:var(--theme-text-muted); opacity:1 }
+
+#catalog-photo { display:block; width:100%; max-height:260px; object-fit:contain; border-radius:8px; margin:0 auto 12px }
+#catalog-photos { display:flex; gap:8px; overflow-x:auto }
+#catalog-photos button { min-width:48px; min-height:48px; border:1px solid var(--theme-border-color); background:var(--theme-card-bg) }
+#catalog-photos button[aria-pressed=true] { border-color:var(--theme-primary-color) }
+#view_item_details .close { position:relative; z-index:1; min-width:44px; min-height:44px }
+#view_item_details .modal-body { padding:12px }
+#view_item_details .button-list { margin:12px 0!important }
+@media(max-width:720px) {
+    #view_item_details .modal-body > div { padding:0 }
+    #view_item_details .card-body { padding:12px }
+    #catalog-photo { max-height:170px }
+}

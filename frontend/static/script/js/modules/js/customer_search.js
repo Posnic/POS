@@ -48,7 +48,7 @@ function catalogPrice(data) {
 }
 
 PosnicPro.customersearch = {
-    viewCustomerViewItem: function (id) {
+    viewCustomerViewItem: function (id, openerImage) {
         $('#view_item_details').modal('show');
         $('#item_view_discriptions,#item_view_discription').html('');
         var loader = $(".loader-customer-search-view");
@@ -76,7 +76,7 @@ PosnicPro.customersearch = {
                 $('.current-currency').text(currency);
                 $('#item_view_sellingprice').number(sellingPrice, catalogMoney?.currencyDigits ?? 2);
                 $('#item_view_sellingprice_discount').number(price, catalogMoney?.currencyDigits ?? 2);
-                if (data.available_quantity !== 0) {
+                if (data.track_inventory === false || Number(data.available_quantity) > 0) {
                     $('#available_stock_display').show();
                     $('#no_stock_display').hide();
                 } else {
@@ -86,73 +86,25 @@ PosnicPro.customersearch = {
                 var image_path = (data.image !== "item.svg") ? data.image : 'static/images/default/item.svg';
                 $('.customer_image_view').attr('src', image_path);
                 $('#item_view_category').text(data.category_name);
-                $('#item_view_discription').text(data.description);
+                $('#item_view_discription').text(data.description || '');
                 var htmlView = $('#item_view_discription').text();
                 $('#item_view_discriptions').text(htmlView);
 
-                //preview for image
-                var myobjFor = document.getElementById("item_display_preview_for");
-                myobjFor.remove();
-                var newDivFor = document.createElement("div");
-                newDivFor.id = "item_display_preview_for";
-                newDivFor.className = 'product-slider-box product-box-for';
-                var elementFor = document.getElementById("item_display_preview_for_parent");
-                elementFor.appendChild(newDivFor);
-
-                //preview for image
-                var myobjNav = document.getElementById("item_display_preview_nav");
-                myobjNav.remove();
-                var newDivNav = document.createElement("div");
-                newDivNav.id = "item_display_preview_nav";
-                newDivNav.className = 'product-slider-box product-box-nav';
-                var elementNav = document.getElementById("item_display_preview_nav_parent");
-                elementNav.appendChild(newDivNav);
-
-                $('#item_display_preview_for,#item_display_preview_nav').html('');
-                const images = data.multi_image?.length ? data.multi_image : [{name: image_path}];
-                for (const image of images) {
-                    for (const target of ['for','nav']) {
-                        const preview = $('<div class="product-preview">').appendTo('#item_display_preview_' + target);
-                        $('<img alt="" class="img-fluid">').attr('src',image.name || 'static/images/default/item.svg')
-                            .css({height:target === 'for' ? 270 : 40, objectFit:'contain'}).appendTo(preview);
-                    }
-                }
-                $('.product-box-for').slick({
-                    slidesToShow: 1,
-                    slidesToScroll: 1,
-                    arrows: false,
-                    fade: true,
-                    centerMode: true,
-                    draggable: false,
-                    asNavFor: '.product-box-nav',
-                    focusOnChange: true,
-                    autoplay: false,
-                });
-                $('.product-box-nav').slick({
-                    slidesToShow: 4,
-                    slidesToScroll: 1,
-                    asNavFor: '.product-box-for',
-                    dots: false,
-                    arrows: false,
-                    centerMode: true,
-                    draggable: false,
-                    focusOnSelect: true,
-                    autoplay: false,
-                    autoplaySpeed: 3000,
-                    responsive: [
-                        {
-                            breakpoint: 768,
-                            settings: {
-                                slidesToShow: 3
-                            }
-                        },
-                        {
-                            breakpoint: 480,
-                            settings: {
-                                slidesToShow: 2
-                            }
-                        }
-                    ]
+                const photo = document.getElementById('catalog-photo');
+                const choices = $('#catalog-photos').empty();
+                const sources = (data.multi_image || []).map(entry => entry.name || entry).filter(url => typeof url === 'string');
+                if (!sources.length) sources.push(image_path || openerImage || 'static/images/default/item.svg');
+                photo.onerror = () => { photo.onerror = null; photo.src = openerImage || 'static/images/default/item.svg'; };
+                photo.src = sources[0];
+                if (sources.length > 1) sources.forEach((url,index) => {
+                    const label = PosnicPro.i18n.t('lang_image','Image') + ' ' + (index + 1);
+                    const choice = $('<button type="button">').attr({'aria-label':label,'aria-pressed':index === 0})
+                        .on('click',()=>{
+                            photo.src = url;
+                            choices.children().attr('aria-pressed','false');
+                            choice.attr('aria-pressed','true');
+                        }).appendTo(choices);
+                    $('<img alt="" width="40" height="40">').attr('src',url).appendTo(choice);
                 });
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -210,7 +162,7 @@ $(document).ready(function () {
 
 $(function () {
     const form = document.getElementById('catalog-form');
-    const field = document.getElementById('sales_new_item_name');
+    const field = document.getElementById('catalog-query');
     const low = document.getElementById('catalog-low');
     const high = document.getElementById('catalog-high');
     const list = document.getElementById('list-item');
@@ -238,7 +190,7 @@ $(function () {
         button.append(price);
         button.onclick = () => {
             opener = button;
-            PosnicPro.customersearch.viewCustomerViewItem(item._id);
+            PosnicPro.customersearch.viewCustomerViewItem(item._id,image.src);
         };
         return button;
     }

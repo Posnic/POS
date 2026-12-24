@@ -6,7 +6,7 @@ module.exports=async function catalogDisplay(page,{db}){
     const pastry=await items.findOne({name:'Danish Pastry'});
     assert.ok(pastry);
     await page.goto(origin+'/public/customersearch.html',{waitUntil:'domcontentloaded'});
-    const query='#sales_new_item_name';
+    const query='#catalog-query';
     const loaded=count=>page.waitForFunction(n=>document.querySelectorAll('#list-item button').length===n &&
         !document.querySelector('#list-item').hasAttribute('aria-busy'),{timeout:10000},count);
     const snap=async name=>{
@@ -19,7 +19,7 @@ module.exports=async function catalogDisplay(page,{db}){
         await page.evaluate(()=>Promise.all([...document.images].filter(el=>el.offsetWidth).map(el=>el.decode().catch(()=>{}))));
         await snap('catalog-'+width);
         assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
-            document.querySelector('#sales_new_item_name').offsetWidth>=innerWidth*.5),true);
+            document.querySelector('#catalog-query').offsetWidth>=innerWidth*.5),true);
     }
     console.log('STATE product list four visible, widths passed');
     await page.focus(query);
@@ -27,6 +27,7 @@ module.exports=async function catalogDisplay(page,{db}){
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('#customer_item_name')?.innerText==='Danish Pastry',{timeout:6500});
     await new Promise(resolve=>setTimeout(resolve,400));
+    await page.waitForFunction(()=>document.querySelector('#catalog-photo').naturalWidth>0,{timeout:6500});
     await snap('detail');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#list-item button:focus',{timeout:6000});

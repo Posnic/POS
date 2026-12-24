@@ -29,13 +29,13 @@
 
 <body class="catalog-display">
     <div class="catalog-head">
-        <strong class="lang_posnic">Posnic</strong>
-        <span class="lang_customersearch_title">Catalog Display</span>
+        <strong data-t="lang_posnic">Posnic</strong>
+        <span data-t="lang_customersearch_title">Catalog Display</span>
     </div>
     <section class="catalog-content" role="main">
         <h1><span data-t="lang_products">Products</span> <span id="view_customersearch_total" aria-live="polite"></span></h1>
         <form id="catalog-form" role="search">
-            <input id="sales_new_item_name" type="search" placeholder="Search products" data-t-placeholder="lang_search_products"
+            <input id="catalog-query" type="search" placeholder="Search products" data-t-placeholder="lang_search_products"
                 aria-label="Search products" data-t-aria-label="lang_search_products" autocomplete="off">
             <button type="button" id="price-toggle" aria-expanded="false" aria-controls="catalog-range">
                 <span data-t="lang_selling_price">Selling Price</span> <span aria-hidden="true">▾</span>
@@ -47,7 +47,7 @@
             </select>
             <div id="catalog-range" hidden>
                 <label><span data-t="lang_from">From</span> <input id="catalog-low" type="number" min="0" step="any" inputmode="decimal"></label>
-                <label><span data-t="lang_to">To</span> <input id="catalog-high" type="number" min="0" step="any" inputmode="decimal"></label>
+                <label><span data-t="lang_to">to</span> <input id="catalog-high" type="number" min="0" step="any" inputmode="decimal"></label>
                 <button type="submit" data-t="lang_apply">Apply</button>
             </div>
         </form>
@@ -77,14 +77,8 @@
                                 <div class="row">
                                     <div class="col-lg-6 col-xl-5" id="list_scroll_image">
 
-                                        <div class="product-slider-box product-box-for" id="item_display_preview_for">
-                                        </div>
-                                        <div id="item_display_preview_for_parent"></div>
-
-                                        <div class="product-slider-box product-box-nav" id="item_display_preview_nav">
-                                        </div>
-                                        <div id="item_display_preview_nav_parent"></div>
-
+                                        <img id="catalog-photo" alt="">
+                                        <div id="catalog-photos"></div>
                                     </div>
                                     <div class="col-lg-6 col-xl-7">
                                         <p><span class="badge badge-light font-16" id="item_view_category"></span></p>
