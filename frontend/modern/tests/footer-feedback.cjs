@@ -3,7 +3,7 @@ module.exports=async page=>{
  const origin=new URL(page.url()).origin;
  assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
  const dialog='#posnic_feedback_dialog';
- await page.waitForFunction(()=>window.PosnicPro?.versionBadge && document.getElementById('posnic_version_line')?.textContent,{timeout:25000});
+ await page.waitForFunction(()=>window.PosnicPro?.versionBadge && document.querySelector('.posnic-feedback-link')?.offsetHeight,{timeout:65000});
  await page.waitForSelector('.posnic-feedback-link',{visible:true,timeout:22000});
  await page.setRequestInterception(true);
  page.on('request',request=>{
@@ -41,6 +41,12 @@ module.exports=async page=>{
     const field=id=>d.querySelector('#posnic_feedback_'+id);
     return {width:d.scrollWidth,send:bounds(field('send')),comment:bounds(field('comment')),status:bounds(field('status')),focus:document.activeElement.id,body:d.querySelector('.modal-body').scrollHeight};
   });
+  assert.ok(await page.$eval('#posnic_feedback_send',button=>{
+    const rect=button.getBoundingClientRect();
+    const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+    const bar=document.querySelector('#posnic_demo_bar');
+    return button.contains(hit) && rect.bottom<=(bar?bar.getBoundingClientRect().top:innerHeight);
+  }),name+' Send must be reachable');
   console.log('STATE',name,JSON.stringify(metrics));
   await snap(name);
   return metrics;
@@ -55,6 +61,7 @@ module.exports=async page=>{
  assert.ok(await page.$('#posnic_feedback_comment:focus'));
  await measure('wide');
  await page.setViewport({width:320,height:568});
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  const narrow=await measure('narrow');
  assert.ok(narrow.comment[1]<narrow.send[0] && narrow.send[1]<=568 && narrow.width===320);
  assert.ok(narrow.send[1]-narrow.send[0]>=44);

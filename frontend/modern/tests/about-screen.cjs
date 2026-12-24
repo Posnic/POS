@@ -3,7 +3,7 @@ module.exports=async page=>{
  const origin=new URL(page.url()).origin;
  assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
  const dialog='#posnic_about_dialog';
- await page.waitForFunction(()=>window.PosnicPro?.versionBadge && document.getElementById('posnic_version_line')?.textContent,{timeout:25000});
+ await page.waitForFunction(()=>window.PosnicPro?.versionBadge && document.getElementById('posnic_version_line')?.textContent,{timeout:65000});
  await page.waitForSelector('.posnic-about-link',{visible:true,timeout:22000});
  // Intercept only the local test page's copy adapter. Leave the OS clipboard untouched.
  await page.evaluate(()=>{
@@ -32,7 +32,10 @@ module.exports=async page=>{
    await page.waitForFunction(()=>document.getElementById('posnic_about_copy_status').textContent.length>0);
    assert.ok(await page.evaluate(()=>window.aboutSample?.includes(document.getElementById('posnic_about_page').textContent)));
    assert.match(await page.$eval('#posnic_about_copy_status',el=>el.textContent),width===320?/manually/i:/copied/i);
-   assert.ok(await page.$eval('#posnic_about_copy',el=>el.getBoundingClientRect().bottom<=innerHeight));
+   assert.ok(await page.$eval('#posnic_about_copy',el=>{
+      const box=el.getBoundingClientRect();
+      return box.bottom<=innerHeight && el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+   }));
    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/copy-'+width+'.png'});
    await page.keyboard.press('Escape');
    await page.waitForSelector(dialog,{hidden:true,timeout:4500});

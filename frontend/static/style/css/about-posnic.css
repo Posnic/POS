@@ -108,6 +108,21 @@
 
 #posnic_feedback_dialog [hidden] { display:none!important }
 #posnic_feedback_status:focus-visible { outline:2px solid currentColor; outline-offset:1px }
+/* Use the actual modal viewport below the desktop controls and above the demo disclosure. */
+body.modal-open:has(:is(#posnic_about_dialog,#posnic_feedback_dialog).show) #posnic-desktop-fab {
+    visibility:hidden;
+}
+:is(#posnic_about_dialog,#posnic_feedback_dialog) {
+    height:calc(100% - var(--titlebar-h,0px) - var(--posnic-demo-height,0px));
+}
+:is(#posnic_about_dialog,#posnic_feedback_dialog) .modal-dialog {
+    display:flex; align-items:center; margin-block:8px; height:calc(100% - 16px);
+    min-height:0; max-height:none;
+}
+:is(#posnic_about_dialog,#posnic_feedback_dialog) .modal-dialog::before { display:none }
+:is(#posnic_about_dialog,#posnic_feedback_dialog) .modal-content { max-height:100% }
+:is(#posnic_about_dialog,#posnic_feedback_dialog) .modal-body { min-height:0; overflow-y:auto }
+:is(#posnic_about_dialog,#posnic_feedback_dialog) :is(.modal-header,.modal-footer) { flex-shrink:0 }
 @media print {
     .posnic-app-footer, #posnic_about_dialog, #posnic_feedback_dialog { display: none !important; }
 }
