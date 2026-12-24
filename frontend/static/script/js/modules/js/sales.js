@@ -371,7 +371,8 @@ PosnicPro.sales = {
             }
             if (channel === 'whatsapp') {
                 PosnicPro.sales.showWhatsAppReceipt(id, to, '');
-                $('#customer_sms_message').val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + number);
+                $('#customer_sms_message').attr('rows', response.data.savingsCaption ? 9 : 7).val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + number +
+                    (response.data.savingsCaption ? '\n\n' + response.data.savingsCaption : ''));
             } else {
                 PosnicPro.sales.showSMS(id, to, '');
             }
@@ -410,6 +411,19 @@ PosnicPro.sales = {
             }
             var sale = response.data;
             PosnicPro.sales.showWhatsAppReceipt(id, sale.customer_phone || '', sale.customer_name || '');
+            var design = window.PosnicReceiptDesign;
+            var digits = sale.currencyDigits ?? sale.currency_digits;
+            if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
+            var summary = design?.saleSavings?.(sale, sale.print_savings, digits);
+            if (summary) {
+                var unit = sale.currencyCode || sale.currency_code || sale.currency_type || PosnicPro.local.get('currencySign') || '';
+                var caption = design.savingsText(summary,
+                    function (v) { return (unit + ' ' + Number(v).toFixed(digits)).trim(); },
+                    function (key, fallback) { return PosnicPro.i18n.t(key, fallback); }, sale);
+                $('#customer_sms_message').attr('rows', 9).val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' +
+                    (sale.sales_id || '') + '\n\n' + caption + '\nPayment status: ' + (sale.payment_status || ''));
+                return;
+            }
             var lines = (sale.items || []).map(function (item) {
                 return item.item_quantity + ' x ' + item.item_name + ': ' + item.total_amount;
             });
@@ -487,7 +501,7 @@ PosnicPro.sales = {
         if (!$('#customer_sms_message').length) {
             $('#sms_form .modal-footer').before('<div class="form-group px-3" id="whatsapp_receipt_message_group"><label for="customer_sms_message"><lang class="lang_receipt_message">Receipt message</lang></label><textarea class="form-control" id="customer_sms_message" rows="7"></textarea><p class="small text-muted mt-2">Your linked phone sends the bill as a PDF attachment. API senders include a link to view and download the bill.</p></div>');
         }
-        $('#customer_sms_message').val('');
+        $('#customer_sms_message').attr('rows', 7).val('');
         
         $('#smsModal').modal('show');
         $('#smsModal .modal-title .lang_autosmsaftersales_title').text(PosnicPro.i18n.t('lang_autowhatsappaftersales_title', 'WhatsApp Receipt'));
