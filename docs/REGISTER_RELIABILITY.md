@@ -14,6 +14,8 @@ Only permitted roles may view financial reports or adjust a till. A manager over
 
 ## Reconciliation
 
+After a Captain payment retry, verify that any later refund still appears once. Check the remaining cash and card amounts separately. If the original payment replaces the refund in an older installation, preserve the payment and return receipts and ask a manager to reconcile the shift. Never add a second refund to offset a reporting error.
+
 If a refund stops unexpectedly, check its receipt and the register before paying again. On standalone installations, a close attempt can finish a missing register entry when the completed refund matches the reserved shift, invoice, operator, amount and settlement ID. The shift remains open. Refresh the register, check the tender breakdown, recount and confirm again. This step records who restored the posting and when. If the pending refund warning remains, preserve the session and ask a manager to reconcile the receipt, stock and cash. Older reservations without proof and incomplete returns stay blocked. Never issue the refund again to remove a warning.
 
 When recording a payment from Invoices at the counter, confirm the outlet and open shift before receiving money. Record only the amount received now and choose the actual tender. A collection changes receipts for this shift without creating another sale or changing the original shift. Do not enter a second paid-in. A wallet debit uses existing funds. A remote payment with no drawer attribution stays outside the shift. If a legacy customer balance adjustment or expense has no tender field, record a separate paid-in or paid-out only when physical cash moves.
