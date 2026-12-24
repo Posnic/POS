@@ -54,6 +54,16 @@ module.exports=async(page,{db})=>{
             await press(key);
             await page.keyboard.up('Alt');
         };
+        await press('F2');
+        await page.keyboard.sendCharacter('Croissant');
+        await press('Enter');
+        await page.waitForSelector('#kb-save:enabled');
+        assert.equal(await page.$eval('#parked',el=>el.disabled),true);
+        await chord('p');
+        assert.equal(await page.$('#parked-list[open]'),null);
+        assert.equal(await page.$$eval('.lines>div',lines=>lines.length),1);
+        await page.click('.lines>div>button:first-of-type');
+        await page.waitForSelector('#parked:enabled');
         await chord('p');
         await waitCount(20);
         await press('Escape');
