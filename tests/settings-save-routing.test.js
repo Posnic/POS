@@ -22,7 +22,7 @@ function setup() {
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged', 'checkoutChanges', 'checkoutChoices', 'receiptPreferenceChanges']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -208,5 +208,61 @@ test('the labelled AI Assist switch updates both legacy flags and refreshes only
         p.settings.saveModulesTab();
         complete({type:'success'});
         assert.deepEqual(updates,[true,false,true]);
+    } finally { h.dom.window.close(); }
+});
+
+test('Core saves leave feature selections to the separate Features form', () => {
+    const h = setup();
+    try {
+        const settings = h.w.PosnicPro.settings;
+        settings._featuresDirty = true;
+        settings.updateCommonSetting('Core Settings saved');
+        const data = h.requests[0].data;
+        const ids = source.split('_moduleToggleIds: [')[1].split(']')[0];
+        for (const key of h.w.eval('[' + ids + ']')) {
+            if (!['staff_tips_enable','staff_roster_enable','pl_include_cashbook'].includes(key))
+                assert.equal(Object.hasOwn(data,key), false, key);
+        }
+        assert.equal(settings._featuresDirty,true);
+    } finally { h.dom.window.close(); }
+});
+
+test('inventory settings clear previously checked controls on branch change', () => {
+    const h = setup();
+    try {
+        const { $, w } = h;
+        $('body').append('<input type="checkbox" id="stock_management"><input type="checkbox" id="stock_log_management">');
+        const lines = source.split('\n').filter(line => /^(?:.*)data\.stock_management(?:_log)? === true/.test(line));
+        assert.equal(lines.length, 2);
+        const load = w.Function('data', lines.join('\n'));
+        for (const value of [true, false, 'true', 'false']) {
+            load({ stock_management: value, stock_management_log: value });
+            for (const id of ['stock_management', 'stock_log_management']) {
+                assert.equal($('#' + id).prop('checked'), String(value) === 'true');
+            }
+        }
+    } finally { h.dom.window.close(); }
+});
+
+test('tracking changes refresh the current inventory menu after updating its cache', () => {
+    const h = setup();
+    try {
+        const p = h.w.PosnicPro;
+        const start = source.indexOf('let generalSettings;', source.indexOf('    updateCommonSetting: function ('));
+        const end = source.indexOf("if (response.type !== 'success' || !done)", start);
+        assert.ok(start > 0 && end > start);
+        const apply = h.w.Function('was','trackInventory','checkoutPolicy','checkoutChanges',source.slice(start, end).trim().slice(0,-1));
+        let saved = JSON.stringify({stock_management:false, module_mobile_pos_enable:true});
+        const observed = [];
+        p.features = { keepFirstRunFlag: () => true };
+        p.local.set = (key, value) => { if (key === 'general_settings') saved = value; };
+        h.$('body').append('<li id="inventoryCountsModule" style="display:none"></li>');
+        p.quickstock = { refresh: () => observed.push(JSON.parse(saved).stock_management) };
+        for (const value of [false, true, true, false]) {
+            apply({general:saved}, value);
+            assert.equal(h.$('#inventoryCountsModule').css('display') !== 'none', value);
+        }
+        assert.deepEqual(observed, [true,false]);
+        assert.equal(JSON.parse(saved).module_mobile_pos_enable,true);
     } finally { h.dom.window.close(); }
 });

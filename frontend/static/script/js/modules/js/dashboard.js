@@ -983,29 +983,28 @@ PosnicPro.dashboard.demoKindLabel = function (kind) {
     return kind;
 };
 PosnicPro.dashboard.loadDemoCard = function () {
-    PosnicPro.demoSamples.load(function (status) {
-        if (!status || !status.on || !(Number(status.total) > 0)) {
-            $('#demo_data_card').hide();
-            PosnicPro.demoSamples.paint();
-            return;
-        }
-        if (!PosnicPro.demoSamples.showable()) {
-            $('#demo_data_card').hide();
-            PosnicPro.demoSamples.paint();
-            return;
-        }
-        var counts = status.counts || {};
-        var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
-            var n = Number(counts[kind]) || 0;
-            if (!n) { return ''; }
-            return '<span class="demo-count"><strong>' + n + '</strong> '
-                + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
-        }).join('');
-        $('#demo_data_card_counts').html(html);
-        $('#demo_data_card').show();
-        /* The card and the line say the same thing; only one of them at a time. */
+    PosnicPro.demoSamples.load(function () {
         PosnicPro.demoSamples.paint();
     });
+};
+PosnicPro.dashboard.renderDemoCard = function (status) {
+    if (!status || !status.on || !(Number(status.total) > 0)) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    if (!PosnicPro.demoSamples.showable()) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    var counts = status.counts || {};
+    var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
+        var n = Number(counts[kind]) || 0;
+        if (!n) { return ''; }
+        return '<span class="demo-count"><strong>' + n + '</strong> '
+            + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
+    }).join('');
+    $('#demo_data_card_counts').html(html);
+    $('#demo_data_card').show();
 };
 $(document).on('click', '#demo_card_remove', function () {
     PosnicPro.demoSamples.remove();

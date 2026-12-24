@@ -214,6 +214,10 @@ function savedOrderSetup() {
   load('PosnicPro.sales', 'addSalesLineItems');
   sales.parkedMenu = {};
   load('PosnicPro.sales.parkedMenu', 'paidOnResume');
+  const mount = source.indexOf('PosnicPro.sales.mountSalesperson = function');
+  const barcode = source.indexOf('PosnicPro.sales.addByBarcode = function', mount);
+  assert.ok(mount >= 0 && barcode > mount);
+  win.eval(source.slice(mount, barcode));
   load('PosnicPro.sales.recentMenu', 'editItems');
   load('PosnicPro.sales.calculation', 'salesTableRowCart');
   load('PosnicPro.sales.calculation', 'extraDiscoundCalculation');

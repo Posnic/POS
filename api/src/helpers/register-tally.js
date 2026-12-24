@@ -49,6 +49,8 @@ function tally(session, money) {
       add(key, amount(entry.register_amount));
     }
   }
+  for (const receipt of session.invoice_collections || [])
+    add(tender(receipt.method), amount(receipt.amount));
   add('cash', amount(session.opening_float ?? 0));
   for (const move of movements(session)) {
     add('cash', amount(move.cashin_amount ?? 0));
@@ -96,6 +98,10 @@ function reconciliation(session) {
     units(session.opening_float ?? 0) -
     cashIn +
     cashOut;
+  const collections = (session.invoice_collections || []).reduce(
+    (sum, row) => sum + units(row.amount),
+    0
+  );
   const sales = session.register_sales || [];
   const refunds = sales.reduce((sum, sale) => sum + units(sale.registerItems_return_total ?? 0), 0);
   return {
@@ -106,17 +112,23 @@ function reconciliation(session) {
     net: major(net),
     received: major(net + refunds),
     refunds: major(refunds),
-    total: major(net + pending),
+    total: major(net + pending - collections),
+    ...(collections ? { collections: major(collections) } : {}),
     transactions: sales.length,
   };
 }
 
 function movements(session) {
-  return (
-    session.cashInOutDetail ?? [
-      { cashin_amount: session.cashin_amount, cashout_amount: session.cashout_amount },
-    ]
-  );
+  // A detailed journal supersedes the old aggregate fields, including when empty.
+  if (session.cashInOutDetail != null) return session.cashInOutDetail;
+  if (session.cashin_amount == null && session.cashout_amount == null) return [];
+  return [
+    {
+      legacy_summary: true,
+      cashin_amount: session.cashin_amount ?? 0,
+      cashout_amount: session.cashout_amount ?? 0,
+    },
+  ];
 }
 
 // Each close contributes its own cash snapshot. Never allocate a split invoice
@@ -131,6 +143,7 @@ function rangeSummary(sessions) {
     opening = 0,
     cashIn = 0,
     cashOut = 0,
+    collections = 0,
     transactions = 0,
     refunds = 0;
   const amounts = new Map();
@@ -153,7 +166,8 @@ function rangeSummary(sessions) {
     refunds += units(summary.refunds);
     transactions += summary.transactions;
     for (const row of summary.rows) add(row.method, units(row.expected));
-    add('pending', units(summary.total) - units(summary.net));
+    collections += units(summary.collections || 0);
+    add('pending', units(summary.total) - units(summary.net) + units(summary.collections || 0));
   }
   add('cash', -opening - cashIn + cashOut);
   const labels = { cash: 'Cash', card: 'CreditCard', cheque: 'Cheque', pending: 'Pending' };
@@ -163,6 +177,7 @@ function rangeSummary(sessions) {
       expected_cash: major(expected),
       counted_amount: counted === null ? null : major(counted),
       difference: counted === null ? null : major(counted - expected),
+      ...(collections ? { collections: major(collections) } : {}),
       transactions,
       refunds: major(refunds),
       digits: money.currencyDigits,
@@ -175,4 +190,4 @@ function rangeSummary(sessions) {
   };
 }
 
-module.exports = { tender, tally, reconciliation, rangeSummary };
+module.exports = { tender, tally, movements, reconciliation, rangeSummary };

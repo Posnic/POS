@@ -39,18 +39,34 @@ PosnicPro.registerreport = {
             $('#register_upgrade').hide();
         }
     },
+    reportError: function (container, retry) {
+        var notice = $('<div class="alert alert-danger register-report-error" role="alert"></div>');
+        $('<span>').text(PosnicPro.i18n.t('lang_could_not_load_the_report', 'Could not load the report.')).appendTo(notice);
+        $('<button type="button" class="btn btn-outline-danger btn-sm ml-2"></button>')
+            .text(PosnicPro.i18n.t('lang_retry', 'Retry')).one('click', retry).appendTo(notice);
+        notice.prependTo(container);
+    },
     registerreportTable: function (type) {
+        var report = PosnicPro.registerreport;
+        var request = (report.listRequest || 0) + 1;
+        report.listRequest = request;
+        report.listReady = null;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var loader = $('#registerreport_new .loader-register-report');
+        var table = $('#view_registerreport');
+        loader.find('.loadingSpinner,.register-report-error').remove();
+        table.children('tbody').empty();
+        $('#registerreport_new .reportregister_header,#reportregister_img_hide,#registerreport_new .reportregister_norecord').hide();
+        $('#registerreport_exportbtn').prop('disabled', true);
         var registerId = $("#register_report_value").val() ? $("#register_report_value").val().toString() : '';
         if (registerId !== '') {
-            var loader = $(".loader-register-report");
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            var busy = $("<div class='loadingSpinner'></div>").appendTo(loader);
             PosnicPro.appendReportTableBody('registerreport');
             var daterange = $(".view_register_report_daterange").val();
             var $dateFilter = $('.view_registerreport_date_filter_value').empty();
             $('<span class="field-value-color"><lang class="lang_date_range">Date Range</lang></span>').appendTo($dateFilter);
             $dateFilter.append(document.createTextNode(' : ' + daterange)).addClass('date-filter-border').show();
             var fields = daterange.split('-');
-            var table = $('#view_registerreport');
             if (type === 'registerreportexport') {
                 var per_page = table.data('total');
             } else {
@@ -66,20 +82,29 @@ PosnicPro.registerreport = {
                 ending_date: fields[1],
                 register: register_value
             };
+            function current() {
+                if (report.listRequest !== request) return false;
+                return branch === PosnicPro.local.get('branch_id_set') &&
+                    String($('#register_report_value').val() || '') === registerId &&
+                    $('.view_register_report_daterange').val() === daterange;
+            }
+            function failed() {
+                busy.remove();
+                if (!current()) return;
+                report.reportError(loader, function () {
+                    if (current()) report.registerreportTable();
+                });
+            }
             var params = {
+                timeout: 20000,
                 url: 'registers/registerReportTable',
                 data: data
             };
             PosnicPro.get(params, function (response) {
-                loader.find(".loadingSpinner:first").remove();
-                if (response.type === 'success') {
-                    (response.data.total > 0) ? $('#registerreport_exportbtn').removeAttr('disabled') : $('#registerreport_exportbtn').attr('disabled', 'disabled');
-                    let countedAmount = 0;
-                    if (response.data.list && response.data.list[0] && response.data.list[0].countedAmount) {
-                        $(response.data.list[0].countedAmount).each(function (key, val) {
-                            countedAmount += val.value;
-                        });
-                    }
+                busy.remove();
+                if (!current()) return;
+                if (response?.type === 'success' && Array.isArray(response.data?.list)) {
+                    $('#registerreport_exportbtn').prop('disabled', !response.data.total || PosnicPro.local.get('userplan') === 'free');
                     if (type !== 'registerreportexport') {
                         table.data('total', response.data.total);
                         table.data('total_pages', response.data.total_pages);
@@ -98,20 +123,11 @@ PosnicPro.registerreport = {
                             $('#reportregister_img_hide,.reportregister_norecord').hide();
                             $('.reportregister_header').show();
                         }
-                        var row_total = (table.data('current_page') - 1) * table.data('per_page') + 1;
+                        var row_total = response.data.list.length ? (table.data('current_page') - 1) * table.data('per_page') + 1 : 0;
                         $('#view_registerreport_page_total').text(row_total);
-                        var page_totals = (table.data('current_page') - 1) * table.data('per_page');
+                        var page_totals = row_total ? row_total - 1 : 0;
                         $('#view_registerreport_page_perpage_total').text(page_totals + response.data.list.length);
                         var currency = PosnicPro.local.get('currencySign');
-                        var payment_detail = response.data.data;
-                        var pendingtotal = 0;
-                        var total = 0;
-                        for (var j = 0; j < payment_detail.length; j++) {
-                            if (payment_detail[j].payment_mode === 'Pending') {
-                                pendingtotal += payment_detail[j].sale_total;
-                            }
-                            total += payment_detail[j].sale_total;
-                        }
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
@@ -120,10 +136,24 @@ PosnicPro.registerreport = {
                             if (row.close_date) {
                                 closeDate = PosnicPro.convertDate(row.close_date);
                             }
-                            let trow = '<tr> <td scope="row">' + row_no + '</td> <td><a href="#/registerreport/' + row.id + '/details"><i data-toggle="tooltip" class="table_model_item">' + row.register_name + '</i></a></td> <td>' + openDate + '</td> <td>' + closeDate + '</td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.opening_float + '</span></td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.register_amount + '</span></td></tr>';
-                            $('#view_registerreport').children('tbody').append(trow);
-                            table.children('tbody').children('tr').last().find('span.number').number(true, row.digits ?? 2);
+                            // The report toolbar exports these cells. Never turn an absent count into zero.
+                            var line = $('<tr>');
+                            $('<td scope="row">').text(row_no).appendTo(line);
+                            var details = $('<a>').attr('href', '#/registerreport/' + row.id + '/details')
+                                .append($('<i class="table_model_item">').text(row.register_name));
+                            $('<td>').append(details).appendTo(line);
+                            $('<td>').text(openDate).appendTo(line);
+                            $('<td>').text(closeDate).appendTo(line);
+                            var card = (row.tenders || []).find(function (item) { return item.method === 'card'; });
+                            [row.opening_float, row.register_amount, row.counted_cash, row.difference, card?.expected]
+                                .forEach(function (amount) {
+                                    var cell = $('<td class="text-right text-nowrap">').appendTo(line);
+                                    if (amount == null) cell.text('—');
+                                    else cell.text(currency + ' ' + Number(amount).toFixed(row.digits ?? 2));
+                                });
+                            table.children('tbody').append(line);
                         }
+                        report.listReady = current;
                     } else {
                         var registerreport = [];
                         data = response.data.list;
@@ -142,13 +172,9 @@ PosnicPro.registerreport = {
                         PosnicPro.registerreport.registerreportTable();
                     }
                 } else {
-                    loader.find(".loadingSpinner:first").remove();
-                    PosnicPro.alert(response.type, response.message);
+                    failed();
                 }
-            }, function (xhr) {
-                var response = jQuery.parseJSON(xhr.responseText);
-                PosnicPro.alert(response.type, response.message);
-            });
+            }, failed);
         } else {
             $("#register_report_value").focus();
         }
@@ -158,6 +184,28 @@ PosnicPro.registerreport = {
         PosnicPro.registerreport.registerreportTable(type);
     },
     registerdetailsTable: function (id) {
+        var report = PosnicPro.registerreport;
+        var request = (report.detailRequest || 0) + 1;
+        report.detailRequest = request;
+        var branch = PosnicPro.local.get('branch_id_set');
+        var sidebar = $('#infobar-settings-sidebar-register-details');
+        sidebar.find('.register_view_name').empty();
+        var pane = sidebar.find('.loader-register');
+        pane.children('.register-report-error,.loadingSpinner').remove();
+        var body = pane.find('.slider-modal-body').prop('hidden', true);
+        var busy = $('<div class="loadingSpinner"></div>').prependTo(pane);
+        function failed() {
+            busy.remove();
+            if (!current()) return;
+            report.reportError(pane, function () {
+                if (current()) report.registerdetailsTable();
+            });
+        }
+        var print = $('#register_summary_print').prop('hidden', true).prop('disabled', true).off('click.summary');
+        function current() {
+            return report.detailRequest === request && data.id === PosnicPro.record_id &&
+                branch === PosnicPro.local.get('branch_id_set');
+        }
         PosnicPro.appendReportTableBody('registerdetails');
         var table = $('#view_registerdetails');
         var current_page = table.data('current_page');
@@ -168,11 +216,15 @@ PosnicPro.registerreport = {
             id: PosnicPro.record_id
         };
         var params = {
+            timeout: 20000,
             url: 'registers/registerSaleDetails',
             data: data
         };
         PosnicPro.get(params, function (response) {
-            if (response.type === 'success') {
+            busy.remove();
+            if (!current()) return;
+            if (response?.type === 'success' && response.data?.details && Array.isArray(response.data.list)) {
+                body.prop('hidden', false);
                 table.data('total', response.data.total);
                 table.data('total_pages', response.data.total_pages);
                 table.data('current_page', response.data.current_page);
@@ -180,16 +232,16 @@ PosnicPro.registerreport = {
                 PosnicPro.paging(response.data.total_pages, response.data.current_page);
                 table.children('tbody').text('');
                 $('#view_registerdetails_total,.register_details_noofsale').text(response.data.total);
-                var row_total = (table.data('current_page') - 1) * table.data('per_page') + 1;
-                $('#view_registerdetails_page_total').text(row_total);
-                var page_totals = (table.data('current_page') - 1) * table.data('per_page');
-                $('#view_registerdetails_page_perpage_total').text(page_totals + response.data.list.length);
+                var count = response.data.list.length;
+                var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
+                $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
+                $('#view_registerdetails_page_perpage_total').text(offset + count);
                 var currency = PosnicPro.local.get('currencySign');
-                $('.register_view_user').html(response.data.details.current_user);
-                $('.register_view_name').html(response.data.details.register_name);
-                $('.register_view_branch').html(response.data.details.branch_name);
-                $('.register_view_opening').html(response.data.details.register_opendate);
-                $('.register_view_closing').html(response.data.details.register_closedate);
+                $('.register_view_user').text(response.data.details.current_user);
+                $('.register_view_name').text(response.data.details.register_name);
+                $('.register_view_branch').text(response.data.details.branch_name);
+                $('.register_view_opening').text(response.data.details.register_opendate);
+                $('.register_view_closing').text(response.data.details.register_closedate);
                 $('.register_view_status').text(response.data.details.register_status);
                 $('.view_register_reason').text(response.data.details.closing_reason || '—');
                 $('#register_payment_mode').children('tbody').text('');
@@ -197,13 +249,24 @@ PosnicPro.registerreport = {
                 // Build Payment Tally dynamically
                 $('#view_payment_tally_tbody').empty();
                 var summary = response.data.reconciliation;
+                if (summary && response.data.details.register_status === 'Closed') {
+                    print.prop('hidden', false).prop('disabled', false).on('click.summary', function () {
+                        if (!current() || print.prop('disabled') || !$('#infobar-settings-sidebar-register-details').hasClass('sidebarview')) return;
+                        print.prop('disabled', true);
+                        PosnicPro.registers.printRegisterscreen(data.id, function () {
+                            if (!current() || !$('#infobar-settings-sidebar-register-details').hasClass('sidebarview')) return false;
+                            print.prop('disabled', false);
+                            return true;
+                        });
+                    });
+                }
                 var digits = summary ? summary.digits : 2;
                 if (summary) {
                     summary.rows.forEach(function (row) {
                         var tr = $('<tr>');
-                        $('<td>').text(row.method).appendTo(tr);
+                        $('<td class="px-1">').text(row.method).appendTo(tr);
                         [row.expected, row.counted, row.difference].forEach(function (value) {
-                            $('<td>').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
+                            $('<td class="px-1 text-nowrap">').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
                         });
                         $('#view_payment_tally_tbody').append(tr);
                     });
@@ -211,15 +274,19 @@ PosnicPro.registerreport = {
                 $('#view_registerdetails').children('tbody').text('');
                 for (var i = 0; i < response.data.list.length; i++) {
                     var row = response.data.list[i];
-                    var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(digits) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(digits) + '</td></tr>';
-                    $('#view_registerdetails').children('tbody').append(trow);
+                    var line = $('<tr>');
+                    $('<td scope="row">').text(offset + i + 1).appendTo(line);
+                    $('<td class="text-break">').text(row.sale_id).appendTo(line);
+                    $('<td>').text(row.date).appendTo(line);
+                    $('<td>').text(row.register_paymentmode).appendTo(line);
+                    $('<td class="text-right text-nowrap">').text(currency + row.register_return_total.toFixed(digits)).appendTo(line);
+                    $('<td class="text-right text-nowrap">').text(currency + row.register_amount.toFixed(digits)).appendTo(line);
+                    table.children('tbody').append(line);
                 }
+            } else {
+                failed();
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, failed);
     },
     registerTableTabClick: function () {
         $('#change_register_view').data('id', 'tableView');
@@ -311,6 +378,7 @@ PosnicPro.registerproductreport = {
                     count = commonData.transactions ?? count;
                     let payment_report = parseFloat(total) + parseFloat(refund);
                     let recive_payement = parseFloat(payment_report) - parseFloat(pendingtotal);
+                    total -= commonData.collections || 0;
                     let expectedval_data = commonData.expected_cash;
                     let counted_amount = commonData.counted_amount;
                     let difference = commonData.difference;

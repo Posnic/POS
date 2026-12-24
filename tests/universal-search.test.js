@@ -50,6 +50,22 @@ test('header search resolves action wording, settings and role changes through t
     input.dispatchEvent(new w.Event('input'));
     return [...d.querySelectorAll('#cmdk-list [role=option]')];
   }
+  const display = () => matches('second screen').find(row => row.textContent.includes('Customer Display'));
+  const previousOpen = w.open;
+  let opened;
+  w.open = url => { opened = url; };
+  w.BroadcastChannel = class {};
+  assert.equal(display(), undefined);
+  w.PosnicPro.palette.close();
+  d.documentElement.dataset.receiptDemo = 'true';
+  display().click();
+  assert.equal(opened, 'keyboard-sale.html#customer-display');
+  w.PosnicPro.userACL.sales.write = false;
+  assert.equal(display(), undefined);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.sales.write = true;
+  delete d.documentElement.dataset.receiptDemo;
+  w.open = previousOpen;
   d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
   assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
   w.PosnicPro.palette.close();

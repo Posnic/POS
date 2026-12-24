@@ -1,3 +1,5 @@
+import { customerLabels } from './layout.labels.mjs';
+
 const optionalFields = ['phone','email','date_of_birth','address','city'];
 
 export function fieldsForCheckout(fields) {
@@ -22,37 +24,49 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
     dialog.innerHTML=`<form novalidate autocomplete="off">
         <h2 id="new-person">Add customer</h2>
         <div class="customer-fields"></div>
-        <label class="customer-option" hidden><input type="checkbox" id="shared-phone">Allow a shared phone number</label>
+        <label class="customer-option" hidden><input type="checkbox" id="shared-phone"></label>
         <label class="customer-option" hidden><input type="checkbox" id="defer-customer">Save with this sale</label>
         <p id="customer-effect"></p>
         <p role="alert" id="customer-error"></p>
         <footer><button id="cancel-customer" type="button">Cancel</button>
-            <button id="save-customer" class="primary">Save customer</button></footer>
+            <button id="save-customer" class="primary"></button></footer>
     </form>`;
     root.append(dialog);
     const get=selector=>dialog.querySelector(selector);
     const form=get('form'),save=get('#save-customer'),cancel=get('#cancel-customer');
     const shared=get('#shared-phone'),defer=get('#defer-customer'),effect=get('#customer-effect'),error=get('#customer-error');
-    const config=fieldsForCheckout(fields);
+    const labels=customerLabels(t);
+    shared.after(document.createTextNode(labels.shared));
     const names={
         name:t('lang_name_title','Name'),phone:t('lang_phone_title','Phone'),email:t('lang_email_title','Email'),
         date_of_birth:t('lang_date_of_birth','Date of birth'),address:t('lang_address_title','Address'),city:t('lang_city_title','City')
     };
     const inputs=new Map();
-    const canDefer=allowDeferred && !config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
-    for (const {key,required} of config) {
-        const label=document.createElement('label'),input=document.createElement('input');
-        label.textContent=names[key]+(required?' ('+t('lang_rd_required','Required')+')':'');
-        input.id='new-'+key;
-        input.name=key;
-        input.type=({phone:'tel',email:'email',date_of_birth:'date'})[key] || 'text';
-        input.required=required;
-        input.maxLength=({name:100,phone:40,email:250,address:500})[key] || 100;
-        input.setAttribute('aria-describedby','customer-error');
-        label.append(input);
-        inputs.set(key,input);
-        get('.customer-fields').append(label);
+    let canDefer;
+    function configure(choices) {
+        const config=fieldsForCheckout(choices);
+        const next=new Map();
+        get('.customer-fields').replaceChildren();
+        canDefer=allowDeferred && !config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
+        for (const {key,required} of config) {
+            const label=document.createElement('label'),input=document.createElement('input');
+            label.textContent=names[key]+(required?' ('+t('lang_rd_required','Required')+')':'');
+            input.id='new-'+key;
+            input.name=key;
+            input.type=({phone:'tel',email:'email',date_of_birth:'date'})[key] || 'text';
+            input.required=required;
+            input.maxLength=({name:100,phone:40,email:250,address:500})[key] || 100;
+            input.setAttribute('aria-describedby','customer-error');
+            label.append(input);
+            if(inputs.has(key))input.value=inputs.get(key).value;
+            next.set(key,input);
+            get('.customer-fields').append(label);
+        }
+        inputs.clear();
+        for(const [key,input] of next)inputs.set(key,input);
+        fields=choices;
     }
+    configure(fields);
     let pending=false,uncertain=false,fromPicker=false;
     const value=key=>inputs.get(key)?.value.trim() || '';
     function refresh() {
@@ -68,8 +82,8 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         }
         save.disabled=false;
         effect.textContent=defer.checked ? 'This customer will be created when the sale is recorded.' :
-            'Saving creates a customer now, even if you cancel the sale.';
-        save.textContent=defer.checked?'Use for this sale':'Save customer';
+            labels.now;
+        save.textContent=defer.checked?'Use for this sale':labels.save;
     }
     function invalid(input,message) {
         input.closest('label').after(error);
@@ -99,6 +113,10 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         fromPicker=picker.open;
         form.reset();
         uncertain=false;
+        form.removeAttribute('data-uncertain');
+        save.hidden=false;
+        effect.hidden=false;
+        cancel.removeAttribute('aria-describedby');
         error.textContent='';
         cancel.textContent=t('lang_cancel','Cancel');
         for (const input of inputs.values()) input.removeAttribute('aria-invalid');
@@ -147,6 +165,10 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         event.target.removeAttribute('aria-invalid');
         refresh();
     });
+    on(form,'keydown',event=>{
+        // A held key must not confirm a changed form or dismiss recovery.
+        if(event.key==='Enter' && event.repeat)event.preventDefault();
+    });
     on(form,'submit',async event=>{
         event.preventDefault();
         if (pending || uncertain || !dialog.open || save.disabled) return;
@@ -169,22 +191,55 @@ export function mountCustomer(root,{fields,allowDeferred=true,create,on,picker,s
         pending=true;
         error.textContent='';
         lock(true);
-        save.textContent=deferred?'Adding…':'Saving…';
+        save.textContent=deferred?'Adding…':labels.saving;
         try {
-            const person=deferred ? {id:'',name:data.name,draft:data} : await create(data);
+            const person=deferred ? {id:'',name:data.name,draft:data} : await create(data,fields);
             dialog.close();
             select(person);
             root.querySelector('#product-query').focus();
         } catch (e) {
             uncertain=!!e.uncertain;
             if (uncertain) {
-                error.textContent='Save not confirmed. Look up the customer before trying again.';
+                // The server may have committed. Offer lookup as the only next step.
+                form.setAttribute('data-uncertain','');
+                get('#new-person').textContent=t('lang_customer','Customer');
+                effect.hidden=true;
+                save.hidden=true;
+                error.textContent=labels.uncertain;
                 cancel.disabled=false;
-                cancel.textContent='Find customer';
-                save.textContent='Not confirmed';
+                cancel.textContent=labels.find;
+                cancel.setAttribute('aria-describedby','customer-error');
                 cancel.focus();
+                error.scrollIntoView({block:'center'});
+            } else if(e.response?.code==='CHECKOUT_FIELDS_CHANGED' && Array.isArray(e.response.fields)){
+                const changes=[];
+                const next=e.response.fields;
+                for(const key of optionalFields){
+                    const prev=fields.find(item=>item.split(':')[0]===key);
+                    const choice=next.find(item=>item.split(':')[0]===key);
+                    if(choice===prev)continue;
+                    const status=!choice ? t('lang_hidden','Hidden') :
+                        choice.endsWith(':required') ? t('lang_rd_required','Required') :
+                        prev ? t('lang_optional','(optional)') : t('lang_added','Added');
+                    changes.push(names[key]+' · '+status);
+                }
+                configure(next);
+                lock(false);
+                const missing=[...inputs.values()].find(input=>input.required && !input.value.trim());
+                const review=[t('lang_review_the_changes_before_confirming','Review the changes before confirming.'),
+                    ...changes].join('\n');
+                if(missing) invalid(missing,review);
+                else {
+                    error.textContent=review;
+                    save.focus();
+                }
             } else {
                 lock(false);
+                if(e.response?.code==='CHECKOUT_FIELDS_UNAVAILABLE'){
+                    error.textContent=t('lang_could_not_load_try_again','Could not load - try again.');
+                    cancel.focus();
+                    return;
+                }
                 const key=/phone/i.test(e.message)?'phone':/email/i.test(e.message)?'email':'name';
                 invalid(inputs.get(key) || inputs.get('name'),e.message);
             }

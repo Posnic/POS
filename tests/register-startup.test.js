@@ -203,3 +203,53 @@ test('an immediate open response dismisses the real Bootstrap dialog and backdro
     w.close();
   }
 });
+
+test('a cached empty outlet cannot suppress a fresh check and a disabled outlet never prompts', () => {
+  const screen = registerScreen({branchHasNoRegisters:'true'});
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  assert.equal(screen.requests.length,1);
+  screen.requests[0].callback({type:'success',data:{...openRegister(true),cash_register_enable:false}});
+  assert.equal(screen.shown.length,0);
+  assert.equal(screen.state.get('cash_register_id'),'');
+});
+
+test('multiple owned sessions need an exact verified device match to restore', () => {
+  const screen = registerScreen();
+  const restore = screen.context.PosnicPro.users.restoreRegisterSession;
+  const row = { in_use_by_me:true, register_id:'register-1', resume_session_id:'cached-session', resume_required:false };
+  const data={open_register:null, register_data:[row,{...row,register_id:'other',resume_session_id:'other'}]};
+  assert.equal(restore(data),true);
+  assert.equal(screen.state.get('register_id'),'register-1');
+  row.resume_required=true;
+  assert.equal(restore(data),false);
+});
+
+test('switching outlets invalidates pending checks and cannot adopt a different device lock', () => {
+  const {context,state,requests}=registerScreen();
+  const settings=read('modules/js/settings.js');
+  vm.runInNewContext('PosnicPro.settings = {' + settings.slice(settings.indexOf('    changeRegisterBranch: function'),settings.indexOf('    listBranchName: function')) + '};',context);
+  const change=context.PosnicPro.settings.changeRegisterBranch;
+  change('branch-2');
+  assert.equal(state.get('cash_register_id'),'');
+  assert.equal(state.get('userRegisterStatus'),'Closed');
+  change('branch-3');
+  requests[0].callback({type:'success',data:openRegister(false)});
+  assert.equal(state.get('cash_register_id'),'');
+  requests[1].callback({type:'success',data:openRegister(true)});
+  assert.equal(state.get('userRegisterStatus'),'Closed');
+  change('branch-4');
+  requests[2].callback({type:'success',data:openRegister(false)});
+  assert.equal(state.get('cash_register_id'),'server-session');
+});
+
+test('login skips a disabled register even with an old open session', () => {
+  const screen = registerScreen();
+  const source = users.slice(users.indexOf('    selectedRegisterActiveBranchUser: function'), users.indexOf('    loginregisterSelectFormSubmit: function'));
+  vm.runInNewContext('Object.assign(PosnicPro.users, {' + source + '});', screen.context);
+  screen.context.PosnicPro.users.createCookie = () => {};
+  screen.context.PosnicPro.users.selectedRegisterActiveBranchUser('branch-1');
+  screen.requests[0].callback({ type: 'success', data: {...openRegister(false), cash_register_enable:false} });
+  assert.equal(screen.context.window.location,'dashboard.html#/dashboard');
+  assert.equal(screen.state.get('cash_register_id'),'');
+  assert.equal(screen.state.get('userRegisterStatus'),'Closed');
+});

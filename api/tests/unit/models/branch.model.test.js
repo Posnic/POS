@@ -668,19 +668,69 @@ describe('BranchModel.getRegisterList', () => {
     expect(r.data.register_data).toEqual([]);
   });
 
+  test('selection uses the enabled flag and one snapshot of assigned device locks', async () => {
+    const user = { _id: validObjId(), license: validObjId(), usertype: 'cashier' };
+    const sessions = ['away', 'here'].map((lock_device_id) => ({
+      lock_device_id,
+      current_user_id: user._id,
+      register_id: validObjId(),
+      _id: validObjId(),
+    }));
+    const till = sessions[1].register_id;
+    const branch = {
+      register: sessions.map(({ register_id }) => ({ register_id })),
+      cash_register_enable: false,
+    };
+    mockModel.findOne.mockReturnValue({ lean: async () => branch });
+    mockCollection.find = jest.fn(() => ({ toArray: async () => sessions }));
+    const actor = { registers: [] };
+    mockCollection.findOne.mockResolvedValue(actor);
+    const list = async () => (await bm.getRegisterList(validId(), user, 'here')).data;
+    expect((await list()).cash_register_enable).toBe(false);
+    expect((await list()).open_register).toBeNull();
+    branch.cash_register_enable = true;
+    expect((await list()).open_register.cash_register_id).toBe(String(sessions[1]._id));
+    sessions[0].lock_device_id = 'here';
+    expect((await list()).open_register).toBeNull();
+    for (const link of [
+      till,
+      String(till),
+      { id: till },
+      { register_id: till },
+      { register_id: { $oid: String(till) } },
+      { $oid: String(till) },
+    ]) {
+      actor.registers = [link];
+      const result = await list();
+      expect(result.register_data).toHaveLength(1);
+      expect(result.open_register.register_id).toBe(String(till));
+    }
+    for (const link of [
+      validObjId(),
+      null,
+      { register_id: null, id: till },
+      { register_id: 'bad', id: till },
+    ]) {
+      actor.registers = [link];
+      expect((await list()).open_register).toBeNull();
+    }
+    actor.registers = [till];
+    sessions.push({ ...sessions[1], _id: validObjId() });
+    expect((await list()).open_register).toBeNull();
+  });
+
   test('includes open_register when user is provided and cashregister record exists', async () => {
     const cashRegId = validObjId();
     const regId = validObjId();
-    mockCollection.findOne.mockResolvedValue({
-      _id: cashRegId,
-      register_id: regId,
-      register_name: 'Main',
-      register_status: 'Opened',
-    });
+    const user = { _id: validObjId(), license: validObjId(), usertype: 'owner' };
+    mockCollection.find = jest.fn(() => ({
+      toArray: async () => [{ _id: cashRegId, register_id: regId, current_user_id: user._id }],
+    }));
     mockModel.findOne.mockReturnValue({
-      lean: jest.fn().mockResolvedValue({ register: [] }),
+      lean: jest
+        .fn()
+        .mockResolvedValue({ register: [{ register_id: regId, register_name: 'Main' }] }),
     });
-    const user = { _id: validObjId(), license: validObjId() };
     const r = await bm.getRegisterList(validId(), user);
     expect(r.status).toBe(true);
     expect(r.data.open_register).not.toBeNull();

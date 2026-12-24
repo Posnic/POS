@@ -2338,10 +2338,16 @@ for(const [kind,question,permission] of [
   ['price','Edit SKU 0007 to Rs75','item'],
   ['tax','Add tax Counter GST at 7.5%','setting'],
   ['cash','Sell 2 x Coke 300 ml for cash','sales'],
+  ['card','Sell 2 x Coke 300 ml for card','sales'],
+  ['upi','Sell 2 x Coke 300 ml for UPI','sales'],
+  ['split','Sell 2 x Coke 300 ml pay 40 cash, 50 by card and the rest via UPI','sales'],
   ['receipt-footer','Set the receipt footer to Please visit again','setting'],
   ['receipt-auto-print','add auto print for sales','setting'],
   ['response-language','Change response language to Tamil','setting'],
 ])test('reviewed business request rechecks current mode and write permission · '+kind,async t=>{
+  const checkout=permission==='sales';
+  const mode={cash:'Cash',card:'Card',upi:'Upi',split:'Mixed'}[kind];
+  const allocation={Cash:40,Card:50,Upi:20};
   const branches=db.collection('branches');
   const original=await branches.findOne({_id:branch});
   const customer=new ObjectId();
@@ -2370,22 +2376,34 @@ for(const [kind,question,permission] of [
   if(kind==='customer')t.after(()=>customers.deleteMany({...scope,phone:'2025550168',created_by_id:owner}));
   if(kind==='category')await db.collection('users').updateOne({_id:owner},{$set:{'access.category':{read:true,write:true}}});
   const fields=['categories','items','sales','transaction','stocklogs','inventory_operations','grouptax','branches','printjobs','customers','cashregister'];
-  if(kind==='cash'){
+  if(checkout){
     const register=new ObjectId();
     const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
     const {insertedId}=await db.collection('cashregister').insertOne({...scope,register_id:register,
       register_status:'Opened',current_user_id:owner,lock_device_id:device,register_sales:[],opening_float:100});
     t.after(()=>db.collection('cashregister').deleteOne({_id:insertedId}));
-    await branches.updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:register}]}});
+    await branches.updateOne({_id:branch},{$set:{country:'India',currency:'INR',currencyCode:'INR',currencyDigits:2,cash_register_enable:true,register:[{register_id:register}]}});
   }
   async function snapshot(){
     const data={};
     for(const name of fields)data[name]=await db.collection(name).find({}).sort({_id:1}).toArray();
+    if(checkout)data.checkouts=await db.collection('audit_log').find({event:'assist_checkout',actor_user_id:owner}).sort({_id:1}).toArray();
     data.language=(await db.collection('ask_posnic_preferences').findOne({license:String(license)}))?.response_language;
     return data;
   }
   await setMode('ask');
   const before=await snapshot();
+  let cancelled;
+  if(checkout){
+    const draft=await ask(question);
+    const route='cash-sales/'+draft.cash_review+'/';
+    const payload={revision:draft.revision};
+    const abandoned=await post(route+'cancel',payload);
+    assert.equal(abandoned.cancelled,true);
+    await post(route+'confirm',payload,{status:403});
+    cancelled=await snapshot();
+    assert.deepEqual(cancelled,before,'cancelled checkout changed business records');
+  }
   const preview=await ask(question);
   if(useDefault){
     const field=taxType==='exclusive'?'additionalTax':'includedTax';
@@ -2394,7 +2412,7 @@ for(const [kind,question,permission] of [
   const setting=preview.setting_review;
   if(setting)assert.equal(setting.route,kind);
   else assert.match(String(preview.cash_review||preview.proposal),/^[a-f0-9]{24}$/i,preview.answer);
-  const path=setting?setting.route:kind==='cash'?'cash-sales/'+preview.cash_review+'/confirm':'reviews/'+preview.proposal+'/confirm';
+  const path=setting?setting.route:checkout?'cash-sales/'+preview.cash_review+'/confirm':'reviews/'+preview.proposal+'/confirm';
   const body=setting?{...setting.payload,...preview.setting_approval}:{};
   const statuses=[];
   const submit=status=>call(assistant+path,{method:setting?'PATCH':'POST',body,status,envelope:true,
@@ -2402,6 +2420,7 @@ for(const [kind,question,permission] of [
   const checks=[];
   const digest=data=>crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
   const snapshots={before:digest(before)};
+  if(checkout)snapshots.cancelled=digest(cancelled);
   async function unchanged(stage){
     const current=await snapshot();
     for(const key of Object.keys(before))assert.deepEqual(current[key],before[key],stage+' changed '+key);
@@ -2423,12 +2442,17 @@ for(const [kind,question,permission] of [
   const after=await snapshot();
   let settlement,catalog;
   const product=after.items.find(i=>i._id.equals(id));
-  if(kind==='cash'){
+  if(checkout){
     assert.equal(after.sales.length,1);
     const [bill]=after.sales;
     assert.equal(bill.sales_total,110);
     assert.equal(bill.payment_status,'Paid');
-    assert.equal(bill.payment_mode,'Cash');
+    assert.equal(bill.payment_mode,mode);
+    assert.equal(String(bill._id),saved.data.sales_id);
+    if(kind==='split'){
+      assert.deepEqual(preview.receipt_summary.allocation,allocation);
+      assert.deepEqual(bill.multi_payment,allocation);
+    }
     assert.equal(String(bill.customer_id),String(customer));
     const expected=2*50+2*50*10/100;
     assert.equal(product.available_quantity,8);
@@ -2438,11 +2462,20 @@ for(const [kind,question,permission] of [
     assert.deepEqual([movement.opening_balance,movement.closing_balance],[10,8]);
     const payments=after.cashregister.flatMap(till=>till.register_sales);
     assert.equal(payments.length,1);
-    assert.equal(String(payments[0].sales_id),String(bill._id));
+    const receiptMatched=String(payments[0].sales_id)===String(bill._id);
+    assert.equal(receiptMatched,true);
     assert.equal(payments[0].register_amount,expected);
+    assert.equal(payments[0].register_paymentmode,mode);
+    if(kind==='split')assert.deepEqual(payments[0].multi_payment,allocation);
     assert.equal(Number(bill.payment_pending),0);
-    settlement={expected,paid:payments[0].register_amount,pending:bill.payment_pending,
-      paymentCount:payments.length,receiptMatched:true,opening:movement.opening_balance,closing:movement.closing_balance};
+    assert.equal(after.checkouts.length,before.checkouts.length+1);
+    const audit=after.checkouts.find(row=>row.entity_id===saved.data.sales_id);
+    assert.equal(audit.amount,expected);
+    settlement={expected,mode:bill.payment_mode,registerMode:payments[0].register_paymentmode,
+      auditAmount:audit.amount,...(kind==='split'?{allocation:bill.multi_payment,registerAllocation:payments[0].multi_payment}:{}),
+      paid:payments[0].register_amount,pending:bill.payment_pending,
+      paymentCount:payments.length,receiptMatched,auditCount:after.checkouts.length-before.checkouts.length,
+      opening:movement.opening_balance,closing:movement.closing_balance};
   }else if(availability){
     assert.equal(preview.catalog_kind,kind);
     assert.equal(saved.data.itemId,String(id));
@@ -2516,14 +2549,18 @@ for(const [kind,question,permission] of [
   }
   snapshots.restored=digest(after);
   if(!setting){
-    await submit(200);
+    const repeated=await submit(200);
+    if(checkout){
+      assert.equal(repeated.data.duplicate,true);
+      assert.equal(repeated.data.sales_id,saved.data.sales_id);
+    }
     const replay=await snapshot();
     assert.deepEqual(replay,after,'retry changed business records');
     snapshots.retry=digest(replay);
   }
   if(process.env.ASSIST_REVIEW_MATRIX){
     fs.appendFileSync(process.env.ASSIST_REVIEW_MATRIX,JSON.stringify({
-      kind,question,permission,checks,operation:setting?kind:kind==='cash'?'cash-sales':'reviews',
+      kind,question,permission,checks,operation:setting?kind:checkout?'cash-sales':'reviews',
       result:saved.type,retried:!setting,settlement,catalog,
       snapshots,approvalStatuses:{readOnly:statuses[0],writeRemoved:statuses[1],restored:statuses[2],retry:statuses[3]},
       records:Object.fromEntries(fields.map(name=>[name,[before[name].length,after[name].length]])),
@@ -18876,6 +18913,10 @@ test('stock health combines equal ranks with signed movement and refreshes chang
 
 test('stock health load verifies both rankings across catalog sizes and simultaneous users',
   {skip:!process.env.ASSIST_STOCK_LOAD},async t=>{
+  // Keep receipts and "today" on one outlet date even if the load run crosses
+  // midnight. Only Date is fixed. performance.now() still measures elapsed time.
+  const asOf=new Date();
+  t.mock.timers.enable({apis:['Date'],now:+asOf});
   const question='Show my inventory health today';
   const collection=require('mongodb').Collection.prototype;
   const aggregate=collection.aggregate;
@@ -18938,7 +18979,7 @@ test('stock health load verifies both rankings across catalog sizes and simultan
     assert.ok(scans>=10 && scans<=20);
     assert.ok(previews>=10 && previews<=20);
     sizes.push({count,scans,previews,timings,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
-    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,question,sizes}));
+    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,asOf,question,sizes}));
   }
   await post('ask',{question},{bearer:staffToken,status:403});
 });
@@ -20219,6 +20260,72 @@ test('voiding a partial delivery restores stock and outstanding purchase units o
     JSON.stringify({order:orderId,receipt:created.receiving_id,stock:await stock(),answer:history.answer,rows:history.presentation.rows},null,2));
 });
 
+test('supplier report covers every millisecond of the selected minute without leaking into tomorrow', async () => {
+  const supplier = new ObjectId();
+  const receipt = {
+    ...scope, supplier_id:supplier, supplier_name:'Closing supplier', receiving_status:'Received',
+    items:[{item_quantity:1}], items_total:142.5, paid_amount:40, balance:102.5,
+  };
+  const start = Date.parse('2026-12-23T23:59:00+05:30');
+  await db.collection('receivings').insertMany([-1,0,18567,59999,60000].map(offset=>({
+    ...receipt, receiving_number:String(offset), date:new Date(start+offset)
+  })));
+  const range = '2026/12/23+11:59+PM';
+  const query = '/api/receivings/receivingReportTable?branch='+branch+'&supplierId='+supplier;
+  const report = await call(query+'&starting_date='+range+'&ending_date='+range+'&limit=2');
+  assert.deepEqual(report.summary,{count:3,purchased:427.5,paid:120,outstanding:307.5,unknown:0});
+  assert.deepEqual(report.list.map(row=>row.receiving_number),['59999','18567']);
+  const next = await call(query+'&starting_date=2026/12/24+12:00+AM&ending_date=2026/12/24+12:00+AM');
+  assert.deepEqual(next.list.map(row=>row.receiving_number),['60000']);
+  const exact = await call(query+'&starting_date='+range+'&ending_date=2026-12-23T18:29:18.566Z');
+  assert.deepEqual(exact.list.map(row=>row.receiving_number),['0']);
+});
+
+test('supplier report covers invoice charges and returns by business event date across midnight',async()=>{
+  const supplier=new ObjectId(), other=new ObjectId();
+  const end=Date.parse('2026-12-23T23:59:59.999+05:30');
+  const receipt={
+    ...scope, supplier_id:supplier, supplier_name:'Closing supplier', receiving_status:'Received',
+    date:new Date(end), updated_date:new Date(end+1000), items:[{item_quantity:1}],
+    items_total:137.5, additional_charges_total:5, paid_amount:40, balance:102.5
+  };
+  const credit=ms=>({returnId:String(ms),returnDate:new Date(ms),returnValue:[{total_amount:12}]});
+  await db.collection('receivings').insertMany([
+    {...receipt,receiving_number:'FREIGHT',supplier_id:String(supplier),receiving_status:'PartialReturn',
+      items_return:[{returnArray:[credit(end),credit(end+1)]}]},
+    {...receipt,receiving_number:'LEGACY',supplier_phone:'123',
+      date:new Date(end-5000),items_total:null,total_amount:'57.50'},
+    {...receipt,receiving_number:'TOMORROW',date:new Date(end+1),updated_date:new Date(end)},
+    {...receipt,receiving_number:'UNRELATED',supplier_id:other},
+    {...receipt,receiving_number:'CANCELLED',receiving_status:'Cancelled'},
+    {...receipt,receiving_number:'OTHER BRANCH',branch_id:otherBranch}
+  ]);
+  const filter='?branch='+branch+'&starting_date=2026/12/23+11:59+PM&ending_date=2026/12/23+11:59+PM';
+  const base='/api/receivings/';
+  const credits=await call(base+'returnReceivingReportTable'+filter+'&supplierId='+supplier);
+  assert.equal(credits.total,1);
+  assert.equal(credits.list[0].return,12);
+  const report=await call(base+'receivingReportTable'+filter+'&supplierId='+supplier);
+  assert.equal(report.summary.purchased,200);
+  // The purchase was edited after midnight. The displayed minute must still
+  // match the invoice date used by the report, even on a UTC host.
+  assert.deepEqual(report.list.map(row=>row.string_date),['12/23/2026 11:59 pm','12/23/2026 11:59 pm']);
+  assert.equal(credits.list[0].date,'12/23/2026 11:59 pm');
+  const midnight=filter.replaceAll('2026/12/23+11:59+PM','2026/12/24+12:00+AM');
+  const next=await call(base+'receivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(next.list.map(row=>row.string_date),['12/24/2026 12:00 am']);
+  const creditNext=await call(base+'returnReceivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(creditNext.list.map(row=>row.date),['12/24/2026 12:00 am']);
+  const grouped=await call(base+'supplierReceivingReportTable'+filter+'&supplier_id='+supplier);
+  assert.equal(grouped.total,1);
+  assert.equal(grouped.list[0].receiving_count,2);
+  assert.equal(grouped.list[0].receiving_payment,report.summary.purchased);
+  assert.equal(grouped.list[0].receiving_avg,100);
+  const paged=await call(base+'supplierReceivingReportTable'+filter+'&limit=1&page=2');
+  assert.equal(paged.total,2);
+  assert.equal(paged.list[0].supplier_id,String(other));
+});
+
 test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async () => {
   const supplier = new ObjectId();
   const sku = await item('FREIGHT-TEA',{supplier_id:supplier,supplier_name:'Freight supplier',company_price:12.5,tax_type:'exclusive',tax:10});
@@ -20595,7 +20702,7 @@ for (const mode of ['plain','race','short','before','after','lost','debit','rele
         branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:name=>db.collection(name)
       });
       if(rollback)await tills.updateOne({_id:till._id},{$set:{'parked_checkout_locks.0.started':new Date(Date.now()-180000)}});
-      assert.equal((await repo.registercloseUpdate({cash_register_id:till._id})).statusCode,409);
+      assert.equal((await repo.registercloseUpdate({cash_register_id:till._id,lock_device_id:device})).statusCode,409);
       if(rollback)assert.deepEqual((await state()).stock,held.stock);
     }
     responses.push(await submit(original));
@@ -32293,6 +32400,67 @@ test('checkout resolves product families and deducts only the requested size', a
   }
 });
 
+test('availability replies use the displayed order and require a fresh review for archive and restore',async()=>{
+  await setMode('auto');
+  const ids=new Map();
+  for(const sku of ['LIME-Z','LIME-A','LIME-Q'])ids.set(sku,String(await item(sku,{name:'Fresh Lime'})));
+  const reply=(choice,question,status=200)=>post('ask',{conversation_id:choice.conversation_id,question},{status});
+  const list=await ask('Archive item Fresh Lime');
+  assert.equal(list.suggestions.length,3);
+  assert.ok(list.answer.includes(list.suggestions.map(t=>t.split(' ').at(-1)).join(', ')));
+  const sku=list.suggestions[1].split(' ').at(-1);
+  const review=await reply(list,'the second one');
+  assert.equal(review.catalog_kind,'archive');
+  assert.equal(review.availability_review.itemId,ids.get(sku));
+  const products=db.collection('items');
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+  const confirm=r=>post('reviews/'+r.proposal+'/confirm',{});
+  const saved=await confirm(review);
+  assert.equal(saved.itemId,ids.get(sku));
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  const restore=await ask('Restore product Fresh Lime');
+  const selected=await reply(restore,'Use SKU '+sku);
+  assert.equal(selected.catalog_kind,'restore');
+  assert.equal(selected.availability_review.itemId,saved.itemId);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),1);
+  assert.equal((await confirm(selected)).available_for_sale,true);
+  assert.equal(await products.countDocuments({...scope,available_for_sale:false}),0);
+});
+test('availability replies correct out-of-range positions without losing the original order',async()=>{
+  const ids=new Map();
+  for(const sku of ['PEAR-B','PEAR-A'])ids.set(sku,String(await item(sku,{name:'Pear'})));
+  const list=await ask('Archive item Pear');
+  const follow=question=>post('ask',{conversation_id:list.conversation_id,question});
+  for(const question of ['the third one','number 4']){
+    const retry=await follow(question);
+    assert.equal(retry.intent,'availability_target');
+    assert.match(retry.answer,/not on the list/i);
+    assert.deepEqual(retry.suggestions,list.suggestions);
+    assert.ok(!retry.proposal);
+  }
+  const review=await follow('2');
+  assert.equal(review.availability_review.itemId,ids.get(list.suggestions[1].split(' ').at(-1)));
+  assert.equal(await db.collection('items').countDocuments({...scope,available_for_sale:false}),0);
+});
+test('availability replies never substitute a reassigned SKU or reuse a superseded choice',async()=>{
+  await item('SAGE-A',{name:'Sage'});
+  await item('SAGE-B',{name:'Sage'});
+  const choose=()=>ask('Stop selling item Sage');
+  const reply=(r,question,status=200)=>post('ask',{conversation_id:r.conversation_id,question},{status});
+  const expired=await choose();
+  await reply(expired,'show sales today');
+  assert.ok(!(await reply(expired,'the first one')).proposal);
+  const missing=await choose();
+  assert.ok(!(await reply(missing,'the third one')).proposal);
+  const pick=await choose();
+  const clicked=await choose();
+  const sku=pick.suggestions[0].split(' ').at(-1);
+  await db.collection('items').updateOne({...scope,itemid:sku},{$set:{itemid:'SAGE-OLD'}});
+  await item(sku,{name:'Sage'});
+  await reply(pick,'the first one',409);
+  await reply(clicked,clicked.suggestions.find(text=>text.endsWith(' '+sku)),409);
+  assert.equal(await db.collection('items').countDocuments({...scope,available_for_sale:false}),0);
+});
 test('availability requests clarify missing and ambiguous targets before reviewing one SKU',async()=>{
   const first=await item('CAT-A',{name:'Green Tea',available_quantity:9});
   const other=await item('CAT-B',{name:'Green Tea',available_quantity:2});
@@ -52576,12 +52744,15 @@ test('register count edits preserve one cash amount through refresh, close and A
           return registers.updateOne(filter,patch);
         }
       })});
-    const stale=await concurrent.registercloseUpdate({cash_register_id:String(_id)});
+    const session=await registers.findOne({_id});
+    assert.ok(session.lock_device_id);
+    const closeRequest={cash_register_id:String(_id),lock_device_id:session.lock_device_id};
+    const stale=await concurrent.registercloseUpdate(closeRequest);
     record.staleClose=stale.statusCode;
     assert.equal(stale.statusCode,409);
     assert.deepEqual((await read()).countedAmount,[{paymenttype:'Cash',value:2}]);
     await save(body);
-    const closed=await repo.registercloseUpdate({cash_register_id:String(_id)});
+    const closed=await repo.registercloseUpdate(closeRequest);
     assert.equal(closed.status,true);
     const snapshot=await registers.findOne({_id});
     await save({...body,countedAmount:9},409);
@@ -52774,7 +52945,12 @@ test('register reconciliation compares actual close snapshots and current cash a
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const store=db.collection('cashregister');
   await store.deleteMany(scope);
-  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('day').subtract(2,'hours').toDate();
+  // Use the same local midnight for the report and its previous-day fixture.
+  const zone='Asia/Kolkata',branches=db.collection('branches');
+  const original=await branches.findOneAndUpdate({_id:branch},{$set:{time_zone:zone}});
+  t.after(()=>branches.updateOne({_id:branch},Object.hasOwn(original,'time_zone')
+    ? {$set:{time_zone:original.time_zone}} : {$unset:{time_zone:''}}));
+  const date=require('moment-timezone').tz(zone).startOf('day').subtract(2,'hours').toDate();
   const till=(register_name,extra={})=>({...scope,register_status:'Opened',register_name,register_opendate:date,opening_float:100,...extra});
   const sale=(register_paymentmode,register_amount,multi_payment=[])=>({register_paymentmode,register_amount,multi_payment});
   const main=till('Front',{register_sales:[sale('Cash',50.25),sale('Cash',-10),sale('Creditcard',60),
@@ -52806,7 +52982,14 @@ test('register reconciliation compares actual close snapshots and current cash a
   await browserCheck(runs);
   const Register=require('../../src/repositories/register.repository');
   const repo=new Register({getCollection:name=>db.collection(name),branchId:branch,licenseId:license,user:{_id:owner,role:'admin'}});
-  for (const t of records.slice(0,2)) assert.equal((await repo.registercloseUpdate({cash_register_id:String(t._id)})).status,true);
+  for (const t of records.slice(0,2)) {
+    const request={cash_register_id:String(t._id)};
+    // Legacy shifts without a cashier or device require an audited manager close.
+    assert.equal((await repo.registercloseUpdate(request)).statusCode,409);
+    const result=await repo.registercloseUpdate({...request,closing_reason:'Legacy shift reviewed'});
+    assert.equal(result.status,true);
+    assert.equal(result.data.closing_override,true);
+  }
   await post('reports/registers',download(runs[0].reply),{status:409});
   const after=await store.find({...scope,_id:{$nin:Object.values(skipped.insertedIds)}}).toArray();
   assert.equal(after.find(s=>s.register_name==='Front').over_short,-2.5);
@@ -75845,6 +76028,24 @@ test('supplier invoice product photos guide a review without changing inventory'
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),before);
 });
 
+test('offline availability changes explain the requested action and leave the catalog alone',async()=>{
+  const id=await item('PEAR-B',{name:'Pear'});
+  const read=()=>db.collection('items').findOne({_id:id});
+  const before=await read();
+  cloud=false;
+  for(const [state,offer] of [['community','signup'],['expired','renew']]){
+    subscriptionState=state;
+    for(const [question,task] of [['Archive item Pear',/take a product off sale/],['Restore SKU PEAR-B',/put a product back on sale/]]){
+      const r=await ask(question);
+      assert.equal(r.cloud_offer,offer);
+      assert.equal(r.proposal,undefined);
+      assert.doesNotMatch(r.answer,/undefined|null/i);
+      assert.match(r.answer,/No product was changed.*Inventory → Items/);
+      assert.match(r.answer,task);
+      assert.deepEqual(await read(),before);
+    }
+  }
+});
 test('offline catalog shortcuts explain the edition instead of blaming the operator',async()=>{
   cloud=false;
   for(const [state,offer] of [['community','signup'],['expired','renew']]){

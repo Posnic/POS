@@ -1,3 +1,4 @@
+const registerLinkId = require('../utils/register-link');
 const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
@@ -612,33 +613,6 @@ class BranchModel {
         };
       }
 
-      // PHP lines 878-885: Check for open register in cashregister collection
-      let openRegister = null;
-      if (user && user._id && user.license) {
-        const db = this.model.db;
-        const cashregisterCollection = db.collection('cashregister');
-
-        const openRegDoc = await cashregisterCollection.findOne({
-          current_user_id: new Types.ObjectId(user._id),
-          branch_id: new Types.ObjectId(branchId),
-          register_status: 'Opened',
-          license: new Types.ObjectId(user.license),
-        });
-
-        // PHP lines 921-928: Include open register if found
-        if (openRegDoc) {
-          openRegister = {
-            cash_register_id: openRegDoc._id.toString(),
-            register_id: openRegDoc.register_id ? openRegDoc.register_id.toString() : '',
-            register_name: openRegDoc.register_name || '',
-            register_status: openRegDoc.register_status || '',
-            // Reading the register list must not transfer a till's lock. A
-            // different (or legacy) device needs an explicit Open/Resume.
-            resume_required: !deviceId || openRegDoc.lock_device_id !== deviceId,
-          };
-        }
-      }
-
       // PHP lines 887-913: Get register list from branch
       const branch = await this.model.findOne({ _id: branchId, license: user?.license }).lean();
       if (!branch) {
@@ -667,76 +641,85 @@ class BranchModel {
        * only learned that by trying. Annotating the list up front lets the
        * selection screen say "in use by Priya" beside the name and lets the
        * register page show a live overview, instead of a dead end at submit.
-       * Best-effort: a lookup failure serves the plain list, never no list.
+       * Use this same snapshot for startup so the list and restored lock agree.
        */
       if (user && user.license) {
-        try {
-          const openSessions = await this.model.db
-            .collection('cashregister')
-            .find(
-              {
-                branch_id: new Types.ObjectId(branchId),
-                register_status: 'Opened',
-                license: new Types.ObjectId(user.license),
+        const openSessions = await this.model.db
+          .collection('cashregister')
+          .find(
+            {
+              branch_id: new Types.ObjectId(branchId),
+              register_status: 'Opened',
+              license: new Types.ObjectId(user.license),
+            },
+            {
+              projection: {
+                register_id: 1,
+                current_user: 1,
+                current_user_id: 1,
+                register_opendate: 1,
+                lock_device_id: 1,
               },
-              {
-                projection: {
-                  register_id: 1,
-                  current_user: 1,
-                  current_user_id: 1,
-                  register_opendate: 1,
-                  lock_device_id: 1,
-                },
-              }
-            )
-            .toArray();
-          const byRegister = new Map(openSessions.map((s) => [String(s.register_id || ''), s]));
-          for (const row of registerData) {
-            const open = byRegister.get(String(row.register_id));
-            if (open) {
-              row.in_use = true;
-              row.in_use_by = open.current_user || '';
-              row.in_use_by_me = user._id
+            }
+          )
+          .toArray();
+        const byRegister = new Map();
+        const conflicts = new Set();
+        for (const session of openSessions) {
+          const key = String(session.register_id || '');
+          if (byRegister.has(key)) conflicts.add(key);
+          else byRegister.set(key, session);
+        }
+        for (const row of registerData) {
+          const open = byRegister.get(String(row.register_id));
+          if (open) {
+            row.in_use = true;
+            row.in_use_by = open.current_user || '';
+            row.in_use_by_me =
+              !conflicts.has(row.register_id) && user._id
                 ? String(open.current_user_id || '') === String(user._id)
                 : false;
-              if (row.in_use_by_me) row.resume_session_id = String(open._id);
-              row.open_since = open.register_opendate || null;
-              row.resume_required = !deviceId || open.lock_device_id !== deviceId;
-            } else {
-              row.in_use = false;
-            }
+            if (row.in_use_by_me && open._id) row.resume_session_id = String(open._id);
+            row.open_since = open.register_opendate || null;
+            row.resume_required = !deviceId || open.lock_device_id !== deviceId;
+          } else {
+            row.in_use = false;
           }
-        } catch (annotateErr) {
-          console.error('register open-state annotation skipped:', annotateErr.message);
         }
       }
 
-      // A user with linked registers (user form -> Choose Register) is offered
-      // only those; an empty link list means no restriction. Admin-type
-      // accounts are never restricted, and any lookup problem - or links that
-      // match nothing (e.g. stale ids) - falls back to the full list rather
-      // than presenting a till with no registers at all.
+      // Resolve links before choosing a session. An empty assignment list
+      // means unrestricted. Never restore a removed or unassigned register.
       let offered = registerData;
-      if (user && user._id) {
-        try {
-          const type = String(user.usertype || '').toLowerCase();
-          if (!accountAuthority.storeManagerType(type)) {
-            const userDoc = await this.model.db
-              .collection('users')
-              .findOne({ _id: new Types.ObjectId(user._id) }, { projection: { registers: 1 } });
-            const links = Array.isArray(userDoc?.registers) ? userDoc.registers : [];
-            if (links.length) {
-              const allowed = new Set(
-                links.map((r) => String(r.register_id?.$oid || r.register_id || r.id || r))
-              );
-              const filtered = registerData.filter((r) => allowed.has(String(r.register_id)));
-              if (filtered.length) offered = filtered;
-            }
-          }
-        } catch (filterErr) {
-          console.error('register link filter skipped:', filterErr.message);
+      if (
+        user?._id &&
+        user.license &&
+        !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase())
+      ) {
+        const actor = await this.model.db
+          .collection('users')
+          .findOne(
+            { _id: new Types.ObjectId(user._id), license: new Types.ObjectId(user.license) },
+            { projection: { registers: 1 } }
+          );
+        if (Array.isArray(actor?.registers) && actor.registers.length) {
+          const allowed = new Set(actor.registers.map(registerLinkId));
+          offered = registerData.filter((row) => allowed.has(row.register_id));
         }
       }
+      const enabled = branch.cash_register_enable !== false;
+      const mine = enabled ? offered.filter((row) => row.resume_session_id) : [];
+      const local = mine.filter((row) => !row.resume_required);
+      const selected = local.length === 1 ? local[0] : mine.length === 1 ? mine[0] : null;
+      const openRegister = selected
+        ? {
+            cash_register_id: selected.resume_session_id,
+            register_id: selected.register_id,
+            register_name: selected.register_name,
+            register_status: 'Opened',
+            resume_required: selected.resume_required,
+          }
+        : null;
 
       // PHP lines 915-933: Return data with open_register
       // cash_register_enable rides along so the LOGIN flow can honour the
@@ -744,8 +727,9 @@ class BranchModel {
       // populated yet on a fresh browser at that point.
       return {
         status: true,
-        cash_register_enable: branch.cash_register_enable !== false,
+        cash_register_enable: enabled,
         data: {
+          cash_register_enable: enabled,
           register_data: offered,
           open_register: openRegister,
         },

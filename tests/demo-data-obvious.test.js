@@ -73,7 +73,7 @@ test('the dashboard says how many of each kind, and removes them from there', ()
     assert.ok(DASH_HTML.includes(`id="${id}"`), `#${id} is missing from the dashboard card`);
   }
   assert.ok(DASH_HTML.includes('lang_demo_card_clean_start_help'), 'the card does not say the figures on the page include the samples');
-  assert.match(DASH_JS, /PosnicPro\.demoSamples\.load\(function \(status\) \{/, 'the card does not read the count');
+  assert.match(DASH_JS, /PosnicPro\.demoSamples\.load\(function \(\) \{\s*PosnicPro\.demoSamples\.paint\(\)/, 'the card does not read the count');
   assert.match(DASH_JS, /if \(!status \|\| !status\.on \|\| !\(Number\(status\.total\) > 0\)\)/, 'the card shows with nothing to show');
   assert.match(DASH_JS, /on\('click', '#demo_card_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);
   assert.match(DASH_JS, /PosnicPro\.demoSamples\.keep\(\)/);
@@ -203,4 +203,12 @@ test('the complete English warning survives translation extraction and cancel ma
   accept();
   assert.deepEqual(writes.map(r=>r.url),['settings/group/features','items/demo']);
   assert.equal(JSON.parse(writes[1].data).clear_related_sales,true);
+});
+
+test('late setup and demo cards stay below New Sale and avoid a temporary header', () => {
+  const quick = DASH_HTML.indexOf('href="#/sales/new"');
+  assert.ok(quick >= 0 && quick < DASH_HTML.indexOf('id="demo_data_card"'));
+  assert.ok(quick < DASH_HTML.indexOf('id="setup_checklist_strip"'));
+  assert.match(samples, /renderDemoCard\(PosnicPro\.demoSamples\._status\);[\s\S]*var onCard/);
+  assert.match(DASH_JS, /renderDemoCard = function \(status\)[\s\S]*var counts = status\.counts/);
 });

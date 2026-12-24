@@ -293,6 +293,14 @@
         if (initialized) return;
         initialized = true;
         contacts('customer', 'customer_add_form');
+        var customer = document.getElementById('infobar-settings-sidebar-customer');
+        if (customer) {
+            function reflectCustomerDialog() {
+                document.body.classList.toggle('customer-editor-open', customer.classList.contains('sidebarshow'));
+            }
+            reflectCustomerDialog();
+            new MutationObserver(reflectCustomerDialog).observe(customer, { attributes: true, attributeFilter: ['class'] });
+        }
         contacts('supplier', 'supplier_add');
         ['users', 'branch', 'category', 'customercategory', 'variant', 'unit', 'tax', 'taxgroup', 'payment', 'denomcash', 'expense', 'tableorder'].forEach(function (name) {
             var panel = document.getElementById('infobar-settings-sidebar-' + name);

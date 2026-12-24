@@ -1053,3 +1053,253 @@ test('opted-in reference survives payment recovery and sale projection for repri
     service.record({ ...request, body: { ...request.body, printReference: false } })
   ).rejects.toThrow('already used');
 });
+
+test.each(['id', 'string', 'legacy'])(
+  'a linked closed shift rejects a guest payment before the payment journal changes (%s)',
+  async (kind) => {
+    const plan = await service.prepare(req());
+    const closed = {
+      branch_id: branch,
+      license,
+      register_status: 'Closed',
+      register_sales: [
+        {
+          [kind === 'legacy' ? 'sale_id' : 'sales_id']: kind === 'id' ? sale._id : String(sale._id),
+          register_amount: 105,
+          register_paymentmode: 'Pending',
+        },
+      ],
+    };
+    await db.collection('cashregister').insertOne(closed);
+    await expect(service.record(pay(plan))).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await db.collection('captain_payment_plans').findOne({ _id: plan.id })).payments
+    ).toEqual([]);
+    expect(
+      (await db.collection('cashregister').findOne({ _id: closed._id })).register_sales
+    ).toEqual(closed.register_sales);
+  }
+);
+
+test('a partial guest payment separates pending cash and keeps its linked till open until settled', async () => {
+  const snapshot = require('../../../src/services/guest-bill.service').snapshotFrom(
+    [sale],
+    await db.collection('branches').findOne({ _id: branch }),
+    'T1'
+  );
+  const plan = await service.prepare(
+    req({ revision: snapshot.revision, plan: { mode: 'equal', guests: ['A', 'B'] } })
+  );
+  const till = {
+    _id: new ObjectId(),
+    branch_id: branch,
+    license,
+    register_status: 'Opened',
+    opening_float: 100,
+    current_user_id: user,
+    lock_device_id: 'counter',
+    register_sales: [
+      { sale_id: String(sale._id), register_amount: 105, register_paymentmode: 'Pending' },
+    ],
+  };
+  const rows = db.collection('cashregister');
+  await rows.insertOne(till);
+  const read = () => rows.findOne({ _id: till._id });
+  const first = await service.record(
+    pay(plan, { guest: 0, amountMinor: 5250, receivedMinor: 6000 })
+  );
+  const { reconciliation } = require('../../../src/helpers/register-tally');
+  const report = reconciliation(await read());
+  expect(report.rows[0]).toMatchObject({ method: 'cash', expected: 152.5 });
+  expect(report.net).toBe(52.5);
+  expect(report.total).toBe(105);
+  const Register = require('../../../src/repositories/register.repository');
+  const repo = new Register({
+    getCollection: (name) => db.collection(name),
+    branchId: branch,
+    licenseId: license,
+    user: { _id: user, usertype: 'cashier' },
+  });
+  const close = () =>
+    repo.registercloseUpdate({ cash_register_id: String(till._id), lock_device_id: 'counter' });
+  expect((await close()).statusCode).toBe(409);
+  const rest = pay(first, { method: 'Card' });
+  await service.record(rest);
+  expect((await close()).data.closing_expected).toBe(152.5);
+  const frozen = await read();
+  await service.record(rest);
+  expect((await read()).register_sales).toEqual(frozen.register_sales);
+});
+
+test.each(['before', 'after', 'cancel'])(
+  'linked guest payment recovers an interrupted journal write (%s)',
+  async (phase) => {
+    const plan = await service.prepare(req());
+    const rows = db.collection('cashregister');
+    const key = { _id: new ObjectId() };
+    await rows.insertOne({
+      ...key,
+      branch_id: branch,
+      license,
+      register_status: 'Opened',
+      register_closedate: '',
+      opening_float: 100,
+      current_user_id: user,
+      lock_device_id: 'counter',
+      register_sales: [
+        { sales_id: sale._id, register_amount: 105, register_paymentmode: 'Pending' },
+      ],
+    });
+    const Register = require('../../../src/repositories/register.repository');
+    const repo = new Register({
+      getCollection: (name) => db.collection(name),
+      branchId: branch,
+      licenseId: license,
+      user: { _id: user, usertype: 'cashier' },
+    });
+    const close = () =>
+      repo.registercloseUpdate({ cash_register_id: String(key._id), lock_device_id: 'counter' });
+    const input = pay(plan);
+    const plans = db.collection('captain_payment_plans');
+    const update = plans.updateOne.bind(plans);
+    plans.updateOne = async (filter, change, ...args) => {
+      if (!change.$push?.payments) return update(filter, change, ...args);
+      expect((await close()).statusCode).toBe(409);
+      if (phase === 'after') await update(filter, change, ...args);
+      throw Error('Interrupted collection');
+    };
+    const isolated = {
+      ...input,
+      db: {
+        collection: (name) => (name === 'captain_payment_plans' ? plans : db.collection(name)),
+      },
+    };
+    await expect(service.record(isolated)).rejects.toThrow('Interrupted collection');
+    expect((await close()).statusCode).toBe(409);
+    if (phase === 'cancel') {
+      await service.release(req({ planId: plan.id }));
+      expect((await close()).data.closing_expected).toBe(100);
+    } else {
+      await service.record(input);
+      await service.record(input);
+      expect((await plans.findOne({ _id: plan.id })).payments).toHaveLength(1);
+      expect((await close()).data.closing_expected).toBe(205);
+    }
+  }
+);
+
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])(
+  'replaying a Captain payment preserves a committed refund (same shift %s, mixed %s)',
+  async (sameShift, mixed) => {
+    const plan = await service.prepare(req());
+    const input = mixed
+      ? pay(plan, {
+          method: 'Mixed',
+          receivedMinor: 11000,
+          tenders: [
+            { method: 'Cash', amountMinor: 6000, receivedMinor: 6500 },
+            {
+              method: 'Card',
+              amountMinor: 4500,
+              receivedMinor: 4500,
+              verified: true,
+              reference: 'terminal-1',
+            },
+          ],
+        })
+      : pay(plan);
+    const rows = db.collection('cashregister');
+    const till = () => ({
+      _id: new ObjectId(),
+      branch_id: branch,
+      license,
+      register_status: 'Opened',
+      opening_float: 100,
+      current_user_id: user,
+      lock_device_id: 'counter',
+      register_sales: [],
+    });
+    const first = till();
+    first.register_sales.push({
+      sales_id: sale._id,
+      register_amount: 105,
+      registerItems_return_total: mixed ? '0.00' : 0,
+      register_paymentmode: 'Pending',
+    });
+    await rows.insertOne(first);
+    await service.record(input);
+    const Register = require('../../../src/repositories/register.repository');
+    const repo = new Register({
+      getCollection: (name) => db.collection(name),
+      branchId: branch,
+      licenseId: license,
+      user: { _id: user, usertype: 'cashier' },
+    });
+    const close = (session) =>
+      repo.registercloseUpdate({
+        cash_register_id: String(session._id),
+        lock_device_id: 'counter',
+      });
+    const active = sameShift ? first : till();
+    if (!sameShift) {
+      expect((await close(first)).data.closing_expected).toBe(mixed ? 160 : 205);
+      await rows.insertOne(active);
+    }
+    const invoice = await db.collection('sales').findOne({ _id: sale._id });
+    const refund = await require('../../../src/services/business-return-register').reserveRefund(
+      db,
+      {
+        id: String(active._id),
+        actor: user,
+        device: 'counter',
+        invoice,
+        returnId: 'qa-table-refund',
+        amount: 35,
+        digits: 2,
+        at: new Date(),
+      },
+      {}
+    );
+    const read = () => rows.findOne({ _id: active._id });
+    let before;
+    const finishRefund = async () => {
+      await refund.finish({ items_return_total: 35, sale_process: 'PartialReturn' });
+      before = await read();
+    };
+    if (mixed) {
+      // Delay the original payment just before its register write. The refund
+      // commits after the replay read its plan and before Mongo applies it.
+      const update = rows.updateMany.bind(rows);
+      rows.updateMany = async (filter, change, ...args) => {
+        if (change.$set?.['register_sales.$[entry].multi_payment']) await finishRefund();
+        return update(filter, change, ...args);
+      };
+      await service.record({
+        ...input,
+        db: { collection: (name) => (name === 'cashregister' ? rows : db.collection(name)) },
+      });
+    } else await finishRefund();
+    expect(before.register_sales[0].multi_payment).toEqual(
+      mixed
+        ? { Cash: sameShift ? 40 : -20, Card: sameShift ? 30 : -15 }
+        : { Cash: sameShift ? 70 : -35 }
+    );
+    await service.record(input);
+    const after = await read();
+    const result = await close(active);
+    expect(result.status).toBe(true);
+    expect(after.register_sales).toEqual(before.register_sales);
+    expect(after.refund_postings).toEqual(before.refund_postings);
+    expect(result.data.closing_expected).toBe(
+      mixed ? (sameShift ? 140 : 80) : sameShift ? 170 : 65
+    );
+    const closed = await read();
+    await service.record(input);
+    expect(await read()).toEqual(closed);
+  }
+);
