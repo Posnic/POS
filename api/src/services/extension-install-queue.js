@@ -41,7 +41,7 @@ function validate(request) {
   )
     throw Object.assign(new Error('extension_install_queue_invalid'), { status: 422 });
 }
-function queue({ root, publicKey, id, version, scope }) {
+function queue({ root, publicKey, id, version, scope, beforeQueue }) {
   const requested = {
     id,
     version,
@@ -65,6 +65,13 @@ function queue({ root, publicKey, id, version, scope }) {
     branchId: String(scope.branchId),
     packageDigest: verified.packageDigest,
   };
+  if (beforeQueue) {
+    const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
+    return Promise.resolve(beforeQueue(descriptor)).then(() => persist(root, request));
+  }
+  return persist(root, request);
+}
+function persist(root, request) {
   const existing = read(root);
   if (existing) {
     if (JSON.stringify(existing) === JSON.stringify(request)) return existing;
