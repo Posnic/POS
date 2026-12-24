@@ -29,7 +29,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     for (const [index,[id,label,selector]] of actions.entries()) {
         if (id==='Alt+Y') actions[index]=[id,t('lang_modern_keys_quantity','Edit quantity'),selector];
         else if (id==='F3') actions[index]=[id,t('lang_modern_keys_add','Add customer to current sale'),selector];
-        else if (labels[id]) actions[index]=[id,t(labels[id],label),selector];
+        else if (labels[id]) actions[index]=[id,t(labels[id],id==='Alt+5'?t('lang_discount_title',label):label),selector];
     }
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
