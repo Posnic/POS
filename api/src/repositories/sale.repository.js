@@ -6283,12 +6283,45 @@ class SalesRepository {
           ...licenseFilter,
           'return_refund_lock.token': lockToken,
           'refund_reconciliation_pending.return_id': itemsReturnData.returnArray.returnId,
+          ...(drawer && !refundSession
+            ? {
+                return_refund_transactions: {
+                  $elemMatch: {
+                    return_id: returnId,
+                    cashregister_id: returnRegisterId,
+                    created_at: now,
+                  },
+                },
+              }
+            : {}),
         },
-        { $unset: { refund_reconciliation_pending: '' } },
+        {
+          $unset: { refund_reconciliation_pending: '' },
+          ...(drawer && !refundSession
+            ? {
+                $set: {
+                  'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals),
+                },
+              }
+            : {}),
+        },
         refundOptions
       );
       if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), { status: 409 });
-      if (drawer) await drawer.finish(drawerTotals);
+      if (drawer) {
+        try {
+          await drawer.finish(drawerTotals);
+        } catch (error) {
+          if (refundSession) throw error;
+          throw Object.assign(
+            new Error(
+              'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
+              { cause: error }
+            ),
+            { status: 409 }
+          );
+        }
+      }
 
       const printFlag =
         payload.print === 'on' ||
