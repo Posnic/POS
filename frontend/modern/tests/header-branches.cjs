@@ -7,9 +7,10 @@ module.exports=async page=>{
  await page.waitForFunction(()=>document.querySelectorAll('#header_branch_list button').length===20,{timeout:35000});
  await page.evaluate(()=>{window.branchAttempts=[];PosnicPro.branches.showChange=id=>window.branchAttempts.push(id);});
 
- for(const width of [1366,320]){
+ let attempts=0;
+ for(const width of [1366,1024,768,320]){
    await page.setViewport({width,height:width===320?568:768});
-   if(width===320){await page.waitForSelector('.topbar-toggle-hamburger',{visible:true});await page.click('.topbar-toggle-hamburger');}
+   if(width===320){await page.waitForSelector('.topbar-toggle-hamburger',{visible:true});await page.waitForFunction(()=>document.querySelector('.topbar-toggle-hamburger').offsetWidth>=40);await page.click('.topbar-toggle-hamburger');}
    await new Promise(r=>setTimeout(r,550));
    const button='#header_branch_button';
    const pos=await page.$eval(button,el=>[el.getBoundingClientRect().left,el.offsetWidth]);
@@ -48,7 +49,7 @@ module.exports=async page=>{
    await capture('match-'+width);
    if(width===320)await page.click(match);
    else {await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');}
-   assert.equal(await page.evaluate(()=>window.branchAttempts.length),width===320?2:1);
+   assert.equal(await page.evaluate(()=>window.branchAttempts.length),++attempts);
    assert.equal(await page.evaluate(()=>window.branchAttempts[0]),await page.evaluate(()=>window.branchAttempts.at(-1)));
    console.log('PASS header search, browsing, Escape, selection',width);
  }
