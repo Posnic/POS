@@ -4804,19 +4804,21 @@ $(function () {
         if(seen.size)await current.saveCsv(parts,'outstanding-purchase-orders');
         return seen.size;
     }
+    const fieldReviews=new Set(['missing_selling_prices','missing_purchase_costs','missing_product_images','incomplete_catalog']);
     function catalogSnapshot(report) {
         if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
         const view=report.presentation;
         const pricing=report.intent==='margin_review';
         const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
-        const {count,digits}=stock?{count:view.stockCount}:pricing?view.marginScenario:view.valuation;
+        const fields=fieldReviews.has(report.intent);
+        const {count,digits}=fields?{count:view.catalogCount}:stock?{count:view.stockCount}:pricing?view.marginScenario:view.valuation;
         const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
         const changed=()=>{throw Error(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the report again before downloading.');};
         let previous='', seen=0;
         return async page=>{
             if(!Array.isArray(page.rows) || page.rows.length!==Math.min(200,count-seen) ||
                 !page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns) ||
-                !(stock ? Array.isArray(page.itemIds) && page.itemIds.length===page.rows.length &&
+                !((stock || fields) ? Array.isArray(page.itemIds) && page.itemIds.length===page.rows.length &&
                     page.itemIds.every(id=>/^[a-f0-9]{24}$/.test(id)) : catalogRows(page,digits,pricing)))changed();
             const pairs=page.itemIds.map((id,i)=>{
                 if(id<=previous)changed();
@@ -4840,7 +4842,13 @@ $(function () {
         if(pricing && !report.presentation?.marginScenario)throw Error('Run the pricing review again to verify current prices.');
         const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
         if(stock && !Number.isSafeInteger(report.presentation?.stockCount))throw Error('Run the inventory report again.');
-        const verify=(stock || pricing || (report.intent==='stock_valuation' && report.presentation?.valuation)) && catalogSnapshot(report);
+        const fields=fieldReviews.has(report.intent);
+        if(fields && (!Number.isSafeInteger(report.presentation?.catalogCount) ||
+            report.presentation.catalogCount<1 || report.presentation.itemIds?.length!==Math.min(50,report.presentation.catalogCount) ||
+            report.presentation.rows?.length!==report.presentation.itemIds.length ||
+            report.pageHashes?.length!==Math.ceil(report.presentation.catalogCount/200)))
+            throw Error('Run the catalog review again before downloading.');
+        const verify=(fields || stock || pricing || (report.intent==='stock_valuation' && report.presentation?.valuation)) && catalogSnapshot(report);
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {
@@ -4854,7 +4862,7 @@ $(function () {
                     if(view.financial)return 0;
                 }
             }
-            if((stock || ['stock_valuation','margin_review'].includes(report.intent)) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
+            if((fields || stock || ['stock_valuation','margin_review'].includes(report.intent)) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
                 Boolean(page.after)!==(pageIndex<report.pageHashes.length)))
                 throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the report again before downloading.');
             if(verify){
