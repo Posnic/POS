@@ -5980,7 +5980,8 @@ class SalesController extends BaseController {
         branch_address: branch.store_address,
         branch_phone: branch.store_telephone,
         branch_email: branch.store_email,
-        branch_currency: receiptBranch.currencySymbol || branch.currency_type || money.currencySymbol,
+        branch_currency:
+          receiptBranch.currencySymbol || branch.currency_type || money.currencySymbol,
         currencyDigits: money.currencyDigits,
       };
 

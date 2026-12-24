@@ -2008,7 +2008,6 @@ describe('SalesController', () => {
       });
     });
 
-
     test('200 success', async () => {
       const res = mockRes();
       await ctrl.getCustomerPrint(mockReq({ query: { id: VALID_ID } }), res);
