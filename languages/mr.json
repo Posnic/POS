@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "आधीची शाखा उपलब्ध नाही. दुसरी निवडा.",
+  "lang_login_branches_loading": "लोड होत आहे...",
+  "lang_login_branches_retry": "शाखा लोड करू शकत नाहीत - पुन्हा",
+  "lang_login_no_branches": "कोणतीही शाखा उपलब्ध नाही. प्रशासकाकडून प्रवेश मिळवा आणि पृष्ठ रिफ्रेश करा.",
   "lang_sales_save_quick_items": "पैसे भरल्यानंतर जलद विक्रीतील नाव असलेल्या वस्तू जतन करा",
   "lang_sales_save_quick_items_hint": "मूळतः बंद. पूर्ण पैसे भरल्यानंतर फक्त नवीन नावे जोडली जातात.",
   "lang_sl_box": "किनार",
