@@ -904,6 +904,7 @@ PosnicPro.sales.view = {
                 }
                 $('span.number').number(true, 2);
                 $("#sales_return_items_table tbody tr").remove();
+                PosnicPro.sales.calculation.updateReturnCounts();
                 $('#sales_return_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="9"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_empty_return">Return Items Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
                 var imgHeight = $(window).height() - 500;
                 $('.sales-cart-image').height(imgHeight);

@@ -164,8 +164,15 @@ module.exports.exercise = async (page, {db}) => {
             await wait(600);
         }
     }
+    const counts = async expected => {
+        const values = await page.evaluate(() => ['.sale-cart-quantity','.sale-cart-lines'].map(selector =>
+            document.querySelector('#sales_new ' + selector).textContent.trim()));
+        assert.deepEqual(values, [expected,expected]);
+    };
+    await counts('0');
     await page.click('#table_return_page button[data-t-aria-label="lang_move_to_returns"]');
     await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
+    await counts('1');
     await capture('moved');
     await page.setViewport({width:390,height:844});
     await wait(500);
@@ -173,6 +180,15 @@ module.exports.exercise = async (page, {db}) => {
     await readableAmounts('#table_sale_page');
     await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
     await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
+    await counts('0');
+    await page.click('#return_button');
+    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
+    await counts('1');
+    await capture('return-all');
+    await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
+    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
+    await counts('0');
+    console.log('STATE move, undo, return all and undo matched counts and totals');
     assert.equal(await sales.countDocuments(),1);
     assert.equal(await stock(),before-1);
     const current = await sales.findOne({_id:sale._id});
