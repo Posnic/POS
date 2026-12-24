@@ -6502,6 +6502,18 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
  */
 
 /* ---- the header strip: a number, a bar, and the controls ---------------- */
+/* Keep the existing Save action in view. A hidden overflow container
+   otherwise traps sticky positioning below the entire switch list. */
+.rightbar:has(#settings:not([style*="display: none"]) #v-pills-modules.active) {
+    overflow: clip;
+}
+#v-pills-modules .fg-save {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding-inline-end: 76px;
+    background: var(--theme-card-bg, #fff);
+}
 #v-pills-modules .fg-toolbar {
     display: flex;
     align-items: center;
