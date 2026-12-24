@@ -236,3 +236,19 @@ test('UK thermal printer output preserves the VAT registration label',()=>{
   const text=lines.join('\n');assert.match(text,/VAT No\.: 464448078/);assert.doesNotMatch(text,/GSTIN/);
  }
 });
+test('native receipt keeps subtotal and final emphasis independent', () => {
+  for (const weight of ['normal', 'medium', 'bold', 'black']) {
+    const block = { type: 'totals', bold: true, subtotalWeight: 'normal', grandTotalWeight: weight, grandTotalSize: 15 };
+    const receiptDocument = { receipt_designs: { layouts: { '80': { blocks: [block] } } } };
+    const { lines, emphasized } = decode(renderSale({ ...SALE, receiptDocument }, { paperWidth: '80' }));
+    const subtotal = lines.findIndex(line => line.startsWith('Subtotal'));
+    const total = lines.findIndex(line => line.startsWith('TOTAL'));
+    assert.ok(subtotal >= 0 && total > subtotal);
+    assert.equal(emphasized.has(subtotal), false);
+    assert.equal(emphasized.has(total), ['bold', 'black'].includes(weight));
+    const html = require('../src/receipt-media').saleDocument({ ...SALE, receiptDocument }, '80');
+    const style = html.match(/class="pair" style="([^"]+)"><div dir="auto">TOTAL</)[1];
+    assert.ok(style.includes('font-size:15px;'));
+    assert.ok(style.includes('font-weight:' + ({normal:400, medium:500, bold:700, black:900})[weight] + ';'));
+  }
+});
