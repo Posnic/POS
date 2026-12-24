@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Birgir · Reikningar + Greiðslur",
   "lang_system_payment": "Kerfi &amp; Greiðsla",
   "lang_modern_customer_saved_now": "Viðskiptavinurinn verður skráður strax og skráningin helst þótt þú hættir við söluna.",
-  "lang_modern_customer_unconfirmed": "Ekki tókst að staðfesta vistun. Leitaðu að viðskiptavininum áður en þú reynir aftur."
+  "lang_modern_customer_unconfirmed": "Ekki tókst að staðfesta vistun. Leitaðu að viðskiptavininum áður en þú reynir aftur.",
+  "lang_choose_seller": "Velja sölumann",
+  "lang_seller_query": "Nafn, kóði eða kort",
+  "lang_seller_me": "Ég",
+  "lang_seller_scheduled": "Á vakt",
+  "lang_seller_required": "Sölumann þarf · Gjaldkerinn er áfram innskráður.",
+  "lang_seller_optional": "Gjaldkerinn er áfram innskráður.",
+  "lang_seller_unassign": "Ekki úthluta",
+  "lang_move": "Færa",
+  "lang_seller_replace": "Skipta {previous} út fyrir {next}?",
+  "lang_seller_none": "Óúthlutað",
+  "lang_seller_check": "Athuga sölumann",
+  "lang_seller_invalid": "Óþekktur eða óvirkur sölumaður. Veldu aftur.",
+  "lang_seller_unavailable": "Söluteymi ekki tiltækt. Endurhladdu sölu.",
+  "lang_seller_inactive": "Fyrri sölumaður óvirkur. Veldu aftur.",
+  "lang_seller_short_query": "Nafn, kóði eða kort",
+  "lang_scan_badge_item": "Skannaðu vöru eða kort eða sláðu inn vöruheiti",
+  "lang_scan_badge_barcode": "Skannaðu strikamerki eða kort"
 }

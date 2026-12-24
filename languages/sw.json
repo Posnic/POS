@@ -6345,5 +6345,22 @@
   "lang_supplier_invoices_and_payments": "Msambazaji · Ankara + Malipo",
   "lang_system_payment": "Mfumo &amp; Malipo",
   "lang_modern_customer_saved_now": "Taarifa za mteja zitahifadhiwa sasa na zitabaki hata ukighairi mauzo.",
-  "lang_modern_customer_unconfirmed": "Haijathibitishwa kama taarifa zimehifadhiwa. Mtafute mteja kabla ya kujaribu tena."
+  "lang_modern_customer_unconfirmed": "Haijathibitishwa kama taarifa zimehifadhiwa. Mtafute mteja kabla ya kujaribu tena.",
+  "lang_choose_seller": "Chagua muuzaji",
+  "lang_seller_query": "Jina, msimbo au beji",
+  "lang_seller_me": "Mimi",
+  "lang_seller_scheduled": "Zamu iliyopangwa",
+  "lang_seller_required": "Muuzaji anahitajika · Keshia anaendelea kuwa ndani ya mfumo.",
+  "lang_seller_optional": "Keshia anaendelea kuwa ndani ya mfumo.",
+  "lang_seller_unassign": "Usimteue mtu",
+  "lang_move": "Sogeza",
+  "lang_seller_replace": "Badilisha {previous} na {next}?",
+  "lang_seller_none": "Hajateuliwa",
+  "lang_seller_check": "Thibitisha muuzaji",
+  "lang_seller_invalid": "Muuzaji hajulikani au hatumiki. Chagua tena.",
+  "lang_seller_unavailable": "Timu haipatikani. Pakia mauzo upya.",
+  "lang_seller_inactive": "Muuzaji wa awali hatumiki. Chagua tena.",
+  "lang_seller_short_query": "Jina, msimbo au beji",
+  "lang_scan_badge_item": "Changanua bidhaa au beji au andika jina la bidhaa",
+  "lang_scan_badge_barcode": "Changanua msimbopau au beji"
 }

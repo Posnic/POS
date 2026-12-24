@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Tagatustos · Mga Invoice + Mga bayad",
   "lang_system_payment": "Sistema &amp; Pagbabayad",
   "lang_modern_customer_saved_now": "Ise-save agad ang detalye ng customer at mananatili ito kahit kanselahin mo ang benta.",
-  "lang_modern_customer_unconfirmed": "Hindi makumpirma kung nai-save ang detalye. Hanapin muna ang customer bago subukang muli."
+  "lang_modern_customer_unconfirmed": "Hindi makumpirma kung nai-save ang detalye. Hanapin muna ang customer bago subukang muli.",
+  "lang_choose_seller": "Pumili ng nagbebenta",
+  "lang_seller_query": "Pangalan, code o ID",
+  "lang_seller_me": "Ako",
+  "lang_seller_scheduled": "Naka-iskedyul",
+  "lang_seller_required": "Kailangan ng nagbebenta · Mananatiling naka-sign in ang kahera.",
+  "lang_seller_optional": "Mananatiling naka-sign in ang kahera.",
+  "lang_seller_unassign": "Huwag italaga",
+  "lang_move": "Ilipat",
+  "lang_seller_replace": "Palitan si {previous} ng {next}?",
+  "lang_seller_none": "Walang nakatalaga",
+  "lang_seller_check": "Suriin ang nagbebenta",
+  "lang_seller_invalid": "Hindi kilala o di-aktibo ang nagbebenta. Pumili muli.",
+  "lang_seller_unavailable": "Hindi makuha ang pangkat. I-reload ang benta.",
+  "lang_seller_inactive": "Di-aktibo ang dating nagbebenta. Pumili muli.",
+  "lang_seller_short_query": "Pangalan, code o ID",
+  "lang_scan_badge_item": "I-scan ang produkto o ID o i-type ang pangalan ng produkto",
+  "lang_scan_badge_barcode": "I-scan ang barcode o ID"
 }

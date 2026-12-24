@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Furnizuesi · Faturat + Pagesat",
   "lang_system_payment": "Sistemi &amp; Pagesa",
   "lang_modern_customer_saved_now": "Klienti do të ruhet tani dhe do të mbetet i regjistruar edhe nëse anuloni shitjen.",
-  "lang_modern_customer_unconfirmed": "Ruajtja nuk u konfirmua. Kërkoni klientin para se të provoni përsëri."
+  "lang_modern_customer_unconfirmed": "Ruajtja nuk u konfirmua. Kërkoni klientin para se të provoni përsëri.",
+  "lang_choose_seller": "Zgjidh shitësin",
+  "lang_seller_query": "Emri, kodi ose karta",
+  "lang_seller_me": "Unë",
+  "lang_seller_scheduled": "Në turn",
+  "lang_seller_required": "Kërkohet shitësi · Arkëtari mbetet i lidhur.",
+  "lang_seller_optional": "Arkëtari mbetet i lidhur.",
+  "lang_seller_unassign": "Lëre pa caktuar",
+  "lang_move": "Lëviz",
+  "lang_seller_replace": "Zëvendëso {previous} me {next}?",
+  "lang_seller_none": "I pacaktuar",
+  "lang_seller_check": "Kontrollo shitësin",
+  "lang_seller_invalid": "Shitës i panjohur ose joaktiv. Zgjidh përsëri.",
+  "lang_seller_unavailable": "Ekipi nuk është i disponueshëm. Ringarko shitjen.",
+  "lang_seller_inactive": "Shitësi i mëparshëm nuk është aktiv. Zgjidh përsëri.",
+  "lang_seller_short_query": "Emri, kodi ose karta",
+  "lang_scan_badge_item": "Skano artikullin ose kartën ose shkruaj emrin e artikullit",
+  "lang_scan_badge_barcode": "Skano barkodin ose kartën"
 }

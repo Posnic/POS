@@ -6345,5 +6345,22 @@
   "lang_supplier_invoices_and_payments": "సరఫరాదారు · ఇన్‌వాయిస్‌లు + చెల్లింపులు",
   "lang_system_payment": "సిస్టమ్ &amp; చెల్లింపు",
   "lang_modern_customer_saved_now": "కస్టమర్ వివరాలు ఇప్పుడే సేవ్ అవుతాయి. అమ్మకాన్ని రద్దు చేసినా అవి అలాగే ఉంటాయి.",
-  "lang_modern_customer_unconfirmed": "వివరాలు సేవ్ అయ్యాయో లేదో నిర్ధారించలేకపోయాం. మళ్లీ ప్రయత్నించే ముందు కస్టమర్‌ను వెతకండి."
+  "lang_modern_customer_unconfirmed": "వివరాలు సేవ్ అయ్యాయో లేదో నిర్ధారించలేకపోయాం. మళ్లీ ప్రయత్నించే ముందు కస్టమర్‌ను వెతకండి.",
+  "lang_choose_seller": "విక్రేతను ఎంచుకోండి",
+  "lang_seller_query": "పేరు, కోడ్ లేదా బ్యాడ్జ్",
+  "lang_seller_me": "నేను",
+  "lang_seller_scheduled": "విధుల్లో",
+  "lang_seller_required": "విక్రేత అవసరం · క్యాషియర్ లాగిన్‌లోనే ఉంటారు.",
+  "lang_seller_optional": "క్యాషియర్ లాగిన్‌లోనే ఉంటారు.",
+  "lang_seller_unassign": "కేటాయించకుండా వదలండి",
+  "lang_move": "తరలించు",
+  "lang_seller_replace": "{previous} బదులు {next}ను ఎంచుకోవాలా?",
+  "lang_seller_none": "కేటాయించలేదు",
+  "lang_seller_check": "విక్రేతను తనిఖీ చేయండి",
+  "lang_seller_invalid": "విక్రేత తెలియదు లేదా నిష్క్రియంగా ఉన్నారు. మళ్లీ ఎంచుకోండి.",
+  "lang_seller_unavailable": "అమ్మకాల బృందం అందుబాటులో లేదు. అమ్మకాన్ని మళ్లీ లోడ్ చేయండి.",
+  "lang_seller_inactive": "మునుపటి విక్రేత నిష్క్రియంగా ఉన్నారు. మళ్లీ ఎంచుకోండి.",
+  "lang_seller_short_query": "పేరు, కోడ్ లేదా బ్యాడ్జ్",
+  "lang_scan_badge_item": "వస్తువు లేదా బ్యాడ్జ్ స్కాన్ చేయండి లేదా వస్తువు పేరు నమోదు చేయండి",
+  "lang_scan_badge_barcode": "బార్‌కోడ్ లేదా బ్యాడ్జ్ స్కాన్ చేయండి"
 }

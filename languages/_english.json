@@ -6084,5 +6084,22 @@
   "lang_your_standard_language_stays_unchanged_unt": "Your standard language stays unchanged until you save wording changes.",
   "lang_your_time_or_expertise": "Your time or expertise",
   "lang_yourselecteddetails_title": "Selected details will be deleted",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold.",
+  "lang_choose_seller": "Choose salesperson",
+  "lang_seller_query": "Name, code or badge",
+  "lang_seller_me": "Me",
+  "lang_seller_scheduled": "Scheduled",
+  "lang_seller_required": "Seller required · Cashier stays signed in.",
+  "lang_seller_optional": "Cashier stays signed in.",
+  "lang_seller_unassign": "Leave unassigned",
+  "lang_move": "Move",
+  "lang_seller_replace": "Replace {previous} with {next}?",
+  "lang_seller_none": "Unassigned",
+  "lang_seller_check": "Check seller",
+  "lang_seller_invalid": "Unknown or inactive seller. Choose again.",
+  "lang_seller_unavailable": "Sales Team unavailable. Reload the sale.",
+  "lang_seller_inactive": "Previous salesperson is inactive. Choose again.",
+  "lang_seller_short_query": "Name, code or badge",
+  "lang_scan_badge_item": "Scan an item or seller badge, or type an item name",
+  "lang_scan_badge_barcode": "Scan a barcode or seller badge"
 }

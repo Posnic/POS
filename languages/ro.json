@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Furnizor · Facturi + Plăți",
   "lang_system_payment": "Sistem &amp; Plată",
   "lang_modern_customer_saved_now": "Clientul va fi salvat acum și va rămâne înregistrat chiar dacă anulați vânzarea.",
-  "lang_modern_customer_unconfirmed": "Salvarea nu a fost confirmată. Căutați clientul înainte de a încerca din nou."
+  "lang_modern_customer_unconfirmed": "Salvarea nu a fost confirmată. Căutați clientul înainte de a încerca din nou.",
+  "lang_choose_seller": "Alege vânzătorul",
+  "lang_seller_query": "Nume, cod sau ecuson",
+  "lang_seller_me": "Eu",
+  "lang_seller_scheduled": "În tură",
+  "lang_seller_required": "Vânzător obligatoriu · Casierul rămâne conectat.",
+  "lang_seller_optional": "Casierul rămâne conectat.",
+  "lang_seller_unassign": "Lasă nealocat",
+  "lang_move": "Mută",
+  "lang_seller_replace": "Înlocuiești {previous} cu {next}?",
+  "lang_seller_none": "Nealocat",
+  "lang_seller_check": "Verifică vânzătorul",
+  "lang_seller_invalid": "Vânzător necunoscut sau inactiv. Alege din nou.",
+  "lang_seller_unavailable": "Echipa nu este disponibilă. Reîncarcă vânzarea.",
+  "lang_seller_inactive": "Vânzătorul anterior este inactiv. Alege din nou.",
+  "lang_seller_short_query": "Nume, cod sau ecuson",
+  "lang_scan_badge_item": "Scanează produsul sau ecusonul ori scrie numele produsului",
+  "lang_scan_badge_barcode": "Scanează codul de bare sau ecusonul"
 }

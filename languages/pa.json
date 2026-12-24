@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "ਸਪਲਾਇਰ · ਚਲਾਨ + ਭੁਗਤਾਨ",
   "lang_system_payment": "ਸਿਸਟਮ &amp; ਭੁਗਤਾਨ",
   "lang_modern_customer_saved_now": "ਗਾਹਕ ਦੇ ਵੇਰਵੇ ਹੁਣੇ ਸੁਰੱਖਿਅਤ ਹੋ ਜਾਣਗੇ। ਵਿਕਰੀ ਰੱਦ ਕਰਨ 'ਤੇ ਵੀ ਇਹ ਰਹਿਣਗੇ।",
-  "lang_modern_customer_unconfirmed": "ਵੇਰਵੇ ਸੁਰੱਖਿਅਤ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋਈ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਗਾਹਕ ਨੂੰ ਲੱਭੋ।"
+  "lang_modern_customer_unconfirmed": "ਵੇਰਵੇ ਸੁਰੱਖਿਅਤ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋਈ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਗਾਹਕ ਨੂੰ ਲੱਭੋ।",
+  "lang_choose_seller": "ਵਿਕਰੇਤਾ ਚੁਣੋ",
+  "lang_seller_query": "ਨਾਮ, ਕੋਡ ਜਾਂ ਬੈਜ",
+  "lang_seller_me": "ਮੈਂ",
+  "lang_seller_scheduled": "ਡਿਊਟੀ ਉੱਤੇ",
+  "lang_seller_required": "ਵਿਕਰੇਤਾ ਲਾਜ਼ਮੀ ਹੈ · ਕੈਸ਼ੀਅਰ ਲੌਗ ਇਨ ਰਹੇਗਾ।",
+  "lang_seller_optional": "ਕੈਸ਼ੀਅਰ ਲੌਗ ਇਨ ਰਹੇਗਾ।",
+  "lang_seller_unassign": "ਖਾਲੀ ਛੱਡੋ",
+  "lang_move": "ਹਿਲਾਓ",
+  "lang_seller_replace": "{previous} ਦੀ ਥਾਂ {next} ਚੁਣੀਏ?",
+  "lang_seller_none": "ਕੋਈ ਨਹੀਂ ਚੁਣਿਆ",
+  "lang_seller_check": "ਵਿਕਰੇਤਾ ਜਾਂਚੋ",
+  "lang_seller_invalid": "ਵਿਕਰੇਤਾ ਅਣਜਾਣ ਜਾਂ ਅਕਿਰਿਆਸ਼ੀਲ ਹੈ। ਮੁੜ ਚੁਣੋ।",
+  "lang_seller_unavailable": "ਵਿਕਰੀ ਟੀਮ ਉਪਲਬਧ ਨਹੀਂ। ਵਿਕਰੀ ਮੁੜ ਲੋਡ ਕਰੋ।",
+  "lang_seller_inactive": "ਪਿਛਲਾ ਵਿਕਰੇਤਾ ਅਕਿਰਿਆਸ਼ੀਲ ਹੈ। ਮੁੜ ਚੁਣੋ।",
+  "lang_seller_short_query": "ਨਾਮ, ਕੋਡ ਜਾਂ ਬੈਜ",
+  "lang_scan_badge_item": "ਵਸਤੂ ਜਾਂ ਬੈਜ ਸਕੈਨ ਕਰੋ ਜਾਂ ਵਸਤੂ ਦਾ ਨਾਮ ਲਿਖੋ",
+  "lang_scan_badge_barcode": "ਬਾਰਕੋਡ ਜਾਂ ਬੈਜ ਸਕੈਨ ਕਰੋ"
 }

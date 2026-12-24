@@ -6264,5 +6264,22 @@
   "lang_supplier_invoices_and_payments": "Leverandør · Fakturaer + Betalinger",
   "lang_system_payment": "Systemet &amp; Betaling",
   "lang_modern_customer_saved_now": "Kunden lagres nå og blir værende selv om du avbryter salget.",
-  "lang_modern_customer_unconfirmed": "Lagringen er ikke bekreftet. Søk etter kunden før du prøver igjen."
+  "lang_modern_customer_unconfirmed": "Lagringen er ikke bekreftet. Søk etter kunden før du prøver igjen.",
+  "lang_choose_seller": "Velg selger",
+  "lang_seller_query": "Navn, kode eller kort",
+  "lang_seller_me": "Meg",
+  "lang_seller_scheduled": "På vakt",
+  "lang_seller_required": "Selger kreves · Kasseoperatøren forblir innlogget.",
+  "lang_seller_optional": "Kasseoperatøren forblir innlogget.",
+  "lang_seller_unassign": "La stå uten selger",
+  "lang_move": "Flytt",
+  "lang_seller_replace": "Erstatt {previous} med {next}?",
+  "lang_seller_none": "Ikke tildelt",
+  "lang_seller_check": "Sjekk selger",
+  "lang_seller_invalid": "Ukjent eller inaktiv selger. Velg på nytt.",
+  "lang_seller_unavailable": "Salgsteam utilgjengelig. Last inn salget på nytt.",
+  "lang_seller_inactive": "Forrige selger er inaktiv. Velg på nytt.",
+  "lang_seller_short_query": "Navn, kode eller kort",
+  "lang_scan_badge_item": "Skann vare eller kort, eller skriv varenavn",
+  "lang_scan_badge_barcode": "Skann strekkode eller kort"
 }
