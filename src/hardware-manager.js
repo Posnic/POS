@@ -613,7 +613,7 @@ class HardwareManager {
       }
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
-      const roll = options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey);
+      const roll = options.fitReceipt === true && ['58mm', '80mm', '100mm', '112mm'].includes(sizeKey);
       if (media) {
         const { fitReceiptMedia } = require('./receipt-media');
         const fitted = await printWindow.webContents.executeJavaScript(
