@@ -1,5 +1,29 @@
 'use strict';
 
+function savingsCaption(sale, branch) {
+  if (branch?.print_savings !== true) return '';
+  const design = require('../helpers/receipt-design');
+  const { policy } = require('../utils/currency');
+  const saved = policy(sale);
+  const outlet = policy(branch);
+  const digits =
+    saved.currencyCode || Number.isInteger(sale.currencyDigits ?? sale.currency_digits)
+      ? saved.currencyDigits
+      : outlet.currencyDigits;
+  const currency =
+    saved.currencyCode ||
+    branch.currency_type ||
+    outlet.currencySymbol ||
+    outlet.currencyCode ||
+    '';
+  return design.savingsText(
+    design.saleSavings(sale, true, digits),
+    (value) => (currency + ' ' + Number(value).toFixed(digits)).trim(),
+    (_key, fallback) => fallback,
+    sale
+  );
+}
+
 // Receipt files are generated from the current tenant's sale. Never accept a
 // caller-supplied file URL or filesystem path for a customer document.
 async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
@@ -59,7 +83,8 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
     );
     url = publicUrlFor(key);
   }
-  return { buffer, filename, url };
+  const caption = savingsCaption(sale, branch);
+  return { buffer, filename, url, ...(caption ? { savingsCaption: caption } : {}) };
 }
 
-module.exports = { prepare };
+module.exports = { prepare, savingsCaption };

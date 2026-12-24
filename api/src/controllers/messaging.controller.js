@@ -128,6 +128,24 @@ class MessagingController extends BaseController {
             customer_name: 1,
             sales_id: 1,
             country_sort: 1,
+            ...(channel === 'whatsapp' && req.method === 'GET' && branch.print_savings === true
+              ? {
+                  items: 1,
+                  items_return: 1,
+                  transferred_bill: 1,
+                  sale_process: 1,
+                  sales_total: 1,
+                  items_total: 1,
+                  grand_total: 1,
+                  currencyCode: 1,
+                  currency_code: 1,
+                  currency_type: 1,
+                  currency: 1,
+                  currency_text: 1,
+                  currencyDigits: 1,
+                  currency_digits: 1,
+                }
+              : {}),
           },
         }
       );
@@ -156,6 +174,14 @@ class MessagingController extends BaseController {
           ...(preview ? { preview: true } : {}),
           number,
           country: sale.country_sort || branch.sortname || '',
+          ...(channel === 'whatsapp' && branch.print_savings === true
+            ? {
+                savingsCaption: require('../services/receipt-document.service').savingsCaption(
+                  sale,
+                  branch
+                ),
+              }
+            : {}),
         });
       }
       if (channel !== 'email') {
