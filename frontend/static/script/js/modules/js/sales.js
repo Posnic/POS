@@ -7702,7 +7702,22 @@ PosnicPro.sales.calculation = {
             }
         }).catch(function () {});
     },
+    // The refund table owns the selected quantities. The sale cart contains
+    // the remaining items and can be empty for a full return.
+    updateReturnCounts: function () {
+        var units = 0;
+        var lines = 0;
+        $('#sales_return_items_table tbody td[id^="returnSalesLineItemQty_"]').each(function () {
+            var quantity = Number(this.textContent);
+            if (!Number.isFinite(quantity) || quantity <= 0) return;
+            units += quantity;
+            lines++;
+        });
+        $('.sale-cart-quantity').text(Number(units.toFixed(6)).toLocaleString(undefined, { maximumFractionDigits: 6 }));
+        $('.sale-cart-lines').text(lines);
+    },
     returnDiscoundCalculation: function (addSalesGrandTotal) {
+        PosnicPro.sales.calculation.updateReturnCounts();
         let sales_total = PosnicPro.sales.extraDiscount.sales_total;
         let sales_round_off = PosnicPro.sales.extraDiscount.sales_round_off;
         let sale_extra_discount = PosnicPro.sales.extraDiscount.sale_extra_discount;
