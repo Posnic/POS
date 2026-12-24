@@ -96,7 +96,8 @@
             gst: PosnicPro.local.get('gst_action'),
             sales_description: $('#sales_description').val() || '',
             table_number: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotTableNumber || '' : '',
-            dine_type: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotOrderType || '' : sale.dineType || '',
+            // Retail submits no dining type. Its hidden restaurant control defaults to Dine-in.
+            dine_type: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotOrderType || '' : '',
             charges: (sale.charges || []).map(function (charge) {
                 return $.extend({}, charge, {
                     tax_amount: sale.chargeTax ? sale.chargeTax.amountFor(charge) : 0,
