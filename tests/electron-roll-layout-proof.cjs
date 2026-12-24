@@ -14,8 +14,8 @@ app.whenReady().then(async () => {
   const html = process.argv[3] ? fs.readFileSync(process.argv[3], 'utf8') : sample;
   const win = new BrowserWindow({ show: false, useContentSize: true, width: 302, height: 600,
     webPreferences: { sandbox: true } });
-  for (const roll of ['80', '58', '112']) {
-    const width = { 80: 72, 58: 48, 112: 104 }[roll];
+  for (const roll of ['80', '58', '100', '112']) {
+    const width = { 80: 72, 58: 48, 100: 100, 112: 104 }[roll];
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent("<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\">" + html +
       '<style>@page{size:' + roll + 'mm 1000mm;margin:0}html,body{margin:0;padding:0}</style>'));
     const result = await win.webContents.executeJavaScript(`(async () => {
