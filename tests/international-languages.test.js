@@ -166,7 +166,7 @@ test('sale modes keep a complete translatable heading when the operator switches
 test('return controls and recovery warnings preserve translated amounts', async () => {
   const { refundLabels } = await import('../frontend/modern/refund.labels.mjs');
   const tokens = value => (value.match(/\{\w+\}/g) || []).sort();
-  const packs = ['ar', 'ta', 'nl'].map(code => [code, require('../languages/' + code + '.json')]);
+  const packs = ['ar', 'ta', 'nl', 'de'].map(code => [code, require('../languages/' + code + '.json')]);
   const calls = new Set();
   refundLabels((key, fallback) => {
     calls.add(key);
