@@ -234,6 +234,7 @@ function intentFrom(text) {
 function checkSession(row, money) {
   if (
     row.payment_correction_locks?.length ||
+    row.invoice_payment_locks?.length ||
     row.parked_checkout_locks?.length ||
     (row.currencyCode && row.currencyCode !== money.currencyCode) ||
     (row.currencyDigits != null && row.currencyDigits !== money.currencyDigits)
@@ -436,6 +437,7 @@ async function read(req, model, intent, period, range, hours = 24) {
     currencyCode: 1,
     currencyDigits: 1,
     payment_correction_locks: 1,
+    invoice_payment_locks: 1,
     parked_checkout_locks: 1,
   };
   if (!live) projection.countedAmount = 1;
@@ -445,6 +447,7 @@ async function read(req, model, intent, period, range, hours = 24) {
       cashInOutDetail: 1,
       cashin_amount: 1,
       cashout_amount: 1,
+      invoice_collections: 1,
       register_sales: 1,
     });
   const sessions = await req.db

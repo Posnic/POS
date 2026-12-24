@@ -745,3 +745,176 @@ test('an old writer changing legacy totals invalidates a racing movement or clos
     assert.equal(saved.cashInOutDetail, undefined);
   }
 });
+
+const sync = require('../src/services/invoice-sync');
+async function collectible() {
+  const f = await fixture(),
+    branch_id = new ObjectId(f.branchId),
+    license = f.user.license;
+  const session = await db.collection('cashregister').findOne({ _id: new ObjectId(f.sessionId) });
+  await db
+    .collection('branches')
+    .updateOne(
+      { _id: branch_id },
+      { $set: { cash_register_enable: true, register: [{ register_id: session.register_id }] } }
+    );
+  const invoice = {
+    _id: new ObjectId(),
+    branch_id,
+    license,
+    status: 'issued',
+    total: 50,
+    balance: 50,
+    sale_id: new ObjectId(),
+  };
+  await db.collection('invoices').insertOne(invoice);
+  await db.collection('sales').insertOne({
+    _id: invoice.sale_id,
+    source_invoice_id: invoice._id,
+    branch_id,
+    license,
+    sale_process: 'Add',
+    payment_status: 'Unpaid',
+    sales_total: 50,
+    payment_pending: 50,
+    partial_balance: 0,
+  });
+  const ctx = {
+    branchId: branch_id,
+    licenseId: license,
+    userId: f.user._id,
+    userName: 'Tester',
+    counterPayment: true,
+    deviceId: 'till-a',
+  };
+  const pay = (extra = {}, context = {}) =>
+    sync.recordPayment(
+      invoice,
+      {
+        amount: 15,
+        method: 'Cash',
+        register_id: String(session._id),
+        request_id: 'collect-first',
+        payment_revision: 0,
+        ...extra,
+      },
+      { ...ctx, ...context }
+    );
+  const close = () =>
+    f.repository.registercloseUpdate({ cash_register_id: f.sessionId, lock_device_id: 'till-a' });
+  const shift = () => db.collection('cashregister').findOne({ _id: session._id });
+  const sale = () => db.collection('sales').findOne({ _id: invoice.sale_id });
+  return { pay, close, shift, sale, invoice, branch_id, license };
+}
+test('invoice collections credit the receiving shift once without creating another sale', async () => {
+  const { pay, close, shift, sale } = await collectible();
+  const paid = await pay();
+  assert.equal(paid.status, true, paid.message);
+  assert.equal((await pay()).data.already, true);
+  assert.equal((await pay({ register_id: String(new ObjectId()) })).status, false);
+  const card = await pay({
+    method: 'Card',
+    amount: 35,
+    request_id: 'collect-card',
+    payment_revision: 1,
+  });
+  assert.equal(card.status, true, card.message);
+  assert.equal((await sale()).payment_pending, 0);
+  const result = await close();
+  assert.equal(result.status, true, result.message);
+  assert.equal(result.data.closing_expected, 115);
+  assert.equal(result.data.closing_tenders.find((r) => r.method === 'card').amount, 35);
+  assert.equal((await shift()).register_sales.length, 0);
+  assert.equal((await shift()).invoice_collections.length, 2);
+  assert.equal((await pay()).data.already, true);
+});
+
+test('invoice collection refuses a stale counter and leaves disabled outlets independent', async () => {
+  const { pay, shift, sale, branch_id } = await collectible();
+  for (const [data, context] of [
+    [{ register_id: '' }, {}],
+    [{ register_id: '', method: 'Card' }, {}],
+    [{ method: 'Pending' }, {}],
+    [{ register_id: String(new ObjectId()) }, {}],
+    [{}, { deviceId: 'other' }],
+    [{}, { userId: new ObjectId() }],
+    [{ amount: 15.007 }, {}],
+  ]) {
+    await assert.rejects(pay(data, context), { statusCode: 409 });
+  }
+  assert.equal((await sale()).payment_pending, 50);
+  await db
+    .collection('branches')
+    .updateOne({ _id: branch_id }, { $set: { cash_register_enable: false } });
+  assert.equal((await pay()).status, true);
+  assert.equal((await sale()).payment_pending, 35);
+  assert.equal((await shift()).invoice_collections, undefined);
+});
+test('invoice collection fences close while committing and recovers a lost response without recharging', async () => {
+  const { pay, close, shift, sale } = await collectible();
+  const drawer = require('../src/services/invoice-register');
+  const original = drawer.publish;
+  let blocked;
+  try {
+    drawer.publish = async () => {
+      blocked = await close();
+      throw Error('lost response');
+    };
+    await assert.rejects(pay(), /lost response/);
+  } finally {
+    drawer.publish = original;
+  }
+  assert.equal(blocked.statusCode, 409);
+  assert.equal((await sale()).payment_pending, 35);
+  assert.equal((await shift()).invoice_collections.length, 1);
+  assert.equal((await pay()).status, true);
+  assert.equal((await pay({ request_id: 'stale' })).status, false);
+  assert.equal((await shift()).invoice_collections.length, 1);
+  assert.equal((await close()).data.closing_expected, 115);
+});
+test('invoice collection orphan recovery prevents a delayed sale claim after close', async () => {
+  const { pay, close, shift, sale } = await collectible();
+  const drawer = require('../src/services/invoice-register');
+  const original = drawer.reserve;
+  let result;
+  try {
+    drawer.reserve = async (...args) => {
+      const lock = await original(...args);
+      assert.equal((await close()).statusCode, 409);
+      await db
+        .collection('cashregister')
+        .updateOne(
+          { _id: (await shift())._id },
+          { $set: { 'invoice_payment_locks.0.started': new Date(Date.now() - 150000) } }
+        );
+      assert.equal((await close()).statusCode, 409);
+      result = await close();
+      return lock;
+    };
+    assert.equal((await pay()).status, false);
+  } finally {
+    drawer.reserve = original;
+  }
+  assert.equal(result.data.closing_expected, 100);
+  assert.equal((await sale()).payment_pending, 50);
+  assert.equal((await shift()).invoice_collections, undefined);
+});
+test('invoice collection competing partial payments can consume the reviewed balance only once', async () => {
+  const { pay, close, shift, sale } = await collectible();
+  const results = await Promise.all([pay(), pay({ request_id: 'other' })]);
+  assert.equal(results.filter((r) => r.status).length, 1);
+  assert.equal((await sale()).invoice_payment_receipts.length, 1);
+  const row = await shift();
+  assert.equal(row.invoice_payment_locks.length, 0);
+  assert.equal(row.invoice_collections.length, 1);
+  assert.equal((await close()).data.closing_expected, 115);
+  const { reconciliation, rangeSummary } = require('../src/helpers/register-tally');
+  const saved = await shift();
+  const summary = reconciliation(saved);
+  assert.equal(summary.total, 0);
+  assert.equal(summary.received, 15);
+  assert.equal(summary.transactions, 0);
+  const range = rangeSummary([saved]);
+  assert.equal(range.common_details.collections, 15);
+  assert.equal(range.sale_details.find((r) => r.payment_mode === 'Pending').sale_total, 0);
+});
