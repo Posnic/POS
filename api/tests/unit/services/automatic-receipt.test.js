@@ -86,3 +86,46 @@ test('automatic WhatsApp leaves savings in the PDF and adds one link', async () 
     'Thank you for your purchase! Here is your invoice A100.\n\nhttps://bill.example/test'
   );
 });
+
+jest.mock('../../../src/models/whatsapp-template.model', () => ({ findOne: jest.fn() }));
+jest.mock('../../../src/models/base.model', () => ({ license: 'owner' }));
+test('automatic receipt uses the active outlet default with the PDF and no itemized text', async () => {
+  const sendWhatsapp = jest.fn().mockResolvedValue({ ok: true });
+  Messaging.mockImplementation(() => ({
+    getSettings: async () => ({ whatsapp_enabled: true, whatsapp_receipt_template_id: 'choice' }),
+    sendWhatsapp,
+  }));
+  const templates = require('../../../src/models/whatsapp-template.model');
+  templates.findOne.mockResolvedValue({ message: 'Thanks {sale_id}' });
+  const doc = { invoiceCaption: 'Thanks A100', buffer: Buffer.from('%PDF'), filename: 'bill.pdf' };
+  documents.prepare.mockResolvedValue(doc);
+  await receipts.deliver('shop', 'sale', 'A100', '447700900123');
+  expect(templates.findOne).toHaveBeenCalledWith({
+    _id: 'choice',
+    branch_id: 'shop',
+    license: 'owner',
+    template_type: 'sales_receipt',
+    is_active: { $ne: false },
+  });
+  expect(documents.prepare).toHaveBeenCalledWith(
+    'sale',
+    'shop',
+    expect.objectContaining({ captionTemplate: 'Thanks {sale_id}' })
+  );
+  expect(sendWhatsapp).toHaveBeenCalledWith('shop', '447700900123', 'Thanks A100', {
+    purpose: 'Sales receipt',
+    document: doc,
+  });
+});
+test('receipt fields are rendered once without interpreting customer names or duplicating rows', () => {
+  const captions = require('../../../src/services/receipt-caption');
+  expect(
+    captions.render(
+      'Hi {customer_name}, {company_name} #{sale_id}',
+      { customer_name: 'A {sale_id}', sales_id: 'B12' },
+      { name: 'Books' }
+    )
+  ).toBe('Hi A {sale_id}, Books #B12');
+  for (const invalid of ['{items_list}', '{unrecognized}', '{sale_id', ' '])
+    expect(captions.valid(invalid)).toBe(false);
+});
