@@ -1,6 +1,6 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryServer, MongoMemoryReplSet } = require('mongodb-memory-server');
 const { MongoClient, ObjectId } = require('mongodb');
 const service = require('../src/services/payment-correction');
 const summary = require('../src/helpers/sale-payment-summary');
@@ -8,7 +8,7 @@ let server, client, db;
 const branchId = new ObjectId(), license = new ObjectId(), saleId = new ObjectId(), registerId = new ObjectId();
 const req = () => ({ db, user: { _id: new ObjectId(), username: 'Cashier', access: { sales: { write: true } } },
   tenantContext: { branchId, licenseId: license }, params: { id: String(saleId) } });
-before(async () => { server = await MongoMemoryServer.create(); client = await MongoClient.connect(server.getUri()); db = client.db('corrections'); });
+before(async () => { server = process.env.POSNIC_TEST_REPLICA === '1' ? await MongoMemoryReplSet.create({replSet:{count:1}}) : await MongoMemoryServer.create(); client = await MongoClient.connect(server.getUri()); db = client.db('corrections'); });
 after(async () => { await client?.close(); await server?.stop(); });
 beforeEach(async () => {
   await db.dropDatabase();
@@ -132,4 +132,33 @@ test('auto print follows the branch setting on save and uncertain retry',async()
  r=await request([{method:'Card',amount:500}]);assert.equal((await service.save(r)).print,true);
  assert.equal((await service.save(r)).print,true);
  const sale=await db.collection('sales').findOne({_id:saleId});assert.deepEqual(summary.rows(sale),[{method:'Card',amount:500}]);assert.equal(sale.payment_corrections.length,2);
+});
+
+test('a payment method change releases only the register it claimed',async()=>{
+  const change=await request();
+  const other=new ObjectId(), shifts=db.collection('cashregister');
+  await shifts.insertOne({_id:other,branch_id:branchId,license,register_status:'Opened',
+    payment_correction_locks:[change.body.requestId]});
+  const before=await shifts.findOne({_id:other});
+  await service.save(change);
+  assert.deepEqual(await shifts.findOne({_id:other}),before);
+});
+
+test('a reused reference on a different receipt cannot suppress a new register update',async()=>{
+  const change=await request(), shifts=db.collection('cashregister');
+  const other={sales_id:new ObjectId(),register_amount:12,register_paymentmode:'Cash',
+    payment_correction_id:change.body.requestId};
+  await shifts.updateOne({_id:registerId},{$push:{register_sales:other}});
+  await service.save(change);
+  const saved=await shifts.findOne({_id:registerId});
+  assert.deepEqual(saved.register_sales[0].multi_payment,{UPI:300,Cash:200});
+  assert.deepEqual(saved.register_sales[1],other);
+  assert.deepEqual(saved.payment_correction_locks,[]);
+});
+
+test('a correction preserves another receipt lock with the same reference on its own till',async()=>{
+  const change=await request(), shifts=db.collection('cashregister');
+  await shifts.updateOne({_id:registerId},{$set:{payment_correction_locks:[change.body.requestId]}});
+  await service.save(change);
+  assert.deepEqual((await shifts.findOne({_id:registerId})).payment_correction_locks,[change.body.requestId]);
 });
