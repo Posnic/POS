@@ -13223,6 +13223,34 @@ test('short page directions distinguish how to find stock from a live stock requ
   for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
+test('conversational directions preserve the entire destination and any qualifiers',async()=>{
+  const directory=require('../../src/services/assist-directory');
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const [question,label] of [
+      ['Where to find low stock?', 'Low Stock'],
+      ['Where’s low stock?', 'Low Stock'],
+      ['Can you tell me where to find low stock?', 'Low Stock'],
+      ['Can I see where Low Stock is?', 'Low Stock'],
+      ['How do I find low-stock items please?', 'Low Stock'],
+      ['How do I get to the low stock page?', 'Low Stock'],
+      ['How to find low stock in Posnic?', 'Low Stock'],
+      ['Show me how to find low stock', 'Low Stock'],
+      ['Could you show me where to find the cash book?', 'Cash Book'],
+      ['Please tell me how to get to the customer list', 'Customers'],
+      ['Where do I go to see scheduled reports?', 'Schedules']
+    ]){
+      const reply=await ask(question);
+      assert.equal(reply.mode,'directory',question+' '+reply.intent);
+      assert.ok(reply.answer.includes(label)&&reply.answer.length<150,reply.answer);
+      assert.ok(!reply.action&&!reply.proposal&&!reply.citations);
+    }
+  }
+  for(const question of ['Show me low stock','Can you find low stock for Coke?',
+    'Show me how to update the price','Where to find low stock in Delhi?',
+    'Where to find low stock today?', 'Where to find low stock and change the alert?'])
+    assert.equal(directory.pageDirections(question),null,question);
+});
 test('Community can discover form details and support through the normal chat endpoint',async()=>{
   cloud=false;
   const fields=await ask('Which fields are in the customer form?');

@@ -37,12 +37,24 @@ function rank(rows, terms, names) {
     .filter((r) => !terms.length || r.score === terms.length)
     .map((r) => r.row);
 }
+function directionQuestion(question) {
+  // Strip courtesy phrases only around a question. "Show me low stock" still
+  // asks for live data, and a branch or product name remains part of the query.
+  return words(question)
+    .replace(/^please /, '')
+    .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
+    .replace(/^where s /, 'where is ')
+    .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
+    .replace(/ please$/, '')
+    .replace(/ (?:in|on) posnic$/, '')
+    .replace(/^(?:can (?:i|we) see )?where (.+) (is|are)$/, 'where $2 $1');
+}
 function pageDirections(question) {
-  const topic = words(question);
+  const topic = directionQuestion(question);
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
   const destination = topic.match(
-    /^(?:please )?(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
+    /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
   )?.[1];
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
@@ -75,7 +87,7 @@ async function answer(req, question, extensions = visibleExtensions) {
     /^(?:please\s+)?(?:why|what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
     );
-  if (!asking) return null;
+  if (!asking) return pageDirections(question);
   if (
     /\b(?:installed|enabled|available)?\s*extensions?\b/i.test(question) &&
     /\b(list|available|installed|enabled|pages|forms|routes)\b/i.test(question)
@@ -189,8 +201,8 @@ async function answer(req, question, extensions = visibleExtensions) {
 // a published guide or ask for clarification without attaching unrelated sources.
 function needsDirections(question) {
   return (
-    /^(?:please )?(?:how (?:to|do i|can i|do we|can we)|where (?:is|are|do i|can i|do we|can we)) /.test(
-      words(question)
+    /^(?:how (?:to|do i|can i|do we|can we)|where (?:is|are|do i|can i|do we|can we)) /.test(
+      directionQuestion(question)
     ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
   );
 }
