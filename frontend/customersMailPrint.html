@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8"/>
         <title> <lang class="lang_posnic_title"> Posnic - POS </lang> </title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
         <meta content="Posnic - Point of Sale" name="description"/>
         <meta content="Posnic" name="author"/>
         <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
@@ -153,16 +153,30 @@
                 font-size: 12px;
                 text-align: left;
             }
+            #receipt-progress, #receipt-error { margin: 12vh auto; text-align: center; }
+            #receipt-error button, #downloadPDF { min-height: 44px; }
+            .receipt { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+            #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+            #receipt .info > .text-center { justify-content: center; }
+            #receipt canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
         </style>
     </head>
     <body>
 
-        <div class="receipt">
-            <button id="downloadPDF" class="btn btn-outline-danger btn-sm pull-right"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
+        <div id="receipt-progress" role="status">
+            <p data-t="lang_loading_3">Loading…</p>
+        </div>
+        <div id="receipt-error" role="alert" hidden>
+            <h1 data-t="lang_receipt_title">Receipt</h1>
+            <p data-t="lang_unavailable">Unavailable</p>
+            <button type="button" data-t="lang_retry" class="btn btn-primary">Retry</button>
+        </div>
+        <div class="receipt" hidden>
+            <button id="downloadPDF" disabled class="btn btn-outline-danger btn-sm pull-right"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
             <span id="receipt">
                 <div class="header">
 
-                    <img src="/" alt="Company Logo" class="branch_image logo">
+                    <img alt="" hidden class="branch_image logo">
                     <h1><span class="branch-name"></span></h1>
                     <p><span class="branch-address"></span></p>
                     <p>
@@ -227,7 +241,7 @@
                 <div>
                     <input type="hidden" class="barcodeValue" id="barcodeValue" name="barcodeValue">
                     <div id="barcodeTarget"></div>
-                    <canvas id="canvasTarget" style="margin-left: 80px; margin-bottom: -70px;"></canvas>
+                    <canvas id="canvasTarget"></canvas>
                 </div>
                 <div class="footer">
                     <p>THANK YOU FOR SHOPPING WITH US<br>THANK YOU VISIT AGAIN!</p>
