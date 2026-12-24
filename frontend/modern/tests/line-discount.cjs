@@ -68,6 +68,23 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
         document.activeElement.id==='product-query',{timeout:8000});
     assert.deepEqual(await page.$$eval('.kb-last bdi',els=>els.map(el=>el.textContent)),['—','']);
+    await page.focus('.sandbox-preview');
+    await press('Enter');
+    await wait('.sandbox-receipt[open]');
+    const preview=await page.$$eval('.sandbox-receipt dl:first-of-type > div',rows=>rows.map(row=>({
+        name:row.querySelector('dt').textContent,
+        adjustment:row.querySelector('small')?.textContent,
+        amount:row.querySelector('dd').textContent
+    })));
+    assert.equal(preview.length,2);
+    assert.match(preview[0].name,/Croissant/);
+    assert.match(preview[0].adjustment,/Discount.*10%/i);
+    assert.match(preview[0].amount,/36[.]00/);
+    assert.equal(preview[1].adjustment,undefined);
+    assert.match(await page.$eval('.sandbox-receipt .receipt-total',el=>el.innerText),/96[.]00/);
+    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/discount-receipt.png'});
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     assert.equal(Number(sales[0].sales_total),96);

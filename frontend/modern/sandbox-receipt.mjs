@@ -1,6 +1,6 @@
 import { tenderLabel } from './tender.mjs';
 // Keep previews ephemeral. Printing never resubmits an order or opens a drawer.
-export function savedPreview({root,search,saved,priced,status,mobileStatus,total,allocation,change,customer,open,t,money}){
+export function savedPreview({root,search,saved,basket,tax,shop,status,mobileStatus,total,allocation,change,customer,open,t,money}){
     function show(){
         if(!root.isConnected || root.querySelector('dialog[open]'))return;
         const dialog=document.createElement('dialog');
@@ -12,8 +12,12 @@ export function savedPreview({root,search,saved,priced,status,mobileStatus,total
             parent.append(node);
             return node;
         };
-        append(dialog,'h2','Posnic · '+t('lang_preview','Preview')).id='sandbox-slip';
-        append(dialog,'p','Sandbox · '+t('lang_sale_saved','Sale saved')+' · #'+saved.sale_number);
+        const title=append(dialog,'h2','');
+        title.id='sandbox-slip';
+        append(title,'bdi',shop||'Posnic');
+        title.append(' · '+t('lang_preview','Preview'));
+        const bill=append(dialog,'p','Sandbox · '+t('lang_sale_saved','Sale saved')+' · ');
+        append(bill,'bdi','#'+saved.sale_number).dir='ltr';
         const body=append(dialog,'section','');
         body.tabIndex=0;
         body.setAttribute('aria-labelledby','sandbox-slip');
@@ -21,15 +25,22 @@ export function savedPreview({root,search,saved,priced,status,mobileStatus,total
         function row(group,label,value,highlight=false){
             const pair=append(group,'div','');
             if(highlight)pair.className='receipt-total';
-            append(pair,'dt',label);
-            append(pair,'dd',money(value)).dir='auto';
+            const term=append(pair,'dt','');
+            append(term,'bdi',label);
+            append(append(pair,'dd',''),'bdi',typeof value==='string'?value:money(value));
+            return term;
         }
         const list=append(body,'dl','');
-        for(const item of priced.items)row(list,item.quantity+' × '+item.name,item.total);
+        for(const item of basket.lines){
+            const term=row(list,item.name,item.amount);
+            const count=append(term,'bdi',item.qty+' × ');
+            term.prepend(count);
+            if(item.details)append(term,'small',item.details).dir='auto';
+        }
         const details=append(body,'dl','');
-        if(priced.header.salesExtraDiscount)row(details,t('lang_modern_order_discount','Order discount'),-priced.header.salesExtraDiscount);
-        row(details,t('lang_tax','Tax'),priced.tax);
-        row(details,t('lang_sale_total','Sale total'),total,true);
+        for(const [label,value] of basket.facts)row(details,label,value);
+        row(details,t('lang_tax','Tax'),money(tax));
+        row(details,t('lang_sale_total','Sale total'),basket.total,true);
         const paid=append(body,'dl','');
         const payments=allocation||{Cash:total};
         for(const [name,value] of Object.entries(payments))row(paid,tenderLabel(t,name),value);

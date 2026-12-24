@@ -1759,6 +1759,7 @@
     display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%);
     padding-block:.35rem; break-inside:avoid;
 }
+.modern-sale .sandbox-receipt dt small { display:block; margin-block-start:.2rem; font-size:.9em; font-weight:600; }
 .modern-sale .sandbox-receipt .receipt-total { font-size:1.2em; font-weight:700; }
 .modern-sale .sandbox-receipt dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale .sandbox-receipt footer { display:flex; justify-content:flex-end; gap:.65rem; margin-block-start:1.2rem; }

@@ -1574,7 +1574,13 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             // Never open or print automatically on a replay.
             if(savedPreview && saved?.sale_number && (!saved.duplicate || recovering)){
                 try {
-                    savedPreview({saved,priced,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
+                    const basket=customerBasket({pricing:priced,draft:documented,total},{
+                        money,number,t,discountText:item=>{
+                            const adjustment=discountText(item);
+                            return adjustment?t('lang_discount_title','Discount')+' '+adjustment:'';
+                        }
+                    });
+                    savedPreview({saved,basket,tax:priced.tax,shop,status,mobileStatus,total,allocation,change,customer:documented.customer_name,open:forcePrint && !saved.duplicate,root,search,t,money});
                 } catch {
                     status.append(' · '+t('lang_sale_saved','Sale saved')+' · '+t('lang_print_unavailable','Print unavailable'));
                 }
