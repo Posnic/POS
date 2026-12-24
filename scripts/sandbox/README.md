@@ -92,3 +92,17 @@ those two collections is enough for the values to be in force.
 `reset.sh` and `seed.js` now ship with the deploy rather than being copied
 by hand: a copy on the box nobody can diff against the repository drifts
 until the two are different programs.
+
+## Business reporting in the public sandbox
+
+The develop deployment opts only the isolated posnic-develop API process
+into owner views and authorized transfers, receipts including online orders,
+and customer sales. Use synthetic records only. App pilot builds and standard
+account permissions are still required. A reset can remove test records.
+
+Verify HTTPS discovery with owner=1, insights=1, sales=1, orders=1 and
+customers=1. Expect owner-v1, receipt-history-v1, online-orders-v1 and
+customer-sales-v1. To turn the pilot off, explicitly set POSNIC_OWNER_V1,
+POSNIC_BUSINESS_RECEIPTS and POSNIC_BUSINESS_CUSTOMER_SALES to 0 in the
+develop deployment and reload with --update-env. Removing the assignments
+alone can leave old values in PM2. Never copy these overrides to a tenant.
