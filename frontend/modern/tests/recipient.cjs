@@ -23,6 +23,7 @@ module.exports=async function recipient(page,{db}){
     await page.goto(start+'?id='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
     assert.equal(await result,200);
     await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:7000});
+    await page.evaluate(()=>window.PosnicPro.commonDate());
     assert.equal(demoRequests,0);
     assert.equal(await page.$$eval('#customer_item_list tbody tr',rows=>rows.length),2);
     assert.equal(await page.$eval('.customer_total_view',el=>el.textContent.replace(/\s/g,'')),'₹180.00');
@@ -54,9 +55,33 @@ module.exports=async function recipient(page,{db}){
     await page.click('#downloadPDF');
     await page.waitForSelector('#pdf-error',{visible:true});
     assert.ok(await page.$eval('#downloadPDF',el=>!el.disabled));
+    // Interrupt one receipt read. Retry must re-read the same link without a write.
+    let interrupt=true;
+    const intercept=r=>{
+        if (r.isInterceptResolutionHandled()) return;
+        if (interrupt && new URL(r.url()).pathname==='/sales/getCustomerPrint') {
+            interrupt=false;
+            return r.abort('failed');
+        }
+        return r.continue();
+    };
+    await page.setRequestInterception(true);
+    page.on('request',intercept);
+    try {
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector('#receipt-error',{visible:true,timeout:8000});
+        assert.ok(await page.$eval('#downloadPDF',el=>el.disabled));
+        await page.focus('#receipt-error button');
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
+        await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:8000});
+        assert.equal(await page.$eval('.sales_id',el=>el.innerText),'T-0304');
+    } finally {
+        await page.setRequestInterception(false);
+        page.off('request',intercept);
+    }
     await page.goto(start,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#receipt-error',{visible:true});
     assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));
     assert.equal(await records.countDocuments(),1);
-    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',file.length,'missing link blocked');
+    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',file.length,'missing link blocked, keyboard retry recovered');
 };

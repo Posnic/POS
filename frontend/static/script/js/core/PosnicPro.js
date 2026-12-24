@@ -3182,8 +3182,8 @@ PosnicPro = {
         } else {
             /* How many, before anything is said: a shop whose samples are all
                gone but whose switch is still on is told nothing. */
-            // A shared receipt has no shop navigation or authenticated demo controls.
-            if (!document.querySelector('body[data-public-receipt]')) PosnicPro.demoSamples.load();
+            // Public receipts and sign-in have no authenticated demo controls.
+            if (!document.querySelector('body[data-public-receipt], #login_form')) PosnicPro.demoSamples.load();
         }
         $('#manage_li_quotes').toggle(on('quotes_enable'));
         $('#manage_li_invoices').toggle(on('invoices_enable'));
@@ -3983,6 +3983,8 @@ PosnicPro = {
     },
 
     commonDate: function () {
+        // The shared minute timer also runs on lightweight pages without date fields.
+        if (typeof $.fn.datepicker !== 'function') return;
         let timeZone = PosnicPro.timeZone();
         let dateTime = new Date();
         let currentDateTimeCentralTimeZone = moment(dateTime).tz(timeZone).format('YYYY/MM/DD hh:mm A');
