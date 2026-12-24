@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 module.exports = async page => {
     const origin = new URL(page.url()).origin;
     assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    // Leave the dashboard before seeding preferences. Its startup request can
+    // finish while the first test is writing the saved theme.
+    await page.goto(origin+'/public/error-404.html');
     const errors = [];
     page.on('pageerror',err=>errors.push(err.message));
     for(const [code,lang,width] of [['404','en',1366],['500','en',320],['email','ar',320],['500','ta',320],['404','de',320],['email','zh-CN',320],['500','ur',320]]) {
