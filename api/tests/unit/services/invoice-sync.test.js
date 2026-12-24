@@ -67,13 +67,18 @@ const sale = (extra = {}) => ({
   ...extra,
 });
 
+function debitCursor(rows) {
+  return { limit: (count) => ({ toArray: async () => rows.slice(0, count) }) };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   collections.sales = { findOne: jest.fn(), updateOne: jest.fn().mockResolvedValue({}) };
   collections.transaction = {
+    find: jest.fn(() => debitCursor([])),
     findOne: jest.fn().mockResolvedValue(null),
     insertOne: jest.fn().mockResolvedValue({}),
-    updateOne: jest.fn().mockResolvedValue({}),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     aggregate: jest
       .fn()
       .mockReturnValue({ toArray: async () => [{ totalIn: 200, totalOut: 200 }] }),
@@ -153,6 +158,7 @@ describe('syncSale', () => {
 });
 
 describe('recordPayment', () => {
+  const scope = { branchId: BRANCH, licenseId: LICENSE };
   const invoice = () => ({
     _id: new ObjectId(INVOICE),
     invoice_id: 'INV-000009',
@@ -167,19 +173,22 @@ describe('recordPayment', () => {
     const r = await sync.recordPayment(
       invoice(),
       { method: 'Bank transfer', reference: 'UTR123' },
-      { userName: 'owner' }
+      { ...scope, userName: 'owner' }
     );
     expect(r.status).toBe(true);
     expect(r.data).toMatchObject({ amount: 200, balance: 0 });
-    const inserted = collections.transaction.insertOne.mock.calls.map((c) => c[0]);
+    const inserted = collections.transaction.updateOne.mock.calls
+      .map((c) => c[1].$setOnInsert)
+      .filter(Boolean);
+    expect(inserted.map((row) => row.type)).toEqual(['out', 'in']);
     /* the money received, in the customer page's own shape */
-    expect(inserted[0]).toMatchObject({ type: 'in', amount: 200, pending: 0, sale_id: '' });
-    expect(inserted[0].description).toMatch(/INV-000009 paid - Bank transfer \(UTR123\)/);
+    expect(inserted[1]).toMatchObject({ type: 'in', amount: 200, pending: 0, sale_id: '' });
+    expect(inserted[1].description).toMatch(/INV-000009 paid - Bank transfer \(UTR123\)/);
     /* the sale's own row did not exist (an unpaid sale never writes one) so
        it is created, then paid down */
-    expect(inserted[1]).toMatchObject({ type: 'out', amount: 0, pending: 200 });
-    expect(String(inserted[1].sale_id)).toBe(SALE);
-    const rowUpdate = collections.transaction.updateOne.mock.calls[0][1];
+    expect(inserted[0]).toMatchObject({ type: 'out', amount: 0, pending: 200 });
+    expect(String(inserted[0].sale_id)).toBe(SALE);
+    const rowUpdate = collections.transaction.updateOne.mock.calls.find((call) => call[1].$inc)[1];
     expect(rowUpdate.$inc).toEqual({ amount: 200 });
     expect(rowUpdate.$set.pending).toBe(0);
     /* the sale's PHP-era fields move exactly as the customer page moves them */
@@ -203,15 +212,21 @@ describe('recordPayment', () => {
 
   test('a part payment leaves the rest pending, on the sale and on the ledger row', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
-    collections.transaction.findOne.mockResolvedValue({ _id: 'existing' });
-    const r = await sync.recordPayment(invoice(), { amount: 75, method: 'Cash' }, {});
+    const debit = { _id: new ObjectId(), customer_id: new ObjectId(CUSTOMER), type: 'out' };
+    collections.transaction.find.mockReturnValue(debitCursor([debit]));
+    const r = await sync.recordPayment(invoice(), { amount: 75, method: 'Cash' }, scope);
     expect(r.status).toBe(true);
     expect(r.data).toMatchObject({ amount: 75, balance: 125 });
     expect(r.message).toMatch(/125\.00 still due/);
     /* the sale row already existed: not duplicated, paid down */
-    expect(collections.transaction.insertOne).toHaveBeenCalledTimes(1);
-    expect(collections.transaction.insertOne.mock.calls[0][0].type).toBe('in');
-    const rowUpdate = collections.transaction.updateOne.mock.calls[0][1];
+    expect(
+      collections.transaction.updateOne.mock.calls.filter((call) => call[1].$setOnInsert)
+    ).toHaveLength(1);
+    const writes = collections.transaction.updateOne.mock.calls;
+    expect(writes[0][0]).toMatchObject(debit);
+    expect(writes[0][1].$inc).toEqual({ amount: 75 });
+    expect(writes[1][1].$setOnInsert.type).toBe('in');
+    const rowUpdate = collections.transaction.updateOne.mock.calls.find((call) => call[1].$inc)[1];
     expect(rowUpdate.$inc).toEqual({ amount: 75 });
     expect(rowUpdate.$set.pending).toBe(125);
     const saleUpdate = collections.sales.updateOne.mock.calls[0][1];
@@ -222,6 +237,26 @@ describe('recordPayment', () => {
     });
   });
 
+  test.each(['duplicate', 'different customer', 'credit'])(
+    'rejects a %s ledger before writing',
+    async (scenario) => {
+      collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
+      const debit = { _id: new ObjectId(), customer_id: new ObjectId(CUSTOMER), type: 'out' };
+      if (scenario === 'different customer') debit.customer_id = new ObjectId();
+      if (scenario === 'credit') debit.type = 'in';
+      const rows = scenario === 'duplicate' ? [debit, { ...debit, _id: new ObjectId() }] : [debit];
+      collections.transaction.find.mockReturnValue(debitCursor(rows));
+      await expect(sync.recordPayment(invoice(), { amount: 75 }, scope)).rejects.toMatchObject({
+        code: 'INVOICE_LEDGER_CONFLICT',
+        statusCode: 409,
+      });
+      expect(collections.transaction.updateOne).not.toHaveBeenCalled();
+      expect(collections.sales.updateOne).not.toHaveBeenCalled();
+      expect(collections.customers.updateOne).not.toHaveBeenCalled();
+      expect(mockRecordPayment).not.toHaveBeenCalled();
+    }
+  );
+
   test('a second part payment builds on the first', async () => {
     collections.sales.findOne.mockResolvedValue(
       sale({
@@ -231,7 +266,7 @@ describe('recordPayment', () => {
         partial_balance: 75,
       })
     );
-    const r = await sync.recordPayment(invoice(), { amount: 125 }, {});
+    const r = await sync.recordPayment(invoice(), { amount: 125 }, scope);
     expect(r.status).toBe(true);
     const saleUpdate = collections.sales.updateOne.mock.calls[0][1];
     expect(saleUpdate.$set).toMatchObject({
@@ -243,9 +278,13 @@ describe('recordPayment', () => {
 
   test('without a customer the sale alone is written - there is no ledger to keep', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: null }));
-    const r = await sync.recordPayment(invoice(), { method: 'Cash' }, { userName: 'owner' });
+    const r = await sync.recordPayment(
+      invoice(),
+      { method: 'Cash' },
+      { ...scope, userName: 'owner' }
+    );
     expect(r.status).toBe(true);
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
     expect(collections.customers.updateOne).not.toHaveBeenCalled();
     const set = collections.sales.updateOne.mock.calls[0][1].$set;
     expect(set).toMatchObject({ payment_status: 'Paid', payment_pending: 0, partial_balance: 200 });
@@ -253,12 +292,12 @@ describe('recordPayment', () => {
 
   test('more than the balance, or nothing at all, is refused before anything is written', async () => {
     collections.sales.findOne.mockResolvedValue(sale({ customer_id: new ObjectId(CUSTOMER) }));
-    const over = await sync.recordPayment(invoice(), { amount: 250 }, {});
+    const over = await sync.recordPayment(invoice(), { amount: 250 }, scope);
     expect(over.status).toBe(false);
     expect(over.message).toMatch(/more than the 200\.00 still owed/);
-    const zero = await sync.recordPayment(invoice(), { amount: 0 }, {});
+    const zero = await sync.recordPayment(invoice(), { amount: 0 }, scope);
     expect(zero.status).toBe(false);
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
     expect(collections.sales.updateOne).not.toHaveBeenCalled();
   });
 
@@ -266,15 +305,15 @@ describe('recordPayment', () => {
     collections.sales.findOne.mockResolvedValue(
       sale({ payment_status: 'Paid', payment_pending: 0 })
     );
-    const r = await sync.recordPayment(invoice(), {}, {});
+    const r = await sync.recordPayment(invoice(), {}, scope);
     expect(r.status).toBe(true);
     expect(r.data.already).toBe(true);
     expect(mockApply).toHaveBeenCalled();
-    expect(collections.transaction.insertOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
   });
 
   test('an invoice with no sale cannot be paid here - issuing comes first', async () => {
-    const r = await sync.recordPayment({ _id: new ObjectId(INVOICE), sale_id: null }, {}, {});
+    const r = await sync.recordPayment({ _id: new ObjectId(INVOICE), sale_id: null }, {}, scope);
     expect(r.status).toBe(false);
     expect(r.message).toMatch(/Issue the invoice first/);
   });

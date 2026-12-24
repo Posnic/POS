@@ -12,10 +12,10 @@
         return !panel || (panel.classList.contains('sidebarview') && $('#tenderpage').is(':visible'));
     }
     function refreshVisible() {
-        if (!tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
+        if ($('#newsalespage').is(':visible') || !tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
         ++revision; // Invalidate an older response as soon as the cart changes.
         clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(function () { if (tenderOpen()) PosnicPro.tenderReceipt.show(); }, 120);
+        refreshTimer = setTimeout(function () { if (tenderOpen() && !$('#newsalespage').is(':visible')) PosnicPro.tenderReceipt.show(); }, 120);
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
@@ -96,7 +96,8 @@
             gst: PosnicPro.local.get('gst_action'),
             sales_description: $('#sales_description').val() || '',
             table_number: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotTableNumber || '' : '',
-            dine_type: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotOrderType || '' : sale.dineType || '',
+            // Retail submits no dining type. Its hidden restaurant control defaults to Dine-in.
+            dine_type: sale.saleProcess === 'KOT' && PosnicPro.kotorder ? PosnicPro.kotorder.kotOrderType || '' : '',
             charges: (sale.charges || []).map(function (charge) {
                 return $.extend({}, charge, {
                     tax_amount: sale.chargeTax ? sale.chargeTax.amountFor(charge) : 0,
@@ -272,6 +273,10 @@
             if (PosnicPro.sales.SaleAction === 'return') {
                 box.empty().hide(); $('#tender_amount_list').show(); return;
             }
+            // Save clears the cart while the cashier is choosing how to share
+            // this receipt. A late branch or stylesheet response still belongs
+            // to the bill that opened the payment screen.
+            var snapshot = cartData({});
             var message = $('<div class="text-muted text-center" role="status">')
                 .text(PosnicPro.i18n.t('lang_loading_print_preview', 'Loading print preview…'));
             box.empty().append(message).show();
@@ -291,7 +296,7 @@
                 var printer = window.electronAPI && window.electronAPI.printer;
                 if (!branch.receipt_designs && layout !== 'a4' && printer && printer.previewReceipt && PosnicPro.receiptData) {
                     try {
-                        var html = documentFor(branch, cartData(branch), layout);
+                        var html = documentFor(branch, $.extend({}, branch, snapshot), layout);
                         printer.previewReceipt(rawData(html), {
                             paperWidth: layout,
                             symbolGlyphs: PosnicPro.local.get('receipt_symbol_glyphs') !== 'false'
@@ -304,7 +309,7 @@
                 (branch.receipt_designs ? $.Deferred().resolve('').promise() : styles(layout)).then(function (css) {
                     if (current !== revision) { return; }
                     try {
-                        var data = cartData(branch);
+                        var data = $.extend({}, branch, snapshot);
                         mount(box, documentFor(branch, data, layout), css, layout);
                     } catch (error) {
                         console.warn('[receipt preview]', error.message);

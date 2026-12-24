@@ -43,10 +43,9 @@ test('GST preparation sums every line, separates eligible input GST and scopes b
     assert.equal(result.data.purchasetax_sgst,27);
     assert.equal(result.data.purchase_interstatedata,0);
     assert.equal(result.data.intra_state_purchase,0);
-    const ps = source.indexOf('  async taxPayablePage(');
-    const pe = source.indexOf('\n  /*', ps);
-    const payable = new Function('currentConnection','mongoose','ObjectId','require','return ({'+source.slice(ps,pe).trim()+'});')(() => db,{connection:{}},ObjectId,() => require('../src/utils/tax-netting'));
-    const totals = await payable.taxPayablePage({starting_date:'2026-12-01',ending_date:'2026-12-31',branch_id:branch.toHexString(),license:license.toHexString()});
+    const {runWithTenant} = require('../src/db/tenant-context');
+    const payable = require('../src/repositories/sale.repository');
+    const totals = await runWithTenant({db,connection:db},()=>payable.taxPayablePage({starting_date:'2026-12-01',ending_date:'2026-12-31',branch_id:branch.toHexString(),license:license.toHexString()}));
     assert.equal(totals.status,true,totals.message);
     assert.equal(totals.data.months[0].input.cgst,27);
     assert.equal(totals.data.months[0].output.cgst,18);

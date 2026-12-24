@@ -22,4 +22,23 @@ async function saveAdjustmentJournal(db, items, filter, journal, options = {}) {
     });
 }
 
-module.exports = { saveAdjustmentJournal };
+async function recoverAdjustmentJournals(db, scope) {
+  const items = db.collection('items');
+  const filter = { license: scope.license, 'pending_stock_journals.branch_id': scope.branch_id };
+  let recovered = 0;
+  const pending = items.find(filter, { projection: { pending_stock_journals: 1 } });
+  for await (const item of pending) {
+    for (const journal of item.pending_stock_journals) {
+      if (String(journal.branch_id) !== String(scope.branch_id)) continue;
+      await saveAdjustmentJournal(
+        db,
+        items,
+        { _id: item._id, license: scope.license },
+        { ...journal, view_item_id: item._id, branch_id: scope.branch_id }
+      );
+      recovered++;
+    }
+  }
+  return recovered;
+}
+module.exports = { saveAdjustmentJournal, recoverAdjustmentJournals };

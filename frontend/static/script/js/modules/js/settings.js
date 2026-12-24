@@ -67,7 +67,8 @@ PosnicPro.settings = {
         var openPrinters = key === 'printers';
         if (openPrinters) key = 'general';
         var openReceiptDesign = key === 'print';
-        if (openReceiptDesign) key = 'general';
+        var openPrinterSettings = key === 'printers';
+        if (openReceiptDesign || openPrinterSettings) key = 'general';
         if (!$('#settings').is(':visible')) {
             PosnicPro.settings.showDataTablePage();
         }
@@ -135,13 +136,9 @@ PosnicPro.settings = {
         if (openWording) {
             $('#core-wording-tab').tab('show');
         }
-        if (openPrinters) {
+        if (openReceiptDesign || openPrinterSettings) {
             $('#core_settings_tabs a[href="#core-tab-print"]').tab('show');
-            $('#print-printers-tab').tab('show');
-        }
-        if (openReceiptDesign) {
-            $('#core_settings_tabs a[href="#core-tab-print"]').tab('show');
-            $('#print-design-tab').tab('show');
+            $(openPrinterSettings ? '#print-printers-tab' : '#print-design-tab').tab('show');
         }
         if (PosnicPro.desktopSettings) { PosnicPro.desktopSettings.load(key); }
         if (key === 'taxmodule') { PosnicPro.settings.taxSystemLoad(); }
@@ -152,7 +149,7 @@ PosnicPro.settings = {
             var base = (typeof API_URL === 'string' && API_URL) || '/api';
             $('#' + (key === 'mobilepos' ? 'mobile_pos_frame' : 'branch_payments_frame')).attr('src', base.replace(/\/+$/, '') + '/mobile-pos-setup' + (key === 'branchpayments' ? '?view=payments' : ''));
         }
-        if (key === 'ai') { PosnicPro.askposnic.showSettings(); }
+        if (key === 'ai') { loadAssistShopModels(); PosnicPro.askposnic.showSettings(); }
     },
     /*
      * The branch's tax profile dresses the registration field (T2): every
@@ -168,19 +165,39 @@ PosnicPro.settings = {
         var india = ['india', 'in', 'ind'].includes(String(country || '').trim().toLowerCase());
         $(scope).find('.india-only').prop('hidden', !india).toggle(india);
     },
+    refreshRegionalPayments: function (scope) {
+        var country = PosnicPro.local.get('country_setting');
+        var india = ['india', 'in', 'ind'].includes(String(country || '').trim().toLowerCase());
+        var controls = scope && scope.jquery ? scope.find('.branch-upi') : $('.branch-upi');
+        controls.each(function () {
+            var control = $(this);
+            // Keep an existing transaction readable. Never carry a hidden filter to another branch.
+            var selected = this.tagName === 'OPTION' && this.selected;
+            if (!india && selected && !control.is('[data-existing-tender]')) {
+                control.parent().val('');
+                selected = false;
+            }
+            control.prop('hidden', !india && !selected).prop('disabled', !india && !selected);
+        });
+    },
     applyTaxProfile: function (country, selector) {
         var input = $(selector || '#branch_gstin_number');
         if (country === undefined) country = $('#setting_country').val() || PosnicPro.local.get('country_setting');
         country = String(country || '');
         PosnicPro.settings.applyCountryFields(country, input.closest('.page_loader'));
+        // A profile refines an optional field. A slow or failed request must leave it usable.
+        var group = input.closest('.form-group').show();
+        var fallback = PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        group.find('label lang').text(fallback);
+        input.attr('placeholder', fallback);
         input.data('tax-country', country).removeData('tax-regex').removeAttr('minlength').attr('maxlength', 100);
+        if (!country.trim()) return;
         PosnicPro.get({ url: 'setting/taxProfile', data: { country: country } }, function (r) {
             var p = r && r.data;
             if (!p || !p.registration || input.data('tax-country') !== country) return;
             input.data('tax-regex', p.registration.regex || '');
             input.closest('.form-group').find('label lang').text(p.registration.label);
             input.attr('placeholder', p.registration.label);
-            $('.branch-gstin-hide-show').show();
         });
     },
     /*
@@ -706,6 +723,7 @@ PosnicPro.settings = {
                     var generalSettings = {
                         sale_redirect_seconds: PosnicPro.saleRedirectSeconds(),
                         sales_ask_quantity: response.data.sales_ask_quantity === true,
+                        sales_save_quick_items: response.data.sales_save_quick_items === true,
                         stock_management: response.data['stock_management'] !== false,
                         table_options: response.data['table_options'] === true,
                         hardware_weight_machine_enable: response.data['hardware_weight_machine_enable'] || false,
@@ -723,6 +741,7 @@ PosnicPro.settings = {
                         module_channels_enable: response.data['module_channels_enable'] !== false,
                         module_online_ordering_enable: response.data['module_online_ordering_enable'] !== false,
                         module_kiosk_enable: response.data['module_kiosk_enable'] !== false,
+                        module_ai_assist_enable: ![false,'false',0,'0'].includes(response.data.module_ai_assist_enable),
                         module_captain_enable: response.data['module_captain_enable'] !== false,
                         module_mobile_pos_enable: response.data['module_mobile_pos_enable'] === true,
                         module_billing_outlets_enable: response.data['module_billing_outlets_enable'] === true,
@@ -742,6 +761,7 @@ PosnicPro.settings = {
                         first_run_decided: PosnicPro.features.keepFirstRunFlag(response.data, 'first_run_decided')
                     };
                     PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                    PosnicPro.sales?.syncSalesperson?.();
                     PosnicPro.shiftWidget.applyEnabled();
                     
                     let branchRecord = [];
@@ -879,8 +899,41 @@ PosnicPro.settings = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    // General settings share one save button. Leave the branch policy untouched
+    // unless the operator changed this particular group of controls.
+    checkoutChoices: function () {
+        return $('#checkout_customer_settings [data-checkout-field]').map(function () {
+            return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
+        }).get();
+    },
+    loadCheckoutFields: function (config, allowed) {
+        const section = $('#checkout_customer_settings');
+        section.find('[data-checkout-field]').prop('disabled', allowed !== true).each(function () {
+            const field = this.dataset.checkoutField;
+            this.value = !Array.isArray(config) ? 'optional' : config.includes(field + ':required') ?
+                'required' : config.includes(field) ? 'optional' : 'hidden';
+        });
+        section.data('checkoutPolicy', { editable: allowed === true, saved: JSON.stringify(this.checkoutChoices()) });
+    },
+    checkoutChanges: function (policy) {
+        if (!policy?.editable) return undefined;
+        const current = this.checkoutChoices();
+        return policy.saved === JSON.stringify(current) ? undefined : current;
+    },
     /*To display the setting details*/
+    receiptPreferenceChanges: function () {
+        const changes = {};
+        $('#sales_sms, #sales_mail, #whatsapp_receipt').each(function () {
+            const initial = $(this).data('receiptPreference');
+            if (initial !== undefined && !this.disabled && initial !== this.checked) {
+                changes[this.id] = String(this.checked);
+            }
+        });
+        return changes;
+    },
     viewSettings: function (id) {
+        $('#sales_sms, #sales_mail, #whatsapp_receipt').removeData('receiptPreference').prop('disabled', true);
+        $('#checkout_customer_settings').removeData('checkoutPolicy').find('[data-checkout-field]').prop('disabled', true);
         var params = {
             url: 'branches/getOneStore',
             data: 'id=' + id
@@ -947,12 +1000,8 @@ PosnicPro.settings = {
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
                 $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
-                $('[data-checkout-field]').each(function () {
-                    const config = data.sales_customer_fields;
-                    const field = this.dataset.checkoutField;
-                    this.value = !Array.isArray(config) ? 'optional' : config.includes(field + ':required') ?
-                        'required' : config.includes(field) ? 'optional' : 'hidden';
-                });
+                $('#sales_save_quick_items').prop('checked', data.sales_save_quick_items === true);
+                PosnicPro.settings.loadCheckoutFields(data.sales_customer_fields, response.canConfigureCheckoutFields);
                 var searchFields = data.sales_search_fields || ['name', 'sku', 'barcode', 'plu'];
                 var displayFields = data.sales_search_display_fields || ['sku', 'category', 'price', 'stock', 'image'];
                 $('[name="sales_search_fields"]').each(function () { this.checked = searchFields.indexOf(this.value) >= 0; });
@@ -1063,6 +1112,7 @@ PosnicPro.settings = {
                 $('#module_messaging_enable').prop('checked', data.module_messaging_enable !== false);
                 $('#module_online_ordering_enable').prop('checked', data.module_online_ordering_enable !== false);
                 $('#module_kiosk_enable').prop('checked', data.module_kiosk_enable !== false);
+                $('#module_ai_assist_enable').prop('checked', ![false,'false',0,'0'].includes(data.module_ai_assist_enable));
                 $('#module_captain_enable').prop('checked', data.module_captain_enable !== false);
                 $('#module_mobile_pos_enable').prop('checked', data.module_mobile_pos_enable === undefined ? data.mobile_pos?.enabled === true : data.module_mobile_pos_enable === true);
                 $('#module_billing_outlets_enable').prop('checked', data.module_billing_outlets_enable === true);
@@ -1090,6 +1140,7 @@ PosnicPro.settings = {
                 var generalSettings = {
                     sale_redirect_seconds: data.sale_redirect_seconds,
                     sales_ask_quantity: data.sales_ask_quantity === true,
+                    sales_save_quick_items: data.sales_save_quick_items === true,
                     stock_management: data.stock_management !== false,
                     table_options: data.table_options === true,
                     hardware_weight_machine_enable: data.hardware_weight_machine_enable || false,
@@ -1108,6 +1159,7 @@ PosnicPro.settings = {
                     module_channels_enable: data.module_channels_enable !== false,
                     module_online_ordering_enable: data.module_online_ordering_enable !== false,
                     module_kiosk_enable: data.module_kiosk_enable !== false,
+                    module_ai_assist_enable: ![false,'false',0,'0'].includes(data.module_ai_assist_enable),
                     module_captain_enable: data.module_captain_enable !== false,
                     module_mobile_pos_enable: data.module_mobile_pos_enable === true,
                     module_billing_outlets_enable: data.module_billing_outlets_enable === true,
@@ -1127,6 +1179,7 @@ PosnicPro.settings = {
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(data, 'first_run_decided')
                 };
                 PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                PosnicPro.sales?.syncSalesperson?.();
                 PosnicPro.shiftWidget.applyEnabled();
                 PosnicPro.settings.applyModuleNav();
                 
@@ -1367,14 +1420,18 @@ if ($wrapper.length) {
                     $newSaleLi.show();
                 }
 
-                (data.stock_management === true) ? $('#stock_management').prop("checked", true).attr('checked', 'checked') : $('#stock_management').removeAttr('checked');
-                (data.stock_management_log === true) ? $('#stock_log_management').prop("checked", true).attr('checked', 'checked') : $('#stock_log_management').removeAttr('checked');
+                $('#stock_management').prop('checked', data.stock_management === true || data.stock_management === 'true');
+                $('#stock_log_management').prop('checked', data.stock_management_log === true || data.stock_management_log === 'true');
                 (data.sales_mail === true) ? $('#sales_mail').prop("checked", true).attr('checked', 'checked') : $('#sales_mail').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.customer_print === true) ? $('#customer_print').prop("checked", true).attr('checked', 'checked') : $('#customer_print').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.print_logoimg === true) ? $('#print_logoimg').prop("checked", true).attr('checked', 'checked') : $('#print_logoimg').prop("checked", false).attr('unchecked', 'unchecked');
                 $('#print_savings').prop('checked', data.print_savings === true);
                 (data.print_sale_notes === true) ? $('#print_sale_notes').prop("checked", true).attr('checked', 'checked') : $('#print_sale_notes').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.whatsapp_receipt === true) ? $('#whatsapp_receipt').prop("checked", true).attr('checked', 'checked') : $('#whatsapp_receipt').prop("checked", false).attr('unchecked', 'unchecked');
+                $('#sales_sms, #sales_mail, #whatsapp_receipt').each(function () {
+                    this.disabled = response.canManageReceiptAutomation !== true;
+                    if (!this.disabled) $(this).data('receiptPreference', this.checked);
+                });
                 /*
                  * What the bill carries, beyond the dishes and the total.
                  *
@@ -1394,8 +1451,7 @@ if ($wrapper.length) {
                 (data.bill_print_hsn === true) ? $('#bill_print_hsn').prop("checked", true).attr('checked', 'checked') : $('#bill_print_hsn').prop("checked", false).attr('unchecked', 'unchecked');
                 (data.bill_print_fssai === true) ? $('#bill_print_fssai').prop("checked", true).attr('checked', 'checked') : $('#bill_print_fssai').prop("checked", false).attr('unchecked', 'unchecked');
                 $('#branch_fssai_number').val(data.branch_fssai_number || '');
-                if (data.country === 'India') {
-                    $('.branch-gstin-hide-show').show();
+                if (['india', 'in', 'ind'].includes(String(data.country || '').trim().toLowerCase())) {
                     $('.hide_indian_gst').show();
                     if (data.indian_gst === 'gst_on') {
                         $('.disable_indian_gst').show();
@@ -1405,7 +1461,6 @@ if ($wrapper.length) {
                         PosnicPro.local.set('gst_action', 'disable');
                     }
                 } else {
-                    $('.branch-gstin-hide-show').hide();
                     $('.hide_indian_gst').hide();
                     PosnicPro.local.set('gst_action', 'disable');
                 }
@@ -2168,7 +2223,7 @@ if ($wrapper.length) {
         'cash_register_enable', 'till_lock_enable',
         'module_tax_enable', 'module_credit_enable', 'module_marketing_enable',
         'module_messaging_enable',
-        'module_online_ordering_enable', 'module_kiosk_enable', 'module_captain_enable', 'module_mobile_pos_enable',
+        'module_online_ordering_enable', 'module_kiosk_enable', 'module_ai_assist_enable', 'module_captain_enable', 'module_mobile_pos_enable',
         'module_billing_outlets_enable',
         'module_delivery_partners_enable', 'module_webshop_enable',
         /* Derived from the five above, but still saved: the reports that span
@@ -2209,32 +2264,54 @@ if ($wrapper.length) {
         return v && String(v) !== String(sessionBranch) ? v : null;
     },
     modulesBranchChanged: function () {
-        var remote = PosnicPro.settings._modulesRemoteBranch();
-        if (!remote) {
-            $('#modules_remote_note').hide();
-            // Back home: the server is the truth for this till's switches.
-            PosnicPro.settings.viewSettings();
-            return;
+        var settings = PosnicPro.settings;
+        var remote = settings._modulesRemoteBranch();
+        var target = remote || PosnicPro.local.get('branch_id_set');
+        var request = settings._moduleRequest = (settings._moduleRequest || 0) + 1;
+        var $panel = $('#v-pills-modules');
+        var $save = $panel.find('button[onclick*="saveModulesTab"]');
+        var $cards = $panel.find('.module-card');
+        settings._modulesPending = true;
+        $panel.attr('aria-busy', 'true');
+        $save.prop('disabled', true);
+        $cards.attr('inert', '');
+        $('#modules_remote_note').hide();
+        function current() {
+            return settings._moduleRequest === request && settings._modulesRemoteBranch() === remote;
         }
-        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(remote), function (response) {
+        function failed() {
+            if (!current()) return;
+            $panel.removeAttr('aria-busy');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
+        }
+        PosnicPro.get('setting/branchModules?branch_id=' + encodeURIComponent(target), function (response) {
+            if (!current()) return;
             var d = response && response.data;
-            if (!d || !d.modules) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch')); return; }
-            PosnicPro.settings._moduleToggleIds.forEach(function (key) {
+            if (!d || !d.modules || String(d.branch_id) !== String(target)) { failed(); return; }
+            settings._moduleToggleIds.forEach(function (key) {
                 if (d.modules[key] !== undefined) {
                     $('#' + key).prop('checked', d.modules[key] === true);
                 }
             });
-            PosnicPro.settings.refreshModuleCards();
-            $('#modules_remote_note span').text(
-                'Editing ' + (d.branch_name || 'another branch') + ' - saving here changes THAT branch only; this till is untouched.'
-            );
-            $('#modules_remote_note').show();
-        }, function () {
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_that_branch', 'Could not load that branch'));
-        });
+            settings._demoWasOn = d.modules.module_demo_data_enable !== false;
+            settings._featuresDirty = false;
+            settings._modulesPending = false;
+            $panel.removeAttr('aria-busy');
+            $cards.removeAttr('inert');
+            $save.prop('disabled', false);
+            settings.refreshModuleCards();
+            if (remote) {
+                $('#modules_remote_note span').text(
+                    'Editing ' + (d.branch_name || 'another branch') + '. Changes apply only to this branch.'
+                );
+                $('#modules_remote_note').show();
+            }
+        }, failed);
     },
     saveModulesTab: function () {
+        if (PosnicPro.settings._modulesPending) return;
         var remote = PosnicPro.settings._modulesRemoteBranch();
+        var request = PosnicPro.settings._moduleRequest;
         // Features never submits hidden Core Settings fields or receipt data.
         var payload = { modules_only: true };
         if (remote) payload.target_branch_id = remote;
@@ -2250,25 +2327,33 @@ if ($wrapper.length) {
             data: JSON.stringify(payload)
         }, function (response) {
             if (response.type === 'success') {
-                PosnicPro.settings._featuresDirty = false;
+                if (request === PosnicPro.settings._moduleRequest) PosnicPro.settings._featuresDirty = false;
                 if (!remote) {
                     var general = {};
                     try { general = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* empty cache */ }
+                    if (payload.module_ai_assist_enable === 'true' && [false, 'false', 0, '0'].includes(general.module_ai_assist_enable)) {
+                        window.optionalDiagnostics?.enabled();
+                    }
                     PosnicPro.settings._moduleToggleIds.forEach(function (key) {
                         general[key] = payload[key] === 'true';
                     });
                     general.first_run_done = PosnicPro.features.keepFirstRunFlag();
                     general.first_run_decided = PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided');
                     PosnicPro.local.set('general_settings', JSON.stringify(general));
+                    PosnicPro.sales?.syncSalesperson?.();
                     var tableNow = general.table_options ? 'enable' : 'disable';
                     PosnicPro.local.set('table_options', tableNow);
                     PosnicPro.applyKotVisibility(general.table_options);
                     PosnicPro.shiftWidget.applyEnabled();
                     PosnicPro.settings.applyModuleNav();
+                    if (PosnicPro.items) PosnicPro.items._aiAvailable = null;
+                    if (PosnicPro.askposnic && typeof PosnicPro.askposnic.setEnabled === 'function') {
+                        PosnicPro.askposnic.setEnabled(general.module_ai_assist_enable !== false);
+                    }
                     $('.cashRegisterModule').toggle(general.cash_register_enable);
                     if (general.cash_register_enable) PosnicPro.local.set('branch_has_no_registers', '');
                 }
-                PosnicPro.settings.syncDemoDataAfterSave();
+                if (!remote && request === PosnicPro.settings._moduleRequest) PosnicPro.settings.syncDemoDataAfterSave();
                 PosnicPro.alert('success', remote ? 'Features saved for ' + branchLabel : 'Feature switches saved');
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -2311,6 +2396,10 @@ if ($wrapper.length) {
             ? $('#header_print').summernote('code') : PosnicPro.settings._printDocs.header;
         var content = $('textarea[name="footer_print"]').html(footerDoc);
         var contentHeader = $('textarea[name="header_print"]').html(headerDoc);
+        const checkoutPolicy = $('#checkout_customer_settings').data('checkoutPolicy');
+        const checkoutChanges = PosnicPro.settings.checkoutChanges(checkoutPolicy);
+        const receiptChanges = PosnicPro.settings.receiptPreferenceChanges();
+        const trackInventory = $('#stock_management').is(':checked');
         var params = {
             url: 'setting/updateCommonSettings',
             data: JSON.stringify({
@@ -2323,9 +2412,8 @@ if ($wrapper.length) {
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
                 sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
-                sales_customer_fields: $('[data-checkout-field]').map(function () {
-                    return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
-                }).get(),
+                sales_save_quick_items: $('#sales_save_quick_items').is(':checked'),
+                sales_customer_fields: checkoutChanges,
                 sales_search_fields: $('#sales_search_custom_fields').is(':checked')
                     ? $('[name="sales_search_fields"]:checked').map(function () { return this.value; }).get() : null,
                 sales_search_display_fields: $('#sales_search_custom_display').is(':checked')
@@ -2352,7 +2440,7 @@ if ($wrapper.length) {
                 allow_payment_correction: $('#allow_payment_correction').is(':checked'),
                 allow_sale_hard_delete: PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) ? $('#allow_sale_hard_delete').is(':checked') : undefined,
                 indian_gst: $('#indian_gst').val(),
-                branch_gstin_number: $('#branch_gstin_number').val(),
+                // The branch editor owns the tax ID. Saving unrelated settings must never copy its draft.
                 print_type: $('#print_type').val(),
                 bill_print_copies: $('#bill_print_copies').val(),
                 print_size: $('#print_size').val(),
@@ -2370,13 +2458,12 @@ if ($wrapper.length) {
                     ? { footer_image: $('#footer_image_value').val() || '' }
                     : {}),
                 stock_log_management: ($('#stock_log_management').is(":checked")) ? 'true' : 'false',
-                stock_management: ($('#stock_management').is(":checked")) ? 'true' : 'false',
+                stock_management: trackInventory ? 'true' : 'false',
                 printall: ($('#printall').is(":checked")) ? 'true' : 'false',
                 roundOff: ($('#decimal_Round').is(":checked")) ? 'true' : 'false',
                 receipt_barcode: ($('#receipt_barcode').is(":checked")) ? 'true' : 'false',
-                sales_sms: ($('#sales_sms').is(":checked")) ? 'true' : 'false',
+                ...receiptChanges,
                 auto_sms: ($('#auto_sms').is(":checked")) ? 'true' : 'false',
-                sales_mail: ($('#sales_mail').is(":checked")) ? 'true' : 'false',
                 customer_print: ($('#customer_print').is(":checked")) ? 'true' : 'false',
                 print_url: ($('#print_url').is(":checked")) ? 'true' : 'false',
                 print_logoimg: ($('#print_logoimg').is(":checked")) ? 'true' : 'false',
@@ -2393,7 +2480,6 @@ if ($wrapper.length) {
                 bill_print_fssai: ($('#bill_print_fssai').is(":checked")) ? 'true' : 'false',
                 branch_fssai_number: $('#branch_fssai_number').val(),
                 keyboard_view: ($('#keyboard_view').is(":checked")) ? 'true' : 'false',
-                whatsapp_receipt: ($('#whatsapp_receipt').is(":checked")) ? 'true' : 'false',
                 balance_view: true,
                 sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
                 customer_checkbox: ($('#default_customer_enable_disable').is(":checked")) ? 'true' : 'false',
@@ -2401,7 +2487,6 @@ if ($wrapper.length) {
                 tax_checkbox: ($('#default_tax_enable_disable').is(":checked")) ? 'true' : 'false',
                 sale_quick_edit_enable: ($('#sale_quick_edit').is(":checked")) ? 'true' : 'false',
                 enable_multi_payment: ($('#enable_multi_payment').is(":checked")) ? 'true' : 'false',
-                table_options: ($('#table_options').is(":checked")) ? 'true' : 'false',
                 enable_notification_reminders: ($('#enable_notification_reminders').is(":checked")) ? 'true' : 'false',
                 enable_email_reminders: ($('#enable_email_reminders').is(":checked")) ? 'true' : 'false',
                 enable_sms_reminders: ($('#enable_sms_reminders').is(":checked")) ? 'true' : 'false',
@@ -2409,40 +2494,11 @@ if ($wrapper.length) {
                 sms_auto_send_time: $('#sms_auto_send_period').val(),
                 sms_retry_period: $('#sms_retry_period').val(),
                 sms_max_retries: $('#sms_max_retries').val(),
-                hardware_weight_machine_enable: $('#hardware_weight_machine_enable').is(':checked'),
-                till_lock_enable: $('#till_lock_enable').is(':checked') ? 'true' : 'false',
                 till_lock_idle_minutes: $('#till_lock_idle_minutes').val() || '0',
                 table_order_limit: PosnicPro.settings.tableOrderLimitValue(),
-                staff_shifts_enable: $('#staff_shifts_enable').is(':checked') ? 'true' : 'false',
-                sales_team_enable: $('#sales_team_enable').is(':checked') ? 'true' : 'false',
                 staff_tips_enable: $('#staff_tips_enable').is(':checked') ? 'true' : 'false',
                 staff_roster_enable: $('#staff_roster_enable').is(':checked') ? 'true' : 'false',
-                cash_register_enable: $('#cash_register_enable').is(':checked') ? 'true' : 'false',
-                module_tax_enable: $('#module_tax_enable').is(':checked') ? 'true' : 'false',
-                module_credit_enable: $('#module_credit_enable').is(':checked') ? 'true' : 'false',
-                module_marketing_enable: $('#module_marketing_enable').is(':checked') ? 'true' : 'false',
-                module_messaging_enable: $('#module_messaging_enable').is(':checked') ? 'true' : 'false',
-                /* Derived, not switched: on when the shop uses any channel
-                   at all. The reports that span channels read it. */
-                module_channels_enable: ($('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked')) ? 'true' : 'false',
-                module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked') ? 'true' : 'false',
-                module_kiosk_enable: $('#module_kiosk_enable').is(':checked') ? 'true' : 'false',
-                module_captain_enable: $('#module_captain_enable').is(':checked') ? 'true' : 'false',
-                module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked') ? 'true' : 'false',
-                module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked') ? 'true' : 'false',
-                module_delivery_partners_enable: $('#module_delivery_partners_enable').is(':checked') ? 'true' : 'false',
-                module_webshop_enable: $('#module_webshop_enable').is(':checked') ? 'true' : 'false',
-                module_recyclebin_enable: $('#module_recyclebin_enable').is(':checked') ? 'true' : 'false',
-                module_demo_data_enable: $('#module_demo_data_enable').is(':checked') ? 'true' : 'false',
-                module_themes_enable: $('#module_themes_enable').is(':checked') ? 'true' : 'false',
-                ai_enabled: $('#ai_enabled').is(':checked') ? 'true' : 'false',
-                ask_posnic_enabled: $('#ask_posnic_enabled').is(':checked') ? 'true' : 'false',
                 pl_include_cashbook: $('#pl_include_cashbook').is(':checked') ? 'true' : 'false',
-                module_cashbook_enable: $('#module_cashbook_enable').is(':checked') ? 'true' : 'false',
-                quick_sale_enable: $('#quick_sale_enable').is(':checked') ? 'true' : 'false',
-                quotes_enable: $('#quotes_enable').is(':checked') ? 'true' : 'false',
-                invoices_enable: $('#invoices_enable').is(':checked') ? 'true' : 'false',
-                custom_charges_enable: $('#custom_charges_enable').is(':checked') ? 'true' : 'false',
             })
         };
         PosnicPro.put(params, function (response) {
@@ -2461,13 +2517,10 @@ if ($wrapper.length) {
                  */
                 var was = {
                     general: PosnicPro.local.get('general_settings') || '',
-                    table_options: PosnicPro.local.get('table_options') || '',
                     keyboard: PosnicPro.local.get('keyboard_view') || '',
                     gst: PosnicPro.local.get('gst_action') || '',
                     notification: localStorage.getItem('notificationrange') || ''
                 };
-                PosnicPro.settings._featuresDirty = false;
-                PosnicPro.settings.syncDemoDataAfterSave();
                 let htmlView = $('#footer_print').text();
                 PosnicPro.settings.applyReceiptFooter(response.data);
                 PosnicPro.local.set('allow_sale_hard_delete', $('#allow_sale_hard_delete').is(':checked') ? 'true' : 'false');
@@ -2508,20 +2561,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 } else {
                     PosnicPro.local.set('enable_multi_payment', 'disable');
                 }
-                /* The whole restaurant-menu rebuild, only when the switch
-                   actually flipped. */
-                var tableNow = $("#table_options").is(":checked") ? 'enable' : 'disable';
-                if (tableNow !== was.table_options) {
-                    PosnicPro.local.set('table_options', tableNow);
-                    var kotOn = tableNow === 'enable';
-                    PosnicPro.applyKotVisibility(kotOn);
-                    $('#view_kot_page,#view_kotorder_page,#view_kothistory_page,#viewkotreport_page')
-                        .closest('li').toggle(kotOn);
-                    $('#view_touchsales_page').closest('li').toggle(!kotOn);
-                    if (kotOn) { $('#image_sidebar_newsale').hide(); }
-                    $('#kot_menu').toggle(kotOn);
-                }
-
                 /* Rebuilding the on-screen keyboard is visible work; a save
                    that did not touch the switch does not pay for it. */
                 var keyboardNow = $("#keyboard_view").is(":checked") ? 'true' : 'false';
@@ -2543,71 +2582,38 @@ if ($("#sale_quick_edit").is(":checked")) {
                     PosnicPro.stocklogs.viewLowStockDashboard();
                 }
                 
-                // Save the Module On/Off state to localStorage (checkboxes
-                // since the toggles-only rebuild).
-                var generalSettings = {
-                    stock_management: $('#stock_management').is(':checked'),
-                    table_options: $('#table_options').is(':checked'),
+                // Features has its own branch selector and Save action. A Core save
+                // must never apply pending switches or change which modules are visible.
+                let generalSettings;
+                try { generalSettings = JSON.parse(was.general); } catch (_) { generalSettings = null; }
+                if (!generalSettings || typeof generalSettings !== 'object' || Array.isArray(generalSettings)) generalSettings = {};
+                const trackingChanged = ![false, 'false'].includes(generalSettings.stock_management) !== trackInventory;
+                Object.assign(generalSettings, {
+                    stock_management: trackInventory,
                     sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
                     sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
-                    hardware_weight_machine_enable: $('#hardware_weight_machine_enable').is(':checked'),
-                    till_lock_enable: $('#till_lock_enable').is(':checked'),
+                    sales_save_quick_items: $('#sales_save_quick_items').is(':checked'),
                     till_lock_idle_minutes: parseInt($('#till_lock_idle_minutes').val(), 10) || 0,
                     table_order_limit: parseInt(PosnicPro.settings.tableOrderLimitValue(), 10),
-                    staff_shifts_enable: $('#staff_shifts_enable').is(':checked'),
-                    sales_team_enable: $('#sales_team_enable').is(':checked'),
                     staff_tips_enable: $('#staff_tips_enable').is(':checked'),
                     staff_roster_enable: $('#staff_roster_enable').is(':checked'),
-                    cash_register_enable: $('#cash_register_enable').is(':checked'),
-                    module_tax_enable: $('#module_tax_enable').is(':checked'),
-                    module_credit_enable: $('#module_credit_enable').is(':checked'),
-                    module_marketing_enable: $('#module_marketing_enable').is(':checked'),
-                    module_messaging_enable: $('#module_messaging_enable').is(':checked'),
-                    module_channels_enable: $('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked'),
-                    module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked'),
-                    module_kiosk_enable: $('#module_kiosk_enable').is(':checked'),
-                    module_captain_enable: $('#module_captain_enable').is(':checked'),
-                    module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked'),
-                    module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked'),
-                    module_delivery_partners_enable: $('#module_delivery_partners_enable').is(':checked'),
-                    module_webshop_enable: $('#module_webshop_enable').is(':checked'),
-                    module_recyclebin_enable: $('#module_recyclebin_enable').is(':checked'),
-                    module_demo_data_enable: $('#module_demo_data_enable').is(':checked'),
-                    module_themes_enable: $('#module_themes_enable').is(':checked'),
-                    ask_posnic_enabled: $('#ask_posnic_enabled').is(':checked'),
-                    ai_enabled: $('#ai_enabled').is(':checked'),
-                    module_cashbook_enable: $('#module_cashbook_enable').is(':checked'),
-                    quotes_enable: $('#quotes_enable').is(':checked'),
-                    invoices_enable: $('#invoices_enable').is(':checked'),
-                    custom_charges_enable: $('#custom_charges_enable').is(':checked'),
-                    quick_sale_enable: $('#quick_sale_enable').is(':checked'),
-                    /* No field on this form - carried over, never re-decided. */
                     first_run_done: PosnicPro.features.keepFirstRunFlag(),
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided')
-                };
-                PosnicPro.checkoutCustomerFields?.(JSON.parse(params.data).sales_customer_fields);
+                });
+                if (checkoutPolicy && checkoutPolicy === $('#checkout_customer_settings').data('checkoutPolicy')) {
+                    Object.keys(receiptChanges).forEach(key => $('#' + key).data('receiptPreference', receiptChanges[key] === 'true'));
+                }
+                if (checkoutChanges && checkoutPolicy === $('#checkout_customer_settings').data('checkoutPolicy')) {
+                    checkoutPolicy.saved = JSON.stringify(checkoutChanges);
+                    PosnicPro.checkoutCustomerFields?.(checkoutChanges);
+                }
                 var generalNow = JSON.stringify(generalSettings);
-                PosnicPro.local.set('general_settings', generalNow);
-                /* Menus rebuild only when a SWITCH moved - the string is the
-                   diff. A save of a prefix or a phone number leaves every
-                   menu exactly where the eye left it. */
                 if (generalNow !== was.general) {
-                    // Show or hide the header clock button to match, right away.
-                    PosnicPro.shiftWidget.applyEnabled();
-                    // Config's own left menu follows the switches immediately -
-                    // the feedback loop that teaches "this switch shapes my app".
-                    PosnicPro.settings.applyModuleNav();
-                    PosnicPro.applyModuleSidebar();
-                    // Register menu follows the module toggle the same way.
-                    if (!$('#cash_register_enable').is(':checked')) {
-                        $('.cashRegisterModule').css('display', 'none');
-                    } else {
-                        $('.cashRegisterModule').css('display', 'block');
-                        // Re-enabling must also re-arm the sale-screen gate: the
-                        // disable path parks branch_has_no_registers='true' to
-                        // stand the gate down, so clear it here.
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                    }
+                    PosnicPro.local.set('general_settings', generalNow);
+                }
+                if (trackingChanged) {
+                    PosnicPro.quickstock?.refresh();
+                    $('#stockModule, #inventoryCountsModule, #itemLowModule').toggle(trackInventory);
                 }
             }
             if (response.type !== 'success' || !done) PosnicPro.alert(response.type,
@@ -2751,7 +2757,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                    branch against the new branch's session. */
                 if (response.type === 'success') {
                     $("#branch_name option[value='" + branch_no + "']").prop("selected", "selected");
-                    PosnicPro.local.set("branch_id_set", branch_no);
+                    PosnicPro.settings.changeRegisterBranch(branch_no);
                     $(document).trigger('posnic:branch-changed');
                     if (PosnicPro.sales && PosnicPro.sales.itemCache) {
                         PosnicPro.sales.itemCache.clear();
@@ -2801,6 +2807,26 @@ if ($("#sale_quick_edit").is(":checked")) {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    changeRegisterBranch: function (id) {
+        var sales = PosnicPro.sales;
+        var checkId = (sales.registerCheckId || 0) + 1;
+        sales.registerCheckId = checkId;
+        if (String(PosnicPro.local.get('branch_id_set')) !== String(id)) {
+            PosnicPro.local.set('cash_register_id', '');
+            PosnicPro.local.set('register_id', '');
+            PosnicPro.local.set('register_name', '');
+            PosnicPro.users.restoreRegisterSession(null);
+        }
+        PosnicPro.local.set('branch_id_set', id);
+        PosnicPro.get({ url: 'branches/userRegisterBranchSelect', data: {id: id} }, function (response) {
+            if (String(PosnicPro.local.get('branch_id_set')) !== String(id) || sales.registerCheckId !== checkId) return;
+            if (response.type !== 'success') return;
+            var restored = PosnicPro.users.restoreRegisterSession(response.data);
+            if (!restored && response.data.cash_register_enable !== false && response.data.register_data.length) {
+                PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_changed_please_select_a_register_be', 'Branch changed - Please select a register before creating sales'));
+            }
+        });
+    },
     listBranchName: function (id) {
         var params = {
             url: 'users/changeBranch',
@@ -2809,7 +2835,7 @@ if ($("#sale_quick_edit").is(":checked")) {
         PosnicPro.post(params, function (response) {
             if (response.type === 'success') {
                 $("#v-pills-dashboard-tab,#v-pills-sales-tab,#v-pills-inventory-tab,#v-pills-purchase-tab,#v-pills-customer-tab,#v-pills-report-tab,#v-pills-manage-tab,#v-pills-branch-tab").removeClass("active");
-                PosnicPro.local.set("branch_id_set", id);
+                PosnicPro.settings.changeRegisterBranch(id);
                 PosnicPro.getBranchTaxList();
                 PosnicPro.getBranchDropdownOption();
                 $(document).trigger('posnic:branch-changed');
@@ -2846,42 +2872,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.sales.clear.cartItems();
                 PosnicPro.receivings.resetReceivingsForm();
                 setLocalValue();
-                
-                // Check if there's an open register for this branch in database
-                var registerParams = {
-                    url: 'branches/userRegisterBranchSelect',
-                    data: {id: id}
-                };
-                PosnicPro.get(registerParams, function (registerResponse) {
-                    if (registerResponse.type === 'success' && registerResponse.data.open_register && registerResponse.data.open_register.register_status === 'Opened') {
-                        // Load existing open register
-                        PosnicPro.local.set('cash_register_id', registerResponse.data.open_register.cash_register_id);
-                        PosnicPro.local.set('register_id', registerResponse.data.open_register.register_id);
-                        PosnicPro.local.set('register_name', registerResponse.data.open_register.register_name);
-                        PosnicPro.local.set('userRegisterStatus', 'Open');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({
-                            id: '1', 
-                            register_id: registerResponse.data.open_register.register_id, 
-                            register_name: registerResponse.data.open_register.register_name, 
-                            register_status: 'open'
-                        });
-                        
-                        PosnicPro.alert('success', 'Branch changed - Continuing with open register: ' + registerResponse.data.open_register.register_name);
-                    } else {
-                        // No open register - clear register data
-                        PosnicPro.local.set('userRegisterStatus', 'Closed');
-                        PosnicPro.local.set('cash_register_id', '');
-                        PosnicPro.local.set('register_id', '');
-                        PosnicPro.local.set('register_name', '');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({id: '1', register_id: '', register_name: '', register_status: 'close'});
-                        
-                        PosnicPro.alert('success', PosnicPro.i18n.t('lang_branch_changed_please_select_a_register_be', 'Branch changed - Please select a register before creating sales'));
-                    }
-                });
                 
                 PosnicPro.stocklogs.viewLowStockDashboard();
                 PosnicPro.sales.itemsMenu.onlineProductList();
@@ -2985,12 +2975,14 @@ loadSelectSettingCountry: function (force) {
             data: { name: 'countries' }
         };
         PosnicPro.get(params, function (response) {
-            countrySelect.empty();
-            suggestions: $.map(response.data['countries'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-setting-id="' + dataItem.id + '">' + dataItem.value + ' </option>';
-                countrySelect.append(option).select2();
+            var options = $.map(response.data['countries'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-setting-id', dataItem.id);
+                return option;
             });
+            countrySelect.empty().append(options);
+            // Resolve widths once per picker, never once per country.
+            countrySelect.not('.select2-hidden-accessible').select2();
             countrySelect.val(PosnicPro.local.get("country_setting")).trigger('change.select2');
             ready.resolve();
         }, function (xhr) {
@@ -3047,12 +3039,14 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONCurrency'
         };
         PosnicPro.get(params, function (response) {
-            currencySelect.empty();
-            suggestions: $.map(response.data['currency'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-currency-id="' + dataItem.id + '" data-currency-text="' + dataItem.text + '" data-currency-symbol="' + dataItem.symbol + '">' + dataItem.value + ' </option>';
-                currencySelect.append(option).trigger('change');
+            var options = $.map(response.data['currency'], function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.value);
+                option.setAttribute('data-currency-id', dataItem.id);
+                option.setAttribute('data-currency-text', dataItem.text);
+                option.setAttribute('data-currency-symbol', dataItem.symbol);
+                return option;
             });
+            currencySelect.empty().append(options);
             currencySelect.val(PosnicPro.local.get("currency_setting")).trigger('change.select2');
             currencySelect.off('select2:select.settingCurrency').on('select2:select.settingCurrency', function (e) {
                 let data = e.params.data;
@@ -3091,12 +3085,12 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONTimeZone'
         };
         PosnicPro.get(params, function (response) {
-            timezoneSelect.empty();
-            suggestions: $.map(response.data, function (dataItem) {
-                var options;
-                options += '<option value="' + dataItem.text + '" data-timezone-name="' + dataItem.text + '">' + dataItem.value + ' </option>';
-                timezoneSelect.append(options).trigger('change');
+            var options = $.map(response.data, function (dataItem) {
+                var option = new Option(dataItem.value, dataItem.text);
+                option.setAttribute('data-timezone-name', dataItem.text);
+                return option;
             });
+            timezoneSelect.empty().append(options);
             let timezone = PosnicPro.timeZone();
             timezoneSelect.val(timezone).trigger('change.select2');
             ready.resolve();
@@ -4953,7 +4947,9 @@ $(document).on('change', '#indian_gst', function () {
         PosnicPro.local.set('gst_action', 'disable');
     }
 });
+$(document).on('posnic:country-changed', PosnicPro.settings.refreshRegionalPayments);
 $(document).ready(function () {
+    PosnicPro.settings.refreshRegionalPayments();
     $('#discount_amount').keyup(function () {
         if ($('#discount_amount').val() === '')
             $('#discount_amount').val('0');
@@ -5485,6 +5481,9 @@ $('#kiosk_payment_form').on('submit', function (e) {
 // Module cards mirror their switch instantly (saving still goes through the
 // Save button - the card state is feedback, not a write).
 $(document).on('change', '#v-pills-modules .module-card-head input.custom-control-input', function () {
+    if (this.id === 'module_ai_assist_enable') {
+        $('#ai_enabled,#ask_posnic_enabled').prop('checked', this.checked);
+    }
     PosnicPro.settings._featuresDirty = true;
     PosnicPro.settings.refreshModuleCards();
     /* Demo Data is the one switch whose OFF is a deletion, so it is the one
@@ -6139,6 +6138,7 @@ PosnicPro.features = {
         ['module_messaging_enable', 'Messaging', 'Receipts and notices by WhatsApp or SMS.'],
         ['module_online_ordering_enable', 'Online ordering', 'A QR code or a link customers open on their phone.'],
         ['module_kiosk_enable', 'Kiosk machine', 'A self-service terminal standing in your shop.'],
+        ['module_ai_assist_enable', 'AI Assist', 'Get help using Posnic and draft item descriptions with a connected model. On Cloud, check sales, add items and update prices from a spreadsheet.'],
         ['module_captain_enable', 'Captain app', 'Staff taking orders at the table on a phone.'],
         ['module_delivery_partners_enable', 'Delivery partners', 'Swiggy, Zomato and the rest, with what each keeps.'],
         ['module_webshop_enable', 'Webshop', 'An online shop of your own sending orders here.'],
@@ -6294,6 +6294,7 @@ PosnicPro.features = {
                         if (b[k] === undefined && d[k] !== undefined) { b[k] = d[k] === true || d[k] === 'true'; }
                     });
                     PosnicPro.local.set('general_settings', JSON.stringify(b));
+                    PosnicPro.sales?.syncSalesperson?.();
                     PosnicPro.features._fetchingGate = false;
                     PosnicPro.features.maybeShowIntro();
                 }, function () {
@@ -6669,7 +6670,8 @@ PosnicPro.features = {
     saveIntroLocaleFields: function (done, fail) {
         var locale = PosnicPro.features.readIntroLocale();
         var snapshot = JSON.stringify(locale);
-        if (snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!locale.setting_country || !locale.currency_setting || !locale.time_zone ||
+            snapshot === PosnicPro.features._introLocaleSnapshot) {
             done();
             return;
         }
@@ -6923,6 +6925,9 @@ PosnicPro.features = {
         /* Recorded in the same write as the choice it belongs to. A separate
            call could succeed while the toggles failed, and the shop would then
            never be offered the switches it did not manage to save. */
+        if (Object.hasOwn(payload, 'module_ai_assist_enable')) {
+            payload.ai_enabled = payload.ask_posnic_enabled = payload.module_ai_assist_enable;
+        }
         payload.first_run_done = true;
         payload.first_run_decided = true;
         var saveButtons = $('#feature_intro_save, #feature_intro_tour, #feature_intro_skip, #feature_intro_close');
@@ -6940,11 +6945,18 @@ PosnicPro.features = {
                 $('.feature-intro-toggle').each(function () {
                     blob[$(this).data('key')] = $(this).is(':checked');
                 });
+                if (Object.hasOwn(payload, 'module_ai_assist_enable')) {
+                    blob.ai_enabled = blob.ask_posnic_enabled = payload.module_ai_assist_enable;
+                }
+                if (payload.module_ai_assist_enable === 'true' || payload.module_ai_assist_enable === true) {
+                    window.optionalDiagnostics?.enabled();
+                }
                 blob.first_run_done = true;
                 blob.first_run_decided = true;
                 PosnicPro.features._savedIntro = true;
                 PosnicPro.features._decided = true;
                 PosnicPro.local.set('general_settings', JSON.stringify(blob));
+                PosnicPro.sales?.syncSalesperson?.();
                 if (PosnicPro.settings && PosnicPro.settings.applyModuleNav) { PosnicPro.settings.applyModuleNav(); }
                 else if (PosnicPro.applyModuleSidebar) { PosnicPro.applyModuleSidebar(); }
                 /* Read before the branch below clears it, because where this
@@ -7414,6 +7426,12 @@ $(document).on('click', '#quote_settings_save', function () {
  * has never broken in this codebase.
  */
 PosnicPro.settings.featureInfo = {
+    module_ai_assist_enable: {
+        tagline: 'Get help while working at the counter.',
+        about: 'Open AI Assist from the corner of the till to ask how to use a feature. Cloud operators can also review a sale, confirm cash and print the receipt in the same chat.',
+        benefits: ['Get instructions for the current outlet.', 'Review a transaction before recording payment.'],
+        how: ['Open AI Assist.', 'Ask a question or describe a sale.', 'Review the answer and any requested confirmation.'],
+    },
     /*
      * Copy written 2026-08-21 for the nine features whose dialog opened with
      * nothing but the one-line card description.
@@ -9016,7 +9034,6 @@ PosnicPro.salesChannels = {
             /* The rows below are now on screen and hold what the shop stored.
                Until this is true, collect() must not claim to speak for them -
                see the guard there. */
-            $('#demo_pack_choice').prop('disabled', false);
             self.renderPartners(values.sales_channel_partners);
             self.renderVenues(values.partner_venues);
             self.renderCharges(values.channel_charges);
@@ -10136,6 +10153,7 @@ PosnicPro.settings.ai = {
             $(document).on('change', '#ai_ordering_assistant', function () { PosnicPro.settings.ai.syncRows(); });
             $(document).on('change', '#ai_live_voice', function () { PosnicPro.settings.ai.syncRows(); });
         }
+        var sharedModel = !!$('#ai_workflow_model').val();
         var on = !!$('#ai_provider').val();
         var where = PosnicPro.settings.ai.KEY_PAGES[$('#ai_provider').val() || ''];
         /*
@@ -10157,15 +10175,16 @@ PosnicPro.settings.ai = {
                 ? PosnicPro.i18n.t('lang_ai_howto_3_once', 'Create a key and paste it above. It is shown once, so copy it before closing that page.')
                 : PosnicPro.i18n.t('lang_ai_howto_3_again', 'Create a key and paste it above. You can open that page again later if you need to see it.'));
         }
-        $('#ai_key_row,#ai_cap_row,#ai_assistant_row').toggle(on);
+        $('#ai_key_row').toggle(on);
+        $('#ai_cap_row,#ai_assistant_row').toggle(on || sharedModel);
         /* The greeting, the house notes and the how-it-works only once the
            door is open: a shop that has not switched it on is not asked to
            write for it. */
-        $('#ai_assistant_config').toggle(on && $('#ai_ordering_assistant').is(':checked'));
+        $('#ai_assistant_config').toggle((on || sharedModel) && $('#ai_ordering_assistant').is(':checked'));
         /* Say in one word what the microphone will do, so nobody has to
            guess from a page of hints why it only transcribed. */
         var liveOn = $('#ai_live_voice').is(':checked');
-        var openai = $('#ai_provider').val() === 'openai';
+        var openai = sharedModel ? $('#ai_workflow_model option:selected').data('realtime') === true : $('#ai_provider').val() === 'openai';
         $('#ai_live_voice_state')
             .toggleClass('badge-success', liveOn && openai)
             .toggleClass('badge-secondary', !(liveOn && openai))
@@ -10182,7 +10201,7 @@ PosnicPro.settings.ai = {
         $('#ai_key_status').toggle(on && saved && !replacing);
         $('#ai_api_key').toggle(on && (!saved || replacing));
         $('#ai_key_cancel').toggle(on && saved && replacing);
-        $('#ai_spend_row').toggle(on && $('#ai_spend_table').children().length > 0);
+        $('#ai_spend_row').toggle($('#ai_spend_table').children().length > 0 || !!$('#ai_spend_status').text() || !!$('#ai_spend_total').text());
         /*
          * SET UP: with a key saved, the provider, the key, the how-to and the
          * limit are answered questions, and the form folds to one line that
@@ -10212,6 +10231,11 @@ PosnicPro.settings.ai = {
         PosnicPro.get({ url: 'settings/group/preferences' }, function (response) {
             if (response.type !== 'success' || !response.data) { return; }
             var v = response.data.values || response.data;
+            var workflow = $('#ai_workflow_model');
+            if (v.ai_workflow_model && !workflow.find('option').toArray().some(o => o.value === v.ai_workflow_model)) {
+                workflow.append(new Option(PosnicPro.i18n.t('lang_workflow_saved_model', 'Previously selected model'), v.ai_workflow_model));
+            }
+            workflow.val(v.ai_workflow_model || '').prop('disabled',false);
             $('#ai_provider').val(v.ai_provider || '');
             $('#ai_monthly_cap').val(v.ai_monthly_cap || '');
             $('#ai_ordering_assistant').prop('checked', String(v.ai_ordering_assistant) === 'true');
@@ -10238,9 +10262,15 @@ PosnicPro.settings.ai = {
     /* The meter's rows are feature keys; a shopkeeper reads what they mean. */
     featureLabel: function (feature) {
         var names = {
+            dish_facts: PosnicPro.i18n.t('lang_ai_dish_details', 'Dish details'),
+            item_translation: PosnicPro.i18n.t('lang_item_translations', 'Translations'),
             item_description: PosnicPro.i18n.t('lang_ai_feature_item_description', 'Item descriptions'),
-            ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'Ask Posnic answers'),
-            ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'Ask Posnic source checks'),
+            assist_report_routing: PosnicPro.i18n.t('lang_ai_feature_report_routing', 'Report selection'),
+            assist_feature_discovery: PosnicPro.i18n.t('lang_ai_feature_discovery', 'Feature lookup'),
+            assist_pdf_lines: PosnicPro.i18n.t('lang_ai_feature_pdf_lines', 'Document review'),
+            assist_ocr_text: PosnicPro.i18n.t('lang_ai_feature_ocr_text', 'Text recognition'),
+            ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'AI Assist answers'),
+            ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'AI Assist source checks'),
             ask_posnic_document_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_document_embedding', 'Knowledge indexing'),
             ask_posnic_query_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_query_embedding', 'Knowledge search'),
             ask_posnic_own_key_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_own_key_embedding', 'Own-key knowledge indexing and search'),
@@ -10267,9 +10297,65 @@ PosnicPro.settings.ai = {
      * a shop that set up and left still sees the month at a glance.
      */
     loadSpend: function () {
-        PosnicPro.get('items/aiSpend', function (response) {
+        var panel = $('#ai_spend_table')[0];
+        if (!panel) return;
+        var sequence = panel.spendSequence = (panel.spendSequence || 0) + 1;
+        var outlet = PosnicPro.local.get('branch_id_set');
+        var current = function () {
+            return sequence === panel.spendSequence && panel === $('#ai_spend_table')[0] && outlet === PosnicPro.local.get('branch_id_set');
+        };
+        var region = $('#ai_spend_row');
+        var status = $('#ai_spend_status');
+        var title = $('#ai_spend_heading');
+        if (panel.contains(document.activeElement)) title.trigger('focus');
+        $(panel).empty();
+        $('#ai_spend_overview,#ai_configured_spent_wrap,#ai_spend_meter,#ai_spend_row > small').hide();
+        $('#ai_spend_total,#ai_spend_remaining,#ai_spend_meter_text,#ai_configured_spent,#ai_live_voice_rate').empty();
+        $('#ai_spend_meter').removeAttr('aria-valuenow aria-valuetext');
+        region.show();
+        status.text(PosnicPro.i18n.t('lang_ai_usage_loading', 'Checking monthly usage…'));
+        var active = function () {
+            if (current()) return true;
+            if (panel.spendSequence === sequence && panel === $('#ai_spend_table')[0]) {
+                status.empty();
+                region.hide();
+            }
+            return false;
+        };
+        var unavailable = function () {
+            if (!active()) return;
+            status.text(PosnicPro.i18n.t('lang_ai_spend_unavailable',
+                'Monthly usage is unavailable. Check again before relying on your remaining limit.'));
+            $('<button type="button" class="ai-usage-retry">')
+                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).appendTo($(panel).empty())
+                .on('click', function () { if (current()) PosnicPro.settings.ai.loadSpend(); });
+            PosnicPro.settings.ai.syncRows();
+        };
+        PosnicPro.get('items/aiSpend', {}, function (response) {
+            if (!active()) return;
             var data = (response && response.data) || {};
-            var rows = data.features || [];
+            if (data.unavailable || !Array.isArray(data.features)) return unavailable();
+            var rows = data.features;
+            var limit = data.budget || {};
+            var valid = function (value) {
+                return (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+                    Number.isFinite(Number(value)) && Number(value) >= 0;
+            };
+            if (!valid(data.total) || (data.cap != null && !valid(data.cap)) ||
+                rows.some(function (row) { return !row || !valid(row.spent); })) return unavailable();
+            if (data.budget) {
+                var parts = [limit.recorded, limit.pending, limit.unconfirmed_voice, limit.unconfirmed_requests ?? 0];
+                if (!parts.every(valid) || !valid(limit.counted)) return unavailable();
+                var units = function (value) { return Math.round(Number(value) * 1e8); };
+                var used = units(limit.counted);
+                var sum = parts.reduce(function (acc, value) { return acc + units(value); }, 0);
+                if (!Number.isSafeInteger(used) || sum !== used) return unavailable();
+                if (Number(data.cap) > 0 && (!valid(limit.remaining) ||
+                    units(limit.remaining) !== Math.max(0, units(data.cap) - used) ||
+                    limit.exhausted !== (used >= units(data.cap)))) return unavailable();
+            }
+            $('#ai_spend_overview,#ai_spend_row > small').show();
+            status.empty();
             var host = $('#ai_spend_table').empty();
             var sym = PosnicPro.settings.ai.currencySymbol(data);
             var esc = PosnicPro.escapeHtml;
@@ -10277,32 +10363,66 @@ PosnicPro.settings.ai = {
                 $('#ai_live_voice_rate').text(PosnicPro.i18n.t('lang_ai_live_voice_rate', 'About {amount} for each minute of conversation, counted against the monthly limit while the call is on.')
                     .replace('{amount}', sym + ' ' + data.voice.per_minute));
             }
-            if (!rows.length) {
-                $('#ai_configured_spent_wrap').hide();
-                PosnicPro.settings.ai.syncRows();
-                return;
+            var managed = Number(data.managed_calls) || 0;
+            if (!rows.length && !managed && !Number(limit.counted ?? data.total)) {
+                $('<p class="ai-spend-empty">').text(PosnicPro.i18n.t('lang_ai_usage_empty',
+                    'No AI usage recorded this month.')).appendTo(host);
             }
+            var showMinutes = rows.some(function (row) { return row.seconds > 0; });
             var html = '<table class="ai-spend"><thead><tr>'
-                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_spend_feature', 'What')) + '</th>'
+                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_usage_feature', 'Feature')) + '</th>'
                 + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_calls', 'Calls')) + '</th>'
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>'
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_cost', 'About')) + '</th>'
+                + (showMinutes ? '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>' : '')
+                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_usage_estimate', 'Estimate')) + '</th>'
                 + '</tr></thead><tbody>';
             for (var i = 0; i < rows.length; i += 1) {
                 var row = rows[i];
                 var minutes = row.seconds > 0 ? (row.seconds / 60).toFixed(1) : '';
                 html += '<tr><td>' + esc(PosnicPro.settings.ai.featureLabel(row.feature)) + '</td>'
                     + '<td class="num">' + esc(row.calls != null ? String(row.calls) : '') + '</td>'
-                    + '<td class="num">' + esc(minutes) + '</td>'
+                    + (showMinutes ? '<td class="num">' + esc(minutes) + '</td>' : '')
                     + '<td class="num">' + esc(sym + ' ' + row.spent) + '</td></tr>';
             }
             html += '</tbody></table>';
-            host.html(html);
-            $('#ai_spend_total').text(sym + ' ' + (data.total || '0.00'));
+            if (rows.length) host.html(html);
+            if (managed) {
+                $('<div class="ai-spend-managed">').append(
+                    $('<strong>').text(PosnicPro.i18n.t('lang_ai_managed_calls', 'Posnic-managed calls') + ' · ' + managed),
+                    $('<small class="d-block mt-1">').text(PosnicPro.i18n.t('lang_ai_managed_limit', 'These calls are tracked separately from your own API key limit.'))
+                ).appendTo(host);
+            }
+            if (data.legacy_calls > 0) {
+                $('<small class="d-block my-2">').text(PosnicPro.i18n.t('lang_ai_legacy_calls',
+                    'Older calls with no payer breakdown still count toward the limit ({count}).').replace('{count}', String(data.legacy_calls))).appendTo(host);
+            }
             var cap = Number(data.cap) || 0;
-            var total = Number(data.total) || 0;
+            var total = Number(limit.counted != null ? limit.counted : data.total) || 0;
+            function amount(n) {
+                if (n > 0 && n < 0.0001) return '< ' + sym + ' 0.0001';
+                return sym + ' ' + Number(n).toFixed(4).replace(/(\.\d{2}\d?)0$/, '$1').replace(/(\.\d{2})0$/, '$1');
+            }
+            var hasBalance = cap > 0 && limit.remaining != null;
+            $('#ai_spend_balance').toggle(hasBalance);
+            if (hasBalance) $('#ai_spend_remaining').text(limit.exhausted ?
+                PosnicPro.i18n.t('lang_ai_cap_reached', 'Limit reached') : amount(limit.remaining));
+            if (limit.pending || limit.unconfirmed_voice || limit.unconfirmed_requests) {
+                var summary = $('<div class="ai-spend-breakdown">').prependTo(host);
+                function entry(key, label, value) {
+                    var line = $('<div>').appendTo(summary);
+                    $('<span>').text(PosnicPro.i18n.t(key, label)).appendTo(line);
+                    $('<strong>').text(amount(value)).appendTo(line);
+                }
+                entry('lang_ai_spend_recorded', 'Recorded usage', limit.recorded);
+                if (limit.pending) entry('lang_ai_spend_pending', 'Reserved for requests', limit.pending);
+                if (limit.unconfirmed_requests) entry('lang_ai_unconfirmed_requests', 'Unconfirmed requests', limit.unconfirmed_requests);
+                if (limit.unconfirmed_voice) entry('lang_ai_voice_pending', 'Unconfirmed voice', limit.unconfirmed_voice);
+                $('<small>').text(PosnicPro.i18n.t('lang_ai_spend_commitments',
+                    'Reservations and unconfirmed usage reduce the available limit. Check the provider’s records before retrying an interrupted request.')).appendTo(summary);
+            }
+            $('#ai_spend_total').text(amount(total));
             if (cap > 0) {
                 var pct = Math.min(100, Math.round((total / cap) * 100));
+                if (pct === 100 && limit.exhausted === false) pct = Math.min(99.9, Math.round(1000 * total / cap) / 10);
                 $('#ai_spend_meter').show();
                 $('#ai_spend_meter_bar').css('width', pct + '%').toggleClass('is-near', pct >= 80);
                 $('#ai_spend_meter_text').text(PosnicPro.i18n.t('lang_ai_spend_of_cap', '{pct}% of the {cap} monthly limit')
@@ -10311,10 +10431,12 @@ PosnicPro.settings.ai = {
                 $('#ai_spend_meter').hide();
                 $('#ai_spend_meter_text').text(PosnicPro.i18n.t('lang_ai_spend_no_cap', 'No monthly limit is set.'));
             }
-            $('#ai_configured_spent').text('\u2248 ' + sym + ' ' + (data.total || '0.00'));
+            $('#ai_spend_meter').attr({'aria-valuenow': cap > 0 ? pct : null,
+                'aria-valuetext': cap > 0 ? $('#ai_spend_meter_text').text() : null});
+            $('#ai_configured_spent').text('\u2248 ' + amount(total));
             $('#ai_configured_spent_wrap').show();
             PosnicPro.settings.ai.syncRows();
-        }, function () { /* no meter is not a broken page */ });
+        }, unavailable);
     },
 
     /*
@@ -10365,6 +10487,7 @@ PosnicPro.settings.ai = {
             url: 'settings/group/preferences',
             data: JSON.stringify({
                 ai_provider: provider,
+                ...(!$('#ai_workflow_model').prop('disabled') && {ai_workflow_model: $('#ai_workflow_model').val() || ''}),
                 /* Empty means no limit, which is a real choice and not the
                    absence of one, so it is sent as an empty string rather
                    than skipped. */
@@ -10423,9 +10546,10 @@ PosnicPro.settings.ai = {
 };
 
 $(document).on('shown.bs.tab', 'a[href="#v-pills-ai"]', function () {
+    loadAssistShopModels();
     PosnicPro.askposnic.showSettings();
 });
-$(document).on('change', '#ai_provider', function () {
+$(document).on('change', '#ai_provider,#ai_workflow_model', function () {
     PosnicPro.settings.ai.syncRows();
 });
 $(document).on('click', '#ai_howto_toggle', function () {
@@ -10553,3 +10677,377 @@ $(document).on('click', '#save_restaurant_requirements', function() {
         button.prop('disabled',false);$('#restaurant_requirements_message').text(PosnicPro.i18n.t('lang_saved', 'Saved.'));
     },function(){button.prop('disabled',false);$('#restaurant_requirements_message').text(PosnicPro.i18n.t('lang_could_not_save_settings_please_retry', 'Could not save settings. Please retry.'));});
 });
+
+
+var assistShopLoad=0;
+function assistShopIdentity(){
+    return JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
+}
+function lockAssistShopModels(host,message){
+    if(!host?.isConnected)return;
+    assistShopLoad++;
+    assistCatalogRequest++;
+    delete host.dataset.scope;
+    delete host.dataset.identity;
+    $('#assist_shop_available').empty();
+    $('#assist_shop_key,#assist_shop_custom_model').val('');
+    $('#assist_shop_add,#assist_shop_save,#assist_shop_signin,#assist_shop_key').prop('disabled',true);
+    $('#assist_shop_model').empty().trigger('change');
+    var editor=document.getElementById('assist_model_editor');
+    if(editor?.open)editor.close();
+    $('#assist_shop_list').removeAttr('aria-busy').empty();
+    $('#assist_shop_mode_notice').remove();
+    $('#assist_shop_status').text(message+' ').append(
+        $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels)
+    );
+}
+function loadAssistShopModels(){
+    var host=document.getElementById('assist_shop_setup');
+    if(!host)return;
+    var version=++assistShopLoad, identity=assistShopIdentity();
+    PosnicPro.get('ask-posnic/access',function(response){
+        if(!host.isConnected || version!==assistShopLoad)return;
+        var models=response.data && response.data.models;
+        host.hidden=!models || !models.canConfigure;
+        if(identity!==assistShopIdentity() || host.hidden){
+            lockAssistShopModels(host,'Shop access changed.');
+            host.hidden=true;
+            $('#ask-tab-models').prop('hidden',true);
+            var settings=PosnicPro.askposnic;
+            if(settings?.activeSettingsTab==='models')settings.settingsTab(settings.admin && settings.enabled?'general':'history');
+            return;
+        }
+        $('#assist_shop_status button').parent().empty();
+        var readOnly=!models?.configurationScope || !['ask','auto'].includes(response.data?.mode);
+        var editor=document.getElementById('assist_model_editor');
+        if(editor?.open && (readOnly || host.hidden || host.dataset.scope!==models.configurationScope))editor.close();
+        host.dataset.scope=models?.configurationScope||'';
+        host.dataset.identity=identity;
+        $('#assist_shop_add').prop('disabled',readOnly);
+        $('#assist_shop_mode_notice').remove();
+        if(!host.hidden && readOnly){
+            $('<div id="assist_shop_mode_notice" role="status">')
+                .append($('<div>').append($('<strong>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')))
+                    .append($('<span>').text(PosnicPro.i18n.t('lang_choose_ask_before_changes_in_ai_assist_the', 'Choose Ask before changes in AI Assist, then refresh access here.'))))
+                .append($('<button type="button" class="btn btn-outline-primary btn-sm">')
+                    .text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels))
+                .insertBefore('#assist_shop_list');
+        }
+        $('#ask-tab-models').prop('hidden',host.hidden);
+        var assist = PosnicPro.askposnic;
+        if (PosnicPro.openAssistModelEditor && location.hash === '#/settings/ai' && $('#v-pills-ai').hasClass('active')) {
+            PosnicPro.openAssistModelEditor = false;
+            if (!host.hidden) {
+                assist.preferredSettingsTab = 'models';
+                assist.settingsTab('models');
+                if(!readOnly)$('#assist_shop_add').trigger('click');
+            }
+        }
+        if (assist?.preferredSettingsTab === 'models') assist.settingsTab('models');
+        var list=$('#assist_shop_list').removeAttr('aria-busy').empty();
+        var workflow = $('#ai_workflow_model');
+        var current = workflow.val(), currentLabel = workflow.find(':selected').text();
+        workflow.find('option').not(':first').remove();
+        (models.shop || []).concat(models.assigned || []).forEach(function(model) {
+            var option = new Option(model.label,model.id);
+            $(option).data('realtime', model.provider === 'openai' && model.id.startsWith('shop-'));
+            workflow.append(option);
+        });
+        if (current && !workflow.find('option').toArray().some(option => option.value === current)) {
+            workflow.append(new Option(currentLabel,current));
+        }
+        workflow.val(current || '');
+        PosnicPro.settings.ai.syncRows();
+        var available=$('#assist_shop_available').empty();
+        var supplied=[{label:models.standardLabel || 'Standard'}].concat(models.premium ? [{label:models.premiumLabel}] : [], models.assigned || []);
+        supplied.forEach(function(model){
+            var row=$('<div class="assist-supplied-model">').appendTo(available);
+            $('<span aria-hidden="true" class="feather icon-cpu">').appendTo(row);
+            $('<strong>').text(model.label).appendTo(row);
+            $('<small>').text(PosnicPro.i18n.t('lang_posnic_cloud', 'Posnic Cloud')).appendTo(row);
+        });
+        var sharedDemo=models.publicDemo||location.hostname==='develop.posnic.io';
+        $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo||readOnly);
+        $('#assist_shop_key').prop('disabled',sharedDemo||readOnly);
+        if(readOnly)$('#assist_shop_key').val('');
+        if(sharedDemo)$('#assist_shop_status').text(PosnicPro.i18n.t('lang_explore_setup_here_connect_a_real_provider', 'Explore setup here. Connect a real provider on your private Cloud shop.'));
+        var endpoints=models.endpoints||[];
+        if(endpoints.length && !$('#assist_shop_provider option[value=compatible]').length)$('#assist_shop_provider').append(new Option('Custom compatible provider','compatible'));
+        $('#assist_shop_endpoint').empty().append(endpoints.map(url=>new Option(url,url)));
+        (models.configured||models.shop||[]).forEach(function(m){
+            var currentDefault=m.id===models.defaultModel, visible=m.visible!==false;
+            var row=$('<div class="assist-shop-row" role="group">').attr('aria-label',m.label).appendTo(list);
+            var name=$('<div class="assist-shop-name">').appendTo(row);
+            $('<strong>').text(m.label).appendTo(name);
+            var providerLabel=({openrouter:'OpenRouter',openai:'OpenAI',anthropic:'Anthropic',compatible:'Custom provider'})[m.provider]||m.provider;
+            $('<small>').text([providerLabel,currentDefault?'Default for new chats':''].filter(Boolean).join(' · ')).appendTo(name);
+            var visibility=$('<label>').appendTo(row);
+            var toggle=$('<input type="checkbox">').prop('checked',visible).appendTo(visibility);
+            visibility.append(' Show in chat');
+            var actions=$('<div class="assist-shop-actions">').appendTo(row);
+            var useDefault=$('<button type="button" class="btn btn-outline-primary btn-sm">')
+                .text(currentDefault?'Use included default':'Make default').prop('disabled',!visible).appendTo(actions);
+            var remove=$('<button type="button" class="btn btn-outline-danger btn-sm">')
+                .text(PosnicPro.i18n.t('lang_disconnect','Disconnect')).appendTo(actions);
+            if(readOnly)toggle.add(useDefault).add(remove).prop('disabled',true);
+            function update(action){
+                if(readOnly||list.attr('aria-busy')==='true')return;
+                var status=$('#assist_shop_status'), disconnect=action==='disconnect';
+                var controls=list.find(':input:enabled');
+                list.attr('aria-busy','true');
+                controls.prop('disabled',true);
+                status.text(disconnect?'Disconnecting model…':'Saving model settings…');
+                function finish(ok,message){
+                    if(!row[0].isConnected)return;
+                    if(identity!==assistShopIdentity()){
+                        lockAssistShopModels(host,'Shop or operator changed.');
+                        return;
+                    }
+                    list.removeAttr('aria-busy');
+                    if(!ok){
+                        controls.prop('disabled',false);
+                        toggle.prop('checked',visible);
+                        status.text(message||'Could not verify the change. Refresh model settings before retrying.');
+                        return;
+                    }
+                    status.text(disconnect?'Model disconnected.':'Model settings updated.');
+                    loadAssistShopModels();
+                }
+                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),assistScope:models.configurationScope,method:disconnect?'DELETE':'PATCH',
+                    quietStatuses:[400,403,404,409],data:disconnect?undefined:JSON.stringify({action:action})},
+                    function(r){finish(r?.type==='success',r?.message);},
+                    function(xhr){
+                        if(row[0].isConnected && xhr?.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+                            lockAssistShopModels(host,'Shop or operator changed.');
+                            return;
+                        }
+                        finish(false,xhr?.responseJSON?.message);
+                    });
+            }
+            toggle.on('change',function(){update(this.checked?'show':'hide');});
+            useDefault.on('click',()=>update(currentDefault?'included':'default'));
+            remove.on('click',function(){
+                if(window.confirm('Disconnect '+m.label+' for this shop?'))update('disconnect');
+            });
+        });
+    },function(){
+        if(!host.isConnected || version!==assistShopLoad)return;
+        lockAssistShopModels(host,'Could not refresh model settings.');
+    });
+}
+$(document).on('click','[data-assist-dialog]',function(){
+    var dialog=document.getElementById(this.dataset.assistDialog);
+    if(!dialog || dialog.open)return;
+    if(dialog.id==='assist_model_editor'){
+        var host=document.getElementById('assist_shop_setup');
+        if(!host.dataset.scope || host.dataset.identity!==assistShopIdentity() || this.disabled){
+            loadAssistShopModels();return;
+        }
+        var session=assistEditorSession={host:host,dialog:dialog,scope:host.dataset.scope,identity:host.dataset.identity};
+        $('#assist_model_editor-tab-0').trigger('click');
+        $('#assist_shop_limit,#assist_shop_timeout').each(function(){this.value=this.defaultValue;});
+        $('#assist_model_result').text('');
+        $('#assist_shop_key,#assist_shop_custom_model').val('');
+        $('#assist_shop_custom_notice').prop('hidden',true);
+        updateAssistCredentialActions();
+        dialog.showModal();
+        loadAssistProviderCatalog();
+        dialog.addEventListener('close',function(){
+            if(assistEditorSession!==session)return;
+            assistEditorSession=null;
+            session.controls?.prop('disabled',false);
+            if($('#assist_shop_add').prop('disabled'))$('#assist_shop_key,#assist_shop_save,#assist_shop_signin').prop('disabled',true);
+            assistCatalogRequest++;
+            $('#assist_shop_key,#assist_shop_custom_model').val('');
+            $('#assist_shop_model').empty().trigger('change');
+            if(!$('#assist_shop_cancel').prop('hidden'))$('#assist_shop_cancel').trigger('click');
+        },{once:true});
+        return;
+    }
+    dialog.showModal();
+}).on('click','[data-assist-dismiss]',function(){ this.closest('dialog').close(); })
+.on('click','.assist-form-tabs [role=tab]',function(){
+    var group=this.parentElement;
+    for(var tab of group.children){
+        var selected=tab===this;
+        tab.tabIndex=selected?0:-1;
+        tab.setAttribute('aria-selected',String(selected));
+        document.getElementById(tab.getAttribute('aria-controls')).hidden=!selected;
+    }
+}).on('keydown','.assist-form-tabs [role=tab]',function(e){
+    var tabs=Array.from(this.parentElement.children),index=tabs.indexOf(this);
+    var next={Home:0,End:tabs.length-1,ArrowRight:(index+1)%tabs.length,ArrowLeft:(index+tabs.length-1)%tabs.length}[e.key];
+    if(next===undefined)return;
+    e.preventDefault();tabs[next].click();tabs[next].focus();
+});
+var assistCatalogRequest = 0, assistEditorSession=null;
+function currentAssistEditor(session){
+    if(!session || session!==assistEditorSession || !session.dialog.open || !session.host.isConnected)return false;
+    if(session.identity!==assistShopIdentity() || session.scope!==session.host.dataset.scope){
+        lockAssistShopModels(session.host,'Shop or operator changed.');
+        return false;
+    }
+    return true;
+}
+function updateAssistCredentialActions(){
+    var openRouter=$('#assist_shop_provider').val()==='openrouter';
+    var signIn=openRouter && !$('#assist_shop_key').val().trim();
+    $('#assist_shop_signin').prop('hidden',!signIn);
+    $('#assist_shop_save').prop('hidden',signIn);
+    $('#assist_shop_key_help').prop('hidden',!openRouter);
+}
+function updateAssistModelChoice(){
+    var custom=$('#assist_shop_custom_model').val().trim();
+    $('#assist_shop_custom_notice').prop('hidden',!custom).find('span').text(custom?'Custom model · '+custom:'');
+    $('#assist_shop_model').prop('disabled',!!custom || $('#assist_shop_model option').length<2).trigger('change.select2');
+}
+function loadAssistProviderCatalog() {
+    var session=assistEditorSession;
+    if(!currentAssistEditor(session)||session.saving)return;
+    var request = ++assistCatalogRequest;
+    var provider = $('#assist_shop_provider').val();
+    var select = $('#assist_shop_model'), status = $('#assist_shop_catalog_status');
+    var previous = select.val();
+    var key = $('#assist_shop_key').val().trim();
+    select.empty().prop('disabled', true).trigger('change');
+    if (provider !== 'openrouter' && !key) {
+        status.text($('#assist_shop_key').prop('disabled') ? PosnicPro.i18n.t('lang_assist_private_provider', 'Connect this provider on your private Cloud shop.') : PosnicPro.i18n.t('lang_assist_key_for_catalog', 'Enter your provider key to see available models.'));
+        return;
+    }
+    status.text(PosnicPro.i18n.t('lang_assist_catalog_loading', 'Loading models…'));
+    var body = {provider:provider};
+    if (provider !== 'openrouter') body.key = key;
+    if (provider === 'compatible') body.endpoint = $('#assist_shop_endpoint').val();
+    function failed(message) {
+        if (request === assistCatalogRequest && currentAssistEditor(session)) status.text(message || PosnicPro.i18n.t('lang_assist_catalog_failed', 'Could not load models. Choose Refresh models to retry.'));
+    }
+    PosnicPro.request({url:'ask-posnic/shop-models/catalog',assistScope:session.scope,quietStatuses:[400,403,429,502,503],method:'POST',data:JSON.stringify(body)}, function(response) {
+        if (request !== assistCatalogRequest || !currentAssistEditor(session)) return;
+        if (!Array.isArray(response.data)) { failed(response.message); return; }
+        select.append(new Option(PosnicPro.i18n.t('lang_assist_choose_model', 'Choose model'), ''));
+        response.data.forEach(function(model) { select.append(new Option(model.label, model.id)); });
+        if (previous && response.data.some(function(model) { return model.id === previous; })) select.val(previous);
+        updateAssistModelChoice();select.trigger('change');
+        if ($.fn.select2 && !select.hasClass('select2-hidden-accessible')) {
+            select.select2({width:'100%', dropdownParent:$('#assist_model_editor'), minimumResultsForSearch:0});
+        }
+        status.text(response.data.length ? '' : PosnicPro.i18n.t('lang_assist_catalog_empty', 'This provider returned no chat models.'));
+    }, function(error) {
+        if(request===assistCatalogRequest && currentAssistEditor(session) && error.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+            lockAssistShopModels(session.host,'Shop or operator changed.');
+            return;
+        }
+        failed(error.responseJSON?.message);
+    });
+}
+$(document).on('input','#assist_shop_custom_model',updateAssistModelChoice)
+.on('click','#assist_shop_custom_notice button',function(){
+    $('#assist_shop_custom_model').val('');updateAssistModelChoice();
+    $('#assist_shop_model').trigger('focus');
+}).on('change','#assist_shop_provider,#assist_shop_endpoint',function(){
+    var provider = $('#assist_shop_provider').val();
+    $('#assist_shop_key,#assist_shop_custom_model').val('');
+    updateAssistModelChoice();
+    $('#assist_model_result').text('');
+    updateAssistCredentialActions();
+    $('#assist_shop_endpoint').prop('hidden',provider !== 'compatible');
+    loadAssistProviderCatalog();
+}).on('input','#assist_shop_key',function(){
+    updateAssistCredentialActions();
+    if ($('#assist_shop_provider').val() === 'openrouter') return;
+    assistCatalogRequest++;
+    $('#assist_shop_model').empty().prop('disabled',true).trigger('change');
+}).on('change','#assist_shop_key',function(){
+    updateAssistCredentialActions();
+    if ($('#assist_shop_provider').val() !== 'openrouter') loadAssistProviderCatalog();
+}).on('click','#assist_shop_reload',loadAssistProviderCatalog);
+$(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
+    var session=assistEditorSession;
+    if(!currentAssistEditor(session)||session.saving||this.disabled)return;
+    var provider=$('#assist_shop_provider').val();
+    var model=$('#assist_shop_custom_model').val().trim() || $('#assist_shop_model').val();
+    var status=$('#assist_model_result');
+    function explain(message,field,advanced){
+        $('#assist_model_editor-tab-'+(advanced?'1':'0')).trigger('click');
+        status.text(message);
+        $(field).trigger('focus');
+        status[0].scrollIntoView({block:'nearest'});
+    }
+    var signin=this.id==='assist_shop_signin';
+    if(!signin && !$('#assist_shop_key').val().trim()){
+        explain('Enter your provider API key.','#assist_shop_key');return;
+    }
+    if(!model){
+        explain(PosnicPro.i18n.t('lang_assist_choose_test_model','Choose a model to test.'),'#assist_shop_model');return;
+    }
+    for(var field of $('#assist_shop_limit,#assist_shop_timeout').get()){
+        if(!field.value || !field.checkValidity()){
+            explain('Enter a whole number from '+field.min+' to '+field.max+'.',field,true);return;
+        }
+    }
+    var body={provider:provider,model:model,maxTokens:Number($('#assist_shop_limit').val()),timeout:Number($('#assist_shop_timeout').val()),endpoint:$('#assist_shop_endpoint').val()};
+    var controls=$(session.dialog).find('input:enabled,select:enabled,button:enabled').not('[data-assist-dismiss],#assist_shop_cancel');
+    session.saving=true;
+    session.controls=controls;
+    controls.prop('disabled',true);
+    try{
+        if(signin){
+            status.text('Waiting for OpenRouter sign-in…');
+            Object.assign(body,await authorizeAssistOpenRouter());
+        }else body.key=$('#assist_shop_key').val().trim();
+        if(!currentAssistEditor(session))return;
+        status.text('Testing '+model+'…');
+        status[0].scrollIntoView({block:'nearest'});
+        await new Promise(function(resolve,reject){
+            PosnicPro.request({url:'ask-posnic/shop-models',assistScope:session.scope,method:'POST',
+                quietStatuses:[400,403,409,422,429,502,503,504],data:JSON.stringify(body)},function(r){
+                if(r.type!=='success' || r.data?.model!==model){reject(Error(r.message||'Could not verify this connection.'));return;}
+                resolve();
+            },function(r){
+                if(currentAssistEditor(session) && r.responseJSON?.code==='ASSIST_PAIRING_CHANGED'){
+                    lockAssistShopModels(session.host,'Shop or operator changed.');
+                }
+                reject(Error(r.responseJSON?.message||'Connection failed. Check the model, account and key.'));
+            });
+        });
+        if(!currentAssistEditor(session)){
+            if(session.host.isConnected && session.identity===assistShopIdentity() &&
+               session.scope===session.host.dataset.scope && !assistEditorSession)loadAssistShopModels();
+            return;
+        }
+        session.dialog.close();
+        $('#assist_shop_key').val('');
+        $('#assist_shop_status').text(PosnicPro.i18n.t('lang_connected_open_ai_assist_and_choose_your_m','Connected. Open AI Assist and choose your model.'));
+        loadAssistShopModels();
+    }catch(error){
+        if(currentAssistEditor(session)){
+            status.text(error.message);
+            status[0].scrollIntoView({block:'nearest'});
+        }
+    }finally{
+        session.saving=false;
+        if(assistEditorSession===session && session.dialog.open){controls.prop('disabled',false);updateAssistModelChoice();}
+    }
+});
+async function authorizeAssistOpenRouter(){
+    if(!window.isSecureContext || !window.BroadcastChannel)throw Error('Open settings in a secure browser or enter an API key manually.');
+    var popup=window.open('about:blank','_blank','width=640,height=720');
+    if(!popup)throw Error('Allow the provider sign-in window or enter an API key manually.');
+    popup.opener=null;
+    var base64url=function(bytes){return btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');};
+    var verifier=base64url(crypto.getRandomValues(new Uint8Array(32))),state=base64url(crypto.getRandomValues(new Uint8Array(32)));
+    var callback=new URL('static/pages/assist-provider-callback.html',location.href);
+    var challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    var url=new URL('https://openrouter.ai/auth');
+    url.search=new URLSearchParams({callback_url:callback.href,state:state,code_challenge:challenge,code_challenge_method:'S256',key_label:'Posnic AI Assist'});
+    var channel=new BroadcastChannel('assist-provider-'+state),timer;
+    try{
+        return await new Promise(function(resolve,reject){
+            timer=setTimeout(function(){reject(Error('Sign-in expired. Please try again.'));},300000);
+            $('#assist_shop_cancel').prop('hidden',false).one('click',function(){reject(Error('Sign-in cancelled.'));});
+            channel.onmessage=function(e){if(e.data?.state!==state)return;clearTimeout(timer);
+                if(e.data.code)resolve({code:e.data.code,verifier:verifier});else reject(Error('Sign-in cancelled.'));};
+            popup.location.replace(url.href);
+        });
+    }finally{clearTimeout(timer);$('#assist_shop_cancel').off('click').prop('hidden',true);channel.close();popup.close();}
+}

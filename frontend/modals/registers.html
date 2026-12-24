@@ -30,6 +30,10 @@
                                                         <tr>
                                                             <td style="color: #333;font-size: 12px; font-weight: normal; line-height: 1.5;vertical-align: center; text-align: center;">
                                                                 <span class="print_registeropendate"></span> <lang class="lang_to">to</lang> <span class="print_registerclosedate"></span>
+                                                                <div><lang class="lang_register_session">Session</lang> <span class="print_register_session"></span></div>
+                                                                <div><lang class="lang_register_closed_by">Closed by</lang> <span class="print_register_actor"></span></div>
+                                                                <div><lang class="lang_paymentnote_title">Payment Note</lang> <span class="print_register_note"></span></div>
+                                                                <div><lang class="lang_register_close_reason">Reason for cash difference</lang> <span class="print_register_reason"></span></div>
                                                             </td>
                                                         </tr>
                                                         <tr>
@@ -55,7 +59,7 @@
                                                                         </tr>
                                                                         <tr>
                                                                             <td style="color: #333; font-size: 13px; line-height: 1.6; padding: 3px 0;">
-                                                                                <strong><lang class="lang_branch">Branch:</lang></strong> <span class="print_store_name" style="text-transform: capitalize;"></span>
+                                                                                <strong><lang class="lang_branch">Branch</lang>:</strong> <span class="print_store_name" style="text-transform: capitalize;"></span>
                                                                             </td>
                                                                         </tr>
                                                                         <tr>
@@ -278,6 +282,9 @@
 <div id="infobar-settings-sidebar-register-details" class="infobar-settings-sidebar">
     <div class="infobar-settings-sidebar-head d-flex w-100 justify-content-between">
         <h4 id="exampleModalCenterTitle"><span class="register_view_name"> </span></h4>
+        <button type="button" id="register_summary_print" hidden disabled class="btn btn-sm btn-outline-primary text-nowrap ml-auto mr-2">
+            <i class="feather icon-printer" aria-hidden="true"></i> <lang class="lang_print">Print</lang>
+        </button>
         <a href="javascript:void(0)" class="infobar-settings-close" data-id="register">
             <img src="static/images/svg-icon/close.svg" class="img-fluid menu-hamburger-close" alt="close" loading="lazy" decoding="async">
         </a>
@@ -287,7 +294,7 @@
 
             <div class="slider-modal-body">
                 <div class="row">
-                    <div class="col-xs-12 col-sm-6">
+                    <div class="col-12 col-xl-5">
                         <div class="portlet light slider-portlet">
                             <div class="portlet-title margin-bottom-0">
                                 <div class="caption caption-basic font-green-meadow">
@@ -300,7 +307,7 @@
                                         <div class="card m-b-20">
                                             <div class="card-body">
                                                 <div class="row align-items-center">
-                                                    <table class="table table-borderless mb-20">
+                                                    <table class="table table-borderless mb-20 text-break">
                                                         <tbody>
                                                             <tr>
                                                                 <th scope="row" class="p-2"><lang class="lang_user_2">User &emsp;&emsp;&nbsp;:&nbsp;</lang> <span class="register_view_user text-info"></span> </th> 
@@ -338,17 +345,18 @@
                                 <div class="row">
                                     <div class="col-lg-12 col-xl-12">
                                         <div class="card m-b-20">
-                                            <div class="card-body">
-                                                <div class="row align-items-center">          
-                                                    <table class="table table-borderless">
+                                            <div class="card-body px-2">
+                                                <div class="table-responsive">
+                                                    <table class="table table-sm table-borderless mb-0">
                                                         <thead class="header_blue">
                                                             <tr>
-                                                                <th><lang class="lang_payment_type">Payment Type</lang></th>
-                                                                <th><lang class="lang_expected">Expected</lang></th>
-                                                                <th><lang class="lang_counted">Counted</lang></th>
-                                                                <th><lang class="lang_difference">Difference</lang></th>
+                                                                <th class="px-1"><lang class="lang_payment_type">Payment Type</lang></th>
+                                                                <th class="px-1"><lang class="lang_expected">Expected</lang></th>
+                                                                <th class="px-1"><lang class="lang_counted">Counted</lang></th>
+                                                                <th class="px-1"><lang class="lang_difference">Difference</lang></th>
                                                             </tr>
                                                         </thead>
+                                                        <caption class="text-break"><strong class="d-block"><lang class="lang_register_close_reason">Reason for cash difference</lang></strong><span class="view_register_reason"></span></caption>
                                                         <tbody id="view_payment_tally_tbody">
                                                             <!-- Payment tally rows will be dynamically generated here -->
                                                         </tbody>
@@ -363,7 +371,7 @@
                         </div>                            
 
                     </div>
-                    <div class="col-xs-12 col-sm-6">
+                    <div class="col-12 col-xl-7">
                         <div class="portlet light slider-portlet">
                             <div class="portlet-title margin-bottom-0">
                                 <div class="caption caption-basic font-green-meadow">
@@ -379,7 +387,7 @@
                             </div>
                             <div class="portlet-body padding-top-0">
                                 <div class="row">
-                                    <div class="col-lg-2 col-md-2 form-group mb-0 amount-spent-select selecct-align">
+                                    <div class="col-auto form-group mb-0">
                                         <select class="form-control select_page" id="view_registerdetails_per_page" data-id="registerdetails" onChange="PosnicPro.setPerPage(this, 'Table');">
                                             <option value="5" selected>5</option>
                                             <option value="10">10</option>
@@ -388,14 +396,11 @@
                                             <option value="100">100</option>
                                         </select>
                                     </div>
-                                    <div class="col-lg-10 col-md-10">                                                                                       
-
-                                    </div>
                                 </div>
                                 <div class="card-body card-box no-padding loader-register-report">
                                     <!-- Start table -->
                                     <div class="table-responsive">
-                                        <table id="view_registerdetails" class="table table-borderless" cellspacing="0"
+                                        <table id="view_registerdetails" class="table table-sm table-borderless" cellspacing="0"
                                                width="100%">
                                             <thead class="report-thead-tfoot table-header"></thead>
                                             <tbody class="report-thead-tfoot table-body"></tbody>

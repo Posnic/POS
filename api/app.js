@@ -51,9 +51,7 @@ app.use((req, res, next) => {
 
 // nginx terminates TLS in live environments. Trust only the first proxy hop so
 // Express can correctly recognize HTTPS and emit secure session cookies.
-if (isProduction()) {
-  app.set('trust proxy', 1);
-}
+require('./src/utils/configure-ingress')(app, isProduction());
 
 /*
  * Compress every compressible response. The dependency sat in package.json
@@ -1060,7 +1058,8 @@ app.get('/', (req, res) => {
     message: 'Welcome to the Posnic API v2',
     data: {
       version: '2.0.0',
-      documentation: '/api-docs',
+      documentation: '/openapi.json',
+      aiAssistGuide: '/ai-assist-api.md',
       endpoints: '/api',
     },
   });
@@ -1551,6 +1550,8 @@ app.get('/api', (req, res) => {
     data: {
       version: '2.0.0',
       endpoints: '/api/*',
+      documentation: '/openapi.json',
+      aiAssistGuide: '/ai-assist-api.md',
     },
   });
 });

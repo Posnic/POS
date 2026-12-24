@@ -32,9 +32,6 @@ const { analyse } = require('./tools/dead-selectors');
  *                             the three fields it reads exist. The send tab was
  *                             never built. Unreachable.
  *   #smtp_php_mail            emailPhpStoreSettings() called from nowhere.
- *   #closingopening_float     cashregisterOpenForm() called from nowhere, and
- *                             #choose_register_model beside it is absent too.
- *                             The live open modal uses #register_open_float.
  *   #sales_new_given_amount   customerBalanceCheck() IS live, but the balance
  *                             it computes is written to #sales_new_balance_amount
  *                             which is equally absent - sub(undefined, total) is
@@ -55,7 +52,7 @@ const { analyse } = require('./tools/dead-selectors');
  * `.text(x)` writes, and a matcher that cannot tell them apart would fill this
  * list with the noise it exists to keep out.
  *
- * A ninth appearing here means someone deleted markup and left a read behind.
+ * A new entry appearing here means someone deleted markup and left a read behind.
  * That is the quotes_search bug, which told anyone whose search found nothing
  * that they had never written a quote.
  */
@@ -77,7 +74,6 @@ const READS = [
 const KNOWN = new Set([
   'whatsapp_phone_number',
   'smtp_php_mail',
-  'closingopening_float',
   'sales_new_given_amount',
   'tender_amount',
   'user_verify_password',

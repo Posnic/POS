@@ -106,8 +106,31 @@ function billable(line) {
  * the bill. Anything with no name is skipped too - it cannot be read on paper
  * and its amount is already inside the total.
  */
+// Reprinting a sale must preserve its original denomination after an outlet change.
+function receiptBranch(sale, branch) {
+  const code = sale?.currencyCode || sale?.currency_code;
+  const digits = sale?.currencyDigits ?? sale?.currency_digits;
+  const explicit = Number.isInteger(digits) && digits >= 0 && digits <= 4;
+  if (!/^[A-Z]{3}$/.test(code || ''))
+    return explicit ? { ...branch, currencyDigits: digits } : branch;
+  const saved = Money.policy({ currencyCode: code, currencyDigits: digits });
+  const current = Money.policy(branch || {});
+  const symbol =
+    sale.currencySymbol ||
+    sale.currency_symbol ||
+    (code === current.currencyCode && branch?.currency) ||
+    code;
+  return {
+    ...branch,
+    currencyCode: code,
+    currencyDigits: saved.currencyDigits,
+    currency: symbol,
+    currencySymbol: symbol,
+  };
+}
+
 function itemLines(sale, branch, allocation = null, combine = true, displayInclusive = true) {
-  const monetary = require('../utils/currency').policy(branch || {});
+  const monetary = Money.policy(receiptBranch(sale, branch) || {});
   const rows = Array.isArray(sale && sale.items) ? sale.items : [];
   const billRows = rows.filter(
     (it) => billable(it) && String(it.name || it.item_name || '').trim()
@@ -266,6 +289,7 @@ function foldChargeTaxIntoGst(rows, branch) {
 
 /* Receipt tax rows prefer the saved allocation/components, then legacy GST data. */
 function taxRows(sale, branch, allocation = null) {
+  branch = receiptBranch(sale, branch);
   if (allocation)
     return foldChargeTaxIntoGst(
       Object.entries(allocation.components)
@@ -624,6 +648,7 @@ function receiptDiscount(sale, branch) {
  *                        guest their bill over a cosmetic failure.
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
+  branch = receiptBranch(sale, branch);
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
   const items = itemLines(
     sale,

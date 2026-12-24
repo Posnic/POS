@@ -742,8 +742,9 @@ class UpdateService {
       for (const root of roots) {
         // Each shop has its own device identity and release entitlements.
         try {
-          const result = await feed.read(feed.configuration(path.join(path.dirname(root), 'posnic-cloud.json')));
-          feed.cache(root, result.envelope);
+          const source = feed.configuration(path.join(path.dirname(root), 'posnic-cloud.json'));
+          const result = await feed.read(source);
+          feed.cache(root, result.envelope, source.publicKey);
         } catch (_) { /* Preserve this shop's verified cache while offline. */ }
       }
     } catch (_) { /* An unexpired verified cache remains usable while offline. */ }

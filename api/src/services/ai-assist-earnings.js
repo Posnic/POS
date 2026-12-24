@@ -1,0 +1,326 @@
+'use strict';
+
+const { profitGroups, emptyProfit } = require('./ask-posnic-scheduled-financials');
+const { policy } = require('../utils/currency');
+const assistant = require('./ask-posnic.service');
+const intents = ['profit', 'gross_profit', 'financial_summary', 'gross_margin', 'net_margin'];
+
+function permitted(user, intent, includesExpenses = true) {
+  if (
+    !require('../controllers/dashboard.controller').canSeeFinancials(user) ||
+    !require('./ai-assist-operator').allowed(user, 'sales', 'read')
+  )
+    return false;
+  return (
+    !includesExpenses ||
+    ['gross_profit', 'gross_margin'].includes(intent) ||
+    require('./ai-assist-operator').allowed(user, 'expense', 'read')
+  );
+}
+
+function combine(reports) {
+  if (reports.length === 1) return reports[0];
+  return {
+    answer: reports.map((r) => r.answer).join('\n'),
+    metrics: reports.flatMap((r) => r.metrics),
+    presentations: reports.flatMap((r) => r.presentations || [r.presentation]).filter(Boolean),
+    source: 'Profit by currency',
+    link: '#/dashboard',
+  };
+}
+
+function statement(groups, gross) {
+  const showLoss = !gross && [...groups.values()].some((row) => row.damage_loss);
+  const rows = [];
+  for (const [code, row] of [...groups].sort(([a], [b]) => String(a).localeCompare(String(b)))) {
+    if (!code || row.invalid || row.cost_missing_sales) return [];
+    if (!row.bills && !row.expenses && (gross || !row.damage_loss)) continue;
+    const fmt = (n) => n.toFixed(row.currency.currencyDigits);
+    const line = [
+      code,
+      row.bills,
+      fmt(row.returns),
+      fmt(row.tax),
+      fmt(row.revenue),
+      fmt(row.cogs),
+      fmt(row.gross_profit),
+    ];
+    if (showLoss) line.push(fmt(row.damage_loss));
+    if (!gross)
+      line.push(
+        row.pl_includes_cashbook ? fmt(row.expenses) : 'Excluded by outlet',
+        fmt(row.net_profit)
+      );
+    rows.push(line);
+  }
+  return rows;
+}
+
+function fingerprint(branch, range, gross, rows) {
+  return require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        String(branch),
+        new Date(range.starting_date),
+        new Date(range.ending_date),
+        gross,
+        rows,
+      ])
+    )
+    .digest('hex');
+}
+
+async function checkExport(req, res) {
+  const { report_branch, from, to, gross, check } = req.body || {};
+  const platform = require('./ask-posnic-platform.service');
+  const dashboard = require('../controllers/dashboard.controller');
+  const denied = () =>
+    res
+      .status(403)
+      .json({ type: 'error', message: 'Financial access at the original outlet is required.' });
+  if (
+    !req.assistAccess?.cloud ||
+    report_branch !== String(req.tenantContext.branchId) ||
+    !permitted(req.user, 'profit', false) ||
+    !platform.capabilityAllowed(await platform.getPreferences(req), 'insights', req.user)
+  )
+    return denied();
+  const valid = (s) =>
+    typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
+  if (
+    !valid(from) ||
+    !valid(to) ||
+    Date.parse(from) > Date.parse(to) ||
+    Date.parse(to) - Date.parse(from) > 366 * 86400000 ||
+    typeof gross !== 'boolean' ||
+    typeof check !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(check)
+  )
+    return res.status(400).json({ type: 'error', message: 'Request a new earnings statement.' });
+  const range = { starting_date: new Date(from), ending_date: new Date(to) };
+  if (req.user.access?.sales?.session_filter === true) {
+    const session = await require('./ai-assist-recorded-sales').receiptSessionDates(
+      req,
+      await require('../models/base.model').getDb()
+    );
+    if (!session || !(range.starting_date >= session.$gte && range.ending_date <= session.$lte))
+      return denied();
+  }
+  const model = await dashboard.ensureContext(req);
+  const { branch } = await require('../utils/branch-access').context(req);
+  const include = !gross && branch.pl_include_cashbook !== false;
+  if (!permitted(req.user, 'profit', include)) return denied();
+  const groups = await profitGroups(model, range, policy(branch), include);
+  const rows = statement(groups, gross);
+  if (!rows.length || fingerprint(report_branch, range, gross, rows) !== check)
+    return res.status(409).json({
+      type: 'error',
+      message: 'Earnings changed. Run the report again before downloading.',
+    });
+  return res.json({ type: 'success', data: { rows, check } });
+}
+
+async function read(req, model, intent, period, current, previous, explain = false) {
+  if (!permitted(req.user, intent, false))
+    return assistant.answerOverview('profit', { financials: false }, period);
+  const { branchId, licenseId } = req.tenantContext;
+  const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
+  const outlet = policy(branch);
+  const gross = intent === 'gross_profit' || intent === 'gross_margin';
+  const include = !gross && branch.pl_include_cashbook !== false;
+  if (!permitted(req.user, intent, include))
+    return {
+      answer:
+        'Cash Book permission is required for net profit. You can still check gross profit before expenses.',
+      metrics: [],
+    };
+  const query = (range) => profitGroups(model, range, outlet, include);
+  const [now, then] = await Promise.all([query(current), previous ? query(previous) : new Map()]);
+  const codes = new Set([...now.keys(), ...then.keys()]);
+  if (!codes.size) codes.add(outlet.currencyCode || outlet.currencySymbol);
+  const result = combine(
+    [...codes].sort().map((code) => {
+      const currency = now.get(code)?.currency || then.get(code)?.currency || outlet;
+      const digits = currency.currencyDigits;
+      const row = now.get(code) || emptyProfit(currency, include);
+      const prior = then.get(code) || emptyProfit(currency, include);
+      const unavailable = (answer) => ({
+        answer: (code ? code + ' · ' : '') + answer,
+        source: 'Profit by currency',
+        metrics: [],
+      });
+      if (!gross && (row.damage_unverified || prior.damage_unverified))
+        return unavailable(
+          'Net profit unavailable. Verify the original cost and posting status of damaged returns.'
+        );
+      if (row.invalid || prior.invalid || prior.currency.currencyDigits !== digits)
+        return unavailable(
+          'Check recorded amounts, taxes and currency precision before using earnings.'
+        );
+      const missing = row.cost_missing_sales + prior.cost_missing_sales;
+      if (missing)
+        return unavailable(
+          'Profit unavailable because purchase cost is missing or invalid on ' +
+            missing +
+            (missing === 1 ? ' sale.' : ' sales.')
+        );
+      const prefix = code ? code + ' · ' : '';
+      const fmt = (v) => v.toFixed(digits);
+      const overview = (p) => ({
+        financials: true,
+        profit: gross ? { ...p, net_profit: p.gross_profit } : p,
+      });
+      let report;
+      if (previous && explain && ['profit', 'gross_profit'].includes(intent)) {
+        report = require('./ai-assist-profit-drivers').explain(prior, row, gross);
+        const metric = gross ? 'gross_profit' : 'net_profit';
+        report.presentations[0].waterfall = {
+          start: prior[metric],
+          end: row[metric],
+          unit: code || 'Outlet currency',
+          period: period.replace(/_/g, ' ') + ' compared with the previous period',
+        };
+        report.answer = prefix + report.answer;
+      } else if (previous) {
+        report = assistant.answerComparison(
+          overview(row),
+          overview(prior),
+          intent === 'gross_profit' ? 'profit' : intent,
+          false,
+          digits
+        );
+        if (gross && intent === 'gross_profit') {
+          report.answer = report.answer
+            .replace(/^net profit/i, 'Gross profit')
+            .replace(/net profit/gi, 'gross profit')
+            .replace(/ This outlet excludes cash book expenses from gross profit\./, '');
+          for (const view of report.presentations || []) {
+            view.title = view.title.replace(/net profit/i, 'Gross profit');
+            view.columns = view.columns.map((c) => c.replace(/net profit/i, 'Gross profit'));
+            view.rows = view.rows.filter((r) => r[0] !== 'Operating expenses');
+          }
+          report.source = 'Gross profit period comparison';
+        }
+        report.answer = prefix + report.answer;
+      } else if (intent === 'financial_summary' || intent === 'gross_profit') {
+        const label = gross ? 'Gross profit' : 'Net profit';
+        const value = fmt(gross ? row.gross_profit : row.net_profit);
+        const rows = [
+          ['Sales before tax', fmt(row.revenue)],
+          ['Cost of goods sold', fmt(row.cogs)],
+        ];
+        if (!gross) {
+          rows.push(['Gross profit', fmt(row.gross_profit)]);
+          if (row.damage_loss) rows.push(['Damaged returns', fmt(row.damage_loss)]);
+          if (include) rows.push(['Cash book expenses', fmt(row.expenses)]);
+          rows.push(['Net profit', value]);
+          if (row.revenue > 0)
+            rows.push(['Net margin', assistant.marginValue(row, 'net_margin') + '%']);
+        }
+        const periodLabel = ['week', 'month', 'year'].includes(period)
+          ? 'this ' + period
+          : period.replace(/_/g, ' ');
+        const stats = [
+          [label, value],
+          ['Sales tax excluded', fmt(row.tax)],
+          ['Bills', String(row.bills)],
+          ['Returns deducted', fmt(row.returns)],
+        ];
+        if (gross)
+          stats.push([
+            'Gross margin',
+            row.revenue > 0 ? assistant.marginValue(row, 'gross_margin') + '%' : 'Unavailable',
+          ]);
+        report = {
+          answer: prefix + label + ' for ' + periodLabel + ' is ' + value + '.',
+          metrics: [{ label, value }],
+          source: 'Profit by currency',
+          link: '#/dashboard',
+          presentation: {
+            version: 1,
+            layout: 'visitHistory',
+            paginate: true,
+            title: (gross ? 'Gross profit' : 'Financial performance') + ' · ' + periodLabel,
+            columns: ['Measure', 'Value'],
+            rows,
+            stats,
+            note:
+              'Based on posted receipts after returns and recorded costs.' +
+              (gross
+                ? ' Before operating expenses.'
+                : include
+                  ? ' Cash Book debits included.'
+                  : ' Cash Book expenses excluded by the outlet setting.'),
+          },
+        };
+      } else {
+        report = assistant.answerOverview(intent, overview(row), period, currency);
+        if (intent !== 'profit') report.answer = prefix + report.answer;
+        if (intent === 'profit' && report.presentation) {
+          const card = report.presentation;
+          const periodName =
+            { month: 'this month', year: 'this year', week: 'this week' }[period] ||
+            period.replace(/_/g, ' ');
+          card.title = 'Profit for ' + periodName;
+          report.answer = report.answer.replace(
+            'for ' + period + ' is',
+            'for ' + periodName + ' is'
+          );
+          card.stats.push(
+            ['Gross profit', fmt(row.gross_profit)],
+            ['Bills', String(row.bills)],
+            [
+              'Net margin',
+              row.revenue > 0 ? assistant.marginValue(row, 'net_margin') + '%' : 'Unavailable',
+            ]
+          );
+          card.note =
+            'Sales revenue excludes tax and reflects returns. ' +
+            (include ? 'Net profit deducts Cash Book debits from gross profit.' : card.note);
+        }
+        if (report.presentation && row.tax)
+          report.presentation.note =
+            'Recorded sales tax excluded · ' +
+            fmt(row.tax) +
+            '. ' +
+            (report.presentation.note || '');
+      }
+      if (!gross && row.damage_loss && report.presentation && !previous) {
+        report.presentation.note =
+          (report.presentation.note || '') +
+          ' Damaged returns reduce net profit by ' +
+          fmt(row.damage_loss) +
+          ' at original cost. They create no additional cash payment.';
+      }
+      for (const view of report.presentations || [report.presentation])
+        if (view) {
+          view.currencyDigits = digits;
+          if (code) {
+            view.title += ' · ' + code;
+            view.columns = view.columns.map((v) => v.replace('outlet currency', code));
+          }
+        }
+      if (codes.size > 1) for (const m of report.metrics) m.label += ' · ' + code;
+      return report;
+    })
+  );
+  if (
+    !previous &&
+    ['profit', 'gross_profit', 'financial_summary'].includes(intent) &&
+    require('./ai-assist-operator').allowed(req.user, 'sales', 'read') &&
+    new Date(current.ending_date) - new Date(current.starting_date) <= 366 * 86400000
+  ) {
+    const rows = statement(now, gross);
+    if (rows.length)
+      result.earnings_export = {
+        gross,
+        ...(rows[0].length === 10 && { damage: true }),
+        check: fingerprint(branchId, current, gross, rows),
+      };
+  }
+  result.includes_cash_book = include;
+  return result;
+}
+module.exports = { intents, read, checkExport, permitted };

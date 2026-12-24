@@ -180,7 +180,8 @@ const startServer = async () => {
       process.on('SIGTERM', stop);
     } else process.on('SIGTERM', () => {
       console.log('👋 SIGTERM RECEIVED. Shutting down gracefully...');
-      server.close(() => {
+      server.close(async () => {
+        await require('./src/services/audit.service').AuditService.drainDenials();
         console.log('💥 Process terminated!');
       });
     });

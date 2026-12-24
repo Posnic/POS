@@ -106,7 +106,46 @@ async function policy(req) {
     error: b.catalogue_sharing_error || null,
   };
 }
-async function distribute(req, ids, requested = 'all') {
+async function destinationItem(items, licenseId, branchId, source) {
+  const root = String(source.catalogue_source_id || source._id);
+  const wall = {
+    license: oid(licenseId),
+    branch_id: oid(branchId),
+    is_deleted: { $ne: true },
+    del_status: { $nin: [1, '1', true] },
+  };
+  let matches = await items
+    .find({ ...wall, catalogue_source_id: root })
+    .limit(2)
+    .toArray();
+  if (!matches.length && source.itemid)
+    matches = await items
+      .find({ ...wall, itemid: source.itemid })
+      .limit(2)
+      .toArray();
+  const target = matches[0];
+  const conflictingIdentity = target?.catalogue_source_id
+    ? String(target.catalogue_source_id) !== root
+    : target && target.name !== source.name;
+  if (matches.length > 1 || conflictingIdentity)
+    throw Object.assign(new Error('Product code conflict; review the product identity.'), {
+      statusCode: 409,
+    });
+  return target;
+}
+function destinationVersion(item) {
+  return item
+    ? [
+        item._id,
+        item.catalogue_source_id,
+        fingerprint(item),
+        item.unit_id,
+        item.category_id,
+        item.tax_id,
+      ].join(':')
+    : null;
+}
+async function distribute(req, ids, requested = 'all', expectedSource, expectedDestination) {
   const c = await context(req),
     db = await BaseModel.getDb(),
     items = db.collection('items');
@@ -119,10 +158,16 @@ async function distribute(req, ids, requested = 'all') {
       _id: oid(value),
       license: oid(c.licenseId),
       branch_id: oid(c.branchId),
+      item_status: { $ne: 'instant' },
       is_deleted: { $ne: true },
       del_status: { $nin: [1, '1', true] },
     });
     if (!source) throw new Error('A product is unavailable in the selected branch.');
+    if (expectedSource && fingerprint(source) !== expectedSource)
+      throw Object.assign(
+        new Error('The product changed after review. Review it again before sharing.'),
+        { statusCode: 409 }
+      );
     const root = String(source.catalogue_source_id || source._id);
     const outcomes = [];
     await items.updateOne(
@@ -139,27 +184,11 @@ async function distribute(req, ids, requested = 'all') {
     );
     for (const branchId of targets) {
       try {
-        const wall = {
-          license: oid(c.licenseId),
-          branch_id: oid(branchId),
-          is_deleted: { $ne: true },
-          del_status: { $nin: [1, '1', true] },
-        };
-        let matches = await items
-          .find({ ...wall, catalogue_source_id: root })
-          .limit(2)
-          .toArray();
-        if (!matches.length && source.itemid)
-          matches = await items
-            .find({ ...wall, itemid: source.itemid })
-            .limit(2)
-            .toArray();
-        if (
-          matches.length > 1 ||
-          (matches.length && !matches[0].catalogue_source_id && matches[0].name !== source.name)
-        )
-          throw new Error('Product code conflict; review the product identity.');
-        const target = matches[0];
+        const target = await destinationItem(items, c.licenseId, branchId, source);
+        if (expectedDestination !== undefined && destinationVersion(target) !== expectedDestination)
+          throw new Error(
+            'The destination product changed after review. Review the current details again.'
+          );
         if (holds.active(target, source.selling_price)) throw new Error(holds.message);
         const codes = require('../utils/item-barcodes');
         const collision = await codes.findConflict(items, codes.codes(source), {
@@ -300,6 +329,14 @@ async function distribute(req, ids, requested = 'all') {
             _id: identity,
             license: oid(c.licenseId),
             ...(target ? { updated_date: target.updated_date ?? null } : {}),
+            ...(expectedDestination !== undefined && target
+              ? Object.fromEntries(
+                  [...fields, 'catalogue_source_id', 'category_id', 'unit_id', 'tax_id'].map(
+                    (key) => [key, { $eq: target[key] ?? null }]
+                  )
+                )
+              : {}),
+            ...(expectedDestination === null ? { branch_id: { $exists: false } } : {}),
             ...holds.writable(source.selling_price),
           },
           {
@@ -433,6 +470,7 @@ async function drain(db) {
       const cursor = db.collection('items').find({
         branch_id: branch._id,
         license: branch.license,
+        item_status: { $ne: 'instant' },
         is_deleted: { $ne: true },
         del_status: { $nin: [1, '1', true] },
       });
@@ -485,4 +523,15 @@ function start({ tenants }) {
     clearInterval(timer);
   };
 }
-module.exports = { policy, distribute, automatic, context, fields, fingerprint, drain, start };
+module.exports = {
+  destinationItem,
+  destinationVersion,
+  policy,
+  distribute,
+  automatic,
+  context,
+  fields,
+  fingerprint,
+  drain,
+  start,
+};

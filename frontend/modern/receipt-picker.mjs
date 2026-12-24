@@ -1,0 +1,149 @@
+export function receiptAmount(locale,policy,value,digits=2){
+    const places=policy.currencyDigits??digits;
+    if(!policy.currencyCode)return (policy.currencySymbol?policy.currencySymbol+' ':'')+
+        new Intl.NumberFormat(locale,{minimumFractionDigits:places,maximumFractionDigits:places}).format(value)+
+        (policy.currencySymbol?'':'*');
+    return new Intl.NumberFormat(locale,{style:'currency',currency:policy.currencyCode,currencyDisplay:'code',
+        minimumFractionDigits:places,maximumFractionDigits:places}).format(value);
+}
+
+// Read-only picker. Keep the dialog underneath the receipt so Escape restores
+// the selected row, scroll position and filters without another list request.
+export function mountReceiptPicker(root,lookup,{on,t,locale,digits,browseReceipts,open}){
+    const trigger=document.createElement('button');
+    trigger.type='button';
+    trigger.id='browse-receipts';
+    trigger.textContent=t('lang_browse_receipts','Browse receipts');
+    trigger.setAttribute('aria-haspopup','dialog');
+    lookup.querySelector('form').after(trigger);
+    const dialog=document.createElement('dialog');
+    dialog.id='receipt-picker';
+    dialog.setAttribute('aria-labelledby','receipt-picker-title');
+    dialog.innerHTML='<div><h2 id="receipt-picker-title"></h2><button type="button"></button></div>'+
+        '<form><label><span></span><input name="number" dir="ltr" maxlength="128" autocomplete="off"></label>'+
+        '<label><span></span><input name="customer" dir="auto" maxlength="128" autocomplete="off"></label>'+
+        '<details><summary></summary><div><label><span></span><input name="day" type="date"></label>'+
+        '<label><span></span><select name="sort"></select></label></div></details>'+
+        '<button type="button"></button><button class="primary"></button></form>'+
+        '<p role="status" tabindex="-1"></p><small></small><div role="alert"></div><ol></ol>'+
+        '<footer><button></button><bdi></bdi><button></button></footer>';
+    root.append(dialog);
+    const get=s=>dialog.querySelector(s);
+    const form=get('form'),fields=form.elements,rows=get('ol'),status=get('[role=status]'),error=get('[role=alert]');
+    const footer=get('footer'),prev=get('footer button'),next=get('footer button:last-child');
+    const labels=[t('lang_rd_receipt_number','Receipt number'),t('lang_customer_name','Customer name'),
+        t('lang_receipt_sale_day','Sale date'),t('lang_sort','Sort')];
+    dialog.querySelectorAll('label span').forEach((node,i)=>node.textContent=labels[i]);
+    fields.sort.add(new Option(t('lang_newest_first','Newest first'),'date_desc'));
+    fields.sort.add(new Option(t('lang_oldest_first','Oldest first'),'date_asc'));
+    get('h2').textContent=trigger.textContent;
+    get('button').textContent=t('lang_close','Close');
+    const more=get('details');
+    get('summary').textContent=labels.slice(2).join(' · ');
+    get('form button').textContent=t('lang_clear_filters','Clear filters');
+    const search=t('lang_search','Search');
+    get('.primary').textContent=search;
+    prev.textContent=t('lang_previous_page','Previous page');
+    next.textContent=t('lang_next_page','Next page');
+    const count=new Intl.NumberFormat(locale);
+    const amount=(policy,value)=>receiptAmount(locale,policy,value,digits);
+    let version=0,page=1,retryPage;
+    function resetResults(){
+        ++version;
+        retryPage=null;
+        rows.replaceChildren();
+        footer.hidden=true;
+        get('small').textContent=status.textContent=error.textContent='';
+        get('.primary').textContent=search;
+        rows.removeAttribute('aria-busy');
+    }
+    async function query(target,restore){
+        resetResults();
+        const current=version;
+        status.textContent=t('lang_loading_3','Loading…');
+        rows.setAttribute('aria-busy','true');
+        try{
+            const result=await browseReceipts({page:target,sort:fields.sort.value,
+                number:fields.number.value.trim().replace(/^#/,'').trim(),
+                customer:fields.customer.value.trim(),day:fields.day.value});
+            if(!dialog.open||version!==current)return;
+            const date=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:result.receiptZone});
+            const list=document.createDocumentFragment();
+            for(const sale of result.list){
+                const li=document.createElement('li'),button=document.createElement('button');
+                button.type='button';
+                button.innerHTML='<bdi dir="ltr"></bdi><bdi></bdi><bdi dir="auto"></bdi><time></time>';
+                const [id,total,name,when]=button.children;
+                id.textContent='#'+sale.sales_id;
+                total.textContent=amount(sale,sale.sales_total);
+                name.textContent=sale.customer_name;
+                when.textContent=sale.date?date.format(new Date(sale.date)):'—';
+                if(restore===sale._id)button.dataset.restore='true';
+                button.onclick=()=>open({_id:sale._id,sale_number:sale.sales_id},sale.order_revision);
+                li.append(button);
+                list.append(li);
+            }
+            const totals=result.summary?
+                [t('lang_picker_paid_sales','Paid sales')+' '+count.format(result.summary.count),
+                    ...result.summary.currencies.map(group=>amount(group,group.total))]:
+                [t('lang_picker_totals_unavailable','Totals unavailable')];
+            status.textContent=result.total?[t('lang_modern_receipts','Receipts')+' · '+count.format(result.total),
+                ...totals,result.receiptZone].join('  ·  '):t('lang_receipt_no_matches','No matching receipts. Try fewer filters.');
+            if([...result.list,...(result.summary?.currencies||[])].some(r=>!r.currencyCode&&!r.currencySymbol))
+                get('small').textContent=t('lang_receipt_unspecified_currency','* No currency was recorded for this amount.');
+            rows.replaceChildren(list);
+            page=target;
+            footer.hidden=result.total_pages<=1;
+            prev.disabled=page<=1;
+            next.disabled=page>=result.total_pages;
+            get('footer bdi').textContent=count.format(page)+' / '+count.format(result.total_pages);
+            if(!result.list.length && page>1)return query(1,restore);
+            return current;
+        }catch{
+            if(!dialog.open||version!==current)return;
+            retryPage=target;
+            status.textContent='';
+            error.textContent=t('lang_sales_history_unavailable','Sales history unavailable.');
+            get('.primary').textContent=t('lang_retry','Retry');
+            if(document.activeElement===status || document.activeElement===document.body)
+                get('.primary').focus();
+        }finally{
+            if(dialog.open&&version===current)rows.removeAttribute('aria-busy');
+        }
+    }
+    on(trigger,'click',()=>{
+        form.reset();
+        more.open=window.matchMedia('(min-width:541px)').matches;
+        get('summary').textContent=labels.slice(2).join(' · ');
+        fields.number.value=lookup.querySelector('input').value.trim();
+        dialog.showModal();
+        fields.number.focus();
+        query(1);
+    });
+    on(get('button'),'click',()=>dialog.close());
+    on(dialog,'close',()=>{if(!dialog.open){form.reset();resetResults();}});
+    on(form,'input',()=>{
+        resetResults();
+        get('summary').textContent=[fields.day.value||labels[2],fields.sort.selectedOptions[0].textContent].join(' · ');
+    });
+    on(get('form button'),'click',()=>{form.reset();get('summary').textContent=labels.slice(2).join(' · ');query(1);});
+    // Editing a filter clears the failed page in resetResults. Retrying
+    // unchanged filters must resume the page the cashier asked for.
+    on(form,'submit',event=>{event.preventDefault();query(retryPage??1);});
+    on(fields.sort,'change',()=>query(1));
+    on(prev,'click',()=>{status.focus();query(page-1);});
+    on(next,'click',()=>{status.focus();query(page+1);});
+    return {trigger,async refresh(id){
+        if(!dialog.open)return;
+        const top=dialog.scrollTop,offset=rows.scrollTop;
+        const completed=await query(page,id);
+        // An old refresh must never move scroll or focus after a new search,
+        // a close/reopen or the cashier moving into another control.
+        if(!dialog.open || completed!==version ||
+            (document.activeElement!==document.body && document.activeElement!==dialog &&
+             document.activeElement!==status))return;
+        dialog.scrollTop=top;
+        rows.scrollTop=offset;
+        (get('[data-restore]')||status).focus({preventScroll:true});
+    }};
+}

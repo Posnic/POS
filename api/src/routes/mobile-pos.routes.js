@@ -255,6 +255,27 @@ router.post(
 router.get('/bootstrap', wrap(mobile.bootstrap));
 router.get('/catalogue/:version/:page', wrap(mobile.cataloguePage));
 router.post('/sales', wrap(mobile.ingest));
+router.post(
+  '/upi',
+  wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
+);
+router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
+const managerLimit = rateLimit({
+  windowMs: 5 * 60000,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  skip: (req) => !req.body?.managerPin,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.tenantContext?.licenseId) + ':' + String(req.user._id),
+});
+router.post(
+  '/approvals/price',
+  managerLimit,
+  wrap(require('../services/mobile-approvals').approvePrice)
+);
+router.post('/returns/confirm', managerLimit, wrap(require('../services/mobile-returns').confirm));
+router.post('/customers/search', wrap(mobile.searchCustomers));
 router.get('/receipts', wrap(mobile.receipts));
 router.post('/delivery-status', wrap(mobile.deliveryStatus));
 router.get(
@@ -487,18 +508,32 @@ router.post(
         .collection('sales')
         .findOne({ _id: intent.serverId, license: c.license, branch_id: c.branchId });
       payload = require('../helpers/bill-payload').buildBillPayload(sale, c.branch);
-      payload.payments = [
-        {
-          label:
-            intent.sale.payment.method === 'upi'
-              ? 'UPI (staff confirmed)'
-              : sale.payment_mode || intent.sale.payment.method,
-          amount:
-            intent.sale.payment.method === 'cash'
-              ? intent.sale.payment.received / 100
-              : intent.sale.total / 100,
-        },
-      ];
+      payload.payments =
+        intent.sale.payment.method === 'split'
+          ? [
+              { label: 'Cash', amount: intent.sale.payment.cashAmount / 100 },
+              {
+                label:
+                  intent.sale.payment.status === 'verified'
+                    ? 'UPI (Razorpay verified)'
+                    : 'UPI (staff confirmed)',
+                amount: intent.sale.payment.upiAmount / 100,
+              },
+            ]
+          : [
+              {
+                label:
+                  intent.sale.payment.method === 'upi'
+                    ? intent.sale.payment.status === 'verified'
+                      ? 'UPI (Razorpay verified)'
+                      : 'UPI (staff confirmed)'
+                    : sale.payment_mode || intent.sale.payment.method,
+                amount:
+                  intent.sale.payment.method === 'cash'
+                    ? intent.sale.payment.received / 100
+                    : intent.sale.total / 100,
+              },
+            ];
       if (intent.sale.payment.method === 'cash') payload.change = intent.sale.payment.change / 100;
       payload.title = 'RECEIPT';
       if (payload.receiptDocument)

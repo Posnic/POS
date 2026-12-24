@@ -70,3 +70,19 @@ test('report works with reminders off, filters literal search, sorts and rejects
   req.query={search:'.*'};assert.equal((await service.report(req,now)).total,0);
   for(const query of [{days:366},{days:-1},{status:'bad'},{sort:'bad'},{page:0}]) {req.query=query;await assert.rejects(service.report(req,now),{status:422});}
 });
+
+test('saved expiry dates remain fixed after the shop calendar advances', async () => {
+  const req = await fixture();
+  const base = {license:req.tenantContext.licenseId,branch_id:req.tenantContext.branchId,available_quantity:1};
+  for (const day of ['2024-01-01','2026-10-07','2026-10-08','2026-10-09'])
+    await db.collection('items').insertOne({...base,name:day,items_expiry_date:day});
+  req.query = {period:'dates',through:'2026-10-08'};
+  const now = new Date('2027-01-01T12:00:00Z');
+  assert.equal((await service.report(req,now)).total,3);
+  req.query.from='2026-10-07';
+  assert.deepEqual((await service.report(req,now)).rows.map(row=>row.expiryDate),['2026-10-07','2026-10-08']);
+  for (const through of ['2026-10-06','2026-02-30','',undefined]) {
+    req.query.through=through;
+    await assert.rejects(service.report(req,now),{status:422});
+  }
+});

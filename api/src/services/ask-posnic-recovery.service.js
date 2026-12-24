@@ -154,7 +154,8 @@ async function recoverAction(db, context, value, options = {}) {
   const draft = await drafts.findOne({ _id: id(value), ...wall, status: 'executing' });
   if (!draft) throw new Error('No executing action found in this outlet.');
   owner.requireStopped(draft.execution_owner, options.process);
-  const refs = require('./ask-posnic-action-identity').records(draft),
+  const identity = require('./ask-posnic-action-identity');
+  const refs = identity.records(draft),
     saved = [];
   for (const ref of refs) {
     const record = await db.collection(ref.collection).findOne(
@@ -165,9 +166,9 @@ async function recoverAction(db, context, value, options = {}) {
         ask_posnic_action_id: String(draft._id),
         ask_posnic_step: ref.step,
       },
-      { projection: { _id: 1, po_id: 1, quote_id: 1 } }
+      { projection: identity.outputProjection(draft.type) }
     );
-    if (record)
+    if (record && identity.matchesApprovedRows(draft, record))
       saved.push({
         id: String(record._id),
         step: ref.step,
@@ -498,14 +499,25 @@ async function recoverSchedule(db, context, value, input, options = {}) {
       running_at: row.running_at || { $exists: false },
     },
     {
+      $push: { activity: { $each: [{ status: 'reviewed', at: new Date() }], $slice: -50 } },
       $set: {
         enabled: false,
         last_status: 'reviewed',
+        // A receipt covers the prepared page only, never movements up to review time.
+        ...(row.report === 'stockout_alert' && proof.outcome === 'completed'
+          ? require('./ask-posnic-schedule.service').committedStockPage(row)
+          : {}),
         last_error: null,
         next_run_at: next,
         recovery: proof,
       },
-      $unset: { running_at: '', running_claim: '', delivering_at: '' },
+      $unset: {
+        running_at: '',
+        running_claim: '',
+        run_phase: '',
+        delivering_at: '',
+        pending_stock_checkpoint: '',
+      },
     }
   );
   if (changed.modifiedCount !== 1)

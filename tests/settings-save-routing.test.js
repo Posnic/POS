@@ -22,7 +22,7 @@ function setup() {
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'modulesBranchChanged', 'checkoutChanges', 'checkoutChoices', 'receiptPreferenceChanges']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -122,4 +122,147 @@ test('the single Core Save includes changed account sharing only after the branc
     next();
     assert.equal(sharing, 1, 'unchanged account sharing must not be overwritten');
     h.dom.window.close();
+});
+
+test('Features ignores stale outlet responses and disables save until the selected branch loads', () => {
+    const h = setup();
+    try {
+        const p = h.w.PosnicPro, pending = [], errors = [];
+        let selected = 'east';
+        p.settings._modulesRemoteBranch = () => selected;
+        p.settings._moduleToggleIds = ['module_ai_assist_enable','ai_enabled','ask_posnic_enabled'];
+        p.settings.refreshModuleCards = () => {};
+        p.local.get = () => 'home';
+        p.get = (url, ok, fail) => pending.push({url,ok,fail});
+        p.alert = (_, message) => errors.push(message);
+        p.i18n = {t: (_, fallback) => fallback};
+        const panel = h.$('#v-pills-modules');
+        panel.append('<button onclick="PosnicPro.settings.saveModulesTab()">Save</button><div class="module-card"></div>');
+        for (const key of p.settings._moduleToggleIds) panel.find('.module-card').append('<input type="checkbox" id="'+key+'">');
+        const response = (branch_id, value) => ({data:{branch_id,modules:{
+            module_ai_assist_enable:value, ai_enabled:value, ask_posnic_enabled:value
+        }}});
+        p.settings.modulesBranchChanged();
+        selected = 'west';
+        p.settings.modulesBranchChanged();
+        assert.equal(panel.find('button').prop('disabled'),true);
+        p.settings.saveModulesTab();
+        assert.equal(h.requests.length,0);
+        pending[1].ok(response('west',false));
+        pending[0].ok(response('east',true));
+        assert.equal(panel.find('button').prop('disabled'),false);
+        p.settings.saveModulesTab();
+        assert.equal(h.requests[0].data.target_branch_id,'west');
+        for (const key of p.settings._moduleToggleIds) assert.equal(h.requests[0].data[key],'false');
+        selected = 'east';
+        p.settings.modulesBranchChanged();
+        pending[2].fail();
+        p.settings.saveModulesTab();
+        assert.equal(h.requests.length,1);
+        assert.equal(errors.length,1);
+        selected = null;
+        p.settings.modulesBranchChanged();
+        pending[3].ok(response('home',true));
+        p.settings.saveModulesTab();
+        assert.equal(h.requests[1].data.target_branch_id,undefined);
+        for (const key of p.settings._moduleToggleIds) assert.equal(h.requests[1].data[key],'true');
+    } finally { h.dom.window.close(); }
+});
+
+test('the labelled AI Assist switch updates both legacy flags and refreshes only this till after Save', () => {
+    const h = setup();
+    try {
+        const { w, $ } = h;
+        const p = w.PosnicPro;
+        const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/settings_write.html'), 'utf8');
+        const doc = new w.DOMParser().parseFromString(html, 'text/html');
+        const toggle = doc.getElementById('module_ai_assist_enable');
+        assert.equal(doc.getElementById(toggle.getAttribute('aria-labelledby')).textContent.trim(), 'AI Assist');
+        const panel = $('#v-pills-modules');
+        panel.append(toggle.closest('.module-card'),doc.getElementById('ai_enabled'),doc.getElementById('ask_posnic_enabled'));
+        const keys = p.settings._moduleToggleIds = ['module_ai_assist_enable','ai_enabled','ask_posnic_enabled'];
+        const updates = [];
+        p.local = { get: () => '{}', set() {} };
+        p.features = { keepFirstRunFlag: () => true };
+        p.items = { _aiAvailable:true };
+        p.askposnic = { setEnabled: value => updates.push(value) };
+        p.alert = p.applyKotVisibility = p.settings.refreshModuleCards = p.settings.suggestPartner =
+            p.settings.applyModuleNav = p.settings.syncDemoDataAfterSave = () => {};
+        p.shiftWidget = { applyEnabled() {} };
+        const handler = blockAt(source, "$(document).on('change', '#v-pills-modules .module-card-head input.custom-control-input', function () {");
+        w.eval(handler + ');');
+        let complete;
+        p.put = (req,success) => { h.requests.push(JSON.parse(req.data)); complete = success; };
+        for (const value of [true,false,true]) {
+            const count = updates.length;
+            $('#module_ai_assist_enable').prop('checked',value).trigger('change');
+            p.settings.saveModulesTab();
+            for (const key of keys) assert.equal(h.requests.at(-1)[key],String(value));
+            assert.equal(updates.length,count);
+            complete({type:'success'});
+            assert.equal(p.items._aiAvailable,null);
+            assert.equal(updates.at(-1),value);
+        }
+        p.settings._modulesRemoteBranch = () => 'other';
+        $('#module_ai_assist_enable').prop('checked',false).trigger('change');
+        p.settings.saveModulesTab();
+        complete({type:'success'});
+        assert.deepEqual(updates,[true,false,true]);
+    } finally { h.dom.window.close(); }
+});
+
+test('Core saves leave feature selections to the separate Features form', () => {
+    const h = setup();
+    try {
+        const settings = h.w.PosnicPro.settings;
+        settings._featuresDirty = true;
+        settings.updateCommonSetting('Core Settings saved');
+        const data = h.requests[0].data;
+        const ids = source.split('_moduleToggleIds: [')[1].split(']')[0];
+        for (const key of h.w.eval('[' + ids + ']')) {
+            if (!['staff_tips_enable','staff_roster_enable','pl_include_cashbook'].includes(key))
+                assert.equal(Object.hasOwn(data,key), false, key);
+        }
+        assert.equal(settings._featuresDirty,true);
+    } finally { h.dom.window.close(); }
+});
+
+test('inventory settings clear previously checked controls on branch change', () => {
+    const h = setup();
+    try {
+        const { $, w } = h;
+        $('body').append('<input type="checkbox" id="stock_management"><input type="checkbox" id="stock_log_management">');
+        const lines = source.split('\n').filter(line => /^(?:.*)data\.stock_management(?:_log)? === true/.test(line));
+        assert.equal(lines.length, 2);
+        const load = w.Function('data', lines.join('\n'));
+        for (const value of [true, false, 'true', 'false']) {
+            load({ stock_management: value, stock_management_log: value });
+            for (const id of ['stock_management', 'stock_log_management']) {
+                assert.equal($('#' + id).prop('checked'), String(value) === 'true');
+            }
+        }
+    } finally { h.dom.window.close(); }
+});
+
+test('tracking changes refresh the current inventory menu after updating its cache', () => {
+    const h = setup();
+    try {
+        const p = h.w.PosnicPro;
+        const start = source.indexOf('let generalSettings;', source.indexOf('    updateCommonSetting: function ('));
+        const end = source.indexOf("if (response.type !== 'success' || !done)", start);
+        assert.ok(start > 0 && end > start);
+        const apply = h.w.Function('was','trackInventory','checkoutPolicy','checkoutChanges',source.slice(start, end).trim().slice(0,-1));
+        let saved = JSON.stringify({stock_management:false, module_mobile_pos_enable:true});
+        const observed = [];
+        p.features = { keepFirstRunFlag: () => true };
+        p.local.set = (key, value) => { if (key === 'general_settings') saved = value; };
+        h.$('body').append('<li id="inventoryCountsModule" style="display:none"></li>');
+        p.quickstock = { refresh: () => observed.push(JSON.parse(saved).stock_management) };
+        for (const value of [false, true, true, false]) {
+            apply({general:saved}, value);
+            assert.equal(h.$('#inventoryCountsModule').css('display') !== 'none', value);
+        }
+        assert.deepEqual(observed, [true,false]);
+        assert.equal(JSON.parse(saved).module_mobile_pos_enable,true);
+    } finally { h.dom.window.close(); }
 });

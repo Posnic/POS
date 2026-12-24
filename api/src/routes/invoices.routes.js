@@ -13,7 +13,7 @@ router.use(protect, invoiceLimiter);
 router.post('/', controller.create);
 router.get('/', controller.list);
 router.get('/summary', controller.summary);
-router.post('/from-quote/:quoteId', controller.fromQuote);
+router.post(['/create/from-quote/:quoteId', '/from-quote/:quoteId'], controller.fromQuote);
 router.get('/:id', controller.getById);
 router.put('/:id', controller.update);
 router.post('/:id/issue', controller.issue);

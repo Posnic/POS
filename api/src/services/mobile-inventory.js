@@ -6,6 +6,7 @@ const inventoryEnabled = require('../utils/mobile-inventory-policy');
 // written atomically with the balance, so a retry cannot apply a line twice.
 const { ObjectId } = require('mongodb');
 const mobile = require('./mobile-pos');
+const identifiers = require('../utils/item-barcodes');
 const { withBranchScope } = require('./branch-scope');
 const modes = ['count', 'receive', 'damage', 'loss'];
 const maxLines = 200;
@@ -79,6 +80,13 @@ function detailsRevision(row) {
     mobile.canonical({
       name: row.name ?? null,
       legacy: row.item_name ?? null,
+      sku: row.sku ?? null,
+      itemid: row.itemid ?? null,
+      itemCode: row.item_code ?? null,
+      barcode: row.barcode_id ?? null,
+      aliases: row.barcodes ?? null,
+      category: String(row.category_id || ''),
+      categoryName: row.category_name ?? null,
       supplier: String(row.supplier_id || ''),
       supplierName: row.supplier_name ?? null,
     })
@@ -90,13 +98,17 @@ function catalogueItem(req, row) {
     result.supplierId = '';
     result.supplierName = '';
   }
-  if (mobile.allowed(req.user, 'item', 'write')) result.detailsRevision = detailsRevision(row);
+  if (mobile.allowed(req.user, 'item', 'write')) {
+    result.detailsRevision = detailsRevision(row);
+    result.editIdentifiers = true;
+    result.editCategory = mobile.allowed(req.user, 'category', 'read');
+  }
   return result;
 }
 async function editDetails(req) {
   const c = await access(req, true);
   const body = req.body || {};
-  const { scope, name, supplierId, detailsRevision: expected } = body;
+  const { scope, name, sku, barcode, supplierId, categoryId, detailsRevision: expected } = body;
   if (
     !scope ||
     scope.shopId !== c.shopId ||
@@ -106,71 +118,171 @@ async function editDetails(req) {
     mobile.fail('Refresh your shop and try again.', 409);
   if (
     Object.keys(body).some(
-      (k) => !['scope', 'name', 'supplierId', 'detailsRevision'].includes(k)
+      (k) =>
+        ![
+          'scope',
+          'name',
+          'sku',
+          'barcode',
+          'supplierId',
+          'categoryId',
+          'detailsRevision',
+        ].includes(k)
     ) ||
-    (name === undefined && supplierId === undefined) ||
+    [name, supplierId, categoryId, sku, barcode].every((v) => v === undefined) ||
     typeof expected !== 'string'
   )
     mobile.fail('Invalid item edit.', 400);
-  const live = { is_deleted: { $ne: true }, del_status: { $nin: [1, '1', true] } };
-  const items = req.db.collection('items');
-  const filter = { ...wall(c), ...live, _id: oid(req.params.id) };
-  const row = await items.findOne(filter);
-  if (!row) mobile.fail('Item not found in this branch.', 409);
-  if (detailsRevision(row) !== expected) mobile.fail('Item changed. Refresh before editing.', 409);
-  const changes = {};
-  if (name !== undefined) {
-    if (
-      typeof name !== 'string' ||
-      !name.trim() ||
-      name.length > 160 ||
-      [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
-    )
-      mobile.fail('Enter a valid item name.', 400);
-    changes.name = name.trim();
-    if (row.item_name !== undefined) changes.item_name = changes.name;
-  }
-  if (supplierId !== undefined) {
-    if (!mobile.allowed(req.user, 'supplier', 'read'))
-      mobile.fail('Supplier access required.', 403);
-    const supplier = await req.db.collection('suppliers').findOne({
-      ...withBranchScope({ license: c.license }, c.branchId),
+  return identifiers.withWriteLock({ licenseId: c.license }, async () => {
+    const live = { is_deleted: { $ne: true }, del_status: { $nin: [1, '1', true] } };
+    const items = req.db.collection('items');
+    const filter = {
+      ...wall(c),
       ...live,
-      _id: oid(supplierId),
-      status: { $nin: ['inactive', false, 0, '0'] },
-    });
-    if (!supplier) mobile.fail('Choose an active supplier in this branch.', 409);
-    changes.supplier_id = supplier._id;
-    changes.supplier_name = supplier.name || supplier.supplier_name || '';
-  }
-  // Compare the exact fields read. Never replace the item or rewrite its balance.
-  const result = await items.updateOne(
-    {
-      ...filter,
-      name: row.name ?? null,
-      item_name: row.item_name ?? null,
-      supplier_id: row.supplier_id ?? null,
-      supplier_name: row.supplier_name ?? null,
-    },
-    {
-      $set: { ...changes, updated_by: String(req.user.username || req.user.name || c.userId) },
-      $currentDate: { updated_date: true },
+      item_status: { $ne: 'instant' },
+      _id: oid(req.params.id),
+    };
+    const row = await items.findOne(filter);
+    if (!row) mobile.fail('Item not found in this branch.', 409);
+    if (detailsRevision(row) !== expected)
+      mobile.fail('Item changed. Refresh before editing.', 409);
+    const changes = {};
+    const branches = new Set([
+      c.branchId,
+      ...(row.branch_access || []).map((b) => b.branch_id).filter(Boolean),
+    ]);
+    for (const [field, value, max] of [
+      ['sku', sku, 80],
+      ['barcode', barcode, 128],
+    ]) {
+      if (value === undefined) continue;
+      if (
+        typeof value !== 'string' ||
+        !value.trim() ||
+        value.trim().length > max ||
+        [...value].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
+      )
+        mobile.fail(field === 'sku' ? 'Enter a valid item code.' : 'Enter a valid barcode.', 400);
+      const code = value.trim();
+      for (const branchId of branches) {
+        const variants = [code];
+        if (Number.isSafeInteger(Number(code)) && String(Number(code)) === code)
+          variants.push(Number(code));
+        if (field === 'barcode') {
+          if (
+            await identifiers.findConflict(items, variants, {
+              licenseId: c.license,
+              branchId,
+              selfId: row._id,
+            })
+          )
+            mobile.fail('Barcode already used. Choose a different barcode.', 422);
+        } else if (
+          await items.findOne({
+            license: c.license,
+            ...live,
+            _id: { $ne: row._id },
+            $and: [identifiers.branchScope(branchId)],
+            $or: ['itemid', 'sku', 'item_code'].map((key) => ({ [key]: { $in: variants } })),
+          })
+        )
+          mobile.fail('Item code already used. Choose a different code.', 422);
+      }
+      if (field === 'sku') {
+        changes.sku = changes.itemid = code;
+        if (row.item_code !== undefined) changes.item_code = code;
+      } else {
+        changes.barcode_id = code;
+        changes.barcodes = [
+          code,
+          ...identifiers
+            .codes(row)
+            .filter((v) => v !== identifiers.normalize(row.barcode_id) && v !== code),
+        ];
+      }
     }
-  );
-  if (!result.matchedCount) mobile.fail('Item changed. Refresh before editing.', 409);
-  require('../sync/outbox').enqueue({
-    collection: 'items',
-    documentId: row._id,
-    reason: 'inventory',
+    if (name !== undefined) {
+      if (
+        typeof name !== 'string' ||
+        !name.trim() ||
+        name.length > 160 ||
+        [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)
+      )
+        mobile.fail('Enter a valid item name.', 400);
+      changes.name = name.trim();
+      if (row.item_name !== undefined) changes.item_name = changes.name;
+    }
+    if (categoryId !== undefined) {
+      if (!mobile.allowed(req.user, 'category', 'read'))
+        mobile.fail('Category access required.', 403);
+      if (typeof categoryId !== 'string' || !/^[a-f0-9]{24}$/i.test(categoryId))
+        mobile.fail('Choose a category.', 400);
+      const category = await req.db.collection('categories').findOne({
+        ...withBranchScope({ license: c.license }, c.branchId),
+        ...live,
+        _id: oid(categoryId),
+        status: { $nin: ['inactive', false, 0, '0'] },
+      });
+      if (!category || !(category.name || category.category_name))
+        mobile.fail('Choose an active category in this branch.', 409);
+      changes.category_id = category._id;
+      changes.category_name = category.name || category.category_name;
+    }
+    if (supplierId !== undefined) {
+      if (!mobile.allowed(req.user, 'supplier', 'read'))
+        mobile.fail('Supplier access required.', 403);
+      const supplier = await req.db.collection('suppliers').findOne({
+        ...withBranchScope({ license: c.license }, c.branchId),
+        ...live,
+        _id: oid(supplierId),
+        status: { $nin: ['inactive', false, 0, '0'] },
+      });
+      if (!supplier) mobile.fail('Choose an active supplier in this branch.', 409);
+      changes.supplier_id = supplier._id;
+      changes.supplier_name = supplier.name || supplier.supplier_name || '';
+    }
+    // Compare the exact fields read. Never replace the item or rewrite its balance.
+    const fresh = await items.findOneAndUpdate(
+      {
+        ...filter,
+        sku: row.sku ?? null,
+        itemid: row.itemid ?? null,
+        item_code: row.item_code ?? null,
+        barcode_id: row.barcode_id ?? null,
+        barcodes: row.barcodes ?? null,
+        branch_access: row.branch_access ?? null,
+        updated_date: row.updated_date ?? null,
+        available_quantity: row.available_quantity ?? null,
+        inventory_effects: row.inventory_effects ?? null,
+        mobile_effects: row.mobile_effects ?? null,
+        name: row.name ?? null,
+        item_name: row.item_name ?? null,
+        category_id: row.category_id ?? null,
+        category_name: row.category_name ?? null,
+        supplier_id: row.supplier_id ?? null,
+        supplier_name: row.supplier_name ?? null,
+      },
+      {
+        $set: { ...changes, updated_by: String(req.user.username || req.user.name || c.userId) },
+        $currentDate: { updated_date: true },
+      },
+      { returnDocument: 'after', includeResultMetadata: false }
+    );
+    if (!fresh) mobile.fail('Item changed. Refresh before editing.', 409);
+    require('../sync/outbox').enqueue({
+      collection: 'items',
+      documentId: row._id,
+      reason: 'inventory',
+    });
+
+    return {
+      shopId: c.shopId,
+      branchId: String(c.branchId),
+      staffId: String(c.userId),
+      previousRevision: revision(row),
+      item: catalogueItem(req, fresh),
+    };
   });
-  const fresh = await items.findOne(filter);
-  if (!fresh) mobile.fail('Refresh inventory.', 409);
-  return {
-    shopId: c.shopId,
-    branchId: String(c.branchId),
-    staffId: String(c.userId),
-    item: catalogueItem(req, fresh),
-  };
 }
 async function catalogue(req) {
   const c = await access(req);
@@ -178,7 +290,10 @@ async function catalogue(req) {
   if (!['items', 'categories', 'suppliers'].includes(kind)) mobile.fail('Invalid catalogue.', 400);
   if (kind === 'suppliers' && !mobile.allowed(req.user, 'supplier', 'read'))
     mobile.fail('Supplier access is required.', 403);
-  const filter = kind === 'items' ? wall(c) : withBranchScope({ license: c.license }, c.branchId);
+  const filter =
+    kind === 'items'
+      ? { ...wall(c), item_status: { $ne: 'instant' } }
+      : withBranchScope({ license: c.license }, c.branchId);
   filter.is_deleted = { $ne: true };
   filter.del_status = { $nin: [1, '1', true] };
   if (req.query?.after) filter._id = { $gt: oid(req.query.after) };
@@ -190,11 +305,13 @@ async function catalogue(req) {
     filter.$or = [
       { itemid: { $regex: escaped, $options: 'i' } },
       { name: { $regex: escaped, $options: 'i' } },
+      ...(kind === 'categories' ? [{ category_name: { $regex: escaped, $options: 'i' } }] : []),
       ...(kind === 'items' ? [{ stock_locations: { $regex: escaped, $options: 'i' } }] : []),
       { barcode_id: q },
       { barcodes: q },
       { plu_code: q },
       { sku: q },
+      { item_code: q },
     ];
   }
   if (kind === 'items' && req.query?.category) filter.category_id = oid(req.query.category);
@@ -228,7 +345,7 @@ async function catalogue(req) {
         : page.map((r) => ({
             id: String(r._id),
             name: String(r.name || r.category_name || r.supplier_name || ''),
-            active: r.status !== 'inactive',
+            active: !['inactive', false, 0, '0'].includes(r.status),
             sortOrder: Number(r.sort_order) || 0,
           })),
     next: rows.length > limit ? String(page.at(-1)._id) : null,
@@ -340,6 +457,26 @@ function result(doc) {
     cancellation: doc.cancellation || null,
   };
 }
+// Assist can spend time resolving an item or revalidating the operator.
+// Keep stricter approvals from either end of that interval.
+async function needsApproval(req, c, mode, assistReview) {
+  const original = permissions(req, c).approvalActions.includes(mode);
+  if (!assistReview) return original;
+  const branch = await req.db
+    .collection('branches')
+    .findOne(
+      { _id: c.branchId, license: c.license },
+      { projection: { inventory_policy: 1, isActive: 1, status: 1 } }
+    );
+  if (
+    !branch ||
+    branch.isActive === false ||
+    ['inactive', 'deleted', 'suspended'].includes(branch.status)
+  )
+    mobile.fail('Current branch unavailable.', 403);
+  return original || permissions(req, { branch }).approvalActions.includes(mode);
+}
+
 async function prepare(req, deps = {}) {
   const c = await access(req, true);
   const body = validate(req.body, deps.quickStock?.priceOnly === true);
@@ -352,6 +489,7 @@ async function prepare(req, deps = {}) {
   if (old) {
     if (old.payloadHash !== payloadHash)
       mobile.fail('This operation identity already has different contents.', 409);
+    await deps.verifyAccess?.();
     return result(old);
   }
   const lines = [];
@@ -386,8 +524,27 @@ async function prepare(req, deps = {}) {
       mobile.fail('Stock changed. Refresh and recount this item.', 409);
     if (![true, 'true', 1, '1'].includes(row.item_weight_machine_based) && line.quantity % 1000)
       mobile.fail('This item requires a whole quantity.', 400);
+    if (
+      deps.review &&
+      (await operations.findOne(
+        { ...wall(c), state: 'applying', 'lines.itemId': line.itemId },
+        { projection: { _id: 1 } }
+      ))
+    )
+      mobile.fail(
+        'A stock change is unfinished. Resume it in Stock Counts before starting another.',
+        409
+      );
+    if (
+      deps.review &&
+      (deps.review.revision !== revision(row) || deps.review.itemId !== line.itemId)
+    )
+      mobile.fail('Inventory changed. Review the new balance.', 409);
     lines.push({
       ...line,
+      ...(deps.review
+        ? { sku: row.itemid, unit: row.unit, branchAccess: row.branch_access ?? null }
+        : {}),
       name: String(row.name || ''),
       expected,
       original: row.available_quantity ?? 0,
@@ -396,6 +553,10 @@ async function prepare(req, deps = {}) {
       stockRevision: row.inventory_revision ?? null,
     });
   }
+  await deps.verifyAccess?.();
+  const approval = await needsApproval(req, c, body.mode, deps.review);
+  // The outlet policy read can outlive the operator's permission to prepare.
+  if (deps.review) await deps.verifyAccess?.();
   const doc = {
     _id,
     ...wall(c),
@@ -408,8 +569,10 @@ async function prepare(req, deps = {}) {
     actor: String(req.user.username || ''),
     createdAt: new Date(),
     lines,
-    approvalRequired:
-      deps.requireApproval === true || permissions(req, c).approvalActions.includes(body.mode),
+    approvalRequired: deps.requireApproval === true || approval,
+    ...(deps.review
+      ? { assistReview: { session: deps.review.session, expires: new Date(Date.now() + 600000) } }
+      : {}),
     ...(deps.spoilageReference ? { spoilageReference: deps.spoilageReference } : {}),
     state: 'prepared',
     applied: [],
@@ -513,7 +676,7 @@ async function list(req) {
     .toArray();
   return { rows: rows.slice(0, 50).map(result), next: rows.length > 50 ? rows[49]._id : null };
 }
-async function cancel(req) {
+async function cancel(req, deps = {}) {
   const { c, doc } = await operation(req, true);
   if (doc.spoilageReference) mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const manager = accountAuthority.moduleAdminType(
@@ -521,12 +684,17 @@ async function cancel(req) {
   );
   if (String(doc.userId) !== String(c.userId) && !manager)
     mobile.fail('Only the author or an administrator can cancel remaining changes.', 403);
-  if (doc.state === 'cancelled') return get(req);
+  if (doc.state === 'cancelled') {
+    const saved = await get(req);
+    await deps.verifyAccess?.();
+    return saved;
+  }
   if (!['prepared', 'conflict'].includes(doc.state))
     mobile.fail('This operation is processing or completed. Refresh its status.', 409);
   const reason = String(req.body?.reason || '').trim();
   if (doc.state === 'conflict' && (!reason || reason.length > 500))
     mobile.fail('Enter a cancellation reason (up to 500 characters).', 400);
+  await deps.verifyAccess?.();
   const cancelled = await req.db.collection('inventory_operations').updateOne(
     { _id: doc._id, ...wall(c), state: doc.state },
     {
@@ -561,20 +729,57 @@ async function confirm(req, deps = {}) {
   if (doc.spoilageReference && !deps.spoilageApproval)
     mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const operations = req.db.collection('inventory_operations');
-  if (['complete', 'cancelled'].includes(doc.state)) return result(doc);
-  const requiresApproval =
-    doc.approvalRequired || permissions(req, c).approvalActions.includes(doc.mode);
+  if (['complete', 'cancelled'].includes(doc.state)) {
+    await deps.verifyAccess?.();
+    return result(doc);
+  }
   if (
-    requiresApproval &&
+    doc.assistReview &&
+    !['owner', 'admin', 'super_admin'].includes(
+      String(req.user.usertype || req.user.role).toLowerCase()
+    ) &&
+    String(doc.userId) !== String(c.userId)
+  )
+    mobile.fail('Only the operator or an administrator can confirm this review.', 403);
+  if (doc.assistReview && doc.state === 'conflict')
+    mobile.fail('Inventory changed. Prepare a new review.', 409);
+  await deps.verifyAccess?.();
+  if (doc.assistReview && doc.state === 'prepared' && doc.assistReview.expires <= new Date())
+    mobile.fail('This inventory review expired. Request a fresh balance.', 409);
+  const requiresApproval = await needsApproval(req, c, doc.mode, doc.assistReview);
+  if (
+    (doc.approvalRequired || requiresApproval) &&
     !deps.spoilageApproval &&
     !accountAuthority.moduleAdminType(String(req.user.usertype || req.user.role).toLowerCase())
   )
     mobile.fail('A manager must approve this operation.', 403);
+  // Revalidate after the policy lookup, before the first change. Once claimed,
+  // finish the stock movement and journal together even if the login changes.
+  if (doc.assistReview) await deps.verifyAccess?.();
+  // Check expiry at the database claim itself. An interrupted operation may
+  // already have changed stock and must still be able to finish its journal.
+  const eligible = doc.assistReview
+    ? {
+        $or: [
+          { state: 'applying' },
+          {
+            state: 'prepared',
+            'assistReview.expires': { $type: 'date' },
+            $expr: { $gt: ['$assistReview.expires', '$$NOW'] },
+          },
+        ],
+      }
+    : { state: { $in: ['prepared', 'applying', 'conflict'] } };
   const claimed = await operations.updateOne(
-    { _id: doc._id, state: { $in: ['prepared', 'applying', 'conflict'] } },
+    { _id: doc._id, ...wall(c), ...eligible },
     { $set: { state: 'applying', confirmedBy: c.userId } }
   );
-  if (!claimed.matchedCount) return get(req);
+  if (!claimed.matchedCount) {
+    const current = await get(req);
+    if (doc.assistReview && current.state === 'prepared')
+      mobile.fail('This inventory review expired. Request a fresh balance.', 409);
+    return current;
+  }
   const conflicts = [];
   for (const line of doc.lines) {
     const marker = 'inventory_effects.' + doc._id;
@@ -586,7 +791,16 @@ async function confirm(req, deps = {}) {
       del_status: { $nin: [1, '1', true] },
       [marker]: { $exists: false },
     };
-    if (doc.mode === 'count')
+    if (doc.assistReview)
+      Object.assign(filter, {
+        ...require('./ask-posnic-catalog').activeCatalog(),
+        name: line.name,
+        itemid: line.sku,
+        unit: line.unit,
+        branch_access: line.branchAccess,
+        demo_pack: { $exists: false },
+      });
+    if (doc.mode === 'count' || doc.assistReview)
       Object.assign(filter, {
         available_quantity: line.originalMissing ? { $exists: false } : line.original,
         updated_date: line.updated,
@@ -695,7 +909,7 @@ async function confirm(req, deps = {}) {
     }
     if (!quick?.priceOnly)
       await req.db.collection('stocklogs').updateOne(
-        { _id: logId },
+        { _id: logId, ...wall(c), reference: doc._id, view_item_id: row._id },
         {
           $setOnInsert: {
             ...wall(c),
@@ -709,7 +923,7 @@ async function confirm(req, deps = {}) {
             note: line.reason || doc.reason,
             opening_balance: effect.opening,
             closing_balance: effect.closing,
-            count: String(effect.closing - effect.opening),
+            count: String((milli(effect.closing) - milli(effect.opening)) / 1000),
             action: doc.mode,
             stocklog: true,
             date: effect.at,

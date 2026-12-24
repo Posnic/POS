@@ -15,19 +15,34 @@ jest.mock('../../../src/services/ask-posnic-platform.service', () => ({
   audit: jest.fn(),
   scope: () => ({ license: 'shop', branch_id: 'outlet', user_id: 'user' }),
 }));
-jest.mock('../../../src/services/ai.service', () => ({ available: jest.fn() }));
+jest.mock('../../../src/services/ai.service', () => ({
+  available: jest.fn(),
+  settingsFor: jest.fn().mockResolvedValue({ provider: 'bedrock', model: 'fixture' }),
+}));
 jest.mock('../../../src/services/ask-posnic-knowledge-sync.service', () => ({ sync: jest.fn() }));
-jest.mock('../../../src/services/ask-posnic-grounding.service', () => ({ answer: jest.fn() }));
+jest.mock('../../../src/services/ask-posnic-grounding.service', () => ({
+  answerWithCache: jest.fn(),
+}));
 jest.mock('../../../src/repositories/purchase-order.repository', () => ({}));
 jest.mock('../../../src/repositories/inventory-count.repository', () => ({}));
 jest.mock('../../../src/repositories/invoice.repository', () => ({}));
 jest.mock('../../../src/services/knowledge-document.service', () => ({}));
 jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({}));
+jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  managementRequest: () => false,
+  setupFromQuestion: () => null,
+}));
+jest.mock('../../../src/controllers/receivings.controller', () => ({
+  checkPermission: () => false,
+}));
+jest.mock('../../../src/controllers/users.controller', () => ({ checkPermission: () => false }));
+jest.mock('../../../src/controllers/sales.controller', () => ({ checkPermission: () => false }));
+jest.mock('../../../src/controllers/loyalty.controller', () => ({ _customerAccess: () => false }));
 jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-reorder.service', () => ({}));
+jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
+  asksBranchCount: () => false,
+}));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
 const ai = require('../../../src/services/ai.service');
@@ -38,12 +53,14 @@ const controller = require('../../../src/controllers/ask-posnic.controller');
 const request = (question) => ({
   body: { question, conversation_id: '012345678901234567890123' },
   user: { role: 'cashier' },
+  tenantContext: { branchId: 'outlet', licenseId: 'shop' },
+  assistAccess: { cloud: true, restaurant: false },
 });
 const response = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  platform.getPreferences.mockResolvedValue({ default_period: 'today' });
+  platform.getPreferences.mockResolvedValue({ default_period: 'today', allowed_actions: [] });
   platform.capabilityAllowed.mockReturnValue(true);
   platform.saveMessage.mockResolvedValue('conversation');
   platform.audit.mockResolvedValue();
@@ -78,7 +95,7 @@ test('an irrelevant source rejected by grounding becomes an unverified clarifica
     },
   ]);
   ai.available.mockResolvedValue(true);
-  grounding.answer.mockResolvedValue({
+  grounding.answerWithCache.mockResolvedValue({
     text: 'Repeated generic refusal',
     mode: 'refusal',
     reason: 'unsupported',

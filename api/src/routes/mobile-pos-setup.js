@@ -102,10 +102,10 @@ async function load() {
   state = await call(paymentView ? '' : 'settings');
   $('accounts').replaceChildren();
   state.upiAccounts.forEach(account);
-  if (paymentView && state.upiAvailable === false) {
+  if (paymentView && state.upiAvailable !== true) {
     $('branch').textContent = state.branch;
     $('settings').hidden = true;
-    message('UPI receiving accounts are available only for Indian branches.');
+    message('Receiving accounts are unavailable for this branch.');
     return;
   }
   if (paymentView) {
@@ -114,6 +114,7 @@ async function load() {
     return;
   }
   $('branch').textContent = state.branch;
+  document.querySelector('[data-nav=branchpayments]').hidden = state.canConfigureUpi !== true;
   $('feature-status').textContent = state.enabled
     ? 'Mobile POS is enabled for this branch.'
     : 'Mobile POS is off. Enable it in Settings → Features.';

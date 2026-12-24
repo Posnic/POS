@@ -139,7 +139,13 @@ const corsConfig = {
     ? ['https://your-production-domain.com']
     : ['http://localhost:3000', 'http://localhost:8080'],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Device-Id'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'X-Device-Id',
+    'X-Posnic-Assist-Scope',
+  ],
   credentials: true,
   maxAge: 86400, // 24 hours
 };

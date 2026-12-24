@@ -1015,6 +1015,11 @@
             })
             .on('click.documentPrint', '[data-print-remove]', function () { $(this).closest('tr').remove(); selectPanel(activeProfile); });
     }
+    function printSample(target) {
+        var format = target.pageSize.replace('mm', '');
+        var sample = Object.assign({}, featureState, { sales_id: 'PRINT-TEST', branch_name: 'Print test', items: [{ item_name: 'Sample item', item_quantity: 2, item_price: 249.75, total_amount: 499.5 }], items_subtotal: 499.5, items_total: 500, round_off: 0.5, payment_mode: 'Cash' });
+        return PosnicPro.receiptDesigner.print(PosnicPro.receiptDesigner.render(sample, format, false), format, { target: target, sample: true });
+    }
     function configureExtensions(list) {
         extensionProfiles = [];
         (list || []).filter(function (v) { return v.enabled !== false && v.installed !== false; }).forEach(function (extension) {
@@ -1092,7 +1097,7 @@
         }
         return html+'<style>'+css+'</style>';
     }
-    PosnicPro.printSettings = { purchase:function(){return (state || fromLocal()).documents?.purchase || null;}, browserLayout:browserLayout, receiptMode: receiptMode, ready: ready, get: get, mount: mount, features: features, save: save,
+    PosnicPro.printSettings = { printSample: printSample, purchase:function(){return (state || fromLocal()).documents?.purchase || null;}, browserLayout:browserLayout, receiptMode: receiptMode, ready: ready, get: get, mount: mount, features: features, save: save,
         configureExtensions: configureExtensions, resolveDocument: resolveDocument, documentPreview: documentPreview, printDocument: printDocument,
         documentProfile: function (id) { var data = state || fromLocal(); return data.documents && data.documents[id] ? documentValue(id) : null; },
         saleFormat: function () { var value = get('sales')[0].pageSize; return ['58mm', '80mm', '112mm'].indexOf(value) !== -1 ? value.replace('mm', '') : value; } };

@@ -3,6 +3,7 @@
 const BaseController = require('./base.controller');
 const MessagingService = require('../services/messaging.service');
 const BaseModel = require('../models/base.model');
+const { reportPermissionError } = require('../utils/access-resolver');
 const messagingAccess = require('../utils/messaging-access');
 
 class MessagingController extends BaseController {
@@ -298,6 +299,8 @@ class MessagingController extends BaseController {
         return this.error(res, 'Choose Email, WhatsApp or SMS.', 400);
       if (!messagingAccess.allowed(req.user, messagingAccess.channelAction(input.channel)))
         return this._denied(res);
+      const denied = reportPermissionError(req.user, input.report);
+      if (denied) return this.error(res, denied, 403);
       const moment = require('moment-timezone');
       if (!moment.tz.zone(input.timezone)) return this.error(res, 'Choose a valid time zone.', 400);
       const result = await schedules.save(context, { ...input, enabled: input.enabled === true });
@@ -307,16 +310,16 @@ class MessagingController extends BaseController {
         input.enabled === true ? 'Report delivery enabled.' : 'Report delivery saved, switched off.'
       );
     } catch (error) {
-      return this.error(res, error.message, 400);
+      return this.error(res, error.message, error.status === 409 ? 409 : 400);
     }
   }
 
   async testReport(req, res) {
     if (!messagingAccess.allowed(req.user, 'manage_reports')) return this._denied(res);
     try {
-      const rows = await require('../services/ask-posnic-schedule.service').list(
-        this._reportContext(req)
-      );
+      const schedules = require('../services/ask-posnic-schedule.service');
+      const context = this._reportContext(req);
+      const rows = await schedules.list(context);
       const row = rows.find(
         (r) => String(r._id) === String(req.params.id) && r.source === 'messaging'
       );
@@ -324,7 +327,60 @@ class MessagingController extends BaseController {
       if (!messagingAccess.allowed(req.user, messagingAccess.channelAction(row.channel)))
         return this._denied(res);
       const runner = require('../services/ask-posnic-runner.service');
-      const report = await runner.buildReport(row, new Date(), await BaseModel.getDb());
+      const denied = reportPermissionError(req.user, row.report);
+      if (denied) return this.error(res, denied, 403);
+      // The screen may predate a change made by another operator. Never use
+      // client fields for delivery, only to match what the operator reviewed.
+      const shown = req.body;
+      if (
+        !shown ||
+        !(row.updated_at instanceof Date) ||
+        !Number.isFinite(+row.updated_at) ||
+        shown.revision !== row.updated_at.toISOString() ||
+        ['destination', 'channel', 'report'].some((field) => shown[field] !== row[field])
+      )
+        return this.error(
+          res,
+          'Report delivery changed. Refresh and check the recipient before testing again.',
+          409
+        );
+      const db = await BaseModel.getDb();
+      const report = await runner.buildReport(row, new Date(), db);
+      await runner.authorize(db, row, report);
+      if (String(row.user_id) !== String(req.user._id))
+        await runner.authorize(db, { ...row, user_id: String(req.user._id) }, report);
+      // Preparation may outlive an edit or deletion. Never retarget a prepared report.
+      const current = await db.collection(schedules.COLLECTION).findOne(
+        {
+          _id: row._id,
+          license: String(context.licenseId),
+          branch_id: String(context.branchId),
+          source: 'messaging',
+        },
+        {
+          projection: {
+            updated_at: 1,
+            destination: 1,
+            user_id: 1,
+            channel: 1,
+            report: 1,
+            enabled: 1,
+          },
+        }
+      );
+      if (
+        !current ||
+        !(row.updated_at instanceof Date && current.updated_at instanceof Date) ||
+        +current.updated_at !== +row.updated_at ||
+        ['destination', 'channel', 'report', 'user_id', 'enabled'].some(
+          (field) => current[field] !== row[field]
+        )
+      )
+        return this.error(
+          res,
+          'Report delivery changed. Refresh and check the recipient before testing again.',
+          409
+        );
       report.answer = 'POSNIC TEST - report delivery check.\n' + report.answer;
       const result = await runner.deliver({ ...row, test: true }, report);
       return this.success(
@@ -333,7 +389,7 @@ class MessagingController extends BaseController {
         'Test accepted by sender. Check the recipient before sending again.'
       );
     } catch (error) {
-      return this.error(res, error.message, 400);
+      return this.error(res, error.message, error.status === 403 ? 403 : 400);
     }
   }
 

@@ -1,0 +1,164 @@
+{
+  "en": {
+    "sell": "Sell",
+    "charge": "Charge",
+    "cash": "Cash",
+    "exact": "Exact amount",
+    "done": "Done",
+    "cashReceived": "Cash received",
+    "receipts": "Receipts"
+  },
+  "ta": {
+    "sell": "விற்பனை",
+    "charge": "பணம் பெறு",
+    "cash": "பணம்",
+    "exact": "சரியான தொகை",
+    "done": "முடிந்தது",
+    "cashReceived": "பெற்ற பணம்",
+    "receipts": "ரசீதுகள்"
+  },
+  "hi": {
+    "sell": "बिक्री",
+    "charge": "भुगतान लें",
+    "cash": "नकद",
+    "exact": "सटीक राशि",
+    "done": "हो गया",
+    "cashReceived": "प्राप्त नकद",
+    "receipts": "रसीदें"
+  },
+  "ml": {
+    "sell": "വിൽപ്പന",
+    "charge": "പണം സ്വീകരിക്കുക",
+    "cash": "പണം",
+    "exact": "കൃത്യമായ തുക",
+    "done": "പൂർത്തിയായി",
+    "cashReceived": "ലഭിച്ച പണം",
+    "receipts": "രസീതുകൾ"
+  },
+  "kn": {
+    "sell": "ಮಾರಾಟ",
+    "charge": "ಪಾವತಿ ಪಡೆಯಿರಿ",
+    "cash": "ನಗದು",
+    "exact": "ನಿಖರ ಮೊತ್ತ",
+    "done": "ಮುಗಿದಿದೆ",
+    "cashReceived": "ಸ್ವೀಕರಿಸಿದ ನಗದು",
+    "receipts": "ರಸೀದಿಗಳು"
+  },
+  "te": {
+    "sell": "అమ్మకం",
+    "charge": "చెల్లింపు తీసుకోండి",
+    "cash": "నగదు",
+    "exact": "ఖచ్చితమైన మొత్తం",
+    "done": "పూర్తయింది",
+    "cashReceived": "అందుకున్న నగదు",
+    "receipts": "రసీదులు"
+  },
+  "si": {
+    "sell": "විකිණීම",
+    "charge": "ගෙවීම ලබාගන්න",
+    "cash": "මුදල්",
+    "exact": "නිශ්චිත මුදල",
+    "done": "අවසන්",
+    "cashReceived": "ලැබුණු මුදල",
+    "receipts": "රිසිට්පත්"
+  },
+  "ne": {
+    "sell": "बिक्री",
+    "charge": "भुक्तानी लिनुहोस्",
+    "cash": "नगद",
+    "exact": "ठ्याक्कै रकम",
+    "done": "भयो",
+    "cashReceived": "प्राप्त नगद",
+    "receipts": "रसिदहरू"
+  },
+  "ar": {
+    "sell": "البيع",
+    "charge": "تحصيل الدفع",
+    "cash": "نقدي",
+    "exact": "المبلغ بالضبط",
+    "done": "تم",
+    "cashReceived": "النقد المستلم",
+    "receipts": "الإيصالات"
+  },
+  "fr": {
+    "sell": "Vendre",
+    "charge": "Encaisser",
+    "cash": "Espèces",
+    "exact": "Montant exact",
+    "done": "Terminé",
+    "cashReceived": "Espèces reçues",
+    "receipts": "Reçus"
+  },
+  "es": {
+    "sell": "Vender",
+    "charge": "Cobrar",
+    "cash": "Efectivo",
+    "exact": "Importe exacto",
+    "done": "Listo",
+    "cashReceived": "Efectivo recibido",
+    "receipts": "Recibos"
+  },
+  "pt": {
+    "sell": "Vender",
+    "charge": "Cobrar",
+    "cash": "Dinheiro",
+    "exact": "Valor exato",
+    "done": "Concluído",
+    "cashReceived": "Dinheiro recebido",
+    "receipts": "Recibos"
+  },
+  "id": {
+    "sell": "Jual",
+    "charge": "Terima pembayaran",
+    "cash": "Tunai",
+    "exact": "Uang pas",
+    "done": "Selesai",
+    "cashReceived": "Uang tunai diterima",
+    "receipts": "Struk"
+  },
+  "th": {
+    "sell": "ขาย",
+    "charge": "รับชำระเงิน",
+    "cash": "เงินสด",
+    "exact": "จำนวนเงินพอดี",
+    "done": "เสร็จสิ้น",
+    "cashReceived": "เงินสดที่ได้รับ",
+    "receipts": "ใบเสร็จ"
+  },
+  "de": {
+    "sell": "Verkaufen",
+    "charge": "Kassieren",
+    "cash": "Bargeld",
+    "exact": "Passender Betrag",
+    "done": "Fertig",
+    "cashReceived": "Erhaltenes Bargeld",
+    "receipts": "Belege"
+  },
+  "sw": {
+    "sell": "Uza",
+    "charge": "Pokea malipo",
+    "cash": "Fedha taslimu",
+    "exact": "Kiasi kamili",
+    "done": "Maliza",
+    "cashReceived": "Fedha taslimu zilizopokelewa",
+    "receipts": "Risiti"
+  },
+  "nl": {
+    "sell": "Verkopen",
+    "charge": "Afrekenen",
+    "cash": "Contant",
+    "exact": "Exact bedrag",
+    "done": "Klaar",
+    "cashReceived": "Ontvangen contant geld",
+    "receipts": "Bonnen"
+  },
+  "it": {
+    "sell": "Vendi",
+    "charge": "Incassa",
+    "cash": "Contanti",
+    "exact": "Importo esatto",
+    "done": "Fatto",
+    "cashReceived": "Contanti ricevuti",
+    "receipts": "Ricevute"
+  }
+}

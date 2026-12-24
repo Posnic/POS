@@ -459,6 +459,7 @@ PosnicPro.dashboard = {
             $('#profit_period_label').text('(' + period + ')');
             $('#profit_sales_count').text((d.sales_count || 0) + ' sale' + (d.sales_count === 1 ? '' : 's'));
             $('#profit_cashflow_note').text(
+                (d.damage_loss ? 'Damaged returns reduced net profit by ' + money(d.damage_loss) + '.' : '') +
                 ' Stock bought this ' + period + ': ' + money(d.purchases) +
                 '. Cash in minus out: ' + money(d.cash_flow) + '.'
             );
@@ -617,7 +618,8 @@ PosnicPro.dashboard = {
             var net = Number(profit.net_profit) || 0;
             netEl.attr('title', '').html(money(net)).addClass(net >= 0 ? 'text-success' : 'text-danger');
             $('#profit_gross').attr('title', '').html(money(profit.gross_profit));
-            $('#profit_cashflow_note').text(' Stock bought this ' + (filter || 'period') + ': ' + money(profit.purchases) + '. Cash in minus out: ' + money(profit.cash_flow) + '.');
+            $('#profit_cashflow_note').text((profit.damage_loss ? 'Damaged returns reduced net profit by ' + money(profit.damage_loss) + '.' : '') +
+                ' Stock bought this ' + (filter || 'period') + ': ' + money(profit.purchases) + '. Cash in minus out: ' + money(profit.cash_flow) + '.');
         } else {
             // Profit that cannot be worked out honestly is shown as N/A, never as
             // a number - a missing purchase price must never read as a real loss.
@@ -981,29 +983,28 @@ PosnicPro.dashboard.demoKindLabel = function (kind) {
     return kind;
 };
 PosnicPro.dashboard.loadDemoCard = function () {
-    PosnicPro.demoSamples.load(function (status) {
-        if (!status || !status.on || !(Number(status.total) > 0)) {
-            $('#demo_data_card').hide();
-            PosnicPro.demoSamples.paint();
-            return;
-        }
-        if (!PosnicPro.demoSamples.showable()) {
-            $('#demo_data_card').hide();
-            PosnicPro.demoSamples.paint();
-            return;
-        }
-        var counts = status.counts || {};
-        var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
-            var n = Number(counts[kind]) || 0;
-            if (!n) { return ''; }
-            return '<span class="demo-count"><strong>' + n + '</strong> '
-                + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
-        }).join('');
-        $('#demo_data_card_counts').html(html);
-        $('#demo_data_card').show();
-        /* The card and the line say the same thing; only one of them at a time. */
+    PosnicPro.demoSamples.load(function () {
         PosnicPro.demoSamples.paint();
     });
+};
+PosnicPro.dashboard.renderDemoCard = function (status) {
+    if (!status || !status.on || !(Number(status.total) > 0)) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    if (!PosnicPro.demoSamples.showable()) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    var counts = status.counts || {};
+    var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
+        var n = Number(counts[kind]) || 0;
+        if (!n) { return ''; }
+        return '<span class="demo-count"><strong>' + n + '</strong> '
+            + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
+    }).join('');
+    $('#demo_data_card_counts').html(html);
+    $('#demo_data_card').show();
 };
 $(document).on('click', '#demo_card_remove', function () {
     PosnicPro.demoSamples.remove();

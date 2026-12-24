@@ -12,6 +12,33 @@ const a4 = read('api/src/json/print_a4html.txt');
 const logo = 'data:image/png;base64,logo';
 const qr = 'data:image/png;base64,qr';
 
+test('retail previews ignore the hidden dining default while restaurant orders retain their service type', () => {
+    const { dom, win, branch, preview } = till();
+    const sale = win.PosnicPro.sales;
+    try {
+        sale.dineType = 'Dine-in';
+        win.PosnicPro.kotorder = { kotOrderType: 'Take away', kotTableNumber: 'T4' };
+        for (const process of ['add', 'edit']) {
+            sale.saleProcess = process;
+            const retail = preview.cartData(branch);
+            assert.equal(retail.dine_type, '');
+            assert.equal(retail.table_number, '');
+        }
+        sale.saleProcess = 'KOT';
+        assert.equal(preview.cartData(branch).dine_type, 'Take away');
+        win.PosnicPro.kotorder.kotOrderType = 'Dine-in';
+        assert.equal(preview.cartData(branch).dine_type, 'Dine-in');
+        assert.equal(preview.cartData(branch).table_number, 'T4');
+        sale.paymentOnlyMode = true;
+        sale.EditRecentSaleParams = { dine_type: 'Take away' };
+        assert.equal(preview.cartData(branch).dine_type, 'Take away');
+        sale.EditRecentSaleParams = { dine_type: '' };
+        assert.equal(preview.cartData(branch).dine_type, '');
+    } finally {
+        dom.window.close();
+    }
+});
+
 test('branch selection reaches printed totals and raw thermal reprints', () => {
     const { dom, $, branch, data, preview } = till();
     data.items_total = 1234567.89;
@@ -453,6 +480,31 @@ for (const layout of ['80', '58', 'a4']) {
         dom.window.close();
     });
 }
+
+test('completed receipt keeps the billed customer and total when the next cart resets', async t => {
+    const { dom, win, $, branch, preview } = till();
+    t.after(() => dom.window.close());
+    $.expr.pseudos.visible = el => !el.hidden;
+    $('body').append('<input id="sales_new_customer_name" value="Sample"><div id="newsalespage" hidden></div>');
+    branch.receipt_designs = { defaultFormat: '112' };
+    const requests = [], rendered = [];
+    win.PosnicPro.get = (_request, done) => requests.push(done);
+    win.PosnicPro.receiptDesigner = { render(data) { rendered.push(data); return '<section data-receipt-design="112">Bill</section>'; } };
+    preview.show();
+    $('#newsalespage').prop('hidden', false);
+    $('#sales_new_customer_name').val('Walk-in').trigger('change');
+    $('.tendered_total').text('0');
+    requests[0]({ type:'success', data:branch });
+    await new Promise(resolve => setTimeout(resolve, 240));
+    assert.equal(requests.length, 1);
+    assert.equal(rendered[0].customer_name, 'Sample');
+    assert.equal(rendered[0].items_total, 1240);
+    $('#newsalespage').prop('hidden', true);
+    preview.show();
+    requests[1]({ type:'success', data:branch });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(rendered[1].customer_name, 'Walk-in');
+});
 
 test('offscreen payment sidebar ignores pending and subsequent cart changes', async () => {
     const { dom, win, $, preview } = till();

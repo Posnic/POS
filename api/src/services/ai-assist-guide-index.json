@@ -1,0 +1,1222 @@
+[
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/install-first-launch/",
+    "title": "Install and First Launch",
+    "terms": "Setup Install Posnic POS and Complete First Launch Use this before training cashiers: install the app, understand demo versus local data, finish shop setup, and confirm the dashboard is ready. install setup wizard first launch admin account local database dashboard demo download"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/setup/update-posnic-1-9-2/",
+    "title": "Update to 1.9.2",
+    "terms": "Setup Update an Existing Shop to Posnic 1.9.2 Safely Posnic 1.9.2 is an in-place update. Back up first, close Posnic, install with the same Windows user and location, then stop immediately if first-time shop setup appears. update Posnic upgrade Posnic Posnic 1.9.2 Windows update backup before update same Windows user selected shop receipt test release notes"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/overview/",
+    "title": "Dashboard Overview",
+    "terms": "Dashboard Use the Posnic Dashboard The dashboard is the operator's starting point: confirm the outlet, choose Today, This Week, This Month or This Year, read the permitted summaries and open the next task. dashboard today this week this month this year total sales total purchase total expenses total tax total cash total UPI best selling products customer dues setup checklist"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/complete-setup-checklist/",
+    "title": "Setup Checklist",
+    "terms": "Dashboard Complete or Dismiss the Store Setup Checklist The dashboard checklist shows only setup work that Posnic can prove is still incomplete from current shop data; completing a card changes real configuration, while Dismiss only hides the reminder on that device. setup checklist finish setting up your store dismiss setup outlet info first items receipt logo employees set up taxes onboarding show checklist again"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/read-best-selling-products/",
+    "title": "Best Selling Products",
+    "terms": "Dashboard Read the Best Selling Products Table Best Selling Products is a five-row operational ranking by sold quantity for the active branch and dashboard period; it is not an inventory count, profit report or permanent product leaderboard. best selling products top five items top sellers sold quantity sales amount dashboard period item ranking no sales in this period partial return item performance"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/understand-customer-dues-card/",
+    "title": "Customer Dues Card",
+    "terms": "Dashboard Understand the Dashboard Customer Dues Card The current dashboard Customer Dues card follows the Customer Credit feature switch but does not load live balances; use the Outstanding Customers report for collection and credit decisions. dashboard customer dues money owed to you no customer owes money outstanding customers customer credit pay later wallet balance partial sales balance overall due balance"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/change-reporting-period/",
+    "title": "Dashboard Period",
+    "terms": "Dashboard Change the Dashboard Reporting Period Dashboard period buttons refresh the overview for one active branch, but current date boundaries use the API server clock and can be narrowed to the user's active login session. dashboard period today dashboard this week dashboard this month dashboard this year dashboard Sunday week date range session filter server time zone dashboard refresh"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/use-quick-actions/",
+    "title": "Dashboard Quick Actions",
+    "terms": "Dashboard Use Dashboard Quick Actions Safely The dashboard quick-action bar is a permission-aware set of links to five common workflows; selecting one only navigates to that page and never creates, saves or completes a record by itself. dashboard quick actions New Sale button Sales History button Daily Report button Items button Add Item button Good Morning dashboard greeting missing button permissions"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/read-totals/",
+    "title": "Dashboard Totals",
+    "terms": "Dashboard Read and Reconcile Dashboard Totals Dashboard Totals are six management orientation figures for the selected context; payment labels, return handling and Cash Book aggregation mean they are not a drawer close or accounting statement. dashboard totals total sales total purchase total expenses total tax total UPI total cash financial permission dashboard reconciliation payment labels"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/profit-financials/",
+    "title": "Profit and Financials",
+    "terms": "Dashboard Understand Dashboard Profit and Financial Access The Profit strip is a management estimate built from sale revenue, cost captured on each sale and Cash Book amounts. Missing costs, returns and Cash Book entry types must be checked before anyone treats it as accounting profit. profit gross profit net profit margin cost of goods COGS purchase price cost coverage cash flow dashboard financials permissions N/A"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/shortcuts-notifications/",
+    "title": "Notifications",
+    "terms": "Dashboard Use the Posnic Notification Centre The bell combines a temporary realtime activity feed with low-stock status and optional browser push. It helps staff notice changes, but its badge and entries are not an audit log or task list. notifications notification bell enable notifications device notifications low stock shop activity nothing yet"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/change-display-language/",
+    "title": "Display Language",
+    "terms": "Dashboard Change the Posnic Display Language The language selector changes supported labels on the current screen immediately and remembers the choice on that browser or desktop till. language display language English Tamil translation தமிழ் change language language selector local setting untranslated text"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/use-add-menu/",
+    "title": "Add Menu",
+    "terms": "Dashboard Use the Posnic Add Menu for Quick Creation The Add button is a permission-aware launcher for ten common creation screens; selecting an entry opens its normal form and saves nothing by itself. Add menu quick create new sale new purchase add item add category add variant add supplier add customer add branch add user add expense write permission"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/use-fullscreen-mode/",
+    "title": "Fullscreen Mode",
+    "terms": "Dashboard Use Fullscreen Mode on a Posnic Till Fullscreen gives the active Posnic workspace more room without saving, changing or completing any transaction; enter it from the header and leave it with the same control or the browser's exit action. fullscreen full screen exit fullscreen escape fullscreen diagonal arrows maximize till minimize fullscreen browser permission compact screen kiosk mode"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/command-palette/",
+    "title": "Command Palette",
+    "terms": "Dashboard Navigate Posnic with the Command Palette Ctrl+K is Posnic's permission-aware launcher for pages, records and selected till actions without leaving the keyboard. ctrl k command palette search commands find item find customer clock in clock out about this till refresh app cache version cache generation"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/dashboard/keyboard-shortcuts/",
+    "title": "Keyboard Shortcuts",
+    "terms": "Dashboard Operate Posnic with Keyboard Shortcuts The header keyboard icon shows the shortcut map; current code adds dedicated till keys that work while the item search field is focused. shortcut keys keyboard icon f2 f4 f8 f9 ctrl enter hold sale clear sale complete sale search item save sale"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/on-screen-keyboard/",
+    "title": "On-Screen Keyboard",
+    "terms": "Settings Enable and Use the Posnic On-Screen Keyboard The branch Keyboard View setting adds a draggable text keyboard and numeric keypad to supported till fields after settings are saved. keyboard view on screen keyboard touch keyboard numeric keypad keypad osk touchscreen till draggable keyboard"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-payment-gateways/",
+    "title": "Payment Gateways",
+    "terms": "Settings Configure Razorpay and PhonePe Payment Gateways Payment Gateway stores merchant credentials for the current branch. Razorpay currently controls sale QR and kiosk payment availability; PhonePe has a configuration surface that must be verified against the shop's deployed checkout before rollout. payment gateway Razorpay PhonePe payment QR UPI QR webhook key id secret key merchant id salt key kiosk Razorpay online payment QR timeout rotate payment key"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/manage-cash-denominations/",
+    "title": "Cash Denominations",
+    "terms": "Settings Create, Edit and Delete Cash Denominations Cash denominations are branch-specific counting shortcuts. Set up only the notes and coins the shop actually accepts so cashiers can count a drawer quickly and accurately. cash denomination denomination field cash notes coins drawer count register close cash counting opening float"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/core-settings/",
+    "title": "Core Settings",
+    "terms": "Settings Configure Daily Shop Defaults in Core Settings Core Settings decide how everyday screens behave: default customer, prefixes, date editing, stock tracking, payments and device focus. core settings default customer sale prefix receiving prefix stock log track inventory split payment auto focus"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/control-sale-date-backdating/",
+    "title": "Control Sale Date Backdating",
+    "terms": "Settings Control and Audit Sale Date Backdating Allow changing sale date controls the New Sale date picker. When off, Posnic fills the current outlet time and disables picker interaction, but this is a client-side workflow control rather than an API authorization boundary. sale date backdate sale allow changing sale date lock sale date new sale date picker business date cashier backdating audit backdated sales"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-sale-autofocus/",
+    "title": "Device Autofocus",
+    "terms": "Settings Configure Sale Autofocus on Each Till Sale autofocus is a per-device speed setting. It can keep a scanner-ready till in item search for new, edited and held sales, but the choice is stored only in that browser and does not follow the employee to another device. sale autofocus device autofocus barcode scanner focus item search cursor add sale autofocus edit sale autofocus hold sale autofocus scanner ready till"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/share-customers-suppliers-between-outlets/",
+    "title": "Share Customers and Suppliers",
+    "terms": "Settings Share Customers and Suppliers Between Outlets Customer and supplier sharing is an account-wide visibility rule. It takes effect on the next search without copying or moving records; inventory quantities always remain outlet-specific. share customers share suppliers multiple outlets multi shop customers customer loyalty across branches supplier sharing branch privacy shared between your shops"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-default-supplier/",
+    "title": "Default Supplier",
+    "terms": "Settings Configure and Use the Default Supplier When enabled, Default Supplier prefills supplier identity on receiving, including state and GST fields. The field remains replaceable for each transaction, and the designated supplier cannot be deleted until another default is chosen. default supplier general supplier prefill supplier receiving default disable default supplier change purchase supplier delete default supplier branch supplier default"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-receiving-prefix/",
+    "title": "Receiving Prefix",
+    "terms": "Settings Configure Purchase and Receiving Number Prefix New purchase IDs combine the configured prefix with a six-digit sequence. Although settings accepts 1-6 alphanumeric characters, the current receiving creation path reliably applies only a three-character prefix; other lengths can fall back to RID. receiving prefix purchase number prefix receiving ID RID000001 purchase sequence stock log reference change receiving prefix duplicate purchase number"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-receiving-autofocus/",
+    "title": "Receiving Autofocus",
+    "terms": "Settings Configure Receiving Autofocus on Each Device Add Receiving and Edit Receiving autofocus are independent, device-local switches saved immediately in browser IndexedDB. They focus item search after key receiving actions, but an empty supplier correctly redirects the cursor to Supplier first. receiving autofocus purchase item focus barcode scanner focus add receiving focus edit receiving focus device local setting receiving keyboard workflow IndexedDB autofocus"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/feature-switches/",
+    "title": "Feature Switches",
+    "terms": "Settings Enable and Train Posnic Feature Switches Feature switches hide or show modules without deleting existing data. They are the operator's control panel for workflows. features modules enable feature disable feature quick sale kiosk cash book weighing scale demo data"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/tax-system-rates-groups/",
+    "title": "Tax System",
+    "terms": "Settings Configure Tax System, Rates and Groups Tax settings decide whether new items start with tax and how documents calculate GST, VAT, sales tax or no tax. tax system GST VAT sales tax tax rate tax group default tax input credit QRMP"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/tax-regime-defaults/",
+    "title": "Tax Regime & Defaults",
+    "terms": "Settings Choose the Tax Regime and Default Tax Set the legal tax behavior first, then choose whether new catalog items should inherit a default rate. tax regime automatic country tax VAT GST sales tax no consumption tax default item tax India GST QRMP resale certificate"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-manage-tax-rates/",
+    "title": "Tax Rates",
+    "terms": "Settings Create, Edit and Retire Tax Rates Tax Rates are the reusable percentages selected by items and combined by Tax Groups. create tax rate edit tax rate delete tax rate GST rate VAT rate zero tax tax percentage"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-manage-tax-groups/",
+    "title": "Tax Groups",
+    "terms": "Settings Build and Maintain Tax Groups A Tax Group packages two or more existing components that must travel together for calculation or reporting. tax group combined tax CGST SGST compound tax create tax group grouped rates"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/integrations-api-webhooks-analytics/",
+    "title": "Integrations",
+    "terms": "Settings Manage API Tokens, Webhooks, Connectors and Analytics Integrations decide what can touch shop data from outside: tokens say who, webhooks say where signals go, analytics says what page visits are measured. integrations API token scopes webhook HMAC analytics Google Analytics measurement id connector"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-revoke-api-tokens/",
+    "title": "API Tokens",
+    "terms": "Settings Create, Test and Revoke Scoped API Tokens An API token is a standing machine credential. Its module permissions and the creating administrator's shop and branch context determine what the external system can reach. API token new token token scopes read write delete bearer token revoke token last used least privilege"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/register-monitor-webhooks/",
+    "title": "Webhooks",
+    "terms": "Settings Register, Verify and Monitor Webhooks A webhook tells an external system that a selected entity changed. It deliberately carries no sale, customer or stock record; the receiver fetches details with its own scoped API token. webhook new webhook endpoint URL HMAC signature X-Posnic-Signature recent deliveries retry dead delivery"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/google-analytics-measurement/",
+    "title": "Google Analytics",
+    "terms": "Settings Connect the Shop's Google Analytics Measurement ID Analytics is opt-in and uses the shop owner's own GA4 property. Posnic sends nothing through this setting until it is enabled with a valid Measurement ID. Google Analytics GA4 measurement ID G-XXXXXXXXXX analytics enable data streams analytics disabled"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/desktop-connectors/",
+    "title": "Desktop Connectors",
+    "terms": "Settings Enable and Monitor Desktop Connectors Connectors are signed add-ons supervised beside the desktop till. They are not web-dashboard scripts, and a repeatedly failing connector parks itself without interrupting sales. desktop connector signed add-on connector runtime running parked crashloop turn connector on connector token"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/messaging-sms-whatsapp-email/",
+    "title": "Messaging",
+    "terms": "Settings Configure SMS, WhatsApp and Report Email Sending Messaging powers digital receipts, credit reminders and campaigns. Provider setup must be tested before cashiers rely on it. messaging SMS WhatsApp receipt SMS WhatsApp receipt SMTP report email template test message"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-test-sms-provider/",
+    "title": "SMS Provider",
+    "terms": "Settings Configure and Test the Shop's SMS Provider Posnic sends through an SMS account owned by the shop. Provider credentials, sender identity and any approved template must work before receipts, reminders or campaigns rely on SMS. SMS provider SMS gateway Twilio MSG91 DLT template sender ID SMS test country code SMS credentials"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/connect-local-whatsapp-device/",
+    "title": "Local WhatsApp",
+    "terms": "Settings Connect WhatsApp as a Linked Device on the Till Local WhatsApp mode runs through a linked device on the shop machine. The till must remain reachable and connected for receipts, reminders or campaigns to send. WhatsApp linked device WhatsApp QR device ID WhatsApp connection refresh status disconnect WhatsApp local WhatsApp"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-whatsapp-cloud-api/",
+    "title": "WhatsApp Cloud",
+    "terms": "Settings Configure Meta WhatsApp Cloud API Sending Cloud mode sends through the shop's Meta WhatsApp Business setup instead of a locally linked phone. Credentials and approved templates must match the Meta app exactly. WhatsApp Cloud API Meta access token phone number ID API version template language WhatsApp Business cloud WhatsApp"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/manage-whatsapp-templates-tests/",
+    "title": "WhatsApp Templates",
+    "terms": "Settings Create, Test, Edit and Delete WhatsApp Message Templates Templates make common WhatsApp messages consistent. Posnic supports named Sales Receipt and Payment Reminder templates with controlled variables and a separate test-message workflow. WhatsApp template sales receipt template payment reminder template test WhatsApp template variables customer_name sale_id"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/report-email-smtp-schedule/",
+    "title": "Report Email",
+    "terms": "Settings Configure SMTP and Scheduled Report Email Report Email Settings combine the sending account and the report schedule. Save and verify the sender before turning automatic delivery on for owners or accountants. report email SMTP SMTP host port 465 SSL email recipients daily report email weekly report email scheduled email"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/theme-appearance/",
+    "title": "Themes",
+    "terms": "Settings Choose Posnic Themes, Colors and Typography Themes change how the till looks without changing how the till works. Presets, colors and typography are saved in one place. theme appearance dark mode light mode colors typography font size font weight reset theme"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/demo-data/",
+    "title": "Demo Data",
+    "terms": "Settings Install, Reset or Remove Demo Data Demo Data lets a shop try realistic sample products, swap to another trade, reset the same trade or remove samples. demo data sample data trade samples reset samples install samples remove samples training data"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/recycle-bin-restore/",
+    "title": "Recycle Bin",
+    "terms": "Settings Find and Restore Deleted Records in Recycle Bin Recycle Bin keeps deleted records searchable and restorable when the feature is enabled and the user has permission. recycle bin restore deleted record deleted sale deleted item deleted customer stock log backup table"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/quote-defaults/",
+    "title": "Quote Defaults",
+    "terms": "Settings Set Quote Payment, Bank, Terms and Signature Defaults Quote defaults fill every new quotation with approved payment instructions, bank details, terms and optional signature. quote defaults quotation settings bank details quote terms authorized signature payment method on quote quotation PDF"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/till-pin-lock/",
+    "title": "Till PIN Lock",
+    "terms": "Settings Secure a Shared Counter Till with PIN Lock Till PIN Lock protects shared counter devices between sales with manual lock and optional idle timeout. till lock PIN lock idle lock counter security staff PIN unlock till lock screen"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/cash-register-settings/",
+    "title": "Cash Register Settings",
+    "terms": "Settings Set Up Cash Register Sessions, Floats and Drawer Control Cash Register turns branch register names into controlled till sessions with opening float, payment tally, denominations, cash in/out and close review. cash register register drawer opening float close register payment tally denomination cash in cash out register session open register"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/open-cash-register/",
+    "title": "Open Cash Register",
+    "terms": "Settings Open or Resume a Cash Register Session The cashier starts drawer control by opening the correct branch register with the counted opening float. open cash register resume register opening float register locked REGISTER_SESSION_LOCKED register session cash register id Main Counter Open Register modal"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/count-close-cash-register/",
+    "title": "Count and Close Register",
+    "terms": "Settings Count Payments, Denominations and Close a Register Close is the proof step: compare each expected payment total with physical cash or provider evidence, save the real counted values, explain every difference, optionally save a denomination breakdown, and preserve the automatically generated Register Summary. close register payment tally counted amount difference payment note payment summary denomination over short register close"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/cash-in-out-register-movements/",
+    "title": "Cash In and Cash Out",
+    "terms": "Settings Record Cash In and Cash Out During a Register Session Cash In and Cash Out explain drawer money movement that is not a normal sale payment or refund. cash in cash out cash movement drawer movement cash details opening float cash out note cash in note register movement"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/workforce-shifts-roster/",
+    "title": "Workforce",
+    "terms": "Settings Manage Workforce Shifts, Tips and Roster Workforce turns the till into a shift record: staff clock in/out, managers review who is on shift and roster future work. workforce staff shifts clock in clock out tips roster labour report payout payroll"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/customer-credit-rules-reminders/",
+    "title": "Credit Rules",
+    "terms": "Settings Set Customer Credit Limits, Terms and Payment Reminders Customer Credit lets trusted customers buy now and pay later, with default limits, terms and reminder controls. customer credit khata credit limit credit terms payment reminders outstanding customers remind all due amount"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/restaurant-tables-modifiers/",
+    "title": "Restaurant Tables",
+    "terms": "Settings Set Up Restaurant Tables, KOT and Modifier Groups Restaurant settings prepare the table list and item modifiers that cashiers use for dine-in orders and KOT. restaurant table order tables KOT kitchen order ticket modifier modifiers option set dine in"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/loyalty-rewards/",
+    "title": "Loyalty and Rewards",
+    "terms": "Settings Set Up Loyalty Points, Tiers, Redemption and Referrals Loyalty turns a named customer's completed purchases into points and can spend those points as a server-validated bill discount. Configure one branch at a time, test the maths before launch, reconcile the customer ledger after sales and returns, and do not promise automatic point expiry in the current build. loyalty rewards points earn points redeem points customer tier referrals loyalty liability customer points point expiry loyalty reversal loyalty ledger marketing feature"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/coupons-cashback-campaigns/",
+    "title": "Coupons and Campaigns",
+    "terms": "Settings Create Coupons, Cashback Vouchers and Customer Campaigns Coupons reduce a bill at the till, cashback creates later-use vouchers, and campaigns send messages to customer segments by SMS or WhatsApp with preview and dry-run controls. coupon coupons cashback voucher campaign SMS campaign WhatsApp campaign dry run schedule campaign coupon barcode"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-manage-coupons/",
+    "title": "Create and Manage Coupons",
+    "terms": "Settings Create, Test, Redeem and Manage Coupon Codes Coupons are server-validated bill discounts. Operators define the offer in Marketing, then cashiers type or scan its code on New Sale and accept only the discount returned by Posnic. create coupon coupon code percentage coupon fixed coupon minimum spend maximum discount coupon limit per customer coupon coupon validity redeem coupon coupon rejected coupon barcode void coupon sale"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/cashback-vouchers/",
+    "title": "Cashback Vouchers",
+    "terms": "Settings Configure, Issue, Print and Redeem Cashback Vouchers Cashback is not an instant reduction on the earning sale. A qualifying completed sale creates a single-use voucher for a future visit, redeemed through the same validated coupon control. cashback cashback voucher print cashback cashback barcode cashback expiry bind customer redeem cashback single use voucher cashback percentage minimum bill cashback SMS cashback WhatsApp recent cashback void cashback"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/customer-campaigns/",
+    "title": "Customer Campaigns",
+    "terms": "Settings Create, Preview, Test, Send and Schedule Customer Campaigns Campaigns send approved SMS or WhatsApp messages to audiences selected from customer and loyalty data. Preview is read-only; sending and scheduling create durable campaign and recipient records. customer campaign SMS campaign WhatsApp campaign campaign audience preview reach dry run schedule campaign lapsed customers loyalty tier campaign minimum points campaign customer category campaign campaign opt out campaign failed retry campaign status"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/customer-pricing/",
+    "title": "Customer Pricing",
+    "terms": "Settings Create, Test and Maintain Customer Price Lists Customer Pricing connects one customer category to one branch price list. Exact item prices win over percentage rules, and the resolved price is applied when a new line enters the sale cart. customer pricing price list wholesale price category pricing percent off markup exact item price customer category"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-kiosk-store-id/",
+    "title": "Kiosk Store ID",
+    "terms": "Settings Create and Test a Kiosk Store ID The Kiosk Account tab stores one 3-6 character alphanumeric Store ID for the current branch. That identifier is used to resolve the branch for kiosk catalog and order requests. kiosk store id kiosk account sales channel id self order store id kiosk branch kiosk URL kiosk catalog duplicate store id"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/upload-kiosk-images/",
+    "title": "Kiosk Images",
+    "terms": "Settings Prepare and Upload Kiosk Images Kiosk Images provides separate Home Banner, Logo, Banner and Advertisement uploads for the current branch. Each selected image is previewed before Save, and only selected slots are replaced. kiosk images kiosk logo kiosk home banner kiosk banner kiosk advertisement upload kiosk image replace kiosk branding kiosk image size kiosk image format"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-kiosk-payment/",
+    "title": "Kiosk Payment",
+    "terms": "Settings Configure and Test Kiosk Payment The Kiosk Payment tab stores three branch-level switches: customer-detail page visibility, Cash on Delivery, and Razorpay. Razorpay remains disabled until the current branch has a payment gateway key. kiosk payment kiosk cash on delivery kiosk Razorpay customer detail control show hide customer page self order payment kiosk QR payment disabled Razorpay"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/configure-kiosk-printers/",
+    "title": "Kiosk Printers",
+    "terms": "Settings Configure and Test Kiosk Printer Names The Kiosk Print tab accepts one or more printer-name rows for the active branch. Names are trimmed and duplicates are removed when saved, but current kiosk and QR catalog responses expose only the first saved name as printer_name. kiosk printer printer name POS-80-Series kiosk receipt self order printer multiple kiosk printers first printer print test"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/connect-weighing-scale/",
+    "title": "Connect a Weighing Scale",
+    "terms": "Settings Enable and Connect a Weighing Scale Two separate steps are required: enable Weighing Scale for the shop, then connect the physical serial device in the Posnic desktop Hardware Manager. The web browser can save the feature setting but cannot read the scale. connect weighing scale weight machine serial scale hardware manager scale simulation stable weight Essae scale"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/kiosk-sales-channels/",
+    "title": "Kiosk and Sales Channels",
+    "terms": "Settings Set Up Kiosk, Self-Order Channels and Kiosk Reports Kiosk and sales channels let customers place or review orders away from the cashier screen. Operators configure account, images, payment and print settings, then review channel orders in Kiosk Reports. kiosk sales channels self order QR ordering store id kiosk payment kiosk printer kiosk report cash on delivery Razorpay"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/branches-outlets/",
+    "title": "Branches and Outlets",
+    "terms": "Settings Use Branches, Outlets and Registers Correctly Branch setup decides which outlet staff are standing in, what receipt identity prints, and which register names can be opened for cash control. branch branches outlet shop current branch register currency timezone receipt address switch branch branch detail"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-branch-outlet/",
+    "title": "Create Branch Outlet",
+    "terms": "Settings Create a Branch or Outlet With Registers and Shared Data Use New Branch when opening another shop, counter, warehouse outlet or branch that needs its own receipt identity and register setup. new branch create branch create outlet share customers share suppliers copy products branch register add register branch phone branch address"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/edit-branch-outlet-registers/",
+    "title": "Edit Branch Registers",
+    "terms": "Settings Edit Branch Identity, Receipt Address, Locale and Registers Use Edit Branch when the outlet identity, receipt details, locale or register list must be corrected before live work. edit branch branch logo printing address GSTIN branch currency branch timezone date format register rows rename register"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/change-outlet-currency-timezone-date-format/",
+    "title": "Outlet Locale",
+    "terms": "Settings Change Outlet Currency, Time Zone and Date Format Safely Currency, time zone and date format are branch-level settings. They change how one outlet displays money and interprets business dates, but they do not convert historical amounts or rewrite old transaction values. outlet currency branch currency currency symbol currency text time zone timezone date format business date report date range receipt locale change currency"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/payment-methods-split-payments/",
+    "title": "Payments",
+    "terms": "Settings Create Payment Methods and Enable Split Payment Payment settings decide which labels cashiers can choose at checkout and whether one bill can be split across methods. payment method payment mode split payment tender cash wallet unpaid settlement"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-payment-methods/",
+    "title": "Payment Method Setup",
+    "terms": "Settings Create, Edit and Retire Payment Methods Payment methods are the cashier-facing labels used at tender and in reports. Keep them short, distinct and tied to a real reconciliation source. create payment method payment mode payment field cash card UPI QR wallet tender labels"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/split-payment-rules/",
+    "title": "Split Payment Rules",
+    "terms": "Settings Enable Split Payment and Train Tender Rules Split payment is useful only when every tender amount can be traced back to a real drawer, card, QR, wallet or customer credit record. split payment multi payment partial tender tender amount due amount wallet cash plus UPI payment rules"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/receipt-printing/",
+    "title": "Receipt Printing",
+    "terms": "Settings Set Up Receipts, Thermal Print, A4 Print and Auto Print Receipt settings control what prints after a sale and how staff can reprint it. receipt print thermal A4 auto print printer header footer receipt barcode logo"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/receipt-auto-print/",
+    "title": "Receipt Auto Print",
+    "terms": "Settings Set Receipt Print Type and Auto Print After Sale Auto Print uses the selected Print Type. Make the default paper choice first, test manual printing, then turn on automatic printing for live counters. receipt auto print print type thermal A4 print size maximum characters printer hardware manager"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/receipt-content-logo-barcode/",
+    "title": "Receipt Content",
+    "terms": "Settings Configure Receipt Logo, Header, Footer, Customer, Barcode, URL and Sale Notes Receipt content is customer-facing proof. Keep the header, footer, logo and optional fields accurate before staff print or send receipts. receipt header receipt footer print logo print customer receipt barcode print URL sale notes receipt content"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/features-tax/",
+    "title": "Features and Tax",
+    "terms": "Settings Enable Features and Configure Tax Defaults Features decide which screens exist for staff. Tax defaults decide how new items and sale lines behave. features modules tax quick sale cash register quotes customer credit GST tax rates"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/employees-roles-permissions/",
+    "title": "Employees and Roles",
+    "terms": "Settings Create Employees and Control Role Permissions Staff access starts with named employees, branch assignment, a role or custom matrix, POS action authority, and a review habit. employees users roles permissions cashier admin manager till authority approval RFID manager PIN sales target"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/create-employee-user/",
+    "title": "Create Employee User",
+    "terms": "Settings Create an Employee User Account Use New employee for every cashier, supervisor, accountant or API integration that needs its own traceable access. create employee new user cashier account default user API user API account branch access role assignment custom permissions active inactive"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/review-employee-access/",
+    "title": "Review Employee Access",
+    "terms": "Settings Review Employee Status, Access, Sales and Login History The employee detail pane is the owner's staff audit view: who this user is, where they can work, what they can do, and when they signed in. review employee employee detail user activity login history recent sales session filter sales session filter branch access register access permissions audit deactivate user"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/edit-deactivate-delete-employee/",
+    "title": "Offboard an Employee",
+    "terms": "Settings Edit, Deactivate or Delete an Employee Account Use Edit for controlled access changes, InActive to block the next password login while retaining the employee record, and Delete only after closing tills and preserving the audit evidence the shop needs. edit employee deactivate employee inactive user delete employee offboard cashier remove staff access close employee register employee session recover deleted user recycle bin user"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/role-permission-matrix/",
+    "title": "Role Permission Matrix",
+    "terms": "Settings Create, Clone and Edit Role Permission Matrices Roles are reusable permission groups. Edit a role carefully because assigned users inherit the updated access immediately. roles role matrix role permission matrix permission matrix module access read write delete dashboard financials till authority manager approval discount cap refund cap clone role"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/settings/manager-approval-rfid-wage-targets/",
+    "title": "Manager Approval and Staff Controls",
+    "terms": "Settings Set Manager Approval PIN, RFID Card, Wage and Sales Targets After a user exists, owners can set approval credentials and labour targets without changing the basic login form. manager approval PIN manager pin manager PIN approval PIN RFID swipe card clock in card approve refund approve void hourly wage sales target staff target discount cap refund cap"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/account/update-profile/",
+    "title": "Update My Profile",
+    "terms": "Account Update Your Posnic Profile Name and Photo My Profile is the signed-in user's self-service identity drawer. It updates the displayed name and image while keeping email and permissions read-only. my profile profile photo first name last name user image account permissions email signed in user"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/account/recover-password/",
+    "title": "Recover My Password",
+    "terms": "Account Recover a Forgotten Posnic Password Forgot Password chooses the recovery method available to this installation. Cloud-linked desktop shops reset on their verified shop website; other shops can use email or previously saved offline codes. forgot password reset password cloud password recovery offline recovery code reset link expired link desktop login prelogin sync"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/account/change-password/",
+    "title": "Change My Password",
+    "terms": "Account Change Your Posnic Account Password Safely Password change requires the current password and a matching strong replacement. A successful change rotates the credential and the web client logs the user out after about five seconds. change password current password new password confirm password password rules logout account security strong password"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/account/log-out-safely/",
+    "title": "Log Out Safely",
+    "terms": "Account Log Out of Posnic and End Your Till Session Safely Logout is the deliberate end of the signed-in browser or desktop session. It clears the active account and till context and requires the account password for the next sign-in. logout log out sign out end session session filter clear login lock screen pin shared till jwt account security"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/add-sale/",
+    "title": "Create a Sale",
+    "terms": "Sales Create a Sale in Posnic POS The detailed counter workflow: find or scan items, add quick lines, choose customer, edit cart, take payment, print and verify the sale. add sale new sale barcode SKU quick sale quick item add payment customer receipt print cart discount custom charge coupon tip hold quote cash denomination REGISTER_SESSION_LOCKED"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/quick-sale/",
+    "title": "Quick Sale",
+    "terms": "Sales Use Quick Sale for Amount-Only Counter Lines Quick Sale is for fast amount entry. Use it carefully because it is not a full stock-controlled catalog workflow. quick sale instant item amount miscellaneous service line open price tax inclusive default tax quick_sale_enable pos_quick_sale permission Gift wrap service"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/find-scan-add-items/",
+    "title": "Find, Scan and Add Items",
+    "terms": "Sales Find, Scan and Add Items to a Sale The item box is the cashier's first control: it accepts item names, SKU values and barcode scans, and it can fall back to quick sale only when that is the right business choice. item search scan item barcode scanner SKU camera scan recent items add product to sale not found BarcodeDetector scannerDetection same as SKU extra barcodes out of stock"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/missing-item-during-sale/",
+    "title": "Missing Item at Counter",
+    "terms": "Sales Handle a Missing Item During a Sale A missing item is a decision point. A reusable stock product should become an item; a one-off amount can be Quick Sale; a customer promise can become a quote. missing item item not found quick item quick item add quick sale fallback create item during sale sell typed item catalog discipline Custom ribbon pack Name and price now"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/cart-line-edits-discounts-charges/",
+    "title": "Cart Edits and Discounts",
+    "terms": "Sales Edit Sale Cart Lines, Discounts, Notes and Charges The cart is the last safe place to fix quantity, price, notes, discount and charges before the sale becomes stock and payment evidence. cart edit line edit quantity discount discount note payment note sale note add charge custom charge manager approval price override sale_quick_edit coupon tip Only this sale Sale + update item"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/customer-picker-credit-wallet/",
+    "title": "Customer Picker and Credit",
+    "terms": "Sales Choose Walk-In Customers, Customer Accounts, Credit and Wallet Customer selection decides whether the sale is anonymous, attached to a customer account, allowed to become due, or eligible for wallet and credit handling. customer picker walk-in customer add customer from sale recent customers customer search phone search customer credit wallet balance partial balance unpaid sale sales_new_customer_partial_balance"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/tender-split-partial-wallet-payment/",
+    "title": "Tender and Split Payment",
+    "terms": "Sales Take Payment, Split Tender, Partial Payment and Wallet Tender is where the cart becomes money evidence. The cashier must match pay amount, payment labels, due amount and receipt preview before saving. tender payment pay amount paid unpaid partial payment due wallet split payment payment method cash denomination denomination_values enable_multi_payment tendered_amount receipt preview payment_mode"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/receipt-print-send-auto-print/",
+    "title": "Receipt Print and Send",
+    "terms": "Sales Preview, Print, Reprint, SMS and WhatsApp Receipts Receipt handling starts before Save with the tender preview, continues after Save with print/send buttons, and remains recoverable from Sales History. receipt print receipt thermal print A4 invoice auto print SMS receipt WhatsApp receipt reprint receipt preview print_type receipt_barcode sales_sms whatsapp_receipt printall"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/print-download-share-existing-receipt/",
+    "title": "Print or Share Existing Receipt",
+    "terms": "Sales Print, Download or Share an Existing Sale Receipt Sales History is the recovery point for an existing receipt. Select the exact bill, verify the customer, items, total and payment state, then choose the delivery action under Share. existing receipt reprint receipt download invoice pdf email invoice WhatsApp invoice SMS receipt copy invoice link permanent invoice link sales history share customer receipt"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/register-required-before-sale/",
+    "title": "Sale Needs Register",
+    "terms": "Sales Open the Right Register Before Creating Sales When Cash Register is enabled, a cashier may need to open or resume the current branch register before a sale can be completed. sale needs register open register before sale cash register required register modal branch change register cashier register resume register no register configured register locked REGISTER_SESSION_LOCKED"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/kot-table-orders/",
+    "title": "KOT and Tables",
+    "terms": "Sales Use KOT, Tables and Restaurant Orders Restaurant mode adds a KOT workspace for table orders, kitchen slips, PAX, dine-in/takeaway context and bill handoff. KOT kitchen order restaurant table order PAX dine in takeaway kitchen slip proceed to bill"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/find-read-sale-history/",
+    "title": "Find and Read a Sale",
+    "terms": "Sales Find and Inspect a Sale in Sales History Sales History is the source list for saved sales in the active outlet. Find the exact bill with its identifier, customer, date, item count, total and status, then open the invoice pane before printing, editing, returning or collecting payment. find sale sales history search bill number lookup customer sale lookup sales history filter read sale invoice sale status sales history pagination"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/edit-saved-sale/",
+    "title": "Edit a Saved Sale",
+    "terms": "Sales Edit and Reconcile a Saved Sale Editing a saved sale is a financial and inventory correction, not a display-only change. Posnic rebuilds the sale from the submitted cart, adjusts tracked stock by line differences, updates its register entry and can change the period used by reports. edit saved sale correct sale change sale quantity change sale customer edit bill edit receipt sale price audit edit sale stock"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/sales-history-edit-reprint-payment/",
+    "title": "Sales History",
+    "terms": "Sales Use Sales History to Find, Reprint, Edit or Settle Sales Sales History is the after-sale control surface for lookup, reprint, payment settlement and correction workflows. sales history reprint edit sale settle payment unpaid receipt sale lookup return"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/settle-unpaid-saved-sale/",
+    "title": "Settle an Unpaid Sale",
+    "terms": "Sales Collect and Settle an Unpaid Saved Sale Settle the original unpaid bill from Sales History so Posnic records the collection without creating a duplicate sale or changing its product lines. settle unpaid sale collect pending payment pay later sale sales history payment Settle payment pending balance payment-only tender customer dues"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/void-delete-saved-sale/",
+    "title": "Void a Saved Sale",
+    "terms": "Sales Void or Delete a Saved Sale Safely Use the Sales History Delete action only for a whole saved sale that must be voided; returns, cart cancellation and line corrections use different workflows. void sale delete sale cancel saved sale wrong sale manager approval restore stock sale audit recycle bin"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/create-edit-quotation/",
+    "title": "Create and Edit Quotes",
+    "terms": "Sales Create, Price and Edit a Customer Quotation Prepare a customer-ready price offer without moving stock or recording revenue, then review the live document preview before saving. new quotation create quote edit quote custom line quote discount valid until quotation terms quotation signature"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/quote-list-share-status-convert/",
+    "title": "Quote Actions and Conversion",
+    "terms": "Sales Find, Share, Update and Convert a Quotation Control the complete quotation lifecycle, share the customer document, and convert an approved offer into a traceable sale. quote list quotation status print quote quote PDF email quote WhatsApp quote copy quote link convert quote to sale expired quote"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/return-exchange-sale/",
+    "title": "Return or Exchange Sale",
+    "terms": "Sales Return or Exchange a Completed Sale A Posnic return starts from the original sale, preserves its commercial evidence, puts tracked quantities back into stock and records either a partial or full return; adding a replacement item turns the same workspace into an exchange. sales return refund exchange partial return full return return quantity manager approval refund method return receipt returned stock duplicate refund"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/park-find-resume-sale/",
+    "title": "Park and Resume Sale",
+    "terms": "Sales Park, Find and Resume a Sale A parked sale remains an unfinished Hold record inside the current branch. It reserves tracked stock, takes no payment or rewards, and can be resumed from the Parked or Recent Sales tab. hold sale park sale parked sales resume sale retrieve sale unfinished bill held cart parked tab sales write reserved stock stale hold"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/returns-quotes-hold/",
+    "title": "Returns, Quotes and Hold",
+    "terms": "Sales Handle Held Bills, Quotes, Returns and Sale Exceptions Train staff on what to do when a sale is not a simple paid bill: park it, quote it, return it or correct it with approval. return returns quote quotes hold sale park sale exception discount correction approval"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/sales/sell-items-by-weight/",
+    "title": "Sell Items by Weight",
+    "terms": "Sales Sell, Verify and Recover a Weighed-Item Sale In the desktop app, adding a weighed item can trigger a scale read. Posnic prefers a stable positive reading and updates the cart quantity to three decimals. If hardware is unavailable, the item can remain at quantity 1, so the cashier must correct and verify it before payment. sell by weight weighed sale scale quantity manual weight three decimal quantity weight machine unavailable"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/start-kot-order/",
+    "title": "Start a KOT",
+    "terms": "Restaurant Start a Dine-in or Takeaway KOT Order A KOT records preparation work before settlement. Choose dine-in or takeaway, identify the table and PAX, add the real menu items, review the cart and save the order. add KOT dine-in takeaway PAX table order kitchen order save KOT restaurant order"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/manage-active-kot/",
+    "title": "Manage Active KOT",
+    "terms": "Restaurant Modify, Print, Discount, Cancel or Settle an Active KOT Select the table or TA tile to work the live order. Review the order before each action because kitchen changes and final billing have different consequences. active KOT modify KOT add KOT item KOT discount cancel KOT sale print settle KOT kitchen print"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/kot-history-actions/",
+    "title": "KOT History",
+    "terms": "Restaurant Find and Work with Orders in KOT History KOT History is the restaurant order lookup surface. Filter first, identify the exact order ID, and only then run an action. KOT history table filter auto refresh KOT order ID edit KOT history settle KOT history cancel KOT history"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/kot-reports/",
+    "title": "KOT Reports",
+    "terms": "Restaurant Run and Export KOT Sales, Item, Discount, Cancellation and Table Reports KOT Reports separate restaurant activity into sales, items, discounts, cancellations, open items and table performance. Reconcile all tabs with the same branch and date range. KOT reports sales summary itemwise sale discount report cancellation report open item tablewise report KOT export"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/kitchen-printer-setup/",
+    "title": "Kitchen Printer Setup",
+    "terms": "Restaurant Set Up Automatic Multi-Printer KOT Printing Multi KOT Print is the automated kitchen-print service in the Posnic desktop app. Enable Restaurant/KOT, install each printer in the operating system, identify the branch, select the printers and keep polling active during service. Multi KOT Print kitchen printer setup automatic KOT printing multiple kitchen printers branch ID KOT polling Hardware Manager receipt printer"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/restaurant/kitchen-ticket-changes-recovery/",
+    "title": "Kitchen Print Logs",
+    "terms": "Restaurant Handle Changed KOTs, Reprints and Kitchen Printer Failures The kitchen queue labels changed order states, keeps a daily local print log and supports controlled reprints. Use the KOT number, order identity and print type together so the kitchen does not prepare duplicate or cancelled items. KOT print log modified order ticket cancelled KOT ticket reprint kitchen ticket KOT number printer failure kitchen outage print recovery"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/create-item/",
+    "title": "Create Item",
+    "terms": "Catalog Create a Standard Item or Service Use the full Add Item form when the product must be searchable, scannable, stocked, reported and controlled correctly. item product service standard item price stock reorder point category supplier tax SKU barcode open price"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/clone-existing-item/",
+    "title": "Clone Existing Item",
+    "terms": "Catalog Clone an Existing Item Safely Clone is a fast starting point for a genuinely similar product, but copied identity, stock and operating settings must be checked before the duplicate reaches a cashier. clone item duplicate item copy product Duplicate & Save copied SKU duplicate barcode copied stock item copy"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/edit-existing-item/",
+    "title": "Edit Existing Item",
+    "terms": "Catalog Edit an Existing Item Without Breaking Sales or Stock Item edits affect future searches, scans, sales and reports immediately. Review the whole record, use a counted quantity, and test the result before serving customers. edit item update product change price change stock rename item edit barcode edit SKU Edit Item stock log"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/delete-restore-item/",
+    "title": "Delete and Restore Item",
+    "terms": "Catalog Delete an Item Safely and Restore It from Recycle Bin Deletion removes an item from normal work and writes a recoverable backup. Treat it as a manager action because tracked stock moves to zero and the deletion syncs to other devices. delete item restore item recycle bin item soft delete Delete Item stock log retire product accidental deletion"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/quick-item-add/",
+    "title": "Quick Item Add",
+    "terms": "Catalog Add Items Fast with Quick Item Add Quick Item Add is for rapid catalog entry when the shop needs real items faster than the full form, but still wants searchable products. quick item add quick add fast item create item quickly name price quantity more fields SKU barcode"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/bulk-item-add/",
+    "title": "Bulk Item Add",
+    "terms": "Catalog Add Many Items with Bulk Item Add Bulk Item Add is the fastest manual-entry path for many simple items, especially when a list already exists in a spreadsheet or stocktake sheet. bulk item add bulk add add many items paste spreadsheet bulk catalog selling price cost quantity barcode category"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/categories/",
+    "title": "Categories",
+    "terms": "Catalog Create and Maintain Product Categories Categories control how products are grouped for selling and reporting. They can also carry sale-screen tile styling and one category discount rule. category categories item group sale screen color tile shape category discount category activity category import category export category delete"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/variants/",
+    "title": "Variants",
+    "terms": "Catalog Create Variant Sets for Size, Color and Options Variants are reusable option dictionaries. Item variant mode turns selected values into separate sellable item rows with their own stock and price details. variant variants size color options item variation variant values second option variant SKU variant barcode variant stock"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/units/",
+    "title": "Units",
+    "terms": "Catalog Create Units for Item Quantity and Selling Labels Units make quantities readable on item, sale and stock screens. Create short unit labels once, then assign them consistently to item records. unit units piece quantity item unit unit value stock label unit delete used by items"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/import-export/",
+    "title": "Import and Re-import Items",
+    "terms": "Catalog Import and Re-import Items from CSV Item import reads a CSV immediately after selection. Use the supplied 18-column template: new name-and-SKU pairs are created, while exact name-and-SKU matches are updated in place. import re-import CSV CSV sample spreadsheet items update items required columns duplicate SKU opening stock"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/export-filtered-catalog/",
+    "title": "Export the Item Catalog",
+    "terms": "Catalog Export This Page or the Full Filtered Item Catalog The export menu has two scopes. This page exports only displayed rows; Everything matching the filter exports the full branch-scoped result behind the active search and filters. export items CSV this page everything matching filter filtered export catalog audit backup re-import"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/sku-barcode-labels/",
+    "title": "SKU and Barcodes",
+    "terms": "Catalog Set SKU, Barcodes and Print Labels Make products scannable by giving each item a clean SKU/barcode setup, then print labels with the right label size and fields. SKU barcode label scanner GTIN EAN alternate barcode Same as SKU print label"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/barcode-sku-same-as-sku/",
+    "title": "SKU and Barcode Setup",
+    "terms": "Catalog Prepare SKU, Barcode, Same as SKU, GTIN/EAN and Extra Barcodes A product is barcode ready only when the shop knows which value staff type, which value scanners read, and which alternate codes should find the same item. SKU setup barcode setup same as SKU GTIN EAN extra barcodes quick code PLU scanner ready"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/print-barcode-labels/",
+    "title": "Barcode Label Printing",
+    "terms": "Catalog Print and Test Barcode Labels Barcode labels should be printed only after the item has a trusted Barcode or Same as SKU value and one sample label scans back into New Sale. print barcode labels barcode label designer CODE128 label size barcode preview print label scan test"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/assign-tax-inclusive-exclusive/",
+    "title": "Assign Item Tax",
+    "terms": "Catalog Assign Tax, HSN and Inclusive or Exclusive Pricing Each taxed item stores its selected tax, tax method and whether the selling price includes tax or receives tax on top. item tax inclusive tax exclusive tax HSN code GST item tax on price tax assignment receipt tax"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/publish-items-to-kiosk/",
+    "title": "Publish Items to Kiosk",
+    "terms": "Catalog Publish, Test and Remove Items from the Kiosk Catalog An item reaches a configured kiosk only when it belongs to the resolved branch and license, is not an instant item, and has both Kiosk eligibility and availability enabled. The Item List Kiosk checkbox changes both kiosk flags together. publish item to kiosk show on kiosk remove item from kiosk kiosk catalog kiosk availability ecommerce item kiosk item checkbox out of stock kiosk item"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/set-manufacturing-expiry-dates/",
+    "title": "Manufacturing and Expiry Dates",
+    "terms": "Catalog Set Manufacturing and Expiry Dates on an Item Date-sensitive items need accurate item-master dates before staff rely on expiry reports or sale-screen filtering. Posnic stores both dates on the Details tab and requires expiry to follow manufacturing date. item expiry date manufacturing date MFG date expired stock expiry control date sensitive item pharmacy expiry food expiry"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/create-service-item/",
+    "title": "Create a Service Item",
+    "terms": "Catalog Create and Sell a Service Item Without Stock Service (no stock) creates a reusable sellable catalog record while removing inventory controls that do not apply. Posnic offers Fixed price, Per hour and Per day labels; verify the entered sale quantity and amount because the audited sale path does not prove automatic time calculation. service item no stock item labour service hourly service daily service fixed price service repair charge"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/items/create-weighed-item/",
+    "title": "Create a Weighed Item",
+    "terms": "Catalog Create and Check an Item Sold by Weight A weighed product is a normal saved item with Weight Scale Item selected. The scale supplies its cart quantity; Selling remains the price per configured item unit. Quick items cannot be marked as weighed items. create weighed item weight scale item price per kg fractional quantity weighed product barcode loose produce"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/create-customer-profile/",
+    "title": "Create Customer",
+    "terms": "Customers Create a Customer Profile Use the New Customer drawer when the shop needs repeat-customer lookup, account credit, tax identity or sale history. create customer new customer customer phone customer category referral customer allow credit GSTIN customer profile"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/edit-customer-profile/",
+    "title": "Edit a Customer",
+    "terms": "Customers Edit and Verify a Customer Profile Edit changes the existing customer master record used across sales and reports. Verify the customer dossier first, change only the required identity or policy fields, then reopen the same record and confirm that dues and historical sales remain correctly attributed. edit customer update customer phone change customer email customer category referral customer allow credit pay later customer GSTIN customer profile correction"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/delete-recover-customer/",
+    "title": "Delete a Customer",
+    "terms": "Customers Delete a Customer and Recover the Record Delete removes the customer card from the active customer list and picker. Existing sales stay on record. Confirm the exact dossier first, preserve identifying evidence, and contact support for recovery because the current Customer deletion path does not feed the Settings Recycle Bin restore screen. delete customer remove customer recover customer restore customer customer recycle bin customer sales history deleted customer customer delete permission"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-list-filter-import-export/",
+    "title": "Customer List",
+    "terms": "Customers Find, Filter, Import and Export Customers The customer list is the operator's maintenance table: rows open profiles, filters narrow the list, import adds records and export creates review files. customer list customer search filter customers import customers export customers customer CSV customer phone search"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-profile-sales-history/",
+    "title": "Customer Profile",
+    "terms": "Customers Open a Customer Profile and Review Sales History A customer profile is the place to verify identity, check recent sales and review account context before editing, reprinting or extending credit. customer profile customer dossier customer history recent sales customer activity customer lifetime sales customer average sale"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-credit-wallet-settlement/",
+    "title": "Credit Settlement",
+    "terms": "Customers Use Customer Credit, Wallet and Settlement Customer credit is controlled by the customer profile and settings; settlement uses transaction history, wallet balance and unpaid-sale rows. customer credit wallet settlement customer wallet settle dues customer transaction unpaid sale partially paid sale payment close"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/outstanding-customers-report/",
+    "title": "Outstanding Customers",
+    "terms": "Customers Review Outstanding Customer Balances Outstanding Customers is a current balance review, not a normal historical date report. Use it before collection calls and before extending more credit. outstanding customers customer due sales pending customer wallet customer debit customer credit pay later report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-accounts-credit/",
+    "title": "Customers and Credit",
+    "terms": "Customers Create Customers and Control Customer Credit Customer records help with phone lookup, repeat sales, credit and outstanding balances, but walk-in sales remain normal. customer customers customer credit outstanding walk-in phone account sale customer report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-categories/",
+    "title": "Customer Categories",
+    "terms": "Customers Create Customer Categories and Review Category Activity Customer Categories organize repeat buyers, wholesale accounts or local customer groups and give the owner a category-level sales and return trail. customer category customer categories customer group customer activity customer sales report repeat buyers wholesale customer"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/customer-display/",
+    "title": "Customer Display",
+    "terms": "Customers Use the Customer Display Screen Beside the Till Customer Display is the shopper-facing second screen. It mirrors the current sale from the till and shows branch identity, customer identity, cart lines, tax, discounts, total and QR payment prompts. customer display second screen customer screen shopper display QR payment sale total customer details cart mirror"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/customers/catalog-display/",
+    "title": "Catalog Display",
+    "terms": "Customers Use Catalog Display for Shopper Product Browsing Catalog Display is a customer-facing product browser. It shows item cards, images, categories, current calculated prices, stock status and branch details without giving the shopper cashier controls. catalog display customer search product browser price range product details branch stock customer facing catalog public item list"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/suppliers-purchases/",
+    "title": "Suppliers and Purchases",
+    "terms": "Purchase Create Suppliers and Record Purchases Purchases bring stock into the shop. Supplier, item, quantity, cost, tax and invoice proof must be controlled before stock is trusted. supplier suppliers purchase purchase order receiving stock receipt invoice purchase report input credit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/supplier-list-create-edit/",
+    "title": "Supplier Setup",
+    "terms": "Purchase Create, Edit, Import and Export Suppliers Supplier setup is the address book for purchasing. Clean names, phone numbers, addresses and tax identity make purchase orders, reports and supplier follow-up reliable. supplier setup create supplier edit supplier supplier import supplier export GSTIN supplier phone purchase contact"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/set-supplier-state-gst-type-and-gstin/",
+    "title": "Supplier GST Identity",
+    "terms": "Purchase Set Supplier State, GST Type and GSTIN For India GST, supplier identity affects purchase tax classification. Registered suppliers require a valid 15-character GSTIN; a recognized GSTIN state code can set the supplier state, and purchase processing uses that code before falling back to the typed state. supplier GSTIN supplier GST type supplier state regular supplier composition supplier unregistered supplier interstate purchase intrastate purchase IGST CGST SGST supplier"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/supplier-profile-history/",
+    "title": "Supplier Profile",
+    "terms": "Purchase Use Supplier Profiles and Purchase History The supplier profile is the purchasing memory for a vendor: contact details, purchase totals, recent bills and document preview all sit beside the supplier list. supplier profile supplier history recent purchases purchase preview supplier totals supplier details supplier activities"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/purchase-list-status-filters/",
+    "title": "Purchase List",
+    "terms": "Purchase Find Purchases by Status, Expected Date and Supplier The purchase list is the control desk for incoming stock. Status, expected date, supplier and row preview tell staff what still needs receiving or review. purchase list purchase status expected date draft purchase ordered purchase partially received received purchase supplier filter"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/search-filter-purchases/",
+    "title": "Search and Filter Purchases",
+    "terms": "Purchase Search Purchases by Number, Supplier, Phone and Bill Date The expanded Filter strip narrows received-purchase records by identity and bill date. Its scope is different from the Status and Expected quick filters and from purchase orders. search purchases filter purchases purchase number search supplier purchase search supplier phone search bill date filter exact purchase search purchase custom date range"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/browse-open-purchase-documents/",
+    "title": "Browse and Open Purchases",
+    "terms": "Purchase Browse Purchase Pages and Open the Correct Document The Purchases screen merges orders and received purchases into one working list. Read the number, dates, progress, indicators and status together before opening a row. browse purchases open purchase purchase list pagination purchase document purchase order row purchase warning triangle purchase attachment icon purchase page count"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/export-purchase-list-csv/",
+    "title": "Export Purchase CSV",
+    "terms": "Purchase Export and Reconcile the Purchases CSV Export CSV creates a lightweight working file from the purchase rows loaded in the browser. Check its scope and row set before treating it as a complete purchase register. export purchase csv purchases.csv purchase spreadsheet purchase order export received purchase export purchase reconciliation csv columns purchase list download"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/sort-purchase-list/",
+    "title": "Sort Purchases",
+    "terms": "Purchase Sort Purchases by Date, Amount, Delivery or Supplier Sort changes the order of the merged purchase working list. Choose the question first, apply one sort, and verify the first rows before acting or exporting. sort purchases purchase amount sort oldest purchase expected delivery sort supplier alphabetical purchase list order highest purchase total lowest purchase total"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/create-purchase-order/",
+    "title": "Create Purchase Order",
+    "terms": "Purchase Create Purchase Orders Before Stock Arrives A purchase order records what the shop asked the supplier to send. It should be reviewed before stock arrives and received only when the physical goods are checked. create purchase order purchase order expected date supplier fill low stock fill purchase cost incoming quantity save draft"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/manage-draft-purchase-order/",
+    "title": "Manage Draft Purchase Order",
+    "terms": "Purchase Review, Edit, Place or Delete a Draft Purchase Order A draft is an editable purchasing plan. Placing it marks the plan Ordered and starts incoming-stock visibility, but neither action receives stock into inventory. draft purchase order place purchase order edit purchase order delete purchase order draft purchase order status incoming stock cancel purchase order"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/print-labels-from-purchase-order/",
+    "title": "Print Labels from an Order",
+    "terms": "Purchase Print a Bulk Barcode Label Sheet from a Purchase Order An open purchase order can build a bulk label sheet from its saved lines. The batch follows ordered quantities and stored barcodes, so review both before printing. purchase order barcode labels bulk barcode labels print labels from order CODE128 labels 500 labels ordered quantity labels purchase label sheet missing barcode purchase order"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/receive-stock-direct-or-from-order/",
+    "title": "Receive Stock",
+    "terms": "Purchase Receive Stock, Tax, Payments and Invoice Proof Receiving is the point where purchased goods become trusted stock. The operator must match supplier, quantity, cost, invoice total, tax and proof before saving. receive stock new purchase receiving invoice total payment mode input credit claimable exclusive tax attach invoice additional charges"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/choose-ordered-or-received-status/",
+    "title": "Ordered vs Received",
+    "terms": "Purchase Choose Ordered or Received Purchase Status Ordered records the supplier commitment without adding stock. Received counts each inventory-tracked line into available quantity. Editing between these statuses creates compensating stock movements, so operators must verify the physical delivery before saving. purchase ordered status purchase received status expected on stock added by purchase purchase status change received to ordered ordered to received partial purchase status"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/return-items-to-supplier/",
+    "title": "Return Items to Supplier",
+    "terms": "Purchase Return Purchased Items to a Supplier A purchase return is a stock and accounting correction tied to the original purchase. Select only the goods physically leaving the shop, verify the quantities, and reconcile the resulting return record before the goods are handed over. purchase return supplier return return receiving return purchased items PartialReturn FullReturn return stock to supplier purchase write permission Return Purchase empty"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/edit-purchase/",
+    "title": "Edit a Purchase",
+    "terms": "Purchase Edit a Purchase and Reconcile Stock Changes Editing changes the original purchase. On received documents, tracked stock moves only by the difference between the old and new lines; partial receipts preserve quantities already accepted and must still be completed through Receive. edit purchase correct purchase edit receiving change supplier invoice purchase quantity correction stock delta purchase write permission invoice mismatch"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/void-purchase/",
+    "title": "Void a Purchase",
+    "terms": "Purchase Void a Purchase Without Losing the Audit Trail Purchase void is a whole-document reversal. Posnic keeps the purchase, records who voided it and why, reverses received tracked stock, and removes the cancelled document from purchase input credit. void purchase cancel purchase reverse purchase void reason purchase delete permission stock reversal input tax credit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/print-download-purchase-document/",
+    "title": "Print and Download",
+    "terms": "Purchase Print or Download a Purchase Document Print and Download PDF are evidence actions. Print builds the configured browser document; Download PDF generates a dated attachment from the tenant-scoped purchase and branch records. Neither action receives, returns or voids stock. print purchase download purchase PDF purchase invoice PDF purchase order print supplier purchase document purchase evidence A4 purchase thermal purchase print"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/email-purchase-to-supplier/",
+    "title": "Email Supplier",
+    "terms": "Purchase Email a Purchase PDF to a Supplier Email supplier generates the current purchase PDF at send time and passes it through the configured mail transport. A typed address overrides the supplier email for this message only; sending does not edit the supplier, purchase, payment or stock. email purchase to supplier supplier purchase PDF purchase order email supplier saved email email address override purchase attachment purchase SMTP email purchase invoice"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/label-newly-received-stock/",
+    "title": "Label Received Stock",
+    "terms": "Purchase Print Barcode Labels for Newly Received Stock The current purchase document does not create a label batch. Use the receiving document as the quantity checklist, then open each barcode-ready item and print only the labels physically required. label received stock purchase barcode labels print labels after receiving new stock labels barcode received items goods receiving labels item barcode labels"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/cancel-undelivered-partial-purchase/",
+    "title": "Cancel Remaining",
+    "terms": "Purchase Cancel the Undelivered Balance of a Partial Purchase Cancel remaining, also called close short, ends the expectation for an undelivered balance. It preserves quantities already received, moves no stock during the close, and records who closed the purchase and when. cancel remaining close short partial purchase partial PO supplier short shipment undelivered balance remaining quantity cancelled closed short"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/apply-exclusive-tax-on-purchase/",
+    "title": "Purchase Exclusive Tax",
+    "terms": "Purchase Apply Exclusive Tax to a Purchase Exclusive Tax controls whether configured exclusive item tax is added above purchase cost. In the current receiving flow, clearing it sets line tax to zero rather than extracting included tax from the entered price. purchase exclusive tax supplier price before tax purchase tax added on top inclusive purchase price receiving tax purchase item tax purchase tax total exclusive tax checkbox"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/convert-purchase-packs-to-stock-units/",
+    "title": "Receive Packs as Units",
+    "terms": "Purchase Convert Purchase Packs into Stock Units Posnic always stores received stock in the item's base unit. For configured items, the receiving row offers an explicit xN purchase-unit button that multiplies the entered pack count once and recalculates the line. purchase unit units per pack receive box receive carton pack conversion case quantity base stock units purchase quantity conversion x24 box"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/record-purchase-payment-mode-and-note/",
+    "title": "Purchase Payment Details",
+    "terms": "Purchase Record Purchase Payment Mode and Note Purchase Payment Mode and Payment Note describe how the supplier purchase was or will be paid. They are saved on the purchase and exposed in document/export surfaces, but selecting a label does not move money or create an external bank settlement. purchase payment mode supplier payment note purchase cash card UPI supplier bank transfer purchase payment reference purchase payment correction purchase payment export accounts payable"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/set-input-credit-eligibility/",
+    "title": "Input Credit Eligibility",
+    "terms": "Purchase Set Input Credit or Resale Eligibility on a Purchase The purchase eligibility checkbox controls whether saved purchase tax enters Posnic's Tax Payable input-credit calculation. It does not change tax rates, item cost, stock or the supplier invoice. input credit claimable ITC eligible purchase no input credit composition supplier purchase blocked input credit purchased for resale tax exempt purchase tax payable purchase register ITC"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/reconcile-supplier-invoice-total-mismatch/",
+    "title": "Invoice Total Mismatch",
+    "terms": "Purchase Reconcile a Supplier Invoice Total Mismatch Posnic compares the supplier's declared tax-inclusive invoice total with its calculated purchase total. A difference above 0.50 is saved as a visible warning instead of blocking received stock. purchase invoice mismatch supplier invoice total declared invoice total purchase warning triangle mismatch badge purchase total difference invoice variance 0.50 tolerance"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/add-freight-and-additional-charges/",
+    "title": "Freight and Charges",
+    "terms": "Purchase Add Freight, Loading and Other Purchase Charges Additional purchase charges increase the purchase grand total. They remain separate from item unit cost and tax so operators can reconcile supplier paperwork without distorting stock lines. purchase additional charges purchase freight loading charge packing charge landed cost supplier invoice total purchase order additional costs invoice mismatch"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/attach-invoice-and-delivery-files/",
+    "title": "Attach Purchase Files",
+    "terms": "Purchase Attach, Open and Remove Purchase Documents Purchase attachments keep supplier paperwork beside the saved transaction. Posnic accepts PDF and image files up to 10 MB on purchase orders and received purchases. purchase attachment attach invoice invoice scan supplier purchase order file delivery note purchase proof remove attachment 10MB attachment"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/purchase-actions-return-void-print/",
+    "title": "Purchase Actions",
+    "terms": "Purchase Print, Email, Return Items and Void Purchases Purchase actions change evidence after the purchase is saved. Print and email share the document; returns and voids affect stock and accounting history. purchase actions print purchase download purchase PDF email supplier return purchase void purchase receive all close short"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/print-purchase-after-save/",
+    "title": "Print Purchase After Save",
+    "terms": "Purchase Print a Purchase After Saving It Current purchase saving does not reliably trigger Auto Print even when the shared setting is enabled because the receiving response returns print disabled. Save the purchase once, open the saved document and use Print as the controlled workflow. print purchase purchase auto print receiving auto print thermal purchase receipt A4 purchase document missed purchase print reprint purchase supplier purchase receipt"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/receive-entire-purchase-order/",
+    "title": "Receive Entire Order",
+    "terms": "Purchase Receive an Entire Purchase Order Into Stock Received all is an immediate stock action, not a preview. It posts every outstanding quantity on the purchase and changes the document to Received without a second confirmation dialog. receive all purchase received all complete purchase delivery purchase order into stock full supplier delivery receive entire order purchase received status"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/receive-purchase-order-in-parts/",
+    "title": "Receive Purchase Order",
+    "terms": "Purchase Receive All or Part of a Purchase Order Open the original Ordered purchase and record only what physically arrived. Received all completes every outstanding line; Partially lets you enter this delivery per line and keeps the balance open for later. receive purchase order partial receiving receive stock in parts received all outstanding purchase quantity supplier short shipment cancel remaining purchase purchase order delivery"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/set-bill-and-expected-dates/",
+    "title": "Purchase Dates",
+    "terms": "Purchase Set Purchase Bill Date and Expected Delivery Date Bill date identifies the supplier transaction date and is required on direct receiving. Expected on is optional delivery-planning data shown for Ordered purchases; Created records when Posnic wrote the document and should not be confused with either. purchase bill date expected delivery date expected on purchase purchase created date backdate purchase ordered delivery date purchase date reporting supplier invoice date"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/search-scan-add-purchase-items/",
+    "title": "Search and Scan Purchase Items",
+    "terms": "Purchase Search, Scan and Add Items to a Purchase Purchase search checks the active branch catalog by name, item code, primary barcode and extra barcodes. Scanner input searches barcode fields only; repeated selection increments an existing line, so every scan must be confirmed against item and quantity. purchase item search scan receiving barcode purchase SKU search add receiving item extra barcode purchase duplicate scan quantity unknown purchase barcode receiving scanner test"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/create-missing-item-during-purchase/",
+    "title": "Create Missing Purchase Item",
+    "terms": "Purchase Create a Missing Item During Purchase Entry The purchase no-match action creates a real reusable item with only name, selling price and stock on hand, then adds a zero-cost line to the purchase. It is fast, but barcode, SKU, supplier, purchase cost, category, unit and complete tax setup still need deliberate review. missing purchase item create item during purchase purchase item not found quick item popup zero purchase cost new supplier item purchase search no match complete item details"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/fill-purchase-from-supplier-items/",
+    "title": "Fill from Supplier",
+    "terms": "Purchase Fill a Purchase from Supplier Items or Low Stock Fill from supplier is a bulk line-entry aid, not an automatic order decision. It uses the selected supplier and active branch; low-stock mode includes tracked items at or below their item reorder point, or the device's fallback low-stock range. fill from supplier supplier item autofill low stock supplier items bulk purchase lines reorder supplier stock purchase autofill supplier linked items incoming stock"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/purchase/edit-line-quantity-cost-tax/",
+    "title": "Edit Purchase Lines",
+    "terms": "Purchase Edit Purchase Line Quantity, Cost and Tax Quantity, cost and tax edits recalculate the purchase immediately. A cost edit also updates the item's stored company price through a separate request; a tax edit changes the current purchase line but does not update the item tax master. edit purchase line change receiving quantity edit purchase cost edit purchase tax company price update purchase line total receiving item price purchase correction"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/workforce/enable-clock-attendance/",
+    "title": "Clock In and Out",
+    "terms": "Workforce Enable Workforce and Record Staff Attendance The header clock creates the attendance record that later feeds worked hours, labour cost and timecard exports. clock in clock out attendance staff shift workforce RFID clock shared terminal open shift tips at clock out forgot clock out auto clock-out stale shift timecard correction"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/workforce/plan-manage-roster/",
+    "title": "Plan Staff Roster",
+    "terms": "Workforce Plan, Review and Correct the Staff Roster Managers plan future shifts under Workforce; scheduled hours are later compared with attendance in the labour report. staff roster schedule shift planned hours split shift delete roster entry work schedule manager roster"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/workforce/view-my-roster/",
+    "title": "View My Roster",
+    "terms": "Workforce View the Weekly Staff Roster The roster page is a read-only weekly view; managers create and remove shifts under Manage -> Workforce. my roster weekly schedule employee roster this week next week planned shift read only roster"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/workforce/labour-payout-exports/",
+    "title": "Labour and Payroll",
+    "terms": "Workforce Review Labour, Payout and Payroll Exports Labour reporting joins attendance, roster and employee wage data without replacing payroll approval or tip-settlement policy. labour report payout payroll CSV timecards CSV worked hours scheduled hours hourly wage tips report open shift"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/stock-control/",
+    "title": "Stock Control",
+    "terms": "Inventory Control Stock with Items, Inventory Logs, Low Stock and Price Settings Stock control starts when items are created and continues through every sale, return, purchase, adjustment and low-stock review. inventory stock stock adjustment inventory count loss damage stock found bulk stock update low stock inventory logs reorder point price settings margin purchase return"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/adjust-stock/",
+    "title": "Adjust Stock",
+    "terms": "Inventory Adjust Stock After a Count, Loss, Damage or Stock Found Stock adjustment corrects selected item quantities with one named reason. Every newly selected Inventory count row starts at zero, so enter and review each complete physical count before adjusting. adjust stock stock adjustment inventory count physical count stock take loss damage stock found theft expiry quantity correction stock after inventory log"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/bulk-stock-update/",
+    "title": "Bulk Stock Update",
+    "terms": "Inventory Update Stock in Bulk by Quantity or Percentage Bulk Stock Update applies one approved formula to many matching items. Preview the scope first because a completed run has no one-click undo. bulk stock update mass stock update add stock remove stock stock percentage category stock all items bulk inventory stock preview bulk stock history inventory log"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/price-settings/",
+    "title": "Price Settings",
+    "terms": "Inventory Use Price Settings for Bulk Margin and Price Changes Price Settings is where an owner or manager changes many item prices at once, with preview checks, MRP/cost safeguards and history. price settings set margin bulk price bulk price change selling price MRP cost price markup margin price history"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/inventory-logs/",
+    "title": "Inventory Logs",
+    "terms": "Inventory Search, Open and Reconcile Inventory Logs Inventory Logs are the branch stock ledger. Each row opens a movement detail beside the list, where operators can inspect the reference and follow controlled links to the item, sale or purchase. inventory logs stock ledger stock movement opening stock closing stock movement filter purchase movement sale movement stock audit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/low-stock/",
+    "title": "Low Stock",
+    "terms": "Inventory Use Low Stock to Reorder Items Before They Run Out Low Stock is a watchlist driven by current quantity and the branch notification range or item alert settings. It helps operators restock before sales are lost. low stock reorder restock stock alert notification range supplier SKU available quantity purchase reorder"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/inventory/configure-low-stock-alerts/",
+    "title": "Low Stock Alerts",
+    "terms": "Inventory Configure Low Stock Thresholds, Bell Counts and Device Alerts Posnic has three related low-stock surfaces with different threshold rules. Set the branch range, add item reorder points where needed and verify each alert surface separately. low stock settings notification range reorder point low stock bell push notification inventory alert stock threshold item read permission"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/cash-book-entries/",
+    "title": "Cash Book",
+    "terms": "Registers Record Cash Book Money In and Money Out Entries Cash Book is an expense ledger for non-sale money records. It is separate from a register's Cash In/Out controls and must be used carefully because dashboard expense totals sum every entry amount. cash book expense money in money out drawer cash movement approved by expense note"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/enable-cash-book-module/",
+    "title": "Enable Cash Book",
+    "terms": "Registers Enable Cash Book and Profit/Loss Expense Rules Cash Book is controlled by a feature switch. When it is off, the Cash Book page and expense report stay hidden; when it is on, staff can record and review non-sale cash movement. enable cash book cash book feature profit and loss cash book module_cashbook_enable expense ledger cash book report hidden"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/cash-book-create-entry/",
+    "title": "Create Cash Book Entry",
+    "terms": "Registers Create a Cash Book Entry for Money In or Money Out The Add Cash Book Entry panel is the daily form for non-sale cash movement. The required fields are date, amount, type and note; optional fields make the entry easier to audit later. create cash book entry add expense money in money out expense note approved-by recipient name"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/cash-book-list-filter-import-export/",
+    "title": "Cash Book List",
+    "terms": "Registers Find, Filter, Import and Export Cash Book Entries The Cash Book list is a branch-scoped expense ledger with date and field filters, pagination, CSV import, selected export, backed-up deletion and refresh controls. cash book list expense import expense export filter expenses category filter recipient filter approved by filter expenses.csv"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/cash-book-view-edit-delete/",
+    "title": "Review Cash Book Entries",
+    "terms": "Registers View, Edit, Reset and Delete Cash Book Entries Use the row action menu to verify a saved Cash Book entry, correct an inaccurate field, reload its persisted values with Reset, or remove an approved mistake. Editing changes the live accounting record; deletion first backs it up to Recycle Bin and then removes it from the Cash Book list. view cash book entry edit expense delete expense reset edit expense details expense permissions cash book correction"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/registers/daily-close/",
+    "title": "Daily Close",
+    "terms": "Registers Open the Register, Close the Day and Reconcile Payments A sale is not fully controlled until the register and payment totals are closed and explained. cash register open register close day cash count drawer reconciliation payment labels daily report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/day-end-summary/",
+    "title": "Day-End Summary",
+    "terms": "Reports Run the Day-End Summary and Cash-Up Slip Day-End Summary is the owner and cashier close report for the selected date range and branch. It ties sold items, tender totals, discounts, tax and shop identity into one review. day end day close cash up thermal slip daily report PDF CSV Excel email report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/sales-reports/",
+    "title": "Sales Reports",
+    "terms": "Reports Read Detailed Sales, Quick Sales and Summary Reports Sales Reports split normal sale lines, quick sale activity and summary totals so owners can audit bills without opening every receipt. sales report detailed sales quick sales report summary details customer phone sales CSV bill audit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/register-session-history/",
+    "title": "Register Session History",
+    "terms": "Reports Review Register Sessions, Sales and Payment Tally Register Reports connect a named till session to its cashier, open and close time, sales and payment count. Use them after every close and when investigating a drawer difference. register report cash drawer report till report register session opening float register amount payment tally counted amount expected amount drawer difference register CSV closed register"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/return-sale-reports/",
+    "title": "Return Sale Reports",
+    "terms": "Reports Review Returned Sales, Products and Refund Evidence Return Reports explain which completed sales were reversed, which products and quantities came back, how much value was returned and which customer, cashier, branch and payment method belong to the event. return sale report refund report returned products partial return full return return amount return id return CSV customer refund return product history return based product"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/pending-payment-reports/",
+    "title": "Pending Payment Reports",
+    "terms": "Reports Find, Verify and Settle Pending Customer Payments Pending Payments is the operational debt register for saved sales. It identifies each due invoice, rolls debt up by customer and category, and opens product and contact evidence for an invoice. pending payment report unpaid sale partially paid sale customer due credit sale payment pending debt collection pending customer report pending category report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/returns-pending-registers/",
+    "title": "Returns, Pending and Registers",
+    "terms": "Reports Review Return Sales, Pending Payments and Register Reports Return, pending and register reports explain sale exceptions: money returned, money still due and drawer sessions that must reconcile with the close. return report pending payments partial payment unpaid sale register report drawer report due amount"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/purchase-register/",
+    "title": "Purchase Register",
+    "terms": "Reports Review Purchases and Their Item-Level Costs The Purchase report is the operational goods-in register. It answers which completed purchases entered a branch, which supplier supplied them, which item quantities were retained and what those lines cost. purchase register purchase report receiving report goods received report supplier purchase history purchase item detail purchase CSV receiving id purchase missing from report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/purchase-return-register/",
+    "title": "Purchase Return Register",
+    "terms": "Reports Review Purchase Returns by Document and Product The Purchase Return report is the audit trail for goods sent back to suppliers. It separates return documents from product-level movement so operators can reconcile supplier credit, stock reduction and the original receiving record. purchase return report return purchase register supplier return returned stock return receiving return based product supplier credit note purchase return CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/supplier-purchase-summary/",
+    "title": "Supplier Purchase Summary",
+    "terms": "Reports Compare Purchase Activity by Supplier Supplier Details is a receiving summary despite its older Sale labels. Read each row as purchase activity grouped by supplier, then reconcile the totals with the Purchase register. supplier purchase report supplier details report supplier receiving count average purchase supplier spend supplier report CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/supplier-product-summary/",
+    "title": "Supplier Product Summary",
+    "terms": "Reports Review Products and Selling Value by Supplier Supplier Based Product groups catalog items by supplier. It answers how many products are associated with each vendor and their stored selling value, not how many units were purchased or sold. supplier based product supplier products report products by vendor supplier item count supplier product drilldown supplier product CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/supplier-sales-profit/",
+    "title": "Supplier Sales and Profit",
+    "terms": "Reports Compare Sales and Profit by Product Supplier Supplier Based Sale connects sold items back to their supplier association. It is a merchandising view for comparing downstream sales, not a supplier payment or purchase ledger. supplier based sale supplier sales report profit by supplier items sold by vendor average sale supplier supplier sale CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/purchase-supplier-reports/",
+    "title": "Purchase and Supplier Reports",
+    "terms": "Reports Read Purchase, Return Purchase and Supplier Reports Purchase reports explain stock coming in, stock or money going back to suppliers and how much business each supplier represents. For the complete goods-in register procedure, use the dedicated Purchase Register chapter. purchase report receiving report supplier report return purchase purchase CSV supplier activity purchase item rows"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/review-expired-products/",
+    "title": "Expired Product Review",
+    "terms": "Reports Review Expired Products and Remaining Stock The Expired Product tab is a stock-control worklist, not a disposal record. It reports items whose expiry date falls in the selected range and whose available quantity is still above zero. expired product report expiry report remaining expired stock expired inventory item report expiry export pharmacy stock food expiry"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/category-sales-performance/",
+    "title": "Category Sales Performance",
+    "terms": "Reports Compare Sales and Profit by Item Category Category Details groups completed item sales by the category stored on each item. Use it to compare merchandising performance, while checking uncategorized items, returns and cost quality before acting on profit. category details report sales by category category profit items sold by category average category sale category report CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/category-product-catalog/",
+    "title": "Category Product Catalog",
+    "terms": "Reports Review Products and Selling Value by Category Category Based Product is a catalog-composition report. Products is a count of item records and Total Amount sums their stored selling prices; neither value represents stock quantity, inventory cost or realized sales. category based product products by category category product count category selling value category product history category product CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/inventory-item-category-reports/",
+    "title": "Inventory Reports",
+    "terms": "Reports Use Item, Expiry, Stock and Category Reports Inventory reports turn item and category data into operating signals: what sold, what is stocked, what expired and which categories drive sales. item report inventory report category report expired product stock product group by family category sales stock report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/user-sales-performance/",
+    "title": "User Sales Performance",
+    "terms": "Reports Review Sales, Returns and Profit by User User Details attributes completed sales to the user saved on each sale. It is useful for operational comparison only when every employee uses a named login and the same reporting scope is applied consistently. user details report cashier sales report employee sales sales by user cashier profit user returns user sales CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/user-login-activity/",
+    "title": "User Login Activity",
+    "terms": "Reports Audit User Login Activity by Outlet and Device Activity Status is a login-event audit trail, not proof of employee presence or misconduct. Use it to investigate access patterns while protecting IP address and device information as sensitive operational data. user activity status login audit staff login history cashier login IP address report device browser report user status CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/people-customer-user-labour/",
+    "title": "People Reports",
+    "terms": "Reports Use Customer, User and Labour Reports People reports connect shop activity to customers and staff. They help owners review repeat customers, outstanding balances, cashier performance and workforce payout data. customer report outstanding customers user report staff report labour report payroll CSV timecards CSV customer purchase"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/payment-method-reconciliation/",
+    "title": "Payment Method Reconciliation",
+    "terms": "Reports Reconcile Sales by Payment Method The Types tab is the payment-method control total. Run it for the same branch and time window as the till close, then compare each method with the drawer, terminal, bank or wallet evidence. payment type report cash total card total tender reconciliation split payment report outstanding by payment method refund by payment method"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/sale-payment-transactions/",
+    "title": "Sale Payment Transactions",
+    "terms": "Reports Trace Individual Sale Payment Transactions This tab is the bill-level trail for completed and partially returned sales. Use it when a payment-method total does not match the till or external provider. sale payment transaction payment sale id trace card payment trace cash payment payment CSV payment transaction user"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/return-payment-transactions/",
+    "title": "Return Payment Transactions",
+    "terms": "Reports Trace Refunds in Return Payment Transactions The return-payment tab is the refund trail for partial and full returns. An empty result means no matching return records in the selected scope, not that returns are disabled. return payment transaction refund report return sale payment payment return CSV trace refund full return payment partial return payment"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/payment-reports/",
+    "title": "Payment Reports",
+    "terms": "Reports Read Payment Type and Transaction Reports Payment Reports explain how money was collected. They separate payment method totals from individual sale and return payment transactions. payment report payment type sale payment transactions return payment transactions partial collected outstanding amount refunds"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/sales-tax-collected/",
+    "title": "Sales Tax Collected",
+    "terms": "Reports Review Sales Tax Collected Sales Tax Collected is an operational cross-check built from taxed sale-item rows. It is not a tax return, invoice register or substitute for Tax Summary and statutory GST reports. sales tax collected tax report tax by name sales tax CSV no tax records tax reconciliation tax amount"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/tax-gst-reports/",
+    "title": "Tax and GST Reports",
+    "terms": "Reports Use Tax, Tax Summary, Tax Payable and GST Readiness Reports Tax reports are accounting evidence. They depend on tax settings, item tax setup, purchase input credit decisions and the exact date range used. tax report tax summary tax payable GST readiness GSTR1 GSTR2A GSTR2B GSTR3B GSTR9 input tax credit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/tax-summary-output-input-credit/",
+    "title": "Tax Summary",
+    "terms": "Reports Run Tax Summary and Check Output Tax Against Purchase Tax Tax Summary is a fast rate-level control report. It compares tax collected on sales with tax recorded on purchases, but its purchase total is not an ITC eligibility register. tax summary output tax input tax credit net payable credit carry forward tax by rate sales tax gross net purchase tax"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/tax-payable-purchase-register/",
+    "title": "Tax Payable",
+    "terms": "Reports Review Tax Payable, ITC Netting and the Purchase Register Tax Payable is the deeper accounting control. It applies purchase ITC eligibility, calculates monthly payable or carried credit and exposes the supplier documents behind the input total. tax payable purchase register ITC eligible input tax credit IGST CGST SGST netting invoice mismatch supplier tax id credit carried"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/gst-readiness-item-audit/",
+    "title": "GST Readiness Audit",
+    "terms": "Reports Audit Item Tax Rates with GST 2.0 Readiness GST 2.0 Readiness is a catalog review tool. It identifies possible tax-rate problems but never changes items or proves that a return is ready to file. GST readiness scan items withdrawn GST slab HSN rate difference GST 2.0 item tax audit GST CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/gstr1-outward-supplies/",
+    "title": "GSTR-1 Outward Supplies",
+    "terms": "Reports Prepare and Review GSTR-1 Outward Supplies GSTR-1 is built from completed sales and returns. Correct customer GSTIN, state, invoice dates, item HSN and tax components before exporting. GSTR-1 GSTR1 JSON outward supplies B2B invoices B2C interstate HSN summary GST sales return"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/gstr2a-purchase-register/",
+    "title": "GSTR-2A Purchase Review",
+    "terms": "Reports Review GSTR-2A Purchase and Supplier Tax Data Posnic derives this screen from its own receiving and supplier records. It does not download the government's dynamic GSTR-2A statement. GSTR-2A purchase register supplier GSTIN input tax credit purchase return inward supplies"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/gstr2b-itc-reconciliation/",
+    "title": "GSTR-2B ITC Review",
+    "terms": "Reports Reconcile GSTR-2B and Input Tax Credit The Posnic GSTR-2B-style screen uses internal receiving data. Eligibility and the official static statement must be verified outside Posnic before credit is claimed. GSTR-2B ITC reconciliation input tax credit eligible credit supplier invoice matching GST purchase tax"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/gstr3b-gstr9-reconciliation/",
+    "title": "GSTR-3B and GSTR-9",
+    "terms": "Reports Reconcile GSTR-3B and GSTR-9 Working Papers These screens aggregate sales and receiving data, but they are working papers. GSTR-9 visibly leaves many statutory sections unsupported and neither screen should be treated as complete filing automation. GSTR-3B GSTR-9 GST annual return GST monthly summary tax payable unsupported GST rows GST reconciliation"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-discount-report/",
+    "title": "KOT Discount Report",
+    "terms": "Reports Review Discounts Granted on KOT Orders KOT Discount Report is a manager control for restaurant orders that reached KOT processing and contain a positive line or bill discount. Read its percentage and total rows carefully: they do not always represent the whole filtered period. KOT discount report restaurant discount table discount item discount bill discount discount approval KOT CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-cancellation-report/",
+    "title": "KOT Cancellation Report",
+    "terms": "Reports Audit Cancelled Items on Restaurant Orders KOT Cancellation Report is a manager exception report built from cancel entries in saved sale change history. It groups activity by table and item, so use the source KOT and staff evidence to explain who cancelled each item and why. KOT cancellation report cancelled item restaurant void table cancellation cancel quantity cancel amount KOT waste KOT CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-open-item-report/",
+    "title": "KOT Open Item Report",
+    "terms": "Reports Review Instant Items Listed in KOT Reports Despite its label, the current Open Item tab is an instant-item report. It lists individual sale lines whose item_status is instant; it does not prove that a table order is still open or unpaid. KOT open item instant item report quick sale item item status instant open order unpaid KOT KOT CSV"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-sales-summary/",
+    "title": "KOT Sales Summary",
+    "terms": "Reports Reconcile KOT Sales by Table and Tender KOT Sales Summary is a three-part reconciliation screen. Its main grid groups eligible sales with a table number, while Payment Method Summary and Order Type Summary use the wider matching sale set; compare the sections deliberately instead of assuming every total has identical scope. KOT sales summary restaurant sales report table sales payment method summary order type summary dine type KOT CSV KOT PDF pax"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-itemwise-sale/",
+    "title": "KOT Itemwise Sale",
+    "terms": "Reports Review Item Sales Count Across Branches Itemwise Sale groups matching sale lines by item and shows how many line occurrences each item has. Sales Count is not unit quantity: one line with quantity 10 counts as one, while the same item on two separate lines counts as two. The current query is also not restricted to kitchen-processed sales despite appearing inside KOT Reports. KOT itemwise sale item sales count product sales frequency menu item report multi branch item report itemwise CSV sales line count"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-tablewise-report/",
+    "title": "KOT Tablewise Report",
+    "terms": "Reports Review Restaurant Sales by Table Tablewise Report groups completed KOT sale lines by table for one branch and date range. Expand a table to see the contributing sale IDs and item lines; use it for floor and shift reconciliation, not as a list of currently occupied tables. KOT tablewise report restaurant table sales table sales report table number KOT sale ID pax report restaurant reconciliation"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kiosk-detailed-orders/",
+    "title": "Kiosk Detailed Orders",
+    "terms": "Reports Review Detailed Kiosk and Self-Order Sales Detailed kiosks is the transaction-level Kiosk Report. It lists eligible kiosk and self-order sales across the selected branches, then expands each order into item, SKU, price, quantity, discount, tax and total details. detailed kiosk report self-order sales kiosk order report kiosk CSV customer phone kiosk order items kiosk sales audit"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kiosk-summary-details/",
+    "title": "Kiosk Summary Details",
+    "terms": "Reports Reconcile Kiosk and Self-Order Summary Totals Summary Details rolls eligible Kiosk and Self-Order records from all selected branches into ten cards. Use it as a quick operational view, then reconcile the underlying sales because the current formulas do not subtract refunds or discounts from Net Sales and only expose exact Upi and Cash payment buckets. kiosk summary details self-order totals kiosk net sales kiosk gross profit kiosk refunds kiosk COGS kiosk UPI kiosk cash"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/kot-kiosk-reports/",
+    "title": "KOT and Kiosk Reports",
+    "terms": "Reports Review KOT and Kiosk Sales Reports KOT and Kiosk reports are channel reports. They help restaurant and self-order operators separate table activity, kitchen tickets, cancellations, discounts and kiosk totals from normal counter sales. KOT report kitchen order ticket tablewise report itemwise sale discount report cancellation report open item kiosk report self order report"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/cash-book-expense-reports/",
+    "title": "Cash Book Reports",
+    "terms": "Reports Review Cash Book and Expense Reports Cash Book and Expense Reports explain non-sale money movement. They are essential when profit and loss includes Cash Book entries. expense report cash book report cash in cash out approved by recipient expense category profit and loss"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/export-print-email-reports/",
+    "title": "Export, Print and Email",
+    "terms": "Reports Export, Print and Email Reports Correctly Report exports should preserve the same range and branch the operator reviewed on screen. Posnic uses shared PDF, CSV, Excel, print and email behaviors across report pages. report export export all to CSV PDF report Excel report email report print report full range export pagination"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/reports/daily-reports-export/",
+    "title": "Reports and Export",
+    "terms": "Reports Use Reports, Day-End Summary and Exports Reports are the owner's review surface for sales, purchases, stock, customers, payments, tax and close evidence. reports day-end summary sales report purchase report inventory report customer report payment report export print PDF"
+  },
+  {
+    "path": "/guides/posnic-pos-complete-user-guide/troubleshooting/support-backup/",
+    "title": "Troubleshooting and Backup",
+    "terms": "Support Troubleshoot Posnic and Protect Shop Data When something goes wrong, preserve evidence first: version, operating system, screen, sale, device, log, backup and exact step. troubleshooting support backup restore logs printer problem scanner problem database crash"
+  }
+]

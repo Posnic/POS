@@ -74,15 +74,50 @@ function privateCredentialQuestion(question) {
     question
   );
 }
+const manual = require('./ai-assist-manual-topic');
+function manualAnswer(doc) {
+  if (
+    doc.kind !== 'markdown' ||
+    doc.origin !== 'posnic-intranet' ||
+    !/^guide-[a-f0-9]{32}$/.test(doc.central_id || '') ||
+    typeof doc.content !== 'string'
+  )
+    return '';
+  return manual.procedure(doc);
+}
 function rank(documents, question, limit = 3) {
   // Product guidance cannot reveal a user's actual credentials. A source that
   // mentions password settings is not evidence of somebody's secret password.
   if (privateCredentialQuestion(question)) return [];
-  const query = [...new Set(words(question))];
-  const querySequence = words(question);
+  const subject = manual.topic(question);
+  const querySequence = words(subject);
+  const query = [...new Set(querySequence)];
   const pairs = querySequence.slice(1).map((term, index) => [querySequence[index], term]);
   const normalized = ` ${normalizeQuestion(question)} `;
   if (!query.length) return [];
+  const name = normalizeQuestion(subject);
+  const named = documents.find(
+    (doc) => doc.kind === 'markdown' && normalizeQuestion(doc.title) === name
+  );
+  const procedure = named && manualAnswer(named);
+  if (
+    procedure &&
+    !documents.some(
+      (doc) => doc.kind === 'faq' && normalizeQuestion(doc.title) === normalized.trim()
+    )
+  ) {
+    return [
+      {
+        document_id: String(named._id),
+        title: named.title,
+        revision: String(named.revision || 1),
+        manual: true,
+        chunk: 0,
+        text: procedure,
+        score: 1000,
+      },
+    ];
+  }
   const entries = documents.flatMap((doc) =>
     (doc.chunks || chunks(doc.content)).flatMap((sourceText, chunk) => {
       // Rank answer-bearing passages, preserving their original chunk identity.
@@ -224,6 +259,7 @@ function rank(documents, question, limit = 3) {
 // the supporting passage entirely. Excerpts remain verbatim approved text.
 function excerptAnswer(matches) {
   if (!matches.length) return '';
+  if (matches[0].manual) return matches[0].text;
   if (matches[0].exact) return matches[0].text.slice(0, 2000);
   return (
     'Relevant passages from the approved sources:\n\n' +
@@ -235,6 +271,7 @@ function excerptAnswer(matches) {
 }
 
 module.exports = {
+  manualAnswer,
   chunks,
   contextForChunk,
   normalizeQuestion,

@@ -26,6 +26,7 @@ function approverScope(req) {
     $or: [{ usertype: 'super_admin' }, { 'branch_access.branch_id': branch_id }],
   };
 }
+
 function discountScope(req) {
   if (req.body.action !== 'discount_apply' || !req.body.checkout) return {};
   const branch =

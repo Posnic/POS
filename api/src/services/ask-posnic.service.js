@@ -1,4 +1,7 @@
 'use strict';
+const { expenseBasis, earningsRatio } = require('./ai-assist-income-language');
+const reportLanguage = require('./ai-assist-report-language');
+const { salesRatio } = require('./ai-assist-sales-ratio');
 
 const moment = require('moment-timezone');
 const PERIODS = new Set([
@@ -12,8 +15,180 @@ const PERIODS = new Set([
   'last_year',
 ]);
 
+const allTime = /\b(?:all[ -]time|lifetime|since (?:the beginning|opening)|from the beginning)\b/i;
+
+function adjacentCalendarPeriods(question) {
+  const text = String(question || '')
+    .trim()
+    .toLowerCase();
+  const pair =
+    /^(?:please\s+)?(?:compare\s+)?(?:(?:sales|revenue|profit|net profit|gross margin|net margin)\s+)?(?:for\s+)?(this|last|previous)\s+(week|month|year)\s+(?:with|against|to|and|versus|vs\.?)\s+(this|last|previous)\s+\2[?.!]*$/.exec(
+      text
+    );
+  return pair && (pair[1] === 'this') !== (pair[3] === 'this') ? pair[2] : null;
+}
+
+function calendarPhrases() {
+  return /(?:^|[^\p{L}\p{M}])(iss?|pich+h?l[aeiy]+|isi|indha|intha|kadantha|kadandha|इस|पिछल[ेाी]|गत|இந்த|கடந்த)\s+(week|month|year|haft[ae]|saptah|mahin[ae]|maheen[ae]|saal|varsh|vaaram|maatham|aandu|हफ्त[ेा]|सप्ताह|महीन[ेा]|माह|साल|वर्ष|வாரம்|வாரத்தில்|வாரத்தின்|மாதம்|மாதத்தில்|மாதத்தின்|ஆண்டு|ஆண்டில்|ஆண்டின்|வருடம்|வருடத்தில்)(?![\p{L}\p{M}])/gu;
+}
+
+// Keep every calendar phrase so range validation can reject conflicting dates.
+function normalizeCalendarPhrases(question) {
+  return question
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(calendarPhrases(), (match, qualifier, unit) => {
+      const period = localPeriod(qualifier + ' ' + unit, true);
+      if (!period) return match;
+      const prefix = match.slice(0, match.indexOf(qualifier));
+      return prefix + (period.startsWith('last_') ? period.replace('_', ' ') : 'this ' + period);
+    });
+}
+
+// Resolve explicit relative calendar phrases before falling back to a shop
+// default. Bare "kal" can refer to either yesterday or tomorrow.
+const ambiguousDay = /(?<![\p{L}\p{M}])(?:kal|कल)(?![\p{L}\p{M}])/u;
+const explicitYesterday = /(?<![\p{L}\p{M}])बीत[ाे] कल(?![\p{L}\p{M}])/u;
+const pastDay =
+  /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|बिका|बिकी|बिके|bika|biki|bikaa|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:क्या|कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
+function completedYesterday(text) {
+  return (
+    explicitYesterday.test(text) ||
+    pastDay.test(text) ||
+    (/^(?:(?:kya|kitn[ai]) (?:tha|thi) kal\b|kal\b.*\b(?:becha|bechi)\b)/.test(text.trim()) &&
+      reportLanguage.combinedSales(text)) ||
+    (/^kal\b/i.test(text.trim()) && reportLanguage.recordedRegisterTotal(text))
+  );
+}
+const translatedDay =
+  /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|heute|aujourd['’]hui|hoje)(?![\p{L}\p{M}\p{N}_-])/gu;
+
+function localPeriod(question, standalone = false, units = new Set()) {
+  const phrase = String(question || '')
+    .normalize('NFC')
+    .toLowerCase();
+  if (standalone) {
+    const selected = reportLanguage.standalone(phrase);
+    if (selected) return selected;
+  } else {
+    for (const unit of reportLanguage.periods(phrase)) units.add(unit);
+  }
+  // German "hier" means here. Preserve French hier (yesterday) and
+  // any explicit date following the German introduction.
+  const calendarPhrase = phrase.replace(/\bhier (?=(?:ist|sind|haben wir|gibt es)\b)/gu, '');
+  for (const [day] of calendarPhrase.matchAll(translatedDay)) {
+    const period = /^(ayer|gestern|hier|ontem)$/.test(day) ? 'yesterday' : 'today';
+    if (standalone && phrase === day) return period;
+    if (!standalone) units.add(period);
+  }
+  if (
+    !standalone &&
+    /\b(?:today|yesterday)s (?:overall|combined|total) /.test(phrase) &&
+    reportLanguage.combinedSales(phrase)
+  )
+    units.add(/\byesterdays /.test(phrase) ? 'yesterday' : 'today');
+  if (!standalone && completedYesterday(phrase)) units.add('yesterday');
+  if (standalone && /^(?:aaj|indru|indraikku|innaikku|आज|இன்று|இன்றைக்கு|இன்னைக்கு)$/u.test(phrase))
+    return 'today';
+  if (standalone && /^(?:netru|बीत[ाे] कल|நேற்று|நேத்து)$/u.test(phrase)) return 'yesterday';
+  if (
+    /\b(?:aaj|aajka|indru|indraikku|innaikku)\b|(?<![\p{L}\p{M}])(?:आज|இன்று|இன்றைய|இன்றைக்கு|இன்னைக்கு)(?![\p{L}\p{M}])/u.test(
+      phrase
+    )
+  )
+    units.add('today');
+  if (/\b(?:netru)\b|நேற்று|நேற்றைய|(?<![\p{L}\p{M}])நேத்து(?![\p{L}\p{M}])/u.test(phrase))
+    units.add('yesterday');
+  if (
+    /\b(?:ippothu|ippo)\b/i.test(phrase) &&
+    /\b(?:sales|turnover|revenue)\b/i.test(phrase) &&
+    !/\b(?:week|month|year|yesterday|past|last|since|versus|previous)\b/i.test(phrase)
+  )
+    units.add('today');
+  const pairs = calendarPhrases();
+  if (standalone && phrase.match(pairs)?.[0] !== phrase) return;
+  for (const [, qualifier, unit] of phrase.matchAll(pairs)) {
+    // English "is" before an unqualified calendar word is not a Hindi date.
+    if (qualifier === 'is' && /^(week|month|year)$/.test(unit)) continue;
+    const previous = /^(?:pich|kad|पिछ|गत|கடந்த)/u.test(qualifier);
+    const period = /^(week|haft|saptah|vaaram|हफ्त|सप्ताह|வார)/u.test(unit)
+      ? 'week'
+      : /^(month|mah|maheen|maatham|महीन|माह|மாத)/u.test(unit)
+        ? 'month'
+        : 'year';
+    units.add((previous ? 'last_' : '') + period);
+  }
+  return units.size === 1 ? [...units][0] : undefined;
+}
+
+// A single calendar activity cannot represent two ranges. Preserve both
+// languages when checking conflicts instead of choosing the first date found.
+function activityPeriod(question, proposed) {
+  const text = question.normalize('NFC').toLowerCase();
+  const units = new Set();
+  localPeriod(text, false, units);
+  for (const [, day, qualifier, unit] of text.matchAll(
+    /\b(?:(today|yesterday)|(this|last|previous|current)\s+(week|month|year))\b/g
+  ))
+    units.add(day || (/last|previous/.test(qualifier) ? 'last_' : '') + unit);
+  // "Between cashiers" is a grouping, not a temporal boundary.
+  // Calendar aliases already contributed their unit above. A complete
+  // start-of-day phrase is not an arbitrary "since" cutoff. Keep all
+  // other qualifiers, including another day or explicit clock time.
+  // "So far" only closes an explicit current day. Preserve any start
+  // qualifier or conflicting period for the ambiguity checks below.
+  const currentDay = units.size === 1 && units.has('today');
+  const calendarText =
+    currentDay &&
+    !/\d{1,2}[:h]\d{2}|\b(?:ab|nach|de|a) (?:las |den )?\d|\b(?:tarde|noche|mittag|abend|vormittag)\b/u.test(
+      text
+    )
+      ? text.replace(/\b(?:hasta\s+ahora|bis\s+jetzt)(?=\s*[.!?]*\s*$)/u, '')
+      : text;
+  const dates = calendarText
+    .replace(
+      /\bdepuis\s+le\s+début\s+de\s+la\s+journée(?:\s+aujourd['’]hui)?(?=\s*[.!?]*\s*$)/u,
+      ''
+    )
+    .replace(
+      /\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,
+      ''
+    );
+  if (ambiguousDay.test(text) && !completedYesterday(text)) return;
+  if (
+    /\b(?:desde|hasta|depuis|seit|bis|avant-hier|anteayer|vorgestern|anteontem|demain|morgen|kal se|kal tak)\b|mañana|amanhã|कल तक|परसों/u.test(
+      dates
+    )
+  )
+    return;
+  if (
+    units.size > 1 ||
+    /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|(?<![\p{L}\p{M}])நாளை|कल से|से आज तक/u.test(
+      dates
+    )
+  )
+    return;
+  if (
+    !units.size &&
+    /\b(?:ippothu|ippo)\b|தற்போது/iu.test(text) &&
+    !/\b(?:week|month|year|last|previous|versus)\b|கடந்த|மாதம்|வாரம்|ஆண்டு/u.test(text)
+  )
+    return 'today';
+  if (!units.size) return proposed;
+  const [unit] = units;
+  return /^(today|yesterday)$/.test(unit)
+    ? unit
+    : unit.startsWith('last_')
+      ? unit.replace('_', ' ')
+      : 'this ' + unit;
+}
+
 function periodFrom(question, requested, fallback = 'today') {
   if (PERIODS.has(requested)) return requested;
+  const comparisonPeriod = adjacentCalendarPeriods(question);
+  if (comparisonPeriod) return comparisonPeriod;
+  const localized = localPeriod(question);
+  if (localized) return localized;
   const text = String(question || '').toLowerCase();
   const match = text.match(
     /\b(today|yesterday|(?:(this|last|previous)\s+)?(week|month|year)(?:ly)?)\b/
@@ -45,10 +220,588 @@ function dateRange(period, timezone = 'UTC', at = new Date()) {
   return { start_date: start.toDate(), end_date: end.toDate() };
 }
 
-function intentFrom(question) {
+const rankQuantity =
+  '([+-]?\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)';
+const rankAdjective = '(?:largest|highest(?:[ -]value)?|biggest)';
+const receiptNoun =
+  '(?:(?:cash|upi|(?:(?:credit|debit)[ -])?card)[ -](?:only[ -])?)?(?:sales|bills|receipts)\\b(?!\\s+(?:items?|products?|people|reps?|staff|days?|outlets?|categories|channels?)\\b)';
+const topReceipts = new RegExp(
+  '\\btop\\s+' + rankQuantity + '\\s+(?:' + rankAdjective + '\\s+)?' + receiptNoun,
+  'i'
+);
+const highestReceipts = new RegExp(
+  '(?:^|\\s)' + rankQuantity + '\\s+' + rankAdjective + '\\s+' + receiptNoun,
+  'i'
+);
+const recentList = new RegExp(
+  '^(?:(?:please|can you|could you|show me|give me|show|give|list|get|display|the)\\s+)*' +
+    '(?:(?:last|latest|most recent|recent)\\s+' +
+    rankQuantity +
+    '|' +
+    rankQuantity +
+    '\\s+(?:latest|most recent|recent|last))\\s+(sales|receipts|bills|transactions)' +
+    '(?:\\s+(?:for |from )?(today|yesterday|all[ -]time|(?:this|last|previous) (?:week|month|year)))?[?!.]*$',
+  'i'
+);
+// Normalize only a complete read request. Unrecognized filters, reverse order,
+// extra actions and conflicting date windows must survive the anchored match.
+function receiptListText(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .replace(
+      /^(?:(?:please|can you|could you|would you|can i|could i|let me|see|check|pull up|bring up|fetch|view|display|show(?: me)?|give(?: me)?|list|get|the) )+/,
+      ''
+    )
+    .replace(/,? please$/, '')
+    .replace(
+      /,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) (?:the )?(?:latest|newest)|top to bottom|show me now|sabse naye pehle dikhao)$/,
+      ''
+    )
+    .replace(
+      /,? (?:dikha do|dikhao|dikhayiye|kattunga|kaattunga|காட்டு|kattudungal|show panna)$/,
+      ''
+    )
+    .replace(/^kal ke upar se /, 'yesterday latest ')
+    .replace(/^kal ke (?:sabse )?/, 'yesterday ')
+    .replace(/^(?:netru|nethu|நேற்று) /, 'yesterday ')
+    .replace(/^(?:indru|innaiku|இன்று) /, 'today ')
+    .replace(/^(today |yesterday )?(?:kadaisi|கடைசி) /, '$1last ')
+    .replace(/\bpichle /, 'last ')
+    .replace(/\b(?:sales? )?(receipts?|bills?)\b/, '$1')
+    .replace(/\bdo receipts$/, '2 receipts');
+  const leading =
+    /^(today|yesterday|(?:this|last|previous) (?:week|month|year))(?:['’]s)? (.+)$/.exec(text);
+  return leading ? leading[2] + ' from ' + leading[1] : text;
+}
+
+// Only remove a single payment qualifier attached to a receipt noun.
+// The complete remaining request must independently describe a receipt read.
+const receiptMethod = '(?:cash|upi|(?:(?:credit|debit)[ -])?card)';
+const qualifiedReceipt = new RegExp(
+  '\\b' +
+    receiptMethod +
+    '[ -](?:only[ -])?(?=(?:sales?|transactions?|receipts?|bills?)\\b)' +
+    '|\\b(sales?|transactions?|receipts?|bills?)\\s+(?:paid\\s+)?(?:by|in|via|with|using)\\s+' +
+    receiptMethod +
+    '(?: only)?\\b',
+  'i'
+);
+function recentRequest(question) {
+  // A print confirmation is a different ordering from a checkout. Only
+  // unqualified outlet lookups can use this queue (no "my" or named till).
+  const request = question
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(
+      /^(?:please )?(?:(?:can|could|would) you )?(?:show(?: me)?|view|open|find|pull up|which was|what was) /,
+      ''
+    );
+  const printed = require('./ai-assist-receipt-language').printedLookup.exec(request);
+  if (printed) return { count: '1', single: true, printed: true, period: printed[1] };
+  if (require('./ai-assist-receipt-language').operation(question) === 'view') {
+    // Only undated lookups may inherit a prior report or search all time.
+    const period = request.match(/\b(today|yesterday)\b/)?.[1] || localPeriod(question);
+    return { count: '1', single: true, ...(period ? { period } : {}) };
+  }
+  // The short possessive asks for a figure. Keep explicit lists and reports.
+  if (/^(?:today|yesterday)['’]s\s+sales[?!.]*$/i.test(question.trim())) return null;
+  const plain = question.replace(qualifiedReceipt, (_, noun) => noun || '');
+  return receiptLookup(plain);
+}
+
+function receiptLookup(question) {
+  // A trailing refusal narrows a lookup to read-only. Keep the full request
+  // for the anchored matcher when the user adds any other instruction.
+  const lookup = question.replace(
+    /[\s,]+(?:no (?:refunds?|returns?|changes?|edits?)|without (?:changing|editing|refunding) (?:it|anything))(?: please)?[.!?]*$/i,
+    ''
+  );
+  const window =
+    '(today|yesterday|this (?:week|month|year)|(?:last|previous) (?:week|month|year)|all[ -]time)';
+  const single = new RegExp(
+    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|read me|what was|what is)\\s+)*(?:(?:the )?details (?:of|for) )?(?:(?:the|our)\\s+)?(?:last|latest|most recent)\\s+(?:sales?|bill|receipt|invoice|transaction)(?: (?:that )?we (?:made|recorded|processed))?(?:\\s+(?:details|breakdown|summary))?(?:\\s+(?:for |from )?' +
+      window +
+      ')?[?.!]*$',
+    'i'
+  ).exec(lookup.trim());
+  if (single) return { count: '1', single: true, period: single[1] };
+  const noun = '(?:sales(?: transactions| report)?|transactions|receipts|bills)';
+  const prefix = '^(?:(?:please|show me|give me|show|give|list|display|get|all|the)\\s+)*';
+  const dated =
+    new RegExp(prefix + noun + '\\s+(?:(?:for|from)\\s+)?' + window + '[?!.]*$', 'i').exec(
+      question.trim()
+    ) ||
+    new RegExp(prefix + window + "(?:'s|’s)?\\s+" + noun + '[?!.]*$', 'i').exec(question.trim());
+  if (dated) return { period: dated[1], periodList: true };
+  // A list without dates inherits the report window in the active conversation.
+  if (
+    /^(?:please\s+)?(?:(?:show(?: me)?|give me|list|display)\s+(?:(?:all|the|all the)\s+)?|all\s+(?:the\s+)?)(?:sales(?: transactions)?|transactions|receipts|bills)[?!.]*$/i.test(
+      question.trim()
+    )
+  )
+    return { periodList: true };
+  const normalized = receiptListText(question);
+  const one =
+    /^(?:last|latest|most recent) (?:receipt|bill|sale|transaction)(?: from (today|yesterday|(?:this|last|previous) (?:week|month|year)))?$/.exec(
+      normalized
+    );
+  if (one) return { count: '1', single: true, period: one[1] };
+  // A plain read command with an explicit limit uses the same newest-first
+  // ordering as Sales History. Do not infer a read from a bare item quantity.
+  const read = /^(?:please )?(?:show|give|list|display|fetch|get|view|pull up)\b/i.test(
+    question.trim()
+  );
+  const match =
+    recentList.exec(normalized) ||
+    (read && /^\d+ (?:receipts|bills|transactions)\b/.test(normalized)
+      ? recentList.exec('latest ' + normalized)
+      : null);
+  return match && { count: match[1] || match[2], period: match[4] };
+}
+// A partial list request must not become printer help, a single receipt,
+// or an unrelated aggregate. Offer explicit, read-only alternatives.
+function receiptListChoice(question) {
+  const text = question.normalize('NFC').toLowerCase();
+  // A completed checkout and a print job have different ordering. Receipt
+  // history alone cannot establish which bill physically printed last.
+  if (
+    /\b(?:show|find|see|view|details|which|look up)\b/.test(text) &&
+    /\b(?:last|latest|most recent) (?:printed (?:sales? )?(?:receipt|invoice|bill)|(?:sales? )?(?:receipt|invoice|bill) (?:(?:that )?(?:we|i|you) |that was |was )?printed)\b/.test(
+      text
+    ) &&
+    !/\b(?:layout|designer|template|logo|paper|settings|why|failed|refund|void|edit|supplier|purchase|reprint)\b/.test(
+      text
+    )
+  ) {
+    return {
+      clarification:
+        'I can look up a sale by receipt number. The most recent sale may differ from the last receipt printed. Which bill would you like to see?',
+      suggestions: ['Show the latest recorded sale', 'Show my last 5 sales'],
+    };
+  }
+  if (
+    /\b(?:print\w*|paper|designer|layout|settings?|template|logo|header|footer|rolls?|copies|refund\w*|returns?|edit|delete|cancel\w*|void|send|email|export|download|highest|lowest|biggest|largest|top \d+|rank\w*|profit|average|compare|sum|total|payments?|purchase\w*|supplier\w*|expense\w*|unpaid|outstanding|overdue|how many)\b/.test(
+      text
+    )
+  )
+    return;
+  const count =
+    /(?:^|\s)([1-9]\d?|100)\s+(?:(?:most recent|latest|last|recent|newest)\s+)?(?:sales? )?(?:receipts|bills|transactions)\b/.exec(
+      text
+    );
+  if (!count || text.match(/\d+/g)?.length !== 1) return;
+  const n = Number(count[1]);
+  return {
+    clarification:
+      'Which period should I use for the latest ' +
+      n +
+      ' receipts? These choices include all sales in this outlet. You can also specify a different filter.',
+    suggestions: ['today', 'yesterday', 'all time'].map(
+      (period) => 'Show last ' + n + ' receipts from ' + period
+    ),
+    pendingReceiptCount: n,
+  };
+}
+
+function rankedBillCount(question) {
+  return (topReceipts.exec(question) || highestReceipts.exec(question))?.[1];
+}
+
+function marginMetric(text) {
+  if (earningsRatio(text)) {
+    const basis = expenseBasis(text);
+    if (basis === 'gross_profit') return 'gross_margin';
+    if (basis === 'profit') return 'net_margin';
+  }
+  if (/\bgross(?: profit)? margins?\b/i.test(text)) return 'gross_margin';
+  if (/\bmargins?\b/i.test(text)) return 'net_margin';
+  return null;
+}
+
+function marginValue(profit, metric) {
+  const earnings = metric === 'gross_margin' ? profit?.gross_profit : profit?.net_profit;
+  return profit?.cost_reliable === true &&
+    Number.isFinite(earnings) &&
+    Number.isFinite(profit.revenue) &&
+    profit.revenue > 0
+    ? Number(((earnings / profit.revenue) * 100).toFixed(2))
+    : null;
+}
+
+function investigatesSalesChange(question) {
   const text = String(question || '').toLowerCase();
   if (
-    /\bwhat can (?:you|ask posnic) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
+    /\b(?:sku|product|item|cashier|employee|category|channel|customer|profit|margin|branch|outlet)s?\b/.test(
+      text
+    )
+  )
+    return false;
+  return (
+    /\b(?:why|explain|investigate|reason|cause|what drove)\b/.test(text) &&
+    /\b(?:sales|revenue|takings)\b/.test(text) &&
+    /\b(?:down|up|lower|higher|change[ds]?|declin\w*|decreas\w*|increas\w*|dropp?\w*|fall\w*|fell|rose|ris\w*|growth|grew)\b/.test(
+      text
+    )
+  );
+}
+
+// Only consume filters the posted-receipt query can apply. Leave
+// employees, suppliers and products to their respective reports.
+function receiptCountRequest(question) {
+  const text = String(question || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  const periods =
+    text.match(
+      /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|(?:last|past|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}|all[ -]time|lifetime|since opening)\b/g
+    ) || [];
+  if (periods.length > 1) return false;
+  const request = text
+    .replace(periods[0] || '', '')
+    .trim()
+    .replace(/ (?:for|in|on)(?: the)?$/, '');
+  return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:(?:cash|upi|(?:credit |debit )?card) )?(?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(
+    request
+  );
+}
+
+function intentFrom(question) {
+  if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
+  if (reportLanguage.tradingWindow(question)) return 'unknown';
+  const timedMeasure = reportLanguage.salesHours(question);
+  if (timedMeasure) return timedMeasure.intent;
+  if (reportLanguage.receiptHours(question)) return 'receipt_average';
+  if (require('./ai-assist-stock-window').parse(question)) return 'no_sale_items';
+  const ratio = reportLanguage.productProfitRatio(question);
+  if (ratio) return ratio === 'clarify' ? 'unknown' : ratio;
+  if (reportLanguage.revenueRanking(question)) return 'product_revenue';
+  if (reportLanguage.rankingHours(question) || reportLanguage.unitsLeader(question))
+    return 'top_items';
+  const inventory = reportLanguage.inventoryIntent(question);
+  if (inventory) return inventory;
+  const average = reportLanguage.averageIntent(question);
+  if (average) return average;
+  if (receiptCountRequest(question)) return 'recorded_total';
+  if (reportLanguage.openEndedSales(question)) return 'unknown';
+  if (
+    reportLanguage.combinedSales(question) &&
+    (!ambiguousDay.test(question.toLowerCase()) || activityPeriod(question, null))
+  )
+    return 'recorded_total';
+  if (require('./ai-assist-discount-trend').matches(question)) return 'daily_discounts';
+  if (require('./ai-assist-refund-trend').matches(question)) return 'daily_refunds';
+  if (require('./ai-assist-profit-opportunities').matches(question)) return 'profit_opportunities';
+  const promotion = require('./ai-assist-promotion-review').detect(question);
+  if (promotion) return promotion;
+  const grouping = require('./ai-assist-report-capabilities').salesGrouping(question);
+  if (grouping) return grouping;
+  if (require('./ai-assist-sales-forecast').matches(question)) return 'sales_forecast';
+  if (require('./ai-assist-business-health').matches(question)) return 'business_health';
+  if (require('./ai-assist-business-review').matches(question)) return 'business_review';
+  if (require('./ai-assist-purchase-budget').matches(question)) return 'purchase_budget';
+  if (require('./ai-assist-profit-drivers').matches(question)) return 'comparison';
+  if (require('./ai-assist-monthly-sales').weekly(question)) return 'weekly_sales';
+  if (require('./ai-assist-monthly-sales').matches(question)) return 'monthly_sales';
+  const stockAcross = require('./ai-assist-branch-stock').intentFrom(question);
+  if (stockAcross) return stockAcross;
+  if (
+    !/\b(?:products?|items?|employees?|customers?|branches|compare|versus|vs|change|why|how to|how do|email|send|schedule|weekly|monthly|daily)\b/i.test(
+      question
+    )
+  ) {
+    if (
+      /\b(?:financial (?:performance|overview|summary|report|health)|profit and loss|p&l|gross and net profits?)\b/i.test(
+        question
+      )
+    )
+      return 'financial_summary';
+    if (/\bgross profits?\b/i.test(question) && !/\bmargins?\b/i.test(question))
+      return 'gross_profit';
+  }
+  if (require('./ai-assist-settlements').matches(question)) return 'settlement_review';
+  // A comparison between directions of cash flow is one statement, while
+  // a comparison between periods needs the separate comparison workflow.
+  const cashSubject = question.replace(
+    /\b(?:cash|money)\s+in\s+(?:versus|vs\.?|against|and)\s+(?:cash|money)\s+out\b/gi,
+    'cash flow'
+  );
+  if (
+    /\bcash\s*flows?\b/i.test(cashSubject) &&
+    !/\b(?:forecast\w*|predict\w*|project\w*|next|future|compare|versus|vs|why|how to|explain|what is a|schedule|send|email|daily|weekly|monthly|by|staff|branches|employees|customers)\b/i.test(
+      cashSubject
+    )
+  )
+    return 'cash_flow';
+  const bottomLine =
+    /\b(?:earn(?:ed|ings)?|made|profit|left over|keep|kept)\b/i.test(question) &&
+    /\b(?:after|less|minus|subtract(?:ing)?|deduct(?:ing)?|took out|taking out|once)\b/i.test(
+      question
+    ) &&
+    /\b(?:cogs|cost of (?:goods|sales)|product costs?)\b/i.test(question) &&
+    /\b(?:expenses?|overheads?)\b/i.test(question);
+  const basis = expenseBasis(question);
+  if (basis) {
+    if (basis === 'financial_summary') return basis;
+    if (/\b(?:compare|comparison|versus|vs|previous period)\b/i.test(question)) return 'comparison';
+    if (earningsRatio(question)) return basis === 'gross_profit' ? 'gross_margin' : 'net_margin';
+    return basis;
+  }
+  if (
+    bottomLine &&
+    !/\b(?:before|gross|margin|compare|versus|vs|why|forecast|next|employee|cashier|supplier|category|branch|item|by|excluding|without)\b|[%₹$]/i.test(
+      question
+    )
+  )
+    return 'profit';
+
+  if (
+    /\b(?:recommend\w*|suggest\w*|identify|which|find|show|list)\b/i.test(question) &&
+    /\b(?:clearance|promotions?|promote|promotional offers?)\b/i.test(question) &&
+    /\b(?:clearance|products?|items?|skus?|inventory|stock)\b/i.test(question) &&
+    !/\b(?:create|apply|activate|start|schedule|send|email|customers?|categories|campaigns?|expired|expiring|expiry|budget|profits?|revenue|compare|sales|weekly|monthly)\b|[%₹$]/i.test(
+      question
+    )
+  )
+    return 'clearance_review';
+  const register = require('./ai-assist-registers').intentFrom(question);
+  if (register) return register;
+  const accounts = require('./ai-assist-open-accounts').intentFrom(question);
+  if (accounts) return accounts;
+  const spending = require('./ai-assist-spending').intentFrom(question);
+  if (spending) return spending;
+  const activity = require('./ai-assist-staff-activity').intentFrom(question);
+  if (activity) return activity;
+  const review = require('./ai-assist-reversal-review').intentFrom(question);
+  if (review) return review;
+  if (require('./ai-assist-customer-matches').matches(question)) return 'customer_matches';
+  if (
+    /\b(?:cashiers?|employees?|staff|salespeople|salesperson|team)\b/i.test(question) &&
+    !/\b(?:how to|can i|enable|change|set|apply|create|give me|allow|limit|permission|commission|salary|wages?|attendance)\b/i.test(
+      question
+    )
+  ) {
+    if (
+      /\bdiscount(?:ed|ing|s)?\b/i.test(question) &&
+      /\b(?:most|patterns?|analyse|analyze|compare|report|breakdown|by|rank|frequency|trend|summary)\b/i.test(
+        question
+      )
+    )
+      return 'employee_discounts';
+    if (
+      /\bproductivity\b|\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bcompar(?:e|ing|ison)\b.*\bperformance\b|\bperformance comparison\b/i.test(
+        question
+      )
+    )
+      return 'cashier_comparison';
+  }
+  const debt = require('./ai-assist-receivables').intentFrom(question);
+  if (debt) return debt;
+  const trend = require('./ai-assist-customer-trends').intentFrom(question);
+  if (trend) return trend;
+  if (require('./ai-assist-customer-ranking').matches(question)) return 'customer_ranking';
+  const visits = require('./ai-assist-customer-visits').visitIntent(question);
+  if (visits) return visits;
+  if (
+    /\b(?:products?|items?|skus?)\b/i.test(question) &&
+    !/\b(?:why|how to|forecast|increase|decrease|adjust|change|set|target|category|supplier|employee|customer|except|excluding)\b/i.test(
+      question
+    )
+  ) {
+    if (
+      /\b(?:sold|sell|selling|making|made|at)\s+(?:at )?(?:a )?loss\b|\b(?:loss-making|unprofitable|negative (?:gross )?profit)\b/i.test(
+        question
+      )
+    )
+      return 'product_loss';
+    if (
+      /\b(?:highest|top|best|largest)\b/i.test(question) &&
+      /\b(?:gross |profit )?margins?\b/i.test(question) &&
+      !/\b(?:net|lowest|least)\b/i.test(question)
+    )
+      return 'product_margin';
+  }
+  if (
+    /\b(?:salesperson|salespeople|cashiers?|employees?|sales rep|staff member)\b/i.test(question) &&
+    /\b(?:top|best(?:[ -]performing)?|highest sales|most revenue|sold (?:the )?most)\b/i.test(
+      question
+    ) &&
+    !/\b(?:profit|margin|commission|items|bills|units|growth|lowest|worst|cash|card|upi|credit|transactions|quantity)\b/i.test(
+      question
+    )
+  )
+    return 'employee_ranking';
+  if (
+    /\b(?:products?|items?|skus?)\b/i.test(question) &&
+    /\b(?:most profitable|highest (?:gross )?profit|top (?:gross )?profit|most (?:gross )?profit|profitab(?:le|ility))\b/i.test(
+      question
+    ) &&
+    !/\b(?:margins?|least|lowest|why|increase|decrease|how to)\b/i.test(question)
+  )
+    return 'product_profit';
+  if (
+    /\b(?:(?:employee|cashier|staff|team) sales performance|(?:sales|revenue) (?:by|per|for each) (?:employee|cashier|staff member)|(?:team|staff) sales breakdown)\b/i.test(
+      question
+    ) &&
+    !/\b(?:profit|commission|margin|cash|credit|card|upi|hourly|daily|compare|versus)\b/i.test(
+      question
+    )
+  )
+    return 'employee_performance';
+  const asksAboutOutlets = /\b(?:branch(?:es)?|outlets?|locations?|stores?)\b/i.test(question);
+  if (
+    asksAboutOutlets &&
+    /\b(?:fewest|least|lowest number of) (?:recorded |completed )?(?:bills|transactions|receipts|checkouts)\b/i.test(
+      question
+    )
+  )
+    return 'outlet_bill_ranking';
+  if (
+    asksAboutOutlets &&
+    /\b(?:perform(?:ing|ed|s)? (?:poorly|worst)|underperform\w*|worst[ -]performing|weakest|lowest (?:recorded )?(?:sales|revenue)|least revenue)\b/i.test(
+      question
+    ) &&
+    !/\b(?:profit|margin|growth|transactions|target|inventory|costs?)\b/i.test(question)
+  )
+    return 'outlet_sales_ranking';
+  const byWeekday = /\b(?:days? of (?:the )?week|weekdays?|day[- ]of[- ]week)\b/i.test(question);
+  const byTraffic =
+    /\b(?:busiest|busy|most (?:transactions|receipts|bills|checkouts)|rush)\b/i.test(question) &&
+    /\b(?:hours?|hourly|times? of (?:the )?day)\b/i.test(question);
+  if ((byWeekday && /\b(?:revenue|sales|takings|grossing)\b/i.test(question)) || byTraffic) {
+    if (
+      /\b(?:cash|upi|credit|card|employee|cashier|items?|products?|category|profit|customers?|average|forecast|excluding|except|across|all time|lifetime)\b/i.test(
+        question
+      )
+    )
+      return 'unknown';
+    return byTraffic ? 'busy_hours' : 'weekday_sales';
+  }
+  if (investigatesSalesChange(question) || adjacentCalendarPeriods(question)) return 'comparison';
+  const text = String(question || '').toLowerCase();
+  if (
+    /\b(?:average|avg|mean)\b/.test(text) &&
+    /\b(?:sales?|receipts?|bills?|transactions?|order value|takings|revenue)\b/.test(text) &&
+    !/\b(?:how (?:to|do i|can i)|items?|products?|customers?|profit|tax|discount|price|units?|hourly|per hour)\b/.test(
+      text
+    )
+  ) {
+    if (/\b(?:daily|per day|each day|a day)\b/.test(text)) return 'daily_sales_average';
+    if (/\b(?:receipts?|bills?|transactions?|order value|per sale)\b/.test(text))
+      return 'receipt_average';
+    return 'sales_averages';
+  }
+  if (
+    /\b(which|what) day\b|\b(best|top|highest)[ -](selling |grossing |sales )?day\b/.test(text) &&
+    /\b(largest|biggest|maximum|highest|best|top|most)\b/.test(text) &&
+    /\b(sales|revenue|takings)\b/.test(text)
+  )
+    return 'peak_sales_day';
+  if (
+    /\b(?:business|shop|store|outlet)\s+(?:performance|overview|doing|performing)\b/.test(text) &&
+    !/\b(?:how to|all outlets|all stores|across|compare|customer|employee)\b/.test(text)
+  )
+    return 'business_performance';
+  if (/\b(?:inventory|stock) (?:health|overview)\b/.test(text)) return 'inventory_health';
+  if (
+    /\bcategor(?:ies|y)\b/.test(text) &&
+    /\b(?:revenue|turnover|takings|sales)\b/.test(text) &&
+    !/\b(?:expenses?|profits?|margins?|purchases?|customers?|employees?|cashiers?|branches|outlets|suppliers?|how to|edit|change|create|delete|discount|compare|only|filter|refund|return|send|schedule|email|cancel|remove|update|forecast|predict|export|cash|upi|card)\b/.test(
+      text
+    ) &&
+    /\b(?:which|rank|share|contribute|breakdown|by|per|each|highest|top|most|pareto|concentration)\b/.test(
+      text
+    )
+  )
+    return 'category_performance';
+  const product = /\b(?:items?|products?|skus?)\b/.test(text);
+  if (
+    product &&
+    /\b(?:worst[- ]sell(?:ing|ers?)|sell(?:s|ing)? (?:the )?(?:worst|least)|sold (?:the )?(?:fewest|least)|fewest (?:units|pieces) sold|lowest[- ]selling)\b/.test(
+      text
+    ) &&
+    !/\b(?:revenue|profit|margin|price|amount|value|how to)\b/.test(text)
+  )
+    return 'slow_items';
+  const salesRanking =
+    /\b(?:most|highest|greatest|largest|maximum|top)\s+(?:unit\s+)?sales\b|\b(?:sell|sells|selling|sold)\s+(?:the\s+)?(?:most|best)\b|\bmost\s+(?:units|pieces)(?:\s+sold)?\b|\b(?:highest|largest|maximum|greatest)\s+(?:quantity|units|pieces)\s+sold\b|\bbest[- ]selling\b/.test(
+      text
+    );
+  if (product && salesRanking && !/\b(?:how to|how do i|how can i)\b/.test(text)) {
+    if (/\b(?:revenue|profit|value|amount|margin|price)\b/.test(text)) return 'unknown';
+    return 'top_items';
+  }
+  if (
+    /\bgst\b/.test(text) &&
+    /\b(?:reports?|summary|breakdown|statement|overview)\b/.test(text) &&
+    !/\b(?:file|submit|send|schedule|configure|enable|pay|record|update|change|set|how|compare|gstr|customers?|suppliers?|items?|products?)\b/.test(
+      text
+    )
+  )
+    return 'tax_payable';
+  // A liability question asks for the existing Tax Payable report, including purchase credits.
+  if (
+    !/^(?:please )?(?:pay|record|send|add|set|change|edit|how to)\b/.test(text.trim()) &&
+    /\b(?:tax(?:es)?|gst|vat)\b/.test(text) &&
+    /\b(?:payable|owed|owe|due|(?:needs?|have|has) to pay|to be paid)\b/.test(text)
+  )
+    return 'tax_payable';
+  if (recentRequest(text)) return 'recent_sales';
+  if (rankedBillCount(text)) return 'top_bills';
+  if (
+    /\b(?:which|what) hour\b|\b(?:peak|best|highest|maximum|max)(?:[ -]grossing)? sales hour\b/.test(
+      text
+    ) &&
+    /\b(?:peak|best|highest|maximum|max|most)\b/.test(text) &&
+    /\b(?:sales?|revenue|takings)\b/.test(text)
+  )
+    return 'peak_sales_hour';
+  // A qualified product value request cannot safely fall back to a single bill.
+  if (
+    product &&
+    /\b(?:highest|greatest|largest|biggest|most|top|maximum)\b/.test(text) &&
+    /\b(?:revenue|turnover|sales (?:amount|value))\b/.test(text)
+  )
+    return 'unknown';
+  if (
+    /\b(?:products?|items?|skus?)\b/.test(text) &&
+    /\b(?:highest|greatest|largest|maximum|biggest) (?:number of (?:sales|unit sales|units|pieces)|sales (?:volume|quantity)|quantity sold|unit sales)\b/.test(
+      text
+    ) &&
+    !/\b(?:amount|value|price|profit|revenue|turnover|bills?|transactions?|receipts?|by|for|branch|outlet|category|employee|cashier|excluding|except|only|purchase|returns?)\b/.test(
+      text
+    )
+  )
+    return 'top_items';
+  if (
+    /\b(largest|biggest|max(?:imum)?|highest)\b/.test(text) &&
+    /\b(sales?|bills?|receipts?|transactions?|checkouts?)\b/.test(text)
+  )
+    return 'largest_bill';
+  if (
+    /\b(?:net|gross) (?:cash|upi|(?:(?:credit|debit) )?card) (?:payments?|collections?|takings)\b/.test(
+      text
+    ) ||
+    /\bhow much (?:cash|upi|(?:(?:credit|debit) )?card)(?: (?:payment|money))? (?:did (?:we|i) (?:collect|receive)|was (?:collected|received))\b/.test(
+      text
+    )
+  )
+    return 'tender_collections';
+  if (
+    /\btotal\s+(?:cash|upi|(?:(?:debit|credit)[ -])?card)(?:-only)?\s+(?:sales|takings|revenue)\b/.test(
+      text
+    ) &&
+    !/\b(?:tax|profit|margin|percentage|percent|share)\b/.test(text)
+  )
+    return 'recorded_total';
+
+  if (
+    /\bwhat can (?:you|AI Assist) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
       text
     )
   )
@@ -57,18 +810,56 @@ function intentFrom(question) {
     return 'refund_help';
   // Questions about measured results are reports, not workflow instructions.
   if (/^\s*(?:please\s+)?how (?:much|many)\b/.test(text)) {
-    if (/\b(?:profit|margin|expenses?)\b/.test(text)) return 'profit';
-    if (/\b(?:sales?|sold|sell|revenue|takings)\b/.test(text)) return 'sales';
+    if (marginMetric(text)) return marginMetric(text);
+    if (/\bprofit\b/.test(text)) return 'profit';
+    if (/\b(?:sales?|sold|sell|revenue|takings)\b/.test(text))
+      return allTime.test(text) ? 'recorded_total' : 'sales';
   }
   // Workflow questions belong to approved product guidance even when their
   // wording mentions a report metric or a supported write action.
   if (
-    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text)
+    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text) ||
+    /\b(?:why|what|when) (?:should|must|do) (?:i|we) (?:record|enter|check|count|save|reconcile)\b/.test(
+      text
+    )
   ) {
     if (/receipt|printer/.test(text)) return 'receipt_help';
     if (/offline|internet/.test(text)) return 'offline_help';
     return 'unknown';
   }
+  if (
+    /^(?:(?:please|can you|could you)\s+)*(?:download|export|give|show|generate|i (?:want|need))\b/.test(
+      text
+    ) &&
+    /\bsales? report\b/.test(text) &&
+    !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
+  )
+    return 'recorded_total';
+  if (
+    /^(?:kitn[ai] )?(?:total|overall) (?:sales|revenue|turnover)(?: hui| hua)? (?:aaj|kal) (?:sab|sabhi|saare) (?:payment )?(?:methods|modes) (?:mein |ko )?mila (?:ke|kar)[?!.]*$/.test(
+      text
+    ) &&
+    activityPeriod(text, null)
+  )
+    return 'recorded_total';
+  // Only an unfiltered aggregate can skip the planner. Named employees,
+  // tender filters, comparisons and product qualifiers need their own reports.
+  if (
+    /^(?:(?:please|can you|could you|would you)\s+)*(?:add\s+up|sum(?:\s+up)?|total\s+up)\s+(?:all\s+)?(?:(?:our|the)\s+)?(?:sales|receipts|takings|revenue)(?:\s+(?:for\s+)?(?:today|yesterday|(?:the\s+)?(?:this|last|previous)\s+(?:week|month|year)))?[?.!]*$/.test(
+      text
+    )
+  )
+    return 'recorded_total';
+  const namedReport = text.match(
+    /^(?:(?:please|can you|could you)\s+)*(?:download|export|show|give|generate)\s+(?:(?:me|the|full|a|an)\s+)*(item|product|category|payment)(?: sales)? report\b/
+  );
+  if (namedReport)
+    return {
+      item: 'top_items',
+      product: 'top_items',
+      category: 'category_performance',
+      payment: 'payment_mix',
+    }[namedReport[1]];
   // Unsupported mutations must not fall through to a similarly named report.
   if (
     /^\s*(?:(?:please|can you|could you)\s+)*(?:delete|cancel|refund|pay|send|email|export|update|change|remove)\b/.test(
@@ -76,7 +867,10 @@ function intentFrom(question) {
     )
   )
     return 'unknown';
-  if (/prepare|create|make|start/.test(text) && /stock count|stocktake|inventory count/.test(text))
+  if (
+    /prepare|create|make|start/.test(text) &&
+    /stock[ -]?count|stock[ -]?tak(?:e|ing)|inventory count/.test(text)
+  )
     return 'stock_count_action';
   if (
     /prepare|create|make|draft/.test(text) &&
@@ -88,7 +882,11 @@ function intentFrom(question) {
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
     return 'campaign_action';
   if (
-    ((/\b(?:prepare|create|make|start)\b/.test(text) && /\bsale\b/.test(text)) ||
+    ((/\b(?:prepare|create|make|start)\b/.test(text) &&
+      (/\bsale\b/.test(text) ||
+        /^(?:please\s+)?(?:prepare|create|make|start)\s+(?:(?:a|one|new|an)\s+)?(?:bill|invoice)\s+(?:for|with|of)\s+/.test(
+          text
+        ))) ||
       /^\s*(?:please\s+)?sell\b/.test(text)) &&
     !/draft|quot(?:e|ation)|report|summary|trend/.test(text)
   )
@@ -105,33 +903,80 @@ function intentFrom(question) {
     )
   )
     return 'promotion_performance';
-  if (/outlets?|branches/.test(text) && /compare|comparison|sales?|revenue|takings/.test(text))
+  if (
+    /\b(?:outlets?|branches|by branch|branch performance)\b/.test(text) &&
+    /compare|comparison|sales?|revenue|takings|performance/.test(text) &&
+    !/\b(?:profit|expenses?|costs?|refunds?|returns?|inventory|stock|staff|employees?|target|commission)\b/.test(
+      text
+    )
+  )
     return 'outlet_comparison';
   if (
     (/hourly|by hour/.test(text) && /sales?|revenue|takings/.test(text)) ||
     /busiest hour|peak hour/.test(text)
   )
     return 'hourly_sales';
-  if (/daily sales|sales by day|day.by.day|sales trend/.test(text)) return 'daily_sales';
-  if (/no.sale items|unsold|not sold|haven.t sold|dead stock/.test(text)) return 'no_sale_items';
+  if (
+    require('./ask-posnic-trends.service').calendarRequest(text) ||
+    /daily sales|sales by day|day.by.day|sales trend/.test(text)
+  )
+    return 'daily_sales';
+  if (
+    /\b(?:stock|inventory)\b/.test(text) &&
+    /\b(?:how (?:many days|long)|days? (?:of|left)|will .+ last|cover(?:age)?|last for)\b/.test(
+      text
+    )
+  )
+    return 'stock_cover';
+  if (
+    /\b(?:excess (?:stock|inventory)|surplus (?:stock|inventory)|overstock(?:ed|ing)?|too much stock)\b/.test(
+      text
+    ) &&
+    !/\b(?:move|transfer|clearance|discount|promote)\b/.test(text)
+  )
+    return 'stock_excess';
+  if (
+    /\b(?:fast[- ]moving|fastest[- ]moving|stock velocity|sales velocity|inventory velocity)\b/.test(
+      text
+    )
+  )
+    return 'stock_velocity';
+  if (/\b(?:dead[- ]stock|dormant (?:stock|inventory))\b/.test(text)) return 'dormant_stock';
+  if (
+    /\b(?:reorder|reordering|purchasing|purchase|replenishment|restocking) quantit(?:ies|y)\b/.test(
+      text
+    ) &&
+    !/\b(?:edit|change|increase|reduce|cancel|delete|transfer)\b/.test(text)
+  )
+    return 'reorder_suggestions';
+  if (
+    /no.sale items|unsold|not sold|haven.t sold/.test(text) ||
+    (/\b(?:products?|items?|skus?)\b/.test(text) &&
+      /\b(?:no sales|zero sales|(?:didn.t|did not) sell|(?:haven.t|have not) moved)\b/.test(text))
+  )
+    return 'no_sale_items';
   if (/slow.moving|slow.sell|slowest.sell|least sold/.test(text)) return 'slow_items';
   if (/category performance|category sales|sales by categor|top categor/.test(text))
     return 'category_performance';
-  if (/customer segment|repeat customer|customer purchase frequency/.test(text))
+  if (
+    /customer segment|customer purchase frequency/.test(text) ||
+    require('./ai-assist-customer-segments').matches(text)
+  )
     return 'customer_segments';
   if (
-    /reorder (?:suggestions?|plan)|demand (?:forecast|plan|estimate)|stock cover|days of stock|should (?:i|we) (?:reorder|restock)|how much.*reorder/.test(
+    /\b(?:what|how much) (?:stock|inventory) (?:will |do )?(?:i|we) need\b|\b(?:predict|forecast|estimate) (?:our |my |the )?(?:stock|inventory) (?:needs?|requirements?)\b|reorder (?:suggestions?|plan)|demand (?:forecast|plan|estimate)|should (?:i|we) (?:reorder|restock)|how much.*reorder/.test(
       text
     )
   )
     return 'reorder_suggestions';
   if (
+    !/\b(?:employees?|cashiers?|salespeople|staff)\b/.test(text) &&
     /compare|comparison|versus|vs\.?|change from|previous period/.test(text) &&
-    /sales?|revenue|profit/.test(text)
+    /sales?|revenue|profit|margin/.test(text)
   )
     return 'comparison';
   if (
-    /payment mix|payment method|cash vs|upi|card payment|customers paid|cash payment percentage/.test(
+    /payment mix|payment method|cash vs|\bupi\b|card payment|customers paid|cash payment percentage/.test(
       text
     )
   )
@@ -145,18 +990,56 @@ function intentFrom(question) {
   )
     return 'receivables';
   if (/tax summary|tax collected|gst(?: was)? collected|sales tax/.test(text)) return 'tax';
-  if (/low stock|low inventory|running low|reorder|restock|stock alert/.test(text))
-    return 'low_stock';
-  if (/profit|margin|cost|expense/.test(text)) return 'profit';
-  if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text)) return 'sales';
+  if (
+    /low stock|low inventory|running low|running out of stock|nearly out of stock|reorder|restock|stock alert/.test(
+      text
+    ) ||
+    (/running out/.test(text) && /products?|items?|inventory|stock/.test(text))
+  )
+    return require('./ai-assist-stock-snapshot').unresolvedThreshold(question)
+      ? 'unknown'
+      : 'low_stock';
+  if (
+    /\b(?:why|investigate|explain)\b/.test(text) &&
+    /\b(?:profit|margin)\b/.test(text) &&
+    /decreas|declin|dropp|fall|down|lower|shrink/.test(text)
+  )
+    return 'comparison';
+  if (marginMetric(text)) return marginMetric(text);
+  // Per-product costs and earnings need a product report, never the outlet's net profit.
+  if (
+    /\b(?:merchandise|products?|items?|skus?)\b/.test(text) &&
+    /\b(?:costs?|profit\w*|earn\w*)\b/.test(text)
+  )
+    return 'unknown';
+  // Match complete words across scripts. An English stem inside a product
+  // name or a verb in another language is not a financial request.
+  if (
+    /(?<![\p{L}\p{M}\p{N}_])(?:profits?|profitability|costs?|costing)(?![\p{L}\p{M}\p{N}_])/u.test(
+      text
+    )
+  )
+    return 'profit';
+  // A shop-wide total cannot answer a question about a particular product.
+  if (product && /\b(?:sales?|sold|revenue|takings)\b/.test(text)) return 'unknown';
+  if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text))
+    return allTime.test(text) ? 'recorded_total' : 'sales';
+  if (
+    /\breceipts?\b/.test(text) &&
+    /\b(?:who|which|rank|compare|count|how many|average|often|highest|lowest|discounts?|prices?|add\s+up|sum|total)\b/.test(
+      text
+    ) &&
+    !/\b(?:print\w*|template|designer|layout|paper|logo|font|header|footer)\b/.test(text)
+  )
+    return 'unknown';
   if (/receipt|printer/.test(text)) return 'receipt_help';
   if (/offline|internet/.test(text)) return 'offline_help';
   if (/return|refund/.test(text)) return 'refund_help';
   return 'unknown';
 }
 
-function money(value) {
-  return Number(value || 0).toFixed(2);
+function money(value, digits = 2) {
+  return Number(value || 0).toFixed(digits);
 }
 
 function answerHelp(intent) {
@@ -183,8 +1066,29 @@ function answerHelp(intent) {
   return answers[intent];
 }
 
-function answerOverview(intent, overview, period) {
+// Explicit dispatch prevents an unhandled capability from inheriting sales
+// metrics, links or permissions when it reaches the overview formatter.
+const overviewIntents = new Set([
+  'sales',
+  'profit',
+  'gross_margin',
+  'net_margin',
+  'tax',
+  'low_stock',
+  'payment_mix',
+  'top_items',
+]);
+const supportsOverview = (intent) => overviewIntents.has(intent);
+
+function answerOverview(intent, overview, period, currency) {
+  if (!supportsOverview(intent)) throw new Error('Unsupported overview report.');
   period = String(period).replace(/_/g, ' ');
+  const monetary = require('../utils/currency').policy(currency);
+  const formatAmount = (value) => money(value, monetary.currencyDigits);
+  const withCurrency = (value) =>
+    [monetary.currencyCode || monetary.currencySymbol, formatAmount(value)]
+      .filter(Boolean)
+      .join(' ');
   const totals = overview?.totals || {};
   const profit = overview?.profit || {};
   const lowStockSummary = overview?.lowStock || {};
@@ -192,22 +1096,47 @@ function answerOverview(intent, overview, period) {
   const topItems = Array.isArray(overview?.topItems) ? overview.topItems : [];
 
   if (intent === 'low_stock') {
-    const preview = lowStock.slice(0, 5).map((item) => ({
+    const preview = lowStock.map((item) => ({
       label: item.name || item.item_name || 'Item',
       value: item.qty ?? item.available_quantity ?? item.quantity ?? 0,
     }));
     const count = Number(lowStockSummary.count ?? lowStock.length);
+    const below = lowStockSummary.belowReorderPoint;
+    const exact = lowStockSummary.atReorderPoint;
+    const comparison = exact ? 'exactly at' : 'below';
+    const title = exact ? 'At reorder point' : 'Below reorder point';
+    const thresholds =
+      lowStock.length > 0 && lowStock.every((item) => Number.isFinite(item.threshold));
     return {
-      answer: count
-        ? `${count} item${count === 1 ? '' : 's'} need attention. The lowest-stock items are shown below.`
-        : 'No low-stock items need attention.',
+      answer:
+        below || exact
+          ? (count
+              ? `${count} product${count === 1 ? ' is' : 's are'} ${comparison} the reorder point right now.`
+              : `No products are ${comparison} the reorder point right now.`) +
+            (count > preview.length ? ' Showing the lowest ' + preview.length + '.' : '')
+          : count
+            ? `${count} item${count === 1 ? ' needs' : 's need'} attention. The lowest-stock items are shown below.`
+            : 'No low-stock items need attention.',
       metrics: preview,
-      link: '#/lowstockitems',
+      link: exact
+        ? '#/lowstockitems/filter/at'
+        : below
+          ? '#/lowstockitems/filter/below'
+          : '#/lowstockitems',
+      presentation: {
+        version: 1,
+        title: below || exact ? title : 'Items requiring attention',
+        columns: thresholds ? ['Product', 'On hand', 'Reorder point'] : ['Product', 'On hand'],
+        rows: preview.map((row, i) =>
+          thresholds ? [row.label, row.value, lowStock[i].threshold] : [row.label, row.value]
+        ),
+        stats: [[below || exact ? title : 'Low-stock products', count]],
+      },
       source: 'Live inventory',
     };
   }
 
-  if (intent === 'profit') {
+  if (['profit', 'gross_margin', 'net_margin'].includes(intent)) {
     if (!overview?.financials) {
       return {
         answer: 'Your role does not have permission to view profit and cost figures.',
@@ -215,10 +1144,63 @@ function answerOverview(intent, overview, period) {
         source: 'Dashboard permissions',
       };
     }
-    const value = profit.net_profit ?? profit.profit ?? profit.amount ?? 0;
+    if (intent !== 'profit') {
+      const label = intent === 'gross_margin' ? 'Gross profit margin' : 'Net profit margin';
+      const value = marginValue(profit, intent);
+      return {
+        answer:
+          value === null
+            ? label + ' requires positive revenue and reliable recorded costs for this period.'
+            : label + ' for ' + period.replace(/_/g, ' ') + ' was ' + value + '%.',
+        metrics: value === null ? [] : [{ label, value: value + '%' }],
+        link: '#/dashboard',
+        source: 'Dashboard profit summary',
+      };
+    }
+    const value = profit.net_profit ?? profit.profit ?? profit.amount;
+    if (Number(profit.cost_missing_sales) > 0 || value == null || !Number.isFinite(Number(value))) {
+      return {
+        answer:
+          Number(profit.cost_missing_sales) > 0
+            ? 'Net profit for ' +
+              period +
+              ' is unavailable because purchase cost is missing on ' +
+              profit.cost_missing_sales +
+              (Number(profit.cost_missing_sales) === 1 ? ' sale.' : ' sales.')
+            : 'Net profit is unavailable for ' + period + '.',
+        metrics: [],
+        link: '#/dashboard',
+        source: 'Dashboard profit summary',
+      };
+    }
+    const complete = [profit.revenue, profit.cogs, profit.expenses].every(
+      (amount) => typeof amount === 'number' && Number.isFinite(amount)
+    );
+    const rows = complete
+      ? [
+          ['Sales revenue', formatAmount(profit.revenue)],
+          ['Cost of goods sold', formatAmount(profit.cogs)],
+        ]
+      : [];
+    if (complete && profit.damage_loss)
+      rows.push(['Damaged returns', formatAmount(profit.damage_loss)]);
+    if (complete && profit.pl_includes_cashbook !== false)
+      rows.push(['Cash book expenses', formatAmount(profit.expenses)]);
     return {
-      answer: `Net profit for ${period} is ${money(value)}.`,
-      metrics: [{ label: 'Net profit', value: money(value) }],
+      answer: `Net profit for ${period} is ${withCurrency(value)}.`,
+      metrics: [{ label: 'Net profit', value: formatAmount(value) }],
+      ...(complete && {
+        presentation: {
+          version: 1,
+          title: 'Profit for ' + period,
+          columns: ['Measure', 'Amount'],
+          stats: [['Net profit', formatAmount(value)]],
+          rows,
+          ...(profit.pl_includes_cashbook === false && {
+            note: 'Cash book expenses are excluded by the outlet setting.',
+          }),
+        },
+      }),
       link: '#/dashboard',
       source: 'Dashboard profit summary',
     };
@@ -231,94 +1213,495 @@ function answerOverview(intent, overview, period) {
         metrics: [],
         source: 'Permission policy',
       };
-    const value = overview?.kpis?.total_tax ?? 0;
+    const value = overview?.kpis?.total_tax;
+    if (!Number.isFinite(value)) throw new Error('The tax summary is incomplete.');
+    const amount = withCurrency(value);
     return {
-      answer: `Tax collected for ${period} is ${money(value)}.`,
-      metrics: [{ label: 'Tax collected', value: money(value) }],
+      answer: `Tax collected for ${period} is ${amount}.`,
+      metrics: [{ label: 'Tax collected', value: amount }],
       link: '#/taxreport',
       source: 'Dashboard tax summary',
     };
   }
 
   if (intent === 'payment_mix') {
-    const rows = (overview?.paymentMix || [])
-      .slice(0, 8)
-      .map((item) => ({ label: item.mode || 'Other', value: `${money(item.pct)}%` }));
+    const rows = (overview?.paymentMix || []).map((item) => ({
+      label: item.mode || 'Other',
+      value: `${money(item.pct)}%`,
+    }));
     return {
       answer: rows.length
         ? `Payment mix for ${period} is shown below.`
         : `No payment data was recorded for ${period}.`,
       metrics: rows,
       link: '#/paymentReport',
+      presentation: {
+        version: 1,
+        title: 'Payment breakdown',
+        columns: ['Payment method', 'Share (%)'],
+        rows: (overview?.paymentMix || []).map((item) => [item.mode || 'Other', item.pct]),
+        chartColumn: 1,
+        composition: true,
+      },
       source: 'Payment report',
     };
   }
 
   if (intent === 'top_items') {
     const rows = topItems.slice(0, 5).map((item) => ({
-      label: item.item_name || item.name || 'Item',
+      label:
+        item.item_sku &&
+        topItems.some((other) => other !== item && other.item_name === item.item_name)
+          ? item.item_name + ' (' + item.item_sku + ')'
+          : item.item_name || item.name || 'Item',
       value: item.total_qty ?? item.quantity ?? 0,
     }));
     return {
       answer: rows.length
-        ? `The best-selling items for ${period} are shown below.`
+        ? `Best-selling items by quantity for ${period}:\n` +
+          rows.map(({ label, value }) => `${label}: ${value} sold`).join('\n')
         : `No item sales were recorded for ${period}.`,
       metrics: rows,
       link: '#/itemReport',
+      presentation: {
+        version: 1,
+        title: 'Best-selling products',
+        columns: ['Product', 'Units sold'],
+        itemIds: topItems.slice(0, 5).map((item) => item.item_id || null),
+        rows: rows.map((row) => [row.label, row.value]),
+        chartColumn: 1,
+      },
       source: 'Best-selling products report',
     };
   }
 
-  const amount = totals.sales_amount ?? totals.sales_amounts ?? 0;
-  const count = totals.sales_count ?? totals.sales_days ?? 0;
+  // Chart series and day labels are not scalar totals or receipt counts.
+  const amount = totals.sales_amount;
+  const count = totals.sales_count;
+  if (intent !== 'sales' || !Number.isFinite(amount) || !Number.isSafeInteger(count) || count < 0)
+    throw new Error('The sales summary is incomplete.');
+  const amountLabel = withCurrency(amount);
   const metrics = [
-    { label: 'Sales', value: money(amount) },
+    { label: 'Sales', value: amountLabel },
     { label: 'Transactions', value: count },
   ];
   if (topItems[0])
     metrics.push({ label: 'Top item', value: topItems[0].name || topItems[0].item_name || '—' });
   return {
-    answer: `Sales for ${period} are ${money(amount)} across ${count} transaction${Number(count) === 1 ? '' : 's'}.`,
+    answer: `Sales for ${period} are ${amountLabel} across ${count} transaction${Number(count) === 1 ? '' : 's'}.`,
     metrics,
     link: '#/dashboard',
     source: 'Live sales dashboard',
   };
 }
 
-function answerComparison(current, previous, metric = 'sales') {
+async function reportCurrency(model) {
+  const branches = await model.getCollection('branches');
+  const branch = await branches.findOne(
+    { _id: model.branchId, license: model.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+      },
+    }
+  );
+  return require('../utils/currency').policy(branch || {});
+}
+
+async function collectedTax(model, dates, period) {
+  const { postedSales, reportSaleTax } = require('../helpers/reportable-sales');
+  const outlet = await reportCurrency(model);
+  const fallback = outlet.currencyCode || outlet.currencySymbol;
+  const sales = await model.getCollection('sales');
+  const rows = await sales
+    .aggregate([
+      {
+        $match: model.getContextMatch({
+          ...postedSales(),
+          date: { $gte: dates.starting_date, $lte: dates.ending_date },
+        }),
+      },
+      {
+        $group: {
+          _id: {
+            $cond: [
+              { $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] },
+              { $literal: fallback },
+              '$currencyCode',
+            ],
+          },
+          total: { $sum: reportSaleTax() },
+          digits: { $max: '$currencyDigits' },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ])
+    .toArray();
+  if (!rows.length) rows.push({ _id: fallback, total: 0 });
+  const reports = rows.map(({ _id: code, total, digits }) => {
+    if (code !== fallback && (typeof code !== 'string' || !/^[A-Z]{3}$/.test(code)))
+      throw new Error('Invalid tax currency.');
+    if (digits != null && (!Number.isInteger(digits) || digits < 0 || digits > 4))
+      throw new Error('Invalid tax precision.');
+    const currency = code === fallback ? outlet : { currencyCode: code };
+    return answerOverview('tax', { kpis: { total_tax: total } }, period, {
+      ...currency,
+      currencyDigits: digits ?? currency.currencyDigits,
+    });
+  });
+  return {
+    ...reports[0],
+    answer: reports.map((report) => report.answer).join('\n'),
+    metrics: reports.flatMap((report) => report.metrics),
+    source: 'Posted sales receipts',
+  };
+}
+
+function comparisonCurrencyError() {
+  return Object.assign(
+    new Error(
+      'Check receipt totals, currency codes and decimal precision for both periods before comparing sales.'
+    ),
+    { statusCode: 409 }
+  );
+}
+
+async function compareReceiptSales(model, currentRange, previousRange, explainChange) {
+  const { postedSales } = require('../helpers/reportable-sales');
+  const {
+    recordedCode,
+    salesCurrencyGroup,
+    receiptValueStages,
+    invalidReceiptValue,
+    checkedAmount,
+    receiptError,
+  } = require('./ai-assist-recorded-sales');
+  const { policy } = require('../utils/currency');
+  const outlet = await reportCurrency(model);
+  const defaultCode = outlet.currencyCode || outlet.currencySymbol;
+  const sales = await model.getCollection('sales');
+  const rows = await sales
+    .aggregate(
+      [
+        {
+          $match: model.getContextMatch({
+            ...postedSales(),
+            $or: [{ date: currentRange }, { date: previousRange }],
+          }),
+        },
+        ...receiptValueStages(),
+        {
+          $group: {
+            _id: {
+              code: salesCurrencyGroup(recordedCode(defaultCode)),
+              period: { $cond: [{ $gte: ['$date', currentRange.$gte] }, 'current', 'previous'] },
+            },
+            amount: { $sum: '$receiptAmount' },
+            bills: { $sum: 1 },
+            invalid: { $max: invalidReceiptValue() },
+            precisions: { $addToSet: { $ifNull: ['$currencyDigits', '$currency_digits'] } },
+          },
+        },
+        { $sort: { '_id.code': 1 } },
+      ],
+      { maxTimeMS: 15000 }
+    )
+    .toArray();
+  const byCurrency = new Map();
+  for (const row of rows) {
+    const code = row._id.code;
+    const precisions = row.precisions.filter((d) => d != null);
+    if (row.invalid) throw receiptError();
+    const group = byCurrency.get(code) || {};
+    if (
+      typeof code !== 'string' ||
+      !code.trim() ||
+      precisions.length > 1 ||
+      precisions.some((d) => !Number.isInteger(d) || d < 0 || d > 4)
+    )
+      throw comparisonCurrencyError();
+    const fallback = code === defaultCode ? outlet.currencyDigits : policy(code).currencyDigits;
+    const digits = precisions[0] ?? fallback;
+    if (group.digits != null && group.digits !== digits) throw comparisonCurrencyError();
+    group[row._id.period] = {
+      totals: { sales_amount: checkedAmount(row.amount, digits), sales_count: row.bills },
+    };
+    group.digits = digits;
+    byCurrency.set(code, group);
+  }
+  if (!byCurrency.size) byCurrency.set(defaultCode, { digits: outlet.currencyDigits });
+  const empty = { totals: { sales_amount: 0, sales_count: 0 } };
+  const reports = Array.from(byCurrency, ([code, group]) => {
+    const report = answerComparison(
+      group.current || empty,
+      group.previous || empty,
+      'sales',
+      explainChange,
+      group.digits
+    );
+    for (const view of report.presentations || [report.presentation]) {
+      view.currencyDigits = group.digits;
+      if (code) {
+        view.title += ' · ' + code;
+        view.columns = view.columns.map((label) => label.replace('outlet currency', code));
+      }
+    }
+    if (code) report.answer = code + ' · ' + report.answer;
+    if (byCurrency.size > 1)
+      report.metrics.forEach((metric) => {
+        metric.label += ' · ' + (code || 'Outlet currency');
+      });
+    return report;
+  });
+  if (reports.length === 1) return reports[0];
+  return {
+    answer: reports.map((r) => r.answer).join('\n'),
+    metrics: reports.flatMap((r) => r.metrics),
+    presentations: reports.flatMap((r) => r.presentations || [r.presentation]),
+    source: 'Sales period comparison',
+  };
+}
+
+function answerComparison(
+  current,
+  previous,
+  metric = 'sales',
+  explainChange = false,
+  currencyDigits = 2
+) {
+  const amountText = (value) => Number(value).toFixed(currencyDigits);
+  if (metric === 'net_margin' || metric === 'gross_margin') {
+    const gross = metric === 'gross_margin';
+    const title = gross ? 'Gross profit margin' : 'Net profit margin';
+    const margins = [previous, current].map((data) => marginValue(data?.profit, metric));
+    if (margins.includes(null))
+      return {
+        answer: title + ' requires positive revenue and reliable recorded costs in both periods.',
+        metrics: [],
+        source: 'Dashboard profit summary',
+      };
+    const [before, after] = margins;
+    const delta = Number((after - before).toFixed(2));
+    const movement =
+      delta === 0
+        ? 'stayed at ' + after + '%'
+        : (delta > 0 ? 'rose' : 'fell') + ' from ' + before + '% to ' + after + '%';
+    return {
+      answer: title + ' ' + movement + '.',
+      metrics: [{ label: 'Change (percentage points)', value: delta }],
+      presentation: {
+        version: 1,
+        title,
+        columns: ['Period', title + ' (%)'],
+        chartColumn: 1,
+        rows: [
+          ['Previous period', before],
+          ['Current period', after],
+        ],
+        stats: [['Change (percentage points)', delta]],
+      },
+      source: title + ' comparison',
+    };
+  }
+  if (
+    metric === 'profit' &&
+    [current, previous].some(
+      (data) =>
+        !data?.profit ||
+        data.profit.cost_reliable === false ||
+        !Number.isFinite(
+          Number(data.profit.net_profit ?? data.profit.profit ?? data.profit.amount ?? NaN)
+        )
+    )
+  )
+    return {
+      answer:
+        'A reliable profit comparison requires recorded sale costs for both periods. Review cost coverage in the profit report.',
+      metrics: [],
+      source: 'Dashboard profit summary',
+    };
   const amount = (data) =>
     Number(
       metric === 'profit'
         ? (data?.profit?.net_profit ?? data?.profit?.profit ?? data?.profit?.amount ?? 0)
         : (data?.totals?.sales_amount ?? 0)
     );
-  const currentAmount = amount(current);
-  const previousAmount = amount(previous);
+  const currentAmount = Number(amountText(amount(current)));
+  const previousAmount = Number(amountText(amount(previous)));
   const change =
     previousAmount !== 0
       ? ((currentAmount - previousAmount) / Math.abs(previousAmount)) * 100
       : null;
   const title = metric === 'profit' ? 'Net profit' : 'Sales';
-  return {
-    answer:
-      change === null
-        ? `${title} changed from ${money(previousAmount)} to ${money(currentAmount)}. Percentage change is unavailable because the previous total was zero.`
-        : `${title} ${change >= 0 ? 'increased' : 'decreased'} ${Math.abs(change).toFixed(1)}% compared with the previous equivalent period.`,
-    metrics: [
-      { label: `Current ${metric}`, value: money(currentAmount) },
-      { label: `Previous ${metric}`, value: money(previousAmount) },
-      { label: 'Change', value: change === null ? 'N/A' : `${change.toFixed(1)}%` },
+  // A percentage across a sign change obscures the move into or out of a loss.
+  const crossedZero =
+    metric === 'profit' &&
+    ((previousAmount < 0 && currentAmount > 0) || (previousAmount > 0 && currentAmount < 0));
+  const delta =
+    (currentAmount > previousAmount ? '+' : '') + amountText(currentAmount - previousAmount);
+  const comparison = {
+    version: 1,
+    title: title + ' comparison',
+    columns: ['Period', title + ' (outlet currency)'],
+    rows: [
+      ['Previous period', previousAmount],
+      ['Current period', currentAmount],
     ],
+    chartColumn: 1,
+    currencyColumn: 1,
+    currencyDigits,
+    stats: [
+      crossedZero
+        ? ['Profit change', delta]
+        : ['Change', change === null ? 'Unavailable' : change.toFixed(1) + '%'],
+    ],
+  };
+  let breakdown;
+  let answer;
+  if (currentAmount === previousAmount) {
+    answer = `${title} stayed at ${amountText(currentAmount)} across both periods.`;
+  } else if (change === null) {
+    answer = `${title} changed from ${amountText(previousAmount)} to ${amountText(currentAmount)}. Percentage change is unavailable because the previous total was zero.`;
+  } else {
+    answer = `${title} ${change > 0 ? 'increased' : 'decreased'} ${Math.abs(change).toFixed(1)}% compared with the previous equivalent period.`;
+  }
+  if (metric === 'profit') {
+    if (previousAmount < 0 && currentAmount > 0)
+      answer = `The outlet moved from a loss of ${amountText(-previousAmount)} to a profit of ${amountText(currentAmount)}.`;
+    if (previousAmount > 0 && currentAmount < 0)
+      answer = `The outlet moved from a profit of ${amountText(previousAmount)} to a loss of ${amountText(-currentAmount)}.`;
+    const components = [
+      ['Revenue', 'revenue'],
+      ['Cost of goods sold', 'cogs'],
+    ];
+    if (previous.profit.pl_includes_cashbook && current.profit.pl_includes_cashbook)
+      components.push(['Operating expenses', 'expenses']);
+    for (const [label, key] of components) {
+      const from = previous.profit[key],
+        to = current.profit[key];
+      if (Number.isFinite(from) && Number.isFinite(to) && amountText(from) !== amountText(to))
+        answer += ` ${label} ${to > from ? 'rose' : 'fell'} by ${amountText(Math.abs(to - from))}.`;
+    }
+    if (current.profit.pl_includes_cashbook === false)
+      answer += ' This outlet excludes cash book expenses from net profit.';
+  }
+  if (metric === 'sales') {
+    const before = previous?.totals?.sales_count;
+    const after = current?.totals?.sales_count;
+    if ([before, after].every((count) => Number.isSafeInteger(count) && count >= 0)) {
+      comparison.stats.push(['Bills (previous / current)', before + ' / ' + after]);
+      answer +=
+        before === after
+          ? ` Both periods had ${after} ${after === 1 ? 'bill' : 'bills'}.`
+          : ` Bill count ${after > before ? 'rose' : 'fell'} from ${before} to ${after}.`;
+      if (before && after) {
+        const oldAverage = amountText(salesRatio(previousAmount, before, currencyDigits));
+        const newAverage = amountText(salesRatio(currentAmount, after, currencyDigits));
+        comparison.stats.push([
+          'Average bill (previous / current)',
+          oldAverage + ' / ' + newAverage,
+        ]);
+        answer +=
+          oldAverage === newAverage
+            ? ` Average bill stayed at ${newAverage}.`
+            : ` Average bill changed from ${oldAverage} to ${newAverage}.`;
+        if (explainChange) {
+          const totalChange = Number(amountText(currentAmount - previousAmount));
+          const volume = salesRatio(previousAmount, before, currencyDigits, after - before);
+          breakdown = {
+            version: 1,
+            title: 'What changed sales',
+            columns: ['Component', 'Amount (outlet currency)'],
+            rows: [
+              ['Bill count effect', volume],
+              ['Average bill effect', Number(amountText(totalChange - volume))],
+              ['Total sales change', totalChange],
+            ],
+            note: 'The bill count effect values the change in bills at the previous average. The remainder reflects the change in spending per bill.',
+          };
+        }
+      } else if (explainChange) {
+        if (!before && !after) {
+          answer = 'There were no bills in either period, so there is no sales trend to explain.';
+        } else if (!before) {
+          answer += ' There were no bills in the previous period.';
+        } else {
+          answer += ' There were no bills in the current period.';
+          if (previousAmount > 0 && currentAmount === 0)
+            answer += ` The full decrease of ${amountText(previousAmount)} reflects fewer bills. There is no current average bill to compare.`;
+        }
+      }
+    }
+  }
+  return {
+    answer,
+    metrics: [
+      { label: `Current ${metric}`, value: amountText(currentAmount) },
+      { label: `Previous ${metric}`, value: amountText(previousAmount) },
+      crossedZero
+        ? { label: 'Profit change', value: delta }
+        : { label: 'Change', value: change === null ? 'N/A' : `${change.toFixed(1)}%` },
+    ],
+    ...(metric === 'profit'
+      ? {
+          presentations: [
+            comparison,
+            {
+              version: 1,
+              title: 'Recorded profit components',
+              columns: ['Component', 'Previous period', 'Current period', 'Change'],
+              rows: [
+                ['Revenue', 'revenue'],
+                ['Cost of goods sold', 'cogs'],
+                ['Returns', 'returns'],
+                ['Operating expenses', 'expenses'],
+              ]
+                .filter(
+                  ([, key]) =>
+                    Number.isFinite(previous?.profit?.[key]) &&
+                    Number.isFinite(current?.profit?.[key])
+                )
+                .map(([label, key]) => [
+                  label,
+                  previous.profit[key],
+                  current.profit[key],
+                  Number((current.profit[key] - previous.profit[key]).toFixed(currencyDigits)),
+                ]),
+            },
+          ],
+        }
+      : breakdown
+        ? { presentations: [comparison, breakdown] }
+        : { presentation: comparison }),
     source: `${title} period comparison`,
   };
 }
 
 module.exports = {
+  receiptCountRequest,
+  allTime,
+  rankedBillCount,
+  recentRequest,
+  receiptListChoice,
   PERIODS,
   periodFrom,
+  localPeriod,
+  activityPeriod,
+  normalizeCalendarPhrases,
   dateRange,
   intentFrom,
   answerHelp,
   answerOverview,
+  supportsOverview,
+  collectedTax,
   answerComparison,
+  compareReceiptSales,
+  investigatesSalesChange,
+  expenseBasis,
+  marginMetric,
+  marginValue,
 };

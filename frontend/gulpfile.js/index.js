@@ -68,7 +68,7 @@ function copyStatic() {
  * shell instead.
  */
 function copyRootPublicFiles() {
-    return src(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], { encoding: false })
+    return src(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers', '../docs/openapi.json', '../docs/ai-assist-api.md'], { encoding: false })
         .pipe(dest(publicDir));
 }
 
@@ -89,6 +89,11 @@ function copyLazyScripts(cb) {
     const fsx = require('fs');
     const pathx = require('path');
     const LAZY = [
+        ...require('./assist-ocr-assets'),
+        ['node_modules/pdfjs-dist/build/pdf.min.mjs','assist-pdf.mjs'],
+        ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs','assist-pdf-worker.mjs'],
+        ['static/script/js/core/assist-pdf-lines.mjs','assist-pdf-lines.mjs'],
+        ['node_modules/jszip/dist/jszip.min.js', 'assist-jszip.js'],
         ['static/script/js/jspdf.umd.min.js', 'jspdf2.js'],
         ['static/script/js/html2canvas.min.js', 'html2canvas.js'],
         ['static/script/js/sortable.min.js', 'sortable.js'],
@@ -139,7 +144,7 @@ exports.default = function() {
     // a fresh dashboard.js under its canonical name is invisible to pages
     // that reference the hashed one, and the dev would be running stale code.
     watch(['**/*.html', '!static/**', '!public/**'], series(buildHtml, fingerprintAssets, buildServiceWorker));
-    watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], copyRootPublicFiles);
+    watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers', '../docs/openapi.json', '../docs/ai-assist-api.md'], copyRootPublicFiles);
     watch('static/style/**/*.css', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/style/**/*.scss', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/script/**/*.js', series(buildJs, fingerprintAssets, buildServiceWorker));
@@ -294,4 +299,34 @@ function buildLangPacks(cb) {
 }
 exports.langPacks = buildLangPacks;
 
-exports.build = series(parallel(copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+// A cold register used to request dozens of modules at once. Keep the
+// same entry URL and lazy print/PDF paths, with one static module graph.
+async function bundleKeyboardSale() {
+    const { rollup } = require('@rollup/wasm-node');
+    const bundle = await rollup({
+        input: 'modern/sandbox.mjs',
+        preserveSymlinks: true,
+        plugins: [{
+            name: 'keep-lazy-sale-modules',
+            resolveDynamicImport() { return false; }
+        }]
+    });
+    try {
+        await bundle.write({ file: publicDir + '/script/modern/sandbox.mjs', format: 'es' });
+    } finally {
+        await bundle.close();
+    }
+}
+
+function copyKeyboardSale() {
+    return src(['modern/*.mjs', 'modern/*.css', 'modern/till-keys.js',
+        'static/script/js/jquery.min.js', 'static/script/js/core/{ajax,themeManager}.js',
+        'static/script/js/modules/js/cash-denominations.js',
+        'static/script/js/modules/js/{order-journal,salesperson}.js', 'static/style/css/theme-variables.css'
+    ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
+}
+function copyKeyboardPage() {
+    return src(['modern/keyboard-sale.html','modern/customer-display.html']).pipe(dest(publicDir));
+}
+const buildKeyboardSale = series(copyKeyboardSale, bundleKeyboardSale);
+exports.build = series(parallel(copyRootPublicFiles, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

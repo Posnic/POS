@@ -1,7 +1,9 @@
+const { isDemoMode } = require('../config/demo-mode');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/customers-refactored.controller.js
 const asyncHandler = require('express-async-handler');
 const CustomerService = require('../services/customer.service');
+const { checkoutCustomerFields, matchesCheckoutForm } = require('../helpers/sales-search-fields');
 const { validationResult } = require('express-validator');
 const BaseController = require('./base.controller');
 const Branch = require('../models/branch.model');
@@ -168,6 +170,8 @@ class CustomerController extends BaseController {
    * POST /api/customers
    */
   createCustomer = asyncHandler(async (req, res) => {
+    if (isDemoMode() && !this.checkPermission('customer', 'write', req.user))
+      return res.sendStatus(403);
     this.setRequestContext(req);
 
     // Validate request
@@ -248,8 +252,22 @@ class CustomerController extends BaseController {
       this.branch?.name ||
       '';
 
+    // The form snapshot is only a precondition. Scope comes from authentication.
+    const checkout = req.body.checkout_form;
+    if (checkout !== undefined) {
+      if (
+        !isDemoMode() ||
+        !req.tenantContext?.validated ||
+        !this.checkPermission('customer', 'read', req.user) ||
+        !this.checkPermission('sales', 'write', req.user) ||
+        checkout?.branch !== String(req.tenantContext.branchId) ||
+        String(branchId) !== String(req.tenantContext.branchId)
+      )
+        return res.sendStatus(403);
+    }
+
     // Use branch defaults only for details the operator left blank.
-    if (branchId && (!branchName || !req.body.country)) {
+    if (branchId && (checkout || !branchName || !req.body.country)) {
       try {
         const BaseModel = require('../models/base.model');
         const branchesCollection = await new BaseModel('branches').getCollection('branches');
@@ -257,11 +275,19 @@ class CustomerController extends BaseController {
           _id: new ObjectId(branchId),
           license: req.tenantContext?.licenseId,
         });
+        if (checkout) {
+          if (!branchDoc) return res.sendStatus(403);
+          const fields = checkoutCustomerFields(branchDoc);
+          if (!matchesCheckoutForm(fields, checkout.fields, customerData)) {
+            return res.status(409).json({ code: 'CHECKOUT_FIELDS_CHANGED', fields });
+          }
+        }
         if (branchDoc) {
           branchName ||= branchDoc.name || branchDoc.branch_name || '';
           if (!req.body.country && branchDoc.country) customerData.country = branchDoc.country;
         }
       } catch (error) {
+        if (checkout) return res.status(409).json({ code: 'CHECKOUT_FIELDS_UNAVAILABLE' });
         console.error('Error fetching branch name:', error);
       }
     }
@@ -466,6 +492,8 @@ class CustomerController extends BaseController {
    * PHP: getCustomersAjaxList()
    */
   getCustomersAjaxList = asyncHandler(async (req, res) => {
+    if (isDemoMode() && !this.checkPermission('customer', 'read', req.user))
+      return res.sendStatus(403);
     this.setRequestContext(req);
 
     const searchTerm = req.query.query || req.query.q || req.query.search;

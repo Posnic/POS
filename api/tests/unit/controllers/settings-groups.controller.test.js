@@ -479,3 +479,24 @@ describe('the sharing group', () => {
     }
   });
 });
+
+test.each([
+  ['cashier', undefined, 403],
+  ['cashier', true, 200],
+  ['manager', undefined, 200],
+  ['manager', false, 403],
+  ['owner', undefined, 200],
+  ['owner', false, 403],
+])('checkout fields for %s with setting write %s', async (usertype, write, status) => {
+  mockSave.mockReset().mockResolvedValue({ status: true });
+  const user = {
+    usertype,
+    role: 'owner',
+    access: write === undefined ? {} : { setting: { write } },
+  };
+  const res = mkRes();
+  const body = { sales_customer_fields: ['city:required'] };
+  await controller.write(mkReq({ params: { group: 'preferences' }, body, user }), res);
+  if (status === 403) expect(res.status).toHaveBeenCalledWith(403);
+  expect(mockSave).toHaveBeenCalledTimes(status === 403 ? 0 : 1);
+});

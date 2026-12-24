@@ -79,11 +79,21 @@ async function submit(req, fetchImpl = fetch) {
     signal: AbortSignal.timeout(20000),
     redirect: 'error',
   });
-  const result = await response.json().catch(() => ({}));
+  return ticketResult(response);
+}
+
+// Both feedback forms use the same central ticket acknowledgement.
+async function ticketResult(response) {
+  const result = await response.json().catch(() => null);
   if (response.status === 429) {
     return { status: 429, message: 'Please wait a minute before sending another message.' };
   }
-  if (!response.ok || result.ok !== true || !/^[A-Z0-9-]{1,32}$/i.test(result.reference || '')) {
+  if (
+    !response.ok ||
+    result?.ok !== true ||
+    typeof result.reference !== 'string' ||
+    !/^[A-Z0-9-]{1,32}$/i.test(result.reference)
+  ) {
     return {
       status: 502,
       message: 'Could not send your message. Your comment is kept; please retry.',
@@ -93,4 +103,4 @@ async function submit(req, fetchImpl = fetch) {
   return { status: 200, reference: result.reference };
 }
 
-module.exports = { context, payload, submit, SUPPORT_URL };
+module.exports = { context, payload, submit, ticketResult, SUPPORT_URL };

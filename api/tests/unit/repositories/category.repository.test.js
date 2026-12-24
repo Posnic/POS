@@ -118,6 +118,7 @@ const mkChain = (result) => {
     sort: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
+    collation: jest.fn().mockReturnThis(),
     lean: jest.fn().mockReturnThis(),
   };
   chain.then = (resolve, reject) => Promise.resolve(result).then(resolve, reject);
@@ -290,12 +291,16 @@ describe('CategoryRepository (class, extends BaseModel)', () => {
   // ── findByName ─────────────────────────────────────────────────────────────
 
   describe('findByName', () => {
-    test('calls model.findOne with case-insensitive regex and branch_id', async () => {
+    test('uses an exact name with case-insensitive collation and branch_id', async () => {
       CategoryModel.findOne.mockReturnValue(mkChain(FAKE_CATEGORY));
       await repository.findByName('Food', FAKE_BRANCH_ID);
       const filter = CategoryModel.findOne.mock.calls[0][0];
-      expect(filter.name.$regex).toBeInstanceOf(RegExp);
-      expect(filter.branch_id).toBeDefined();
+      expect(filter.name).toBe('Food');
+      expect(filter.branch_id.toString()).toBe(FAKE_BRANCH_ID.toString());
+      expect(CategoryModel.findOne.mock.results[0].value.collation).toHaveBeenCalledWith({
+        locale: 'en',
+        strength: 2,
+      });
     });
 
     test('returns the category document', async () => {

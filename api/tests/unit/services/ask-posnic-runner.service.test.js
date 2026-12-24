@@ -90,6 +90,22 @@ test('profit comparison uses profit and explains a zero baseline', () => {
   expect(result.answer).toContain('previous total was zero');
 });
 
+test.each([
+  [-30, 90, '+120.000'],
+  [90, -30, '-120.000'],
+])('profit crossing zero from %s to %s reports a monetary change', (before, after, value) => {
+  const report = assistant.answerComparison(
+    { profit: { net_profit: after } },
+    { profit: { net_profit: before } },
+    'profit',
+    false,
+    3
+  );
+  expect(report.metrics[2]).toEqual({ label: 'Profit change', value });
+  expect(report.presentations[0].stats).toEqual([['Profit change', value]]);
+  expect(report.answer).not.toContain('%');
+});
+
 test('a loss becoming a smaller loss is an improvement', () => {
   expect(
     assistant.answerComparison(
@@ -212,6 +228,7 @@ test('scheduled delivery uses the BSON license type used by messaging settings',
 });
 test('messaging reports still require an active owner with outlet access', async () => {
   const schedule = {
+    report: 'sales',
     source: 'messaging',
     channel: 'email',
     license: 'shop',
@@ -225,6 +242,14 @@ test('messaging reports still require an active owner with outlet access', async
   }));
   const db = { collection: () => ({ findOne: lookup }) };
   await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
+  for (const status of ['pending', 'inactive', 'suspended', 'deleted']) {
+    lookup.mockResolvedValueOnce({
+      role: 'super_admin',
+      status,
+      branch_access: [{ branch_id: 'outlet' }],
+    });
+    await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
+  }
   lookup.mockResolvedValue({ role: 'super_admin', branch_access: [{ branch_id: 'other' }] });
   await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
   lookup
@@ -235,7 +260,7 @@ test('messaging reports still require an active owner with outlet access', async
     'Test'
   );
   expect(lookup.mock.calls[0][0]).toHaveProperty('status', {
-    $nin: ['inactive', 'suspended', 'pending'],
+    $in: ['active', null],
   });
 });
 

@@ -1,4 +1,5 @@
-const accountAuthority = require('../utils/account-authority');
+const moment = require('moment-timezone');
+const { moduleAccessAllowed, canSeeFinancials } = require('../utils/access-resolver');
 const BaseController = require('./base.controller');
 const DashboardModel = require('../models/dashboard.model');
 const Branch = require('../models/branch.model');
@@ -79,7 +80,14 @@ class DashboardController extends BaseController {
 
     const licenseId =
       req.tenantContext?.licenseId || req.user?.license || req.user?.license_id || null;
-    const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+    // Legacy shops can predate branch time zones. Preserve the configured
+    // reporting day for those shops. The stored outlet zone wins below.
+    const timeZone =
+      req.tenantContext?.timeZone ||
+      req.user?.settings?.time_zone ||
+      process.env.DEFAULT_TIMEZONE ||
+      process.env.TZ ||
+      'UTC';
 
     console.log('[DASHBOARD CONTEXT] Setting model context:', {
       branchId,
@@ -97,6 +105,13 @@ class DashboardController extends BaseController {
     const model = this.setRequestContext(req);
 
     if (model.branchId) {
+      if (model.licenseId) {
+        const current = await Branch.findOne(
+          { _id: model.branchId, license: model.licenseId },
+          { time_zone: 1 }
+        ).lean();
+        if (current?.time_zone) model.timeZone = current.time_zone;
+      }
       return model;
     }
 
@@ -106,6 +121,7 @@ class DashboardController extends BaseController {
 
     if (branchDoc) {
       model.branchId = branchDoc._id;
+      if (branchDoc.time_zone) model.timeZone = branchDoc.time_zone;
       if (!model.licenseId && branchDoc.license) {
         model.licenseId = branchDoc.license;
       }
@@ -121,14 +137,7 @@ class DashboardController extends BaseController {
    * dashboard endpoint runs through here.
    */
   canSeeFinancials(user) {
-    if (!user) return false;
-    // The account owner is 'super_admin' on a fresh install and 'admin' on older
-    // ones - either way they own the shop and see its money. The role can live on
-    // either field depending on how the account was made, so both are checked.
-    // A manager or anyone else still needs the flag granted explicitly.
-    const isOwner =
-      accountAuthority.adminType(user.role) || accountAuthority.adminType(user.usertype);
-    return isOwner || user.access?.dashboard?.financials === true;
+    return canSeeFinancials(user);
   }
 
   /*
@@ -148,7 +157,7 @@ class DashboardController extends BaseController {
       await this.ensureContext(req);
 
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+      const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
       const filteredDateRange = await sessionFilterUtil.applySessionFilter(req, originalDateRange);
 
@@ -158,7 +167,10 @@ class DashboardController extends BaseController {
           ending_date: filteredDateRange.end_date,
           filter,
         },
-        { financials: this.canSeeFinancials(req.user) }
+        {
+          financials: this.canSeeFinancials(req.user),
+          inventory: moduleAccessAllowed(req.user, 'item', 'read'),
+        }
       );
 
       if (result?.status) {
@@ -221,10 +233,9 @@ class DashboardController extends BaseController {
   async getDashboardPaymentModeData(req, res) {
     try {
       const { filter = 'today' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
-      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
-
       await this.ensureContext(req);
+      const timeZone = req.dashboardModel.timeZone;
+      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // Apply session filtering if user has permission
       const filteredDateRange = await sessionFilterUtil.applySessionFilter(req, originalDateRange);
@@ -266,10 +277,9 @@ class DashboardController extends BaseController {
   async getPendingActivities(req, res) {
     try {
       const { filter = 'today' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
-      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
-
       await this.ensureContext(req);
+      const timeZone = req.dashboardModel.timeZone;
+      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // DEBUG: Log user data before session filter
 
@@ -365,10 +375,9 @@ class DashboardController extends BaseController {
   async getDashboardTopPerformers(req, res) {
     try {
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
-      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
-
       await this.ensureContext(req);
+      const timeZone = req.dashboardModel.timeZone;
+      const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // Apply session filtering if user has permission
       const filteredDateRange = await sessionFilterUtil.applySessionFilter(req, originalDateRange);
@@ -415,7 +424,7 @@ class DashboardController extends BaseController {
       await this.ensureContext(req);
 
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+      const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // Apply session filtering if user has permission
@@ -478,7 +487,7 @@ class DashboardController extends BaseController {
       await this.ensureContext(req);
 
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+      const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
       const filteredDateRange = await sessionFilterUtil.applySessionFilter(req, originalDateRange);
 
@@ -524,7 +533,7 @@ class DashboardController extends BaseController {
       await this.ensureContext(req);
 
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+      const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // Apply session filtering if user has permission
@@ -573,7 +582,7 @@ class DashboardController extends BaseController {
       await this.ensureContext(req);
 
       const { filter = 'month' } = req.query;
-      const timeZone = req.user?.settings?.time_zone || 'Asia/Kolkata';
+      const timeZone = req.dashboardModel.timeZone;
       const originalDateRange = this.getDatesBasedOnFilter(filter, timeZone);
 
       // Apply session filtering if user has permission
@@ -609,71 +618,15 @@ class DashboardController extends BaseController {
   }
 
   getDatesBasedOnFilter(filter, timeZone) {
-    const now = new Date();
-    const start = new Date();
-
-    // Match PHP filter values exactly: 'day', 'week', 'month', 'year'
-    switch (filter.toLowerCase()) {
-      case 'day':
-      case 'today':
-        // PHP: DateTime("now", timezone)
-        start.setHours(0, 0, 0, 0);
-        return {
-          start_date: start,
-          end_date: new Date(now.setHours(23, 59, 59, 999)),
-        };
-
-      // Braced: a const declared in a bare case belongs to the whole switch, so
-      // it is in scope - and in its temporal dead zone - inside every other
-      // branch too.
-      case 'yesterday': {
-        start.setDate(now.getDate() - 1);
-        start.setHours(0, 0, 0, 0);
-        const yesterdayEnd = new Date(start);
-        yesterdayEnd.setHours(23, 59, 59, 999);
-        return {
-          start_date: start,
-          end_date: yesterdayEnd,
-        };
-      }
-
-      case 'week': {
-        // PHP: DateTime("last Sunday", timezone)
-        const dayOfWeek = now.getDay(); // 0 = Sunday
-        start.setDate(now.getDate() - dayOfWeek);
-        start.setHours(0, 0, 0, 0);
-        return {
-          start_date: start,
-          end_date: now,
-        };
-      }
-
-      case 'month':
-        // PHP: DateTime("first day of this month", timezone)
-        start.setDate(1);
-        start.setHours(0, 0, 0, 0);
-        return {
-          start_date: start,
-          end_date: now,
-        };
-
-      case 'year':
-        // PHP: DateTime("first day of january this year", timezone)
-        start.setMonth(0, 1);
-        start.setHours(0, 0, 0, 0);
-        return {
-          start_date: start,
-          end_date: now,
-        };
-
-      default:
-        // Default to 'day' like PHP
-        start.setHours(0, 0, 0, 0);
-        return {
-          start_date: start,
-          end_date: new Date(now.setHours(23, 59, 59, 999)),
-        };
-    }
+    // Use the branch calendar even when the host is in another time zone.
+    const now = moment.tz(timeZone && moment.tz.zone(timeZone) ? timeZone : 'UTC');
+    const period = String(filter).toLowerCase();
+    const start = now.clone().startOf('day');
+    if (period === 'yesterday') start.subtract(1, 'day').startOf('day');
+    if (period === 'week') start.subtract(start.day(), 'days').startOf('day');
+    if (period === 'month' || period === 'year') start.startOf(period);
+    const end = ['week', 'month', 'year'].includes(period) ? now : start.clone().endOf('day');
+    return { start_date: start.toDate(), end_date: end.toDate() };
   }
 
   /**
@@ -684,6 +637,10 @@ class DashboardController extends BaseController {
    */
   async getDashboardExpiredProducts(req, res) {
     try {
+      if (!moduleAccessAllowed(req.user, 'item', 'read'))
+        return res
+          .status(403)
+          .json({ type: 'error', message: 'Item read permission is required.', data: null });
       await this.ensureContext(req);
 
       const filter = req.query.filter || 'day';

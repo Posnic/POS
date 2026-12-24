@@ -45,6 +45,7 @@ jest.mock('../../../src/models/receiving.model', () => ({
   exportReceivingsOrder: jest.fn(),
   productBasedReceivingReturnReportPage: jest.fn(),
   receivingReportPage: jest.fn(),
+  supplierReceivingReportPage: jest.fn(),
   receivingsGraphicalReports: jest.fn(),
   returnReceivingReportPage: jest.fn(),
   pendingReceivingReportPage: jest.fn(),
@@ -903,16 +904,35 @@ describe('getById', () => {
 // receivingReportTable
 // =============================================================================
 
+describe.each(['receivingReportTable', 'returnReceivingReportTable'])(
+  '%s branch isolation',
+  (method) => {
+    test.each([{}, { branch: 'invalid' }, { branch: VALID_SUPPLIER }])(
+      'rejects missing, invalid or unauthorized branches: %j',
+      async (query) => {
+        const req = mockReq({
+          query,
+          user: adminUser({ branch_access: [{ branch_id: VALID_BRANCH }] }),
+        });
+        const res = mockRes();
+        await ctrl[method](req, res);
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(Receiving.receivingReportPage).not.toHaveBeenCalled();
+        expect(Receiving.returnReceivingReportPage).not.toHaveBeenCalled();
+      }
+    );
+  }
+);
+
 describe('receivingReportTable', () => {
+  const reportReq = (query = {}) =>
+    mockReq({ query: { branch: VALID_BRANCH, ...query }, user: adminUser() });
   test('returns 200 with formatted list on success', async () => {
     Receiving.receivingReportPage.mockResolvedValue({
       status: true,
       data: { list: [{ _id: VALID_ID }], total: 1, current_page: 1, per_page: 5, total_pages: 1 },
     });
-    const req = mockReq({
-      query: { limit: '5', page: '1', 'branch[]': [VALID_BRANCH] },
-      user: adminUser(),
-    });
+    const req = reportReq({ limit: '5', page: '1' });
     const res = mockRes();
     await ctrl.receivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -930,7 +950,7 @@ describe('receivingReportTable', () => {
       status: true,
       data: { list: [], total: 0, current_page: 1, per_page: 5, total_pages: 1 },
     });
-    const req = mockReq({ query: { 'branch[]': [VALID_BRANCH] }, user: adminUser() });
+    const req = reportReq();
     const res = mockRes();
     await ctrl.receivingReportTable(req, res);
     const payload = res.json.mock.calls[0][0];
@@ -939,7 +959,7 @@ describe('receivingReportTable', () => {
 
   test('returns 404 when model returns status false', async () => {
     Receiving.receivingReportPage.mockResolvedValue({ status: false });
-    const req = mockReq({ query: { 'branch[]': [VALID_BRANCH] }, user: adminUser() });
+    const req = reportReq();
     const res = mockRes();
     await ctrl.receivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(404);
@@ -960,7 +980,7 @@ describe('receivingReportTable', () => {
 
   test('returns 500 when model throws', async () => {
     Receiving.receivingReportPage.mockRejectedValue(new Error('crash'));
-    const req = mockReq({ query: { 'branch[]': [VALID_BRANCH] }, user: adminUser() });
+    const req = reportReq();
     const res = mockRes();
     await ctrl.receivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(500);
@@ -1016,6 +1036,8 @@ describe('receivingsGraphicalReports', () => {
 // =============================================================================
 
 describe('returnReceivingReportTable', () => {
+  const reportReq = (query = {}) =>
+    mockReq({ query: { branch: VALID_BRANCH, ...query }, user: adminUser() });
   test('returns 200 with return report data', async () => {
     Receiving.returnReceivingReportPage.mockResolvedValue({
       status: true,
@@ -1025,10 +1047,7 @@ describe('returnReceivingReportTable', () => {
       per_page: 5,
       total_pages: 1,
     });
-    const req = mockReq({
-      query: { limit: '5', page: '1', 'branch[]': [VALID_BRANCH] },
-      user: adminUser(),
-    });
+    const req = reportReq({ limit: '5', page: '1' });
     const res = mockRes();
     await ctrl.returnReceivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -1045,7 +1064,7 @@ describe('returnReceivingReportTable', () => {
 
   test('returns 404 when model returns status false', async () => {
     Receiving.returnReceivingReportPage.mockResolvedValue({ status: false });
-    const req = mockReq({ query: { 'branch[]': [VALID_BRANCH] }, user: adminUser() });
+    const req = reportReq();
     const res = mockRes();
     await ctrl.returnReceivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(404);
@@ -1053,7 +1072,7 @@ describe('returnReceivingReportTable', () => {
 
   test('returns 500 when model throws', async () => {
     Receiving.returnReceivingReportPage.mockRejectedValue(new Error('crash'));
-    const req = mockReq({ query: { 'branch[]': [VALID_BRANCH] }, user: adminUser() });
+    const req = reportReq();
     const res = mockRes();
     await ctrl.returnReceivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(500);
@@ -1354,39 +1373,38 @@ describe('supplierReceivingDetails', () => {
 });
 
 // =============================================================================
-// supplierReceivingReportTable  (raw MongoDB aggregation)
+// supplierReceivingReportTable
 // =============================================================================
 
 describe('supplierReceivingReportTable', () => {
-  let col;
-  beforeEach(() => {
-    col = buildCollectionMock();
-    mongoose.connection.collection.mockReturnValue(col);
-  });
-
-  test('returns 200 with aggregated supplier list', async () => {
-    col._aggToArray
-      .mockResolvedValueOnce([
-        {
-          _id: { supplier_name: 'XYZ', supplier_phone: '0', supplier_id: VALID_SUPPLIER },
-          receiving_avg: 100,
-          receiving_total: 500,
-          receiving_count: 5,
-        },
-      ])
-      .mockResolvedValueOnce([{ _id: { supplier_id: VALID_SUPPLIER } }]);
+  test('forwards the permitted scope, date range and supplier to the purchase report model', async () => {
+    const data = {
+      status: true,
+      total: 1,
+      list: [{ supplier_id: VALID_SUPPLIER, receiving_payment: 500 }],
+    };
+    Receiving.supplierReceivingReportPage.mockResolvedValueOnce(data);
     const req = mockReq({
-      query: { branch: VALID_BRANCH, starting_date: '2025-01-01', ending_date: '2025-12-31' },
+      query: {
+        branch: VALID_BRANCH,
+        supplier_id: VALID_SUPPLIER,
+        starting_date: '2025-01-01',
+        ending_date: '2025-12-31',
+      },
       user: adminUser(),
     });
     const res = mockRes();
     await ctrl.supplierReceivingReportTable(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
-    const payload = res.json.mock.calls[0][0];
-    expect(payload.data.list).toHaveLength(1);
+    expect(res.json.mock.calls[0][0].data).toEqual(data);
+    const [filter] = Receiving.supplierReceivingReportPage.mock.calls[0];
+    expect(filter.license).toEqual(req.user.license);
+    expect(filter.branchid.map(String)).toContain(String(VALID_BRANCH));
+    expect(String(filter.supplierId)).toBe(String(VALID_SUPPLIER));
+    expect(filter.ending_date).toBe(req.query.ending_date);
   });
 
-  test('returns 403 when branch access is missing', async () => {
+  test('returns 403 when branch scope is missing', async () => {
     const req = mockReq({
       query: { starting_date: '2025-01-01', ending_date: '2025-12-31' },
       user: adminUser(),
@@ -1422,10 +1440,8 @@ describe('supplierReceivingReportTable', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  test('returns 500 when collection.aggregate throws', async () => {
-    col.aggregate.mockImplementation(() => {
-      throw new Error('crash');
-    });
+  test('returns 500 when the supplier report query fails', async () => {
+    Receiving.supplierReceivingReportPage.mockRejectedValueOnce(new Error('crash'));
     const req = mockReq({
       query: { branch: VALID_BRANCH, starting_date: '2025-01-01', ending_date: '2025-12-31' },
       user: adminUser(),

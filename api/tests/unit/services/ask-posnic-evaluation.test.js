@@ -3,7 +3,7 @@
 const evaluation = require('../../fixtures/ask-posnic-evaluation.json');
 const assistant = require('../../../src/services/ask-posnic.service');
 
-describe('Ask Posnic release evaluation', () => {
+describe('AI Assist release evaluation', () => {
   test('contains the required 100 supported and adversarial questions', () => {
     expect(evaluation).toHaveLength(100);
     expect(

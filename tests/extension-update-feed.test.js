@@ -28,7 +28,16 @@ test('verified exact desktop version permits updates, changed extensions and que
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   fs.mkdirSync(path.join(root,'example.test'));
   fs.writeFileSync(path.join(root,'example.test','current'),'1.0.0');
-  feed.cache(root,sign(data()));
+  const original = sign(data());
+  feed.cache(root,{catalogues:[{...original,extra:'discard'}]},publicKey);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'.update-catalogue.json'),'utf8')),{catalogues:[original]});
+  feed.cache(root,{...original,extra:'discard'},publicKey);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'.update-catalogue.json'),'utf8')),original);
+  assert.throws(()=>feed.cache(root,{...original,payload:'{}'},publicKey),/signature/);
+  assert.throws(()=>feed.cache(root,{catalogues:[{catalogues:[]}]},publicKey),/signature/);
+  const oversized=sign({...data(),notes:'x'.repeat(310000)});
+  assert.throws(()=>feed.cache(root,{catalogues:[oversized,oversized]},publicKey),/cache limit/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'.update-catalogue.json'),'utf8')),original);
   assert.equal(getExtensionUpdateHold(root,'1.9.5',publicKey),null);
   assert.match(getExtensionUpdateHold(root,'1.9.6',publicKey),/not published/);
   fs.writeFileSync(path.join(root,'example.test','current'),'3.0.0');
@@ -53,7 +62,13 @@ test('device token is sent only to the authenticated gateway release route; redi
   await feed.download(authorization.url,20,fetcher,authorization);
   await assert.rejects(feed.download('https://evil.example.test/v1/extension-releases/a',20,fetcher,authorization),/authorized/);
   await assert.rejects(feed.download('https://cloud.example.test/other',20,fetcher,authorization),/authorized/);
-  assert.equal(called,1);
+  await assert.rejects(feed.download(authorization.url,20,fetcher,{...authorization,token:{}}),/credentials/);
+  const prefix = 'https://cloud.example.test/v1/extension-releases/';
+  const bundle = 'example.test/' + 'a'.repeat(64) + '/bundle';
+  for (const suffix of ['other','catalogue?shop=other','example.test/short/bundle',bundle+'/extra',bundle+'?redirect=1'])
+    await assert.rejects(feed.download(prefix+suffix,20,fetcher,authorization),/authorized/);
+  await feed.download(prefix+bundle,20,fetcher,authorization);
+  assert.equal(called,2);
 });
 test('private source follows the selected shop profile and does not fall back on bad credentials',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'posnic-private-feed-'));

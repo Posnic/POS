@@ -1,7 +1,7 @@
 /* Review uncertain submissions using the original payload and request ID. */
 (function () {
     'use strict';
-    var busy = new Set(), dialog;
+    var busy = new Set(), dialog, renderedOrders;
     function t(key, fallback) { return String(PosnicPro.i18n ? PosnicPro.i18n.t(key, fallback) : fallback).replace(/&nbsp;/g, ' '); }
     function node(tag, text, className) {
         var el = document.createElement(tag);
@@ -12,18 +12,32 @@
         if (tag === 'li') el.dir = 'auto';
         return el;
     }
-    function entries() { return PosnicPro.sales.submissionJournal().pending(); }
+    // The recovery link can open before the language pack finishes loading.
+    // Let the existing translator update only text, without replacing focused controls.
+    // Keep the key and English fallback first for the translation catalog.
+    function text(key, fallback, tag, className) {
+        var el=node(tag, PosnicPro.i18n && PosnicPro.i18n.apply ? fallback : t(key,fallback), className);
+        el.setAttribute('data-t',key);
+        return el;
+    }
+    function entries() { return PosnicPro.sales.submissionJournal().pending(true); }
+    function active(entry) { return !entry.hidden; }
+    function signature(saved) {
+        return JSON.stringify(saved.map(function(entry){return [identity(entry), !!entry.hidden];}));
+    }
     function identity(entry) { return entry.owner + ':' + entry.id; }
     function current(entry) {
-        return entries().some(function (saved) { return saved.id === entry.id && saved.owner === entry.owner; });
+        return entries().some(function (saved) { return !saved.hidden && saved.id === entry.id && saved.owner === entry.owner && saved.operation === entry.operation; });
     }
     function refresh() {
         var button = document.getElementById('desktop-pending-orders');
         if (!button) return;
         try {
-            var count = entries().length;
-            button.hidden = !count;
+            var saved = entries(), count = saved.filter(active).length;
+            button.hidden = !saved.length;
             button.textContent = t('lang_pending_submissions', 'Pending submissions') + ' (' + count + ')';
+            if (!count && saved.length) button.textContent += ' · ' + t('lang_hidden','Hidden') + ' (' + saved.length + ')';
+            return saved;
         } catch (error) {
             button.hidden = false;
             button.textContent = t('lang_pending_submissions', 'Pending submissions');
@@ -34,12 +48,15 @@
         if (busy.has(key) || PosnicPro.sales.submissionInProgress) return;
         try {
             if (!current(entry)) throw new Error(t('lang_submission_original_account','Sign in to the original account and branch to retry this order.'));
-            var params = {url:'sales', data:JSON.stringify(entry.payload)};
+            var holding = entry.operation === 'hold';
+            var params = {url:holding ? 'sales/hold' : 'sales', data:JSON.stringify(entry.payload)};
             PosnicPro.sales.guardDiscountApproval(params, function () {
                 try {
                     // The account may have changed while approval was open.
                     if (!current(entry) || busy.has(key)) return;
-                    PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
+                    var journal = PosnicPro.sales.submissionJournal();
+                    var saved = holding ? journal.saveHold(JSON.parse(params.data)) : journal.save(JSON.parse(params.data));
+                    if (saved.state !== 'pending') return;
                     busy.add(key); render();
                     PosnicPro.post(params, function (response) {
                         try {
@@ -49,41 +66,149 @@
                         } catch (error) { PosnicPro.alert('error', error.message); }
                         finally { busy.delete(key); render(); refresh(); }
                     }, function (xhr) {
+                        var rejection;
                         try {
                             var response = xhr && xhr.responseJSON;
                             if (!response && xhr && xhr.responseText) response = JSON.parse(xhr.responseText);
-                            if (PosnicPro.sales.submissionJournal().reject(entry, response)) PosnicPro.sales.resetOrderRequest();
+                            if (PosnicPro.sales.submissionJournal().reject(entry, response)) {
+                                rejection = response.message;
+                                if (!PosnicPro.sales._orderRequestId || PosnicPro.sales._orderRequestId === entry.id)
+                                    PosnicPro.sales.resetOrderRequest();
+                            }
                         } catch (error) { PosnicPro.alert('error', error.message); }
-                        busy.delete(key); render(); refresh();
+                        busy.delete(key); render(rejection); refresh();
+                        if (rejection && dialog && dialog.open) focusTitle();
                     });
                 } catch (error) { busy.delete(key); render(); PosnicPro.alert('error', error.message); }
             });
         } catch (error) { PosnicPro.alert('error', error.message); }
     }
-    function render() {
+    function setting(name) {
+        try { return PosnicPro.local && PosnicPro.local.get(name) || undefined; }
+        catch (error) { return undefined; }
+    }
+    function reviewLocale() {
+        var language=setting('language_code') || document.documentElement.lang;
+        try { return language ? Intl.getCanonicalLocales(language.replace(/_/g,'-'))[0] : undefined; }
+        catch (error) { return undefined; }
+    }
+    function timestamp(createdAt, locale) {
+        var date=new Date(createdAt);
+        if (!Number.isFinite(date.getTime())) return node('span','');
+        var time=node('time');
+        time.dateTime=date.toISOString();
+        var zone=setting('timezone');
+        var options={dateStyle:'medium',timeStyle:'long'};
+        if (zone && zone!=='null' && zone!=='undefined') options.timeZone=zone;
+        try { time.textContent=new Intl.DateTimeFormat(locale,options).format(date); }
+        catch (error) {
+            // A malformed branch setting must not block review or silently imply branch time.
+            options.timeZone='UTC';
+            time.textContent=new Intl.DateTimeFormat(locale,options).format(date);
+        }
+        return time;
+    }
+    function amount(entry, locale) {
+        var raw=String(entry.payload.sales_total), money=entry.money;
+        // Older requests have no currency snapshot. Never guess from the current branch.
+        if (!money || !Number.isInteger(money.digits) || money.digits<0 || money.digits>6 ||
+            typeof money.currency!=='string' || !/^[A-Z]{3}$/.test(money.currency) || !/^-?\d+(\.\d+)?$/.test(raw)) return raw;
+        var fraction=raw.split('.')[1] || '';
+        if (/[1-9]/.test(fraction.slice(money.digits)) || raw.replace(/[-.]/g,'').length>15) {
+            return money.currency+' '+raw;
+        }
+        return new Intl.NumberFormat(locale,{style:'currency',currency:money.currency,
+            minimumFractionDigits:money.digits,maximumFractionDigits:money.digits}).format(Number(raw));
+    }
+    function focusTitle() {
+        var heading=dialog.querySelector('#desktop-recovery-title');
+        heading.tabIndex=-1;
+        heading.focus();
+    }
+    function visibilityButton(entry) {
+        var button = entry.hidden ? text('lang_restore_title','Restore','button','btn btn-outline-secondary')
+            : text('lang_hide','Hide','button','btn btn-outline-secondary');
+        button.type = 'button';
+        button.style.color = 'inherit';
+        button.style.background = 'transparent';
+        button.disabled = busy.has(identity(entry)) || !!PosnicPro.sales.submissionInProgress;
+        button.addEventListener('click', function() {
+            if (busy.has(identity(entry)) || PosnicPro.sales.submissionInProgress) return;
+            try {
+                PosnicPro.sales.submissionJournal().setHidden(entry, !entry.hidden);
+                refresh();
+                render();
+                focusTitle();
+            } catch (error) { PosnicPro.alert('error', error.message); }
+        });
+        return button;
+    }
+    function render(rejection) {
         if (!dialog) return;
+        renderedOrders=undefined;
         dialog.replaceChildren();
-        var heading=node('h4',t('lang_pending_submissions','Pending submissions'));
+        var heading=text('lang_pending_submissions','Pending submissions','h4');
         heading.id='desktop-recovery-title';dialog.appendChild(heading);
         dialog.dir=document.documentElement.dir || 'ltr';
-        dialog.appendChild(node('p',t('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.'),'text-muted'));
+        if (rejection) {
+            var notice = node('p',undefined,'border rounded p-3');
+            notice.style.borderInlineStart = '4px solid #c57900';
+            notice.append(text('lang_not_saved','Not saved','strong'),' · ',rejection);
+            notice.setAttribute('role','alert');
+            dialog.appendChild(notice);
+        }
+        dialog.appendChild(text('lang_review_pending_submissions','These orders may already be saved. Retry checks the original request without creating another order.','p','text-muted'));
         try {
-            var saved=entries();
-            if (!saved.length) dialog.appendChild(node('p',t('lang_no_pending_submissions','No pending submissions.')));
+            var saved=entries(), locale=reviewLocale();
+            renderedOrders=signature(saved);
+            var hidden = saved.filter(function(entry){return entry.hidden;});
+            var archive = node('details',undefined,'mb-3');
+            var summary = node('summary',undefined,'py-2');
+            summary.append(text('lang_hidden','Hidden','span'), ' (' + hidden.length + ')');
+            archive.appendChild(summary);
+            if (!saved.some(active)) dialog.appendChild(text('lang_no_pending_submissions','No pending submissions.','p'));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                section.appendChild(node('h5',entry.payload.table_number ? t('lang_table','Table')+' '+entry.payload.table_number : t('lang_printsale','Sale')));
-                section.appendChild(node('p',new Date(entry.createdAt).toLocaleString()));
+                if (entry.operation === 'hold') {
+                    section.appendChild(text('lang_hold_sale','Hold Sale','h5'));
+                } else if (entry.payload.table_number) {
+                    var table=node('h5');
+                    table.append(text('lang_table','Table','span'),' ',node('bdi',entry.payload.table_number));
+                    section.appendChild(table);
+                } else section.appendChild(text('lang_printsale','Sale','h5'));
+                var when=node('p');
+                when.appendChild(timestamp(entry.createdAt,locale));
+                section.appendChild(when);
                 var list=node('ul');
                 (entry.payload.items||[]).forEach(function(item){
                     list.appendChild(node('li',String(item.item_quantity||item.quantity||1)+' × '+String(item.item_name||item.name||item.item_id||'')+(item.item_description||item.item_note ? ' · '+String(item.item_description||item.item_note) : '')));
-                });section.appendChild(list);
-                section.appendChild(node('p',t('lang_total','Total')+': '+String(entry.payload.sales_total)));
-                var send=node('button',t('lang_retry','Retry'),'btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
-                send.addEventListener('click',function(){retry(entry);});section.appendChild(send);dialog.appendChild(section);
+                });
+                if (list.childElementCount > 6) {
+                    var lines=node('details',undefined,'mb-2');
+                    var label=node('summary',undefined,'py-2');
+                    label.append(text('lang_items','Items','span'),' (' + list.childElementCount + ')');
+                    lines.append(label,list);
+                    section.appendChild(lines);
+                } else section.appendChild(list);
+                var total=node('p');
+                total.append(text('lang_total','Total','span'),': ');
+                total.appendChild(node('bdi',amount(entry,locale)));
+                section.appendChild(total);
+                if (entry.hidden) {
+                    section.appendChild(visibilityButton(entry));
+                    archive.appendChild(section);
+                    return;
+                }
+                var actions=node('div');
+                actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;';
+                var send=text('lang_retry','Retry','button','btn btn-primary');send.type='button';send.disabled=busy.has(identity(entry));
+                send.addEventListener('click',function(){retry(entry);});actions.append(send,visibilityButton(entry));
+                section.appendChild(actions);dialog.appendChild(section);
             });
+            if (hidden.length) dialog.appendChild(archive);
         } catch(error) { dialog.appendChild(node('p',error.message,'text-danger')); }
-        var close=node('button',t('lang_close','Close'),'btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        var close=text('lang_close','Close','button','btn btn-secondary');close.type='button';close.addEventListener('click',function(){dialog.close();});dialog.appendChild(close);
+        if(PosnicPro.i18n && PosnicPro.i18n.apply)PosnicPro.i18n.apply(dialog);
     }
     function show() {
         if(!dialog){
@@ -102,7 +227,24 @@
         var actions=document.getElementById('sale-header-actions');
         if(actions)actions.insertBefore(button,actions.firstChild);else title.appendChild(button);
         refresh();
+        // The keyboard till links here only for an interrupted checkout.
+        // Consume the review request once. Never retry on navigation.
+        var url=new URL(window.location.href);
+        if(url.hash==='#/sales/new' && url.searchParams.get('reviewPending')==='1'){
+            url.searchParams.delete('reviewPending');
+            window.history.replaceState(window.history.state,'',url.href);
+            if(!button.hidden && !document.querySelector('dialog[open]')){
+                show();
+                focusTitle();
+            }
+        }
     });
-    window.addEventListener('storage',function(){refresh();if(dialog && dialog.open)render();});
+    window.addEventListener('storage',function(){
+        var saved=refresh();
+        // Keep the focused control intact unless the scoped pending requests changed.
+        if(!dialog || !dialog.open || (saved && renderedOrders===signature(saved)))return;
+        render();
+        focusTitle();
+    });
     window.addEventListener('hashchange',function(){if(dialog && dialog.open)dialog.close();refresh();});
 })();

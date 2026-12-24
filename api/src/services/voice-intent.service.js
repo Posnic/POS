@@ -172,7 +172,7 @@ async function resolve(body, context) {
   const menu = menuFor(body && body.items);
   if (!menu.length) return { status: false, message: 'No menu to match against', data: null };
 
-  const enabled = await ai.available(context);
+  const enabled = await ai.available(context, undefined, 'voice_order');
   if (!enabled) return { status: false, message: 'no_ai', data: null };
 
   const prompt = [

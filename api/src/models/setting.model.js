@@ -8,6 +8,8 @@ const { recordAudit } = require('../utils/audit-trail');
 const { publicPageUrl } = require('../utils/public-url');
 const onlineOrdering = require('../utils/online-ordering');
 
+const assistSwitch = require('../utils/ai-assist-switch');
+
 class SettingModel extends BaseModel {
   constructor() {
     super('branches');
@@ -745,10 +747,17 @@ class SettingModel extends BaseModel {
   async editGeneralSetting(data) {
     try {
       const collection = await this.getCollection();
+      const region = require('../utils/branch-country')({ country: data.setting_country });
+      const unit = require('../json/currency.json').currency.find((entry) =>
+        data.currency_setting
+          ? entry.value === data.currency_setting
+          : entry.text === require('../json/country_currency.json')[region]
+      );
+      const symbol = data.currencyText?.trim() || unit?.symbol || data.currency_type?.trim() || '';
       const currency_type = [
         {
-          currency_text: data.currencyTextname?.trim() || '',
-          currency_sign: data.currencyText?.trim() || '₹',
+          currency_text: data.currencyTextname?.trim() || unit?.text || '',
+          currency_sign: symbol,
         },
       ];
 
@@ -868,6 +877,7 @@ class SettingModel extends BaseModel {
       const module_channels_enable = offOnly(data.module_channels_enable);
       const module_online_ordering_enable = offOnly(data.module_online_ordering_enable);
       const module_kiosk_enable = offOnly(data.module_kiosk_enable);
+      const module_ai_assist_enable = assistSwitch(data.module_ai_assist_enable);
       const module_captain_enable = offOnly(data.module_captain_enable);
       const module_delivery_partners_enable = offOnly(data.module_delivery_partners_enable);
       const module_webshop_enable = offOnly(data.module_webshop_enable);
@@ -926,7 +936,7 @@ class SettingModel extends BaseModel {
       }
 
       // Strip GMT offset from timezone (e.g., "Pacific/Niue (GMT-11:00)" -> "Pacific/Niue")
-      let cleanTimezone = data.time_zone?.trim() || 'Asia/Kolkata';
+      let cleanTimezone = data.time_zone?.trim() || (region === 'IN' ? 'Asia/Kolkata' : 'UTC');
       const gmtOffsetMatch = cleanTimezone.match(/^([^(]+)\s*\(GMT[^)]+\)$/);
       if (gmtOffsetMatch) {
         cleanTimezone = gmtOffsetMatch[1].trim();
@@ -958,9 +968,9 @@ class SettingModel extends BaseModel {
         country: data.setting_country?.trim() || '',
         country_id: data.country_id?.trim() || '',
         state: data.setting_state?.trim() || '',
-        currency: data.currencyText?.trim() || '₹',
-        currency_text: data.currency_setting?.trim() || 'India Rupee / INR or ₹',
-        currency_type: data.currency_type?.trim() || '₹',
+        currency: symbol,
+        currency_text: data.currency_setting?.trim() || unit?.value || symbol,
+        currency_type: data.currency_type?.trim() || symbol,
         currency_value: currency_type,
         time_zone: cleanTimezone,
         printing_address: data.printing_address?.trim() || '',
@@ -981,6 +991,7 @@ class SettingModel extends BaseModel {
         ...ifSent('module_channels_enable', module_channels_enable),
         ...ifSent('module_online_ordering_enable', module_online_ordering_enable),
         ...ifSent('module_kiosk_enable', module_kiosk_enable),
+        ...ifSent('module_ai_assist_enable', module_ai_assist_enable),
         ...ifSent('module_captain_enable', module_captain_enable),
         ...ifSent('module_delivery_partners_enable', module_delivery_partners_enable),
         ...ifSent('module_webshop_enable', module_webshop_enable),
@@ -1064,6 +1075,7 @@ class SettingModel extends BaseModel {
         module_channels_enable: module_channels_enable,
         module_online_ordering_enable: module_online_ordering_enable,
         module_kiosk_enable: module_kiosk_enable,
+        module_ai_assist_enable: module_ai_assist_enable,
         module_captain_enable: module_captain_enable,
         module_delivery_partners_enable: module_delivery_partners_enable,
         module_webshop_enable: module_webshop_enable,
@@ -1119,7 +1131,10 @@ class SettingModel extends BaseModel {
 
       const collection = await this.getCollection();
       const text = (value) => (value === undefined || value === null ? '' : String(value).trim());
-      const currencySymbol = text(data.currencyText || data.currency_type) || '₹';
+      if (!text(data.setting_country) || !text(data.currency_setting)) {
+        return { status: false, data: null, message: 'Choose your country and currency' };
+      }
+      const currencySymbol = text(data.currencyText || data.currency_type || data.currency_setting);
       const currencyName = text(data.currencyTextname || data.currency_setting) || currencySymbol;
       const currencyValue = [
         {
@@ -1154,7 +1169,7 @@ class SettingModel extends BaseModel {
         );
       }
 
-      let cleanTimezone = text(data.time_zone) || 'Asia/Kolkata';
+      let cleanTimezone = text(data.time_zone) || (sortname === 'IN' ? 'Asia/Kolkata' : 'UTC');
       const gmtOffsetMatch = cleanTimezone.match(/^([^(]+)\s*\(GMT[^)]+\)$/);
       if (gmtOffsetMatch) {
         cleanTimezone = gmtOffsetMatch[1].trim();
@@ -1268,6 +1283,12 @@ class SettingModel extends BaseModel {
       }
       if (data.sales_ask_quantity !== undefined && typeof data.sales_ask_quantity !== 'boolean') {
         return { status: false, data: null, message: 'Quantity prompt must be on or off' };
+      }
+      if (
+        data.sales_save_quick_items !== undefined &&
+        typeof data.sales_save_quick_items !== 'boolean'
+      ) {
+        return { status: false, data: null, message: 'Saving quick items must be on or off' };
       }
       if (
         data.allow_sale_hard_delete !== undefined &&
@@ -1716,6 +1737,7 @@ class SettingModel extends BaseModel {
         module_channels_enable: offOnly,
         module_online_ordering_enable: offOnly,
         module_kiosk_enable: offOnly,
+        module_ai_assist_enable: assistSwitch,
         module_captain_enable: offOnly,
         module_mobile_pos_enable: onOnly,
         module_billing_outlets_enable: onOnly,
@@ -1866,7 +1888,11 @@ class SettingModel extends BaseModel {
       // Core Settings uses this legacy endpoint. Keep the grouped preference
       // used by Sales and its synchronized branch mirror in agreement.
       const salesPreferences = {};
-      for (const key of ['sales_exact_numeric_codes', 'sales_ask_quantity']) {
+      for (const key of [
+        'sales_exact_numeric_codes',
+        'sales_ask_quantity',
+        'sales_save_quick_items',
+      ]) {
         if (data[key] !== undefined) salesPreferences[key] = data[key];
       }
       if (Object.keys(salesPreferences).length) {
@@ -1944,6 +1970,7 @@ class SettingModel extends BaseModel {
       module_channels_enable: { parse: offOnly, dflt: true },
       module_online_ordering_enable: { parse: offOnly, dflt: true },
       module_kiosk_enable: { parse: offOnly, dflt: true },
+      module_ai_assist_enable: { parse: assistSwitch, dflt: true },
       module_captain_enable: { parse: offOnly, dflt: true },
       module_mobile_pos_enable: { parse: onOnly, dflt: false },
       module_billing_outlets_enable: { parse: onOnly, dflt: false },
@@ -3486,13 +3513,13 @@ class SettingModel extends BaseModel {
       const collection = await this.getCollection(this.denomCollection);
 
       // Denom collection stores branch_id as string, license as ObjectId
-      const filter = {};
-      if (this.branchId) {
-        filter.branch_id = this.branchId.toString();
+      if (!this.branchId || !this.licenseId) {
+        return { status: false, data: [], message: 'Branch context is required' };
       }
-      if (this.licenseId) {
-        filter.license = this.normalizeId(this.licenseId);
-      }
+      const filter = {
+        branch_id: this.branchId.toString(),
+        license: this.normalizeId(this.licenseId),
+      };
 
       // PHP just retrieves existing denominations without auto-creation
       const pipeline = [
@@ -3512,7 +3539,6 @@ class SettingModel extends BaseModel {
           },
         },
         { $sort: { '_id.denom_value': 1 } },
-        { $limit: 10 },
       ];
 
       const raw = await collection.aggregate(pipeline).toArray();
@@ -3899,7 +3925,11 @@ class SettingModel extends BaseModel {
    */
   static normalizePriceList(data = {}) {
     const categoryId = String(data.customer_category_id || '').trim();
-    if (!categoryId) return { error: 'Pick the customer category this list prices for.' };
+    const customerId = String(data.customer_id || '').trim();
+    if (customerId && (categoryId || !/^[a-f0-9]{24}$/.test(customerId)))
+      return { error: 'Choose one customer or one category.' };
+    if (!categoryId && !customerId)
+      return { error: 'Pick the customer category this list prices for.' };
     let percent = Number(data.percent_off);
     if (!Number.isFinite(percent)) percent = 0;
     if (percent <= -1000 || percent >= 100) {
@@ -3925,8 +3955,12 @@ class SettingModel extends BaseModel {
     }
     return {
       value: {
-        customer_category_id: categoryId,
-        customer_category_name: String(data.customer_category_name || '').trim(),
+        ...(customerId
+          ? { customer_id: customerId }
+          : {
+              customer_category_id: categoryId,
+              customer_category_name: String(data.customer_category_name || '').trim(),
+            }),
         percent_off: percent,
         item_overrides: overrides,
       },
@@ -3934,6 +3968,8 @@ class SettingModel extends BaseModel {
   }
 
   async getPriceListsModel() {
+    if (!this.licenseId || !this.branchId)
+      return { status: false, data: null, message: 'Choose an outlet.' };
     try {
       const collection = await this.getCollection('price_lists');
       const list = await collection
@@ -3944,6 +3980,9 @@ class SettingModel extends BaseModel {
         status: true,
         data: list.map((doc) => ({
           id: doc._id.toString(),
+          ...(doc.customer_id
+            ? { customer_id: doc.customer_id, customer_name: doc.customer_name }
+            : {}),
           customer_category_id: String(doc.customer_category_id || ''),
           customer_category_name: doc.customer_category_name || '',
           percent_off: doc.percent_off || 0,
@@ -3961,16 +4000,66 @@ class SettingModel extends BaseModel {
     }
   }
 
-  async savePriceListModel(data) {
+  async savePriceListModel(data, { createOnly = false } = {}) {
+    if (!this.licenseId || !this.branchId)
+      return { status: false, data: null, message: 'Choose an outlet.' };
     try {
       const norm = SettingModel.normalizePriceList(data);
       if (norm.error) return { status: false, data: null, message: norm.error };
       const collection = await this.getCollection('price_lists');
       const now = new Date();
+      const individual = norm.value.customer_id;
+      if (individual) {
+        const scope = this.buildFilter();
+        if (!scope.license || !scope.branch_id)
+          return { status: false, message: 'Choose an outlet.' };
+        const customer = await (
+          await this.getCollection('customers')
+        ).findOne({
+          ...scope,
+          _id: new ObjectId(individual),
+          is_deleted: { $ne: true },
+          del_status: { $nin: [true, 1, '1'] },
+          status: { $nin: ['inactive', 'disabled', 'deleted'] },
+          is_active: { $ne: false },
+        });
+        if (!customer || (createOnly && customer.name !== data.customer_name))
+          return { status: false, message: 'Check the selected customer.' };
+        norm.value.customer_name = customer.name;
+        await collection.createIndex(
+          { license: 1, branch_id: 1, customer_id: 1 },
+          { unique: true, partialFilterExpression: { customer_id: { $type: 'string' } } }
+        );
+      }
+      if (createOnly) {
+        const scope = this.buildFilter();
+        if (!scope.license || !scope.branch_id) return { status: false };
+        // Include the normal settings editor in the same uniqueness constraint.
+        if (!individual)
+          await collection.createIndex(
+            { license: 1, branch_id: 1, customer_category_id: 1 },
+            { unique: true, partialFilterExpression: { customer_category_id: { $type: 'string' } } }
+          );
+        const by = this.user?.username || 'system';
+        const result = await collection.insertOne({
+          ...scope,
+          ...norm.value,
+          created_date: now,
+          updated_date: now,
+          created_by: by,
+          updated_by: by,
+        });
+        return { status: result.acknowledged, data: result.insertedId };
+      }
       /* One list per category per branch - saving again replaces it, which
          is what a shopkeeper editing "Wholesale prices" means. */
       await collection.updateOne(
-        { ...this.buildFilter(), customer_category_id: norm.value.customer_category_id },
+        {
+          ...this.buildFilter(),
+          ...(individual
+            ? { customer_id: individual }
+            : { customer_category_id: norm.value.customer_category_id }),
+        },
         {
           $set: {
             ...norm.value,
@@ -3991,17 +4080,19 @@ class SettingModel extends BaseModel {
   }
 
   async deletePriceListModel(id) {
+    if (!this.licenseId || !this.branchId)
+      return { status: false, data: null, message: 'Choose an outlet.' };
     try {
       if (!id) return { status: false, data: null, message: 'List id required' };
       const collection = await this.getCollection('price_lists');
       const removed = await collection.findOne({
         _id: new ObjectId(String(id)),
-        license: this.normalizeId(this.licenseId),
+        ...this.buildFilter(),
       });
       if (removed) await BaseModel.deletedDocumentBackup('price_lists', removed);
       const r = await collection.deleteOne({
         _id: new ObjectId(String(id)),
-        license: this.normalizeId(this.licenseId),
+        ...this.buildFilter(),
       });
       if (!r.deletedCount) return { status: false, data: null, message: 'No such price list' };
       return { status: true, data: null, message: 'Price list deleted' };

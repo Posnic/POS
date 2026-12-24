@@ -26,6 +26,8 @@
 
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
+const { withBranchScope } = require('./branch-scope');
+const dataSharing = require('./data-sharing');
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -68,7 +70,20 @@ function saleLine(itemId, line, extra = {}) {
  * the quick-sale rail creates for "type an amount" sales. Taxed as the
  * invoice line was; never stocked.
  */
-async function instantItemFor(itemRepository, spec, context) {
+async function instantItemFor(itemRepository, spec, context, lineIndex) {
+  const lineIdentity = require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        'invoice-line',
+        String(context.licenseId),
+        String(context.branchId),
+        String(context.invoiceBookingId),
+        lineIndex,
+        spec,
+      ])
+    )
+    .digest('hex');
   const r = await itemRepository.createInstantItem(
     {
       items_name: String(spec.name || 'Item').slice(0, 200),
@@ -79,7 +94,8 @@ async function instantItemFor(itemRepository, spec, context) {
       items_tax_name: String(spec.tax_name || ''),
       items_quantity: 0,
     },
-    context
+    context,
+    context.invoiceBookingId ? lineIdentity : undefined
   );
   if (!r || !r.status || !r.data || !r.data._id) {
     throw new Error((r && r.message) || 'Could not create a line item for ' + spec.name);
@@ -93,11 +109,26 @@ async function instantItemFor(itemRepository, spec, context) {
  * screen does. The customer document supplies what the invoice did not
  * carry (state, country, GST type) so inter-state tax splits stay right.
  */
-async function resolveCustomer(invoice, branchSettings) {
+async function resolveCustomer(invoice, context) {
+  const { branchId, licenseId, branchSettings } = context;
+  if (!branchId || !ObjectId.isValid(String(licenseId))) return null;
   const db = await BaseModel.getDb();
   const id = invoice.customer_id || (branchSettings && branchSettings.default_customer);
   if (!id || !ObjectId.isValid(String(id))) return null;
-  const doc = await db.collection('customers').findOne({ _id: new ObjectId(String(id)) });
+  const customerBranch = await dataSharing.scopeBranch('customers', branchId, {
+    branchId,
+    licenseId,
+  });
+  const doc = await db.collection('customers').findOne(
+    withBranchScope(
+      {
+        _id: new ObjectId(String(id)),
+        license: new ObjectId(String(licenseId)),
+        is_deleted: { $ne: true },
+      },
+      customerBranch
+    )
+  );
   if (!doc) return null;
   const pick = (own, fromDoc) => {
     const v = String(own || '').trim();
@@ -117,6 +148,13 @@ async function resolveCustomer(invoice, branchSettings) {
 }
 
 async function buildSalePayload(invoice, context, itemRepository) {
+  const customer = await resolveCustomer(invoice, context);
+  if (!customer) {
+    if (invoice.customer_id)
+      throw new Error('Choose an available customer on this draft before issuing the invoice.');
+    throw new Error('Add a customer to the invoice, or set a default customer in Settings');
+  }
+
   const items = [];
   for (const line of invoice.items || []) {
     if (!line || !(Number(line.qty) > 0)) continue;
@@ -132,7 +170,8 @@ async function buildSalePayload(invoice, context, itemRepository) {
           tax_type: line.tax_type,
           tax_name: line.tax_name,
         },
-        context
+        context,
+        items.length
       );
       items.push(saleLine(id, line, { item_status: 'instant' }));
     }
@@ -148,7 +187,8 @@ async function buildSalePayload(invoice, context, itemRepository) {
     const id = await instantItemFor(
       itemRepository,
       { name: c.name, unit_price: c.computed, tax_value: 0, tax_type: 'inclusive', tax_name: '' },
-      context
+      context,
+      items.length
     );
     items.push(
       saleLine(
@@ -159,11 +199,6 @@ async function buildSalePayload(invoice, context, itemRepository) {
     );
   }
   if (!items.length) throw new Error('This invoice has no lines to book');
-
-  const customer = await resolveCustomer(invoice, context.branchSettings);
-  if (!customer) {
-    throw new Error('Add a customer to the invoice, or set a default customer in Settings');
-  }
 
   return {
     items,
@@ -195,32 +230,59 @@ async function buildSalePayload(invoice, context, itemRepository) {
   };
 }
 
+async function existingIssue(invoiceId, bookedId, bookedNumber, context) {
+  const invoiceSync = require('./invoice-sync');
+  const again = await invoiceSync.syncSale(bookedId, { invoiceId: String(invoiceId), context });
+  if (again.unavailable) return { status: false, data: null, message: again.message };
+  return {
+    status: true,
+    data: {
+      sale_id: String(bookedId),
+      sale_number: bookedNumber,
+      ...(again.data || {}),
+      mirrored: again.synced,
+      already: true,
+    },
+    message:
+      'Invoice already issued as sale ' +
+      (bookedNumber || '') +
+      (again.synced ? '' : '. The invoice still needs to be synchronized.'),
+  };
+}
+
 /*
  * Issue: draft -> the sale exists -> unpaid. Replay-safe: an invoice that
  * already has a sale answers with its current state and books nothing.
  */
-async function issueInvoice(invoiceId, context = {}) {
+async function issueInvoice(invoiceId, context = {}, { payment } = {}) {
   const InvoiceRepository = require('../repositories/invoice.repository');
   const invoiceSync = require('./invoice-sync');
   const repo = new InvoiceRepository();
   const found = await repo.getInvoice(invoiceId, context);
   if (!found.status) return { status: false, data: null, message: found.message };
   const invoice = found.data;
-  if (invoice.sale_id) {
-    const again = await invoiceSync.syncSale(invoice.sale_id, { invoiceId: String(invoice._id) });
-    return {
-      status: true,
-      data: {
-        sale_id: String(invoice.sale_id),
-        sale_number: invoice.sale_number,
-        ...(again.data || {}),
-        already: true,
-      },
-      message: 'Invoice already issued as sale ' + (invoice.sale_number || ''),
-    };
-  }
-  if (invoice.status !== 'draft') {
+  if (!invoice.sale_id && invoice.status !== 'draft') {
     return { status: false, data: null, message: 'Only a draft can be issued' };
+  }
+  // The sale may have committed before the invoice mirror was written.
+  let bookedId = invoice.sale_id;
+  let bookedNumber = invoice.sale_number;
+  if (!bookedId) {
+    const matches = await repo.bookedSales(invoice._id, context);
+    if (matches.length > 1) {
+      return {
+        status: false,
+        data: null,
+        message: 'Multiple sales reference this invoice. Review its sales before issuing.',
+      };
+    }
+    if (matches.length) {
+      bookedId = matches[0]._id;
+      bookedNumber = matches[0].sales_id;
+    }
+  }
+  if (bookedId) {
+    return existingIssue(invoice._id, bookedId, bookedNumber, context);
   }
 
   const salesService = require('./sale.service');
@@ -242,16 +304,48 @@ async function issueInvoice(invoiceId, context = {}) {
     branchState: '',
   };
   saleContext = await salesService.enrichSaleContext(saleContext);
+  saleContext.invoiceBookingId = invoice._id;
+  if (payment) {
+    const { roundSaleTotal } = require('./sale-header');
+    const { currencyDigits } = require('../utils/currency').policy(saleContext.branchSettings);
+    const estimate = roundSaleTotal(invoice.total, saleContext.roundOff, currencyDigits).total;
+    const validation = invoiceSync.paymentAmount(payment.amount, estimate);
+    if (validation.error) return { status: false, data: null, message: validation.error };
+    saleContext.invoicePayment = { amount: payment.amount };
+  }
 
+  const attempt = await repo.beginIssue(invoice, context);
+  if (!attempt) {
+    const latest = await repo.getInvoice(invoiceId, context);
+    if (latest.data?.sale_id)
+      return existingIssue(invoiceId, latest.data.sale_id, latest.data.sale_number, context);
+    return {
+      status: false,
+      data: null,
+      message: 'This draft changed. Refresh the invoice before issuing it.',
+    };
+  }
   let payload;
   try {
     payload = await buildSalePayload(invoice, saleContext, itemRepository);
   } catch (e) {
+    await repo.releaseIssue(invoice, attempt, context);
     return { status: false, data: null, message: e.message };
   }
 
   const result = await salesService.processSale(payload, '', 'Add', saleContext);
   if (!result || result.status !== true) {
+    const db = await BaseModel.getDb();
+    const saved = await db.collection('sales').findOne(
+      {
+        _id: invoice._id,
+        source_invoice_id: invoice._id,
+        branch_id: new ObjectId(String(context.branchId)),
+        license: new ObjectId(String(context.licenseId)),
+      },
+      { projection: { _id: 1 } }
+    );
+    if (!saved) await repo.releaseIssue(invoice, attempt, context);
     return {
       status: false,
       data: (result && result.data) || null,
@@ -259,7 +353,7 @@ async function issueInvoice(invoiceId, context = {}) {
     };
   }
   const saleId = result.data && (result.data._id || result.data.sales_id);
-  const synced = await invoiceSync.syncSale(saleId, { invoiceId: String(invoice._id) });
+  const synced = await invoiceSync.syncSale(saleId, { invoiceId: String(invoice._id), context });
   if (!synced.synced) {
     /* the sale exists; the mirror will catch up on the next sync - say so */
     return {

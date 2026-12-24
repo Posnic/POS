@@ -156,6 +156,12 @@ module.exports = {
 
   async write(req, res) {
     try {
+      if (
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'sales_customer_fields') &&
+        !require('../utils/access-resolver').canConfigureCheckoutFields(req.user)
+      ) {
+        return fail(res, 'Unauthorized access', 403);
+      }
       if (!canWrite(req)) return fail(res, 'Unauthorized access', 403);
       const group = String(req.params.group || '');
       if (!GROUP_NAMES.includes(group)) return fail(res, 'Unknown settings group', 404);

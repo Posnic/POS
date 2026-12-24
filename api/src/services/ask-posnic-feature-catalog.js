@@ -46,7 +46,7 @@ const groups = [
       [
         'Shop insights',
         'Sales, profit, tax, payment mix, top items, low stock, receivables, trends, comparisons, category and promotion performance, customer segments and reorder suggestions',
-        '#/askposnic',
+        '#/settings/ai',
         'insights',
       ],
       ['Item reports', 'Item sales and inventory reports', '#/itemreport'],
@@ -105,7 +105,7 @@ const groups = [
       ['Backups', 'Backup and restore workflows', '#/settings/backups'],
       ['System status', 'Diagnostics and service health', '#/settings/systemstatus'],
       ['Updates', 'Application updates', '#/settings/updates'],
-      ['Ask Posnic', 'Knowledge, access, AI usage and report schedules', '#/settings/ai'],
+      ['AI Assist', 'Knowledge, access, AI usage and report schedules', '#/settings/ai'],
     ],
   ],
 ];

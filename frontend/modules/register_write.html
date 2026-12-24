@@ -22,8 +22,8 @@
                 <button type="button" class="btn btn-outline-secondary infobar-settings-close" data-id="branches" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title">
                     <lang class="lang_cancel_title">Cancel</lang>
                 </button>
-                <button type="button" class="btn btn-outline-danger" id="branch_register_close" data-dismiss="modal" onclick="PosnicPro.registers.branchChangeCloseRegisterFormSubmit();">
-                    <i class="feather icon-delete mr-2"></i><lang class="lang_closedregister"> Close Register</lang>
+                <button type="button" class="btn btn-outline-primary" id="branch_register_close" data-dismiss="modal" onclick="window.location.hash = '#/registers';">
+                    <i class="feather icon-list mr-2"></i><lang class="lang_cash_register">Cash Register</lang>
                 </button>
             </div>
         </div>
@@ -54,8 +54,8 @@
                 <button type="button" class="btn btn-outline-danger" id="ignore_registerTime" data-dismiss="modal">
                     <i class="feather icon-x-circle mr-2"></i><lang class="lang_cancel_ignore">Cancel/Ignore</lang>
                 </button>
-                <button type="button" class="btn btn-outline-primary" data-dismiss="modal" onclick="PosnicPro.registers.registercloseFormSubmit();">
-                    <i class="feather icon-delete mr-2"></i><lang class="lang_closedregister"> Close Register</lang>
+                <button type="button" class="btn btn-outline-primary" data-dismiss="modal" onclick="window.location.hash = '#/registers';">
+                    <i class="feather icon-list mr-2"></i><lang class="lang_cash_register">Cash Register</lang>
                 </button>
             </div>
         </div>
@@ -147,14 +147,16 @@
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><lang class="lang_delete_cashinout_title">Delete Cash In/Out Entry</lang></h5>
+                <h5 class="modal-title"><lang class="lang_reverse_movement">Reverse cash entry</lang></h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title">
                     <span aria-hidden="true"><lang class="lang_text">&times;</lang></span>
                 </button>
             </div>
             <div class="modal-body">
                 <div class="row justify-content-center">
-                    <h6><lang class="lang_are_you_sure_you_want_to_delete_this">Are you sure you want to delete this </lang><span id="cashinout_type_text"></span><lang class="lang_entry_title"> entry</lang>?</h6>
+                    <h6><span id="cashinout_type_text"></span></h6>
+                    <label class="col-12" for="cash_reversal_reason"><lang class="lang_cash_reversal_reason">Why are you reversing this entry? The original will stay in the register.</lang></label>
+                    <textarea id="cash_reversal_reason" maxlength="500" rows="2" required class="form-control col-11"></textarea>
                 </div>
             </div>
             <div class="modal-footer">

@@ -61,7 +61,13 @@ const corsOptions = {
   credentials: true,
   optionsSuccessStatus: 200, // Some legacy browsers (IE11, various SmartTVs) choke on 204
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Device-Id'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'X-Device-Id',
+    'X-Posnic-Assist-Scope',
+  ],
   exposedHeaders: ['Content-Range', 'X-Total-Count'],
 };
 

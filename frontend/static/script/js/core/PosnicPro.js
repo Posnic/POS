@@ -754,7 +754,7 @@ PosnicPro = {
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
-        var list = $('#header_branch_list').empty();
+        var list = $('#header_branch_options').empty();
         var seen = {};
         var branches = (data || []).filter(function (branch) {
             var id = String(branch.id || '');
@@ -773,6 +773,61 @@ PosnicPro = {
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);
         });
+        PosnicPro.bindHeaderFilter('branch', $('#header_branch_button'), list, 'button');
+    },
+    bindHeaderFilter: function (name, trigger, list, selector) {
+        var search = $('#header_' + name + '_search');
+        var menu = $('#header_' + name + '_list');
+        var empty = $('#header_' + name + '_empty');
+        var actions = name === 'add';
+        function available() {
+            var items = list.children(selector);
+            return actions ? items.filter(':visible').not('[hidden]') : items.not('[hidden]');
+        }
+        function filterItems() {
+            var query = search.val().trim().toLowerCase();
+            list.children(selector).each(function () {
+                var excluded = !this.textContent.trim().toLowerCase().includes(query);
+                // Only the permission and feature owners may change an action's hidden state.
+                if (actions) $(this).toggleClass('add-filtered', excluded);
+                else this.hidden = excluded;
+            });
+            empty.prop('hidden', available().length > 0);
+            menu.scrollTop(0);
+        }
+        function resetFilter() {
+            search.val('');
+            filterItems();
+        }
+        if (search.length) {
+            filterItems();
+            search.off('.headerFilter').on('input.headerFilter', filterItems);
+            menu.parent().off('.headerFilter')
+                .on('shown.bs.dropdown.headerFilter', function () {
+                    resetFilter();
+                    search.trigger('focus');
+                })
+                .on('hidden.bs.dropdown.headerFilter', resetFilter);
+            menu.off('.headerFilter').on('keydown.headerFilter', function (event) {
+                if (event.originalEvent && event.originalEvent.isComposing) return;
+                if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'Escape') {
+                    trigger.trigger('click').trigger('focus');
+                    return;
+                }
+                var choices = available().not(':disabled, [aria-disabled=true], .disabled');
+                var index = choices.index(event.target);
+                if (event.key === 'Enter') {
+                    if (!event.repeat && choices.length) choices.get(Math.max(0, index)).click();
+                    return;
+                }
+                if (event.key === 'ArrowUp' && index === 0) search.trigger('focus');
+                else choices.eq(event.key === 'ArrowUp' ? (index < 0 ? -1 : index - 1) :
+                    Math.min(index + 1, choices.length - 1)).trigger('focus');
+            });
+        }
     },
     getBranchTaxList: function () {
         var data = {
@@ -1484,6 +1539,11 @@ PosnicPro = {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
         });
         if (!spec) { fallback(); return; }
+        var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
+        function unavailable() {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+        }
+        if (register && !register.listReady?.()) { unavailable(); return; }
         var $table = $(spec.table);
         var $per = $(spec.per);
         var total = parseInt($table.data('total'), 10) || 0;
@@ -1510,16 +1570,19 @@ PosnicPro = {
         };
         var failsafe = setTimeout(restore, 25000);
         loader.call(owner);
+        // Register exports must finish against the same selection and response.
+        var registerRequest = register && register.listRequest;
         var waited = 0;
         var t = setInterval(function () {
             waited += 300;
             var busy = $(cfg.root).find('.loadingSpinner').length > 0;
             var n = $table.children('tbody').children('tr').not('.explode').length;
-            if (waited > 20000) {
+            if (waited > 20000 || (register && (register.listRequest !== registerRequest ||
+                (!busy && !register.listReady?.())))) {
                 clearInterval(t);
                 clearTimeout(failsafe);
                 restore();
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+                unavailable();
                 return;
             }
             if (!busy && n >= total) {
@@ -1941,36 +2004,25 @@ PosnicPro = {
        second, older copy used to sit here - a duplicate object key, so the
        later definition silently won and edits here changed nothing. */
     JSONToCSVConvertor: function (JSONData, ReportTitle, ShowLabel) {
-        //If JSONData is not an object then JSON.parse will parse the JSON string in an Object
-        var arrData = typeof JSONData != 'object' ? JSON.parse(JSONData) : JSONData;
-        var array = arrData;
-        var fields = Object.keys(array[0]).filter(field => field !== '_id');
-        var replacer = function (key, value) {
-            return value === null ? '' : value;
-        };
-        var csv = array.map(function (row) {
-            return fields.map(function (fieldname) {
-                return JSON.stringify(row[fieldname], replacer);
-            }).join(',');
-        });
-        csv.unshift(fields.join(',')); // add header column
-        var CSV = csv.join('\r\n');
-        if (CSV === '') {
-            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_invalid_data', 'Invalid data...!!!'));
-            return false;
+        var rows = typeof JSONData === 'string' ? JSON.parse(JSONData) : JSONData;
+        if (!Array.isArray(rows) || !rows.length) return false;
+        var fields = Object.keys(rows[0]).filter(field => field !== '_id');
+        if (!fields.length) return false;
+        function cell(value) {
+            if (value == null) return '';
+            if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+            var text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+            // Keep spreadsheet formulas inert while retaining signed numeric amounts.
+            if (/^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+            return '"' + text.replace(/"/g, '""') + '"';
         }
-        //Generate a file name
-        var fileName = ReportTitle.replace(/ /g, "_");
-        //Initialize file format you want csv or xls
-        var uri = 'data:text/csv;charset=utf-8,' + CSV;
-        excel = encodeURI(uri); //Links to CSV 
-        var link = document.createElement("a");
-        link.setAttribute('href', excel);
-        link.style = "visibility:hidden";
-        link.download = fileName + ".csv";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        var lines = [fields.map(cell).join(',')];
+        rows.forEach(function (row) {
+            lines.push(fields.map(field => cell(row[field])).join(','));
+        });
+        var blob = new Blob(['\ufeff', lines.join('\r\n')], {type: 'text/csv;charset=utf-8;'});
+        PosnicPro.reportExport._download(blob, ReportTitle.replace(/ /g, '_') + '.csv');
+        return true;
     },
 
     /*Import files*/
@@ -3175,7 +3227,7 @@ PosnicPro = {
         $('#manage_li_theme').toggle(on('module_themes_enable'));
         $('#manage_li_ai').toggle(s.ask_posnic_enabled === true);
         $('[data-ask-entry]').toggle(s.ask_posnic_enabled === true);
-        if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(s.ask_posnic_enabled === true);
+        if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(![false, 'false', 0, '0'].includes(s.module_ai_assist_enable));
         $('#manage_li_recyclebin').toggle(on('module_recyclebin_enable'));
         /* One system, owner's rule: a feature's card explains it; a
            feature's CONFIGURATION lives here, in its own entry - the same
@@ -3609,8 +3661,8 @@ PosnicPro = {
                 throw new Error('No receipt printer is set, and the Windows default is your kitchen printer. '
                     + 'Choose one in Hardware Manager, Receipt Printer.');
             }
-            // Printing/reprinting must never open a drawer. Sale completion owns it.
-            return Promise.resolve().then(function () {
+            // Printing and reprinting never authorize a drawer pulse.
+            {
                 var opts = {
                     printerName: printerName,
                     paperWidth: width,
@@ -3655,17 +3707,8 @@ PosnicPro = {
                 opts.symbolGlyphs = PosnicPro.local.get('receipt_symbol_glyphs') !== 'false';
 
                 printedTo = opts.printerName || '';
-                var bridge = window.electronAPI.cashDrawer;
-                // Cloud-served frontend can reach an older desktop bridge.
-                // Preserve its existing print-linked behavior until it upgrades.
-                if (bridge && !bridge.afterSale && bridge.loadConfig) {
-                    return Promise.resolve(bridge.loadConfig()).catch(function () { return null; }).then(function (cfg) {
-                        if (cfg && cfg.autoOpenOnSale) { opts.openDrawer = true; opts.drawerPin = cfg.pin || 0; }
-                        return window.electronAPI.printer.printReceipt(sale, opts);
-                    });
-                }
                 return window.electronAPI.printer.printReceipt(sale, opts);
-            });
+            }
         })
         .then(function (result) {
             if (result && result.success) {
@@ -4270,12 +4313,12 @@ PosnicPro = {
             'itemexpiry': '<tr><th>#</th><th><lang class="lang_itemname_title">Item Name</lang></th><th><lang class="lang_newcategory_title">Category</lang></th><th><lang class="lang_sku_title">SKU</lang></th><th><lang class="lang_expiry_date">Expiry Date</lang></th><th class="text-right"><lang class="lang_quantity">Quantity</lang></th><th class="text-right"><lang class="lang_company_price_2">Company Price</lang></th><th class="text-right"><lang class="lang_total_amount">Total Amount</lang></th></tr>',
             'categoryreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th class="text-center"><lang class="lang_total_no_of_item_sold">Total no. of item sold</lang></th><th class="text-right"><lang class="lang_profit">Profit</lang></th><th class="text-right"><lang class="lang_avg_sale">Avg.sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
             'customerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_no_of_purchase">No. of purchase</lang></th><th class="text-right"><lang class="lang_return_title">Return</lang></th><th class="text-right"><lang class="lang_avg_purchase">Avg.Purchase</lang></th><th class="text-right"><lang class="lang_total_purchase_2">Total purchase</lang></th></tr>',
-            'supplierreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_no_of_sale">No. of sale</lang></th><th class="text-right"><lang class="lang_avg_sale">Avg.sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
+            'supplierreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_phone_title">Phone</lang></th><th class="text-center"><lang class="lang_purchases">Purchases</lang></th><th class="text-right"><lang class="lang_avg_purchase">Avg.Purchase</lang></th><th class="text-right"><lang class="lang_total_purchase">Total purchase</lang></th></tr>',
             'userreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th class="text-center"><lang class="lang_no_of_sale">No. of sale</lang></th><th class="text-right"><lang class="lang_return_title">Return</lang></th><th class="text-right"><lang class="lang_profit">Profit</lang></th><th class="text-right"><lang class="lang_avg_sale_2">Avg.Sale</lang></th><th class="text-right"><lang class="lang_total_sale">Total sale</lang></th></tr>',
             'paymentsalesreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newcustomer_title">Customer</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'paymentreceivingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_paymentmode">Payment Mode</lang></th><th><lang class="lang_paymentdescription_title">Payment Note</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th></tr>',
             'taxsalesreport': '<tr><th>#</th><th><lang class="lang_tax_name">Tax Name</lang></th><th class="text-right"><lang class="lang_amount_title">Amount</lang></th></tr>',
-            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th></tr>',
+            'registerreport': '<tr><th>#</th><th><lang class="lang_name_title">Name</lang></th><th><lang class="lang_time_opened">Time opened</lang></th><th><lang class="lang_time_closed">Time closed</lang></th><th class="text-right"><lang class="lang_float_amount">Float Amount</lang></th><th class="text-right"><lang class="lang_registeramount_title">Register amount</lang></th><th class="text-right"><lang class="lang_counted">Counted</lang></th><th class="text-right"><lang class="lang_differ">Difference</lang></th><th class="text-right"><lang class="lang_card">Card</lang></th></tr>',
             'pendingreport': '<tr><th>#</th><th><lang class="lang_id_title">Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th class="text-center"><lang class="lang_no_of_product">No. of product</lang></th><th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-right"><lang class="lang_partial">Partial</lang></th><th class="text-right"><lang class="lang_due">Due</lang></th></tr>',
             'returnreport': '<tr><th>#</th><th><lang class="lang_sales_id">Sales Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_customer_name">Customer name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
             'returnreceivingreport': '<tr><th>#</th><th><lang class="lang_receiving_id">Receiving Id</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_supplier_name_2">Supplier name</lang></th><th><lang class="lang_paymentmethod">Payment Method</lang></th><th><lang class="lang_no_of_item_2">No. of Item </lang></th><th class="text-right"><lang class="lang_return_amount">Return Amount</lang></th></tr>',
@@ -6060,6 +6103,11 @@ PosnicPro.demoSamples = {
      */
     paint: function () {
         var show = PosnicPro.demoSamples.showable();
+        // Draw the dashboard card from the same response before showing a
+        // transient header bar that would displace the cashier's shortcuts.
+        if (PosnicPro.dashboard && PosnicPro.dashboard.renderDemoCard && $('#dashboard').is(':visible')) {
+            PosnicPro.dashboard.renderDemoCard(PosnicPro.demoSamples._status);
+        }
         var onCard = show && $('#demo_data_card').is(':visible');
         $('#demo_data_bar').toggle(show && !onCard);
     },

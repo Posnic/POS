@@ -41,7 +41,13 @@ const itemsJs = fs.readFileSync(path.join(ROOT, 'frontend', 'static', 'script', 
 test('a shopkeeper can find AI in the Features list', () => {
   /* Where somebody scanning "what does this product do" will look. */
   assert.match(html, /id="ai_enabled"/, 'the AI switch is gone from the Features list');
-  assert.match(html, /lang_module_ai/, 'the AI card has no title');
+  const doc = new (require('jsdom').JSDOM)(html).window.document;
+  const cards = [...doc.querySelectorAll('#v-pills-modules .module-card')];
+  const ai = cards.filter(card => /^(ai assist|ai assistance)$/i.test(card.querySelector('.module-title')?.textContent.trim()));
+  assert.equal(ai.length, 1);
+  assert.ok(ai[0].querySelector('#module_ai_assist_enable'));
+  assert.ok(doc.querySelector('#ai_enabled').hidden);
+  assert.equal(ai[0].querySelector('a').hash, '#/settings/ai');
 });
 
 test('the switch is read when Features are saved', () => {
@@ -90,7 +96,7 @@ test('the switch carries nothing but a switch', () => {
    * page, and this test is here because putting them in the card is exactly
    * the shortcut somebody takes when the page feels like too much work.
    */
-  const card = html.match(/<div class="module-card"[^>]*>(?:(?!<\/div>\s*<div class="module-card"[^>]*>)[\s\S])*?id="ai_enabled"[\s\S]*?<\/p>/);
+  const card = html.match(/<div class="module-card"[^>]*>(?:(?!<\/div>\s*<div class="module-card"[^>]*>)[\s\S])*?id="module_ai_assist_enable"[\s\S]*?<\/p>/);
   assert.ok(card, 'the AI card could not be isolated');
   assert.ok(!/<select|<input(?![^>]*type="checkbox")|<button/.test(card[0]),
     'the AI Features card has grown a control; settings belong on the AI page');
@@ -105,15 +111,11 @@ test('the settings themselves live on their own page', () => {
 });
 
 test('the switch is in the payload the save actually sends', () => {
-  /*
-   * The bug the owner hit. _moduleToggleIds is only used by the REMOTE-branch
-   * path; saving your own branch goes through updateCommonSetting, which
-   * builds its body key by key by hand. The captured request had no
-   * ai_enabled in it at all, so the checkbox moved, the server never heard,
-   * and a refresh showed the truth.
-   */
-  assert.match(settingsJs, /ai_enabled:\s*\$\('#ai_enabled'\)\.is\(':checked'\)/,
-    'ai_enabled is not in the payload updateCommonSetting sends');
+  // Both local and remote feature saves now use the same switch registry.
+  const keys = settingsJs.split('_moduleToggleIds: [')[1].split(']')[0];
+  assert.match(keys, /'ai_enabled'/);
+  assert.match(settingsJs, /payload\[key\] = \$\('#' \+ key\)\.is\(':checked'\)/);
+
 });
 
 test('the switch is read back when the page loads', () => {
@@ -141,7 +143,7 @@ test('following that row loads the page rather than opening it empty', () => {
    * pane directly without firing it. An empty card reads as broken, not as
    * unconfigured.
    */
-  assert.match(settingsJs, /if \(key === 'ai'\) \{ PosnicPro\.askposnic\.showSettings\(\); \}/,
+  assert.match(settingsJs, /if \(key === 'ai'\) \{ loadAssistShopModels\(\); PosnicPro\.askposnic\.showSettings\(\); \}/,
     'a deep link to the AI page opens it without loading it');
 });
 

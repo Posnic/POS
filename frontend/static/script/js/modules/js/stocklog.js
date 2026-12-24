@@ -193,6 +193,7 @@ PosnicPro.stocklogs = {
         if (!force && $('#stocklogs_filter_panel').data('mounted')) { return; }
         $('#stocklogs_filter_panel').data('mounted', true);
         PosnicPro.listFilter.mount({
+            onRefresh: function () { return PosnicPro.stocklogs.loadList(); },
             key: 'stocklogs',
             primaryControls: function(row, state) {
                 var item = $('<input type="search" class="form-control form-control-sm lf-primary" aria-label="Item" data-t-aria-label="lang_newitem_title" placeholder="Item name" data-t-placeholder="lang_item_name">')
@@ -210,7 +211,6 @@ PosnicPro.stocklogs = {
                 });
             },
             rows: '#stocklogs_list_rows',
-            onRefresh: function () { return PosnicPro.stocklogs.loadList(); },
             container: '#stocklogs_filter_panel',
             appliedContainer: '#stocklogs_applied',
             button: '#stocklogs_filter_btn',

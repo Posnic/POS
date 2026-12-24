@@ -188,8 +188,8 @@ describe('RegisterModel — fields schema definition', () => {
     expect(model.fields).not.toBeNull();
   });
 
-  test('fields has exactly 23 entries', () => {
-    expect(Object.keys(model.fields)).toHaveLength(23);
+  test('fields has exactly 29 entries', () => {
+    expect(Object.keys(model.fields)).toHaveLength(29);
   });
 
   test('all expected field names are present', () => {
@@ -202,6 +202,8 @@ describe('RegisterModel — fields schema definition', () => {
       'register_status',
       'payment_note',
       'date',
+      'currencyCode',
+      'currencyDigits',
       'opening_float',
       'register_opendate',
       'register_closedate',
@@ -210,10 +212,14 @@ describe('RegisterModel — fields schema definition', () => {
       'lock_device_id',
       'lock_acquired_at',
       'license',
+      'invoice_collections',
       'register_sales',
+      'cashin_amount',
+      'cashout_amount',
       'cashInOutDetail',
       'cashDenomDetail',
       'countedAmount',
+      'closing_tenders',
       'closing_expected',
       'closing_counted',
       'over_short',
@@ -328,6 +334,10 @@ describe('RegisterModel — Double and Array typed fields', () => {
     expect(fields.register_sales.type).toBe('Array');
   });
 
+  test.each(['cashin_amount', 'cashout_amount'])('%s carries legacy totals as Double', (field) => {
+    expect(fields[field].type).toBe('Double');
+  });
+
   test('cashInOutDetail has type "Array"', () => {
     expect(fields.cashInOutDetail.type).toBe('Array');
   });
@@ -357,22 +367,28 @@ describe('RegisterModel — fields select:true', () => {
     'register_id',
     'register_status',
     'payment_note',
+    'currencyCode',
+    'currencyDigits',
     'opening_float',
     'register_opendate',
     'register_closedate',
     'current_user',
+    'invoice_collections',
     'register_sales',
+    'cashin_amount',
+    'cashout_amount',
     'cashInOutDetail',
     'cashDenomDetail',
     'countedAmount',
+    'closing_tenders',
     'closing_expected',
     'closing_counted',
     'over_short',
   ];
 
-  test('exactly 17 fields have select:true', () => {
+  test('exactly 23 fields have select:true', () => {
     const count = Object.values(fields).filter((f) => f.select === true).length;
-    expect(count).toBe(17);
+    expect(count).toBe(23);
   });
 
   selectTrueFields.forEach((fieldName) => {
@@ -418,9 +434,9 @@ describe('RegisterModel — getSelectFields integration', () => {
     model = new RegisterModel();
   });
 
-  test('static getSelectFields returns 17-field projection when showAll=false', () => {
+  test('static getSelectFields returns 23-field projection when showAll=false', () => {
     const result = BaseModel.getSelectFields(model.fields, false);
-    expect(Object.keys(result)).toHaveLength(17);
+    expect(Object.keys(result)).toHaveLength(23);
   });
 
   test('all returned projection values are 1 (MongoDB projection format)', () => {
@@ -441,6 +457,15 @@ describe('RegisterModel — getSelectFields integration', () => {
   test('projection includes register_status', () => {
     const result = BaseModel.getSelectFields(model.fields, false);
     expect(result).toHaveProperty('register_status', 1);
+  });
+
+  test('projection includes the session currency and precision with their stored types', () => {
+    const result = BaseModel.getSelectFields(model.fields, false);
+    expect(result).toMatchObject({ currencyCode: 1, currencyDigits: 1 });
+    expect(model.fields).toMatchObject({
+      currencyCode: { type: 'String' },
+      currencyDigits: { type: 'Number' },
+    });
   });
 
   test('projection includes opening_float', () => {

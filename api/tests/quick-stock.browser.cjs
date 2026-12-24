@@ -30,6 +30,10 @@ test('scan, create and continuously receive through the browser and inventory se
       _id: new ObjectId(), name, license, branch_id: branch,
     }))
   );
+  const categories = Array.from({ length: 15 }, (_, i) => ({
+    _id: new ObjectId(), name: 'Aisle ' + i + ' pantry', license, branch_id: branch,
+  }));
+  await db.collection('categories').insertMany(categories);
   const browser = await require('playwright').chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
@@ -121,11 +125,43 @@ test('scan, create and continuously receive through the browser and inventory se
   await page.waitForSelector('[data-id=panel] button');
   assert.equal(await page.locator('[name=title]').count(), 0);
   await scan.press('Enter');
-  await page.fill('[name=title]', 'Bottled Water 1 L bottle');
-  await page.fill('[name=cost]', '2');
-  await page.fill('[name=selling]', '4');
+  await page.waitForSelector('[name=title]:focus');
+  for (const [value, next] of [
+    ['Bottled Water 1 L bottle', 'cost'],
+    ['2', 'selling'],
+    ['4', 'qty'],
+  ]) {
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.name), next);
+    if (next === 'selling') assert.equal(await page.textContent('[data-id=margin]'), '—');
+  }
+  assert.equal(await page.inputValue('[name=cost]'), '2');
+  assert.equal(await db.collection('items').countDocuments(), 0);
+  const category = page.locator('[data-id=category-search]');
+  const options = page.locator('[data-id=categories] [role=option]');
+  await category.click();
+  assert.equal(await options.count(), 17);
+  await options.nth(12).click();
+  assert.equal(await category.inputValue(), categories[11].name);
+  await category.fill('unmatched');
+  assert.equal(await options.count(), 1);
+  await category.press('Escape');
+  assert.equal(await category.inputValue(), categories[11].name);
+  await category.fill('AnTr 1');
+  await category.press('ArrowDown');
+  await category.press('ArrowDown');
+  await screenshot('category');
+  await category.press('Enter');
+  assert.equal(await category.inputValue(), categories[10].name);
+  assert.equal(await page.inputValue('[name=category]'), String(categories[10]._id));
+  assert.equal(await page.inputValue('[name=title]'), 'Bottled Water 1 L bottle');
+  await page.focus('[name=qty]');
+  const preview = await page.locator('[data-id=preview]').boundingBox();
+  assert.ok(preview.width >= 140 && preview.height >= 40);
   await screenshot('create');
   await enter('24');
+  assert.equal(String((await db.collection('items').findOne({})).category_id), String(categories[10]._id));
   lookups.length = 0;
   await scan.pressSequentially('bottle');
   const match = page.getByRole('option', { name: /Bottled Water/ });
@@ -155,11 +191,12 @@ test('scan, create and continuously receive through the browser and inventory se
   assert.equal(await supplier.inputValue(), 'Tamil Nadu Direct Imports');
   assert.equal(await qty.inputValue(), '22');
   assert.equal(await db.collection('stocklogs').countDocuments(), 1);
-  await qty.focus();
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'qty');
   page.once('dialog', (dialog) => dialog.accept());
   await page.waitForSelector('[name=qty]:focus');
   assert.equal(await page.textContent('[data-id=current]'), '24');
-  await page.click('[data-id=cancel]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-id=scan]:focus');
   await scan.fill('ottl');
   await scan.press('ArrowUp');
   await page.waitForSelector('[data-id=matches] [aria-selected=true]');
@@ -188,7 +225,16 @@ test('scan, create and continuously receive through the browser and inventory se
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
       await page.setViewportSize({ width: 1024, height: 768 });
     }
-    await enter('1');
+    if (!i) {
+      await page.keyboard.type('12345678');
+      await page.keyboard.press('Enter');
+      assert.equal(await qty.inputValue(), '12');
+      assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+      await qty.clear();
+    }
+    await page.keyboard.type('1');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-id=scan]:focus');
   }
   assert.equal((await db.collection('items').findOne({})).available_quantity, 124);
   assert.equal(await db.collection('stocklogs').countDocuments(), 101);
@@ -201,6 +247,8 @@ test('scan, create and continuously receive through the browser and inventory se
   await page.waitForSelector('[name=qty]:focus');
   await page.click('[data-id=reduce]');
   await page.fill('[name=reason]', 'Damaged');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'qty');
   await enter('2');
   assert.equal((await db.collection('items').findOne({})).available_quantity, 122);
   await scan.fill('0001');
