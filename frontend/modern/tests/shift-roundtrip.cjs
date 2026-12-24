@@ -62,6 +62,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     console.log('STATE posted one sale to opened register');
     await page.goto(origin + '/public/dashboard.html#/registers');
     await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
+    assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');
     await capture('tally');
     assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 140);
     for (const asset of ['clear.png', 'loading.gif']) {
@@ -79,6 +80,11 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
     await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
     await page.focus('#register_cloeButton');
+    await page.waitForSelector('#close_cash_review', { visible: true });
+    const summary = await page.$$eval('#close_cash_review bdi', values => values.map(el => el.textContent));
+    assert.match(summary[0], /140[.]00$/);
+    assert.equal(summary[1], summary[0]);
+    assert.equal(summary[2], summary[0].replace(/140[.]00$/, '0.00'));
     await capture('counted');
     // Capture the report at the print boundary. Never invoke a native printer in QA.
     await page.evaluate(() => {

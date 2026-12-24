@@ -857,7 +857,7 @@
                                 <table class="table" id="denomination_table">
                                     <tbody>
                                         <tr>                                       
-                                            <th class="text-right"><lang class="lang_total_title">Total</lang></th>
+                                            <th class="text-right"><lang class="lang_sale_summary">Denomination</lang> · <lang class="lang_total_title">Total</lang></th>
                                             <td class="text-center">
                                                 <b><span class="display-currency"></span>&nbsp;<span id="denomTotal"></span></b>
                                             </td>
@@ -974,6 +974,23 @@
 
                         <div class="m-b-30">
                             <div class="text-center">
+                                <section id="close_cash_review" class="border rounded p-3 mb-3" aria-labelledby="close_cash_title" hidden>
+                                    <h5 id="close_cash_title" class="mb-2"><lang class="lang_cash">Cash</lang></h5>
+                                    <dl class="mb-0" aria-live="polite" aria-atomic="true" style="font-variant-numeric:tabular-nums;overflow-wrap:anywhere">
+                                        <div class="d-flex justify-content-between flex-wrap py-1">
+                                            <dt class="font-weight-normal"><lang class="lang_expected">Expected</lang></dt>
+                                            <dd class="mb-0 font-weight-bold"><bdi dir="ltr" id="close_cash_expected">—</bdi></dd>
+                                        </div>
+                                        <div class="d-flex justify-content-between flex-wrap py-1">
+                                            <dt class="font-weight-normal"><lang class="lang_counted">Counted</lang></dt>
+                                            <dd class="mb-0 font-weight-bold"><bdi dir="ltr" id="close_cash_counted">—</bdi></dd>
+                                        </div>
+                                        <div class="d-flex justify-content-between flex-wrap py-1">
+                                            <dt class="font-weight-normal"><lang class="lang_differ">Difference</lang></dt>
+                                            <dd class="mb-0 font-weight-bold"><bdi dir="ltr" id="close_cash_difference">—</bdi></dd>
+                                        </div>
+                                    </dl>
+                                </section>
                                 <label for="register_close_reason"><lang class="lang_register_close_reason">Reason for cash difference</lang></label>
                                 <textarea class="form-control mb-2" id="register_close_reason" maxlength="500" rows="2"></textarea>
                                 <button type="button" class="btn btn-danger-rgba my-1" id="register_cloeButton" name="register_cloeButton" onclick="return PosnicPro.registers.registercloseFormSubmit();">

@@ -340,6 +340,27 @@ test('a pending or unconfirmed count cannot be closed with the previous value', 
   s.dom.window.close();
 });
 
+test('close review separates a missing count from zero and preserves branch precision', () => {
+  const s = screen();
+  for (const [currencyCode,currencyDigits,expected,counted,difference] of [
+    ['JPY',0,310,null,'—'], ['KWD',3,1.235,1.234,'KWD -0.001'], ['USD',2,20,20,'USD 0.00']
+  ]) {
+    s.registers.cashReportRegister('till');
+    respond(s, data({currencyCode, currencyDigits, paymentTally:{Cash:expected},
+      countedAmount:counted === null ? [] : [{paymenttype:'cash',value:counted}]}));
+    loaded(s);
+    assert.equal(s.$('#close_cash_review').prop('hidden'),false);
+    assert.equal(s.$('#close_cash_expected').text(), currencyCode+' '+expected.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_counted').text(), counted === null ? '—' : currencyCode+' '+counted.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_difference').text(),difference);
+  }
+  s.registers.cashReportRegister('till');
+  respond(s, data({paymentTally:{Card:12}}));
+  assert.equal(s.$('#close_cash_review').prop('hidden'), true);
+  assert.equal(s.$('#close_cash_counted').text(), '—');
+  s.dom.window.close();
+});
+
 test('an old count callback cannot unlock a different report, and saved zero is reviewed', () => {
   const s = screen();
   s.$.fn.editable = function (options) {
@@ -352,11 +373,14 @@ test('an old count callback cannot unlock a different report, and saved zero is 
     s.$('#counted_cash_amount').data('editor').url({value:'0'});
   }
   s.writes[0][1]({type:'success'});
+  assert.equal(s.$('#close_cash_counted').text(), '—');
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 2);
   assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
   s.writes[1][1]({type:'success'});
   loaded(s);
+  assert.equal(s.$('#close_cash_counted').text(), '0.00');
+  assert.equal(s.$('#close_cash_difference').text(), '-15.00');
   s.$('#register_close_reason').val('Zero confirmed');
   s.registers.registercloseFormSubmit();
   const close = JSON.parse(s.writes[2][0].data);

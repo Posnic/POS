@@ -176,12 +176,17 @@ PosnicPro.registers = {
         var branch = PosnicPro.local.get('branch_id_set');
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
+        function clearReview() {
+            $('#close_cash_review').prop('hidden', true).find('bdi').text('—');
+        }
+        clearReview();
         PosnicPro.registers.reportReady = false;
         $('.register_details_data,.register_details_visibledata').hide();
         $('#register_cloeButton').prop('disabled', true);
         let loader = $(".loader-table-cashRegister");
         loader.find('.loadingSpinner,.register-load-error').remove();
         function failLoad(detail, uncertainCount) {
+            clearReview();
             $('.register_details_data,.register_details_visibledata').hide();
             PosnicPro.registers.reportReady = false;
             $('#register_cloeButton').prop('disabled', true);
@@ -412,6 +417,20 @@ PosnicPro.registers = {
                         counted: Object.prototype.hasOwnProperty.call(countedAmounts, 'cash') ? countedAmounts.cash : null
                     };
                     register.reviewedCash = reviewed;
+                    // The denomination worksheet is independent of the confirmed drawer count.
+                    function showReviewedCash() {
+                        var available = Number.isFinite(reviewed.expected);
+                        var counted = Number.isFinite(reviewed.counted);
+                        var prefix = currency ? currency + ' ' : '';
+                        function amount(value) {
+                            return Number.isFinite(value) ? prefix + value.toFixed(digits) : '—';
+                        }
+                        $('#close_cash_review').prop('hidden', !available);
+                        $('#close_cash_expected').text(amount(reviewed.expected));
+                        $('#close_cash_counted').text(amount(reviewed.counted));
+                        $('#close_cash_difference').text(available && counted ? amount(reviewed.counted - reviewed.expected) : '—');
+                    }
+                    showReviewedCash();
                     register.countPending = false;
                     function currentReport() {
                         return register.reportReady && register.reportRequestId === requestId &&
@@ -486,7 +505,10 @@ PosnicPro.registers = {
                                         failLoad(null, true);
                                         return saved.reject(xhr);
                                     }
-                                    if (methodLower === 'cash') reviewed.counted = Number(params.value);
+                                    if (methodLower === 'cash') {
+                                        reviewed.counted = Number(params.value);
+                                        showReviewedCash();
+                                    }
                                     saved.resolve(response);
                                     if (currentReport() && !register.movementPending && !register.countPending)
                                         $('#register_cloeButton').prop('disabled', false);
