@@ -1770,3 +1770,37 @@ test('approval writes recheck primary authority after the ledger lookup and leav
     else process.env.POSNIC_BUSINESS_DECISIONS = prior;
   }
 });
+
+test('read-only website sessions require the installation owner and cannot use other Business routes', async () => {
+  const f = await fixture();
+  const expiry = new Date(Date.now() + 60000);
+  const approve = async (branchIds) => {
+    await db.collection('business_authorizations').updateOne(
+      { _id: hash(f.request) },
+      { $set: {
+        userId: f.user._id, license: f.license, authVersion: 1,
+        authorization: 'cloud-browser', status: 'approved', stepUp: true,
+        authenticatedAt: new Date(), ownerRead: { branchIds, expiresAt: expiry },
+      } }
+    );
+  };
+  const exchange = () => f.access.exchange(f.request, f.verifier);
+  const id = String(f.branch._id);
+  await approve([id]);
+  await assert.rejects(exchange, is('access_denied'));
+  await db.collection('users').updateOne({ _id: f.user._id }, { $set: { usertype: 'super_admin' } });
+  await approve([String(new ObjectId())]);
+  await assert.rejects(exchange, is('access_denied'));
+  await approve([id]);
+  const result = await exchange();
+  assert.equal(result.ownerRead, true);
+  assert.equal(result.expiresAt, expiry.toISOString());
+  assert.equal(result.context, undefined);
+  const call = (path, method = 'GET') => fetch(base + '/api/business/v1/' + path, {
+    method, headers: { 'x-forwarded-proto': 'https', authorization: 'Bearer ' + result.token },
+  });
+  assert.equal((await call('context')).status, 403);
+  assert.equal((await call('owner/v1/transfers', 'POST')).status, 403);
+  assert.equal((await call('session', 'DELETE')).status, 200);
+  await assert.rejects(f.access.authenticate(result.token), is('sign_in_required'));
+});

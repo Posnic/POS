@@ -213,6 +213,42 @@ router.post(
 );
 router.use(protectBusiness);
 router.use(limiter('business-private', 120));
+router.use((req, res, next) => {
+  if (req.businessIdentity.session.ownerRead) {
+    if (req.method === 'DELETE' && req.path === '/session') return next();
+    if (
+      req.method !== 'GET' ||
+      !/^\/owner\/v1\/(summary|stock|movements|report|statement)$/.test(req.path)
+    )
+      return res.status(403).json({ error: { code: 'forbidden' } });
+  }
+  next();
+});
+{
+  const endpoint = (action) =>
+    wrap(async (req, res) => {
+      if (!req.businessIdentity.session.ownerRead)
+        return res.status(404).json({ error: { code: 'unavailable' } });
+      const authenticate = () => req.businessAccess.authenticate(token(req));
+      const context = await req.businessAccess.contextFor(req.businessIdentity.user);
+      const result = await require('../services/owner').owner(
+        req.db,
+        req.businessIdentity,
+        context,
+        action,
+        req.query
+      );
+      const current = await authenticate();
+      if (!require('node:util').isDeepStrictEqual(current.user, req.businessIdentity.user))
+        return res.status(403).json({ error: { code: 'forbidden' } });
+      res.json(result);
+    });
+  router.get('/owner/v1/summary', endpoint('summary'));
+  router.get('/owner/v1/stock', endpoint('stock'));
+  router.get('/owner/v1/movements', endpoint('movements'));
+  router.get('/owner/v1/report', endpoint('report'));
+  router.get('/owner/v1/statement', endpoint('statement'));
+}
 router.get(
   '/decisions',
   wrap(async (req, res) =>
