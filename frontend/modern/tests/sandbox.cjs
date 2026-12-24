@@ -10,6 +10,14 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const limit=process.argv.includes('--line-limit');
+        const denied=process.argv.includes('--line-denied');
+        const disabled=process.argv.includes('--line-disabled');
+        if(limit || denied)await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
+            usertype:'cashier','access.pos':{discount_apply:!denied,price_override:true,discount_max_percent:10}
+        }});
+        if(disabled)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
+            {$set:{sale_quick_edit_enable:false}});
         if(process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
@@ -96,9 +104,9 @@ async function run(){
             return;
         }
         const session=await first.json();
-        if(process.argv.includes('--line-discount')){
+        if(limit || denied || disabled || process.argv.includes('--line-discount')){
             await page.waitForSelector('.keyboard-sale');
-            await require('./line-discount.cjs')(page,fixture.db);
+            await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || disabled});
             assert.deepEqual(errors,[]);
             return;
         }

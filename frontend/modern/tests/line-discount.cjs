@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 
 // Disposable signed-in shop only. Exercise the real pricing and save endpoints.
-module.exports=async function lineDiscount(page,db){
+module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     const press=k=>page.keyboard.press(k);
     const chord=async(mod,key)=>{
         await page.keyboard.down(mod);
@@ -24,6 +24,26 @@ module.exports=async function lineDiscount(page,db){
         document.querySelector('#kb-save:enabled') &&
         document.querySelector('.lines .kb-amount')?.textContent.includes(text),{timeout:6000},amount);
     await scan('Croissant');
+    if(hidden){
+        await chord('Alt','9');
+        assert.equal(await page.$('.edit-discount,#line-discount,.kb-line-discount'),null);
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        console.log('Quick edit unavailable, item priced and shortcut inactive passed');
+        return;
+    }
+    await wait('.edit-discount');
+    assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Alt+9');
+    if(limit){
+        await chord('Alt','9');
+        await wait('#line-discount[open] input:focus');
+        await page.keyboard.sendCharacter('15%');
+        await page.waitForFunction(()=>/approval/i.test(document.querySelector('#line-result').textContent),
+            {timeout:5000});
+        assert.ok(await page.$('#line-discount [type=submit]:disabled'));
+        await press('Escape');
+        await priced('40.00');
+        console.log('Above-cap preview blocked, unchanged basket passed');
+    }
     await scan('Cinnamon Roll');
     await wait('.lines > div:nth-child(2)');
     await press('ArrowUp');

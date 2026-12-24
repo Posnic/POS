@@ -1047,7 +1047,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             });
             if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
             const rule = pricing.discountPolicy;
-            if (rule?.cap) policy.textContent = 'Your limit is ' +
+            if (rule?.cap > 0 && rule.cap < 100) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
             if (rule?.needsApproval) {
                 policy.textContent += 'Manager approval required. You can also reduce or remove the discount.';
