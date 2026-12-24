@@ -5177,6 +5177,7 @@ PosnicPro.sales.editSale = {
             SalesDocumentId = (salesAction === 'return') ? PosnicPro.sales.refundSaleId : SalesDocumentId;
             SalesDocumentId = (PosnicPro.sales.salesExchange === true) ? PosnicPro.sales.refundSaleId : SalesDocumentId;
             var data = {
+                expected_return_count: PosnicPro.sales.EditRecentSaleParams.expected_return_count,
                 sale_process: process_status,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
                 date: $('#time-format').val(),
@@ -9197,6 +9198,10 @@ PosnicPro.sales.recentMenu = {
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
+            // Bind a return to the history the operator actually reviewed. Never
+            // advance this snapshot on retry. Older responses keep legacy checks.
+            expected_return_count: sale === 'return' && Array.isArray(result.items_return)
+                ? result.items_return.length : undefined,
             salesperson_credit: result.salesperson_credit,
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),

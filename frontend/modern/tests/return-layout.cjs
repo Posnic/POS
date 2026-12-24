@@ -1,4 +1,5 @@
-// Isolated Test Bakery only. Never print or submit a refund.
+// Isolated Test Bakery only. Default exercise never submits a refund.
+// --commit-return requires the mixed fixture and only refunds its newly created sale.
 const assert = require('node:assert/strict');
 module.exports.seed = async db => {
     await require('./seller.cjs').seed(db);
@@ -98,6 +99,57 @@ module.exports.exercise = async (page, {db}) => {
     await wait(700);
     console.log('STATE paid with seller, receipt dismissed, scan focused');
 
+    if (process.argv.includes('--commit-return')) {
+        assert.ok(mixed);
+        assert.equal(await sales.countDocuments(),1);
+        assert.equal(await stock(),before-2);
+        assert.equal(await stock('Cinnamon Roll'),rollBefore-1);
+        const route = page.url().split('#')[0]+'#/sales/'+sale._id+'/return';
+        const versions = [];
+        const isReturn = request => request.method()==='POST' && new URL(request.url()).pathname.endsWith('/sales/returnSales');
+        const track = request => {
+            if (isReturn(request)) versions.push(JSON.parse(request.postData()).expected_return_count);
+        };
+        page.on('request',track);
+        try {
+            for (let visit=0; visit<2; visit++) {
+                await page.goto(route,{waitUntil:'domcontentloaded'});
+                await page.waitForFunction(() => document.querySelectorAll('#table_return_page button[data-t-aria-label="lang_move_to_returns"]').length===2);
+                const target = await page.evaluateHandle(first => [...document.querySelectorAll('#table_return_page tbody tr')]
+                    .find(row => row.cells[0].textContent.includes('Croissant'))?.querySelector(
+                        first ? '.input-group-prepend' : 'button[data-t-aria-label="lang_move_to_returns"]'), visit===0);
+                assert.ok(target.asElement());
+                await target.asElement().click();
+                await target.dispose();
+                await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent)===40);
+                await capture('refund-'+visit);
+                const result = page.waitForResponse(r=>isReturn(r.request()));
+                await page.click('#check_button',{clickCount:2});
+                const response = await result;
+                assert.equal(response.status(),200);
+                assert.equal(Number((await response.json()).data.return_amount),40);
+                await page.waitForFunction(() => !location.hash.endsWith('/return'));
+                await page.waitForSelector('#sales_new_item_name',{visible:true});
+                const saved = await sales.findOne({_id:sale._id});
+                const entries = saved.return_refund_transactions;
+                assert.equal(entries.length,visit+1);
+                assert.equal(saved.items_return.length,visit+1);
+                assert.equal(new Set(entries.map(row=>row.return_id)).size,visit+1);
+                assert.ok(entries.every(row=>row.amount===40));
+                assert.equal(Number(saved.items_return_total),40*(visit+1));
+                assert.equal(Number(saved.sales_total),140);
+                assert.equal(await sales.countDocuments(),1);
+                assert.equal(await stock(),before-1+visit);
+                assert.equal(await stock('Cinnamon Roll'),rollBefore-1);
+                assert.equal(await db.collection('stocklogs').countDocuments(),3+visit);
+                console.log('STATE confirmed distinct return visit',visit+1,'amount 40');
+            }
+            assert.deepEqual(versions,[0,1]);
+        } finally {
+            page.off('request',track);
+        }
+        return;
+    }
     const readableAmounts = async selector => {
         const state = await page.$eval(selector, host => {
             const row=host.querySelector('tr:has(> td[id^="addSalesRemoveLineItem_"]), tr[id^="touch_row_return_"]');
