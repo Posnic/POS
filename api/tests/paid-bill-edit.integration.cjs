@@ -1,13 +1,28 @@
 'use strict';
 const {test,before,after,beforeEach}=require('node:test');
 const assert=require('node:assert/strict');
-const {MongoMemoryServer}=require('mongodb-memory-server');
+const {MongoMemoryServer,MongoMemoryReplSet}=require('mongodb-memory-server');
 const {MongoClient,ObjectId}=require('mongodb');
 const service=require('../src/services/paid-bill-edit');
 let server,client,db,old,payload,afterBill,request;
 const branchId=new ObjectId(),license=new ObjectId(),id=new ObjectId(),itemA=new ObjectId(),itemB=new ObjectId(),customer=new ObjectId(),register=new ObjectId();
-before(async()=>{server=await MongoMemoryServer.create();client=await MongoClient.connect(server.getUri());db=client.db('paid-edit');});
-after(async()=>{await client?.close();await server?.stop();});
+before(async()=>{
+  server=process.env.POSNIC_TEST_REPLICA==='1'
+    ? await MongoMemoryReplSet.create({replSet:{count:1}})
+    : await MongoMemoryServer.create();
+  client=await MongoClient.connect(server.getUri());
+  db=client.db('paid-edit');
+  const Base=require('../src/models/base.model');
+  Base.database=db;
+  Base.mongoClient=client;
+});
+after(async()=>{
+  const Base=require('../src/models/base.model');
+  Base.database=null;
+  Base.mongoClient=null;
+  await client?.close();
+  await server?.stop();
+});
 beforeEach(async()=>{
  await db.dropDatabase();
  await db.collection('branches').insertOne({_id:branchId,license,allow_payment_correction:true,currency:'INR'});
@@ -84,4 +99,81 @@ test('two corrections cannot both replace the same original bill',async()=>{
 test('enabled inventory log is written once when retried',async()=>{
  await db.collection('branches').updateOne({_id:branchId},{$set:{stock_management_log:true}});
  await apply();await apply();assert.equal(await db.collection('stocklogs').countDocuments(),1);
+});
+
+async function closeDrawer() {
+  const RegisterRepository = require('../src/repositories/register.repository');
+  const repository = new RegisterRepository({
+    branchId, licenseId: license, user: request.user,
+    getCollection: async name => db.collection(name),
+  });
+  return repository.registercloseUpdate({cash_register_id: String(register), lock_device_id: 'desk'});
+}
+
+test('a lost unlock response can finish after close without editing the frozen drawer', async () => {
+  const registers = db.collection('cashregister');
+  await registers.updateOne({_id:register},{$set:{
+    current_user_id:request.user._id,lock_device_id:'desk',opening_float:100,
+    register_id:new ObjectId(),register_opendate:new Date(),
+  }});
+  let interrupted = false;
+  request.db = {collection(name) {
+    if(name!=='cashregister') return db.collection(name);
+    return new Proxy(registers,{get(target,key) {
+      if(key==='updateMany') return async (where,update) => {
+        const result = await target.updateMany(where,update);
+        if(update.$pull?.payment_correction_locks && !interrupted) {
+          interrupted = true;
+          throw Error('lost unlock response');
+        }
+        return result;
+      };
+      const value=target[key];
+      return typeof value==='function'?value.bind(target):value;
+    }});
+  }};
+  await assert.rejects(apply(),/lost unlock response/);
+  request.db=db;
+  const closed = await closeDrawer();
+  assert.equal(closed.status,true,closed.message);
+  const frozen = await registers.findOne({_id:register});
+  assert.equal(frozen.closing_expected,100);
+  assert.equal(frozen.closing_tenders.find(row=>row.method==='upi').amount,168);
+  assert.equal((await apply()).status,true);
+  assert.equal((await apply()).status,true);
+  assert.deepEqual(await registers.findOne({_id:register}),frozen);
+  const sale = await db.collection('sales').findOne({_id:id});
+  assert.equal(sale.payment_correction_pending,undefined);
+  assert.equal(sale.paid_bill_corrections.length,1);
+  assert.equal((await db.collection('items').findOne({_id:itemA})).available_quantity,5);
+});
+
+test('a closed posting for another sale cannot complete this pending edit', async () => {
+  const operation = payload.paid_bill_correction.id;
+  const fingerprint = require('node:crypto').createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const pending = {kind:'paid-bill-edit',id:operation,fingerprint,registers:[register],stock:[],after:afterBill};
+  await db.collection('sales').updateOne({_id:id},{$set:{
+    payment_correction_pending:pending,
+    paid_bill_corrections:[{id:operation,fingerprint,after:afterBill}],
+  }});
+  const shifts = db.collection('cashregister');
+  await shifts.updateOne({_id:register},{$set:{
+    register_status:'Closed',
+    register_sales:[{sales_id:new ObjectId(),payment_correction_id:operation,register_amount:168,
+      register_paymentmode:'UPI',multi_payment:{UPI:168}}],
+  }});
+  const frozen=await shifts.findOne({_id:register});
+  await assert.rejects(apply(),{status:409});
+  assert.deepEqual((await db.collection('sales').findOne({_id:id})).payment_correction_pending,pending);
+  assert.deepEqual(await shifts.findOne({_id:register}),frozen);
+});
+
+test('a paid edit does not unlock a different till using the same request reference',async()=>{
+  const other=new ObjectId();
+  const shifts=db.collection('cashregister');
+  await shifts.insertOne({_id:other,branch_id:branchId,license,register_status:'Opened',
+    payment_correction_locks:[payload.paid_bill_correction.id]});
+  const before=await shifts.findOne({_id:other});
+  await apply();
+  assert.deepEqual(await shifts.findOne({_id:other}),before);
 });

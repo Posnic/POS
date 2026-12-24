@@ -137,7 +137,15 @@ async function recover(db, c, id) {
   try {
     for (const registerId of job.registers) {
       const current = await registers.findOne({ ...scope(c), _id: registerId });
-      if ((current?.register_sales || []).some((e) => e.payment_correction_id === job.id)) continue;
+      if (
+        (current?.register_sales || []).some(
+          (e) =>
+            e.payment_correction_id === job.id &&
+            [e.sales_id, e.sale_id].some((value) => String(value) === String(id))
+        ) &&
+        sale.payment_corrections?.some((a) => a.id === job.id && a.fingerprint === job.fingerprint)
+      )
+        continue;
       const locked = await registers.updateOne(
         { ...scope(c), _id: registerId, register_status: 'Opened' },
         { $addToSet: { payment_correction_locks: job.id } }
@@ -150,7 +158,12 @@ async function recover(db, c, id) {
             { $unset: { payment_correction_pending: '' } }
           );
           await registers.updateMany(
-            { ...scope(c), payment_correction_locks: job.id },
+            {
+              ...scope(c),
+              _id: { $in: job.registers },
+              register_status: 'Opened',
+              payment_correction_locks: job.id,
+            },
             { $pull: { payment_correction_locks: job.id } }
           );
         }
@@ -189,7 +202,12 @@ async function recover(db, c, id) {
     );
     for (const registerId of job.registers) {
       await registers.updateOne(
-        { ...scope(c), _id: registerId, payment_correction_locks: job.id },
+        {
+          ...scope(c),
+          _id: registerId,
+          register_status: 'Opened',
+          payment_correction_locks: job.id,
+        },
         {
           $set: {
             'register_sales.$[entry].register_paymentmode': payment_mode,
@@ -215,7 +233,12 @@ async function recover(db, c, id) {
     }
     // Unlock before clearing the journal so a crash never leaves an orphan lock.
     await registers.updateMany(
-      { ...scope(c), payment_correction_locks: job.id },
+      {
+        ...scope(c),
+        _id: { $in: job.registers },
+        register_status: 'Opened',
+        payment_correction_locks: job.id,
+      },
       { $pull: { payment_correction_locks: job.id } }
     );
     await sales.updateOne(
