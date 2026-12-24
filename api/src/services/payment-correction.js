@@ -115,6 +115,8 @@ async function recover(db, c, id) {
   const job = sale?.payment_correction_pending;
   if (!job) return sale;
   if (job.kind === 'paid-bill-edit') return require('./paid-bill-edit').recover(db, c, id);
+  // Older pending journals used the receipt-local request ID for durable writes.
+  const operation = job.operationKey || job.id;
   const worker = new ObjectId().toHexString();
   const lease = await sales.updateOne(
     {
@@ -148,7 +150,7 @@ async function recover(db, c, id) {
         continue;
       const locked = await registers.updateOne(
         { ...scope(c), _id: registerId, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: job.id } }
+        { $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
         // No sale amounts have changed while still in the prepared state.
@@ -162,9 +164,9 @@ async function recover(db, c, id) {
               ...scope(c),
               _id: { $in: job.registers },
               register_status: 'Opened',
-              payment_correction_locks: job.id,
+              payment_correction_locks: operation,
             },
-            { $pull: { payment_correction_locks: job.id } }
+            { $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. A closed shift cannot be rewritten.', 409);
@@ -206,7 +208,7 @@ async function recover(db, c, id) {
           ...scope(c),
           _id: registerId,
           register_status: 'Opened',
-          payment_correction_locks: job.id,
+          payment_correction_locks: operation,
         },
         {
           $set: {
@@ -237,9 +239,9 @@ async function recover(db, c, id) {
         ...scope(c),
         _id: { $in: job.registers },
         register_status: 'Opened',
-        payment_correction_locks: job.id,
+        payment_correction_locks: operation,
       },
-      { $pull: { payment_correction_locks: job.id } }
+      { $pull: { payment_correction_locks: operation } }
     );
     await sales.updateOne(
       { ...scope(c), _id: id, 'payment_correction_pending.id': job.id },
@@ -325,6 +327,7 @@ async function save(req) {
     fail('This sale has multiple register collections. Correct it through reconciliation.', 409);
   const pending = {
     id: input.requestId,
+    operationKey: 'correction:' + crypto.randomUUID(),
     before,
     after,
     reason,

@@ -155,3 +155,10 @@ test('a reused reference on a different receipt cannot suppress a new register u
   assert.deepEqual(saved.register_sales[1],other);
   assert.deepEqual(saved.payment_correction_locks,[]);
 });
+
+test('a correction preserves another receipt lock with the same reference on its own till',async()=>{
+  const change=await request(), shifts=db.collection('cashregister');
+  await shifts.updateOne({_id:registerId},{$set:{payment_correction_locks:[change.body.requestId]}});
+  await service.save(change);
+  assert.deepEqual((await shifts.findOne({_id:registerId})).payment_correction_locks,[change.body.requestId]);
+});

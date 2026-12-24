@@ -30,6 +30,8 @@ async function recover(db, c, id) {
   const sale = await sales.findOne({ ...scope(c), _id: id });
   const job = sale?.payment_correction_pending;
   if (!job || job.kind !== 'paid-bill-edit') return sale;
+  // Older pending journals used the receipt-local request ID for durable writes.
+  const operation = job.operationKey || job.id;
   const worker = crypto.randomUUID();
   async function finish() {
     const cleared = await sales.updateOne(
@@ -76,7 +78,7 @@ async function recover(db, c, id) {
     for (const rid of job.registers) {
       const locked = await registers.updateOne(
         { ...scope(c), _id: rid, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: job.id } }
+        { $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
         // Unlock is the last drawer write. A close can win before the sale
@@ -114,9 +116,9 @@ async function recover(db, c, id) {
               ...scope(c),
               _id: { $in: job.registers },
               register_status: 'Opened',
-              payment_correction_locks: job.id,
+              payment_correction_locks: operation,
             },
-            { $pull: { payment_correction_locks: job.id } }
+            { $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. The bill cannot be corrected.', 409);
@@ -150,10 +152,10 @@ async function recover(db, c, id) {
     );
     for (const stock of job.stock) {
       const restored = await db.collection('items').updateOne(
-        { ...scope(c), _id: stock.id, paid_bill_edit_operations: { $ne: job.id } },
+        { ...scope(c), _id: stock.id, paid_bill_edit_operations: { $ne: operation } },
         {
           $inc: { available_quantity: stock.quantity },
-          $addToSet: { paid_bill_edit_operations: job.id },
+          $addToSet: { paid_bill_edit_operations: operation },
           $set: { updated_date: new Date() },
         }
       );
@@ -161,7 +163,7 @@ async function recover(db, c, id) {
         !restored.matchedCount &&
         !(await db
           .collection('items')
-          .findOne({ ...scope(c), _id: stock.id, paid_bill_edit_operations: job.id }))
+          .findOne({ ...scope(c), _id: stock.id, paid_bill_edit_operations: operation }))
       )
         fail(
           'The corrected bill is saved, but an item is missing. Restore the item and retry to finish stock reconciliation.',
@@ -170,7 +172,7 @@ async function recover(db, c, id) {
     }
     if (job.logStock)
       for (const stock of job.stock) {
-        const logId = new ObjectId(hash(job.id + ':' + String(stock.id)).slice(0, 24));
+        const logId = new ObjectId(hash(operation + ':' + String(stock.id)).slice(0, 24));
         await db.collection('stocklogs').updateOne(
           { _id: logId },
           {
@@ -197,7 +199,7 @@ async function recover(db, c, id) {
       }
     for (const rid of job.registers) {
       await registers.updateOne(
-        { ...scope(c), _id: rid, register_status: 'Opened', payment_correction_locks: job.id },
+        { ...scope(c), _id: rid, register_status: 'Opened', payment_correction_locks: operation },
         {
           $set: {
             'register_sales.$[entry].register_amount': job.after.sales_total,
@@ -228,9 +230,9 @@ async function recover(db, c, id) {
         ...scope(c),
         _id: { $in: job.registers },
         register_status: 'Opened',
-        payment_correction_locks: job.id,
+        payment_correction_locks: operation,
       },
-      { $pull: { payment_correction_locks: job.id } }
+      { $pull: { payment_correction_locks: operation } }
     );
     return await finish();
   } finally {
@@ -434,6 +436,7 @@ async function amend(req, payload, saleContext, options = {}) {
     after.payment_description = 'Corrected recorded payment';
   const job = {
     kind: 'paid-bill-edit',
+    operationKey: 'correction:' + crypto.randomUUID(),
     id: request.id,
     fingerprint,
     reason: String(request.reason).trim().slice(0, 300),

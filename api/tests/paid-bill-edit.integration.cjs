@@ -177,3 +177,16 @@ test('a paid edit does not unlock a different till using the same request refere
   await apply();
   assert.deepEqual(await shifts.findOne({_id:other}),before);
 });
+
+test('another receipt with the same reference retains its stock marker and same-till lock',async()=>{
+  const ref=payload.paid_bill_correction.id;
+  await db.collection('items').updateOne({_id:itemA},{$set:{paid_bill_edit_operations:[ref]}});
+  await db.collection('cashregister').updateOne({_id:register},{$set:{payment_correction_locks:[ref]}});
+  await apply();
+  await apply();
+  const item=await db.collection('items').findOne({_id:itemA});
+  assert.equal(item.available_quantity,5);
+  assert.equal(item.paid_bill_edit_operations.length,2);
+  assert.ok(item.paid_bill_edit_operations.includes(ref));
+  assert.deepEqual((await db.collection('cashregister').findOne({_id:register})).payment_correction_locks,[ref]);
+});
