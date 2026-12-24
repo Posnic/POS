@@ -2,7 +2,7 @@
 
 const { createHmac } = require('node:crypto');
 const session = require('express-session');
-const cookieParser = require('cookie-parser');
+const { parse } = require('cookie');
 const { Router } = require('express');
 const { protect } = require('../middleware/csrf');
 const { authCookieOptions, isProduction } = require('../utils/auth-cookie');
@@ -39,7 +39,6 @@ module.exports = function browserSessions(options, createStore) {
   // credential before validation, and no application route can run in between.
   const middleware = Router();
   middleware.use(
-    cookieParser(),
     function loadSession(req, res, next) {
       if (directLocal(req)) return local(req, res, next);
       return standard(req, res, (err) => {
@@ -50,7 +49,20 @@ module.exports = function browserSessions(options, createStore) {
         next(err);
       });
     },
-    protect
+    function protectBrowser(req, res, next) {
+      // express-session verifies its own signed cookie. Only the JWT is needed
+      // by application handlers. Publish it after checking the browser write.
+      const jwt = parse(req.headers.cookie || '').jwt;
+      return protect(
+        req,
+        res,
+        () => {
+          req.cookies = jwt ? { jwt } : {};
+          next();
+        },
+        jwt
+      );
+    }
   );
   return {
     middleware,

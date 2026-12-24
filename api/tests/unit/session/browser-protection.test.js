@@ -38,6 +38,7 @@ describe('browser session protection before application handlers', () => {
       req.session.userId = 'synthetic';
       res.sendStatus(204);
     });
+    app.get('/names', (req, res) => res.json(Object.keys(req.cookies)));
     app.get('/read', (_req, res) => res.sendStatus(204));
     app.post('/save', (_req, res) => {
       writes++;
@@ -67,6 +68,9 @@ describe('browser session protection before application handlers', () => {
           kind === 'local' ? 'posnic.loopback' : 'connect.sid'
         );
       }
+      headers.cookie += '; preference=light';
+      const names = await fetch(root + '/names', { headers });
+      expect(await names.json()).toEqual(kind === 'jwt' ? ['jwt'] : []);
       const read = await fetch(root + '/read', { headers });
       expect(read.status).toBe(204);
       const token = read.headers.get(RESPONSE_HEADER);
