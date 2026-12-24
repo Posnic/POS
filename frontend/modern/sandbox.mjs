@@ -31,6 +31,24 @@ async function start(client) {
             primary.href='login.html';
             primary.textContent=t('lang_login','Login');
         }else if(status===409){
+            if(reason?.code==='RESTAURANT_WORKSPACE'){
+                title.textContent=t('lang_restaurant','Restaurant')+' · Classic';
+                notice.textContent=t('lang_dine_in_orders_by_table_kots_to_the_kitche','Dine-in orders by table, KOTs to the kitchen.');
+                primary.href='dashboard.html#/sales/new';
+                primary.textContent=t('lang_new_sale','New sale');
+                const choices=document.createElement('div');
+                choices.className='restaurant-entry';
+                choices.append(primary);
+                if(reason.canReadOrders===true){
+                    const orders=document.createElement('a');
+                    orders.href='dashboard.html#/kothistory';
+                    orders.textContent=t('lang_table_kot_activity','Table / KOT activity');
+                    choices.append(orders);
+                }
+                main.append(choices,dashboard);
+                primary.focus();
+                return;
+            }
             const needsRegister=reason?.code==='REGISTER_REQUIRED';
             notice.textContent=needsRegister?
                 t('lang_select_register_to_open','Please select a register to open before creating sales'):

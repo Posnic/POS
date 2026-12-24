@@ -25,6 +25,18 @@
     border-radius:6px;
     text-decoration:none;
 }
+.sale-recovery .restaurant-entry {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+    gap:1rem;
+    margin-block:1.5rem 1rem;
+}
+.sale-recovery .restaurant-entry a {
+    border:1px solid var(--theme-text-primary);
+    border-radius:6px;
+    text-align:center;
+    min-height:44px;
+}
 .sale-recovery a:hover { text-decoration:underline; }
 .sale-recovery a:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:3px; }
 .modern-titlebar {

@@ -37,9 +37,19 @@ async function keyboardSale(req, res, next, operation) {
       !scope.userId ||
       String(branch?._id) !== String(scope.branchId) ||
       String(branch.license) !== String(scope.licenseId) ||
-      branch.table_options ||
       !currencyCode
     )
+      return res.status(409).json({ message: 'Use Classic for this branch.' });
+    // Older shops can store switches as strings. Unknown states must still
+    // keep restaurant pricing, seating and kitchen actions on the full till.
+    if ([true, 'true', 'enable', 1, '1'].includes(branch.table_options)) {
+      return res.status(409).json({
+        code: 'RESTAURANT_WORKSPACE',
+        canReadOrders: sales.checkPermission('sales', 'read', req.user) === true,
+        message: 'Use Classic for this branch.',
+      });
+    }
+    if (![undefined, null, false, 'false', 'disable', 0, '0', ''].includes(branch.table_options))
       return res.status(409).json({ message: 'Use Classic for this branch.' });
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
