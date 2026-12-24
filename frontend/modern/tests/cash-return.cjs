@@ -221,6 +221,27 @@ module.exports=async function cashReturn(page,{db},session){
     await wait('#refund-number');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
     await page.keyboard.type(sale.sales_id);
+    // Simulate bills saved before a currency or precision change. Touch only
+    // this test's own receipt and restore it before the final history lookup.
+    try{
+        for(const mismatch of [{currencyCode:'USD'},{currencyCode:''},{currencyDigits:3}]){
+            const original={currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits};
+            await sales.updateOne({_id:sale._id},{$set:{...original,...mismatch}});
+            assert.equal(await request(read,{...scope,number:sale.sales_id}),409);
+            assert.equal(await request(write,{...scope,id:String(sale._id)}),409);
+            if(mismatch.currencyCode==='USD'){
+                await key('Enter');
+                await page.waitForFunction(()=>document.querySelector('#refund [role=alert]').textContent.trim());
+                assert.equal(await page.$eval('#refund-number',el=>el.value),sale.sales_id);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
+                assert.ok(!await page.$eval('#refund section',el=>el.textContent.includes('120')));
+                await capture('currency-blocked');
+            }
+        }
+    }finally{
+        await sales.updateOne({_id:sale._id},{$set:{currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits}});
+    }
+    console.log('STATE mixed currency, unknown currency and mismatched precision blocked');
     await key('Enter');
     await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('120'));
     assert.equal(await page.$('#refund input'),null);

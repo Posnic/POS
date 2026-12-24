@@ -28,6 +28,13 @@ module.exports = async function tillCashReturn(req, res, context) {
     .toArray();
   if (matches.length !== 1) return res.sendStatus(404);
   const sale = matches[0];
+  // The till formats every amount, including read-only history, in the active
+  // branch currency. Never relabel a previous currency or guess its precision.
+  if (
+    (sale.currencyCode || sale.currency_code) !== input.currency ||
+    sale.currencyDigits !== input.digits
+  )
+    return res.sendStatus(409);
   const revision = version(sale);
   const history = (sale.return_refund_transactions || []).map((row) => ({
     reference: row.return_id,
@@ -56,8 +63,6 @@ module.exports = async function tillCashReturn(req, res, context) {
     sale.sales_total > 0 &&
     sale.multi_payment?.Cash === sale.sales_total &&
     Object.keys(sale.multi_payment).length === 1 &&
-    (sale.currencyCode || sale.currency_code || '') === input.currency &&
-    sale.currencyDigits === input.digits &&
     history.length === prior &&
     rows.length > 0 &&
     available.size === rows.length &&
@@ -80,8 +85,6 @@ module.exports = async function tillCashReturn(req, res, context) {
       !sale.return_refund_lock &&
       !sale.register_review_required &&
       String(hit.cashregister_id || '') === String(register?._id || '') &&
-      (sale.currencyCode || sale.currency_code) === input.currency &&
-      sale.currencyDigits === input.digits &&
       sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
     // Allow a new selection only against the same unchanged receipt. A
     // late first attempt still races under the native version/count guard.
