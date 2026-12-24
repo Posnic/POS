@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "ページが見つかりません",
+  "lang_recovery_404_detail": "アドレスを確認するか、Posnic のメニューからページを開いてください。パスワードの再設定にはログイン画面から新しいリンクをリクエストしてください。",
+  "lang_recovery_500_title": "ページを読み込めませんでした",
+  "lang_recovery_500_detail": "しばらくしてからもう一度お試しください。再度請求する前に、売上と決済状況を確認してください。",
+  "lang_recovery_email_title": "このリンクは無効です",
+  "lang_recovery_email_detail": "最新のメールのリンクを開いてください。期限切れの場合は新しいリンクをリクエストしてください。",
+  "lang_recovery_home": "Posnic を開く",
   "lang_sales_save_quick_items": "支払い後に名前付きのクイック販売商品を保存",
   "lang_sales_save_quick_items_hint": "初期設定はオフです。全額支払い後に新しい名前のみ追加します。",
   "lang_sl_box": "枠線",

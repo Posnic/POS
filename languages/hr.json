@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Stranica nije pronađena",
+  "lang_recovery_404_detail": "Provjerite adresu ili otvorite stranicu iz izbornika Posnic. Novu poveznicu za lozinku zatražite na stranici za prijavu.",
+  "lang_recovery_500_title": "Stranicu nije moguće učitati",
+  "lang_recovery_500_detail": "Pokušajte poslije. Prije ponovne naplate provjerite prodaju i status plaćanja.",
+  "lang_recovery_email_title": "Poveznica više ne vrijedi",
+  "lang_recovery_email_detail": "Otvorite poveznicu u posljednjoj e-poruci. Ako je istekla, zatražite novu.",
+  "lang_recovery_home": "Otvori Posnic",
   "lang_sales_save_quick_items": "Spremi imenovane artikle brze prodaje nakon plaćanja",
   "lang_sales_save_quick_items_hint": "Zadano isključeno. Samo novi nazivi nakon pune uplate.",
   "lang_sl_box": "Okvir",

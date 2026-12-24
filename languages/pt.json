@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Página não encontrada",
+  "lang_recovery_404_detail": "Verifique o endereço ou abra a página pelo menu do Posnic. Peça um novo link para redefinir a senha na página de login.",
+  "lang_recovery_500_title": "Não foi possível carregar a página",
+  "lang_recovery_500_detail": "Tente mais tarde. Antes de cobrar novamente, confira a venda e o estado do pagamento.",
+  "lang_recovery_email_title": "Este link não é mais válido",
+  "lang_recovery_email_detail": "Abra o link do e-mail mais recente. Se ele expirou, peça um novo.",
+  "lang_recovery_home": "Abrir Posnic",
   "lang_sales_save_quick_items": "Guardar artigos com nome da venda rápida após o pagamento",
   "lang_sales_save_quick_items_hint": "Desativado por padrão. Apenas nomes novos após pagamento integral.",
   "lang_sl_box": "Borda",

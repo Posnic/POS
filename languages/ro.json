@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Pagina nu a fost găsită",
+  "lang_recovery_404_detail": "Verificați adresa sau deschideți pagina din meniul Posnic. Solicitați un nou link de resetare a parolei pe pagina de conectare.",
+  "lang_recovery_500_title": "Pagina nu a putut fi încărcată",
+  "lang_recovery_500_detail": "Încercați mai târziu. Verificați vânzarea și starea plății înainte de a încasa din nou.",
+  "lang_recovery_email_title": "Acest link nu mai este valabil",
+  "lang_recovery_email_detail": "Deschideți linkul din cel mai recent e-mail. Dacă a expirat, solicitați unul nou.",
+  "lang_recovery_home": "Deschideți Posnic",
   "lang_sales_save_quick_items": "Salvează articolele cu nume din vânzarea rapidă după plată",
   "lang_sales_save_quick_items_hint": "Dezactivat implicit. Doar nume noi după plata integrală.",
   "lang_sl_box": "Chenar",

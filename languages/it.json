@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Pagina non trovata",
+  "lang_recovery_404_detail": "Controlla l’indirizzo o apri la pagina dal menu di Posnic. Per reimpostare la password, richiedi un nuovo link dalla pagina di accesso.",
+  "lang_recovery_500_title": "Impossibile caricare la pagina",
+  "lang_recovery_500_detail": "Riprova più tardi. Verifica la vendita e lo stato del pagamento prima di effettuare un nuovo addebito.",
+  "lang_recovery_email_title": "Questo link non è più valido",
+  "lang_recovery_email_detail": "Apri il link nell’ultima email. Se è scaduto, richiedine uno nuovo.",
+  "lang_recovery_home": "Apri Posnic",
   "lang_sales_save_quick_items": "Salva gli articoli con nome della vendita rapida dopo il pagamento",
   "lang_sales_save_quick_items_hint": "Disattivato di default. Solo nuovi nomi dopo il saldo completo.",
   "lang_sl_box": "Bordo",

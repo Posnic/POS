@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "הדף לא נמצא",
+  "lang_recovery_404_detail": "בדקו את הכתובת או פתחו את הדף מתפריט Posnic. אפשר לבקש קישור חדש לאיפוס הסיסמה בדף הכניסה.",
+  "lang_recovery_500_title": "לא ניתן לטעון את הדף",
+  "lang_recovery_500_detail": "נסו שוב מאוחר יותר. לפני חיוב נוסף בדקו את המכירה ואת מצב התשלום.",
+  "lang_recovery_email_title": "הקישור כבר אינו תקף",
+  "lang_recovery_email_detail": "פתחו את הקישור בהודעה האחרונה בדואר האלקטרוני. אם פג תוקפו, בקשו קישור חדש.",
+  "lang_recovery_home": "פתיחת Posnic",
   "lang_sales_save_quick_items": "שמירת פריטי מכירה מהירה עם שם לאחר התשלום",
   "lang_sales_save_quick_items_hint": "כבוי כברירת מחדל. רק שמות חדשים לאחר תשלום מלא.",
   "lang_sl_box": "מסגרת",

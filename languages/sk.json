@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Stránka sa nenašla",
+  "lang_recovery_404_detail": "Skontrolujte adresu alebo otvorte stránku z ponuky Posnic. O nový odkaz na obnovenie hesla požiadajte pri prihlásení.",
+  "lang_recovery_500_title": "Stránku sa nepodarilo načítať",
+  "lang_recovery_500_detail": "Skúste to neskôr. Pred opätovným účtovaním skontrolujte predaj a stav platby.",
+  "lang_recovery_email_title": "Odkaz už nie je platný",
+  "lang_recovery_email_detail": "Otvorte odkaz v poslednom e-maile. Ak jeho platnosť vypršala, požiadajte o nový.",
+  "lang_recovery_home": "Otvoriť Posnic",
   "lang_sales_save_quick_items": "Po zaplatení uložiť pomenované položky rýchleho predaja",
   "lang_sales_save_quick_items_hint": "Predvolene vypnuté. Len nové názvy po úplnom zaplatení.",
   "lang_sl_box": "Rámček",

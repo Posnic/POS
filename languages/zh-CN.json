@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "找不到页面",
+  "lang_recovery_404_detail": "请检查地址或从 Posnic 菜单打开页面。如需重置密码，请在登录页申请新链接。",
+  "lang_recovery_500_title": "无法加载页面",
+  "lang_recovery_500_detail": "请稍后重试。再次收款前，请先核对销售记录和付款状态。",
+  "lang_recovery_email_title": "此链接已失效",
+  "lang_recovery_email_detail": "请打开最新邮件中的链接。如果链接已过期，请申请新链接。",
+  "lang_recovery_home": "打开 Posnic",
   "lang_sales_save_quick_items": "付款后保存有名称的快速销售商品",
   "lang_sales_save_quick_items_hint": "默认关闭。全额付款后仅添加新名称。",
   "lang_sl_box": "边框",

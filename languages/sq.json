@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Faqja nuk u gjet",
+  "lang_recovery_404_detail": "Kontrolloni adresën ose hapni faqen nga menyja e Posnic. Kërkoni një lidhje të re për fjalëkalimin në faqen e hyrjes.",
+  "lang_recovery_500_title": "Faqja nuk u ngarkua",
+  "lang_recovery_500_detail": "Provoni më vonë. Kontrolloni shitjen dhe gjendjen e pagesës para se ta tarifoni sërish klientin.",
+  "lang_recovery_email_title": "Kjo lidhje nuk vlen më",
+  "lang_recovery_email_detail": "Hapni lidhjen në emailin e fundit. Nëse ka skaduar, kërkoni një të re.",
+  "lang_recovery_home": "Hap Posnic",
   "lang_sales_save_quick_items": "Ruaj artikujt me emër të shitjes së shpejtë pas pagesës",
   "lang_sales_save_quick_items_hint": "Fillimisht joaktive. Vetëm emra të rinj pas pagesës së plotë.",
   "lang_sl_box": "Kornizë",

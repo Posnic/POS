@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Lapa nav atrasta",
+  "lang_recovery_404_detail": "Pārbaudiet adresi vai atveriet lapu Posnic izvēlnē. Jaunu paroles atiestatīšanas saiti pieprasiet pieteikšanās lapā.",
+  "lang_recovery_500_title": "Neizdevās ielādēt lapu",
+  "lang_recovery_500_detail": "Mēģiniet vēlāk. Pirms atkārtotas maksas iekasēšanas pārbaudiet pārdošanas darījumu un maksājuma statusu.",
+  "lang_recovery_email_title": "Saite vairs nav derīga",
+  "lang_recovery_email_detail": "Atveriet saiti jaunākajā e-pastā. Ja tās derīgums beidzies, pieprasiet jaunu.",
+  "lang_recovery_home": "Atvērt Posnic",
   "lang_sales_save_quick_items": "Pēc apmaksas saglabāt ātrās pārdošanas preces ar nosaukumu",
   "lang_sales_save_quick_items_hint": "Pēc noklusējuma izslēgts. Tikai jauni nosaukumi pēc pilnas apmaksas.",
   "lang_sl_box": "Apmale",

@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Az oldal nem található",
+  "lang_recovery_404_detail": "Ellenőrizze a címet, vagy nyissa meg az oldalt a Posnic menüjéből. Új jelszó-visszaállító hivatkozást a bejelentkezési oldalon kérhet.",
+  "lang_recovery_500_title": "Az oldal nem töltődött be",
+  "lang_recovery_500_detail": "Próbálja újra később. Újabb terhelés előtt ellenőrizze az eladást és a fizetés állapotát.",
+  "lang_recovery_email_title": "A hivatkozás már nem érvényes",
+  "lang_recovery_email_detail": "Nyissa meg a legutóbbi e-mailben lévő hivatkozást. Ha lejárt, kérjen újat.",
+  "lang_recovery_home": "Posnic megnyitása",
   "lang_sales_save_quick_items": "Névvel ellátott gyorsértékesítési tételek mentése fizetés után",
   "lang_sales_save_quick_items_hint": "Alapból kikapcsolva. Csak új nevek teljes fizetés után.",
   "lang_sl_box": "Keret",

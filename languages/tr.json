@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Sayfa bulunamadı",
+  "lang_recovery_404_detail": "Adresi kontrol edin veya Posnic menüsünden sayfayı açın. Giriş sayfasından yeni bir parola sıfırlama bağlantısı isteyin.",
+  "lang_recovery_500_title": "Sayfa yüklenemedi",
+  "lang_recovery_500_detail": "Daha sonra tekrar deneyin. Yeniden ücret almadan önce satışı ve ödeme durumunu kontrol edin.",
+  "lang_recovery_email_title": "Bu bağlantı artık geçerli değil",
+  "lang_recovery_email_detail": "Son e-postadaki bağlantıyı açın. Süresi dolmuşsa yenisini isteyin.",
+  "lang_recovery_home": "Posnic’i aç",
   "lang_sales_save_quick_items": "Ödemeden sonra adlandırılmış hızlı satış ürünlerini kaydet",
   "lang_sales_save_quick_items_hint": "Varsayılan olarak kapalı. Tam ödemeden sonra yalnızca yeni adlar eklenir.",
   "lang_sl_box": "Kenarlık",

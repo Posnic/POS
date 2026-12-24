@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Hindi nakita ang pahina",
+  "lang_recovery_404_detail": "Suriin ang address o buksan ang pahina mula sa menu ng Posnic. Humiling ng bagong link para i-reset ang password sa pahina ng pag-sign in.",
+  "lang_recovery_500_title": "Hindi mabuksan ang pahina",
+  "lang_recovery_500_detail": "Subukang muli mamaya. Suriin ang benta at katayuan ng bayad bago muling maningil.",
+  "lang_recovery_email_title": "Hindi na valid ang link na ito",
+  "lang_recovery_email_detail": "Buksan ang link sa pinakabagong email. Kung nag-expire na, humiling ng bago.",
+  "lang_recovery_home": "Buksan ang Posnic",
   "lang_sales_save_quick_items": "I-save ang mga pinangalanang item sa mabilisang benta pagkatapos magbayad",
   "lang_sales_save_quick_items_hint": "Naka-off sa simula. Mga bagong pangalan lang pagkatapos ng buong bayad.",
   "lang_sl_box": "Hangganan",

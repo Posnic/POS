@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "페이지를 찾을 수 없습니다",
+  "lang_recovery_404_detail": "주소를 확인하거나 Posnic 메뉴에서 페이지를 여세요. 비밀번호 재설정 링크는 로그인 화면에서 다시 요청하세요.",
+  "lang_recovery_500_title": "페이지를 불러오지 못했습니다",
+  "lang_recovery_500_detail": "잠시 후 다시 시도하세요. 다시 청구하기 전에 판매 내역과 결제 상태를 확인하세요.",
+  "lang_recovery_email_title": "더 이상 유효하지 않은 링크입니다",
+  "lang_recovery_email_detail": "가장 최근 이메일의 링크를 여세요. 만료된 경우 새 링크를 요청하세요.",
+  "lang_recovery_home": "Posnic 열기",
   "lang_sales_save_quick_items": "결제 후 이름이 있는 빠른 판매 상품 저장",
   "lang_sales_save_quick_items_hint": "기본값은 꺼짐입니다. 완납 후 새 이름만 추가됩니다.",
   "lang_sl_box": "테두리",

@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Il-paġna ma nstabitx",
+  "lang_recovery_404_detail": "Iċċekkja l-indirizz jew iftaħ il-paġna mill-menu ta’ Posnic. Itlob link ġdida biex tibdel il-password mill-paġna tad-dħul.",
+  "lang_recovery_500_title": "Il-paġna ma setgħetx titgħabba",
+  "lang_recovery_500_detail": "Erġa’ pprova aktar tard. Iċċekkja l-bejgħ u l-istat tal-ħlas qabel terġa’ titlob il-ħlas.",
+  "lang_recovery_email_title": "Din il-link m’għadhiex valida",
+  "lang_recovery_email_detail": "Iftaħ il-link fl-aħħar email. Jekk skadiet, itlob waħda ġdida.",
+  "lang_recovery_home": "Iftaħ Posnic",
   "lang_sales_save_quick_items": "Issejvja prodotti msemmija tal-bejgħ rapidu wara l-ħlas",
   "lang_sales_save_quick_items_hint": "Mitfi b’mod awtomatiku. Ismijiet ġodda biss wara ħlas sħiħ.",
   "lang_sl_box": "Qafas",

@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Pagina niet gevonden",
+  "lang_recovery_404_detail": "Controleer het adres of open de pagina via het Posnic-menu. Vraag op de aanmeldpagina een nieuwe link aan om uw wachtwoord te herstellen.",
+  "lang_recovery_500_title": "De pagina kon niet worden geladen",
+  "lang_recovery_500_detail": "Probeer het later opnieuw. Controleer de verkoop en de betaalstatus voordat u opnieuw afrekent.",
+  "lang_recovery_email_title": "Deze link is niet meer geldig",
+  "lang_recovery_email_detail": "Open de link in de meest recente e-mail. Vraag een nieuwe aan als de link is verlopen.",
+  "lang_recovery_home": "Posnic openen",
   "lang_sales_save_quick_items": "Benoemde snelverkoopartikelen na betaling opslaan",
   "lang_sales_save_quick_items_hint": "Standaard uit. Alleen nieuwe namen na volledige betaling.",
   "lang_sl_box": "Rand",

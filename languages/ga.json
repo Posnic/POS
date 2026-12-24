@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Níor aimsíodh an leathanach",
+  "lang_recovery_404_detail": "Seiceáil an seoladh nó oscail an leathanach ó roghchlár Posnic. Iarr nasc nua chun an pasfhocal a athshocrú ar an leathanach sínithe isteach.",
+  "lang_recovery_500_title": "Níor lódáladh an leathanach",
+  "lang_recovery_500_detail": "Bain triail eile as ar ball. Seiceáil an díolachán agus stádas na híocaíochta sula ngearrann tú táille arís.",
+  "lang_recovery_email_title": "Níl an nasc seo bailí a thuilleadh",
+  "lang_recovery_email_detail": "Oscail an nasc sa ríomhphost is déanaí. Má tá sé imithe in éag, iarr ceann nua.",
+  "lang_recovery_home": "Oscail Posnic",
   "lang_sales_save_quick_items": "Sábháil earraí ainmnithe meardhíola tar éis íocaíochta",
   "lang_sales_save_quick_items_hint": "Múchta de réir réamhshocraithe. Ainmneacha nua amháin tar éis íocaíocht iomlán.",
   "lang_sl_box": "Imlíne",

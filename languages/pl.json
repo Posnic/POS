@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Nie znaleziono strony",
+  "lang_recovery_404_detail": "Sprawdź adres lub otwórz stronę z menu Posnic. Na stronie logowania poproś o nowy link do resetowania hasła.",
+  "lang_recovery_500_title": "Nie udało się wczytać strony",
+  "lang_recovery_500_detail": "Spróbuj później. Przed ponownym pobraniem opłaty sprawdź sprzedaż i status płatności.",
+  "lang_recovery_email_title": "Ten link jest już nieważny",
+  "lang_recovery_email_detail": "Otwórz link z ostatniego e-maila. Jeśli wygasł, poproś o nowy.",
+  "lang_recovery_home": "Otwórz Posnic",
   "lang_sales_save_quick_items": "Zapisuj nazwane pozycje szybkiej sprzedaży po zapłacie",
   "lang_sales_save_quick_items_hint": "Domyślnie wyłączone. Tylko nowe nazwy po pełnej zapłacie.",
   "lang_sl_box": "Ramka",

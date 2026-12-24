@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Siden blev ikke fundet",
+  "lang_recovery_404_detail": "Tjek adressen, eller åbn siden fra menuen i Posnic. Bed om et nyt link til nulstilling af adgangskoden på loginsiden.",
+  "lang_recovery_500_title": "Siden kunne ikke indlæses",
+  "lang_recovery_500_detail": "Prøv igen senere. Tjek salget og betalingsstatus, før du opkræver beløbet igen.",
+  "lang_recovery_email_title": "Linket er ikke længere gyldigt",
+  "lang_recovery_email_detail": "Åbn linket i den seneste mail. Bed om et nyt, hvis det er udløbet.",
+  "lang_recovery_home": "Åbn Posnic",
   "lang_sales_save_quick_items": "Gem navngivne hurtigvarer efter betaling",
   "lang_sales_save_quick_items_hint": "Som standard slået fra. Kun nye navne efter fuld betaling.",
   "lang_sl_box": "Ramme",

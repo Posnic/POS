@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Lehte ei leitud",
+  "lang_recovery_404_detail": "Kontrollige aadressi või avage leht Posnicu menüüst. Uut parooli lähtestamise linki saate küsida sisselogimislehel.",
+  "lang_recovery_500_title": "Lehe laadimine nurjus",
+  "lang_recovery_500_detail": "Proovige hiljem uuesti. Enne uut makset kontrollige müügi ja makse olekut.",
+  "lang_recovery_email_title": "Link ei kehti enam",
+  "lang_recovery_email_detail": "Avage viimase e-kirja link. Kui see on aegunud, küsige uut.",
+  "lang_recovery_home": "Ava Posnic",
   "lang_sales_save_quick_items": "Salvesta nimega kiirmüügitooted pärast maksmist",
   "lang_sales_save_quick_items_hint": "Vaikimisi väljas. Ainult uued nimed pärast täielikku tasumist.",
   "lang_sl_box": "Raam",

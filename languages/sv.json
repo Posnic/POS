@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Sidan hittades inte",
+  "lang_recovery_404_detail": "Kontrollera adressen eller öppna sidan från menyn i Posnic. Begär en ny länk för lösenordsåterställning på inloggningssidan.",
+  "lang_recovery_500_title": "Det gick inte att läsa in sidan",
+  "lang_recovery_500_detail": "Försök igen senare. Kontrollera försäljningen och betalningsstatusen innan du debiterar på nytt.",
+  "lang_recovery_email_title": "Länken gäller inte längre",
+  "lang_recovery_email_detail": "Öppna länken i det senaste mejlet. Begär en ny om den har gått ut.",
+  "lang_recovery_home": "Öppna Posnic",
   "lang_sales_save_quick_items": "Spara namngivna snabbförsäljningsartiklar efter betalning",
   "lang_sales_save_quick_items_hint": "Av som standard. Endast nya namn efter full betalning.",
   "lang_sl_box": "Ram",

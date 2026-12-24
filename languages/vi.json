@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Không tìm thấy trang",
+  "lang_recovery_404_detail": "Kiểm tra địa chỉ hoặc mở trang từ menu Posnic. Yêu cầu liên kết đặt lại mật khẩu mới ở trang đăng nhập.",
+  "lang_recovery_500_title": "Không thể tải trang",
+  "lang_recovery_500_detail": "Hãy thử lại sau. Kiểm tra giao dịch bán hàng và trạng thái thanh toán trước khi thu tiền lần nữa.",
+  "lang_recovery_email_title": "Liên kết này không còn hiệu lực",
+  "lang_recovery_email_detail": "Mở liên kết trong email mới nhất. Nếu đã hết hạn, hãy yêu cầu liên kết mới.",
+  "lang_recovery_home": "Mở Posnic",
   "lang_sales_save_quick_items": "Lưu mặt hàng bán nhanh có tên sau khi thanh toán",
   "lang_sales_save_quick_items_hint": "Mặc định tắt. Chỉ thêm tên mới sau khi thanh toán đủ.",
   "lang_sl_box": "Viền",

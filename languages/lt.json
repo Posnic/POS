@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Puslapis nerastas",
+  "lang_recovery_404_detail": "Patikrinkite adresą arba atverkite puslapį iš „Posnic“ meniu. Naujos slaptažodžio atkūrimo nuorodos paprašykite prisijungimo puslapyje.",
+  "lang_recovery_500_title": "Nepavyko įkelti puslapio",
+  "lang_recovery_500_detail": "Bandykite vėliau. Prieš vėl imdami mokestį patikrinkite pardavimą ir mokėjimo būseną.",
+  "lang_recovery_email_title": "Nuoroda nebegalioja",
+  "lang_recovery_email_detail": "Atverkite nuorodą naujausiame laiške. Jei ji nebegalioja, paprašykite naujos.",
+  "lang_recovery_home": "Atverti „Posnic“",
   "lang_sales_save_quick_items": "Po apmokėjimo išsaugoti greitojo pardavimo prekes su pavadinimu",
   "lang_sales_save_quick_items_hint": "Pagal numatymą išjungta. Tik nauji pavadinimai visiškai apmokėjus.",
   "lang_sl_box": "Rėmelis",

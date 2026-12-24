@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Síða fannst ekki",
+  "lang_recovery_404_detail": "Athugaðu slóðina eða opnaðu síðuna í valmynd Posnic. Biddu um nýjan tengil til að endurstilla lykilorð á innskráningarsíðunni.",
+  "lang_recovery_500_title": "Ekki tókst að hlaða síðunni",
+  "lang_recovery_500_detail": "Reyndu aftur síðar. Athugaðu söluna og stöðu greiðslu áður en þú rukkar aftur.",
+  "lang_recovery_email_title": "Tengillinn er ekki lengur gildur",
+  "lang_recovery_email_detail": "Opnaðu tengilinn í nýjasta tölvupóstinum. Ef hann er útrunninn skaltu biðja um nýjan.",
+  "lang_recovery_home": "Opna Posnic",
   "lang_sales_save_quick_items": "Vista nafngreindar hraðsöluvörur eftir greiðslu",
   "lang_sales_save_quick_items_hint": "Sjálfgefið óvirkt. Aðeins ný nöfn eftir fulla greiðslu.",
   "lang_sl_box": "Rammi",

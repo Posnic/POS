@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Halaman tidak ditemukan",
+  "lang_recovery_404_detail": "Periksa alamat atau buka halaman dari menu Posnic. Minta tautan baru untuk mengatur ulang kata sandi di halaman masuk.",
+  "lang_recovery_500_title": "Halaman tidak dapat dimuat",
+  "lang_recovery_500_detail": "Coba lagi nanti. Periksa penjualan dan status pembayaran sebelum menagih lagi.",
+  "lang_recovery_email_title": "Tautan ini tidak berlaku lagi",
+  "lang_recovery_email_detail": "Buka tautan di email terbaru. Jika sudah kedaluwarsa, minta tautan baru.",
+  "lang_recovery_home": "Buka Posnic",
   "lang_sales_save_quick_items": "Simpan barang bernama dari penjualan cepat setelah pembayaran",
   "lang_sales_save_quick_items_hint": "Awalnya nonaktif. Hanya nama baru setelah lunas.",
   "lang_sl_box": "Bingkai",
