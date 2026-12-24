@@ -51,12 +51,24 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(await request(read,{...scope,number:sale.sales_id,expectedBranch:'000000000000000000000000'}),409);
     assert.equal(await request(read,{...scope,number:sale.sales_id,expectedUser:'000000000000000000000000'}),409);
     assert.equal(await request(read,{...scope,number:sale.sales_id+'-missing'}),404);
+    const localized=process.argv.includes('--return-languages');
     const attempts=[];
     page.on('request',request=>{
         if(new URL(request.url()).pathname==='/sales/keyboard-return')
             attempts.push(JSON.parse(request.postData()));
     });
     for(let i=0;i<3;i++){
+        const code=localized?['en','ar','ta'][i]:'en';
+        const labels=require('../../../languages/'+(code==='en'?'_english':code)+'.json');
+        if(localized && i){
+            await page.evaluate(code=>localStorage.setItem('language_code',code),code);
+            await page.reload();
+            await wait('#find-return');
+            assert.equal(await page.evaluate(()=>document.documentElement.dir),code==='ar'?'rtl':'ltr');
+            assert.equal(await page.$eval('#find-return',el=>el.textContent),labels.lang_modern_returns);
+            console.log('STATE loaded refund language',code);
+        }
+        const digits=new Intl.NumberFormat(code,{useGrouping:false}).format;
         await page.select('.layout-choice',['keyboard','grid','modern'][i]);
         await wait('#find-return');
         await page.focus('#find-return');
@@ -98,8 +110,9 @@ module.exports=async function cashReturn(page,{db},session){
         }
         await capture('quantity'+i);
         await key('Enter');
-        await page.waitForFunction(()=>!document.querySelector('#refund input') &&
-            document.querySelector('#refund section').textContent.includes('40'),{timeout:10000});
+        await page.waitForFunction(amount=>!document.querySelector('#refund input') &&
+            document.querySelector('#refund section').textContent.includes(amount),{timeout:10000},digits(40));
+        assert.equal(await page.$eval('#refund .primary',el=>el.textContent),labels.lang_modern_record_return);
         await capture('review'+i);
         assert.equal(await stock(),before-3+i);
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);
@@ -116,10 +129,10 @@ module.exports=async function cashReturn(page,{db},session){
                 };
             });
             await key('Enter');
-            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Check refund history');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_check_refund);
             await page.focus('#refund .primary');
             await key('Enter');
-            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Return items');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_return_items);
             await capture('missing');
             assert.equal(attempts.length,4);
             assert.equal(await stock(),before-1);
@@ -129,7 +142,7 @@ module.exports=async function cashReturn(page,{db},session){
             assert.equal(await page.$eval('#refund input',el=>el.value),'0');
             await key('ArrowUp');
             await key('Enter');
-            await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Record refund');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_record_return);
             assert.equal(attempts.length,4);
             await key('Tab');
             assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
@@ -156,8 +169,8 @@ module.exports=async function cashReturn(page,{db},session){
         }
         await key('Enter');
         if(i===1){
-            const unsettled=()=>page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Check refund history' &&
-                document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+            const unsettled=()=>page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label &&
+                document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000},labels.lang_modern_check_refund);
             await unsettled();
             await capture('unconfirmed');
             await page.focus('#refund .primary');
@@ -170,8 +183,8 @@ module.exports=async function cashReturn(page,{db},session){
             await wait('#refund-number');
             await page.keyboard.type(sale.sales_id);
             await key('Enter');
-            await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('40'),
-                {timeout:10000});
+            await page.waitForFunction(amount=>document.querySelector('#refund section').textContent.includes(amount),
+                {timeout:10000},digits(40));
         }
         await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
             document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
