@@ -1,6 +1,7 @@
 // Display-only window. The till owns every amount and every change of state.
 const main=document.querySelector('main'),foot=document.querySelector('footer');
 const key=location.hash.slice(1);
+const brand=document.title;
 let labels=[],timer,expiry,channel,seen=Date.now(),online=false;
 function element(tag,text,cls){
     const el=document.createElement(tag);
@@ -20,7 +21,8 @@ function disconnected(){
     clearTimeout(expiry);
     channel?.close();
     online=false;
-    document.querySelector('header strong').textContent='Posnic';
+    document.title=brand;
+    document.querySelector('header strong').textContent=brand;
     document.querySelector('header span').textContent='';
     notice(labels[9]||'Display disconnected',labels[10]||'Please check the total with your cashier.');
 }
@@ -42,7 +44,8 @@ function render(data){
         labels=data.labels;
         document.documentElement.lang=data.locale;
         document.documentElement.dir=data.dir;
-        document.querySelector('header strong').textContent=data.shop;
+        document.title=data.shop||brand;
+        document.querySelector('header strong').textContent=data.shop||brand;
         document.querySelector('header span').textContent=data.registerName||'';
         online=true;
         return;

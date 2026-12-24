@@ -59,6 +59,7 @@ module.exports=async(page,{db})=>{
         await page.focus('.discount input');
         await page.keyboard.type('10%');
         await waitTotal('99.00');
+        assert.match(await screen.title(),/Test Bakery/);
         const shown=await screen.evaluate(()=>document.body.innerText);
         assert.match(shown,/11\.00/);
         assert.doesNotMatch(shown,/Meena|PNSELL|S014/i);
@@ -95,6 +96,7 @@ module.exports=async(page,{db})=>{
         assert.equal(await db.collection('sales').countDocuments(),1);
         await page.evaluate(()=>localStorage.setItem('branch_id_set','synthetic-closed'));
         await waitFor(()=>document.body.innerText.includes('disconnected'));
+        assert.equal(await screen.title(),'Posnic');
         assert.doesNotMatch(await screen.evaluate(()=>document.body.innerText),/Croissant|40\.00/i);
         console.log('Display totals, discount, reset, one sale and branch disconnect passed');
     }finally{await screen.close();}
