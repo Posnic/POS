@@ -394,11 +394,10 @@
                 PosnicPro.users.loginCheck();
             }
         });
-        $(document).bind("keydown", '#logInBtn', function (e) {
-            if (e.keyCode === 13) {
-                $('#login_button').click();
-                return false;
-            }
+        $('#login_form').on('keydown', '#username, #password', function (e) {
+            if (e.key !== 'Enter' || e.originalEvent?.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            if (!e.originalEvent?.repeat) $('#login_button').click();
         });
         $("#forget_form").validate({
             highlight: function (element, errorClass) {

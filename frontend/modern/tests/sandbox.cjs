@@ -51,7 +51,8 @@ async function run(){
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
-        await page.click('#login_button');
+        if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
+        else await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
