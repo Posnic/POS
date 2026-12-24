@@ -43,6 +43,7 @@ async function returned({
   submittedDiscount = extra,
   submittedDiscountType = 'percent',
   registerMode,
+  expectFailure = false,
   submit = (payload, options) => repository.returnSalesOrder(payload, options),
   unitConversion,
   submittedReturnUnit,
@@ -144,7 +145,7 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
+  assert.equal(result.status, !expectFailure && returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
   return {
     result,
@@ -483,4 +484,141 @@ test('configured return cutoff refuses an old invoice before stock or refund wri
   assert.equal(outcome.item.available_quantity, 10);
   assert.equal(outcome.stored.return_refund_lock, undefined);
   assert.equal(outcome.stored.return_refund_transactions, undefined);
+});
+
+for (const sameShift of [false, true]) {
+  test(`refund interruption before drawer posting, same shift ${sameShift}`, async (t) => {
+    const service = require('../src/services/business-return-register');
+    const reserve = service.reserveRefund;
+    let interrupted = false;
+    t.mock.method(service, 'reserveRefund', async (...args) => {
+      const drawer = await reserve(...args);
+      if (!interrupted) drawer.finish = async () => {
+        interrupted = true;
+        throw new Error('Injected loss before refund posting');
+      };
+      return drawer;
+    });
+    const rows = db.collection('cashregister');
+    const result = await returned({
+      registerMode: 'valid',
+      unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+      storedExtra: { payment_mode: 'Multi', multi_payment: { Cash: 80, Card: 120 } },
+      async submit(payload, options) {
+        const where = { _id: new ObjectId(payload.return_register_id) };
+        const sale = { _id: new ObjectId(payload.sales_id) };
+        const entry = { sales_id: sale._id, register_amount: 200, register_paymentmode: 'Multi', multi_payment: { Cash: 80, Card: 120 } };
+        await rows.updateOne(where, { $set: { opening_float: 100, register_sales: sameShift ? [entry] : [] } });
+        const first = await repository.returnSalesOrder(payload, options);
+        assert.equal(interrupted, true);
+        assert.equal(first.status, false);
+        if (process.env.POSNIC_TEST_REPLICA !== '1') assert.match(first.message, /Do not refund again/);
+        const retry = () => repository.returnSalesOrder(payload, options);
+        const read = () => rows.findOne(where);
+        const replica = process.env.POSNIC_TEST_REPLICA === '1';
+        const RegisterRepository = require('../src/repositories/register.repository');
+        const till = new RegisterRepository({
+          branchId: BaseModel.currentBranch, licenseId: BaseModel.license,
+          user: { _id: BaseModel.loggedUser, usertype: 'cashier' },
+          getCollection: async (name) => db.collection(name),
+          getSelectFields: () => ({}),
+        });
+        const close = (device = 'refund-till') => till.registercloseUpdate({
+          cash_register_id: payload.return_register_id, lock_device_id: device,
+        });
+        if (replica) {
+          assert.equal((await db.collection('sales').findOne(sale)).items_return.length, 0);
+          assert.equal((await read()).refund_locks, undefined);
+          assert.equal((await retry()).status, true);
+        } else {
+          assert.equal((await close('another-device')).statusCode, 409);
+          assert.equal((await read()).refund_locks.length, 1);
+          const sales = db.collection('sales');
+          await sales.updateOne(sale, { $set: { refund_reconciliation_pending: { return_id: 'pending' } } });
+          assert.equal((await close()).statusCode, 409);
+          assert.equal((await read()).refund_locks.length, 1);
+          await sales.updateOne(sale, { $unset: { refund_reconciliation_pending: '' } });
+          const transaction = 'return_refund_transactions.0.cashregister_id';
+          await sales.updateOne(sale, { $set: { [transaction]: String(new ObjectId()) } });
+          assert.equal((await close()).statusCode, 409);
+          assert.equal((await read()).refund_locks.length, 1);
+          await sales.updateOne(sale, { $set: { [transaction]: payload.return_register_id } });
+          if (sameShift) {
+            await rows.updateOne(where, { $set: { 'register_sales.0.register_amount': 190 } });
+            assert.equal((await close()).statusCode, 409);
+            assert.equal((await read()).refund_locks.length, 1);
+            await rows.updateOne(where, { $set: { 'register_sales.0.register_amount': 200 } });
+          }
+          const review = await close();
+          assert.equal(review.statusCode, 409);
+          assert.match(review.message, /refresh/i);
+          assert.equal((await read()).register_status, 'Opened');
+          assert.deepEqual((await read()).refund_postings[0].recovered_by, BaseModel.loggedUser);
+        }
+        assert.equal((await retry()).status, false);
+        const saved = await read();
+        assert.equal(saved.refund_locks.length, 0);
+        assert.equal(saved.refund_postings.length, 1);
+        assert.equal(saved.register_sales.length, 1);
+        assert.deepEqual(saved.register_sales[0].multi_payment, sameShift ? { Cash: 40, Card: 60 } : { Cash: -40, Card: -60 });
+        assert.equal((await db.collection('sales').findOne(sale)).items_return.length, 1);
+        const closed = await close();
+        assert.equal(closed.data.closing_expected, sameShift ? 140 : 60);
+        return closed;
+      },
+    });
+    assert.equal(result.item.available_quantity, 15);
+  });
+}
+
+test('a refund writer overlaps close and loses its reply after publication', async (t) => {
+  const service = require('../src/services/business-return-register');
+  const reserve = service.reserveRefund;
+  let review;
+  const replica = process.env.POSNIC_TEST_REPLICA === '1';
+  t.mock.method(service, 'reserveRefund', async (...args) => {
+    const drawer = await reserve(...args);
+    const finish = drawer.finish;
+    drawer.finish = async (totals) => {
+      if (!replica) {
+        const RegisterRepository = require('../src/repositories/register.repository');
+        const till = new RegisterRepository({
+          branchId: BaseModel.currentBranch, licenseId: BaseModel.license,
+          user: { _id: new ObjectId(), usertype: 'manager' },
+          getCollection: async (name) => db.collection(name),
+          getSelectFields: () => ({}),
+        });
+        const data = { cash_register_id: args[1].id, lock_device_id: 'manager' };
+        const denied = await till.registercloseUpdate(data);
+        if (denied.statusCode !== 409) throw new Error('manager reason required');
+        review = await till.registercloseUpdate({ ...data, closing_reason: 'Review refund' });
+      }
+      await finish(totals);
+      await finish(totals);
+      if (!replica) throw new Error('Injected loss after publication');
+    };
+    return drawer;
+  });
+  const f = await returned({
+    registerMode: 'valid',
+    expectFailure: !replica,
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+    async submit(payload, options) {
+      const first = await repository.returnSalesOrder(payload, options);
+      if (!replica) {
+        assert.equal(review?.statusCode, 409);
+        assert.equal(first.statusCode, 409);
+        assert.match(first.message, /Do not refund again/);
+      }
+      assert.equal((await repository.returnSalesOrder(payload, options)).statusCode, 409);
+      return first;
+    },
+  });
+  const saved = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.equal(saved.register_status, 'Opened');
+  assert.equal(saved.refund_postings.length, 1);
+  assert.equal(saved.register_sales.length, 1);
+  if (!replica) assert.equal(saved.refund_postings[0].recovery_reason, 'Review refund');
+  assert.equal(f.item.available_quantity, 15);
+  assert.equal(f.stored.return_refund_transactions.length, 1);
 });

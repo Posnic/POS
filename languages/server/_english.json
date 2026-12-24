@@ -2637,6 +2637,12 @@
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
   ],
+  "Refund posted. Refresh the register and review the count before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Refund recorded. Do not refund again. Check the receipt and review the register before closing.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Register and financial report access at the original outlet is required.": [
     "src/services/ai-assist-registers.js"
   ],

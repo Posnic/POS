@@ -100,13 +100,30 @@ async function reserveRefund(
         major(minor(after.multi_payment[key]) - minor(value)),
       ])
     );
-  const record = {
-    refund_id: returnId,
+  const pending = {
     invoice_id: invoice._id,
-    amount,
+    refund_id: returnId,
     at,
     actor: scope.current_user_id,
+    amount,
+    digits,
     original: original || null,
+    settlement_id: new ObjectId(),
+    ...(!original
+      ? {
+          adjustment: {
+            refund_id: returnId,
+            sales_id: invoice._id,
+            date: at,
+            sale_no: invoice.sales_id,
+            register_paymentmode: method,
+            register_amount: major(-current),
+            registerItems_return_total: amount,
+            multi_payment: split || [],
+            sale_process: 'Refund',
+          },
+        }
+      : {}),
   };
   const reserved = await collection.updateOne(
     {
@@ -116,61 +133,131 @@ async function reserveRefund(
       register_sales:
         session.register_sales === undefined ? { $exists: false } : { $eq: session.register_sales },
     },
-    { $push: { refund_locks: { invoice_id: invoice._id, refund_id: returnId, at } } },
+    { $push: { refund_locks: pending } },
     options
   );
   if (!reserved.matchedCount) throw unavailable();
-  const lock = { ...scope, 'refund_locks.refund_id': returnId };
-  const release = { $pull: { refund_locks: { refund_id: returnId } } };
-  return {
-    cancel: () => collection.updateOne(lock, release, options),
-    async finish(totals) {
-      const update = { ...release, $push: { refund_postings: record } };
-      if (original) {
-        // Retain the legacy net row for existing reports and preserve the
-        // complete pre-refund posting alongside each adjustment.
-        const net = registerReturnBalance(invoice, totals, digits);
-        lock.register_sales = {
-          $elemMatch: {
-            sales_id: original.sales_id,
-            register_amount: original.register_amount,
-            refund_id: { $exists: false },
+  const settlement = (totals) => ({
+    id: pending.settlement_id,
+    ...(original
+      ? {
+          balance: {
+            ...registerReturnBalance(invoice, totals, digits),
+            sale_process: totals.sale_process,
           },
-        };
-        update.$set = {
-          'register_sales.$[line].sale_process': totals.sale_process,
-          'register_sales.$[line].register_amount': net.register_amount,
-          'register_sales.$[line].registerItems_return_total': net.registerItems_return_total,
-        };
-        if (net.multi_payment)
-          update.$set['register_sales.$[line].multi_payment'] = net.multi_payment;
-      } else {
-        update.$push.register_sales = {
-          refund_id: returnId,
-          sales_id: invoice._id,
-          date: at,
-          sale_no: invoice.sales_id,
-          register_paymentmode: method,
-          register_amount: major(-current),
-          registerItems_return_total: amount,
-          multi_payment: split || [],
-          sale_process: 'Refund',
-        };
-      }
-      const result = await collection.updateOne(
-        lock,
-        update,
-        original
-          ? {
-              ...options,
-              arrayFilters: [
-                { 'line.sales_id': original.sales_id, 'line.refund_id': { $exists: false } },
-              ],
-            }
-          : options
-      );
-      if (!result.matchedCount) throw unavailable();
+        }
+      : {}),
+  });
+  return {
+    cancel: () =>
+      collection.updateOne(
+        { ...scope, 'refund_locks.settlement_id': pending.settlement_id },
+        { $pull: { refund_locks: { settlement_id: pending.settlement_id } } },
+        options
+      ),
+    settlement,
+    async finish(totals) {
+      if (!(await postRefund(collection, session, pending, settlement(totals), options)))
+        throw unavailable();
     },
   };
 }
-module.exports = { verifiedReturnRegister, reserveRefund };
+
+// The writer and recovery compete for the same reservation. Publish the audit,
+// tender and removal of this reservation in a single register document write.
+async function postRefund(collection, session, pending, settlement, options, recovery) {
+  const { invoice_id, refund_id, at, actor, amount, original, settlement_id } = pending;
+  const scope = { _id: session._id, branch_id: session.branch_id, license: session.license };
+  const guard = {
+    ...scope,
+    current_user_id: session.current_user_id,
+    lock_device_id: session.lock_device_id,
+    register_status: 'Opened',
+    currencyDigits: session.currencyDigits ?? null,
+    currencyCode: session.currencyCode ?? null,
+    refund_locks: { $eq: pending },
+    'refund_postings.refund_id': { $ne: refund_id },
+  };
+  const record = { invoice_id, refund_id, at, actor, amount, original, settlement_id, ...recovery };
+  const update = {
+    $pull: { refund_locks: { settlement_id } },
+    $push: { refund_postings: record },
+  };
+  if (original) {
+    const balance = settlement.balance;
+    if (!balance || !Number.isFinite(balance.register_amount)) return false;
+
+    const matches = session.register_sales?.filter(
+      (line) => String(line.sales_id) === String(invoice_id) && !line.refund_id
+    );
+    if (matches?.length !== 1 || !require('node:util').isDeepStrictEqual(matches[0], original))
+      return false;
+    const index = session.register_sales.indexOf(matches[0]);
+    guard[`register_sales.${index}`] = { $eq: original };
+    update.$set = {
+      [`register_sales.${index}`]: {
+        ...original,
+        sale_process: balance.sale_process,
+        register_amount: balance.register_amount,
+        registerItems_return_total: balance.registerItems_return_total,
+        ...(balance.multi_payment ? { multi_payment: balance.multi_payment } : {}),
+      },
+    };
+  } else {
+    if (!pending.adjustment || pending.adjustment.register_amount !== -amount) return false;
+    update.$push.register_sales = pending.adjustment;
+  }
+  const result = await collection.updateOne(guard, update, options);
+  if (result.matchedCount) return true;
+  // The other publisher may already have finished, even if the till has closed.
+  return Boolean(
+    await collection.findOne(
+      {
+        ...scope,
+        refund_postings: { $elemMatch: { settlement_id, invoice_id, refund_id, amount } },
+      },
+      { ...options, projection: { _id: 1 } }
+    )
+  );
+}
+
+async function recoverRefund({ registers, sales }, session, pending, actor, reason) {
+  if (
+    !(pending.settlement_id instanceof ObjectId) ||
+    !actor ||
+    (session.currencyDigits != null && session.currencyDigits !== pending.digits)
+  )
+    return false;
+  const match = {
+    return_id: pending.refund_id,
+    cashregister_id: String(session._id),
+    created_at: pending.at,
+    created_by: { $in: [pending.actor, String(pending.actor)] },
+    amount: pending.amount,
+    'drawer_settlement.id': pending.settlement_id,
+  };
+  const invoice = await sales.findOne(
+    {
+      _id: pending.invoice_id,
+      license: session.license,
+      branch_id: session.branch_id,
+      refund_reconciliation_pending: { $exists: false },
+      return_refund_transactions: { $elemMatch: match },
+    },
+    { projection: { 'return_refund_transactions.$': 1 } }
+  );
+  if (!invoice) return false;
+  return postRefund(
+    registers,
+    session,
+    pending,
+    invoice.return_refund_transactions[0].drawer_settlement,
+    {},
+    {
+      recovered_by: actor,
+      recovered_at: new Date(),
+      ...(reason ? { recovery_reason: reason } : {}),
+    }
+  );
+}
+module.exports = { verifiedReturnRegister, reserveRefund, recoverRefund };
