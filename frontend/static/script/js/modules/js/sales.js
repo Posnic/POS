@@ -7811,7 +7811,10 @@ PosnicPro.sales.setSaleDefaults = function () {
     var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
     PosnicPro.sales.registerCheckId = checkId;
     var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
-    if (registerModuleOn && !onSettings()) {
+    // A branch can enable registers after sign-in. Ask the service again on
+    // explicit recovery even if this browser still has the old module flag.
+    var recheckRegister = window.location.hash === '#/sales/new' && window.location.search === '?checkRegister=1';
+    if ((registerModuleOn || recheckRegister) && !onSettings()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',

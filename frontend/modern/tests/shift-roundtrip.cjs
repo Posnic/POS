@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function verifyShift(page, { origin, db }) {
-    assert.equal(new URL(origin).hostname, '127.0.0.1');
+    assert.ok(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
     assert.equal(new URL(page.url()).origin, origin);
     const registers = db.collection('cashregister');
     const sales = db.collection('sales');
@@ -13,33 +13,38 @@ module.exports = async function verifyShift(page, { origin, db }) {
     };
     const watch = path => page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() !== 'OPTIONS');
     const physical = '000000000000000000000703';
-    await page.focus('#sales_choose_register_model');
+    await page.focus('#choose_register_model');
     await press('End');
-    assert.equal(await page.$eval('#sales_choose_register_model', el => el.value), physical);
+    assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
     await press('Tab');
-    await page.waitForSelector('#sales_opening_float:focus');
+    await page.waitForSelector('#opening_float:focus');
     await page.keyboard.down('Control');
     await press('a');
     await page.keyboard.up('Control');
     await page.keyboard.type('100');
     await press('Tab');
-    await page.waitForSelector('#salesRegisterModal .modal-footer button:focus');
+    await page.waitForSelector('#open_register_log:focus');
     await capture('float');
     const opening = watch('/registers/registerAdd');
     await press('Enter');
-    const result = await (await opening).json();
-    assert.equal(result.type, 'success');
-    await page.waitForSelector('#salesRegisterModal', { hidden: true });
+    assert.equal((await opening).status(), 200);
+    await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
+    const sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
     const shift = await registers.findOne();
     assert.equal(shift.register_status, 'Opened');
     assert.equal(Number(shift.opening_float), 100);
-    assert.equal(String(shift._id), result.data);
+    assert.equal(String(shift._id), sessionId);
     console.log('STATE opened float 100');
     const preview = watch('/sales/keyboard-preview');
     await page.goto(origin + '/public/keyboard-sale.html');
     const session = await (await preview).json();
-    assert.equal(String(session.registerId), result.data);
+    assert.equal(String(session.registerId), sessionId);
     await page.waitForSelector('#product-query:focus');
+    if (session.salesTeamEnabled) {
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await press('Enter');
+        await page.waitForFunction(() => document.querySelector('.seller-trigger')?.textContent.includes('Meena'));
+    }
     await page.keyboard.type('Cro');
     await press('Enter');
     await page.waitForSelector('#kb-save:enabled');
@@ -53,7 +58,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(await sales.countDocuments(), 1);
     assert.equal(await db.collection('stocklogs').countDocuments(), 1);
     const sale = await sales.findOne();
-    assert.equal(String(sale.cashregister_id), result.data);
+    assert.equal(String(sale.cashregister_id), sessionId);
     console.log('STATE posted one sale to opened register');
     await page.goto(origin + '/public/dashboard.html#/registers');
     await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });

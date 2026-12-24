@@ -37,7 +37,7 @@ async function start(client) {
                 reason?.code==='CASH_UNAVAILABLE'?
                     t('lang_cash','Cash')+' · '+t('lang_unavailable','Unavailable'):
                     reason?.message||t('lang_unavailable','Unavailable');
-            primary.href='dashboard.html#/sales/new';
+            primary.href=needsRegister?'dashboard.html?checkRegister=1#/sales/new':'dashboard.html#/sales/new';
             primary.textContent=(needsRegister?t('lang_choose_register','Choose Register'):t('lang_new_sale','New sale'))+' · Classic';
             main.append(dashboard);
         }else if(status===403 || status===404){
