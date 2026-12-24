@@ -559,11 +559,16 @@ PosnicPro.registers = {
                                         editCount.trigger('focus');
                                     }
                                 });
-                                cashLink.trigger('focus').editable('show');
+                                cashLink.off('shown.applyCount');
                                 if (apply) {
-                                    cashLink.parent().find('.editable-input input').val(register.denomAmount)
-                                        .trigger('input').trigger('focus').trigger('select');
+                                    var proposed = register.denomAmount;
+                                    cashLink.one('shown.applyCount', function () {
+                                        if (!currentReport()) return;
+                                        cashLink.parent().find('.editable-input input').val(proposed)
+                                            .trigger('input').trigger('focus').trigger('select');
+                                    });
                                 }
+                                cashLink.trigger('focus').editable('show');
                             });
                         }
 
@@ -1239,6 +1244,7 @@ PosnicPro.registers.updateRegisterDenomTotal = function () {
     reg.denomRows = valid ? data : [];
     reg.denomAmount = valid ? (total / scale).toFixed(reg.denomDigits) : '';
     $('#denomTotal').text(reg.denomAmount || '—');
+    $('#apply_count_value').text(valid && total ? reg.denomAmount : '');
     $('#apply_register_count,#saveDenominationBtn,#updateDenominationBtn')
         .prop('disabled', disabled || !valid || !total);
     $('#denomination_table').closest('.card').find('[id="delete"]').prop('disabled', !reg.hasDenominationData || disabled)

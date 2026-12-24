@@ -3718,3 +3718,18 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     outline-offset: -3px;
 }
 #apply_register_count, #saveDenominationBtn { min-height: 44px; white-space: normal; }
+
+#register_render_amount input::placeholder {
+    color: var(--theme-text-secondary, #555);
+    opacity: 1;
+}
+#v-pills-cashregister #apply_register_count {
+    color: var(--theme-text-primary, #212529);
+    background-color: var(--theme-card-bg, white);
+    border-color: currentColor;
+}
+#v-pills-cashregister #apply_register_count:enabled:hover { text-decoration: underline; }
+#v-pills-cashregister #apply_register_count:focus {
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
+}
