@@ -26,14 +26,26 @@ async function deliver(branchId, saleId, number, phone) {
   const service = new MessagingService();
   const settings = await service.getSettings(branchId);
   if (!settings.whatsapp_enabled) return;
+  let captionTemplate;
+  if (settings.whatsapp_receipt_template_id) {
+    const Template = require('../models/whatsapp-template.model');
+    const template = await Template.findOne({
+      _id: settings.whatsapp_receipt_template_id,
+      branch_id: branchId,
+      license: require('../models/base.model').license,
+      template_type: 'sales_receipt',
+      is_active: { $ne: false },
+    });
+    captionTemplate = template?.message;
+  }
   const document = await require('./receipt-document.service').prepare(saleId, branchId, {
     publish: settings.whatsapp_mode === 'cloud' || settings.whatsapp_transport === 'connector',
     recipient: phone,
+    ...(captionTemplate ? { captionTemplate } : {}),
   });
   const text =
-    'Thank you for your purchase! Here is your invoice ' +
-    number +
-    '.' +
+    (document.invoiceCaption ||
+      'Thank you for your purchase! Here is your invoice ' + number + '.') +
     (document.url ? '\n\n' + document.url : '');
   const result = await service.sendWhatsapp(branchId, phone, text, {
     purpose: 'Sales receipt',

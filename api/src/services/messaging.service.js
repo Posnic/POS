@@ -80,6 +80,7 @@ class MessagingService {
       sms_secrets_set: secretsSet,
       sms_template: raw.sms_template || '',
       whatsapp_enabled: !!raw.whatsapp_enabled,
+      whatsapp_receipt_template_id: raw.whatsapp_receipt_template_id || '',
       whatsapp_mode: raw.whatsapp_mode === 'cloud' ? 'cloud' : 'web',
       whatsapp_transport: TRANSPORTS.includes(raw.whatsapp_transport)
         ? raw.whatsapp_transport
@@ -170,6 +171,40 @@ class MessagingService {
         { upsert: true }
       );
     return this.getSettings(branchId);
+  }
+
+  // A default points at a template on this sender, never another installation.
+  async setReceiptDefault(branchId, id, enabled) {
+    const asKey = (value) => {
+      if (value instanceof ObjectId) return value.toHexString();
+      if (typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)) return value.toLowerCase();
+      throw new TypeError('Invalid receipt default identifier');
+    };
+    const branchKey = asKey(branchId);
+    const templateKey = asKey(id);
+    const db = await BaseModel.getDb();
+    const filter = {
+      license: { $eq: BaseModel.license },
+      branch_id: { $eq: new ObjectId(branchKey) },
+    };
+    const key = 'whatsapp_receipt_template_id';
+    const now = new Date();
+    if (!enabled) {
+      await db
+        .collection('messaging_settings')
+        .updateOne(
+          { ...filter, whatsapp_receipt_template_id: { $eq: templateKey } },
+          { $unset: { [key]: '' }, $set: { updated_date: now } }
+        );
+      return;
+    }
+    await db
+      .collection('messaging_settings')
+      .updateOne(
+        filter,
+        { $set: { [key]: templateKey, updated_date: now }, $setOnInsert: { created_date: now } },
+        { upsert: true }
+      );
   }
 
   // Merge WhatsApp Cloud creds, keeping the stored access token when the client
