@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "ಖರೀದಿಗೆ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಬಿಲ್ ಇಲ್ಲಿದೆ.",
+  "lang_invoice_attachment": "ಲಗತ್ತಿಸಿದ PDF",
+  "lang_invoice_pdf_link": "PDF ಡೌನ್‌ಲೋಡ್ ಲಿಂಕ್",
   "lang_login_branch_unavailable": "ಹಿಂದಿನ ಶಾಖೆ ಲಭ್ಯವಿಲ್ಲ. ಬೇರೊಂದನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
   "lang_login_branches_loading": "ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
   "lang_login_branches_retry": "ಶಾಖೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ - ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",

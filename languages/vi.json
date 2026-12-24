@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Cảm ơn bạn đã mua hàng! Đây là hóa đơn của bạn.",
+  "lang_invoice_attachment": "Tệp PDF đính kèm",
+  "lang_invoice_pdf_link": "Liên kết tải PDF",
   "lang_login_branch_unavailable": "Chi nhánh trước không còn khả dụng. Hãy chọn chi nhánh khác.",
   "lang_login_branches_loading": "Đang tải...",
   "lang_login_branches_retry": "Không thể tải các nhánh - thử lại.",

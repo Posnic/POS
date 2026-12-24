@@ -12,6 +12,9 @@ const tenantScope = (req) =>
       }
     : {};
 
+const needsReceiptLink = (settings) =>
+  settings.whatsapp_mode === 'cloud' || settings.whatsapp_transport === 'connector';
+
 const activeBranchId = (req) =>
   req.tenantContext?.branchId ||
   req.body?.branch_id ||
@@ -377,9 +380,18 @@ class WhatsAppController extends BaseController {
             });
           }
 
-          const template = await Template.findOne({ _id: templateIdObj, ...tenantScope(req) });
+          const template = await Template.findOne({ _id: templateIdObj, ...templateScope(req) });
 
           if (template) {
+            if (
+              sale_id &&
+              (template.is_active === false || template.message.includes('{items_list}'))
+            ) {
+              return res.json({
+                type: 'error',
+                message: 'Choose an active invoice caption without an item list.',
+              });
+            }
             finalMessage = template.message;
 
             // Get sale data for variable replacement
@@ -560,17 +572,44 @@ class WhatsAppController extends BaseController {
         }
       }
 
-      const document = sale_id
-        ? await require('../services/receipt-document.service').prepare(sale_id, branchId)
-        : null;
-      if (document?.url) finalMessage += '\n\nView or download your bill:\n' + document.url;
       const MessagingService = require('../services/messaging.service');
-      const result = await new MessagingService().sendWhatsapp(
-        branchId,
-        phone_number,
-        finalMessage,
-        { purpose: sale_id ? 'Sales receipt' : 'Message', ...(document ? { document } : {}) }
-      );
+      const service = new MessagingService();
+      let document;
+      if (sale_id) {
+        if (template_id && /\{[a-z_]+\}/i.test(finalMessage)) {
+          return res.json({
+            type: 'error',
+            message: 'Could not fill in the invoice message. Choose another template.',
+          });
+        }
+        if (
+          typeof finalMessage !== 'string' ||
+          !finalMessage.trim() ||
+          finalMessage.length > 1024
+        ) {
+          return res.json({
+            type: 'error',
+            message: 'Use an invoice caption of 1 to 1024 characters.',
+          });
+        }
+        const publish = needsReceiptLink(await service.getSettings(branchId));
+        document = await require('../services/receipt-document.service').prepare(
+          sale_id,
+          branchId,
+          { publish }
+        );
+        if (publish && !document.url) {
+          return res.json({
+            type: 'error',
+            message: 'Invoice link unavailable. No message was sent.',
+          });
+        }
+        if (publish) finalMessage += '\n\n' + document.url;
+      }
+      const result = await service.sendWhatsapp(branchId, phone_number, finalMessage, {
+        purpose: sale_id ? 'Sales receipt' : 'Message',
+        ...(document ? { document } : {}),
+      });
 
       return res.json({
         type: result.ok ? 'success' : 'error',
@@ -737,6 +776,15 @@ class WhatsAppController extends BaseController {
         type: 'success',
         message: 'Templates retrieved successfully',
         data: templates,
+        ...(req.query?.receipt === '1'
+          ? {
+              receiptDelivery: needsReceiptLink(
+                await new (require('../services/messaging.service'))().getSettings(branchId)
+              )
+                ? 'link'
+                : 'pdf',
+            }
+          : {}),
       });
     } catch (error) {
       console.error('Error getting templates:', error);

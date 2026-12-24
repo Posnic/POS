@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Tak for dit køb! Her er din faktura.",
+  "lang_invoice_attachment": "Vedhæftet PDF",
+  "lang_invoice_pdf_link": "Link til download af PDF",
   "lang_login_branch_unavailable": "Den tidligere filial er ikke tilgængelig. Vælg en anden.",
   "lang_login_branches_loading": "Indlæser...",
   "lang_login_branches_retry": "Kunne ikke indlæse grene - prøv igen.",

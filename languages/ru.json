@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Спасибо за покупку! Вот ваш счёт.",
+  "lang_invoice_attachment": "Вложение PDF",
+  "lang_invoice_pdf_link": "Ссылка для скачивания PDF",
   "lang_login_branch_unavailable": "Предыдущий филиал недоступен. Выберите другой.",
   "lang_login_branches_loading": "Загрузка...",
   "lang_login_branches_retry": "Не удалось загрузить ветки - попробуйте еще раз.",
