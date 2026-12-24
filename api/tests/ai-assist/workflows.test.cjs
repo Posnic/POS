@@ -13055,6 +13055,31 @@ test('show all sales drills into the weekly total and exports the same outlet an
   assert.ok(list.sales_export);
   assert.equal((await ask('show all sales')).period,'all_time');
 });
+if(process.env.ASSIST_REVISION_DIR)test('short page directions leave the destination visible and keep the chat',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  for(const width of [390,768,1366]){
+    const page=await browser.newPage();
+    const errors=await openTill(page,url,{width,height:840},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    await page.evaluate(()=>{window.PosnicPro.userACL={item:{read:true}};});
+    await page.addScriptTag({path:path.resolve(__dirname,'../../../frontend/static/script/js/core/command-palette.js')});
+    const chat='#ai-assist-chat',link=chat+' a.assist-page-link[href="#/lowstockitems"]';
+    await page.type(chat+' textarea','how to find low stock ?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(link,{visible:true});
+    await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+    assert.ok(await page.$eval(chat,el=>el.scrollWidth<=el.clientWidth+1));
+    await page.screenshot({path:path.join(process.env.ASSIST_REVISION_DIR,'stock-'+width+'.png')});
+    await page.click(link);
+    await page.waitForFunction(()=>location.hash==='#/lowstockitems'&&document.querySelector('#ai-assist-chat').hidden);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector(link,{visible:true});
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+});
+
 test('short page directions never paste unrelated raw document chunks',async()=>{
   cloud=false;
   const reply=await ask('How do I find seasonal shelves?');
