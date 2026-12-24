@@ -10,7 +10,19 @@ module.exports=async page=>{
  let attempts=0;
  for(const width of [1366,1024,768,320]){
    await page.setViewport({width,height:width===320?568:768});
-   if(width===320){await page.waitForSelector('.topbar-toggle-hamburger',{visible:true});await page.waitForFunction(()=>document.querySelector('.topbar-toggle-hamburger').offsetWidth>=40);await page.click('.topbar-toggle-hamburger');}
+   if(width===320){
+     const tools='.topbar-toggle-hamburger';
+     await page.waitForFunction(()=>document.querySelector('.topbar-toggle-hamburger').offsetWidth>=40);
+     await new Promise(r=>setTimeout(r,550));
+     console.log('STATE tools',await page.$eval(tools,el=>{
+       const rect=el.getBoundingClientRect();
+       return JSON.stringify([innerWidth,rect.x,rect.y,rect.width,el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))]);
+     }));
+     if(await page.evaluate(()=>navigator.userAgent.includes('Electron'))){
+       await page.focus(tools);
+       await page.keyboard.press('Enter');
+     }else await page.click(tools);
+   }
    await new Promise(r=>setTimeout(r,550));
    const button='#header_branch_button';
    const pos=await page.$eval(button,el=>[el.getBoundingClientRect().left,el.offsetWidth]);
@@ -29,6 +41,10 @@ module.exports=async page=>{
    await new Promise(r=>setTimeout(r,300));
    console.log('STATE menu',width,await page.$eval('#header_branch_list',el=>JSON.stringify([el.getBoundingClientRect().x,el.offsetWidth,el.getBoundingClientRect().bottom,el.querySelectorAll('button').length])));
    assert.notEqual(await page.$eval('#header_branch_search',el=>getComputedStyle(el,'::placeholder').color),'rgb(227, 226, 226)');
+   assert.ok(await page.$eval('#header_branch_search',el=>{
+     const rect=el.getBoundingClientRect();
+     return [rect.left+5,rect.right-5].every(x=>document.elementFromPoint(x,rect.y+rect.height/2)===el);
+   }),'Search must be clear of the sidebar');
    await capture('branch-'+width);
    const search='#header_branch_search';
    await page.waitForFunction(()=>document.activeElement.id==='header_branch_search',{timeout:4000});
