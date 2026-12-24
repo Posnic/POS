@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Екран није повезан",
   "lang_display_wait": "Проверите износ са касиром.",
   "lang_display_latest": "Последња измена",
-  "lang_display_due": "За плаћање"
+  "lang_display_due": "За плаћање",
+  "lang_hold_empty": "Нема одложених продаја.",
+  "lang_hold_load_failed": "Листа није учитана. Освежите је.",
+  "lang_hold_reserve": "Резервишите робу без наплате. Наставите из одложених продаја.",
+  "lang_hold_saved": "Продаја одложена",
+  "lang_hold_unpaid": "Без наплате",
+  "lang_hold_retry": "Поново одложи",
+  "lang_hold_unknown": "Статус непознат. Пре следеће продаје покушајте поново да одложите ову продају."
 }

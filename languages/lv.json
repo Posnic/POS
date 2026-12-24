@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ekrāns atvienots",
   "lang_display_wait": "Pārbaudiet summu kopā ar kasieri.",
   "lang_display_latest": "Pēdējās izmaiņas",
-  "lang_display_due": "Jāmaksā"
+  "lang_display_due": "Jāmaksā",
+  "lang_hold_empty": "Nav atliktu darījumu.",
+  "lang_hold_load_failed": "Neizdevās ielādēt. Atsvaidziniet sarakstu.",
+  "lang_hold_reserve": "Rezervējiet preces bez maksājuma. Turpiniet no atlikto darījumu saraksta.",
+  "lang_hold_saved": "Darījums atlikts",
+  "lang_hold_unpaid": "Maksājums nav saņemts",
+  "lang_hold_retry": "Atlikt vēlreiz",
+  "lang_hold_unknown": "Statuss nav zināms. Pirms nākamā pirkuma mēģiniet vēlreiz atlikt šo pirkumu."
 }

@@ -6369,5 +6369,12 @@
   "lang_display_offline": "डिस्प्ले का कनेक्शन टूट गया",
   "lang_display_wait": "कैशियर से कुल राशि की पुष्टि करें।",
   "lang_display_latest": "पिछला बदलाव",
-  "lang_display_due": "कुल देय"
+  "lang_display_due": "कुल देय",
+  "lang_hold_empty": "होल्ड पर कोई बिक्री नहीं है।",
+  "lang_hold_load_failed": "सूची लोड नहीं हुई। रीफ़्रेश करें।",
+  "lang_hold_reserve": "पैसे लिए बिना सामान आरक्षित करें। रोकी गई बिक्री से आगे बढ़ें।",
+  "lang_hold_saved": "बिक्री रोकी गई",
+  "lang_hold_unpaid": "पैसे नहीं लिए गए",
+  "lang_hold_retry": "इसी बिक्री को फिर रोकें",
+  "lang_hold_unknown": "स्थिति पता नहीं है। अगली बिक्री से पहले इसी बिक्री को फिर रोकने की कोशिश करें।"
 }

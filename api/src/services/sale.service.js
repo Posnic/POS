@@ -3280,7 +3280,10 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
  * @param {mongoose.Model} [options.SaleModel]
  * @returns {Promise<Array>} list of simplified latest sale rows
  */
-const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } = {}) => {
+const getLatestSales = async (
+  { branchId, licenseId, holdOnly, holdSearch },
+  { SaleModel } = {}
+) => {
   const Model = getModel(SaleModel);
 
   const branchMatch = [];
@@ -3311,6 +3314,22 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
 
   if (licenseId) {
     baseFilter.license = licenseId;
+  }
+
+  // Match before limiting the latest holds. Keep the branch alternatives intact.
+  if (holdOnly && typeof holdSearch === 'string' && holdSearch.trim()) {
+    if (!branchMatch.length || !licenseId) return [];
+    const literal = holdSearch
+      .trim()
+      .slice(0, 120)
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    baseFilter.$and = [
+      {
+        $or: ['customer_name', 'sales_id', 'invoice_number'].map((field) => ({
+          [field]: { $regex: literal, $options: 'i' },
+        })),
+      },
+    ];
   }
 
   const pipeline = [

@@ -6289,5 +6289,12 @@
   "lang_display_offline": "画面の接続が切れました",
   "lang_display_wait": "合計金額をレジ担当者にご確認ください。",
   "lang_display_latest": "直前の変更",
-  "lang_display_due": "お支払い金額"
+  "lang_display_due": "お支払い金額",
+  "lang_hold_empty": "保留中の販売はありません。",
+  "lang_hold_load_failed": "読み込めませんでした。一覧を更新してください。",
+  "lang_hold_reserve": "支払いなしで商品を確保します。保留一覧から再開できます。",
+  "lang_hold_saved": "取引を保留しました",
+  "lang_hold_unpaid": "未入金",
+  "lang_hold_retry": "再度保留する",
+  "lang_hold_unknown": "保留状況が不明です。次の販売の前にこの取引の保留を再試行してください。"
 }

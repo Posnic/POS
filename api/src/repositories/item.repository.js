@@ -3249,9 +3249,8 @@ class ItemRepository extends BaseModel {
         $and: [
           searchConditions.length ? { $or: searchConditions } : null,
           Object.keys(demoClause).length ? demoClause : null,
-          { del_status: { $nin: [1, '1', true] } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
           { available_for_sale: { $ne: false } },
           ...(categoryId ? [{ category_id: new ObjectId(categoryId) }] : []),
           ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
@@ -3448,9 +3447,8 @@ class ItemRepository extends BaseModel {
       const match = {
         $and: [
           ...(Object.keys(demoClause).length ? [demoClause] : []),
-          { del_status: { $nin: [1, '1', true] } },
+          require('../services/ask-posnic-catalog').activeCatalog(),
           { 'branch_access.branch_id': branchObjectId },
-          { item_status: { $ne: 'instant' } },
           { available_for_sale: { $ne: false } },
           ...(licenseObjectId ? [{ license: licenseObjectId }] : []),
         ],

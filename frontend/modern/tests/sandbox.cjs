@@ -20,7 +20,9 @@ async function run(){
         if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{sale_quick_edit_enable:false}});
         const customerDisplay=process.argv.includes('--customer-display');
-        if(scanSeller || customerDisplay || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        const settleHold=process.argv.includes('--hold-settle');
+        const holdRetry=settleHold || process.argv.includes('--hold-retry') || process.argv.includes('--hold-reload');
+        if(scanSeller || customerDisplay || holdRetry || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
@@ -117,6 +119,19 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--hold-permissions')){
+            await page.waitForSelector('.keyboard-sale');
+            const deniedRead=process.argv.includes('--write-only');
+            assert.equal(!!await page.$('#parked'),!deniedRead);
+            assert.equal(!!await page.$('#hold-sale'),!deniedRead);
+            const result=await page.evaluate(expectedBranch=>new Promise(resolve=>window.PosnicPro.get({
+                url:'sales/getLatestSales',data:{type:'hold',search:'Guest',expectedBranch},quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),deniedRead?session.branch:'000000000000000000000000');
+            assert.equal(result,403);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
+            return;
+        }
         if(limit || denied || quickEditOff || process.argv.includes('--line-discount')){
             await page.waitForSelector('.keyboard-sale');
             await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || quickEditOff});
@@ -413,6 +428,17 @@ async function run(){
         if(process.argv.includes('--customer-keys')){
             await require('./customer-keys.cjs')(page);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(holdRetry){
+            process.env.DEMO_MODE='true';
+            if(settleHold)await require('./hold-settle.cjs')(page,fixture);
+            else await require('./hold-retry.cjs')(page,fixture,process.argv.includes('--hold-reload'));
+            return;
+        }
+        if(process.argv.includes('--parked-search')){
+            await require('./parked-search.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }

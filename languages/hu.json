@@ -6286,5 +6286,12 @@
   "lang_display_offline": "A kijelző levált",
   "lang_display_wait": "Ellenőrizze az összeget a pénztárossal.",
   "lang_display_latest": "Utolsó módosítás",
-  "lang_display_due": "Fizetendő"
+  "lang_display_due": "Fizetendő",
+  "lang_hold_empty": "Nincs félretett eladás.",
+  "lang_hold_load_failed": "Sikertelen betöltés. Frissítse a listát.",
+  "lang_hold_reserve": "Foglalja le az árut fizetés nélkül. Folytassa a függő eladásoknál.",
+  "lang_hold_saved": "Eladás függőben",
+  "lang_hold_unpaid": "Nem történt fizetés",
+  "lang_hold_retry": "Újra félretesz",
+  "lang_hold_unknown": "Ismeretlen állapot. A következő eladás előtt próbálja újra félretenni ezt a vásárlást."
 }

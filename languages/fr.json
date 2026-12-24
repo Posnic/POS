@@ -6369,5 +6369,12 @@
   "lang_display_offline": "Écran déconnecté",
   "lang_display_wait": "Veuillez vérifier le total avec la personne en caisse.",
   "lang_display_latest": "Dernière modification",
-  "lang_display_due": "Total à payer"
+  "lang_display_due": "Total à payer",
+  "lang_hold_empty": "Aucune vente en attente.",
+  "lang_hold_load_failed": "Échec du chargement. Actualisez la liste.",
+  "lang_hold_reserve": "Réservez les articles sans encaisser. Reprenez depuis les ventes en attente.",
+  "lang_hold_saved": "Vente en attente",
+  "lang_hold_unpaid": "Aucun encaissement",
+  "lang_hold_retry": "Réessayer la mise en attente",
+  "lang_hold_unknown": "Statut inconnu. Réessayez cette mise en attente avant la prochaine vente."
 }

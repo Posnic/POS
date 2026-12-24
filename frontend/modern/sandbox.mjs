@@ -94,10 +94,60 @@ async function start(client) {
     const bindings=window.createTillKeys(['F2','F3','F4','Alt+C','Alt+Y','Alt+5','Alt+8','F6','F9'],local);
     const preference='posnic.sale.layout.v1.'+bindings.profile();
     if(!local.get(preference))localStorage.setItem(preference,'keyboard');
+    async function submit(draft,total,key,payments){
+        check();
+        const money={currency:session.currency,digits:session.digits};
+        const payload={...draft,...shift,sales_total:total,idempotencyKey:key};
+        const entry=payments
+            ? journal.save({...payload,payment_mode:Object.keys(payments).join(', '),multi_payment:payments},money)
+            : journal.saveHold(payload,money);
+        if(entry.state!=='pending')throw Error('Review your previous sale in Classic.');
+        const firstAttempt=pendingKey===undefined;
+        pendingKey=key;
+        try{
+            const result=await post(payments?'sales':'sales/hold',entry.payload,key);
+            journal.confirm(entry,result);
+            pendingKey=undefined;
+            return result.data;
+        }catch(error){
+            error.uncertain=true;
+            const rows=error.response?.data;
+            if(firstAttempt && key && error.refusedAttempt===key && error.response?.type==='error' &&
+                Array.isArray(rows) && rows.length && rows.every(row=>typeof row?.item_id==='string' &&
+                    Number.isFinite(row.item_quantity) && draft.items.some(item=>item.item_id===row.item_id))){
+                error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows,...(!payments?{code:'hold_stock_short'}:{})}};
+                error.stockRefused=true;
+            }
+            if(error.response && journal.reject(entry,error.response)){
+                error.uncertain=false;
+                pendingKey=undefined;
+            }
+            throw error;
+        }
+    }
     mountSale(root,{
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
+        ...(session.canPreview ? {
+            hold(draft,total,key){
+                return submit(draft,total,key,null);
+            },
+            async parked(search=''){
+                check();
+                const response=await new Promise((resolve,reject)=>client.get({
+                    url:'sales/getLatestSales',data:{type:'hold',search,expectedBranch:session.branch},timeout:15000
+                },resolve,()=>reject(Error(t('lang_desktop_retry','Try again')))));
+                check();
+                const entries=response?.data===0?[]:JSON.parse(response.data);
+                if(!Array.isArray(entries))throw Error('Invalid parked sales');
+                return entries.filter(row=>row.sale_process==='Hold' && /^[a-f0-9]{24}$/i.test(row.sales_document_id));
+            },
+            resumeClassic(id){
+                check();
+                location.assign('dashboard.html#/sales/'+encodeURIComponent(id)+'/hold');
+            }
+        }:{}),
         ...(session.canFind?{
             async findCustomers(query){
                 check();
@@ -152,32 +202,7 @@ async function start(client) {
         async pay(draft,total,key,lines,approval,merchandise,wallet,credit,allocation){
             check();
             if(wallet || credit || approval)throw Error('Use Classic for this payment.');
-            const payments=allocation || {Cash:total};
-            const entry=journal.save({...draft,...shift,sales_total:total,payment_mode:Object.keys(payments).join(', '),
-                multi_payment:payments,idempotencyKey:key}, {currency:session.currency,digits:session.digits});
-            if(entry.state!=='pending')throw Error('Review your previous sale in Classic.');
-            const firstAttempt=pendingKey===undefined;
-            pendingKey=key;
-            try{
-                const result=await post('sales',entry.payload,key);
-                journal.confirm(entry,result);
-                pendingKey=undefined;
-                return result.data;
-            }catch(error){
-                error.uncertain=true;
-                const rows=error.response?.data;
-                if(firstAttempt && key && error.refusedAttempt===key && error.response?.type==='error' &&
-                    Array.isArray(rows) && rows.length && rows.every(row=>typeof row?.item_id==='string' &&
-                        Number.isFinite(row.item_quantity) && draft.items.some(item=>item.item_id===row.item_id))){
-                    error.response={...error.response,data:{submission_outcome:'not_saved',request_id:key,shortages:rows}};
-                    error.stockRefused=true;
-                }
-                if(error.response && journal.reject(entry,error.response)){
-                    error.uncertain=false;
-                    pendingKey=undefined;
-                }
-                throw error;
-            }
+            return submit(draft,total,key,allocation || {Cash:total});
         }
     });
 }

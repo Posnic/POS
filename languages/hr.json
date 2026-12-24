@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Zaslon nije povezan",
   "lang_display_wait": "Provjerite iznos s blagajnikom.",
   "lang_display_latest": "Zadnja izmjena",
-  "lang_display_due": "Za plaćanje"
+  "lang_display_due": "Za plaćanje",
+  "lang_hold_empty": "Nema prodaja na čekanju.",
+  "lang_hold_load_failed": "Učitavanje nije uspjelo. Osvježite popis.",
+  "lang_hold_reserve": "Rezervirajte robu bez naplate. Nastavite iz prodaja na čekanju.",
+  "lang_hold_saved": "Prodaja na čekanju",
+  "lang_hold_unpaid": "Bez naplate",
+  "lang_hold_retry": "Ponovno odgodi",
+  "lang_hold_unknown": "Stanje nepoznato. Prije sljedeće prodaje pokušajte ponovno odgoditi ovu prodaju."
 }

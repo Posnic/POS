@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ekranas atjungtas",
   "lang_display_wait": "Patikrinkite sumą su kasininku.",
   "lang_display_latest": "Paskutinis pakeitimas",
-  "lang_display_due": "Mokėtina suma"
+  "lang_display_due": "Mokėtina suma",
+  "lang_hold_empty": "Atidėtų pardavimų nėra.",
+  "lang_hold_load_failed": "Nepavyko įkelti. Atnaujinkite sąrašą.",
+  "lang_hold_reserve": "Rezervuokite prekes be mokėjimo. Tęskite iš atidėtų pardavimų.",
+  "lang_hold_saved": "Pardavimas atidėtas",
+  "lang_hold_unpaid": "Mokėjimo negauta",
+  "lang_hold_retry": "Atidėti dar kartą",
+  "lang_hold_unknown": "Būsena nežinoma. Prieš kitą pardavimą bandykite šį pardavimą atidėti dar kartą."
 }

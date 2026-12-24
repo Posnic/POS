@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Nadiskonekta ang screen",
   "lang_display_wait": "Tiyakin ang kabuuan kasama ng kahera.",
   "lang_display_latest": "Huling pagbabago",
-  "lang_display_due": "Kabuuang babayaran"
+  "lang_display_due": "Kabuuang babayaran",
+  "lang_hold_empty": "Walang nakabinbing benta.",
+  "lang_hold_load_failed": "Hindi ma-load ang listahan. I-refresh ito.",
+  "lang_hold_reserve": "Ilaan ang mga produkto nang walang singil. Ituloy mula sa mga nakabinbing benta.",
+  "lang_hold_saved": "Nakabinbin ang benta",
+  "lang_hold_unpaid": "Walang tinanggap na bayad",
+  "lang_hold_retry": "Subukang ipagpaliban muli",
+  "lang_hold_unknown": "Hindi tiyak ang katayuan. Subukang ipagpaliban muli ito bago ang susunod na benta."
 }
