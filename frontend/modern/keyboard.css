@@ -45,6 +45,9 @@
 .keyboard-sale .kb-customer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0;max-width:100%;margin-inline-start:auto}
 .keyboard-sale .kb-customer>label{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
 .keyboard-sale .cart-heading select{min-height:36px;padding:5px}
+/* A cashier without customer search gets only the walk-in selector. */
+.keyboard-sale #sale-cart .kb-customer>label>select{width:auto;min-width:0;max-width:100%}
+.keyboard-sale #sale-cart .kb-customer>label:has(>select:not([hidden])){flex-wrap:wrap}
 .keyboard-sale #sale-cart .lines{flex:1 0 105px;overflow:auto;display:block;border:0;padding:0}
 .keyboard-sale #sale-cart .lines>div,.keyboard-sale #sale-cart .kb-cols{
     display:grid;grid-template-columns:var(--ledger);gap:0;align-items:center;text-align:end;

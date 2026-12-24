@@ -34,6 +34,9 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await wait('.edit-discount');
     assert.equal(await page.$eval('.kb-line-discount kbd',el=>el.textContent),'Alt+9');
     if(limit){
+        assert.ok(await page.$eval('.kb-customer .customer-label',el=>
+            el.clientHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight))),
+            'Walk-in customer label should stay on one line');
         await chord('Alt','9');
         await wait('#line-discount[open] input:focus');
         await page.keyboard.sendCharacter('15%');
