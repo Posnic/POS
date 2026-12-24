@@ -461,45 +461,9 @@
     const summary = savings(data);
     if (!summary) return '';
     const label = (key, fallback) => escape(translate(key, fallback));
-    const heading = [
-      label('lang_product', 'Product'),
-      label('lang_mrp', 'MRP'),
-      label('lang_price_title', 'Price'),
-    ];
-    // On narrow rolls keep the currency symbol with its amount when it fits.
-    const compactMoney = (value) => String(money(value)).replace(/ /g, '&nbsp;');
-    const row = (cells, tag) =>
-      '<tr>' +
-      cells
-        .map(
-          (cell, i) =>
-            '<' +
-            tag +
-            ' style="text-align:' +
-            (i ? 'right' : 'left') +
-            ';padding:2px;overflow-wrap:anywhere' +
-            (i && tag === 'td'
-              ? ';font-size:90%!important;padding:2px 0!important;white-space:normal!important;font-variant-numeric:tabular-nums'
-              : '') +
-            '">' +
-            cell +
-            '</' +
-            tag +
-            '>'
-        )
-        .join('') +
-      '</tr>';
     return (
-      '<div class="receipt-savings" style="margin:8px 0;line-height:1.4;white-space:normal">' +
-      '<table style="width:100%;font-size:inherit;color:inherit"><thead>' +
-      row(heading, 'th') +
-      '</thead><tbody>' +
-      summary.rows
-        .map((line) =>
-          row([escape(line.name), compactMoney(line.mrp), compactMoney(line.price)], 'td')
-        )
-        .join('') +
-      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;margin-top:4px;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
+      '<div class="receipt-savings gift_receipt_element" style="margin:8px 0 12px;line-height:1.4;white-space:normal">' +
+      '<div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
       label('lang_receipt_you_saved', 'You saved') +
       ' ' +
       money(summary.saved) +

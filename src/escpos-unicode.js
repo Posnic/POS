@@ -72,9 +72,10 @@ class GraphicReceipt {
     const rate = rows.some(row => row.rate != null && row.rate !== '');
     const hsn = rows.some(row => row.hsn != null && row.hsn !== '');
     // Narrow rolls and extra tax columns need a separate row for names.
-    const keys = [...(hsn ? ['hsn'] : []), ...(rate ? ['rate'] : []), 'qty', 'amount'];
+    const keys = [...(hsn ? ['hsn'] : []), ...(rate && !header.mrp ? ['rate'] : []), 'qty',
+      ...(header.mrp ? ['mrp', ...(rate ? ['rate'] : [])] : []), 'amount'];
     const cells = (row, tag) => keys.map(key => `<${tag} dir="auto">${escape(row[key])}</${tag}>`).join('');
-    if (this.compactItems && this.paper !== '58' && !hsn) {
+    if (this.compactItems && this.paper !== '58' && !hsn && !header.mrp) {
       const widths = rate ? [32, 21, 14, 33] : [48, 18, 34];
       const columns = widths.map(w => `<col style="width:${w}%">`).join('');
       this.parts.push(`<table><colgroup>${columns}</colgroup><thead><tr><th class="name">${escape(header.name)}</th>${cells(header, 'th')}</tr></thead><tbody>`);
