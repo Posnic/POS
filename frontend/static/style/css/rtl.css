@@ -53,10 +53,17 @@
     right: 60px;
 }
 
+[dir="rtl"] .topbar-mobile .mobile-togglebar > ul,
+[dir="rtl"] .topbar .infobar > ul,
+[dir="rtl"] .topbar .togglebar > ul { padding-inline: 0; }
+[dir="rtl"] .topbar-mobile .mobile-togglebar li.list-inline-item,
+[dir="rtl"] .topbar .infobar > ul > li.list-inline-item { margin-inline: 0; }
+
 /* Compact navigation is an overlay. Changing direction must not open it. */
 @media (max-width: 767px) {
     [dir="rtl"] .vertical-layout .leftbar { margin: 0; }
-    [dir="rtl"] .vertical-layout:not(.toggle-menu) .leftbar { visibility: hidden; transform: translateX(100%); }
+    [dir="rtl"] .topbar .infobar > ul { gap: 4px; }
+    [dir="rtl"] .vertical-layout:not(.toggle-menu) .leftbar { display: none; }
     [dir="rtl"] .vertical-layout .rightbar { margin-right: 0; }
     [dir="rtl"] .vertical-layout .rightbar .topbar { right: 0; left: 0; }
 }

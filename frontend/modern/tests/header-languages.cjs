@@ -66,6 +66,13 @@ module.exports=async page=>{
    await enter(code);
    await pause(500);
    await capture('chosen-'+code);
+   assert.ok(await page.evaluate(()=>{
+     const selectors=['#posnic-mobile-search','.topbar-toggle-hamburger','.topbar-mobile .menu-hamburger','#languagelink','#profilelink'];
+     return selectors.every(q=>{
+       const el=document.querySelector(q),r=el.getBoundingClientRect();
+       return r.width>0 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+     });
+   }),'Accessible toolbar after '+code);
    assert.equal(await page.evaluate(()=>document.documentElement.dir),code==='ar'?'rtl':'ltr');
    assert.ok(await page.$eval('.leftbar',el=>{
      const r=el.getBoundingClientRect();

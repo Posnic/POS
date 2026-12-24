@@ -2559,6 +2559,37 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     .topbar .infobar .languagebar { margin: 0; }
     .topbar #profilelink { padding-inline: 0; }
 }
+@media (max-width: 767px) {
+    .topbar-mobile > .row > .col-md-12 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+    .topbar-mobile .mobile-logobar { min-width: 0; }
+    .topbar-mobile .mobile-logo h1 {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .topbar-mobile .mobile-togglebar { float: none; margin: 0; }
+    .topbar-mobile .mobile-togglebar > ul { display: flex; align-items: center; margin: 0; gap: 6px; }
+    .topbar-mobile .mobile-togglebar li.list-inline-item { margin: 0; }
+    .topbar-mobile .mobile-togglebar .menu-hamburger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 40px;
+        min-height: 40px;
+    }
+    .topbar .infobar > ul > li.list-inline-item { margin-inline: 0; }
+}
+@media (min-width: 768px) and (max-width: 840px) {
+    .topbar > .row > .align-self-center { column-gap: 2px; }
+    .topbar .add_dropdown #dropdownMenuButton { padding-inline: 6px; }
+    .topbar .add_dropdown #dropdownMenuButton i { display: none; }
+}
 #header_add_list {
     width: min(292px, calc(100vw - 28px));
     max-height: min(560px, max(130px, calc(100dvh - 110px - var(--titlebar-h, 0px))));
