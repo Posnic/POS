@@ -490,6 +490,8 @@ test('the report register search browses 12 tills and supports partial search, a
   app.registerreport.registerreportTable = () => {};
   const panel = $('<dialog open class="lf-report-dialog">').appendTo('body');
   const fields = $('<div class="lf-dialog-fields">').appendTo(panel);
+  const label = $('<label for="register_report_value">Select Register</label>').appendTo(fields);
+  app.i18n.t = (key, fallback) => key === 'lang_select_register' ? 'اختر الصندوق' : fallback;
   const picker = $('#register_report_value').appendTo(fields).select2({ width: '100%', dropdownParent: panel });
   $('<footer>').appendTo(panel);
   const css = read('frontend/static/style/css/custom.css');
@@ -499,6 +501,8 @@ test('the report register search browses 12 tills and supports partial search, a
   app.registerroot.registerLoad();
   requests[0].success({ type: 'success', data: Array.from({ length: 12 }, (_, i) =>
     ({ register_id: String(i + 1), register_name: 'Counter ' + (i + 1) + ' QA' })) });
+  assert.equal(label.text(), 'اختر الصندوق');
+  assert.equal(picker.attr('aria-label'), label.text());
   assert.equal(picker.val(), '3');
   const open = () => { $('.select2-selection').trigger($.Event('mousedown', { which: 1 })); };
   const key = which => $('.select2-search__field').trigger($.Event('keydown', { which, keyCode: which }));

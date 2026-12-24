@@ -480,6 +480,9 @@ PosnicPro.registerroot = {
         var request = {};
         root.loading = request;
         var picker = $('#register_report_value');
+        var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
+        picker.attr('aria-label', label).attr('data-placeholder', label);
+        picker.closest('.lf-report-dialog').find('label[for="register_report_value"]').text(label);
         var loader = $('#registerreport_new .loader-register-report');
         root.loadedBranch = null;
         PosnicPro.registerproductreport.pending = null;
