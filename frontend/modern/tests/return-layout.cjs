@@ -211,6 +211,14 @@ module.exports.exercise = async (page, {db}) => {
         await capture('mixed-all');
         await undo('Croissant');
         await check(1,1,60);
+        assert.ok(await page.evaluate(() => {
+            const button = document.activeElement;
+            if (!button.matches('button[data-t-aria-label="lang_move_back_to_sale"]')) return false;
+            const rect = button.getBoundingClientRect();
+            return [rect.top + 2, rect.bottom - 2].every(y =>
+                button.contains(document.elementFromPoint(rect.left + rect.width / 2, y)));
+        }), 'remaining cancel action must be focused and clear of fixed headers');
+        await capture('remaining-action');
         await undo('Cinnamon Roll');
         await check(0,0,0);
         assert.equal(await stock('Cinnamon Roll'),rollBefore-1);

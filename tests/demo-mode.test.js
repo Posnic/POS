@@ -154,6 +154,15 @@ test('a timed demo invitation waits for the dashboard and never covers a sale or
   tick();
   assert.equal(prompt(),null);
   field.blur();
+  const drawer = w.document.createElement('div');
+  drawer.className = 'infobar-settings-sidebar sidebarview';
+  drawer.setAttribute('role','dialog');
+  drawer.setAttribute('aria-modal','true');
+  drawer.getBoundingClientRect = () => ({top:0,left:0,bottom:600,right:400,width:400,height:600});
+  w.document.body.appendChild(drawer);
+  tick();
+  assert.equal(prompt(),null);
+  drawer.classList.remove('sidebarview');
   tick();
   assert.ok(prompt());
   assert.equal(w.localStorage.getItem('posnic_demo_nudge_done'),'1');

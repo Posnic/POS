@@ -140,8 +140,19 @@
                             setTimeout(function inviteOnDashboard() {
                                 try {
                                     if (localStorage.getItem('posnic_demo_nudge_done')) { return; }
-                                    if (!/^#\/?dashboard\/?$/.test(window.location.hash) ||
-                                        document.hidden || document.querySelector('.modal.show, .swal2-container, [role="dialog"][aria-modal="true"], .dropdown-menu.show, :focus:is(input,textarea,select,[contenteditable])')) {
+                                    // Settings drawers remain mounted and retain aria-modal while closed.
+                                    var busy = function () {
+                                        if (document.querySelector(':focus:is(input,textarea,select,[contenteditable])')) return true;
+                                        var panels = document.querySelectorAll('.modal.show, .swal2-container, [role="dialog"][aria-modal="true"], .dropdown-menu.show');
+                                        return Array.prototype.some.call(panels, function (panel) {
+                                            if (panel.matches('.infobar-settings-sidebar:not(.sidebarview)')) return false;
+                                            var box = panel.getBoundingClientRect();
+                                            return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 &&
+                                                box.left < window.innerWidth && box.top < window.innerHeight &&
+                                                window.getComputedStyle(panel).visibility !== 'hidden';
+                                        });
+                                    };
+                                    if (!/^#\/?dashboard\/?$/.test(window.location.hash) || document.hidden || busy()) {
                                         setTimeout(inviteOnDashboard, 30000);
                                         return;
                                     }

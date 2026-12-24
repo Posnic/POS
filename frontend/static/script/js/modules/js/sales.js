@@ -6480,6 +6480,10 @@ PosnicPro.sales.quantity = {
         } else {
             $('#sales_new_items_table tbody').prepend(rowHTMLLine);
         }
+        var $removedRow = $('#touch_row_return_' + id);
+        var undoSelector = 'button[data-t-aria-label="lang_move_back_to_sale"]:visible';
+        var nextUndo = $removedRow.nextAll('tr:visible').first().find(undoSelector).get(0) ||
+            $removedRow.prevAll('tr:visible').first().find(undoSelector).get(0);
         $('#touch_row_return_' + id).remove();
         PosnicPro.sales.addLineTable = $('#sales_return_items_table tbody tr').map(function () {
             var itemid = $(this).find(':nth-child(11)').text();
@@ -6520,6 +6524,18 @@ PosnicPro.sales.quantity = {
             $('#sales_return_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="9"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_empty_return">Return Items Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
             var imgHeight = $(window).height() - 500;
             $('.sales-cart-image').height(imgHeight);
+        }
+        // Removing the focused row can put its neighbour behind the fixed
+        // desktop title bar or mobile header. Keep the next undo reachable.
+        if (nextUndo && nextUndo.isConnected) {
+            nextUndo.focus({ preventScroll: true });
+            var bounds = nextUndo.getBoundingClientRect();
+            var x = bounds.left + bounds.width / 2;
+            if (![bounds.top + 1, bounds.bottom - 1].every(function (y) {
+                return nextUndo.contains(document.elementFromPoint(x, y));
+            })) {
+                nextUndo.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            }
         }
     },
     removeReturnAllLineRowItems: function () {
