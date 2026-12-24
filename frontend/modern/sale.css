@@ -1744,7 +1744,10 @@
     }
 }
 
-.modern-sale .sandbox-preview { margin-inline-start: .75rem; min-height: 32px; }
+.modern-sale :is([role=status],#receipt-status):has(.sandbox-preview) :is(.return-items,.sandbox-preview) {
+    display:inline-flex; align-items:center; vertical-align:middle; margin:0;
+    margin-block-start:8px; margin-inline-end:.65rem; min-height:44px;
+}
 .modern-sale .sandbox-receipt {
     inline-size:min(30rem,92vw); box-sizing:border-box; overflow-wrap:anywhere;
 }

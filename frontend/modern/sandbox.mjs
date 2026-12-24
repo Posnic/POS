@@ -13,7 +13,39 @@ async function start(client) {
     }
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
-    if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
+    function unavailable(status){
+        const main=document.querySelector('main');
+        const notice=main.querySelector('#notice');
+        const title=document.createElement('h1');
+        title.textContent=t('lang_keyboard_sales','Keyboard sales');
+        const dashboard=document.createElement('a');
+        dashboard.href='dashboard.html';
+        dashboard.textContent=t('lang_dashboard_title','Dashboard');
+        const primary=document.createElement('a');
+        primary.setAttribute('data-sale-entry','');
+        primary.setAttribute('aria-describedby',notice.id);
+        main.classList.add('sale-recovery');
+        main.replaceChildren(title,notice,primary);
+        if(status===401){
+            notice.textContent=t('lang_unavailable','Unavailable');
+            primary.href='login.html';
+            primary.textContent=t('lang_login','Login');
+        }else if(status===403 || status===404){
+            notice.textContent=status===403?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):
+                t('lang_unavailable','Unavailable');
+            primary.href=dashboard.href;
+            primary.textContent=dashboard.textContent;
+        }else{
+            notice.textContent=status===0?t('lang_network_error','Network error'):
+                t('lang_something_went_wrong_please_try_again','Something went wrong. Please try again.');
+            primary.href=location.href;
+            primary.textContent=t('lang_desktop_retry','Try again');
+            primary.onclick=event=>{event.preventDefault();location.reload();};
+            main.append(dashboard);
+        }
+        primary.focus();
+    }
+    if(!owner().user || !owner().branch)return unavailable(401);
     const pending=journal.pending();
     if(pending.length){
         // Keep the original request in the shared journal. The existing review
@@ -59,8 +91,11 @@ async function start(client) {
     }
     const catalogue=data=>new Promise((resolve,reject)=>client.get({
         url:'sales/keyboard-preview',data:{register_id,paged:'true',...data},timeout:15000,quietStatuses:[403,404,409]
-    },resolve,xhr=>reject(Error(xhr.responseJSON?.message||'Sign in with sandbox sales access.'))));
-    const session=await catalogue({});
+    },resolve,xhr=>reject(Object.assign(Error(xhr.responseJSON?.message||
+        t('lang_unavailable','Unavailable')),{status:xhr.status}))));
+    let session;
+    try{session=await catalogue({});}
+    catch(error){return unavailable(error.status);}
     async function fetchPage(data){
         check();
         const result=await catalogue(data);

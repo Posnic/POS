@@ -16,7 +16,7 @@ export function savedPreview({root,search,saved,basket,tax,shop,status,mobileSta
         title.id='sandbox-slip';
         append(title,'bdi',shop||'Posnic');
         title.append(' · '+t('lang_preview','Preview'));
-        const bill=append(dialog,'p','Sandbox · '+t('lang_sale_saved','Sale saved')+' · ');
+        const bill=append(dialog,'p',t('lang_sale_saved','Sale saved')+' · ');
         append(bill,'bdi','#'+saved.sale_number).dir='ltr';
         const body=append(dialog,'section','');
         body.tabIndex=0;
@@ -66,6 +66,7 @@ export function savedPreview({root,search,saved,basket,tax,shop,status,mobileSta
         const button=document.createElement('button');
         button.type='button';
         button.className='sandbox-preview';
+        button.setAttribute('aria-haspopup','dialog');
         button.textContent=t('lang_preview','Preview');
         button.onclick=show;
         target.append(button);

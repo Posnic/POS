@@ -87,6 +87,34 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--route-recovery')){
+            process.env.DEMO_MODE='false';
+            await page.setViewport({width:320,height:568});
+            const [blocked]=await Promise.all([response(),open()]);
+            assert.equal(blocked.status(),404);
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.getAttribute('href').endsWith('dashboard.html')),true);
+            assert.equal(await page.$('#kb-save,#find-return,a[href="login.html"]'),null);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/unavailable.png'});
+            await page.setRequestInterception(true);
+            let failed=false;
+            page.on('request',req=>{
+                if(!failed && new URL(req.url()).pathname==='/sales/keyboard-preview'){
+                    failed=true;
+                    return req.respond({status:503,body:'Unavailable'});
+                }
+                return req.continue();
+            });
+            process.env.DEMO_MODE='true';
+            await open();
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.textContent),'Try again');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#product-query:focus',{timeout:20000});
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            console.log('STATE non-demo dashboard and transient outage keyboard retry passed');
+            return;
+        }
         if(process.argv.includes('--startup')){
             await page.evaluate(()=>localStorage.setItem('language_code','ar'));
             await page.setCacheEnabled(false);
@@ -128,6 +156,8 @@ async function run(){
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
             assert.equal(await page.$('#product-query'),null);
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.textContent),'Dashboard');
             console.log('Restricted cashier denied');
             return;
         }
