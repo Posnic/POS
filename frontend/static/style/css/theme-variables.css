@@ -3720,8 +3720,28 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 #apply_register_count, #saveDenominationBtn { min-height: 44px; white-space: normal; }
 
 #register_render_amount input::placeholder {
-    color: var(--theme-text-secondary, #555);
-    opacity: 1;
+    color: var(--theme-text-secondary, #555) !important;
+    opacity: 1 !important;
+}
+.register-note-actions {
+    display: flex;
+    justify-content: center;
+    gap: .65rem;
+    flex-wrap: wrap;
+}
+.register-note-actions .btn {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister .register-note-actions .btn-primary {
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#v-pills-cashregister .register-note-actions .btn-primary:focus {
+    outline: 2px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 2px;
 }
 #v-pills-cashregister #apply_register_count {
     color: var(--theme-text-primary, #212529);

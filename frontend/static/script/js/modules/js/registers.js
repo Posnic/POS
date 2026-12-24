@@ -1186,15 +1186,24 @@ PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency
     });
     reg.denomDigits = digits;
     reg.denomCurrency = currency;
+    $('#register_note_currency').text(currency || '');
     reg.denomInputs = [];
     reg.denomPending = false;
     var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+    var format;
+    var options = {useGrouping: false, maximumFractionDigits: digits};
+    try {
+        format = new Intl.NumberFormat(document.documentElement.lang || undefined, options);
+    } catch (_) {
+        format = new Intl.NumberFormat(undefined, options);
+    }
     Array.from(rows.keys()).sort(function (a, b) { return a - b; }).forEach(function (units) {
         var face = units / scale;
-        var name = (currency ? currency + ' ' : '') + face.toFixed(digits);
+        var amount = format.format(face);
+        var name = (currency ? currency + ' ' : '') + amount;
         var group = $('<div class="register-note" role="group">').attr('aria-label', name).appendTo(grid);
         var plus = $('<button type="button">').attr('aria-label', t('lang_increase','Increase') + ' ' + name)
-            .append($('<bdi dir="ltr">').text(name), ' +').appendTo(group);
+            .append($('<bdi dir="ltr">').text(amount + ' +')).appendTo(group);
         var input = $('<input type="text" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="0">')
             .attr('data-face', String(face)).attr('aria-label', t('lang_quantity','Quantity') + ' ' + name).val(rows.get(units) || '').appendTo(group);
         var minus = $('<button type="button">').text('−')
@@ -1248,6 +1257,7 @@ PosnicPro.registers.updateRegisterDenomTotal = function () {
     $('#apply_register_count,#saveDenominationBtn,#updateDenominationBtn')
         .prop('disabled', disabled || !valid || !total);
     $('#denomination_table').closest('.card').find('[id="delete"]').prop('disabled', !reg.hasDenominationData || disabled)
+        .toggle(!!reg.hasDenominationData)
         .css({opacity: '', cursor: '', color: '', 'border-color': ''});
 };
 

@@ -836,14 +836,11 @@
                                     <div class="col-lg-12">
                                         <div class="row">
                                             <div class="col-lg-6">
-                                                <h5 class="card-title"><lang class="lang_sale_summary"> Denomination</lang></h5>
+                                                <h5 class="card-title"><lang class="lang_sale_summary">Denomination</lang> <bdi id="register_note_currency"></bdi></h5>
                                             </div>
                                             <div class="col-lg-6 text-right">
                                                 <button type="button" class="btn btn-outline-success btn-sm" id="addCashcalculation" onclick="return PosnicPro.registers.addCashcalculation()" style="display: none !important;" aria-label="Add" data-t-aria-label="lang_nav_add"><i class="feather icon-plus-square"></i></button>
                                                 <button type="button" class="btn btn-outline-primary btn-sm" id="editCashcalculation" onclick="return PosnicPro.registers.editCashcalculation()" style="display: none !important;" aria-label="Apply" data-t-aria-label="lang_filter_title"><i class="feather icon-check-square"></i></button>
-                                                <button type="button" class="btn btn-success btn-sm" id="updateDenominationBtn" onclick="PosnicPro.registers.updateDenominationData();" style="display: none;">
-                                                    <i class="feather icon-check mr-2"></i><lang class="lang_update_denomination">Update Denomination</lang>
-                                                </button>
                                                 <button type="button" id="delete" class="btn btn-outline-danger btn-sm" onclick="return PosnicPro.registers.deleteCashcalculation()" aria-label="Delete" data-t-aria-label="lang_delete"><i class="feather icon-trash"></i></button>
                                             </div>
                                         </div>
@@ -865,9 +862,12 @@
                                     </tbody>
                                 </table>
                                 
-                                <div class="text-center" style="margin-top: 10px;">
+                                <div class="register-note-actions">
                                     <button type="button" class="btn btn-outline-primary" id="apply_register_count" disabled aria-controls="counted_cash_amount">
                                         <lang class="lang_apply">Apply</lang> <bdi dir="ltr" id="apply_count_value"></bdi>
+                                    </button>
+                                    <button type="button" class="btn btn-primary" id="updateDenominationBtn" onclick="PosnicPro.registers.updateDenominationData();" style="display: none;">
+                                        <i class="feather icon-save mr-2"></i><lang class="lang_save_changes">Save changes</lang>
                                     </button>
                                     <button type="button" class="btn btn-primary" id="saveDenominationBtn" onclick="PosnicPro.registers.saveDenominationData();" style="display: none;">
                                         <i class="feather icon-save mr-2"></i><lang class="lang_save_title">Save</lang>

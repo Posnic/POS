@@ -81,6 +81,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await press('-');
     assert.equal(await page.$eval('#denomTotal', el => el.textContent), '130.00');
     await page.focus('#apply_register_count');
+    assert.ok(await page.$$eval('.register-note button:first-child bdi', notes =>
+        notes.length > 0 && notes.every(note => note.getClientRects().length === 1)));
     await capture('worksheet');
     await press('Enter');
     await page.waitForSelector('.editable-input input:focus', { visible: true });
@@ -144,6 +146,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.equal(await page.$eval('#denomTotal', el => el.textContent), '140.00');
     assert.equal(await page.$eval(note(10), el => el.value), '4');
     assert.equal(await page.$eval(note(100), el => el.value), '1');
+    assert.ok(await page.$eval('#updateDenominationBtn', button => button.closest('.register-note-actions') &&
+        button.getBoundingClientRect().height >= 44));
     console.log('STATE worksheet applied for review, saved 4 x 10 and 1 x 100, reload retained 140');
     await page.focus('#register_cloeButton');
     await page.waitForSelector('#close_cash_review', { visible: true });
