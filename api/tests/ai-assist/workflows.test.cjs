@@ -76352,6 +76352,22 @@ test('offline availability changes explain the requested action and leave the ca
     }
   }
 });
+test('offline missing product reports explain the edition without returning live records',async()=>{
+  cloud=false;
+  await item('LOCAL_ONLY',{selling_price:null,company_price:null});
+  for(const [state,offer] of [['community','signup'],['expired','renew']]){
+    subscriptionState=state;
+    for(const question of ["What products don't have a photo?", "Which products don't have a selling price?",
+      "What products don't have a purchase cost?",'Show items missing price or cost','Identify products with incomplete information.']){
+      const reply=await ask(question);
+      assert.equal(reply.cloud_offer,offer,question+' / '+reply.answer);
+      assert.match(reply.answer,/Cloud.*run live shop reports/i);
+      assert.ok(!reply.presentation&&!reply.proposal&&!reply.action);
+      assert.doesNotMatch(JSON.stringify(reply),/LOCAL_ONLY/);
+    }
+  }
+});
+
 test('offline catalog shortcuts explain the edition instead of blaming the operator',async()=>{
   cloud=false;
   for(const [state,offer] of [['community','signup'],['expired','renew']]){

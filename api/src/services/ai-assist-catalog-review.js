@@ -509,7 +509,15 @@ async function fromChat(req, question, preferences, intent) {
     )
   )
     intent = 'catalog_name_review';
-  if (!req.assistAccess.cloud || !reportIntents.includes(intent)) return null;
+  if (!reportIntents.includes(intent)) return null;
+  if (!req.assistAccess.cloud) {
+    if (!reportFields.has(intent) && intent !== 'incomplete_catalog') return null;
+    const { cloudPrompt } = require('./ai-assist-workflows');
+    return saveReply(req, question, {
+      intent: 'help',
+      ...cloudPrompt(req.assistAccess.state, 'run live shop reports in chat'),
+    });
+  }
   const response = await readReport(
     req,
     preferences,
@@ -523,6 +531,10 @@ async function fromChat(req, question, preferences, intent) {
     gaps
   );
   response.catalog_branch = String(req.tenantContext.branchId);
+  return saveReply(req, question, response);
+}
+
+async function saveReply(req, question, response) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
