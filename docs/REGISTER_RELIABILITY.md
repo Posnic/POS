@@ -12,6 +12,12 @@ A shift belongs to one register in one outlet and tenant. Closing it says nothin
 
 Only permitted roles may view financial reports or adjust a till. A manager override requires reconciliation, a recorded reason and an audit trail. Keep the original posting and record corrections against the drawer that moved. For an erroneous paid-in or paid-out, select the original movement, check its direction and amount, and enter a reversal reason. Verify both entries and the refreshed cash amount before continuing. After a lost response, inspect the movement list before making another entry. A drawer pulse, a print job and a committed sale have separate outcomes. If a pulse fails, verify the sale first and use authorized manual opening only.
 
+### Held orders and kitchen tickets
+
+For a counter hold or unpaid kitchen ticket, record the order number and who will finish it before closing. On the next shift, open or resume the receiving till in the same outlet. Retrieve the existing order, check that it still shows unpaid, then take payment once. Check its receipt and the receiving register. The previous close retains the pending order with no cash received. The payment belongs to the shift that collected it. In the same shift the payment replaces the pending row.
+
+If the original till is still open, settle there or arrange an authorized handoff first. Do not duplicate the order. If payment is uncertain, check the receipt and refresh the register. Closing can recover a saved payment and request a recount. Stop and ask a manager to reconcile any missing or ambiguous record before collecting more money. Use the separate Captain payment workflow for an existing guest plan.
+
 ## Reconciliation
 
 After a Captain payment retry, verify that any later refund still appears once. Check the remaining cash and card amounts separately. If the original payment replaces the refund in an older installation, preserve the payment and return receipts and ask a manager to reconcile the shift. Never add a second refund to offset a reporting error.

@@ -918,3 +918,125 @@ test('invoice collection competing partial payments can consume the reviewed bal
   assert.equal(range.common_details.collections, 15);
   assert.equal(range.sale_details.find((r) => r.payment_mode === 'Pending').sale_total, 0);
 });
+
+test('a delayed payment replaces pending once or posts to the next shift after close', async () => {
+  for (const handoff of [false, true]) {
+    const f = await fixture();
+    const tills = db.collection('cashregister');
+    const source = new ObjectId(f.sessionId);
+    const sale = new ObjectId();
+    const pending = { sales_id: sale, register_paymentmode: 'Pending', register_amount: 7 };
+    await tills.updateOne({ _id: source }, { $push: { register_sales: pending } });
+    const close = (cash_register_id) =>
+      f.repository.registercloseUpdate({ cash_register_id, lock_device_id: 'till-a' });
+    const args = {
+      saleId: sale,
+      licenseId: f.user.license,
+      branchId: new ObjectId(f.branchId),
+      deviceId: 'till-a',
+      userId: f.user._id,
+      registerId: f.sessionId,
+      sourceRegisterId: f.sessionId,
+      sourceProcess: 'KOT',
+      entry: { ...pending, register_paymentmode: 'Cash' },
+    };
+    const prior = await tills.findOne({ _id: source });
+    if (handoff) {
+      assert.equal((await close(f.sessionId)).status, true);
+      const next = await f.repository.registeraddInsert({
+        register_Id: String(prior.register_id),
+        register_name: 'Main till',
+        opening_float: '100',
+        lock_device_id: 'till-a',
+      });
+      assert.equal(next.status, true);
+      args.registerId = next.data;
+    }
+    const target = new ObjectId(args.registerId);
+    const claim = await f.repository.beginParkedCheckout(args);
+    await assert.rejects(f.repository.beginParkedCheckout(args));
+    await db.collection('sales').insertOne({
+      _id: sale,
+      branch_id: args.branchId,
+      license: args.licenseId,
+      payment_status: 'Paid',
+      cashregister_id: args.registerId,
+      sales_total: 7,
+      payment_mode: 'Cash',
+      parked_checkout_attempt: claim.attempt,
+    });
+    // Lost acknowledgement between sale save and register publication.
+    assert.equal((await close(args.registerId)).status, false);
+    assert.equal((await close(args.registerId)).status, true);
+    const saved = await tills.findOne({ _id: target });
+    assert.equal(saved.closing_expected, 107);
+    assert.equal(saved.register_sales.length, 1);
+    assert.equal(saved.register_sales[0].register_paymentmode, 'Cash');
+    if (handoff) {
+      const original = await tills.findOne({ _id: source });
+      assert.equal(original.closing_expected, 100);
+      assert.deepEqual(original.register_sales, [pending]);
+    }
+  }
+});
+
+test('stalled kitchen payment cannot save after the claim expires and a partial retry posts once', async () => {
+  const f = await fixture();
+  const tills = db.collection('cashregister'),
+    sales = db.collection('sales');
+  const sale = new ObjectId(),
+    session = new ObjectId(f.sessionId);
+  const entry = { sales_id: sale, register_amount: 7, register_paymentmode: 'Pending' };
+  const scope = { license: f.user.license, branch_id: new ObjectId(f.branchId) };
+  await tills.updateOne({ _id: session }, { $push: { register_sales: entry } });
+  await sales.insertOne({ ...scope, _id: sale, sale_process: 'KOT', payment_status: 'Unpaid' });
+  const args = {
+    registerId: f.sessionId,
+    sourceRegisterId: f.sessionId,
+    sourceProcess: 'KOT',
+    saleId: sale,
+    userId: f.user._id,
+    deviceId: 'till-a',
+    licenseId: scope.license,
+    branchId: scope.branch_id,
+    entry: { ...entry, register_paymentmode: 'Cash', register_amount: 3 },
+    partial: true,
+  };
+  await assert.rejects(
+    f.repository.beginParkedCheckout({ ...args, sourceRegisterId: String(new ObjectId()) })
+  );
+  await assert.rejects(f.repository.beginParkedCheckout({ ...args, deviceId: 'wrong' }));
+  const first = await f.repository.beginParkedCheckout(args);
+  await tills.updateOne(
+    { _id: session },
+    { $set: { 'parked_checkout_locks.0.started': new Date(Date.now() - 300000) } }
+  );
+  const close = () =>
+    f.repository.registercloseUpdate({ cash_register_id: f.sessionId, lock_device_id: 'till-a' });
+  assert.equal((await close()).status, false);
+  const stale = await sales.updateOne(
+    { _id: sale, parked_checkout_attempt: null },
+    { $set: { parked_checkout_attempt: first.attempt } }
+  );
+  assert.equal(stale.matchedCount, 0);
+  const previous = (await sales.findOne({ _id: sale })).parked_checkout_attempt;
+  const retry = await f.repository.beginParkedCheckout({ ...args, previous });
+  await sales.updateOne(
+    { _id: sale, parked_checkout_attempt: previous },
+    {
+      $set: {
+        parked_checkout_attempt: retry.attempt,
+        payment_status: 'Partialy Paid',
+        cashregister_id: f.sessionId,
+        sales_total: 7,
+        partial_balance: 3,
+        payment_mode: 'Cash',
+      },
+    }
+  );
+  assert.equal((await close()).status, false);
+  assert.equal((await close()).status, true);
+  const final = await tills.findOne({ _id: session });
+  assert.equal(final.closing_expected, 103);
+  assert.deepEqual(final.register_sales, [args.entry]);
+});

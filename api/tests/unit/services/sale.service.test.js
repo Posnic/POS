@@ -24,6 +24,7 @@ jest.mock('../../../src/repositories/customer.repository', () =>
 const mockRegisterRepositoryInstance = {
   reserveCheckout: jest.fn(),
   checkParkedAttempt: jest.fn(),
+  beginParkedCheckout: jest.fn(),
   addSaleRegisterEntry: jest.fn(),
   updateSaleRegisterEntry: jest.fn(),
   validateSessionOwner: jest.fn(),
@@ -2508,6 +2509,52 @@ describe('SalesService', () => {
       }
     );
 
+    test.each(['Hold', 'KOT', 'Add', 'Edit'])(
+      'unpaid %s reserves the receiving register before payment',
+      async (sale_process) => {
+        const source = '64f8f2f4c2b9c0a1e4b66666',
+          target = '64f8f2f4c2b9c0a1e4b77777';
+        const doc = {
+          _id: SALE_ID,
+          items: [],
+          changes: [],
+          set: jest.fn(),
+          sales_id: 'SALE-7',
+          sale_process,
+          payment_status: 'Unpaid',
+          cashregister_id: source,
+        };
+        salesRepository.getById.mockResolvedValue(doc);
+        BaseModel.getDb.mockResolvedValue({
+          collection: () => ({ findOne: async () => makeItemDoc({ track_inventory: false }) }),
+        });
+        const finish = jest.fn();
+        const reserve = mockRegisterRepositoryInstance.beginParkedCheckout;
+        reserve.mockResolvedValue({ attempt: 'attempt', finish });
+        const result = await salesService.processSale(
+          makeSaleData({ register_id: target }),
+          SALE_ID,
+          'Edit',
+          makeContext()
+        );
+        expect(result.status).toBe(true);
+        expect(reserve).toHaveBeenCalledWith(
+          expect.objectContaining({
+            registerId: target,
+            sourceRegisterId: source,
+            sourceProcess: sale_process,
+            entry: expect.objectContaining({ register_amount: 200, register_paymentmode: 'Cash' }),
+          })
+        );
+        expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(
+          salesRepository.save.mock.invocationCallOrder[0]
+        );
+        expect(finish.mock.invocationCallOrder[0]).toBeGreaterThan(
+          salesRepository.save.mock.invocationCallOrder[0]
+        );
+        expect(mockRegisterRepositoryInstance.updateSaleRegisterEntry).not.toHaveBeenCalled();
+      }
+    );
     test('updates register entry for edit mode', async () => {
       const fakeSaleDoc = { items: [], changes: [], set: jest.fn(), sales_id: 'INV000001' };
       salesRepository.getById.mockResolvedValue(fakeSaleDoc);
