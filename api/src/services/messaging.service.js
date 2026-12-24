@@ -183,14 +183,17 @@ class MessagingService {
     const branchKey = asKey(branchId);
     const templateKey = asKey(id);
     const db = await BaseModel.getDb();
-    const filter = { license: BaseModel.license, branch_id: new ObjectId(branchKey) };
+    const filter = {
+      license: { $eq: BaseModel.license },
+      branch_id: { $eq: new ObjectId(branchKey) },
+    };
     const key = 'whatsapp_receipt_template_id';
     const now = new Date();
     if (!enabled) {
       await db
         .collection('messaging_settings')
         .updateOne(
-          { ...filter, [key]: templateKey },
+          { ...filter, whatsapp_receipt_template_id: { $eq: templateKey } },
           { $unset: { [key]: '' }, $set: { updated_date: now } }
         );
       return;

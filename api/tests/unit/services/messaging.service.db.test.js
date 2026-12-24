@@ -414,11 +414,11 @@ describe('WhatsApp receipt default scope', () => {
     const id = new ObjectId();
     await svc.setReceiptDefault(BRANCH, id, true);
     await svc.setReceiptDefault(new ObjectId(BRANCH), String(id), false);
-    const scope = { license: BaseModel.license, branch_id: new ObjectId(BRANCH) };
+    const scope = { license: { $eq: BaseModel.license }, branch_id: { $eq: new ObjectId(BRANCH) } };
     expect(updateOne.mock.calls[0][0]).toEqual(scope);
     expect(updateOne.mock.calls[1][0]).toEqual({
       ...scope,
-      whatsapp_receipt_template_id: String(id),
+      whatsapp_receipt_template_id: { $eq: String(id) },
     });
   });
 });
