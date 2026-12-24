@@ -121,7 +121,7 @@ module.exports=async function recipient(page,{db}){
                     await options.onclone?.(doc,clone);
                     const visible=el=>el?.getBoundingClientRect().height>0;
                     window.sections.push({
-                        rows:[...clone.querySelectorAll('tbody tr')].filter(visible).map(tr=>tr.textContent.slice(0,6)),
+                        rows:[...clone.querySelectorAll('tbody tr')].filter(visible).map(tr=>tr.cells[0].textContent.trim().slice(0,6)),
                         number:visible(clone.querySelector('.sales_id')),columns:visible(clone.querySelector('thead')),
                         total:visible(clone.querySelector('.customer_total_view')),
                         barcode:visible(clone.querySelector('#canvasTarget')),
