@@ -44,6 +44,25 @@ module.exports=async function catalogDisplay(page,{db}){
     await items.insertMany(Array.from({length:55},(_,i)=>({...template,name:'Packet '+i,itemid:'Pack'+i,selling_price:4.5+i})));
     await page.reload({waitUntil:'domcontentloaded'});
     await loaded(52);
+    // The two prices cross after tax and discount. Filter and sort before paging.
+    await items.updateOne({itemid:'Pack54'},{$set:{discount_percentage:50,selling_price:6}});
+    await items.updateOne({itemid:'Pack53'},{$set:{tax_type:'exclusive',tax:10,selling_price:3}});
+    await page.select('#filter_customer_search','low');
+    await page.waitForFunction(()=>document.querySelector('#list-item strong')?.innerText.startsWith('Packet'),{timeout:8000});
+    const firstTwo=await page.$$eval('#list-item strong',els=>els.slice(0,2).map(el=>el.innerText));
+    console.log('STATE two lowest displayed prices',firstTwo);
+    await snap('price-order');
+    assert.deepEqual(firstTwo,['Packet 54','Packet 53']);
+    if(await page.$eval('#catalog-range',el=>el.hidden))await page.click('#price-toggle');
+    await page.type('#catalog-low','3.00');
+    await page.type('#catalog-high','3.00');
+    await page.keyboard.press('Enter');
+    await loaded(1);
+    assert.equal(await page.$eval('#list-item strong',el=>el.innerText),'Packet 54');
+    await items.updateOne({itemid:'Pack54'},{$set:{discount_percentage:0,selling_price:58.5}});
+    await items.updateOne({itemid:'Pack53'},{$set:{tax:0,selling_price:57.5}});
+    await page.click('#catalog-clear');
+    await loaded(52);
     await page.click('.catalog-pager .next');
     await loaded(7);
     await page.type(query,'nIsH');
@@ -51,7 +70,7 @@ module.exports=async function catalogDisplay(page,{db}){
     assert.match(await page.$eval('#list-item',el=>el.innerText),/Danish Pastry/);
     await page.click('#catalog-clear');
     await loaded(52);
-    await page.click('#price-toggle');
+    if(await page.$eval('#catalog-range',el=>el.hidden))await page.click('#price-toggle');
     await page.type('#catalog-low','4.40');
     await page.type('#catalog-high','4.60');
     await page.keyboard.press('Enter');

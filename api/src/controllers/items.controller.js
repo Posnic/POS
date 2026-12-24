@@ -848,6 +848,7 @@ class ItemsController extends BaseController {
           itemId: req.query.item_id,
           search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
           includeCurrency: req.query.includeCurrency === 'true',
+          displayPrices: req.query.display_prices === 'true',
           filterValue: filter,
           options,
         },

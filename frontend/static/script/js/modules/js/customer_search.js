@@ -3,6 +3,8 @@ function catalogCurrency() {
     return catalogMoney?.currencySymbol || PosnicPro.local.get('currencySign') || '';
 }
 function catalogPrice(data) {
+    if (Number.isFinite(data.display_price)) return data.display_price;
+    // Backwards compatibility for a cached screen connected to an older API.
     let price = 0;
     const sellingPrice = Number(data.selling_price);
     const discountAmount = Number(data.discount_amount) || 0;
@@ -42,13 +44,13 @@ function catalogPrice(data) {
             price = inclusive_price + (inclusive_price / 100) * tax;
         }
     } else {
-        price = data.selling_price;
+        price = sellingPrice;
     }
     return price;
 }
 
 PosnicPro.customersearch = {
-    viewCustomerViewItem: function (id, openerImage) {
+    viewCustomerViewItem: function (id, openerImage, quote) {
         const modal = $('#view_item_details');
         const request = Symbol();
         modal.data('item-load',request);
@@ -79,7 +81,9 @@ PosnicPro.customersearch = {
                         .appendTo('.show-branch-list');
                 });
                 $('#customer_item_name').text(data.name);
-                const price = catalogPrice(data);
+                const samePrice = quote && ['selling_price','discount_amount','discount_percentage','tax','tax_type']
+                    .every(key=>String(data[key] || '') === String(quote[key] || ''));
+                const price = catalogPrice(samePrice ? quote : data);
                 const sellingPrice = Number(data.selling_price);
                 $('.hide-total-customer-search').show();
                 if (sellingPrice.toFixed(catalogMoney?.currencyDigits ?? 2) === price.toFixed(catalogMoney?.currencyDigits ?? 2)) {
@@ -245,7 +249,7 @@ $(function () {
         button.append(price);
         button.onclick = () => {
             opener = button;
-            PosnicPro.customersearch.viewCustomerViewItem(item._id,image.src);
+            PosnicPro.customersearch.viewCustomerViewItem(item._id,image.src,item);
         };
         return button;
     }
@@ -259,7 +263,7 @@ $(function () {
         dismiss(); matches = [];
         const id = ++generation;
         if (!form.reportValidity()) return;
-        const data = {page,limit:52,includeCurrency:!catalogMoney,search:field.value.trim(),item_id:selectedId,filter:$('#filter_customer_search').val(),
+        const data = {page,limit:52,display_prices:true,includeCurrency:!catalogMoney,search:field.value.trim(),item_id:selectedId,filter:$('#filter_customer_search').val(),
             starting_price:low.value,ending_price:high.value};
         $('#catalog-clear').prop('hidden',!(data.search || low.value || high.value || data.filter !== 'new'));
         $('#catalog-retry,.catalog-pager').prop('hidden',true);

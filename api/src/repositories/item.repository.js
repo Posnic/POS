@@ -169,6 +169,60 @@ async function applyQuantityAdjustment(
   }
 }
 
+// Catalog Display quotes one unit, without checkout-only promotions. Compute in
+// Mongo so limits, counts and ordering all refer to the price on the card.
+function catalogQuote(digits) {
+  const number = (input) => ({ $convert: { input, to: 'decimal', onError: 0, onNull: 0 } });
+  // Match currency.toMinor half-away-from-zero, including half-cent ties.
+  const rounded = (value) => ({
+    $let: {
+      vars: { scaled: { $multiply: [value, 10 ** digits] } },
+      in: {
+        $divide: [
+          { $trunc: { $add: ['$scaled', { $cond: [{ $lt: ['$scaled', 0] }, -0.5, 0.5] }] } },
+          10 ** digits,
+        ],
+      },
+    },
+  });
+  const rate = { $divide: ['$$tax', 100] };
+  const net = {
+    $cond: [
+      { $and: [{ $gt: ['$$tax', 0] }, { $ne: ['$tax_type', 'exclusive'] }] },
+      {
+        $subtract: [
+          '$$price',
+          rounded({ $divide: [{ $multiply: ['$price', '$tax'] }, { $add: [100, '$tax'] }] }),
+        ],
+      },
+      '$$price',
+    ],
+  };
+  const discounted = {
+    $cond: [
+      { $gt: ['$$fixed', 0] },
+      { $subtract: ['$$net', '$$fixed'] },
+      { $multiply: ['$$net', { $subtract: [1, { $divide: ['$$percent', 100] }] }] },
+    ],
+  };
+  return {
+    $let: {
+      vars: {
+        price: number('$selling_price'),
+        tax: { $max: [0, number('$tax')] },
+        fixed: number('$discount_amount'),
+        percent: { $max: [0, number('$discount_percentage')] },
+      },
+      in: {
+        $let: {
+          vars: { net },
+          in: { $toDouble: rounded({ $multiply: [discounted, { $add: [1, rate] }] }) },
+        },
+      },
+    },
+  };
+}
+
 // Keep suggestions and the paginated catalogue on the same literal search.
 function catalogueMatch(text) {
   const pattern = new RegExp(searchPattern(text), 'i');
@@ -4359,18 +4413,17 @@ class ItemRepository extends BaseModel {
       const page = parseInt(options.page, 10) || 1;
       const skip = Math.max(0, (page - 1) * limit);
 
+      const bounds = {
+        $gte: startingPrice,
+        ...(endingPrice !== null ? { $lte: endingPrice } : {}),
+      };
       const filter = {
         $and: [
           { 'branch_access.branch_id': branchObjectId },
           require('../services/ask-posnic-catalog').activeCatalog(),
           { available_for_sale: { $ne: false } },
-          {
-            selling_price: {
-              $gte: startingPrice,
-              ...(endingPrice !== null ? { $lte: endingPrice } : {}),
-            },
-          },
-          { license: licenseObjectId }, // Required like PHP (line 1901)
+          { selling_price: params.displayPrices === true ? { $gte: 0 } : bounds },
+          { license: licenseObjectId },
         ],
       };
 
@@ -4390,40 +4443,85 @@ class ItemRepository extends BaseModel {
         filter.$and.push(catalogueMatch(params.search));
       }
 
-      // Match PHP sort logic (item_model.php lines 1907-1912)
-      let sort = { name: 1, _id: 1 };
-      if (filterValue === 'new') {
-        sort = { _id: -1 }; // Sort by ObjectId descending = newest first
-      } else if (filterValue === 'low') {
-        sort = { selling_price: 1, _id: 1 }; // TODO: Should use calculated price with tax/discount
-      } else if (filterValue === 'high') {
-        sort = { selling_price: -1, _id: 1 }; // TODO: Should use calculated price with tax/discount
+      const quote = params.displayPrices === true;
+      const priceField = quote ? 'display_price' : 'selling_price';
+      const sort = { name: 1, _id: 1 };
+      const order = {
+        new: { _id: -1 },
+        low: { [priceField]: 1, _id: 1 },
+        high: { [priceField]: -1, _id: 1 },
+      };
+      const sortBy = Object.hasOwn(order, filterValue) ? order[filterValue] : sort;
+      let outlet;
+      if ((params.includeCurrency || quote) && licenseObjectId && branchObjectId) {
+        const branches = await this.getCollection('branches');
+        outlet = await branches.findOne(
+          { _id: branchObjectId, license: licenseObjectId },
+          {
+            projection: {
+              currency: 1,
+              currency_type: 1,
+              currency_symbol: 1,
+              currencyCode: 1,
+              currencyDigits: 1,
+            },
+          }
+        );
       }
-
-      const [total, items, outlet] = await Promise.all([
-        collection.countDocuments(filter),
-        collection.find(filter).sort(sort).skip(skip).limit(limit).toArray(),
-        params.includeCurrency && licenseObjectId && branchObjectId
-          ? Promise.resolve(this.getCollection('branches')).then((branches) =>
-              branches.findOne(
-                { _id: branchObjectId, license: licenseObjectId },
-                {
-                  projection: {
-                    currency: 1,
-                    currency_type: 1,
-                    currency_symbol: 1,
-                    currencyCode: 1,
-                    currencyDigits: 1,
-                  },
-                }
-              )
-            )
-          : null,
-      ]);
+      const money = require('../utils/currency').policy(outlet || {});
+      let total;
+      let items;
+      if (quote) {
+        const range = startingPrice > 0 || endingPrice !== null;
+        const compute = { $set: { display_price: catalogQuote(money.currencyDigits) } };
+        const priceSort = filterValue === 'low' || filterValue === 'high';
+        const [result] = await collection
+          .aggregate([
+            { $match: filter },
+            {
+              $project: {
+                itemid: 1,
+                name: 1,
+                default_language: 1,
+                translations: 1,
+                discount_amount: 1,
+                discount_percentage: 1,
+                parcel_charge: 1,
+                selling_price: 1,
+                category_name: 1,
+                image: 1,
+                tax: 1,
+                tax_type: 1,
+              },
+            },
+            ...(range || priceSort ? [compute] : []),
+            ...(range ? [{ $match: { display_price: bounds } }] : []),
+            {
+              $facet: {
+                count: [{ $count: 'total' }],
+                list: [
+                  { $sort: sortBy },
+                  { $skip: skip },
+                  { $limit: limit },
+                  ...(!range && !priceSort ? [compute] : []),
+                ],
+              },
+            },
+          ])
+          .toArray();
+        total = result.count[0]?.total || 0;
+        items = result.list;
+      } else {
+        [total, items] = await Promise.all([
+          collection.countDocuments(filter),
+          collection.find(filter).sort(sortBy).skip(skip).limit(limit).toArray(),
+        ]);
+      }
 
       const list = items.map((item) => ({
         _id: item._id?.toString() || '',
         itemid: item.itemid || '',
+        ...(quote ? { display_price: item.display_price } : {}),
         item_name: item.name || '',
         ...itemText.snapshot(item),
         discount_amount: item.discount_amount || 0,
@@ -4438,7 +4536,7 @@ class ItemRepository extends BaseModel {
 
       return {
         status: true,
-        ...(outlet ? { money: require('../utils/currency').policy(outlet) } : {}),
+        ...(outlet ? { money } : {}),
         total,
         current_page: page,
         total_pages: Math.ceil(total / limit),
