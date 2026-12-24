@@ -415,6 +415,47 @@
     const saved = Math.round(retail * scale) - Math.round(total * scale);
     return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / scale } : null;
   }
+  // Share only the sale-time comparison. A reprint must never use today's catalog price.
+  function saleSavings(sale, enabled, digits) {
+    if (!enabled || !sale || (sale.sale_process && sale.sale_process !== 'Add')) return null;
+    return savings({
+      print_savings: enabled,
+      items: sale.items,
+      items_return: sale.items_return,
+      transferred_bill: sale.transferred_bill,
+      items_total: sale.sales_total ?? sale.items_total ?? sale.grand_total,
+      currencyDigits: digits,
+    });
+  }
+
+  function savingsText(summary, money, label, sale) {
+    if (!summary) return '';
+    const highlight = label('lang_receipt_you_saved', 'You saved') + ' ' + money(summary.saved);
+    const total =
+      label('lang_total', 'Total') +
+      ' ' +
+      money(sale.sales_total ?? sale.items_total ?? sale.grand_total);
+    const lines = summary.rows.map(
+      (row, i) =>
+        (sale.items[i].item_quantity ?? sale.items[i].quantity) +
+        ' × ' +
+        String(row.name).replace(/\s+/g, ' ').trim() +
+        '\n' +
+        label('lang_mrp', 'MRP') +
+        ' ' +
+        money(row.mrp) +
+        '  ·  ' +
+        label('lang_price_title', 'Price') +
+        ' ' +
+        money(row.price)
+    );
+    // Leave room for the invoice number and download URL in a document caption.
+    // Never truncate a price. The full comparison is always in the PDF.
+    const totals = total + '\n' + highlight;
+    const text = lines.join('\n') + '\n\n' + totals;
+    return text.length <= 740 ? text : totals;
+  }
+
   function savingsHtml(data, translate, money, escape) {
     const summary = savings(data);
     if (!summary) return '';
@@ -459,6 +500,8 @@
   return {
     savings,
     savingsHtml,
+    saleSavings,
+    savingsText,
     optionalStoreText: optionalStoreText,
     storeAddress: storeAddress,
     numberLocale: numberLocale,
