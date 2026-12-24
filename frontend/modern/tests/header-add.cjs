@@ -62,7 +62,9 @@ module.exports=async page=>{
      await capture('customer-'+width);
      assert.ok(await page.$eval('#customerSubmitForm',el=>{
        const rect=el.getBoundingClientRect();
-       return rect.bottom<=innerHeight && [0.15,0.5,0.8].every(ratio=>
+       const panel=el.closest('.record-dialog').getBoundingClientRect();
+       const title=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h')) || 0;
+       return panel.top>=title && panel.bottom<=innerHeight+1 && rect.bottom<=innerHeight && [0.15,0.5,0.8].every(ratio=>
          el.contains(document.elementFromPoint(rect.x+rect.width*ratio,rect.y+rect.height/2)));
      }),'Customer Save must be clear of floating controls at '+width);
    }

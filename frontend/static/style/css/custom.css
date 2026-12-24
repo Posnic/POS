@@ -2497,7 +2497,7 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 }
 #header_add_list {
     width: min(292px, calc(100vw - 28px));
-    max-height: min(560px, max(130px, calc(100vh - 160px)));
+    max-height: min(560px, max(130px, calc(100dvh - 110px - var(--titlebar-h, 0px))));
     overflow-y: auto;
     scroll-padding-top: 64px;
     padding: 0 0 6px;
