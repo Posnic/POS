@@ -55,3 +55,24 @@ test('confirmed trial shows the inline check and secure email guidance', async t
   assert.equal(checks,1);
   assert.equal(p.d.getElementById('cloudPaused').hidden,true);
 });
+
+test('a connected till shows the held journal and clears the warning only after recovery', async t => {
+  const sync = { online: true, initialSyncComplete: true, failureKind: 'register_conflict', pending: 0 };
+  const { w, d } = await windowFor(t, sync);
+  const state = d.getElementById('syncState');
+  const notice = d.getElementById('lastErrorBox');
+  assert.match(state.textContent, /register needs review/i);
+  assert.ok(state.classList.contains('warn'));
+  assert.equal(notice.style.display, 'block');
+  assert.match(notice.textContent, /stop taking payments/i);
+  assert.match(notice.textContent, /manager/i);
+  assert.match(notice.textContent, /do not repeat/i);
+  sync.failureKind = null;
+  sync.registerConflict = { direction: 'push', incompatible: true };
+  await w.refreshStatus();
+  assert.match(notice.textContent, /compatible/i);
+  sync.registerConflict = null;
+  await w.refreshStatus();
+  assert.equal(notice.style.display, 'none');
+  assert.equal(state.textContent, 'Online, syncing');
+});
