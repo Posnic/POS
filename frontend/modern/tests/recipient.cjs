@@ -17,11 +17,41 @@ module.exports=async function recipient(page,{db}){
     assert.ok(id);
     const start=origin+'/public/customersMailPrint.html';
     await page.setViewport({width:390,height:844});
+    let demoRequests=0;
+    page.on('request',r=>{if(new URL(r.url()).pathname==='/items/demo/status') demoRequests++;});
     const result=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/getCustomerPrint',{timeout:15000}).then(r=>r.status(),()=>0);
     await page.goto(start+'?id='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
-    console.log('STATE synthetic receipt HTTP',await result);
-    await page.waitForSelector('#customer_item_list tbody tr',{timeout:6000}).catch(()=>{});
-    console.log('STATE receipt view',await page.evaluate(()=>JSON.stringify({total:document.querySelector('.customer_total_view')?.textContent,rows:document.querySelectorAll('#customer_item_list tbody tr').length,overflow:document.body.scrollWidth-innerWidth,button:document.querySelector('#downloadPDF')?.innerText})));
-    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt.png',fullPage:true});
+    assert.equal(await result,200);
+    await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:7000});
+    assert.equal(demoRequests,0);
+    assert.equal(await page.$$eval('#customer_item_list tbody tr',rows=>rows.length),2);
+    assert.equal(await page.$eval('.customer_total_view',el=>el.textContent.replace(/\s/g,'')),'₹180.00');
+    for(const width of [390,320,1366]){
+        await page.setViewport({width,height:844});
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
+            document.querySelector('.receipt').offsetWidth>=Math.min(290,innerWidth-24) &&
+            [...document.querySelectorAll('#customer_item_list td:last-child')].every(el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<55)),true);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt-'+width+'.png',fullPage:true});
+    }
+    // Capture the actual generated document without invoking the OS download dialog.
+    await page.evaluate(()=>{
+        const Original=window.jspdf.jsPDF;
+        window.jspdf.jsPDF=function(options){
+            const pdf=new Original(options);
+            pdf.save=name=>{window.captured={name,data:pdf.output('datauristring').split(',')[1]};};
+            return pdf;
+        };
+    });
+    await page.click('#downloadPDF');
+    await page.waitForFunction(()=>window.captured || !document.querySelector('#pdf-error').hidden);
+    const captured=await page.evaluate(()=>window.captured);
+    assert.equal(captured?.name,'T-0304.pdf');
+    const file=Buffer.from(captured.data,'base64');
+    assert.equal(file.subarray(0,5).toString(),'%PDF-');
+    if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+'/receipt.pdf',file);
+    await page.goto(start,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#receipt-error',{visible:true});
+    assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));
     assert.equal(await records.countDocuments(),1);
+    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',file.length,'missing link blocked');
 };

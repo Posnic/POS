@@ -3182,7 +3182,8 @@ PosnicPro = {
         } else {
             /* How many, before anything is said: a shop whose samples are all
                gone but whose switch is still on is told nothing. */
-            PosnicPro.demoSamples.load();
+            // A shared receipt has no shop navigation or authenticated demo controls.
+            if (!document.querySelector('body[data-public-receipt]')) PosnicPro.demoSamples.load();
         }
         $('#manage_li_quotes').toggle(on('quotes_enable'));
         $('#manage_li_invoices').toggle(on('invoices_enable'));

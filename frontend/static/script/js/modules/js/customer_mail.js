@@ -192,25 +192,29 @@ $(document).ready(function () {
     PosnicPro.customermail.customerMailPrint();
 });
 
-$("#downloadPDF").click(function () {
-    const {jsPDF} = window.jspdf;
+$("#downloadPDF").click(async function () {
+    if (this.disabled || document.querySelector('.receipt').hidden) return;
+    this.disabled = true;
+    $('#pdf-error').prop('hidden', true);
+    try {
+        const {jsPDF} = window.jspdf;
 
-    const receiptElement = document.getElementById("receipt");
+        const receiptElement = document.getElementById("receipt");
 
-    // Higher render scale = sharper output. Factor in the device pixel ratio so
-    // it stays crisp on hi-dpi screens; floor at 3 and cap at 4 to keep memory
-    // and file size reasonable.
-    const scale = Math.min(4, Math.max(3, (window.devicePixelRatio || 1) * 2));
+        // Higher render scale = sharper output. Factor in the device pixel ratio so
+        // it stays crisp on hi-dpi screens; floor at 3 and cap at 4 to keep memory
+        // and file size reasonable.
+        const scale = Math.min(4, Math.max(3, (window.devicePixelRatio || 1) * 2));
 
-    html2canvas(receiptElement, {
-        scale: scale,
-        useCORS: true, // Ensures cross-origin images work
-        backgroundColor: "#ffffff", // solid white, no transparency artifacts
-        width: receiptElement.scrollWidth,   // capture full content width (no right-edge clipping)
-        height: receiptElement.scrollHeight,
-        windowWidth: receiptElement.scrollWidth,
-        logging: false
-    }).then(canvas => {
+        const canvas = await html2canvas(receiptElement, {
+            scale: scale,
+            useCORS: true, // Ensures cross-origin images work
+            backgroundColor: "#ffffff", // solid white, no transparency artifacts
+            width: receiptElement.scrollWidth,   // capture full content width (no right-edge clipping)
+            height: receiptElement.scrollHeight,
+            windowWidth: document.documentElement.clientWidth,
+            logging: false
+        });
         const imgData = canvas.toDataURL("image/png"); // PNG = lossless
 
         // Set PDF dimensions. The receipt keeps its 80mm width; a left margin is
@@ -229,6 +233,10 @@ $("#downloadPDF").click(function () {
         // Offset by the left margin; "NONE" = no re-compression -> max sharpness
         pdf.addImage(imgData, "PNG", leftMarginMm, 0, contentWidth, pdfHeight, undefined, "NONE");
         let saleId = $('.sales_id').text();
-        pdf.save(saleId + ".pdf");
-    });
+        await pdf.save(saleId + ".pdf", {returnPromise: true});
+    } catch {
+        $('#pdf-error').prop('hidden', false);
+    } finally {
+        this.disabled = false;
+    }
 });

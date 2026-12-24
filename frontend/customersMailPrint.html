@@ -21,7 +21,7 @@
             body {
                 margin: 0;
                 min-height: 100vh;
-                display: flex;
+                display: block;
                 justify-content: center;
                 align-items: flex-start;
                 padding: 24px 12px;
@@ -38,7 +38,7 @@
 
             .receipt {
                 font-family: "Courier New", Courier, monospace; /* Classic receipt font */
-                width: 80mm;
+                width: 380px;
                 background: #fff;
                 padding: 15px;
                 margin: 0 auto;
@@ -100,11 +100,11 @@
 
             /* Column widths: item name wraps, QTY narrow centered, PRICE right */
             #customer_item_list th:nth-child(1),
-            #customer_item_list td:nth-child(1) { width: 56%; }
+            #customer_item_list td:nth-child(1) { width: 49%; }
             #customer_item_list th:nth-child(2),
             #customer_item_list td:nth-child(2) { width: 16%; text-align: center; }
             #customer_item_list th:nth-child(3),
-            #customer_item_list td:nth-child(3) { width: 28%; text-align: right; }
+            #customer_item_list td:nth-child(3) { width: 35%; text-align: right; }
 
             .summary p {
                 text-align: left;
@@ -159,9 +159,24 @@
             #receipt .info p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
             #receipt .info > .text-center { justify-content: center; }
             #receipt canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+            body[data-public-receipt] { display: block; }
+            #downloadPDF { margin-bottom: 18px; font: 600 15px system-ui, sans-serif; }
+            .receipt .logo { width: 48px; max-width: 100%; }
+            #receipt { font-family: system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+            #receipt p, #customer_item_list { font-size: 14px; }
+            #receipt .sum-total { font-size: 16px; }
+            #receipt .footer { font-family: inherit; }
+            #receipt .info p { margin-block: 6px; }
+            #receipt .info { margin-bottom: 16px; }
+            #receipt .info span { float: none; }
+            #customer_item_list td, #customer_item_list th { word-break: normal; padding: 6px 4px; }
+            @media print {
+                #downloadPDF, #pdf-error { display: none; }
+                body[data-public-receipt], .receipt { padding: 0; background: white; box-shadow: none; border: 0; }
+            }
         </style>
     </head>
-    <body>
+    <body data-public-receipt>
 
         <div id="receipt-progress" role="status">
             <p data-t="lang_loading_3">Loading…</p>
@@ -172,7 +187,8 @@
             <button type="button" data-t="lang_retry" class="btn btn-primary">Retry</button>
         </div>
         <div class="receipt" hidden>
-            <button id="downloadPDF" disabled class="btn btn-outline-danger btn-sm pull-right"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
+            <button id="downloadPDF" disabled class="btn btn-primary btn-block"><i class="feather icon-download mr-1" aria-hidden="true"></i><span data-t="lang_download_pdf">Download PDF</span></button>
+            <p role="alert" id="pdf-error" hidden data-t="lang_something_went_wrong_please_try_again">Something went wrong. Please try again.</p>
             <span id="receipt">
                 <div class="header">
 
