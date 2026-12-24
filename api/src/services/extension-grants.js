@@ -6,12 +6,19 @@ const idFor = ({ extensionId, license, branchId }) =>
     .update(JSON.stringify([extensionId, license, branchId]))
     .digest('hex');
 function grants(db, key) {
-  if (!db || !Buffer.isBuffer(key) || key.length !== 32) throw Error('Invalid extension grant configuration');
+  if (!db || !Buffer.isBuffer(key) || key.length !== 32)
+    throw Error('Invalid extension grant configuration');
   const records = db.collection('extension_transport_grants');
-  const aad = (scope) => Buffer.from(JSON.stringify(['posnic-grant-v1', idFor(scope), scope.packageDigest]));
+  const aad = (scope) =>
+    Buffer.from(JSON.stringify(['posnic-grant-v1', idFor(scope), scope.packageDigest]));
   // Called only by trusted provisioning. No grant management route is exposed.
   async function save(scope, secret) {
-    if (!Buffer.isBuffer(secret) || secret.length < 32 || secret.length > 256 || !scope.packageDigest)
+    if (
+      !Buffer.isBuffer(secret) ||
+      secret.length < 32 ||
+      secret.length > 256 ||
+      !scope.packageDigest
+    )
       throw Error('Invalid extension grant');
     const nonce = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
@@ -32,12 +39,20 @@ function grants(db, key) {
     const id = idFor(scope),
       record = await records.findOne({ _id: id, enabled: true });
     if (!record) throw Error('Grant unavailable');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(record.nonce, 'base64'), {
-      authTagLength: 16,
-    });
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(record.nonce, 'base64'),
+      {
+        authTagLength: 16,
+      }
+    );
     decipher.setAAD(aad(scope));
     decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
-    const secret = Buffer.concat([decipher.update(Buffer.from(record.payload, 'base64')), decipher.final()]);
+    const secret = Buffer.concat([
+      decipher.update(Buffer.from(record.payload, 'base64')),
+      decipher.final(),
+    ]);
     return { secret, endpoint: new URL('http://127.0.0.1:48610/installed/' + id + '/v1/requests') };
   }
   return { save, resolve };
