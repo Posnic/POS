@@ -28391,7 +28391,12 @@ if(process.env.ASSIST_HANDSET_ROOT)test('mobile purchase review warns when confi
   await login();
   await page.getByTestId('assist-question').fill('Buy 7 Up @ 8 and twenty-one 25 grams Gum at INR 2.50 each');
   await btn('Send').click();
-  await page.getByTestId('assist-purchase-save').click();
+  // The warning may render while the automatic status read is still in flight.
+  const [status]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='GET'&&/\/ask-posnic\/actions\/[a-f0-9]{24}$/.test(new URL(r.url()).pathname)),
+    page.getByTestId('assist-purchase-save').click()
+  ]);
+  assert.equal(status.status(),200);
   await page.getByText(/Check the server status before retrying/).waitFor();
   assert.equal(await page.getByText(/Purchase drafts saved|PO-000001/).count(),0);
   assert.equal(await db.collection('purchase_orders').countDocuments({...scope,status:'draft'}),2);
