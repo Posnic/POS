@@ -39,6 +39,18 @@ module.exports=async function cashReturn(page,{db},session){
             document.querySelector('#product-query').value==='' &&
             document.querySelector('.lines').textContent.includes(String(40*count)),{},i);
     }
+    const customerReturn=process.argv.includes('--customer-return');
+    const customerName='Till Sample Buyer';
+    if(customerReturn){
+        await key('F3');
+        await wait('#new-name');
+        await page.keyboard.type(customerName);
+        await key('Enter');
+        await page.waitForFunction(()=>!document.querySelector('#customer-entry').open);
+        assert.equal(await page.$eval('#choose-customer',el=>el.textContent),customerName);
+        await page.waitForSelector('#kb-save:enabled');
+        await capture('linked-sale');
+    }
     await page.keyboard.down('Shift');
     await key('F9');
     await page.keyboard.up('Shift');
@@ -53,6 +65,42 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(await request(read,{...scope,number:sale.sales_id,expectedBranch:'000000000000000000000000'}),409);
     assert.equal(await request(read,{...scope,number:sale.sales_id,expectedUser:'000000000000000000000000'}),409);
     assert.equal(await request(read,{...scope,number:sale.sales_id+'-missing'}),404);
+    if(customerReturn){
+        const customers=db.collection('customers');
+        const buyer=await customers.findOne({name:customerName});
+        assert.ok(buyer && sale.customer_id && sale.customer_id.equals(buyer._id));
+        const users=db.collection('users');
+        const user=await users.findOne({_id:sale.user_id});
+        assert.ok(user);
+        const byId={...scope,id:String(sale._id)};
+        try{
+            await users.updateOne({_id:user._id},{$set:{usertype:'cashier',access:{sales:{read:true,write:true},customer:{read:false},pos:{refund:true}}}});
+            for(const url of [read,write])assert.equal(await request(url,byId),403,'revoked customer access');
+        }finally{
+            await users.updateOne({_id:user._id},{$set:{usertype:user.usertype,access:user.access}});
+        }
+        try{
+            await customers.updateOne({_id:buyer._id},{$set:{branch_id:null}});
+            for(const url of [read,write])assert.equal(await request(url,byId),404,'wrong branch');
+        }finally{
+            await customers.updateOne({_id:buyer._id},{$set:{branch_id:buyer.branch_id}});
+        }
+        const ledger=db.collection('loyalty_ledger');
+        const {insertedId}=await ledger.insertOne({license:sale.license,sale_id:sale._id,customer_id:buyer._id,points:1});
+        try{
+            const result=await page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+                url,data:JSON.stringify(data)
+            },resolve,()=>resolve(null))),{url:read,data:byId});
+            assert.equal(result?.loyaltyRestricted,true);
+            assert.equal(result.lines,undefined);
+            assert.ok(!JSON.stringify(result).includes(customerName));
+            assert.ok(!JSON.stringify(result).includes(String(buyer._id)));
+            assert.equal(await request(write,byId),409);
+        }finally{
+            await ledger.deleteOne({_id:insertedId});
+        }
+        console.log('STATE linked buyer, access revoked, wrong branch and loyalty receipt blocked');
+    }
     const localized=process.argv.includes('--return-languages');
     const attempts=[];
     page.on('request',request=>{
@@ -212,6 +260,11 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await page.$('.sandbox-preview'),null);
         await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:5000});
         await capture('outcome'+i);
+    }
+    if(customerReturn){
+        assert.equal(await db.collection('loyalty_ledger').countDocuments({sale_id:sale._id}),0);
+        assert.equal(await db.collection('customers').countDocuments({name:customerName}),1);
+        assert.ok((await sales.findOne({_id:sale._id})).customer_id.equals(sale.customer_id));
     }
     assert.equal(await stock(),before);
     assert.equal((await sales.findOne({_id:sale._id})).sale_process,'FullReturn');

@@ -91,6 +91,7 @@ async function keyboardSale(req, res, next, operation) {
         register,
         operation,
         validId,
+        canFind,
       });
     }
     const filter = {

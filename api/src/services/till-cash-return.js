@@ -35,6 +35,23 @@ module.exports = async function tillCashReturn(req, res, context) {
     sale.currencyDigits !== input.digits
   )
     return res.status(409).json({ code: 'RECEIPT_CURRENCY_MISMATCH' });
+  // Recheck the saved account on each visit, including the final submission.
+  // Never accept a customer identity from the till or send account data back.
+  if (sale.customer_id) {
+    if (!context.canFind) return res.sendStatus(403);
+    const customerId = String(sale.customer_id);
+    if (!validId(customerId)) return res.sendStatus(404);
+    const customer = await db.collection('customers').findOne(
+      {
+        _id: new ObjectId(customerId),
+        license,
+        branch_id: branchId,
+        is_deleted: { $ne: true },
+      },
+      { projection: { _id: 1 } }
+    );
+    if (!customer) return res.sendStatus(404);
+  }
   const revision = version(sale);
   const history = (sale.return_refund_transactions || []).map((row) => ({
     reference: row.return_id,
@@ -44,6 +61,12 @@ module.exports = async function tillCashReturn(req, res, context) {
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
   const available = new Map(rows.map((line) => [key(line), line]));
+  // Points-bearing receipts still need the existing loyalty review.
+  const points =
+    sale.customer_id &&
+    (await db
+      .collection('loyalty_ledger')
+      .findOne({ license, sale_id: sale._id }, { projection: { _id: 1 } }));
   const eligible =
     sale.sale_process === (prior ? 'PartialReturn' : 'Add') &&
     sale.payment_status === 'Paid' &&
@@ -52,7 +75,8 @@ module.exports = async function tillCashReturn(req, res, context) {
     !sale.wallet_amount &&
     !sale.loyalty_redeem_value &&
     !sale.loyalty_redeem_points &&
-    !sale.customer_id &&
+    !points &&
+    !(sale.customer_id && (sale.coupon_code || sale.coupon_discount_value)) &&
     !sale.refund_reconciliation_pending &&
     !sale.return_refund_lock &&
     !sale.payment_correction_pending &&
@@ -98,7 +122,12 @@ module.exports = async function tillCashReturn(req, res, context) {
   }
   if (operation === 'review' && input.lines === undefined) {
     if (!eligible)
-      return res.json({ ...info, unavailable: true, complete: !rows.length && prior > 0 });
+      return res.json({
+        ...info,
+        unavailable: true,
+        complete: !rows.length && prior > 0,
+        loyaltyRestricted: !!points,
+      });
     return res.json({ ...info, lines: availableLines() });
   }
   function availableLines() {
