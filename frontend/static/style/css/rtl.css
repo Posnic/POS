@@ -178,3 +178,10 @@
 [dir="rtl"] input[type="tel"] {
     text-align: right;
 }
+
+/* A hidden date picker parked at left -100000px creates a huge RTL scroll range. */
+[dir="rtl"] .datepickers-container .datepicker:not(.active) {
+    left: 0;
+    top: -100000px;
+    visibility: hidden;
+}

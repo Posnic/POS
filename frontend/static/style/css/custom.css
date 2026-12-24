@@ -8679,3 +8679,91 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     color: var(--theme-primary-color); border-color: currentColor;
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }
+
+/* The two return tables need room for eight columns each. Use the actual
+   workspace width so opening the sidebar cannot cover the row actions. */
+#sales_new:has(#sales-text-change .lang_return_sale) #touchsales_page {
+    container: posnic-return / inline-size;
+}
+@container posnic-return (width < 1480px) {
+    #sales_new :is(#table_return_page_parent, #instance-view) {
+        flex: 0 0 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+}
+@container posnic-return (width > 0px) {
+    #sales_new :is(#table_return_page, #table_sale_page) .table-responsive {
+        max-height: max(180px, 31vh);
+        overflow: auto;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) :is(th, td) { padding: 6px; }
+    #sales_new :is(#table_return_page, #table_sale_page) th { white-space: normal; }
+    #sales_new :is(#table_return_page, #table_sale_page) .sales-cart-image { display: none; }
+    #sales_new :is(#table_return_page, #table_sale_page) .table_cart_content { margin: 0; padding: 10px; }
+    /* The ordinary sale's tax is distinct from the tax being refunded. */
+    #sales_new #paymentdisplay .return_discount_hide { display: none !important; }
+    #sales_new #paymentdisplay #return_button { max-width: 16rem; }
+    #sales_new #paymentdisplay #payment_note { width: auto; }
+    #sales_new #edit_style_button { flex-wrap: wrap; }
+    #sales_new #edit_style_button > span { flex: 0 0 auto; }
+    #sales_new #edit_style_button > span > button { min-width: 44px; }
+    #sales_new #edit_style_button > :is(#closeSaleButton, #check_button) {
+        flex: 1 1 110px;
+        max-width: none;
+        white-space: normal;
+        word-break: normal;
+    }
+    #sales_new #paymentdisplay :is(#refund_sub_hide, #refund_sub_total, #refund_pay_hide, #refund_pay_total) {
+        width: auto !important;
+        height: auto !important;
+        line-height: 1.5;
+        min-height: 36px;
+    }
+}
+@container posnic-return (width < 720px) {
+    #sales_new #paymentdisplay, #sales_new #paymentdisplay > tbody {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+    #sales_new #paymentdisplay > tbody > tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #sales_new #paymentdisplay td { min-width: 0; padding: 6px; white-space: normal; overflow-wrap: anywhere; }
+    #sales_new #paymentdisplay :is(#button_return, #payment_note, #edit_style_button) {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+    #sales_new #paymentdisplay :is(#refund_pay_hide, #refund_pay_total) { grid-row: 1; }
+    #sales_new #paymentdisplay #edit_style_button { grid-row: 2; }
+    #sales_new #touchsales_page :is(#sales_coupon_panel, .sales-coupon-box) { max-width: 100%; }
+    #sales_new #table_sale_page table:has(.sales_new_tablerow_content_area) thead { display: none; }
+    #sales_new #table_sale_page table:has(.sales_new_tablerow_content_area) { min-width: 0 !important; }
+
+    /* Keep move and undo reachable while scrolling prices and taxes. */
+    #sales_new :is(#table_sale_page, #table_return_page) :is(th:last-child, td[id^="addSalesRemoveLineItem_"], td:has(> button[data-t-aria-label="lang_move_back_to_sale"])) {
+        position: sticky;
+        inset-inline-end: 0;
+        z-index: 1;
+        background: var(--theme-card-bg, white) !important;
+        min-width: 92px;
+        max-width: 110px;
+        border-inline-start: 1px solid var(--theme-border-color, #ccc);
+        text-align: center !important;
+    }
+    #sales_new :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label] {
+        min-width: 40px;
+        min-height: 40px;
+        margin: 0 !important;
+    }
+    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] input { max-width: 48px; }
+    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] button { min-width: 32px; padding-inline: 4px; }
+}
+@media (max-width: 1024px) {
+    body:has(#sales_new:not([style*="display: none"]) #sales-text-change .lang_return_sale) > :is(#ai-assist-launch, #posnic-desktop-fab) {
+        position: static !important;
+        margin-inline: 16px;
+    }
+}

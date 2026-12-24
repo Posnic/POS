@@ -30,6 +30,8 @@ async function run(){
         const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
         if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
+        const returnLayout=process.argv.includes('--return-layout') && require('./return-layout.cjs');
+        if(returnLayout)await returnLayout.seed(fixture.db);
         const headerBranches=process.argv.includes('--header-languages') ? require('./header-languages.cjs') :
             process.argv.includes('--header-add') ? require('./header-add.cjs') :
             process.argv.includes('--header-branches') && require('./header-branches.cjs');
@@ -57,8 +59,9 @@ async function run(){
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
         if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
         else await page.click('#login_button');
-        if(branchReview || headerBranches)await require('./branch-reopen.cjs').selectBakery(page);
+        if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(returnLayout)return await returnLayout.exercise(page,fixture);
         if(headerBranches)return await headerBranches(page);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(customerDisplay){
