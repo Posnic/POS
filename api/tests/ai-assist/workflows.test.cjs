@@ -20796,7 +20796,10 @@ test('checkout process exits after '+point,{timeout:195000},async t=>{
     JSON.stringify({point,question,original,skus:[tea,oats,last],body,held,exitCode,pids:[first.pid,second.pid],interrupted,altered,rejected,responses,final}));
 });
 
-for (const mode of ['plain','race','short','before','after','lost','debit','release']) test('resumed basket reconciles stock and payment · '+mode,async t=>{
+for (const scenario of ['native plain','native race','native short','plain','race','short','short with concurrent retirement','before','after','lost','debit','release']) test('resumed basket reconciles stock and payment · '+scenario,async t=>{
+  const retireDuringUndo=scenario==='short with concurrent retirement';
+  const nativeHold=scenario.startsWith('native ');
+  const mode=retireDuringUndo?'short':scenario.replace(/^native /,'');
   const saleStore=db.collection('sales'),tills=db.collection('cashregister'),items=db.collection('items');
   const customer=new ObjectId(),register=new ObjectId(),branches=db.collection('branches');
   const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
@@ -20815,12 +20818,34 @@ for (const mode of ['plain','race','short','before','after','lost','debit','rele
     last=await item('COCO',{selling_price:15,available_quantity:mode==='short'?0:1});
   const question='Sell two MINT and two OATS for cash';
   const hold=async()=>{
+    if(nativeHold){
+      const saved=await call('/api/sales/hold',{method:'POST',body:{
+        customer_id:String(customer),customer_name:'Walk-in',sales_total:60,sales_sub_total:60,
+        billing_transaction_id:'counter-'+new ObjectId(),payment_mode:'',
+        items:[tea,oats].map((id,i)=>({item_id:String(id),item_name:i?'Drink OATS':'Drink MINT',
+          item_quantity:2,item_price_total:i?20:10,sale_inline_item_price:i?20:10,tax:0}))
+      }});
+      return {id:saved._id};
+    }
     const draft=await ask(question);
     assert.equal(draft.receipt_summary.total,60);
     const saved=await post('cash-sales/'+draft.cash_review+'/hold');
     return {id:saved.sales_id,answer:draft.answer};
   };
   const original=await hold(),extra=mode==='race'?await hold():null;
+  let advanced=false;
+  if(retireDuringUndo){
+    const prototype=Object.getPrototypeOf(items),write=prototype.updateOne;
+    t.mock.method(prototype,'updateOne',async function(filter,update,...options){
+      if(!advanced && this.collectionName==='items' && String(filter._id)===String(tea) &&
+        Object.keys(update[0]?.$set||{}).some(field=>field.endsWith('.undo'))){
+        // Another checkout retires its receipt between this rollback's read and write.
+        advanced=true;
+        await write.call(this,{...scope,_id:tea},{$inc:{parked_stock_revision:1}});
+      }
+      return write.call(this,filter,update,...options);
+    });
+  }
   async function state(){
     const bills=await saleStore.find(scope,{projection:{sales_total:1,payment_status:1,sale_process:1,partial_balance:1}}).toArray();
     const stock=await Promise.all([tea,oats,last].map(async _id=>(await items.findOne({_id})).available_quantity));
@@ -20881,6 +20906,7 @@ for (const mode of ['plain','race','short','before','after','lost','debit','rele
   assert.deepEqual(responses.map(r=>r.status).sort(),extra||mode==='before'||mode==='debit'?[200,400]:
     mode==='plain'?[200]:mode==='short'?[400]:[400,400],JSON.stringify(responses));
   assert.deepEqual(final.stock,mode==='short'?[8,8,0]:extra?[5,8,0]:[7,10,0]);
+  if(retireDuringUndo)assert.equal(advanced,true);
   assert.equal(final.locks,0);
   const paid=final.bills.filter(s=>s.payment_status==='Paid');
   assert.deepEqual(paid.map(s=>s.sales_total),mode==='short'?[]:[45]);
@@ -20895,7 +20921,7 @@ for (const mode of ['plain','race','short','before','after','lost','debit','rele
   assert.equal(await saleStore.countDocuments({...scope,'parked_checkout_locks.0':{$exists:true}}),0);
   const leftover=await items.countDocuments({_id:{$in:[tea,oats,last]},parked_stock:{$exists:true,$ne:{}}});
   assert.equal(leftover,0);
-  if(process.env.BASKET_HOLD_PROOF)fs.writeFileSync(process.env.BASKET_HOLD_PROOF.replace('.json','-'+mode+'.json'),
+  if(process.env.BASKET_HOLD_PROOF)fs.writeFileSync(process.env.BASKET_HOLD_PROOF.replace('.json','-'+scenario+'.json'),
     JSON.stringify({mode,question,original,extra,leftover,skus:[tea,oats,last],body,responses,held,interrupted,final}));
 });
 
