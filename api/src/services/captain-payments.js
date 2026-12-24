@@ -482,6 +482,11 @@ async function reconcile(db, c, plan) {
           {
             $and: [drawerLink([sale], 'entry')],
             'entry.payment_correction_id': { $exists: false },
+            // A later refund shares the sale ID. Replaying the gross tender
+            // must not replace a separate debit or the original row's net split.
+            'entry.refund_id': { $exists: false },
+            'entry.sale_process': { $nin: ['Refund', 'PartialReturn', 'FullReturn'] },
+            'entry.registerItems_return_total': { $in: [null, 0, '', /^0+(?:\.0+)?$/] },
             $or: [
               { 'entry.captain_payment_version': { $exists: false } },
               { 'entry.captain_payment_version': { $lte: plan.version } },
