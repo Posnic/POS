@@ -40779,6 +40779,33 @@ test('standardize names opens an editable review and persists through the native
   if(process.env.NAME_SAVE_REPORT) fs.writeFileSync(process.env.NAME_SAVE_REPORT,JSON.stringify({question,review,endpoint,before:{name:before.name,sku:before.itemid,barcode:before.barcode_id,stock:before.available_quantity},after:{name:after.name,sku:after.itemid,barcode:after.barcode_id,stock:after.available_quantity}},null,2));
 });
 
+test('catalog snapshots detect renamed and removed products outside the alphabetical preview',async()=>{
+  const docs=Array.from({length:203},(_,i)=>({...scope,_id:new ObjectId(),itemid:'GAP'+i,name:'Product '+String(i).padStart(3,'0'),selling_price:null}));
+  const items=db.collection('items');
+  await items.insertMany(docs);
+  const report=await ask('List items without a photo and selling price');
+  const params={report_branch:report.catalog_branch,intent:report.intent,gaps:report.gaps};
+  assert.equal(report.presentation.catalogCount,203);
+  assert.equal(report.presentation.rows.length,50);
+  assert.ok(!report.presentation.itemIds.includes(String(docs[202]._id)));
+  const first=await post('reports/catalog',params);
+  const next={...params,after:first.after};
+  const last=await post('reports/catalog',next);
+  assert.deepEqual(report.pageHashes,[first.pageHash,last.pageHash]);
+  for(const page of [first,last]){
+    const pairs=page.itemIds.map((id,i)=>[id,page.rows[i]]);
+    assert.equal(page.pageHash,require('node:crypto').createHash('sha256').update(JSON.stringify([page.columns,pairs])).digest('hex'));
+  }
+  await items.updateOne({_id:docs[202]._id},{$set:{name:'Renamed product'}});
+  const changed=await post('reports/catalog',next);
+  assert.equal(changed.rows.length,3);
+  assert.notEqual(changed.pageHash,last.pageHash);
+  await items.updateOne({_id:docs[202]._id},{$set:{selling_price:25}});
+  const removed=await post('reports/catalog',next);
+  assert.equal(removed.rows.length,2);
+  assert.notEqual(removed.pageHash,last.pageHash);
+});
+
 test('catalog export retrieves the full scoped result across pages',async()=>{
   await setMode('read');
   const docs=Array.from({length:205},(_,i)=>({...scope,name:'Unpriced '+i,itemid:'SKU-'+i,selling_price:null}));
@@ -40790,6 +40817,8 @@ test('catalog export retrieves the full scoped result across pages',async()=>{
   const params={report_branch:report.catalog_branch,intent:report.intent};
   const first=await post('reports/catalog',params);
   const second=await post('reports/catalog',{...params,after:first.after});
+  assert.equal(report.presentation.catalogCount,205);
+  assert.deepEqual(report.pageHashes,[first.pageHash,second.pageHash]);
   assert.equal(first.rows.length,200);
   assert.equal(second.rows.length,5);
   assert.equal(second.after,null);
