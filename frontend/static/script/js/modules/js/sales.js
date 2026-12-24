@@ -14240,7 +14240,9 @@ PosnicPro.sales.saleDoneTimer = {
         self.stop();
 
         var $card = self._card();
-        if (!$card.length) { return; }
+        var $drawer = $card.closest('#infobar-settings-sidebar-tender-details');
+        var route = window.location.hash;
+        if (!$card.length || ($drawer.length && !$drawer.hasClass('sidebarview'))) { return; }
         // The tender input is now hidden. A fresh Enter can start the next sale.
         var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
         if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
@@ -14278,15 +14280,20 @@ PosnicPro.sales.saleDoneTimer = {
         void $card.get(0).offsetWidth;
         $card.addClass('is-closing');
 
-        self._timer = window.setTimeout(function () {
+        var timer = self._timer = window.setTimeout(function () {
+            if (timer !== self._timer) return;
             self._timer = null;
             /* Only if the card is still the thing on screen. Navigating away
                during the countdown must not drag the shop back here. */
-            if (!$('#newsalespage').is(':visible')) { return; }
             $card.removeClass('is-closing');
+            // A closed drawer can still have dimensions. Never dispatch a click
+            // into the next visit to the same route or another transaction.
+            if (window.location.hash !== route || self._card().get(0) !== $card.get(0) ||
+                ($drawer.length && !$drawer.hasClass('sidebarview')) ||
+                !$('#newsalespage').is(':visible') || !nextSale || !nextSale.isConnected) return;
             /* The same path the button takes, rather than a second way to
                start a sale that could drift away from the first. */
-            $('#newsalespage .sale-done-primary').get(0).click();
+            nextSale.click();
         }, seconds * 1000);
     },
 
