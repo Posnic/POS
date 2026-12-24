@@ -64,7 +64,7 @@ test('invoice remains separate from searchable captions and stale replies cannot
  sales.showWhatsAppReceipt('new','+447700900123','','2');
  callbacks[1]({type:'success',receiptDelivery:'link',data:[...rows,{...rows[1],message:'{items_list}'}]});
  callbacks[0]({type:'success',receiptDelivery:'pdf',data:[]});
- assert.match($('#whatsapp_receipt_message_group').text(),/shareable PDF link/);
+ assert.match($('#whatsapp_receipt_message_group').text(),/PDF download link/);
  const panel=$('details'),search=panel.find('input[type=search]');
  panel.prop('open',true).trigger('toggle');
  assert.equal(panel.find('button').length,15);

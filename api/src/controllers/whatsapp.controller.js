@@ -589,7 +589,7 @@ class WhatsAppController extends BaseController {
         ) {
           return res.json({
             type: 'error',
-            message: 'Use an invoice caption of 1–1024 characters.',
+            message: 'Use an invoice caption of 1 to 1024 characters.',
           });
         }
         const publish = needsReceiptLink(await service.getSettings(branchId));

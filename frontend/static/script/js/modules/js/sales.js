@@ -482,12 +482,12 @@ PosnicPro.sales = {
         const title = $('<strong class="d-block" style="overflow-wrap:anywhere"></strong>')
             .text(t('lang_invoice','Invoice') + (number ? ' #' + number : '') + ' · PDF');
         const method = $('<small class="text-muted d-block" role="status"></small>')
-            .text(t('lang_invoice_delivery','PDF attachment or download link'));
+            .text(t('lang_invoice_attachment','PDF attachment') + ' / ' + t('lang_invoice_pdf_link','PDF download link'));
         file.append($('<i class="fa fa-file-pdf-o fa-2x text-danger mr-3" aria-hidden="true"></i>'),
             $('<div style="min-width:0"></div>').append(title, method));
         const caption = $('<textarea id="customer_sms_message" class="form-control" rows="2" maxlength="1024" dir="auto"></textarea>')
             .val(t('lang_invoice_caption','Thank you for your purchase! Here is your invoice.'));
-        group.append(file, $('<label for="customer_sms_message"></label>').text(t('lang_invoice_caption_label','Message with invoice')), caption);
+        group.append(file, $('<label for="customer_sms_message"></label>').text(t('lang_receipt_message','Receipt message')), caption);
         $('#sms_form .modal-footer').before(group);
         $('#smsModal').modal('show');
         $('#smsModal .modal-title .lang_autosmsaftersales_title').text(PosnicPro.i18n.t('lang_autowhatsappaftersales_title', 'WhatsApp Receipt'));
@@ -518,7 +518,7 @@ PosnicPro.sales = {
             if (!group[0]?.isConnected || $('#sms_form').data('message-channel') !== 'whatsapp' ||
                 PosnicPro.sales.currentSaleId !== saleId || response?.type !== 'success') return;
             if (response.receiptDelivery) group.find('[role=status]').text(response.receiptDelivery === 'link'
-                ? t('lang_share_bill_link','Sending creates a shareable PDF link.')
+                ? t('lang_invoice_pdf_link','PDF download link')
                 : t('lang_invoice_attachment','PDF attachment'));
             const options = (response.data || []).filter(row => row.is_active !== false &&
                 ['sales_receipt', 'general'].includes(row.template_type) && row.message?.trim() &&
@@ -538,7 +538,7 @@ PosnicPro.sales = {
             const render = () => {
                 list.empty();
                 const query = search.val().trim().toLocaleLowerCase();
-                for (const row of [{name:t('lang_default_message','Default message')}, ...options]) {
+                for (const row of [{name:t('lang_default','Default')}, ...options]) {
                     if (!row.name.toLocaleLowerCase().includes(query)) continue;
                     $('<button type="button" class="list-group-item list-group-item-action py-2"></button>')
                         .text(row.name).on('click', () => {
@@ -548,7 +548,7 @@ PosnicPro.sales = {
                             close();
                         }).appendTo(list);
                 }
-                if (!list.children().length) list.append($('<small role="status"></small>').text(t('lang_no_results','No results')));
+                if (!list.children().length) list.append($('<small role="status"></small>').text(t('lang_no_records','No Records')));
             };
             search.on('input', render);
             panel.append(toggle, search, list, selected).on('toggle', () => {
