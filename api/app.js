@@ -7,7 +7,6 @@ const helmet = require('helmet');
 const { filterXSS } = require('xss');
 const hpp = require('hpp');
 const cors = require('cors');
-const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
 const browserSessions = require('./src/session/browser-sessions');
@@ -236,10 +235,7 @@ app.use((req, res, next) => {
  * worth resolving.
  */
 const { corsHeaders, isAllowedOrigin } = require('./src/middleware/cors-origins');
-const {
-  protect: csrfProtect,
-  RESPONSE_HEADER: CSRF_RESPONSE_HEADER,
-} = require('./src/middleware/csrf');
+const { RESPONSE_HEADER: CSRF_RESPONSE_HEADER } = require('./src/middleware/csrf');
 app.use(corsHeaders);
 
 /*
@@ -976,12 +972,6 @@ app.use(
  */
 app.use('/uploads', require('./src/routes/uploads.route'));
 
-// Cookie parser middleware - MUST be before session middleware so that
-// req.cookies is populated when session and auth middleware run.
-// lgtm[js/missing-token-validation] csrfProtect below validates the reflected,
-// credential-bound X-XSRF-TOKEN for every cookie-authenticated unsafe request.
-app.use(cookieParser());
-
 // Session configuration
 const sessionOptions = {
   // Never a literal - see config/signing-secret for why.
@@ -1023,12 +1013,6 @@ const sessionOptions = {
 const sessions = browserSessions(sessionOptions, tenantAwareSessionStore);
 app.closeStandaloneSessionStore = sessions.close;
 app.use(sessions.middleware);
-
-/* Cookie-backed writes need a token that another site cannot read. The
-   frontend learns it from the CORS-exposed response header and reflects it on
-   subsequent unsafe requests; bearer-token and API-key callers are unaffected.
- */
-app.use(csrfProtect);
 
 // Regular CORS for all other requests.
 // Built per request so the same-origin check can see the Host we were reached
