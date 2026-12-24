@@ -13223,6 +13223,33 @@ test('short page directions distinguish how to find stock from a live stock requ
   for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
     assert.equal(await directory.answer({},question),null);
 });
+test('short page directions follow the current operator grants on every turn',async()=>{
+  const staff={bearer:staffToken};
+  const askStaff=question=>post('ask',{question},staff);
+  const grant=fields=>db.collection('users').updateOne({_id:cashier},{$set:fields});
+  await grant({'access.item.read':false,'access.item.write':false,'access.receiving.write':false,
+    'access.customer.read':false});
+  for(const question of ['how to find low stock ?','Where can I find my products?',
+    'Where to find a customer?', 'Can you tell me where to find low stock?']){
+    const denied=await askStaff(question);
+    assert.equal(denied.mode,'directory',question);
+    assert.match(denied.answer,/access/i);
+    assert.doesNotMatch(denied.answer,/Open |Restock|Relevant passages/);
+    assert.ok(!denied.proposal&&!denied.action);
+  }
+  await grant({'access.item.read':true});
+  const view=await askStaff('how to find low stock ?');
+  assert.match(view.answer,/Open Low Stock/);
+  assert.doesNotMatch(view.answer,/Restock/);
+  for(const permission of ['access.item.write','access.receiving.write']){
+    await grant({[permission]:true});
+    assert.match((await askStaff('where to find low stock')).answer,/Restock/);
+    await grant({[permission]:false});
+  }
+  await grant({'access.item.read':false});
+  assert.doesNotMatch((await askStaff('Where is low stock?')).answer,/Open |Restock/);
+  assert.match((await ask('how to find low stock ?')).answer,/Restock/);
+});
 test('conversational directions preserve the entire destination and any qualifiers',async()=>{
   const directory=require('../../src/services/assist-directory');
   for(const edition of [false,true]){
