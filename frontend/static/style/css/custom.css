@@ -8700,7 +8700,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new :is(#table_return_page, #table_sale_page) :is(th, td) { padding: 6px; }
     #sales_new :is(#table_return_page, #table_sale_page) th { white-space: normal; }
     #sales_new :is(#table_return_page, #table_sale_page) .sales-cart-image { display: none; }
-    #sales_new :is(#table_return_page, #table_sale_page) .table_cart_content { margin: 0; padding: 10px; }
+    #sales_new :is(#table_return_page, #table_sale_page) .table_cart_content { margin: 0; padding: 10px; white-space: normal; overflow-wrap: anywhere; }
     /* The ordinary sale's tax is distinct from the tax being refunded. */
     #sales_new #paymentdisplay .return_discount_hide { display: none !important; }
     #sales_new #paymentdisplay #return_button { max-width: 16rem; }
@@ -8746,7 +8746,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new :is(#table_sale_page, #table_return_page) :is(th:last-child, td[id^="addSalesRemoveLineItem_"], td:has(> button[data-t-aria-label="lang_move_back_to_sale"])) {
         position: sticky;
         inset-inline-end: 0;
-        z-index: 1;
+        z-index: 6;
         background: var(--theme-card-bg, white) !important;
         min-width: 92px;
         max-width: 110px;
@@ -8759,11 +8759,34 @@ dialog.lf-options-panel header button[aria-label="Close"] {
         margin: 0 !important;
     }
     #sales_new #table_return_page td[id^="addSalesLineItemQty_"] input { max-width: 48px; }
-    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] button { min-width: 32px; padding-inline: 4px; }
+    #sales_new #table_return_page td[id^="addSalesLineItemQty_"] .input-group {
+        width: 112px;
+        min-width: 0;
+        isolation: isolate;
+    }
+    #sales_new #table_return_page .button_qty_check { width: 33px; padding-inline: 4px; }
+    #sales_new #table_return_page .cart-qty { padding-inline: 2px; min-width: 0; }
+    #sales_new #table_return_page :is(th:first-child, td[id^="addSalesLineItemName_"]) {
+        max-width: max(70px, 100cqi - 240px);
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+    #sales_new #table_return_page :is(th:last-child, td[id^="addSalesRemoveLineItem_"]) {
+        padding-inline: 2px;
+        min-width: 88px;
+        max-width: 91px;
+    }
+    #sales_new #table_sale_page td:has(.table_cart_content) { max-width: 90cqi; white-space: normal; }
+    #sales_new #table_return_page th { overflow-wrap: anywhere; }
 }
 @media (max-width: 1024px) {
     body:has(#sales_new:not([style*="display: none"]) #sales-text-change .lang_return_sale) > :is(#ai-assist-launch, #posnic-desktop-fab) {
         position: static !important;
         margin-inline: 16px;
     }
+}
+
+@media (max-width: 480px) {
+    #sales_new:has(#sales-text-change .lang_return_sale) .contentbar { padding-inline: 8px; }
+    #sales_new:has(#sales-text-change .lang_return_sale) .sale-header .break_title { max-width: 100%; }
 }

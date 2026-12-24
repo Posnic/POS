@@ -56,7 +56,8 @@ module.exports.exercise = async (page, {db}) => {
     const base = page.url().split('#')[0];
     for (const mode of ['edit','return']) {
         await page.goto(base+'#/sales/'+sale._id+'/'+mode, {waitUntil:'domcontentloaded'});
-        await page.waitForSelector('#sales-text-change .lang_'+mode+'_sale', {visible:true});
+        await page.waitForSelector('#sales-text-change .lang_'+mode+'_sale');
+        await page.waitForSelector('#sales-text-change', {visible:true});
         await page.waitForFunction(() => document.body.innerText.includes('Croissant'));
         await wait(900);
         for (const [name,code] of [['Arabic','ar'],['Tamil','ta'],['English','en']]) {
@@ -75,17 +76,20 @@ module.exports.exercise = async (page, {db}) => {
                 const result = await page.evaluate(() => {
                     const button = document.querySelector('#table_return_page button[data-t-aria-label="lang_move_to_returns"]');
                     const box = button.getBoundingClientRect();
+                    const plus = document.querySelector('#table_return_page .input-group-append');
+                    const qty = plus.getBoundingClientRect();
                     const total = document.querySelector('#refund_grand_total').getBoundingClientRect();
                     const saleTax = document.querySelector('#return_tax');
                     return {
                         overflow:Math.max(0, document.documentElement.scrollWidth-innerWidth),
+                        plus:qty.width > 0 && plus.contains(document.elementFromPoint(qty.x+qty.width/2,qty.y+qty.height/2)),
                         visible:box.width > 0 && button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)),
                         refund:total.width > 0 && total.x >= 0 && total.right <= innerWidth,
                         tax:saleTax.offsetWidth,
                         labels:document.querySelectorAll('#table_return_page thead .lang_move_to_return, #table_sale_page thead .lang_cancel_return').length
                     };
                 });
-                assert.deepEqual(result,{overflow:0,visible:true,refund:true,tax:0,labels:2},code+width+' '+JSON.stringify(result));
+                assert.deepEqual(result,{overflow:0,plus:true,visible:true,refund:true,tax:0,labels:2},code+width+' '+JSON.stringify(result));
                 console.log('STATE return',code,width);
             }
             await page.setViewport({width:1366,height:768});
