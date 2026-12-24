@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Ο προηγούμενος πωλητής είναι ανενεργός. Επιλέξτε ξανά.",
   "lang_seller_short_query": "Όνομα, κωδικός ή κάρτα",
   "lang_scan_badge_item": "Σαρώστε είδος ή κάρτα ή γράψτε το όνομα του είδους",
-  "lang_scan_badge_barcode": "Σαρώστε γραμμωτό κώδικα ή κάρτα"
+  "lang_scan_badge_barcode": "Σαρώστε γραμμωτό κώδικα ή κάρτα",
+  "lang_display_basket": "Το καλάθι σας",
+  "lang_display_offline": "Η οθόνη αποσυνδέθηκε",
+  "lang_display_wait": "Ελέγξτε το σύνολο με τον ταμία.",
+  "lang_display_latest": "Τελευταία αλλαγή",
+  "lang_display_due": "Πληρωτέο ποσό"
 }

@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "前の担当者は無効です。再度選択してください。",
   "lang_seller_short_query": "名前、コード、社員証",
   "lang_scan_badge_item": "商品や社員証をスキャンするか、商品名を入力",
-  "lang_scan_badge_barcode": "バーコードまたは社員証をスキャン"
+  "lang_scan_badge_barcode": "バーコードまたは社員証をスキャン",
+  "lang_display_basket": "お買い物かご",
+  "lang_display_offline": "画面の接続が切れました",
+  "lang_display_wait": "合計金額をレジ担当者にご確認ください。",
+  "lang_display_latest": "直前の変更",
+  "lang_display_due": "お支払い金額"
 }

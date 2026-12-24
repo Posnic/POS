@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "พนักงานเดิมไม่ใช้งานแล้ว โปรดเลือกใหม่",
   "lang_seller_short_query": "ชื่อ รหัส หรือบัตร",
   "lang_scan_badge_item": "สแกนสินค้าหรือบัตรพนักงาน หรือพิมพ์ชื่อสินค้า",
-  "lang_scan_badge_barcode": "สแกนบาร์โค้ดหรือบัตรพนักงาน"
+  "lang_scan_badge_barcode": "สแกนบาร์โค้ดหรือบัตรพนักงาน",
+  "lang_display_basket": "ตะกร้าของคุณ",
+  "lang_display_offline": "หน้าจอขาดการเชื่อมต่อ",
+  "lang_display_wait": "โปรดตรวจสอบยอดรวมกับแคชเชียร์",
+  "lang_display_latest": "การเปลี่ยนแปลงล่าสุด",
+  "lang_display_due": "ยอดที่ต้องชำระ"
 }

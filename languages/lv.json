@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Iepriekšējais pārdevējs nav aktīvs. Izvēlieties vēlreiz.",
   "lang_seller_short_query": "Vārds, kods vai karte",
   "lang_scan_badge_item": "Skenējiet preci vai karti vai ievadiet preces nosaukumu",
-  "lang_scan_badge_barcode": "Skenējiet svītrkodu vai karti"
+  "lang_scan_badge_barcode": "Skenējiet svītrkodu vai karti",
+  "lang_display_basket": "Jūsu grozs",
+  "lang_display_offline": "Ekrāns atvienots",
+  "lang_display_wait": "Pārbaudiet summu kopā ar kasieri.",
+  "lang_display_latest": "Pēdējās izmaiņas",
+  "lang_display_due": "Jāmaksā"
 }

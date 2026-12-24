@@ -6364,5 +6364,10 @@
   "lang_seller_inactive": "Vendeur précédent inactif. Choisissez à nouveau.",
   "lang_seller_short_query": "Nom, code ou badge",
   "lang_scan_badge_item": "Scannez un article ou un badge, ou saisissez le nom de l’article",
-  "lang_scan_badge_barcode": "Scannez un code-barres ou un badge"
+  "lang_scan_badge_barcode": "Scannez un code-barres ou un badge",
+  "lang_display_basket": "Votre panier",
+  "lang_display_offline": "Écran déconnecté",
+  "lang_display_wait": "Veuillez vérifier le total avec la personne en caisse.",
+  "lang_display_latest": "Dernière modification",
+  "lang_display_due": "Total à payer"
 }

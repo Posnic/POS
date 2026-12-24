@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "پچھلا فروخت کنندہ غیر فعال ہے۔ دوبارہ منتخب کریں۔",
   "lang_seller_short_query": "نام، کوڈ یا بیج",
   "lang_scan_badge_item": "شے یا بیج اسکین کریں یا شے کا نام لکھیں",
-  "lang_scan_badge_barcode": "بارکوڈ یا بیج اسکین کریں"
+  "lang_scan_badge_barcode": "بارکوڈ یا بیج اسکین کریں",
+  "lang_display_basket": "آپ کی ٹوکری",
+  "lang_display_offline": "ڈسپلے کا رابطہ منقطع ہے",
+  "lang_display_wait": "کیشیئر سے کل رقم کی تصدیق کریں۔",
+  "lang_display_latest": "آخری تبدیلی",
+  "lang_display_due": "قابل ادائیگی رقم"
 }

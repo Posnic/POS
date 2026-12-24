@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Prejšnji prodajalec ni aktiven. Izberite znova.",
   "lang_seller_short_query": "Ime, koda ali kartica",
   "lang_scan_badge_item": "Skenirajte izdelek ali kartico ali vpišite ime izdelka",
-  "lang_scan_badge_barcode": "Skenirajte črtno kodo ali kartico"
+  "lang_scan_badge_barcode": "Skenirajte črtno kodo ali kartico",
+  "lang_display_basket": "Vaša košarica",
+  "lang_display_offline": "Zaslon ni povezan",
+  "lang_display_wait": "Preverite znesek pri blagajniku.",
+  "lang_display_latest": "Zadnja sprememba",
+  "lang_display_due": "Za plačilo"
 }

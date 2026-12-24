@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Попередній продавець неактивний. Виберіть знову.",
   "lang_seller_short_query": "Ім’я, код або бейдж",
   "lang_scan_badge_item": "Скануйте товар або бейдж чи введіть назву товару",
-  "lang_scan_badge_barcode": "Скануйте штрихкод або бейдж"
+  "lang_scan_badge_barcode": "Скануйте штрихкод або бейдж",
+  "lang_display_basket": "Ваш кошик",
+  "lang_display_offline": "Екран від’єднано",
+  "lang_display_wait": "Уточніть суму в касира.",
+  "lang_display_latest": "Остання зміна",
+  "lang_display_due": "До сплати"
 }

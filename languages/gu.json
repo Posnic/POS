@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "અગાઉના વિક્રેતા નિષ્ક્રિય છે. ફરી પસંદ કરો.",
   "lang_seller_short_query": "નામ, કોડ અથવા બૅજ",
   "lang_scan_badge_item": "વસ્તુ અથવા બૅજ સ્કૅન કરો અથવા વસ્તુનું નામ લખો",
-  "lang_scan_badge_barcode": "બારકોડ અથવા બૅજ સ્કૅન કરો"
+  "lang_scan_badge_barcode": "બારકોડ અથવા બૅજ સ્કૅન કરો",
+  "lang_display_basket": "તમારી ટોપલી",
+  "lang_display_offline": "ડિસ્પ્લેનું જોડાણ તૂટી ગયું",
+  "lang_display_wait": "કેશિયર સાથે કુલ રકમ ચકાસો.",
+  "lang_display_latest": "છેલ્લો ફેરફાર",
+  "lang_display_due": "કુલ ચૂકવવાપાત્ર"
 }

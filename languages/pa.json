@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "ਪਿਛਲਾ ਵਿਕਰੇਤਾ ਅਕਿਰਿਆਸ਼ੀਲ ਹੈ। ਮੁੜ ਚੁਣੋ।",
   "lang_seller_short_query": "ਨਾਮ, ਕੋਡ ਜਾਂ ਬੈਜ",
   "lang_scan_badge_item": "ਵਸਤੂ ਜਾਂ ਬੈਜ ਸਕੈਨ ਕਰੋ ਜਾਂ ਵਸਤੂ ਦਾ ਨਾਮ ਲਿਖੋ",
-  "lang_scan_badge_barcode": "ਬਾਰਕੋਡ ਜਾਂ ਬੈਜ ਸਕੈਨ ਕਰੋ"
+  "lang_scan_badge_barcode": "ਬਾਰਕੋਡ ਜਾਂ ਬੈਜ ਸਕੈਨ ਕਰੋ",
+  "lang_display_basket": "ਤੁਹਾਡੀ ਟੋਕਰੀ",
+  "lang_display_offline": "ਡਿਸਪਲੇ ਦਾ ਸੰਪਰਕ ਟੁੱਟ ਗਿਆ",
+  "lang_display_wait": "ਕੈਸ਼ੀਅਰ ਨਾਲ ਕੁੱਲ ਰਕਮ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ।",
+  "lang_display_latest": "ਆਖਰੀ ਬਦਲਾਅ",
+  "lang_display_due": "ਕੁੱਲ ਦੇਣਯੋਗ"
 }

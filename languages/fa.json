@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "فروشنده قبلی غیرفعال است. دوباره انتخاب کنید.",
   "lang_seller_short_query": "نام، کد یا کارت",
   "lang_scan_badge_item": "کالا یا کارت را اسکن کنید یا نام کالا را بنویسید",
-  "lang_scan_badge_barcode": "بارکد یا کارت را اسکن کنید"
+  "lang_scan_badge_barcode": "بارکد یا کارت را اسکن کنید",
+  "lang_display_basket": "سبد شما",
+  "lang_display_offline": "ارتباط نمایشگر قطع شد",
+  "lang_display_wait": "لطفاً مبلغ را با صندوقدار بررسی کنید.",
+  "lang_display_latest": "آخرین تغییر",
+  "lang_display_due": "مبلغ قابل پرداخت"
 }

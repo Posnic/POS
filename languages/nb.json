@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Forrige selger er inaktiv. Velg på nytt.",
   "lang_seller_short_query": "Navn, kode eller kort",
   "lang_scan_badge_item": "Skann vare eller kort, eller skriv varenavn",
-  "lang_scan_badge_barcode": "Skann strekkode eller kort"
+  "lang_scan_badge_barcode": "Skann strekkode eller kort",
+  "lang_display_basket": "Din handlekurv",
+  "lang_display_offline": "Skjermen er frakoblet",
+  "lang_display_wait": "Sjekk totalen med kasseoperatøren.",
+  "lang_display_latest": "Siste endring",
+  "lang_display_due": "Å betale"
 }

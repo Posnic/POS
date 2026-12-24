@@ -6364,5 +6364,10 @@
   "lang_seller_inactive": "पिछला विक्रेता निष्क्रिय है। फिर चुनें।",
   "lang_seller_short_query": "नाम, कोड या बैज",
   "lang_scan_badge_item": "सामान या बैज स्कैन करें या सामान का नाम लिखें",
-  "lang_scan_badge_barcode": "बारकोड या बैज स्कैन करें"
+  "lang_scan_badge_barcode": "बारकोड या बैज स्कैन करें",
+  "lang_display_basket": "आपकी टोकरी",
+  "lang_display_offline": "डिस्प्ले का कनेक्शन टूट गया",
+  "lang_display_wait": "कैशियर से कुल राशि की पुष्टि करें।",
+  "lang_display_latest": "पिछला बदलाव",
+  "lang_display_due": "कुल देय"
 }

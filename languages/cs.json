@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Předchozí prodejce je neaktivní. Vyberte znovu.",
   "lang_seller_short_query": "Jméno, kód nebo průkaz",
   "lang_scan_badge_item": "Načtěte zboží nebo průkaz nebo zadejte název zboží",
-  "lang_scan_badge_barcode": "Načtěte čárový kód nebo průkaz"
+  "lang_scan_badge_barcode": "Načtěte čárový kód nebo průkaz",
+  "lang_display_basket": "Váš košík",
+  "lang_display_offline": "Displej odpojen",
+  "lang_display_wait": "Ověřte částku u pokladní.",
+  "lang_display_latest": "Poslední změna",
+  "lang_display_due": "K úhradě"
 }

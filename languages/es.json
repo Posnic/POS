@@ -6376,5 +6376,10 @@
   "lang_seller_inactive": "Vendedor anterior inactivo. Elige de nuevo.",
   "lang_seller_short_query": "Nombre, código o credencial",
   "lang_scan_badge_item": "Escanea un producto o una credencial, o escribe el nombre del producto",
-  "lang_scan_badge_barcode": "Escanea un código de barras o una credencial"
+  "lang_scan_badge_barcode": "Escanea un código de barras o una credencial",
+  "lang_display_basket": "Tu cesta",
+  "lang_display_offline": "Pantalla desconectada",
+  "lang_display_wait": "Confirma el total con el personal de caja.",
+  "lang_display_latest": "Último cambio",
+  "lang_display_due": "Total a pagar"
 }

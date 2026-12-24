@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Vânzătorul anterior este inactiv. Alege din nou.",
   "lang_seller_short_query": "Nume, cod sau ecuson",
   "lang_scan_badge_item": "Scanează produsul sau ecusonul ori scrie numele produsului",
-  "lang_scan_badge_barcode": "Scanează codul de bare sau ecusonul"
+  "lang_scan_badge_barcode": "Scanează codul de bare sau ecusonul",
+  "lang_display_basket": "Coșul dvs.",
+  "lang_display_offline": "Ecran deconectat",
+  "lang_display_wait": "Verificați suma cu casierul.",
+  "lang_display_latest": "Ultima modificare",
+  "lang_display_due": "Total de plată"
 }

@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "मागील विक्रेता निष्क्रिय आहे. पुन्हा निवडा.",
   "lang_seller_short_query": "नाव, कोड किंवा बॅज",
   "lang_scan_badge_item": "वस्तू किंवा बॅज स्कॅन करा किंवा वस्तूचे नाव लिहा",
-  "lang_scan_badge_barcode": "बारकोड किंवा बॅज स्कॅन करा"
+  "lang_scan_badge_barcode": "बारकोड किंवा बॅज स्कॅन करा",
+  "lang_display_basket": "तुमची टोपली",
+  "lang_display_offline": "डिस्प्लेचा संपर्क तुटला",
+  "lang_display_wait": "रोखपालाकडून एकूण रक्कम तपासा.",
+  "lang_display_latest": "शेवटचा बदल",
+  "lang_display_due": "एकूण देय"
 }

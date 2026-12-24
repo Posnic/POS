@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Edellinen myyjä ei ole aktiivinen. Valitse uudelleen.",
   "lang_seller_short_query": "Nimi, koodi tai tunniste",
   "lang_scan_badge_item": "Skannaa tuote tai tunniste tai kirjoita tuotteen nimi",
-  "lang_scan_badge_barcode": "Skannaa viivakoodi tai tunniste"
+  "lang_scan_badge_barcode": "Skannaa viivakoodi tai tunniste",
+  "lang_display_basket": "Ostoskorisi",
+  "lang_display_offline": "Näytön yhteys katkennut",
+  "lang_display_wait": "Tarkista summa kassahenkilön kanssa.",
+  "lang_display_latest": "Viimeisin muutos",
+  "lang_display_due": "Maksettavaa"
 }

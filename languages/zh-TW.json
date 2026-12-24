@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "原銷售員已停用，請重新選擇。",
   "lang_seller_short_query": "姓名、代碼或識別證",
   "lang_scan_badge_item": "掃描商品或識別證，或輸入商品名稱",
-  "lang_scan_badge_barcode": "掃描條碼或識別證"
+  "lang_scan_badge_barcode": "掃描條碼或識別證",
+  "lang_display_basket": "您的購物車",
+  "lang_display_offline": "螢幕已中斷連線",
+  "lang_display_wait": "請與收銀員確認總金額。",
+  "lang_display_latest": "上次變更",
+  "lang_display_due": "應付總額"
 }

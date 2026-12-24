@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "Penjual sebelumnya tidak aktif. Pilih lagi.",
   "lang_seller_short_query": "Nama, kode, atau kartu",
   "lang_scan_badge_item": "Pindai barang atau kartu, atau ketik nama barang",
-  "lang_scan_badge_barcode": "Pindai kode batang atau kartu"
+  "lang_scan_badge_barcode": "Pindai kode batang atau kartu",
+  "lang_display_basket": "Keranjang Anda",
+  "lang_display_offline": "Layar terputus",
+  "lang_display_wait": "Periksa total bersama kasir.",
+  "lang_display_latest": "Perubahan terakhir",
+  "lang_display_due": "Total tagihan"
 }

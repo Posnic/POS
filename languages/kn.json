@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "ಹಿಂದಿನ ಮಾರಾಟಗಾರರು ನಿಷ್ಕ್ರಿಯರಾಗಿದ್ದಾರೆ. ಮತ್ತೆ ಆಯ್ಕೆಮಾಡಿ.",
   "lang_seller_short_query": "ಹೆಸರು, ಕೋಡ್ ಅಥವಾ ಬ್ಯಾಡ್ಜ್",
   "lang_scan_badge_item": "ವಸ್ತು ಅಥವಾ ಬ್ಯಾಡ್ಜ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಅಥವಾ ವಸ್ತುವಿನ ಹೆಸರು ನಮೂದಿಸಿ",
-  "lang_scan_badge_barcode": "ಬಾರ್‌ಕೋಡ್ ಅಥವಾ ಬ್ಯಾಡ್ಜ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ"
+  "lang_scan_badge_barcode": "ಬಾರ್‌ಕೋಡ್ ಅಥವಾ ಬ್ಯಾಡ್ಜ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
+  "lang_display_basket": "ನಿಮ್ಮ ಬುಟ್ಟಿ",
+  "lang_display_offline": "ಪ್ರದರ್ಶನದ ಸಂಪರ್ಕ ಕಡಿತವಾಗಿದೆ",
+  "lang_display_wait": "ಒಟ್ಟು ಮೊತ್ತವನ್ನು ಕ್ಯಾಶಿಯರ್ ಜೊತೆ ಪರಿಶೀಲಿಸಿ.",
+  "lang_display_latest": "ಕೊನೆಯ ಬದಲಾವಣೆ",
+  "lang_display_due": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ"
 }

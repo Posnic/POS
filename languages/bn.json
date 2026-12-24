@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "আগের বিক্রেতা নিষ্ক্রিয়। আবার বাছুন।",
   "lang_seller_short_query": "নাম, কোড বা ব্যাজ",
   "lang_scan_badge_item": "পণ্য বা ব্যাজ স্ক্যান করুন বা পণ্যের নাম লিখুন",
-  "lang_scan_badge_barcode": "বারকোড বা ব্যাজ স্ক্যান করুন"
+  "lang_scan_badge_barcode": "বারকোড বা ব্যাজ স্ক্যান করুন",
+  "lang_display_basket": "আপনার ঝুড়ি",
+  "lang_display_offline": "ডিসপ্লে বিচ্ছিন্ন",
+  "lang_display_wait": "ক্যাশিয়ারের সঙ্গে মোট টাকা মিলিয়ে নিন।",
+  "lang_display_latest": "শেষ পরিবর্তন",
+  "lang_display_due": "মোট প্রদেয়"
 }

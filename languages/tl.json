@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Di-aktibo ang dating nagbebenta. Pumili muli.",
   "lang_seller_short_query": "Pangalan, code o ID",
   "lang_scan_badge_item": "I-scan ang produkto o ID o i-type ang pangalan ng produkto",
-  "lang_scan_badge_barcode": "I-scan ang barcode o ID"
+  "lang_scan_badge_barcode": "I-scan ang barcode o ID",
+  "lang_display_basket": "Iyong basket",
+  "lang_display_offline": "Nadiskonekta ang screen",
+  "lang_display_wait": "Tiyakin ang kabuuan kasama ng kahera.",
+  "lang_display_latest": "Huling pagbabago",
+  "lang_display_due": "Kabuuang babayaran"
 }

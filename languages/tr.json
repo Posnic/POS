@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "Önceki görevli etkin değil. Tekrar seçin.",
   "lang_seller_short_query": "Ad, kod veya kart",
   "lang_scan_badge_item": "Ürünü veya kartı okutun ya da ürün adını yazın",
-  "lang_scan_badge_barcode": "Barkodu veya kartı okutun"
+  "lang_scan_badge_barcode": "Barkodu veya kartı okutun",
+  "lang_display_basket": "Sepetiniz",
+  "lang_display_offline": "Ekran bağlantısı kesildi",
+  "lang_display_wait": "Toplamı kasiyerle kontrol edin.",
+  "lang_display_latest": "Son değişiklik",
+  "lang_display_due": "Ödenecek tutar"
 }

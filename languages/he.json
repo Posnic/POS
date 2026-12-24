@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "איש המכירות הקודם לא פעיל. יש לבחור שוב.",
   "lang_seller_short_query": "שם, קוד או תג",
   "lang_scan_badge_item": "סריקת פריט או תג, או הקלדת שם פריט",
-  "lang_scan_badge_barcode": "סריקת ברקוד או תג"
+  "lang_scan_badge_barcode": "סריקת ברקוד או תג",
+  "lang_display_basket": "הסל שלך",
+  "lang_display_offline": "המסך נותק",
+  "lang_display_wait": "נא לבדוק את הסכום עם הקופאי.",
+  "lang_display_latest": "שינוי אחרון",
+  "lang_display_due": "סכום לתשלום"
 }

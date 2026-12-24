@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Eelmine müüja pole aktiivne. Vali uuesti.",
   "lang_seller_short_query": "Nimi, kood või kaart",
   "lang_scan_badge_item": "Skanni kaup või kaart või sisesta kauba nimi",
-  "lang_scan_badge_barcode": "Skanni vöötkood või kaart"
+  "lang_scan_badge_barcode": "Skanni vöötkood või kaart",
+  "lang_display_basket": "Teie ostukorv",
+  "lang_display_offline": "Ekraan on lahti ühendatud",
+  "lang_display_wait": "Kontrollige summat koos kassapidajaga.",
+  "lang_display_latest": "Viimane muudatus",
+  "lang_display_due": "Tasuda"
 }

@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Предишният продавач е неактивен. Изберете отново.",
   "lang_seller_short_query": "Име, код или карта",
   "lang_scan_badge_item": "Сканирайте артикул или карта или въведете име на артикул",
-  "lang_scan_badge_barcode": "Сканирайте баркод или карта"
+  "lang_scan_badge_barcode": "Сканирайте баркод или карта",
+  "lang_display_basket": "Вашата кошница",
+  "lang_display_offline": "Екранът е изключен",
+  "lang_display_wait": "Проверете сумата с касиера.",
+  "lang_display_latest": "Последна промяна",
+  "lang_display_due": "За плащане"
 }

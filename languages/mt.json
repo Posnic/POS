@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Il-bejjiegħ preċedenti mhux attiv. Erġa’ agħżel.",
   "lang_seller_short_query": "Isem, kodiċi jew badge",
   "lang_scan_badge_item": "Skennja prodott jew badge jew ikteb isem il-prodott",
-  "lang_scan_badge_barcode": "Skennja barkowd jew badge"
+  "lang_scan_badge_barcode": "Skennja barkowd jew badge",
+  "lang_display_basket": "Il-basket tiegħek",
+  "lang_display_offline": "Skrin skonnettjat",
+  "lang_display_wait": "Iċċekkja t-total mal-kaxxier.",
+  "lang_display_latest": "L-aħħar bidla",
+  "lang_display_due": "Total dovut"
 }

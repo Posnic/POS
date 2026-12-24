@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Претходни продавац није активан. Изаберите поново.",
   "lang_seller_short_query": "Име, код или картица",
   "lang_scan_badge_item": "Скенирајте производ или картицу или упишите назив производа",
-  "lang_scan_badge_barcode": "Скенирајте бар-код или картицу"
+  "lang_scan_badge_barcode": "Скенирајте бар-код или картицу",
+  "lang_display_basket": "Ваша корпа",
+  "lang_display_offline": "Екран није повезан",
+  "lang_display_wait": "Проверите износ са касиром.",
+  "lang_display_latest": "Последња измена",
+  "lang_display_due": "За плаћање"
 }

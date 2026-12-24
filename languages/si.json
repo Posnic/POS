@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "පෙර විකුණුම්කරු අක්‍රියයි. නැවත තෝරන්න.",
   "lang_seller_short_query": "නම, කේතය හෝ ලාංඡනය",
   "lang_scan_badge_item": "භාණ්ඩය හෝ ලාංඡනය ස්කෑන් කරන්න හෝ භාණ්ඩයේ නම ලියන්න",
-  "lang_scan_badge_barcode": "තීරු කේතය හෝ ලාංඡනය ස්කෑන් කරන්න"
+  "lang_scan_badge_barcode": "තීරු කේතය හෝ ලාංඡනය ස්කෑන් කරන්න",
+  "lang_display_basket": "ඔබේ කූඩය",
+  "lang_display_offline": "තිරයේ සබඳතාව බිඳී ඇත",
+  "lang_display_wait": "මුදල් අයකැමි සමඟ එකතුව තහවුරු කරන්න.",
+  "lang_display_latest": "අවසන් වෙනස",
+  "lang_display_due": "ගෙවිය යුතු මුදල"
 }

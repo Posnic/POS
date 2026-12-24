@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Az előző eladó inaktív. Válasszon újra.",
   "lang_seller_short_query": "Név, kód vagy kártya",
   "lang_scan_badge_item": "Olvassa be a terméket vagy kártyát, vagy írja be a termék nevét",
-  "lang_scan_badge_barcode": "Olvassa be a vonalkódot vagy a kártyát"
+  "lang_scan_badge_barcode": "Olvassa be a vonalkódot vagy a kártyát",
+  "lang_display_basket": "Az Ön kosara",
+  "lang_display_offline": "A kijelző levált",
+  "lang_display_wait": "Ellenőrizze az összeget a pénztárossal.",
+  "lang_display_latest": "Utolsó módosítás",
+  "lang_display_due": "Fizetendő"
 }

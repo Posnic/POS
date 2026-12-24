@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "Прежний продавец неактивен. Выберите снова.",
   "lang_seller_short_query": "Имя, код или бейдж",
   "lang_scan_badge_item": "Отсканируйте товар или бейдж либо введите название товара",
-  "lang_scan_badge_barcode": "Отсканируйте штрихкод или бейдж"
+  "lang_scan_badge_barcode": "Отсканируйте штрихкод или бейдж",
+  "lang_display_basket": "Ваша корзина",
+  "lang_display_offline": "Экран отключён",
+  "lang_display_wait": "Уточните сумму у кассира.",
+  "lang_display_latest": "Последнее изменение",
+  "lang_display_due": "К оплате"
 }

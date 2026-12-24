@@ -189,6 +189,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             move(get('#sale-note'),tools,more);
             move(get('#hold-sale'),heading);
             move(get('.total'),foot,save);
+            move(get('#open-customer-display'),menu);
             move(get('#about-design'),menu);
             move(get('#classic'),menu);
             move(get('#shelf-photos'),menu);

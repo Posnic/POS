@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Shitësi i mëparshëm nuk është aktiv. Zgjidh përsëri.",
   "lang_seller_short_query": "Emri, kodi ose karta",
   "lang_scan_badge_item": "Skano artikullin ose kartën ose shkruaj emrin e artikullit",
-  "lang_scan_badge_barcode": "Skano barkodin ose kartën"
+  "lang_scan_badge_barcode": "Skano barkodin ose kartën",
+  "lang_display_basket": "Shporta juaj",
+  "lang_display_offline": "Ekrani u shkëput",
+  "lang_display_wait": "Kontrolloni shumën me arkëtarin.",
+  "lang_display_latest": "Ndryshimi i fundit",
+  "lang_display_due": "Për të paguar"
 }

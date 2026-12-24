@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Tá an díoltóir roimhe neamhghníomhach. Roghnaigh arís.",
   "lang_seller_short_query": "Ainm, cód nó suaitheantas",
   "lang_scan_badge_item": "Scan earra nó suaitheantas nó clóscríobh ainm an earra",
-  "lang_scan_badge_barcode": "Scan barrachód nó suaitheantas"
+  "lang_scan_badge_barcode": "Scan barrachód nó suaitheantas",
+  "lang_display_basket": "Do chiseán",
+  "lang_display_offline": "Scáileán dícheangailte",
+  "lang_display_wait": "Seiceáil an t-iomlán leis an airgeadóir.",
+  "lang_display_latest": "Athrú is déanaí",
+  "lang_display_due": "Iomlán le híoc"
 }

@@ -326,7 +326,7 @@ function copyKeyboardSale() {
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }
 function copyKeyboardPage() {
-    return src('modern/keyboard-sale.html').pipe(dest(publicDir));
+    return src(['modern/keyboard-sale.html','modern/customer-display.html']).pipe(dest(publicDir));
 }
 const buildKeyboardSale = series(copyKeyboardSale, bundleKeyboardSale);
 exports.build = series(parallel(copyRootPublicFiles, buildKeyboardSale, copyKeyboardPage, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "മുൻ വിൽപ്പനക്കാരൻ നിഷ്‌ക്രിയമാണ്. വീണ്ടും തിരഞ്ഞെടുക്കുക.",
   "lang_seller_short_query": "പേര്, കോഡ് അല്ലെങ്കിൽ ബാഡ്ജ്",
   "lang_scan_badge_item": "ഇനമോ ബാഡ്ജോ സ്കാൻ ചെയ്യുക അല്ലെങ്കിൽ ഇനത്തിന്റെ പേര് നൽകുക",
-  "lang_scan_badge_barcode": "ബാർകോഡോ ബാഡ്ജോ സ്കാൻ ചെയ്യുക"
+  "lang_scan_badge_barcode": "ബാർകോഡോ ബാഡ്ജോ സ്കാൻ ചെയ്യുക",
+  "lang_display_basket": "നിങ്ങളുടെ കൊട്ട",
+  "lang_display_offline": "ഡിസ്‌പ്ലേ ബന്ധം വിച്ഛേദിച്ചു",
+  "lang_display_wait": "ആകെ തുക കാഷ്യറുമായി പരിശോധിക്കുക.",
+  "lang_display_latest": "അവസാന മാറ്റം",
+  "lang_display_due": "നൽകേണ്ട തുക"
 }

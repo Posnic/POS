@@ -6468,5 +6468,10 @@
   "lang_seller_inactive": "Vorige verkoper inactief. Kies opnieuw.",
   "lang_seller_short_query": "Naam, code of pas",
   "lang_scan_badge_item": "Scan artikel of pas of typ de artikelnaam",
-  "lang_scan_badge_barcode": "Scan barcode of pas"
+  "lang_scan_badge_barcode": "Scan barcode of pas",
+  "lang_display_basket": "Uw winkelmand",
+  "lang_display_offline": "Scherm losgekoppeld",
+  "lang_display_wait": "Controleer het totaal met de kassamedewerker.",
+  "lang_display_latest": "Laatste wijziging",
+  "lang_display_due": "Te betalen"
 }

@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Poprzedni sprzedawca nieaktywny. Wybierz ponownie.",
   "lang_seller_short_query": "Nazwa, kod lub identyfikator",
   "lang_scan_badge_item": "Zeskanuj produkt lub identyfikator albo wpisz nazwę produktu",
-  "lang_scan_badge_barcode": "Zeskanuj kod kreskowy lub identyfikator"
+  "lang_scan_badge_barcode": "Zeskanuj kod kreskowy lub identyfikator",
+  "lang_display_basket": "Twój koszyk",
+  "lang_display_offline": "Ekran rozłączony",
+  "lang_display_wait": "Sprawdź sumę z kasjerem.",
+  "lang_display_latest": "Ostatnia zmiana",
+  "lang_display_due": "Do zapłaty"
 }

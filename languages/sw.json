@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "Muuzaji wa awali hatumiki. Chagua tena.",
   "lang_seller_short_query": "Jina, msimbo au beji",
   "lang_scan_badge_item": "Changanua bidhaa au beji au andika jina la bidhaa",
-  "lang_scan_badge_barcode": "Changanua msimbopau au beji"
+  "lang_scan_badge_barcode": "Changanua msimbopau au beji",
+  "lang_display_basket": "Kikapu chako",
+  "lang_display_offline": "Skrini imetenganishwa",
+  "lang_display_wait": "Thibitisha jumla na keshia.",
+  "lang_display_latest": "Badiliko la mwisho",
+  "lang_display_due": "Jumla ya kulipa"
 }

@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "Nhân viên trước đã ngừng hoạt động. Chọn lại.",
   "lang_seller_short_query": "Tên, mã hoặc thẻ",
   "lang_scan_badge_item": "Quét sản phẩm hoặc thẻ, hoặc nhập tên sản phẩm",
-  "lang_scan_badge_barcode": "Quét mã vạch hoặc thẻ nhân viên"
+  "lang_scan_badge_barcode": "Quét mã vạch hoặc thẻ nhân viên",
+  "lang_display_basket": "Giỏ hàng của bạn",
+  "lang_display_offline": "Màn hình mất kết nối",
+  "lang_display_wait": "Vui lòng kiểm tra tổng tiền với thu ngân.",
+  "lang_display_latest": "Thay đổi gần nhất",
+  "lang_display_due": "Tổng phải trả"
 }

@@ -6362,5 +6362,10 @@
   "lang_seller_inactive": "Vendedor anterior inativo. Escolha novamente.",
   "lang_seller_short_query": "Nome, código ou crachá",
   "lang_scan_badge_item": "Leia o item ou crachá ou digite o nome do item",
-  "lang_scan_badge_barcode": "Leia um código de barras ou crachá"
+  "lang_scan_badge_barcode": "Leia um código de barras ou crachá",
+  "lang_display_basket": "Seu carrinho",
+  "lang_display_offline": "Tela desconectada",
+  "lang_display_wait": "Confira o total com o caixa.",
+  "lang_display_latest": "Última alteração",
+  "lang_display_due": "Total a pagar"
 }

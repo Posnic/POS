@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Fyrri sölumaður óvirkur. Veldu aftur.",
   "lang_seller_short_query": "Nafn, kóði eða kort",
   "lang_scan_badge_item": "Skannaðu vöru eða kort eða sláðu inn vöruheiti",
-  "lang_scan_badge_barcode": "Skannaðu strikamerki eða kort"
+  "lang_scan_badge_barcode": "Skannaðu strikamerki eða kort",
+  "lang_display_basket": "Karfan þín",
+  "lang_display_offline": "Skjár ótengdur",
+  "lang_display_wait": "Athugaðu heildina með gjaldkera.",
+  "lang_display_latest": "Síðasta breyting",
+  "lang_display_due": "Til greiðslu"
 }

@@ -6328,5 +6328,10 @@
   "lang_seller_inactive": "अघिल्लो विक्रेता निष्क्रिय छ। फेरि छान्नुहोस्।",
   "lang_seller_short_query": "नाम, कोड वा ब्याज",
   "lang_scan_badge_item": "सामान वा ब्याज स्क्यान गर्नुहोस् वा सामानको नाम लेख्नुहोस्",
-  "lang_scan_badge_barcode": "बारकोड वा ब्याज स्क्यान गर्नुहोस्"
+  "lang_scan_badge_barcode": "बारकोड वा ब्याज स्क्यान गर्नुहोस्",
+  "lang_display_basket": "तपाईंको टोकरी",
+  "lang_display_offline": "डिस्प्ले विच्छेद भयो",
+  "lang_display_wait": "क्यासियरसँग जम्मा रकम जाँच्नुहोस्।",
+  "lang_display_latest": "पछिल्लो परिवर्तन",
+  "lang_display_due": "तिर्नुपर्ने रकम"
 }

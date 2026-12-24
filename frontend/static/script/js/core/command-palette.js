@@ -60,6 +60,17 @@
       },
     },
     {
+      name: 'Customer Display', nameKey: 'lang_customerview_title', group: 'Sales',
+      keywords: 'second screen facing till cart basket customer display',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' && aclCan('sales', 'write') &&
+          !!window.BroadcastChannel && !!window.crypto?.randomUUID;
+      },
+      run: function () {
+        window.open('keyboard-sale.html#customer-display', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),

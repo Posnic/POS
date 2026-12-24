@@ -6284,5 +6284,10 @@
   "lang_seller_inactive": "이전 담당자가 비활성 상태입니다. 다시 선택하세요.",
   "lang_seller_short_query": "이름, 코드 또는 사원증",
   "lang_scan_badge_item": "상품이나 사원증을 스캔하거나 상품명 입력",
-  "lang_scan_badge_barcode": "바코드 또는 사원증 스캔"
+  "lang_scan_badge_barcode": "바코드 또는 사원증 스캔",
+  "lang_display_basket": "장바구니",
+  "lang_display_offline": "화면 연결 끊김",
+  "lang_display_wait": "계산원과 합계 금액을 확인하세요.",
+  "lang_display_latest": "최근 변경",
+  "lang_display_due": "결제 금액"
 }

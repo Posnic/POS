@@ -6281,5 +6281,10 @@
   "lang_seller_inactive": "Föregående säljare är inaktiv. Välj igen.",
   "lang_seller_short_query": "Namn, kod eller kort",
   "lang_scan_badge_item": "Skanna vara eller kort eller skriv varunamnet",
-  "lang_scan_badge_barcode": "Skanna streckkod eller kort"
+  "lang_scan_badge_barcode": "Skanna streckkod eller kort",
+  "lang_display_basket": "Din varukorg",
+  "lang_display_offline": "Skärmen är frånkopplad",
+  "lang_display_wait": "Kontrollera totalen med kassören.",
+  "lang_display_latest": "Senaste ändringen",
+  "lang_display_due": "Att betala"
 }
