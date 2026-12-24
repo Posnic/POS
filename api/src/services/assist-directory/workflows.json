@@ -1,6 +1,8 @@
 [
   {
     "page": "lowstockitems",
+    "actionAccess": [["item", "write"], ["receiving", "write"]],
+    "readOnlyGuide": "Open Low Stock to see what’s running low in this branch.",
     "operation": "get_items_itemLowStockTable",
     "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
     "guide": "Open Low Stock to see what’s running low in this branch.\nSelect Restock beside an item to add it to your list."
