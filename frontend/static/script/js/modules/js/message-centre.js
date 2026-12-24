@@ -144,7 +144,7 @@ PosnicPro.messageCentre = {
     $("#whatsapp-template > .card").appendTo("#message_templates");
     $("#message_templates").insertAfter("#message_automatic > .card:first");
     $("#message_receipt_option").append(
-      '<p class="small text-muted">Automatic receipts use the receipt number. For a manual send, choose a saved template or write your own message.</p>' +
+      '<p class="small text-muted">The default Sales Receipt message accompanies the PDF or download link. You can edit it for one sale before sending.</p>' +
       '<button type="button" class="btn btn-link p-0" id="manage_receipt_templates"><lang class="lang_manage_whatsapp_templates">Manage WhatsApp templates</lang></button>',
     );
     $("#manage_receipt_templates").on("click", function () {
@@ -243,6 +243,7 @@ PosnicPro.messageCentre = {
     if (tab === "connection") PosnicPro.whatsapp.init();
     if (tab === "automatic") {
       PosnicPro.whatsapp.loadWhatsAppReceipt();
+      PosnicPro.whatsapp.loadTemplates();
       PosnicPro.messageCentre.loadAutomatic();
     }
     if (tab === "campaigns") PosnicPro.campaigns.load();
