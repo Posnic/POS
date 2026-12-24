@@ -488,7 +488,12 @@ test('the report register search browses 12 tills and supports partial search, a
   const source = read('frontend/static/script/js/modules/js/report_registers.js');
   w.eval(source.slice(0, source.indexOf('$(document).ready')));
   app.registerreport.registerreportTable = () => {};
-  const picker = $('#register_report_value').select2({ width: '100%' });
+  const panel = $('<dialog open class="lf-report-dialog">').appendTo('body');
+  const fields = $('<div class="lf-dialog-fields">').appendTo(panel);
+  const picker = $('#register_report_value').appendTo(fields).select2({ width: '100%', dropdownParent: panel });
+  $('<footer>').appendTo(panel);
+  const css = read('frontend/static/style/css/custom.css');
+  $('<style>').text(css.slice(css.indexOf('.lf-report-dialog .lf-entity'), css.indexOf('@container', css.indexOf('.lf-report-dialog .lf-entity')))).appendTo('head');
   storage.set('branch_id_set', 'QA');
   storage.set('RegisterId', '3');
   app.registerroot.registerLoad();
@@ -500,6 +505,12 @@ test('the report register search browses 12 tills and supports partial search, a
   const options = () => $('.select2-results__option[aria-selected]');
   open();
   assert.equal(options().length, 12);
+  // The native modal clips a floating menu beyond its bottom edge.
+  const menu = panel.children('.select2-container--open');
+  assert.equal(menu.length, 1);
+  assert.equal(menu.css('position'), 'static');
+  assert.equal(menu.find('.select2-dropdown').css('position'), 'static');
+  assert.equal(panel.find('footer').css('order'), '1');
   $('.select2-search__field').val('TER 1').trigger('input');
   assert.equal(options().length, 4);
   key(40);

@@ -8389,6 +8389,14 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 .lf-report-dialog .lf-entity .autocomplete-suggestions {position:static!important; width:100%!important; max-height:160px!important; overflow-y:auto;}
 .lf-report-dialog .lf-dialog-fields > :only-child,
 .lf-report-dialog .lf-dialog-fields:has(.single-branch-filter) > :first-child {grid-column:1/-1;}
+/* Keep the register results in the modal's scrollable layout, above Done.
+   Select2 otherwise absolutely positions the list beyond the dialog edge. */
+.lf-report-dialog[open]:has(#register_report_value) {display:grid; grid-template-columns:minmax(0,1fr);}
+.lf-report-dialog:has(#register_report_value) > footer {order:1;}
+.lf-report-dialog:has(#register_report_value) > .select2-container--open,
+.lf-report-dialog:has(#register_report_value) > .select2-container--open .select2-dropdown {
+    position:static!important; display:block; width:100%!important;
+}
 @container report-header (max-width: 420px) {
     :is(#customerreport_new,#userreport_new,#supplierreport_new,#returnreceivingreport_new) .report-export-host > :has(> .page-title) {flex-basis:100%;}
 }
