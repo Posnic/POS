@@ -431,6 +431,48 @@
     const saved = Math.round(retail * scale) - Math.round(total * scale);
     return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / scale } : null;
   }
+  // Share only the sale-time comparison. A reprint must never use today's catalog price.
+  function saleSavings(sale, enabled, digits) {
+    if (!enabled || !sale || (sale.sale_process && !['Add', 'Edit'].includes(sale.sale_process)))
+      return null;
+    return savings({
+      print_savings: enabled,
+      items: sale.items,
+      items_return: sale.items_return,
+      transferred_bill: sale.transferred_bill,
+      items_total: sale.sales_total ?? sale.items_total ?? sale.grand_total,
+      currencyDigits: digits,
+    });
+  }
+
+  function savingsText(summary, money, label, sale) {
+    if (!summary) return '';
+    const highlight = label('lang_receipt_you_saved', 'You saved') + ' ' + money(summary.saved);
+    const total =
+      label('lang_total', 'Total') +
+      ' ' +
+      money(sale.sales_total ?? sale.items_total ?? sale.grand_total);
+    const lines = summary.rows.map(
+      (row, i) =>
+        (sale.items[i].item_quantity ?? sale.items[i].quantity) +
+        ' × ' +
+        String(row.name).replace(/\s+/g, ' ').trim() +
+        '\n' +
+        label('lang_mrp', 'MRP') +
+        ' ' +
+        money(row.mrp) +
+        '  ·  ' +
+        label('lang_price_title', 'Price') +
+        ' ' +
+        money(row.price)
+    );
+    // Leave room for the invoice number and download URL in a document caption.
+    // Never truncate a price. The full comparison is always in the PDF.
+    const totals = total + '\n' + highlight;
+    const text = lines.join('\n') + '\n\n' + totals;
+    return text.length <= 740 ? text : totals;
+  }
+
   function savingsHtml(data, translate, money, escape) {
     const summary = savings(data);
     if (!summary) return '';
@@ -440,6 +482,8 @@
       label('lang_mrp', 'MRP'),
       label('lang_price_title', 'Price'),
     ];
+    // On narrow rolls keep the currency symbol with its amount when it fits.
+    const compactMoney = (value) => String(money(value)).replace(/ /g, '&nbsp;');
     const row = (cells, tag) =>
       '<tr>' +
       cells
@@ -449,7 +493,11 @@
             tag +
             ' style="text-align:' +
             (i ? 'right' : 'left') +
-            ';padding:2px;overflow-wrap:anywhere">' +
+            ';padding:2px;overflow-wrap:anywhere' +
+            (i && tag === 'td'
+              ? ';font-size:90%!important;padding:2px 0!important;white-space:normal!important;font-variant-numeric:tabular-nums'
+              : '') +
+            '">' +
             cell +
             '</' +
             tag +
@@ -463,9 +511,11 @@
       row(heading, 'th') +
       '</thead><tbody>' +
       summary.rows
-        .map((line) => row([escape(line.name), money(line.mrp), money(line.price)], 'td'))
+        .map((line) =>
+          row([escape(line.name), compactMoney(line.mrp), compactMoney(line.price)], 'td')
+        )
         .join('') +
-      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
+      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;margin-top:4px;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
       label('lang_receipt_you_saved', 'You saved') +
       ' ' +
       money(summary.saved) +
@@ -475,6 +525,8 @@
   return {
     savings,
     savingsHtml,
+    saleSavings,
+    savingsText,
     optionalStoreText: optionalStoreText,
     storeAddress: storeAddress,
     numberLocale: numberLocale,
