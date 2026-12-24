@@ -49,7 +49,7 @@ module.exports=async(page,{db},reload=false)=>{
         await page.click('#key-action');
         await page.keyboard.type('hold');
         await page.keyboard.press('Enter');
-        assert.equal(await page.$eval('#key-action',el=>el.value),'F4');
+        assert.equal(await page.$eval('#key-action',el=>el.textContent),'Hold sale');
         await page.focus('#key-choice');
         const remapped=async()=>{
             await page.keyboard.down('Alt');

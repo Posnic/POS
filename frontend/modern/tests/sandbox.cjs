@@ -118,6 +118,19 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--hold-permissions')){
+            await page.waitForSelector('.keyboard-sale');
+            const deniedRead=process.argv.includes('--write-only');
+            assert.equal(!!await page.$('#parked'),!deniedRead);
+            assert.equal(!!await page.$('#hold-sale'),!deniedRead);
+            const result=await page.evaluate(expectedBranch=>new Promise(resolve=>window.PosnicPro.get({
+                url:'sales/getLatestSales',data:{type:'hold',search:'Guest',expectedBranch},quietStatuses:[403]
+            },()=>resolve(200),xhr=>resolve(xhr.status))),deniedRead?session.branch:'000000000000000000000000');
+            assert.equal(result,403);
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            console.log(deniedRead?'Write-only parked search denied':'Changed branch parked search denied');
+            return;
+        }
         if(limit || denied || quickEditOff || process.argv.includes('--line-discount')){
             await page.waitForSelector('.keyboard-sale');
             await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || quickEditOff});
