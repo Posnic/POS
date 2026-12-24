@@ -761,6 +761,7 @@ PosnicPro.settings = {
                         first_run_decided: PosnicPro.features.keepFirstRunFlag(response.data, 'first_run_decided')
                     };
                     PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                    PosnicPro.sales?.syncSalesperson?.();
                     PosnicPro.shiftWidget.applyEnabled();
                     
                     let branchRecord = [];
@@ -1178,6 +1179,7 @@ PosnicPro.settings = {
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(data, 'first_run_decided')
                 };
                 PosnicPro.local.set('general_settings', JSON.stringify(generalSettings));
+                PosnicPro.sales?.syncSalesperson?.();
                 PosnicPro.shiftWidget.applyEnabled();
                 PosnicPro.settings.applyModuleNav();
                 
@@ -2338,6 +2340,7 @@ if ($wrapper.length) {
                     general.first_run_done = PosnicPro.features.keepFirstRunFlag();
                     general.first_run_decided = PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided');
                     PosnicPro.local.set('general_settings', JSON.stringify(general));
+                    PosnicPro.sales?.syncSalesperson?.();
                     var tableNow = general.table_options ? 'enable' : 'disable';
                     PosnicPro.local.set('table_options', tableNow);
                     PosnicPro.applyKotVisibility(general.table_options);
@@ -6281,6 +6284,7 @@ PosnicPro.features = {
                         if (b[k] === undefined && d[k] !== undefined) { b[k] = d[k] === true || d[k] === 'true'; }
                     });
                     PosnicPro.local.set('general_settings', JSON.stringify(b));
+                    PosnicPro.sales?.syncSalesperson?.();
                     PosnicPro.features._fetchingGate = false;
                     PosnicPro.features.maybeShowIntro();
                 }, function () {
@@ -6942,6 +6946,7 @@ PosnicPro.features = {
                 PosnicPro.features._savedIntro = true;
                 PosnicPro.features._decided = true;
                 PosnicPro.local.set('general_settings', JSON.stringify(blob));
+                PosnicPro.sales?.syncSalesperson?.();
                 if (PosnicPro.settings && PosnicPro.settings.applyModuleNav) { PosnicPro.settings.applyModuleNav(); }
                 else if (PosnicPro.applyModuleSidebar) { PosnicPro.applyModuleSidebar(); }
                 /* Read before the branch below clears it, because where this
