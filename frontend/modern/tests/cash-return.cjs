@@ -105,12 +105,49 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);
         await key('Tab');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
+        if(i===1){
+            // Drop only the second response after the real server has committed.
+            // Also fail the first history read. Neither action may repeat the POST.
+            await page.evaluate(()=>{
+                const post=window.PosnicPro.post;
+                let dropped=false;
+                window.PosnicPro.post=function(params,done,fail){
+                    if(params.url==='sales/keyboard-return' && !dropped){
+                        dropped=true;
+                        return post.call(this,params,()=>fail({status:0}),fail);
+                    }
+                    if(dropped && params.url==='sales/keyboard-return-review'){
+                        window.PosnicPro.post=post;
+                        return fail({status:0});
+                    }
+                    return post.call(this,params,done,fail);
+                };
+            });
+        }
         await key('Enter');
+        if(i===1){
+            const unsettled=()=>page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Check refund history' &&
+                document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+            await unsettled();
+            await capture('unconfirmed');
+            for(let n=0;n<2;n++){
+                await page.focus('#refund .primary');
+                await key('Enter');
+                if(!n)await unsettled();
+            }
+        }
         await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
             document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
         assert.equal(attempts.length,i*2+1);
         assert.equal(await request(write,attempts.at(-1)),409);
         const current=await sales.findOne({_id:sale._id});
+        const transaction=current.return_refund_transactions.at(-1);
+        assert.equal(transaction.till_request_id,attempts.at(-1).requestId);
+        assert.ok(await page.$eval('#refund section',(el,id)=>el.textContent.includes(id),transaction.return_id));
+        if(i===1){
+            await capture('recovered');
+            console.log('STATE second identical refund recovered by exact reference after lost reply and failed read');
+        }
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));
         assert.equal(await stock(),before-2+i);

@@ -34,6 +34,31 @@ module.exports = async function tillCashReturn(req, res, context) {
     amount: row.amount,
   }));
   const info = { id: String(sale._id), number: sale.sales_id, revision, history };
+  // Identical partial refunds are valid. A matching amount or a new history
+  // entry alone does not establish that this particular request was saved.
+  if (operation === 'review' && input.checkRequest !== undefined) {
+    if (byNumber || !validId(input.checkRequest) || input.lines !== undefined)
+      return res.sendStatus(400);
+    const hits = (sale.return_refund_transactions || []).filter(
+      (row) =>
+        row.till_request_id === input.checkRequest && String(row.created_by) === input.expectedUser
+    );
+    const hit = hits.length === 1 && hits[0];
+    const verified =
+      hit &&
+      !sale.refund_reconciliation_pending &&
+      !sale.return_refund_lock &&
+      !sale.register_review_required &&
+      String(hit.cashregister_id || '') === String(register?._id || '') &&
+      (sale.currencyCode || sale.currency_code) === input.currency &&
+      sale.currencyDigits === input.digits &&
+      sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
+    return res.json({
+      ...info,
+      unavailable: true,
+      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount } } : {}),
+    });
+  }
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
   const available = new Map(rows.map((line) => [key(line), line]));
@@ -118,10 +143,13 @@ module.exports = async function tillCashReturn(req, res, context) {
       ...info,
       amount: quote.return_amount,
       confirm: quote.return_amount,
+      requestId: new ObjectId().toHexString(),
       selected: quote.items,
     });
   }
-  if (operation !== 'record' || input.confirm !== quote.return_amount) return res.sendStatus(409);
+  if (operation !== 'record' || input.confirm !== quote.return_amount || !validId(input.requestId))
+    return res.sendStatus(409);
+  req.tillReturnRequestId = input.requestId;
   // Retain the native permission, register, stock, audit and stale-write checks.
   req.body = payload;
   req.assistExpectedRefund = quote.return_amount;

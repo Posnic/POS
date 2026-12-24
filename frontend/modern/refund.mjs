@@ -206,7 +206,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         lock(true);
         try {
             const uncertainWallet=checkOnly&&review?.wallet;
-            review=await client.review(number?{number}:{id:saved._id});
+            const checkRequest=checkOnly && client.cashOnly && command?.requestId;
+            review=await client.review(number?{number}:{id:saved._id,...(checkRequest?{checkRequest}:{})});
+            if(checkRequest && review.recorded && review.recorded.return_amount===command.confirm){
+                const result=review.recorded;
+                show('done',t('lang_modern_refund_recorded','Refund recorded.'));
+                summary(result.return_id,result.return_amount);
+                recorded?.(saved,result);
+                refresh();
+                return;
+            }
             if(number){
                 saved={_id:review.id,sale_number:review.number};
                 get('h2').textContent=title+' · ';
@@ -229,6 +238,11 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             if(checkOnly || review.unavailable) {
                 if(uncertainWallet)review.wallet=true;
                 const pending=!checkOnly&&review.walletPending;
+                if(checkRequest){
+                    show('unknown',unknownMessage(),t('lang_modern_check_refund','Check refund history'));
+                    history(review);
+                    return;
+                }
                 show('history',checkOnly?unknownMessage():
                     pending?t('lang_wallet_return_pending','Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.'):
                     review.complete?t('lang_refunded','Refunded'):
@@ -256,6 +270,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 lookup(number);
                 alert.textContent=error.status===404?t('lang_modern_return_missing','Check the receipt number and branch.'):
                     t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.');
+                return;
+            }
+            if(checkOnly && client.cashOnly){
+                show('unknown',unknownMessage(),t('lang_modern_check_refund','Check refund history'));
                 return;
             }
             show('error',t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
@@ -312,7 +330,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 return;
             }
             if(!result.confirm) { await load(); return; }
-            command={...input,confirm:result.confirm};
+            command={...input,confirm:result.confirm,...(client.cashOnly?{requestId:result.requestId}:{})};
             show('confirm',result.allocation?.Wallet>0?
                 t('lang_wallet_return_confirm','Recording this refund credits the original customer wallet. Check the amounts before continuing.'):
                 result.manualCard?
