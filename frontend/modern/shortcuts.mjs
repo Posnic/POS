@@ -1,3 +1,5 @@
+import { searchableChoice } from './searchable-choice.mjs';
+
 // Only expose actions implemented by this register. The shared profile also
 // checks conflicts with other pages without disclosing their labels.
 const standardActions = [
@@ -45,14 +47,22 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         </div>
         <div id="key-editor" hidden>
           <p></p>
-          <label>Action<select id="key-action"></select></label>
+          <div class="sale-choice">
+            <label></label>
+            <button type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+            <section hidden>
+              <input type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
+              <div role="listbox"></div>
+              <div role="status"></div>
+            </section>
+          </div>
           <label>New shortcut<input id="key-choice" readonly placeholder="Press keys" aria-describedby="key-message"></label>
           <p id="key-message" role="status"></p>
           <footer><button id="key-save" class="primary">Save</button><button id="key-reset">Restore default</button></footer>
           <button id="key-back">Back to shortcuts</button>
         </div>`;
     root.append(guide);
-    const editor = get('#key-editor'), select = get('#key-action'), choice = get('#key-choice');
+    const editor = get('#key-editor'), choice = get('#key-choice');
     const save = get('#key-save'), reset = get('#key-reset'), message = get('#key-message');
     const trigger = get('#open-guide');
     const title=t('lang_shortcut_title','Shortcuts');
@@ -65,8 +75,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         ? t('lang_modern_keys_enter','Edit quantity opens the current amount. Enter saves it.')
         : t('lang_modern_keys_adjust','For quantity, use ↑ or ↓, then Enter to return to search.');
     get('#edit-keys').textContent=editTitle;
-    get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device, in both layouts.');
-    select.parentNode.firstChild.nodeValue=t('lang_action','Action');
+    get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device.');
+    const select=searchableChoice(get('.sale-choice'),{
+        id:'key-action',on,t,label:t('lang_action','Action'),changed:prepare
+    });
     choice.parentNode.firstChild.nodeValue=t('lang_modern_keys_new','New shortcut');
     choice.placeholder=t('lang_modern_keys_press','Press keys');
     choice.dir='ltr';
@@ -145,8 +157,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             : normalHelp;
         refresh();
         edit(false);
-        select.replaceChildren();
-        for (const [id,label] of actions) if (keys().has(id) || (keyboard?.active() && keyboard.defaults.has(id))) select.add(new Option(label,id));
+        const map=keys();
+        select.set(actions.filter(([id])=>map.has(id) || (keyboard?.active() && keyboard.defaults.has(id))));
         guide.showModal();
     }
     function describe(label) {
@@ -181,25 +193,6 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         select.focus();
     });
     on(get('#key-back'),'click',() => { edit(false); get('#edit-keys').focus(); });
-    on(select,'change',prepare);
-    // A closed customizable select opens its picker on arrows in Chromium.
-    // Keep the native till's single-key selection, but leave the open picker,
-    // Alt+Arrow and non-customizable selects to the browser.
-    on(select,'keydown',event=>{
-        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-            !['Home','End','ArrowUp','ArrowDown'].includes(event.key) ||
-            getComputedStyle(select).appearance!=='base-select' || select.matches(':open')) return;
-        const last=select.options.length-1;
-        if (last<0) return;
-        event.preventDefault();
-        const step=event.key==='ArrowUp' ? -1 : 1;
-        const index=event.key==='Home' ? 0 : event.key==='End' ? last :
-            Math.max(0,Math.min(last,select.selectedIndex+step));
-        if (select.selectedIndex!==index) {
-            select.selectedIndex=index;
-            select.dispatchEvent(new Event('change',{bubbles:true}));
-        }
-    });
     on(save,'click',() => store(choice.value));
     on(reset,'click',() => store(null));
     on(choice,'keydown',e => {
