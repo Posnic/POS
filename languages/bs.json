@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Prethodna poslovnica nije dostupna. Odaberite drugu.",
+  "lang_login_branches_loading": "Učitavanje...",
+  "lang_login_branches_retry": "Ne mogu učitati grane - pokušajte ponovo.",
+  "lang_login_no_branches": "Nema dostupnih poslovnica. Zatražite pristup od administratora pa osvježite stranicu.",
   "lang_modern_layout": "Moderni",
   "lang_sl_box": "Okvir",
   "lang_sl_custom_rows": "Redovi etikete",

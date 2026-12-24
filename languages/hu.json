@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Az előző üzlet nem érhető el. Válasszon másikat.",
+  "lang_login_branches_loading": "Betöltés...",
+  "lang_login_branches_retry": "Nem sikerült betölteni az ágakat - próbálkozzon újra.",
+  "lang_login_no_branches": "Nincs elérhető üzlet. Kérjen hozzáférést a rendszergazdától, majd frissítse az oldalt.",
   "lang_modern_layout": "Modern",
   "lang_sl_box": "Keret",
   "lang_sl_custom_rows": "Címkesorok",

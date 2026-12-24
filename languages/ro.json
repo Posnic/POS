@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Sucursala anterioară nu este disponibilă. Alegeți alta.",
+  "lang_login_branches_loading": "Se încarcă...",
+  "lang_login_branches_retry": "Nu am putut încărca ramurile - încercați din nou.",
+  "lang_login_no_branches": "Nu există sucursale disponibile. Cereți acces administratorului și reîmprospătați pagina.",
   "lang_modern_layout": "Modern",
   "lang_sl_box": "Chenar",
   "lang_sl_custom_rows": "Rândurile etichetei",

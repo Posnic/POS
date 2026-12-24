@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "మునుపటి శాఖ అందుబాటులో లేదు. మరొకటి ఎంచుకోండి.",
+  "lang_login_branches_loading": "లోడ్ అవుతోంది…",
+  "lang_login_branches_retry": "శాఖలను లోడ్ చేయలేకపోయాం - మళ్లీ ప్రయత్నించండి.",
+  "lang_login_no_branches": "ఏ శాఖా అందుబాటులో లేదు. నిర్వాహకుడి అనుమతి పొంది పేజీని రిఫ్రెష్ చేయండి.",
   "lang_modern_layout": "ఆధునికం",
   "lang_sl_box": "అంచు",
   "lang_sl_custom_rows": "లేబుల్ వరుసలు",

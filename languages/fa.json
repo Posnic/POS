@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "شعبه قبلی در دسترس نیست. شعبه دیگری انتخاب کنید.",
+  "lang_login_branches_loading": "در حال بارگیری...",
+  "lang_login_branches_retry": "نتوانست شاخه ها را بارگیری کند - دوباره امتحان کنید.",
+  "lang_login_no_branches": "هیچ شعبه‌ای در دسترس نیست. از مدیر دسترسی بگیرید و صفحه را تازه کنید.",
   "lang_modern_layout": "مدرن",
   "lang_sl_box": "کادر",
   "lang_sl_custom_rows": "ردیف‌های برچسب",

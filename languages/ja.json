@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "前の店舗は利用できません。別の店舗を選択してください。",
+  "lang_login_branches_loading": "読み込み中...",
+  "lang_login_branches_retry": "ブランチを読み込めませんでした。もう一度試してください。",
+  "lang_login_no_branches": "利用できる店舗がありません。管理者にアクセス権を依頼し、ページを更新してください。",
   "lang_modern_layout": "モダン",
   "lang_sl_box": "枠線",
   "lang_sl_custom_rows": "ラベルの行を編集",

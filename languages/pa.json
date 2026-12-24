@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "ਪਿਛਲੀ ਸ਼ਾਖਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਕੋਈ ਹੋਰ ਚੁਣੋ।",
+  "lang_login_branches_loading": "ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ...",
+  "lang_login_branches_retry": "ਸ਼ਾਖਾਵਾਂ ਨੂੰ ਲੋਡ ਨਹੀਂ ਕਰ ਸਕਿਆ - ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ.",
+  "lang_login_no_branches": "ਕੋਈ ਸ਼ਾਖਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਪ੍ਰਬੰਧਕ ਤੋਂ ਪਹੁੰਚ ਲੈ ਕੇ ਪੰਨਾ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ।",
   "lang_modern_layout": "ਆਧੁਨਿਕ",
   "lang_sl_box": "ਕਿਨਾਰਾ",
   "lang_sl_custom_rows": "ਲੇਬਲ ਦੀਆਂ ਕਤਾਰਾਂ",
