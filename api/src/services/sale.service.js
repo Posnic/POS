@@ -407,6 +407,7 @@ const processSale = async (
     let existingSale = null;
     let resumingParked = false;
     let paymentBranch;
+    let pendingCounterOrder = false;
     let settlement;
     if (id !== '') {
       existingSale = await salesRepository.getById(id);
@@ -414,11 +415,14 @@ const processSale = async (
         resumingParked =
           existingSale.sale_process === 'Hold' &&
           existingSale.billing_transaction_id?.startsWith('assist-hold-');
-        if (
-          resumingParked ||
-          (['Hold', 'KOT'].includes(existingSale.sale_process) &&
-            existingSale.payment_status === 'Unpaid')
-        ) {
+        // The general checkout endpoint records an unpaid counter order as
+        // Add, then Edit. Only the dedicated hold route records Hold.
+        pendingCounterOrder =
+          existingSale.payment_status === 'Unpaid' &&
+          (['Hold', 'KOT'].includes(existingSale.sale_process) ||
+            (Boolean(existingSale.cashregister_id) &&
+              ['Add', 'Edit'].includes(existingSale.sale_process)));
+        if (resumingParked || pendingCounterOrder) {
           const message = await registerRepository.checkParkedAttempt({
             saleId: id,
             registerId: existingSale.get?.('parked_checkout_locks')?.length
@@ -1451,11 +1455,7 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
-    const deferredPayment =
-      settlingTheBill &&
-      existingSale.payment_status === 'Unpaid' &&
-      ['Hold', 'KOT'].includes(existingSale.sale_process) &&
-      !resumingParked;
+    const deferredPayment = settlingTheBill && pendingCounterOrder && !resumingParked;
     if (
       deferredPayment &&
       !data.register_id &&
