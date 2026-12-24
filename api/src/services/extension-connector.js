@@ -58,6 +58,7 @@ async function requestConnector({
   scope,
   actor,
   input,
+  db,
   load = configuration,
   fetcher = fetch,
 }) {
@@ -77,37 +78,55 @@ async function requestConnector({
     branchId = String(scope.branchId);
   if (![license, branchId, actor.userId].every((v) => /^[a-f0-9]{24}$/.test(v || '')))
     fail('extension_connector_scope_invalid');
-  const grants = (await load()).filter(
-    (grant) =>
-      grant.enabled === true &&
-      grant.extensionId === descriptor.id &&
-      grant.license === license &&
-      grant.branchId === branchId &&
-      grant.packageDigest === descriptor.packageDigest
-  );
-  if (grants.length !== 1) fail('extension_connector_not_provisioned', 503);
-  const grant = grants[0];
-  // A connector is a separately supervised local service, not a general HTTP
-  // proxy. Remote service access belongs inside that isolated connector.
-  let endpoint;
-  try {
-    endpoint = new URL(grant.endpoint);
-  } catch {
-    fail('extension_connector_configuration_invalid', 503);
+  let endpoint, secret;
+  if (process.env.POSNIC_EXTENSION_GRANT_KEK !== undefined) {
+    try {
+      const store = require('./extension-grants').grants(
+        db,
+        Buffer.from(process.env.POSNIC_EXTENSION_GRANT_KEK, 'base64')
+      );
+      ({ endpoint, secret } = await store.resolve({
+        extensionId: descriptor.id,
+        license,
+        branchId,
+        packageDigest: descriptor.packageDigest,
+      }));
+    } catch {
+      fail('extension_connector_not_provisioned', 503);
+    }
+  } else {
+    const grants = (await load()).filter(
+      (grant) =>
+        grant.enabled === true &&
+        grant.extensionId === descriptor.id &&
+        grant.license === license &&
+        grant.branchId === branchId &&
+        grant.packageDigest === descriptor.packageDigest
+    );
+    if (grants.length !== 1) fail('extension_connector_not_provisioned', 503);
+    const grant = grants[0];
+    // A connector is a separately supervised local service, not a general HTTP
+    // proxy. Remote service access belongs inside that isolated connector.
+
+    try {
+      endpoint = new URL(grant.endpoint);
+    } catch {
+      fail('extension_connector_configuration_invalid', 503);
+    }
+    if (
+      endpoint.protocol !== 'http:' ||
+      endpoint.hostname !== '127.0.0.1' ||
+      !endpoint.port ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      endpoint.pathname !== '/v1/requests' ||
+      !path.isAbsolute(grant.secretFile || '')
+    )
+      fail('extension_connector_configuration_invalid', 503);
+    secret = await fs.readFile(grant.secretFile);
   }
-  if (
-    endpoint.protocol !== 'http:' ||
-    endpoint.hostname !== '127.0.0.1' ||
-    !endpoint.port ||
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.search ||
-    endpoint.hash ||
-    endpoint.pathname !== '/v1/requests' ||
-    !path.isAbsolute(grant.secretFile || '')
-  )
-    fail('extension_connector_configuration_invalid', 503);
-  const secret = await fs.readFile(grant.secretFile);
   if (secret.length < 32 || secret.length > 256)
     fail('extension_connector_configuration_invalid', 503);
   const body = JSON.stringify({
