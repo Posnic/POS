@@ -13,7 +13,7 @@
                     <li class="list-inline-item"><button type="button" id="posnic-mobile-search" class="global-search-trigger" aria-label="Search anything in POSNIC" data-t-aria-label="lang_search_anything_in_posnic" aria-haspopup="dialog"><i class="feather icon-search" aria-hidden="true"></i></button></li>
                     <li class="list-inline-item">
                         <div class="topbar-toggle-icon">
-                            <a class="topbar-toggle-hamburger" href="javascript:void(0)">
+                            <a class="topbar-toggle-hamburger" aria-label="Options" data-t-aria-label="lang_options" href="javascript:void(0)">
                                 <img src="static/images/svg-icon/horizontal.svg"
                                     class="img-fluid menu-hamburger-horizontal" alt="horizontal" loading="lazy" decoding="async">
                                 <img src="static/images/svg-icon/verticle.svg" class="img-fluid menu-hamburger-vertical"
@@ -23,7 +23,7 @@
                     </li>
                     <li class="list-inline-item">
                         <div class="menubar">
-                            <a class="menu-hamburger" href="javascript:void(0)">
+                            <a class="menu-hamburger" aria-label="Menu" data-t-aria-label="lang_menu" href="javascript:void(0)">
                                 <img src="static/images/svg-icon/menu.svg" class="img-fluid menu-hamburger-collapse"
                                     alt="collapse" loading="lazy" decoding="async">
                                 <img src="static/images/svg-icon/close.svg" class="img-fluid menu-hamburger-close"
@@ -57,7 +57,7 @@
                 <ul class="list-inline mb-0">
                     <li class="list-inline-item">
                         <div class="menubar">
-                            <a class="menu-hamburger" href="javascript:void(0)">
+                            <a class="menu-hamburger" aria-label="Menu" data-t-aria-label="lang_menu" href="javascript:void(0)">
                                 <img src="static/images/svg-icon/menu.svg" class="img-fluid menu-hamburger-collapse"
                                     alt="menu" loading="lazy" decoding="async">
                                 <img src="static/images/svg-icon/horizontal.svg" class="img-fluid menu-hamburger-close"
@@ -72,8 +72,13 @@
                                 <i class="feather icon-plus mr-2"></i>
                                 <lang class="lang_nav_add">Add</lang>
                             </button>
-                            <div class="dropdown-menu" aria-labelledby="dropdownMenuButton"
+                            <div id="header_add_list" class="dropdown-menu" aria-labelledby="dropdownMenuButton"
                                 style="position: absolute; will-change: transform; top: 0px; left: 0px; transform: translate3d(0px, 36px, 0px);">
+                                <div class="add-filter">
+                                    <input type="search" id="header_add_search" class="form-control" autocomplete="off"
+                                        aria-label="Search" data-t-aria-label="lang_search" placeholder="Search" data-t-placeholder="lang_search">
+                                </div>
+                                <div id="header_add_empty" class="px-3 py-2" role="status" hidden><lang class="lang_no_matches">No matches.</lang></div>
                                 <a class="dropdown-item sales_new_shortcut" data-module="sales" data-access="write"
                                     href="#/sales/new">
                                     <lang class="lang_newsale_title">Sale</lang>
@@ -134,7 +139,15 @@
                                 <span id="header_current_branch" style="display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;white-space:nowrap"></span>
                             </button>
                             <div class="dropdown-menu dropdown-menu-right" id="header_branch_list"
-                                aria-labelledby="header_branch_button" style="max-height:320px;overflow-y:auto;max-width:360px"></div>
+                                aria-labelledby="header_branch_button">
+                                <div class="branch-filter">
+                                    <input type="search" id="header_branch_search" class="form-control" autocomplete="off"
+                                        aria-label="Switch branch" data-t-aria-label="lang_switch_branch" aria-controls="header_branch_options"
+                                        placeholder="Search" data-t-placeholder="lang_search">
+                                </div>
+                                <div id="header_branch_options"></div>
+                                <div id="header_branch_empty" class="px-3 py-2" role="status" hidden><lang class="lang_no_matches">No matches.</lang></div>
+                            </div>
                         </div>
                     </li>
                     <li class="list-inline-item mobile-hide">
