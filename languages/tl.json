@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Hindi available ang dating sangay. Pumili ng iba.",
+  "lang_login_branches_loading": "Nag-load...",
+  "lang_login_branches_retry": "Hindi ma-load ang mga sanga - subukang muli.",
+  "lang_login_no_branches": "Walang available na sangay. Humingi ng access sa administrator at i-refresh ang pahina.",
   "lang_sales_save_quick_items": "I-save ang mga pinangalanang item sa mabilisang benta pagkatapos magbayad",
   "lang_sales_save_quick_items_hint": "Naka-off sa simula. Mga bagong pangalan lang pagkatapos ng buong bayad.",
   "lang_sl_box": "Hangganan",

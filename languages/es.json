@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Tu sucursal anterior ya no está disponible. Elige otra para continuar.",
+  "lang_login_branches_loading": "Cargando sucursales…",
+  "lang_login_branches_retry": "No se pudieron cargar las sucursales. Inténtalo de nuevo o inicia sesión con otra cuenta.",
+  "lang_login_no_branches": "Esta cuenta no tiene sucursales disponibles. Solicita acceso al administrador y actualiza la lista.",
   "lang_sales_save_quick_items": "Guardar artículos con nombre de venta rápida tras el pago",
   "lang_sales_save_quick_items_hint": "Desactivado por defecto. Solo nombres nuevos tras el pago completo.",
   "lang_sl_box": "Borde",
