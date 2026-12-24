@@ -10,6 +10,11 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--register-recovery')){
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
+                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
+        }
         const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');
         const denied=process.argv.includes('--line-denied');
@@ -100,17 +105,18 @@ async function run(){
                 if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
             };
             await page.setViewport({width:320,height:568});
-            const branches=fixture.db.collection('branches');
-            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
-                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
             const classic='dashboard.html#/sales/new';
             await check('REGISTER_REQUIRED',classic,'closed');
             await page.setViewport({width:1366,height:768});
-            await page.keyboard.press('Enter');
-            await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model',{visible:true,timeout:60000});
+            await Promise.all([
+                page.waitForNavigation({waitUntil:'domcontentloaded',timeout:120000}),
+                page.keyboard.press('Enter')
+            ]);
+            await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model',{visible:true,timeout:120000});
             await page.waitForFunction(()=>document.querySelector('#sales_choose_register_model').textContent.includes('Counter 703'));
             if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/choose-register.png'});
             console.log('STATE Enter reached Classic register picker with assigned counter');
+            if(process.argv.includes('--shift-roundtrip'))return await require('./shift-roundtrip.cjs')(page,fixture);
             await page.setViewport({width:320,height:568});
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:false}});
             await fixture.db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
