@@ -203,16 +203,16 @@ PosnicPro.registerreport = {
                 PosnicPro.paging(response.data.total_pages, response.data.current_page);
                 table.children('tbody').text('');
                 $('#view_registerdetails_total,.register_details_noofsale').text(response.data.total);
-                var row_total = (table.data('current_page') - 1) * table.data('per_page') + 1;
-                $('#view_registerdetails_page_total').text(row_total);
-                var page_totals = (table.data('current_page') - 1) * table.data('per_page');
-                $('#view_registerdetails_page_perpage_total').text(page_totals + response.data.list.length);
+                var count = response.data.list.length;
+                var offset = count ? (response.data.current_page - 1) * response.data.per_page : 0;
+                $('#view_registerdetails_page_total').text(count ? offset + 1 : 0);
+                $('#view_registerdetails_page_perpage_total').text(offset + count);
                 var currency = PosnicPro.local.get('currencySign');
-                $('.register_view_user').html(response.data.details.current_user);
-                $('.register_view_name').html(response.data.details.register_name);
-                $('.register_view_branch').html(response.data.details.branch_name);
-                $('.register_view_opening').html(response.data.details.register_opendate);
-                $('.register_view_closing').html(response.data.details.register_closedate);
+                $('.register_view_user').text(response.data.details.current_user);
+                $('.register_view_name').text(response.data.details.register_name);
+                $('.register_view_branch').text(response.data.details.branch_name);
+                $('.register_view_opening').text(response.data.details.register_opendate);
+                $('.register_view_closing').text(response.data.details.register_closedate);
                 $('.register_view_status').text(response.data.details.register_status);
                 $('.view_register_reason').text(response.data.details.closing_reason || '—');
                 $('#register_payment_mode').children('tbody').text('');
@@ -235,9 +235,9 @@ PosnicPro.registerreport = {
                 if (summary) {
                     summary.rows.forEach(function (row) {
                         var tr = $('<tr>');
-                        $('<td>').text(row.method).appendTo(tr);
+                        $('<td class="px-1">').text(row.method).appendTo(tr);
                         [row.expected, row.counted, row.difference].forEach(function (value) {
-                            $('<td>').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
+                            $('<td class="px-1 text-nowrap">').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
                         });
                         $('#view_payment_tally_tbody').append(tr);
                     });
@@ -245,9 +245,14 @@ PosnicPro.registerreport = {
                 $('#view_registerdetails').children('tbody').text('');
                 for (var i = 0; i < response.data.list.length; i++) {
                     var row = response.data.list[i];
-                    var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.sale_id + '</td> <td>' + row.date + '</td> <td>' + row.register_paymentmode + '</td> <td class="text-right">' + currency + '' + row.register_return_total.toFixed(digits) + '</td><td class="text-right">' + currency + '' + row.register_amount.toFixed(digits) + '</td></tr>';
-                    $('#view_registerdetails').children('tbody').append(trow);
+                    var line = $('<tr>');
+                    $('<td scope="row">').text(offset + i + 1).appendTo(line);
+                    $('<td class="text-break">').text(row.sale_id).appendTo(line);
+                    $('<td>').text(row.date).appendTo(line);
+                    $('<td>').text(row.register_paymentmode).appendTo(line);
+                    $('<td class="text-right text-nowrap">').text(currency + row.register_return_total.toFixed(digits)).appendTo(line);
+                    $('<td class="text-right text-nowrap">').text(currency + row.register_amount.toFixed(digits)).appendTo(line);
+                    table.children('tbody').append(line);
                 }
             }
         }, function (xhr) {
