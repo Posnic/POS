@@ -79,7 +79,26 @@ async function requestConnector({
   if (![license, branchId, actor.userId].every((v) => /^[a-f0-9]{24}$/.test(v || '')))
     fail('extension_connector_scope_invalid');
   let endpoint, secret;
-  if (process.env.POSNIC_EXTENSION_GRANT_KEK !== undefined) {
+  const desktopScope = {
+    extensionId: descriptor.id,
+    license,
+    branchId,
+    packageDigest: descriptor.packageDigest,
+  };
+  if (
+    descriptor.desktopConnector &&
+    (require('./extension-desktop-grants').active(desktopScope) ||
+      (process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE))
+  ) {
+    try {
+      ({ endpoint, secret } = await require('./extension-desktop-grants').resolve(
+        db,
+        desktopScope
+      ));
+    } catch {
+      fail('extension_connector_not_provisioned', 503);
+    }
+  } else if (process.env.POSNIC_EXTENSION_GRANT_KEK !== undefined) {
     try {
       const store = require('./extension-grants').grants(
         db,
