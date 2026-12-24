@@ -938,9 +938,12 @@ PosnicPro.items = {
                lives on Inventory Logs; this door lands there pre-filtered
                to the item (owner: "let him search in inventory logs"). */
             html += '<div style="margin-top:8px; font-size:13px;">'
-                + '<a href="javascript:void(0)" onclick="PosnicPro.stocklogs.openForItem(' + JSON.stringify(String(d.name || '')).replace(/"/g, '&quot;') + ');">'
-                + 'All movements for this item &rarr;</a></div>';
+                + '<a href="#/stocklogs" class="item-all-movements"><lang class="lang_view_all">View All</lang> &rarr;</a></div>';
             $('#i_doc_moves').html(html);
+            $('#i_doc_moves .item-all-movements').on('click', function (event) {
+                event.preventDefault();
+                PosnicPro.stocklogs.openForItem({ id: itemId, name: d.name || '' });
+            });
         }, function () {
             if (PosnicPro.items._openDocId !== itemId) { return; }
             $('#i_doc_moves').html('<div class="text-muted"><lang class="lang_stock_history_unavailable">Stock history unavailable.</lang></div>');
