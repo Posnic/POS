@@ -39,7 +39,8 @@ async function configuration() {
   let entries;
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > 128 * 1024) fail('extension_connector_configuration_invalid', 503);
+    if (!stat.isFile() || stat.size > 128 * 1024)
+      fail('extension_connector_configuration_invalid', 503);
     const bytes = Buffer.alloc(128 * 1024 + 1);
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     if (bytesRead > 128 * 1024) fail('extension_connector_configuration_invalid', 503);
@@ -47,7 +48,8 @@ async function configuration() {
   } finally {
     await handle.close();
   }
-  if (!Array.isArray(entries) || entries.length > 256) fail('extension_connector_configuration_invalid', 503);
+  if (!Array.isArray(entries) || entries.length > 256)
+    fail('extension_connector_configuration_invalid', 503);
   return entries;
 }
 
@@ -125,7 +127,8 @@ async function requestConnector({
       fail('extension_connector_configuration_invalid', 503);
     secret = await fs.readFile(grant.secretFile);
   }
-  if (secret.length < 32 || secret.length > 256) fail('extension_connector_configuration_invalid', 503);
+  if (secret.length < 32 || secret.length > 256)
+    fail('extension_connector_configuration_invalid', 503);
   const body = JSON.stringify({
     protocol: 1,
     requestId: crypto.randomUUID(),
@@ -169,7 +172,11 @@ async function requestConnector({
     } catch {
       fail('extension_connector_invalid_response', 502);
     }
-    if (!result || result.requestId !== JSON.parse(body).requestId || !Object.hasOwn(result, 'result'))
+    if (
+      !result ||
+      result.requestId !== JSON.parse(body).requestId ||
+      !Object.hasOwn(result, 'result')
+    )
       fail('extension_connector_invalid_response', 502);
     return result.result;
   } catch (error) {
