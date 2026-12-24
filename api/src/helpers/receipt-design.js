@@ -417,7 +417,8 @@
   }
   // Share only the sale-time comparison. A reprint must never use today's catalog price.
   function saleSavings(sale, enabled, digits) {
-    if (!enabled || !sale || (sale.sale_process && sale.sale_process !== 'Add')) return null;
+    if (!enabled || !sale || (sale.sale_process && !['Add', 'Edit'].includes(sale.sale_process)))
+      return null;
     return savings({
       print_savings: enabled,
       items: sale.items,
@@ -465,6 +466,8 @@
       label('lang_mrp', 'MRP'),
       label('lang_price_title', 'Price'),
     ];
+    // On narrow rolls keep the currency symbol with its amount when it fits.
+    const compactMoney = (value) => String(money(value)).replace(/ /g, '&nbsp;');
     const row = (cells, tag) =>
       '<tr>' +
       cells
@@ -474,7 +477,9 @@
             tag +
             ' style="text-align:' +
             (i ? 'right' : 'left') +
-            ';padding:2px;overflow-wrap:anywhere">' +
+            ';padding:2px;overflow-wrap:anywhere' +
+            (i && tag === 'td' ? ';font-size:92%;font-variant-numeric:tabular-nums' : '') +
+            '">' +
             cell +
             '</' +
             tag +
@@ -488,9 +493,11 @@
       row(heading, 'th') +
       '</thead><tbody>' +
       summary.rows
-        .map((line) => row([escape(line.name), money(line.mrp), money(line.price)], 'td'))
+        .map((line) =>
+          row([escape(line.name), compactMoney(line.mrp), compactMoney(line.price)], 'td')
+        )
         .join('') +
-      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
+      '</tbody></table><div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;margin-top:4px;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
       label('lang_receipt_you_saved', 'You saved') +
       ' ' +
       money(summary.saved) +

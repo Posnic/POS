@@ -85,6 +85,9 @@ test('WhatsApp uses the saved unit prices and final total including cart discoun
   expect(doc.savingsCaption).toBe(
     '2 × Oxford shirt\nMRP INR 1000.00  ·  Price INR 900.00\n\nTotal INR 1750.00\nYou saved INR 250.00'
   );
+  expect(receipt.savingsCaption({ ...sale, sale_process: 'Edit' }, branch)).toBe(
+    doc.savingsCaption
+  );
   expect(receipt.savingsCaption(sale, {})).toBe('');
   for (const delta of [
     { items_return: [{}] },
