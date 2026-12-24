@@ -86,7 +86,7 @@ PosnicPro.request = function (params, callback, failure = null) {
         var activeBranch = PosnicPro.local && PosnicPro.local.get('branch_id_set');
         // Login and branch selection establish scope. A previous login's branch
         // may no longer exist, especially after a sandbox refresh.
-        var selectingBranch = ['users/verify', 'users/userBranchSelection', 'users/userDefaultBranchSet', 'users/changeBranch'].indexOf(params.url) !== -1;
+        var selectingBranch = ['users/verify', 'users/ssoAuth', 'users/ssoClientLogin', 'users/logOut', 'users/userBranchSelection', 'users/userDefaultBranchSet', 'users/changeBranch'].indexOf(params.url) !== -1;
         if (activeBranch && !selectingBranch) headers['X-Branch-Id'] = activeBranch;
         if (typeof billingWindowId !== 'undefined' && billingWindowId && params.url === 'users/changeBranch') {
             window.alert('This window belongs to one branch. Open another outlet from the main window.'); return;

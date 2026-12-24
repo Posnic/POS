@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 test('successful switching refreshes an already-open branch list or navigates to it', () => {
     const source = fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/settings.js'), 'utf8');
-    const method = source.slice(source.indexOf('    listBranchName: function'), source.indexOf('    removePopupBranchImage: function'));
+    const method = source.slice(source.indexOf('    changeRegisterBranch: function'), source.indexOf('    removePopupBranchImage: function'));
     for (const hash of ['branches', 'items']) {
         const calls = [];
         const noop = () => {};
@@ -16,13 +16,13 @@ test('successful switching refreshes an already-open branch list or navigates to
             post: (_params, success) => success({ type: 'success', data: { branch_name: 'New branch' } }),
             local: { get: key => values[key], set: (key, value) => { values[key] = value; }, setVolatile: noop },
             branches: { branchClearform: noop, loadList: () => calls.push(['refresh', values.branch_id_set]) },
-            settings: { viewSettings: noop },
+            sales: { clear: chain, itemsMenu: chain }, settings: { viewSettings: noop },
             i18n: { t: (_key, fallback) => fallback },
         }, { get: (target, key) => key in target ? target[key] : chain });
         const context = { PosnicPro, $: chain, document: {}, db: chain, setLocalValue: noop,
             hasher: { getHash: () => hash, setHash: value => calls.push(['navigate', value]) } };
-        const change = vm.runInNewContext('({' + method + '}).listBranchName', context);
-        change('new');
+        Object.assign(PosnicPro.settings, vm.runInNewContext('({' + method + '})', context));
+        PosnicPro.settings.listBranchName('new');
         assert.deepEqual(calls, hash === 'branches' ? [['refresh', 'new']] : [['navigate', 'branches']]);
     }
 });
