@@ -10,11 +10,20 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const limit=process.argv.includes('--line-limit');
+        const denied=process.argv.includes('--line-denied');
+        const quickEditOff=process.argv.includes('--line-disabled');
+        if(limit || denied)await fixture.db.collection('users').updateOne({username:'bakery'},{$set:{
+            usertype:'cashier','access.pos':{discount_apply:!denied,price_override:true,discount_max_percent:10}
+        }});
+        if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
+            {$set:{sale_quick_edit_enable:false}});
         if(process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
-        const salesTeam=process.argv.includes('--seller') && require('./seller.cjs');
+        const keySearch=process.argv.includes('--key-search');
+        const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
         if(salesTeam)await salesTeam.seed(fixture.db);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
         const outlets=branchReview && await branchReview.seed(fixture.db);
@@ -96,6 +105,12 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(limit || denied || quickEditOff || process.argv.includes('--line-discount')){
+            await page.waitForSelector('.keyboard-sale');
+            await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || quickEditOff});
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--first-scan')){
             assert.ok(large,'--first-scan requires --large');
             await page.waitForSelector('.keyboard-sale');
@@ -115,6 +130,11 @@ async function run(){
         for(const layout of ['grid','modern','keyboard'])await page.select('.layout-choice',layout);
         if(compactHeader){
             await compactHeader.exercise(page,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(keySearch){
+            await require('./key-search.cjs')(page,fixture.db);
             assert.deepEqual(errors,[]);
             return;
         }

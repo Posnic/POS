@@ -385,21 +385,31 @@
 .modern-sale #sale-guide { max-height: 94dvh; overflow: auto; }
 .modern-sale #key-editor { margin-block-start: 16px; }
 .modern-sale #key-editor label { margin-block-end: 10px; }
-.modern-sale #key-action { width:100%; }
-@supports (appearance:base-select) {
-    .modern-sale #key-action, .modern-sale #key-action::picker(select) {
-        appearance:base-select;
-        color:var(--ink);
-        background:var(--paper);
-        border:var(--edge);
-        font:inherit;
-        white-space:normal;
-        overflow-wrap:anywhere;
-    }
-    .modern-sale #key-action::picker(select) { max-inline-size:90vw; max-block-size:60dvh; }
-    .modern-sale #key-action option { padding:10px; min-height:44px; white-space:normal; }
-    .modern-sale #key-action option:is(:focus,:hover) { background:var(--ink); color:var(--paper); }
+.modern-sale .sale-choice { margin-block-end:10px; }
+.modern-sale .sale-choice label { display:block; margin:0; }
+.modern-sale .sale-choice > button {
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    width:100%;min-height:44px;text-align:start;font-weight:500;
 }
+.modern-sale .sale-choice > button::after {
+    content:"";flex:none;width:8px;height:8px;border-inline-end:2px solid;
+    border-block-end:2px solid;transform:rotate(45deg);margin-inline:6px;
+}
+.modern-sale .sale-choice:dir(rtl) > button::after { transform:rotate(-45deg); }
+.modern-sale .sale-choice > button[aria-expanded=true]::after { transform:rotate(225deg); }
+.modern-sale .sale-choice:dir(rtl) > button[aria-expanded=true]::after { transform:rotate(135deg); }
+.modern-sale .sale-choice section:not([hidden]) {
+    margin-block-start:4px;padding:6px;background:var(--paper);border:var(--edge);border-radius:8px;
+}
+.modern-sale .sale-choice [role=listbox] { max-height:min(30dvh,240px);overflow-y:auto;overscroll-behavior:contain }
+.modern-sale .sale-choice [role=option] {
+    display:flex;align-items:center;justify-content:space-between;cursor:pointer;
+    border-radius:5px;min-height:44px;padding:8px 12px;overflow-wrap:anywhere;
+}
+.modern-sale .sale-choice [aria-selected=true]::after { content:"✓"; margin-inline-start:10px; }
+.modern-sale .sale-choice [role=option]:hover { text-decoration:underline; text-underline-offset:4px; }
+.modern-sale .sale-choice [data-highlight] { color:var(--paper);background:var(--ink); }
+.modern-sale .sale-choice [role=status]:not(:empty) { padding:12px; }
 .modern-sale #key-back { margin-block-start: 14px; }
 .modern-sale #sale-guide .guide-heading { margin-block-end: 12px; }
 .modern-sale kbd {

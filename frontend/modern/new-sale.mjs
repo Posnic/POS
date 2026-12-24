@@ -685,10 +685,10 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             heading.className = 'line-heading';
             heading.append(name);
             if (editLine) {
-                const action = button('Discount for '+label,'Discount',()=>editLine({
+                const action = button(t('lang_line_discount','Line discount')+' · '+label,t('lang_discount_title','Discount'),()=>editLine({
                     summary:label+' · '+new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count)+
                         ' × '+money(line.price??item.price)+(item.selectedUnit?' / '+item.selectedUnit:''),
-                    value:line.adjustment,
+                    value:line.adjustment,approvalAvailable:!!requestApproval,
                     price:value=>preview(saleDraft(line,value)),
                     apply:value=>{
                         if (cart.get(lineKey(item))!==line) return;
@@ -758,7 +758,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
-        keyboard.render(cart,key);
+        keyboard.render(cart,key,previous,number);
         refreshQuantityKey();
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
@@ -773,6 +773,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     }
     function resetCart() {
         barcode?.reset();
+        keyboard.resetChange();
         seller?.reset();
         cart.clear();
         shortages.clear();
@@ -886,8 +887,8 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
         holdControls?.(review.disabled,get('#classic').disabled);
     }
     function discountText(priced) {
-        if (priced?.discountAmount) return money(priced.discountAmount)+' '+t('lang_discount_title','off')+(/^(en|$)/i.test(locale||'')?' per ':' / ')+t('lang_unit','unit');
-        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100)+' '+t('lang_discount_title','off');
+        if (priced?.discountAmount) return money(priced.discountAmount)+' / '+t('lang_unit','unit');
+        if (priced?.discountPercent) return new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(priced.discountPercent/100);
         return '';
     }
     function describeDiscount(line,priced) {
@@ -1047,7 +1048,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             });
             if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=paymentReview;
             const rule = pricing.discountPolicy;
-            if (rule?.cap) policy.textContent = 'Your limit is ' +
+            if (rule?.cap > 0 && rule.cap < 100) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
             if (rule?.needsApproval) {
                 policy.textContent += 'Manager approval required. You can also reduce or remove the discount.';
@@ -1673,7 +1674,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     on(wide,'change',placeDocuments);
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-        review,editCount,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
+        review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
         missedScan:()=>barcode?.unresolved(),
         revealSearch(){
             cancelPendingSelection();
