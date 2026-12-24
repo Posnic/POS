@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "खरीदारी के लिए धन्यवाद! यह रहा आपका बिल।",
+  "lang_invoice_attachment": "संलग्न PDF",
+  "lang_invoice_pdf_link": "PDF डाउनलोड लिंक",
   "lang_login_branch_unavailable": "पिछली शाखा अब उपलब्ध नहीं है। जारी रखने के लिए नीचे एक शाखा चुनें।",
   "lang_login_branches_loading": "शाखाएँ लोड हो रही हैं…",
   "lang_login_branches_retry": "शाखाएँ लोड नहीं हो सकीं। फिर से कोशिश करें या दूसरे खाते से साइन इन करें।",

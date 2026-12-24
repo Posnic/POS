@@ -21,7 +21,9 @@ jest.mock('../../../src/services/whatsapp.service', () => ({
 
 jest.mock('../../../src/services/messaging.service', () => {
   const sendWhatsapp = jest.fn();
-  const Service = jest.fn(() => ({ sendWhatsapp }));
+  const getSettings = jest.fn().mockResolvedValue({ whatsapp_mode: 'web' });
+  const Service = jest.fn(() => ({ sendWhatsapp, getSettings }));
+  Service.getSettings = getSettings;
   Service.sendWhatsapp = sendWhatsapp;
   return Service;
 });
@@ -491,6 +493,37 @@ describe('removeDevice', () => {
 describe('sendMessage', () => {
   const validBody = { device_id: 'dev1', phone_number: '+919876543210', message: 'Hello!' };
 
+  test.each([
+    ['web', 'inprocess', false],
+    ['cloud', 'inprocess', true],
+    ['web', 'connector', true],
+  ])('invoice via %s / %s uses one delivery method', async (mode, transport, publish) => {
+    mockMessaging.getSettings.mockResolvedValueOnce({
+      whatsapp_mode: mode,
+      whatsapp_transport: transport,
+    });
+    const prepare = require('../../../src/services/receipt-document.service').prepare;
+    const url = publish ? 'https://example.test/invoice' : null;
+    const document = { buffer: Buffer.from('%PDF-test'), filename: 'invoice.pdf', url };
+    prepare.mockResolvedValueOnce(document);
+    mockMessaging.sendWhatsapp.mockResolvedValue({ ok: true });
+    await ctrl.sendMessage(mockReq({ body: { ...validBody, sale_id: 'sale001' } }), mockRes());
+    expect(prepare).toHaveBeenCalledWith('sale001', 'branch001', { publish });
+    expect(mockMessaging.sendWhatsapp).toHaveBeenCalledWith(
+      'branch001',
+      validBody.phone_number,
+      publish ? 'Hello!\n\n' + url : 'Hello!',
+      { purpose: 'Sales receipt', document }
+    );
+  });
+  test('missing invoice link cannot fall back to a text-only message', async () => {
+    mockMessaging.getSettings.mockResolvedValueOnce({ whatsapp_mode: 'cloud' });
+    const res = mockRes();
+    await ctrl.sendMessage(mockReq({ body: { ...validBody, sale_id: 'sale001' } }), res);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(mockMessaging.sendWhatsapp).not.toHaveBeenCalled();
+  });
+
   test('success: sends plain text message', async () => {
     mockMessaging.sendWhatsapp.mockResolvedValue({ ok: true });
     const req = mockReq({ body: validBody });
@@ -664,7 +697,7 @@ describe('sendMessage', () => {
       expect(sentMsg).not.toContain('{total_amount}');
     });
 
-    test('skips variable replacement when sale not found', async () => {
+    test('does not send unresolved template fields when sale is unavailable', async () => {
       const tpl = { message: 'Hi {customer_name}', branch_id: null };
       MockTemplate.findOne.mockResolvedValue(tpl);
       mockSale.findOne.mockResolvedValue(null);
@@ -672,9 +705,8 @@ describe('sendMessage', () => {
       const req = mockReq({ body: { ...templateBody, sale_id: 'badid' } });
       const res = mockRes();
       await ctrl.sendMessage(req, res);
-      // Template still used, variables not replaced
-      const sentMsg = mockMessaging.sendWhatsapp.mock.calls[0][2];
-      expect(sentMsg).toContain('{customer_name}');
+      expect(mockMessaging.sendWhatsapp).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
 
     test('template fetch error returns error json', async () => {

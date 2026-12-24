@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Merci pour votre achat ! Voici votre facture.",
+  "lang_invoice_attachment": "PDF en pièce jointe",
+  "lang_invoice_pdf_link": "Lien de téléchargement du PDF",
   "lang_login_branch_unavailable": "Votre ancienne agence n’est plus disponible. Sélectionnez une agence pour continuer.",
   "lang_login_branches_loading": "Chargement des agences…",
   "lang_login_branches_retry": "Impossible de charger les agences. Réessayez ou utilisez un autre compte.",
