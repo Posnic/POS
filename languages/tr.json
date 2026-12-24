@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Alışverişiniz için teşekkürler! İşte faturanız.",
+  "lang_invoice_attachment": "PDF eki",
+  "lang_invoice_pdf_link": "PDF indirme bağlantısı",
   "lang_login_branch_unavailable": "Önceki şube kullanılamıyor. Başka bir şube seçin.",
   "lang_login_branches_loading": "Yükleniyor...",
   "lang_login_branches_retry": "Dallar yüklenemedi - tekrar deneyin.",

@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Ďakujeme za nákup! Tu je vaša faktúra.",
+  "lang_invoice_attachment": "Príloha PDF",
+  "lang_invoice_pdf_link": "Odkaz na stiahnutie PDF",
   "lang_login_branch_unavailable": "Predchádzajúca pobočka nie je dostupná. Vyberte inú.",
   "lang_login_branches_loading": "Načítava sa...",
   "lang_login_branches_retry": "Nemôžem načítať vetvy - skúste to znova.",

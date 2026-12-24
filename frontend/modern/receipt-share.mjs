@@ -51,7 +51,7 @@ export function mountShare(parent,{on,t,client}) {
         const token=++version;
         get('h2').textContent=trigger.textContent+' #'+selected.sale_number;
         phone.value='';
-        body.value='';
+        body.value=draft=t('lang_invoice_caption','Thank you for your purchase! Here is your invoice.');
         templates.replaceChildren(new Option('—',''));
         note.textContent=offer.link?t('lang_share_bill_link','Sending creates a shareable PDF link.'):
             t('lang_share_bill_pdf','The linked phone sends the invoice PDF as an attachment.');
