@@ -629,11 +629,9 @@ PosnicPro.sales.view = {
         $('#sales_tax_return_value,.sales_discount_return_value').text("0.00");
 
         $('.return_sale_only_show').show();
-        $("#sales-text-change").text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'));
+        $("#sales-text-change").html('<lang class="lang_return_sale">Return Sale</lang>');
         $(".return_table_head_hide").text(PosnicPro.i18n.t('lang_returning', 'Returning'));
         $(".sale_table_head_hide").text(PosnicPro.i18n.t('lang_sold', 'Sold'));
-        $(".return_table_head_text").text(PosnicPro.i18n.t('lang_cancel_return', 'Cancel Return'));
-        $(".sale_table_head_text").text(PosnicPro.i18n.t('lang_move_to_return', 'Move to Return'));
         $('.kot-save-hide').hide();
         //sold item table
         var myobj = document.getElementById("table_return_page");
@@ -645,6 +643,7 @@ PosnicPro.sales.view = {
         $('#sales_table').find('table').attr('id', 'sales_new_items_table');
         var sales_table = $("#sales_table").html();
         $("#table_return_page").html(sales_table);
+        $('#table_return_page thead th:last-child').html('<lang class="lang_move_to_return">Move to Return</lang>');
         $("#viewtest").hide();
 
         //return item table
@@ -657,6 +656,22 @@ PosnicPro.sales.view = {
         $('#return_table').find('table').attr('id', 'sales_return_items_table');
         var return_table = $("#return_table").html();
         $("#table_sale_page").html(return_table);
+        $('#table_sale_page thead th:last-child').html('<lang class="lang_cancel_return">Cancel Return</lang>');
+        // Mirror the translated headings on compact rows without inserting text
+        // into price cells that the return calculation reads. Both the observer
+        // and its target belong to this table and disappear when it is replaced.
+        document.querySelectorAll('#table_return_page thead, #table_sale_page thead').forEach(function (head) {
+            const table = head.closest('table');
+            const refreshLabels = function () {
+                head.querySelectorAll('th').forEach(function (cell, index) {
+                    const label = cell.textContent.trim().replace(/\s+/g, ' ');
+                    table.style.setProperty('--return-label-' + (index + 1), JSON.stringify(label));
+                    if (!cell.nextElementSibling) table.style.setProperty('--return-action', JSON.stringify(label));
+                });
+            };
+            refreshLabels();
+            new MutationObserver(refreshLabels).observe(head, { childList: true, subtree: true, characterData: true });
+        });
         $("#return_view_hide").hide();
         //call edit value load function
         PosnicPro.sales.view.showReturnSalesProcess(id);
@@ -889,7 +904,8 @@ PosnicPro.sales.view = {
                 }
                 $('span.number').number(true, 2);
                 $("#sales_return_items_table tbody tr").remove();
-                $('#sales_return_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="9"><div class="text-center text-dark"> <p class="table_cart_content"> Return Items Order Empty</p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
+                PosnicPro.sales.calculation.updateReturnCounts();
+                $('#sales_return_items_table tbody').append('<tr class="sales_new_tablerow_content_area" id="sales_new_tablerow_content_area"><td colspan="9"><div class="text-center text-dark"> <p class="table_cart_content"><lang class="lang_empty_return">Return Items Order Empty</lang></p></div><img loading="lazy" decoding="async" src="static/images/general/wallet.svg" class="img-fluid sales-cart-image" style="opacity: 0.4;width: 100%;" alt="wallet"></td></tr>');
                 var imgHeight = $(window).height() - 500;
                 $('.sales-cart-image').height(imgHeight);
                 let extra_discount_type = data.extra_discount_type;

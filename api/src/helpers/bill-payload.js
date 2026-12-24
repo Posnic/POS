@@ -964,6 +964,7 @@ function receiptDocument(sale, branch, bill) {
  * says there was no guest.
  */
 module.exports = {
+  receiptBranch,
   buildBillPayload,
   receiptDocument,
   receiptDiscount,

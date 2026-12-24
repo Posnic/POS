@@ -89,3 +89,35 @@ test('tender Enter checks only candidate dialogs and never bypasses a modal or a
   assert.ok(inspected.every(el => el.matches('#tendered_amount,#save_btn,.modal.show,.swal2-modal')));
   win.close();
 });
+
+test('a pause inside a seller badge never submits a fragment as a product or starts payment', () => {
+ const dom = new JSDOM('<input id="sales_new_item_name">');
+ const $ = require('jquery')(dom.window);
+ const badge = 'PNSELL1-00000000-0000-4000-8000-000000000154';
+ const found = [];
+ let expire, now = 1000;
+ const context = {jQuery:$, $, Date:{now:()=>now}, setTimeout:fn=>(expire=fn), clearTimeout:()=>{},
+   PosnicPro:{sales:{seller:{},addByBarcode:value=>found.push(value)}}};
+ vm.runInNewContext(fs.readFileSync('frontend/static/script/js/jquery.scannerdetection.js','utf8'),context);
+ const start = source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),context);
+ const input = $('input');
+ const type = text => {for (const c of text) {
+   input.trigger($.Event('keypress',{which:c.charCodeAt(0)}));
+   now += 10;
+ }};
+ for (const gap of [3,6,8,15,34,43]) {
+   type(badge.slice(0,gap));
+   now += 250;
+   expire();
+   assert.deepEqual(found,[],String(gap));
+   type(badge.slice(gap));
+   input.trigger($.Event('keydown',{which:13}));
+   assert.deepEqual(found.splice(0),[badge]);
+   assert.equal(input.val(),'');
+ }
+ type('9781234567890');
+ expire();
+ assert.deepEqual(found,['9781234567890']);
+ dom.window.close();
+});

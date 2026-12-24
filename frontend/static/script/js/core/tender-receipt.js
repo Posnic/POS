@@ -3,7 +3,7 @@
 (function () {
     var cssRequests = {};
     var revision = 0;
-    var resizeObserver;
+    var stopPreviewFit;
     var refreshTimer;
     var cartObserver;
     function tenderOpen() {
@@ -177,13 +177,32 @@
             paper.css({ width: width * scale, height: height * scale });
         };
         frame.on('load', function () {
+            if (!box[0].contains(frame[0]) || !frame[0].contentDocument?.body) { return; }
+            if (stopPreviewFit) { stopPreviewFit(); }
+            var observer, pending;
+            var images = $(frame[0].contentDocument).find('img');
+            // Resizing the paper also changes its container. Wait until the
+            // observer has delivered all measurements before adjusting it.
+            function scheduleFit() {
+                if (pending != null) { return; }
+                pending = window.requestAnimationFrame(function () {
+                    pending = null;
+                    if (box[0].contains(frame[0])) { fit(); }
+                });
+            }
+            stopPreviewFit = function () {
+                if (observer) { observer.disconnect(); }
+                if (pending != null) { window.cancelAnimationFrame(pending); }
+                images.off('load error', scheduleFit);
+                stopPreviewFit = null;
+            };
             fit();
             if (window.ResizeObserver) {
-                resizeObserver = new ResizeObserver(fit);
-                resizeObserver.observe(box[0]);
-                resizeObserver.observe(frame[0].contentDocument.body);
+                observer = new ResizeObserver(scheduleFit);
+                observer.observe(box[0]);
+                observer.observe(frame[0].contentDocument.body);
             }
-            $(frame[0].contentDocument).find('img').on('load error', fit);
+            images.on('load error', scheduleFit);
         });
         var esc = PosnicPro.escapeHtml;
         var paperCss = sheet || designed ? '' : PosnicPro.paperCss(layout);
@@ -268,7 +287,7 @@
             watchCart();
             var current = ++revision;
             var box = $('#tender_receipt_preview');
-            if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+            if (stopPreviewFit) { stopPreviewFit(); }
             if (!box.length) { return; }
             if (PosnicPro.sales.SaleAction === 'return') {
                 box.empty().hide(); $('#tender_amount_list').show(); return;

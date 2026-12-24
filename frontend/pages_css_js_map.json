@@ -274,7 +274,6 @@
             "static/script/js/popper.min.js",
             "static/script/js/bootstrap.min.js",
             "static/script/js/modernizr.min.js",
-            "static/script/js/vertical-menu.js",
             "static/script/js/moment.js",
             "static/script/js/moment-timezone-with-data.min.js",
             "static/style/plugins/datepicker/datepicker.min.js",
@@ -292,14 +291,9 @@
             "static/script/js/core/ajax.js",
             "static/script/js/core/wording-profiles.js",
             "static/script/js/modules/js/customer_search.js",
-            "static/script/js/jQuery-Autocomplete.min.js",
-            "static/script/js/vertical.js",
-            "static/script/js/plugins/slick/slick.min.js",
-            "static/script/js/plugins/rangeslider/ion.rangeSlider.min.js",
             "static/script/js/plugins/select2/select2.min.js"
         ],
         "css": [
-            "static/style/plugins/slick/slick.css",
             "static/style/css/bootstrap.min.css",
             "static/style/plugins/select2/select2.css",
             "static/style/css/custom.css",
@@ -307,7 +301,7 @@
             "static/style/scss/style.scss",
             "static/style/css/modules/font.css",
             "static/style/css/modules/sales.css",
-            "static/script/js/plugins/rangeslider/ion.rangeSlider.css"
+            "static/style/css/modules/catalog-display.css"
         ]
     },
     "customersMailPrint": {

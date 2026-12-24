@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
 
 test('customer receipt renders every item with missing tax details and mismatched item count', () => {
-  const dom = new JSDOM('<table id="customer_item_list"><tbody></tbody></table><div class="customer_total_view"></div><div class="customer_itemlength_view"></div><div class="customer_itemqty_view"></div>', { runScripts: 'outside-only' });
+  const dom = new JSDOM('<table id="customer_item_list"><tbody></tbody></table><div class="customer_total_view"></div><div class="customer_itemlength_view"></div><div class="customer_itemqty_view"></div>', { runScripts: 'outside-only', url: 'https://example.invalid/?id=a%2Bb%2Fc%3D' });
   const $ = require('jquery')(dom.window);
   dom.window.$ = dom.window.jQuery = $;
   const response = { type: 'success', data: {
@@ -18,8 +18,10 @@ test('customer receipt renders every item with missing tax details and mismatche
     ]
   }};
   dom.window.PosnicPro = {
-    getAllUrlParams: () => ({ id: 'test' }),
-    get: (_params, done) => done(response),
+    get: (params, done) => {
+      assert.equal(params.data.customer_id, 'a+b/c=');
+      done(response);
+    },
     printBarcode: () => {}, nestedTaxCalculation: () => [],
     removeDuplicates: values => values, alert: () => {}
   };
