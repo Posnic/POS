@@ -6040,6 +6040,11 @@ PosnicPro.demoSamples = {
      */
     paint: function () {
         var show = PosnicPro.demoSamples.showable();
+        // Draw the dashboard card from the same response before showing a
+        // transient header bar that would displace the cashier's shortcuts.
+        if (PosnicPro.dashboard && PosnicPro.dashboard.renderDemoCard && $('#dashboard').is(':visible')) {
+            PosnicPro.dashboard.renderDemoCard(PosnicPro.demoSamples._status);
+        }
         var onCard = show && $('#demo_data_card').is(':visible');
         $('#demo_data_bar').toggle(show && !onCard);
     },

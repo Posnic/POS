@@ -2,6 +2,29 @@
     <div id="containerbar" class="blur-dashboard">
         <div class="breadcrumbbar">
           <div class="col-md-12 loader-login spin">
+            <!-- Greeting + quick links in one compact bar. The greeting is worked
+                 out on the client from the time of day (no request); the links are
+                 one click to the pages people use most, each carrying the same ACL
+                 as its menu item so a user only sees the ones they can open. -->
+            <div class="row">
+                <div class="col-lg-12">
+                    <div class="card bg-primary-rgba m-b-30">
+                        <div class="card-body" style="padding:14px 18px;">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap:10px;">
+                                <h5 class="text-primary mb-0" id="dashboard_greeting"><lang class="lang_welcome">Welcome</lang></h5>
+                                <div class="d-flex flex-wrap" style="gap:8px;">
+                                    <a href="#/sales/new" data-module="sales" data-access="write" class="btn btn-primary btn-sm"><i class="feather icon-plus-circle mr-1"></i><lang class="lang_addnewsale_title">New Sale</lang></a>
+                                    <a href="#/sales" data-module="sales" data-access="read||write||delete" class="btn btn-light btn-sm"><i class="feather icon-shopping-bag mr-1"></i><lang class="lang_salehistory_title">Sales History</lang></a>
+                                    <a href="#/quickreport" data-module="report" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-bar-chart-2 mr-1"></i><lang class="lang_daily_report">Daily Report</lang></a>
+                                    <a href="#/items" data-module="item" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-package mr-1"></i><lang class="lang_itemdetail_title">Items</lang></a>
+                                    <a href="#/items/new" data-module="item" data-access="write" class="btn btn-light btn-sm"><i class="feather icon-plus mr-1"></i><lang class="lang_additem_title">Add Item</lang></a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Setup checklist (Lightspeed study LS1): what this shop has not
                  done yet, from live state. Hides itself when done or dismissed. -->
             <!--
@@ -75,29 +98,6 @@
                                         <button type="button" class="btn btn-light" id="btnDashboardCountYear" onclick="PosnicPro.dashboard.activeInActiveFilterButtons('year', this)"> <lang class="lang_year">This Year </lang></button>
                                     </div>
                                     <small id="dashboard_refresh_status" class="d-block text-muted mt-1" role="status" aria-live="polite"></small>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Greeting + quick links in one compact bar. The greeting is worked
-                 out on the client from the time of day (no request); the links are
-                 one click to the pages people use most, each carrying the same ACL
-                 as its menu item so a user only sees the ones they can open. -->
-            <div class="row">
-                <div class="col-lg-12">
-                    <div class="card bg-primary-rgba m-b-30">
-                        <div class="card-body" style="padding:14px 18px;">
-                            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap:10px;">
-                                <h5 class="text-primary mb-0" id="dashboard_greeting"><lang class="lang_welcome">Welcome</lang></h5>
-                                <div class="d-flex flex-wrap" style="gap:8px;">
-                                    <a href="#/sales/new" data-module="sales" data-access="write" class="btn btn-primary btn-sm"><i class="feather icon-plus-circle mr-1"></i><lang class="lang_addnewsale_title">New Sale</lang></a>
-                                    <a href="#/sales" data-module="sales" data-access="read||write||delete" class="btn btn-light btn-sm"><i class="feather icon-shopping-bag mr-1"></i><lang class="lang_salehistory_title">Sales History</lang></a>
-                                    <a href="#/quickreport" data-module="report" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-bar-chart-2 mr-1"></i><lang class="lang_daily_report">Daily Report</lang></a>
-                                    <a href="#/items" data-module="item" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-package mr-1"></i><lang class="lang_itemdetail_title">Items</lang></a>
-                                    <a href="#/items/new" data-module="item" data-access="write" class="btn btn-light btn-sm"><i class="feather icon-plus mr-1"></i><lang class="lang_additem_title">Add Item</lang></a>
                                 </div>
                             </div>
                         </div>
