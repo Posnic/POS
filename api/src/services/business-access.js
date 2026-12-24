@@ -277,7 +277,7 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
             row.authenticatedAt.getTime() >= now() - 600000 &&
             row.authenticatedAt.getTime() <= now() + 30000
           ) ||
-          user.usertype !== 'admin' ||
+          !accountAuthority.installationOwnerType(user.usertype) ||
           !(read?.expiresAt instanceof Date) ||
           !(read.expiresAt > now()) ||
           !Array.isArray(read.branchIds) ||

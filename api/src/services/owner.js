@@ -33,7 +33,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
   const read = identity.session?.ownerRead;
   if (read) {
     check(
-      user.usertype === 'admin' &&
+      require('../utils/account-authority').installationOwnerType(user.usertype) &&
         read.expiresAt > new Date() &&
         ['summary', 'stock', 'movements', 'report', 'statement'].includes(action)
     );

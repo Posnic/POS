@@ -1952,7 +1952,7 @@ test('website read grant is pinned, cannot rotate, write or outlive administrato
   const f = await fixture();
   await approve(f);
   const users = db.collection('users');
-  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'admin' } });
+  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'super_admin' } });
   const rows = db.collection('business_authorizations'),
     filter = { _id: hash(f.request) };
   const read = { branchIds: [String(f.branch._id)], expiresAt: new Date(Date.now() + 90000) };
@@ -1990,7 +1990,7 @@ test('website read grant is pinned, cannot rotate, write or outlive administrato
   ])
     assert.equal((await http(path, 'POST')).status, 403);
   assert.equal((await http('sessions')).status, 403);
-  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'manager' } });
+  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'admin' } });
   assert.equal((await http('owner/v1/summary')).status, 403);
   assert.equal((await http('session', 'DELETE')).status, 200);
 });
