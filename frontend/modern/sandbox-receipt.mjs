@@ -14,31 +14,28 @@ export function savedPreview({root,search,saved,priced,status,mobileStatus,total
         };
         append(dialog,'h2','Posnic · '+t('lang_preview','Preview')).id='sandbox-slip';
         append(dialog,'p','Sandbox · '+t('lang_sale_saved','Sale saved')+' · #'+saved.sale_number);
-        if(customer)append(dialog,'bdi',customer);
-        const list=append(dialog,'dl','');
-        for(const item of priced.items){
-            append(list,'dt',item.quantity+' × '+item.name);
-            append(list,'dd',money(item.total));
+        const body=append(dialog,'section','');
+        body.tabIndex=0;
+        body.setAttribute('aria-labelledby','sandbox-slip');
+        if(customer)append(body,'bdi',customer);
+        function row(group,label,value,highlight=false){
+            const pair=append(group,'div','');
+            if(highlight)pair.className='receipt-total';
+            append(pair,'dt',label);
+            append(pair,'dd',money(value)).dir='auto';
         }
-        const details=append(dialog,'dl','');
-        function row(label,value){
-            append(details,'dt',label);
-            append(details,'dd',money(value));
-        }
-        if(priced.header.salesExtraDiscount)row(t('lang_modern_order_discount','Order discount'),-priced.header.salesExtraDiscount);
-        row(t('lang_tax','Tax'),priced.tax);
-        row(t('lang_sale_total','Sale total'),total);
-        const paid=append(dialog,'dl','');
+        const list=append(body,'dl','');
+        for(const item of priced.items)row(list,item.quantity+' × '+item.name,item.total);
+        const details=append(body,'dl','');
+        if(priced.header.salesExtraDiscount)row(details,t('lang_modern_order_discount','Order discount'),-priced.header.salesExtraDiscount);
+        row(details,t('lang_tax','Tax'),priced.tax);
+        row(details,t('lang_sale_total','Sale total'),total,true);
+        const paid=append(body,'dl','');
         const payments=allocation||{Cash:total};
-        for(const [name,value] of Object.entries(payments)){
-            append(paid,'dt',tenderLabel(t,name));
-            append(paid,'dd',money(value));
-        }
+        for(const [name,value] of Object.entries(payments))row(paid,tenderLabel(t,name),value);
         if(change>0 && payments.Cash>0){
-            append(paid,'dt',t('lang_cash_received','Cash received'));
-            append(paid,'dd',money(payments.Cash+change));
-            append(paid,'dt',t('lang_captain_change_to_return','Change to return'));
-            append(paid,'dd',money(change));
+            row(paid,t('lang_cash_received','Cash received'),payments.Cash+change);
+            row(paid,t('lang_captain_change_to_return','Change to return'),change,true);
         }
         const footer=append(dialog,'footer','');
         const close=append(footer,'button',t('lang_close','Close'));

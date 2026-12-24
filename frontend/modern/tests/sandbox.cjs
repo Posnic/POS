@@ -151,6 +151,11 @@ async function run(){
             assert.deepEqual(errors,[]);
             return;
         }
+        if(process.argv.includes('--cash-return')){
+            await require('./cash-return.cjs')(page,fixture,session);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(process.argv.includes('--first-scan')){
             assert.ok(large,'--first-scan requires --large');
             await page.waitForSelector('.keyboard-sale');
@@ -452,6 +457,11 @@ async function run(){
         }
         if(process.argv.includes('--parked-search')){
             await require('./parked-search.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--preview-paper')){
+            await require('./preview-paper.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }
