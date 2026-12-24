@@ -30,7 +30,27 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       })
       .limit(101)
       .toArray();
-  const rights = await grants();
+  const read = identity.session?.ownerRead;
+  if (read) {
+    check(
+      require('../utils/account-authority').installationOwnerType(user.usertype) &&
+        read.expiresAt > new Date() &&
+        ['summary', 'stock', 'movements', 'report', 'statement'].includes(action)
+    );
+    check(read.branchIds.every((id) => context.branches.some((b) => b.id === id)));
+    context = {
+      ...context,
+      branches: context.branches.filter((b) => read.branchIds.includes(b.id)),
+    };
+  }
+  const rights = read
+    ? context.branches.map((b) => ({
+        branchId: b.id,
+        companyId: 'Shop',
+        currency: b.currency,
+        actions: ['summary', 'cash', 'report', 'stock', 'export'],
+      }))
+    : await grants();
   check(rights.length && rights.length === new Set(rights.map((g) => g.branchId)).size);
   const branch = (id) => context.branches.find((b) => b.id === id);
   const grant = (id, cap) =>
