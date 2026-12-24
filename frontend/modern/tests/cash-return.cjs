@@ -46,6 +46,8 @@ module.exports=async function cashReturn(page,{db},session){
     const sale=await sales.findOne({});
     if(session.salesTeamEnabled)assert.equal(sale.salesperson_credit.id,'000000000000000000000154');
     assert.equal(sale.sales_total,120);
+    assert.equal(sale.currencyCode,session.currency);
+    assert.equal(sale.currencyDigits,session.digits);
     assert.equal(await stock(),before-3);
     console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
     assert.equal(await request(read,{...scope,number:sale.sales_id,expectedBranch:'000000000000000000000000'}),409);

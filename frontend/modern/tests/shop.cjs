@@ -28,7 +28,7 @@ exports.start = async function ({restricted=false}={}) {
         const license=new ObjectId(), branch=new ObjectId(), user=new ObjectId();
         const password=randomBytes(10).toString('hex');
         await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test Bakery',sales_prefix:'T',
-            enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',...(process.argv.includes('--cash-return')?{currencyCode:'INR'}:{}),stock_management:true});
+            enable_multi_payment:process.argv.includes('--checkout'),module_demo_data_enable:true,cash_register_enable:false,theme_settings:{preset:'github'},first_run_decided:true,currency:'₹',stock_management:true});
         await db.collection('users').insertOne({_id:user,license,branch_id:branch,username:'bakery',activate:true,
             usertype:restricted||writeOnly||process.argv.includes('--no-customers')?'cashier':'owner',password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch,branch_name:'Test Bakery'}],access:{sales:{write:!restricted,read:!writeOnly},...(process.argv.includes('--catalog-display')?{plan:{read:!restricted}}:{})},authVersion:1});

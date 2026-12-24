@@ -7,7 +7,7 @@ const { canPos } = require('../utils/pos-permission.util');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
-const { policy } = require('../utils/currency');
+const { counterPolicy } = require('../utils/currency');
 const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
@@ -29,8 +29,8 @@ async function keyboardSale(req, res, next, operation) {
     await sales.ensureContext(req);
     const scope = await sales.buildSaleContext(req);
     const branch = scope.branchSettings;
-    const money = policy(branch);
-    const currencyCode = money.currencyCode || (money.currencySymbol === '₹' ? 'INR' : '');
+    const money = counterPolicy(branch);
+    const { currencyCode } = money;
     if (
       !scope.licenseId ||
       !scope.branchId ||
