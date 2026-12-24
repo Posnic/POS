@@ -3604,7 +3604,7 @@
   "lang_print_sale_notes": "Print Sale Notes",
   "lang_print_sales_receipts": "Sales receipts",
   "lang_print_save_failed": "Could not save print settings.",
-  "lang_print_savings": "Show MRP, price and total savings on sales receipts",
+  "lang_print_savings": "Show MRP, price and total savings on printed, PDF and WhatsApp receipts",
   "lang_print_savings_help": "Shows savings only when every item has an MRP and the bill is below their combined MRP. Use tax-inclusive MRP.",
   "lang_print_settings": "Print settings",
   "lang_print_settings_saved": "Print settings saved.",
@@ -5517,5 +5517,8 @@
   "lang_your_standard_language_stays_unchanged_unt": "Your standard language stays unchanged until you save wording changes.",
   "lang_your_time_or_expertise": "Your time or expertise",
   "lang_yourselecteddetails_title": "Selected details will be deleted",
-  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold."
+  "lang_zero_commission_up_to_the_first_threshold": "Zero commission up to the first threshold.",
+  "lang_invoice_attachment": "PDF attachment",
+  "lang_invoice_caption": "Thank you for your purchase! Here is your invoice.",
+  "lang_invoice_pdf_link": "PDF download link"
 }

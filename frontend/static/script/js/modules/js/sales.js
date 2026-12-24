@@ -370,8 +370,7 @@ PosnicPro.sales = {
                 return;
             }
             if (channel === 'whatsapp') {
-                PosnicPro.sales.showWhatsAppReceipt(id, to, '');
-                $('#customer_sms_message').val(PosnicPro.i18n.t('lang_receipt_title', 'Receipt') + ' ' + number);
+                PosnicPro.sales.showWhatsAppReceipt(id, to, '', number);
             } else {
                 PosnicPro.sales.showSMS(id, to, '');
             }
@@ -409,15 +408,7 @@ PosnicPro.sales = {
                 return;
             }
             var sale = response.data;
-            PosnicPro.sales.showWhatsAppReceipt(id, sale.customer_phone || '', sale.customer_name || '');
-            var lines = (sale.items || []).map(function (item) {
-                return item.item_quantity + ' x ' + item.item_name + ': ' + item.total_amount;
-            });
-            $('#customer_sms_message').val('Receipt ' + (sale.sales_id || '') +
-                '\n' + lines.join('\n') +
-                '\nTotal: ' + (sale.items_total || '0') +
-                '\nPayment status: ' + (sale.payment_status || '') +
-                '\nThank you for visiting.');
+            PosnicPro.sales.showWhatsAppReceipt(id, sale.customer_phone || '', sale.customer_name || '', sale.sales_id);
         });
     },
     /*
@@ -476,7 +467,7 @@ PosnicPro.sales = {
         $('#customer_sms_fullphone').val(phone);
     },
     
-    showWhatsAppReceipt: function (id, phone, name) {
+    showWhatsAppReceipt: function (id, phone, name, number) {
         $('#sms_form').removeData('receipt-url');
         $('#sms_form .receipt-preview-note').remove();
         $('#sms_form :submit').prop('disabled', !!PosnicPro.sales.receiptSending);
@@ -484,11 +475,20 @@ PosnicPro.sales = {
         
         // Store sale ID for template variable replacement
         PosnicPro.sales.currentSaleId = id;
-        if (!$('#customer_sms_message').length) {
-            $('#sms_form .modal-footer').before('<div class="form-group px-3" id="whatsapp_receipt_message_group"><label for="customer_sms_message"><lang class="lang_receipt_message">Receipt message</lang></label><textarea class="form-control" id="customer_sms_message" rows="7"></textarea><p class="small text-muted mt-2">Your linked phone sends the bill as a PDF attachment. API senders include a link to view and download the bill.</p></div>');
-        }
-        $('#customer_sms_message').val('');
-        
+        $('#whatsapp_receipt_message_group, #whatsapp_template_group').remove();
+        const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        const group = $('<div id="whatsapp_receipt_message_group" class="px-3 pb-3"></div>');
+        const file = $('<div class="d-flex align-items-center border rounded p-3 mb-3"></div>');
+        const title = $('<strong class="d-block" style="overflow-wrap:anywhere"></strong>')
+            .text(t('lang_invoice','Invoice') + (number ? ' #' + number : '') + ' · PDF');
+        const method = $('<small class="text-muted d-block" role="status"></small>')
+            .text(t('lang_invoice_attachment','PDF attachment') + ' / ' + t('lang_invoice_pdf_link','PDF download link'));
+        file.append($('<i class="fa fa-file-pdf-o fa-2x text-danger mr-3" aria-hidden="true"></i>'),
+            $('<div style="min-width:0"></div>').append(title, method));
+        const caption = $('<textarea id="customer_sms_message" class="form-control" rows="2" maxlength="1024" dir="auto"></textarea>')
+            .val(t('lang_invoice_caption','Thank you for your purchase! Here is your invoice.'));
+        group.append(file, $('<label for="customer_sms_message"></label>').text(t('lang_receipt_message','Receipt message')), caption);
+        $('#sms_form .modal-footer').before(group);
         $('#smsModal').modal('show');
         $('#smsModal .modal-title .lang_autosmsaftersales_title').text(PosnicPro.i18n.t('lang_autowhatsappaftersales_title', 'WhatsApp Receipt'));
         $('#customer_sms_id').val(id);
@@ -511,58 +511,91 @@ PosnicPro.sales = {
      * Add template selection to WhatsApp receipt modal
      */
     addTemplateSelectionToModal: function(saleId) {
-        // Load WhatsApp templates
-        const params = {
-            url: 'whatsapp/getTemplates'
-        };
-
-        PosnicPro.get(params, (response) => {
-            if ($('#sms_form').data('message-channel') !== 'whatsapp' || PosnicPro.sales.currentSaleId !== saleId) return;
-            if (response.type === 'success' && response.data) {
-                // Add template dropdown to modal
-                const templateDropdown = `
-                    <div class="form-group" id="whatsapp_template_group">
-                        <label for="whatsapp_receipt_template"><lang class="lang_use_template_optional">Use Template (Optional)</lang></label>
-                        <select class="form-control" id="whatsapp_receipt_template" aria-describedby="receipt_template_help">
-                            <option value="" data-t="lang_select_a_template">Select a template...</option>
-                        </select>
-                        <small class="form-text text-muted" id="receipt_template_help">Create a Sales Receipt template in Settings &rarr; Messaging &rarr; Automatic messages &rarr; WhatsApp Message Templates. The PDF is included even without a template.</small>
-                    </div>
-                `;
-                
-                // Remove existing template dropdown if any
-                $('#whatsapp_template_group').remove();
-                
-                // Add template dropdown after phone field
-                $('#customer_sms_fullphone').parent().after(templateDropdown);
-                
-                // Populate templates (all templates can be used for sales)
-                const select = $('#whatsapp_receipt_template');
-                response.data.forEach(template => {
-                    // Show all templates, but indicate sales_receipt type in display
-                    const displayName = template.template_type === 'sales_receipt' ? 
-                        `${template.name} (Sales)` : template.name;
-                    select.append($('<option>').val(template._id).text(displayName));
-                });
-                
-                // Add change event handler
-                select.off('change').on('change', () => {
-                    const templateId = select.val();
-                    if (templateId) {
-                        // Find template from loaded data
-                        const template = response.data.find(t => t._id === templateId);
-                        if (template) {
-                            $('#customer_sms_message').val(template.message);
-                        } else {
-                            $('#customer_sms_message').val('Template not found');
-                        }
-                    } else {
-                        // Reset to default message
-                        $('#customer_sms_message').val('');
-                    }
-                });
-            }
+        const group = $('#whatsapp_receipt_message_group');
+        const caption = $('#customer_sms_message');
+        const t = (key, fallback) => PosnicPro.i18n.t(key, fallback);
+        let version = 0;
+        const pending = busy => group.attr('aria-busy', String(busy));
+        pending(true);
+        caption.on('input', () => {
+            version++;
+            pending(false);
+            $('#whatsapp_receipt_template').val('');
         });
+        PosnicPro.get({ url: 'whatsapp/getTemplates?receipt=1' }, (response) => {
+            pending(false);
+            if (!group[0]?.isConnected || $('#sms_form').data('message-channel') !== 'whatsapp' ||
+                PosnicPro.sales.currentSaleId !== saleId || response?.type !== 'success') return;
+            if (response.receiptDelivery) group.find('[role=status]').text(response.receiptDelivery === 'link'
+                ? t('lang_invoice_pdf_link','PDF download link')
+                : t('lang_invoice_attachment','PDF attachment'));
+            const options = (response.data || []).filter(row => row.is_active !== false &&
+                ['sales_receipt', 'general'].includes(row.template_type) && row.message?.trim() &&
+                !row.message.includes('{items_list}'));
+            if (!options.length) return;
+
+            // Keep the invoice separate. Templates supply just the accompanying caption.
+            const panel = $('<details id="whatsapp_template_group" class="mt-2"></details>');
+            const toggle = $('<summary class="text-primary" style="cursor:pointer"></summary>')
+                .text(t('lang_use_template_optional','Use Template (Optional)'));
+            const search = $('<input type="search" class="form-control my-2" autocomplete="off">')
+                .attr({'aria-label': t('lang_search','Search'), placeholder: t('lang_search','Search')});
+            const list = $('<div class="list-group" style="max-height:9rem;overflow:auto"></div>');
+            const selected = $('<input type="hidden" id="whatsapp_receipt_template">');
+            const draft = t('lang_invoice_caption','Thank you for your purchase! Here is your invoice.');
+            const preferred = options.find(row => row._id === response.receiptDefault);
+            const choose = row => {
+                const token = ++version;
+                const current = () => group[0]?.isConnected && token === version && PosnicPro.sales.currentSaleId === saleId;
+                const apply = text => {
+                    if (!current()) return;
+                    pending(false);
+                    selected.val(row?._id || '');
+                    caption.val(text);
+                };
+                const failed = () => {
+                    if (!current()) return;
+                    pending(false);
+                    PosnicPro.alert('warning', t('lang_could_not_load_this_receipt_no_message_was','Could not load this receipt. No message was sent.'));
+                };
+                if (!row || !/[{}]/.test(row.message)) return apply(row?.message || draft);
+                pending(true);
+                PosnicPro.post({url:'whatsapp/getSalesReceiptTemplate', data:JSON.stringify({
+                    invoice_caption:true, sale_id:saleId, template_id:row._id
+                })}, result => result?.type === 'success' && result.data?.message ? apply(result.data.message) : failed(), failed);
+            };
+            const close = () => { panel.prop('open', false); toggle.trigger('focus'); };
+            const render = () => {
+                list.empty();
+                const query = search.val().trim().toLocaleLowerCase();
+                for (const row of [{name:t('lang_default','Default')}, ...options.filter(option => option !== preferred)]) {
+                    if (!row.name.toLocaleLowerCase().includes(query)) continue;
+                    $('<button type="button" class="list-group-item list-group-item-action py-2"></button>')
+                        .text(row.name).on('click', () => {
+                            choose(row._id ? row : preferred);
+                            close();
+                        }).appendTo(list);
+                }
+                if (!list.children().length) list.append($('<small role="status"></small>').text(t('lang_no_records','No Records')));
+            };
+            search.on('input', render);
+            panel.append(toggle, search, list, selected).on('toggle', () => {
+                if (panel.prop('open')) { search.val(''); render(); search.trigger('focus'); }
+            }).on('keydown', event => {
+                if (!panel.prop('open')) return;
+                const buttons = list.find('button');
+                const index = buttons.index(event.target);
+                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+                if (event.key === 'Enter' && event.target === search[0]) { event.preventDefault(); buttons.first().trigger('click'); }
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                    (next < 0 ? search : buttons.eq(Math.min(next, buttons.length - 1))).trigger('focus');
+                }
+            });
+            group.append(panel);
+            if (!version && preferred) choose(preferred);
+        }, () => pending(false));
     },
     showReturnPrint: function (id) {
         PosnicPro.kotorder.kotHideShow();
@@ -4871,7 +4904,7 @@ PosnicPro.sales.addSale = {
         
         // Get form data using jQuery val() directly
         const phoneNumber = $('#customer_sms_fullphone').val();
-        const selectedTemplate = $('#whatsapp_receipt_template').val();
+        if ($('#whatsapp_receipt_message_group').attr('aria-busy') === 'true') return PosnicPro.alert('warning', PosnicPro.i18n.t('lang_loading_3','Loading…'));
         const message = $('#customer_sms_message').val();
         
                 
@@ -4881,6 +4914,10 @@ PosnicPro.sales.addSale = {
             return;
         }
         
+        if (!PosnicPro.sales.currentSaleId) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_this_receipt_no_message_was', 'Could not load this receipt. No message was sent.'));
+            return;
+        }
         // Send WhatsApp message using WhatsApp service
         const params = {
             url: $('#sms_form').data('receipt-url') || 'whatsapp/sendMessage',
@@ -4890,13 +4927,8 @@ PosnicPro.sales.addSale = {
             }
         };
         
-        // Use template_id if template is selected, otherwise use message
-        if (selectedTemplate && selectedTemplate !== '') {
-            params.data.template_id = selectedTemplate;
-            // Add sale_id for template variable replacement
-            params.data.sale_id = PosnicPro.sales.currentSaleId || '';
-
-        } else if (message && message.trim() !== '') {
+        // Send exactly the reviewed caption, even if the template changed in Settings.
+        if (message && message.trim() !== '') {
             params.data.message = message;
         } else {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_select_a_template_or_enter_a_messag', 'Please select a template or enter a message'));

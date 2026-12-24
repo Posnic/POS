@@ -80,6 +80,7 @@ class MessagingService {
       sms_secrets_set: secretsSet,
       sms_template: raw.sms_template || '',
       whatsapp_enabled: !!raw.whatsapp_enabled,
+      whatsapp_receipt_template_id: raw.whatsapp_receipt_template_id || '',
       whatsapp_mode: raw.whatsapp_mode === 'cloud' ? 'cloud' : 'web',
       whatsapp_transport: TRANSPORTS.includes(raw.whatsapp_transport)
         ? raw.whatsapp_transport
@@ -170,6 +171,30 @@ class MessagingService {
         { upsert: true }
       );
     return this.getSettings(branchId);
+  }
+
+  // A default points at a template on this sender, never another installation.
+  async setReceiptDefault(branchId, id, enabled) {
+    const db = await BaseModel.getDb();
+    const filter = { license: BaseModel.license, branch_id: oid(branchId) };
+    const key = 'whatsapp_receipt_template_id';
+    const now = new Date();
+    if (!enabled) {
+      await db
+        .collection('messaging_settings')
+        .updateOne(
+          { ...filter, [key]: String(id) },
+          { $unset: { [key]: '' }, $set: { updated_date: now } }
+        );
+      return;
+    }
+    await db
+      .collection('messaging_settings')
+      .updateOne(
+        filter,
+        { $set: { [key]: String(id), updated_date: now }, $setOnInsert: { created_date: now } },
+        { upsert: true }
+      );
   }
 
   // Merge WhatsApp Cloud creds, keeping the stored access token when the client

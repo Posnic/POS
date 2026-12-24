@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Ви благодариме за купувањето! Еве ја вашата фактура.",
+  "lang_invoice_attachment": "PDF прилог",
+  "lang_invoice_pdf_link": "Врска за преземање PDF",
   "lang_login_branch_unavailable": "Претходната филијала не е достапна. Изберете друга.",
   "lang_login_branches_loading": "Вчитување...",
   "lang_login_branches_retry": "Не можев да вчитате гранки - обидете се повторно.",

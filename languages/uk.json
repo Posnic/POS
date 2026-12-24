@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Дякуємо за покупку! Ось ваш рахунок.",
+  "lang_invoice_attachment": "Вкладення PDF",
+  "lang_invoice_pdf_link": "Посилання для завантаження PDF",
   "lang_login_branch_unavailable": "Попередня філія недоступна. Виберіть іншу.",
   "lang_login_branches_loading": "Завантаження...",
   "lang_login_branches_retry": "Не вдалося завантажити гілки - спробуйте ще раз.",

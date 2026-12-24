@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Hvala na kupnji! Ovo je vaš račun.",
+  "lang_invoice_attachment": "PDF privitak",
+  "lang_invoice_pdf_link": "Poveznica za preuzimanje PDF-a",
   "lang_login_branch_unavailable": "Prethodna poslovnica nije dostupna. Odaberite drugu.",
   "lang_login_branches_loading": "Učitavanje...",
   "lang_login_branches_retry": "Ne mogu učitati grane - pokušajte ponovo.",

@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "මිලදී ගැනීම ගැන ස්තූතියි! මෙන්න ඔබේ බිල්පත.",
+  "lang_invoice_attachment": "අමුණා ඇති PDF ගොනුව",
+  "lang_invoice_pdf_link": "PDF බාගත කිරීමේ සබැඳිය",
   "lang_login_branch_unavailable": "පෙර ශාඛාව නොමැත. වෙනත් ශාඛාවක් තෝරන්න.",
   "lang_login_branches_loading": "පූරණය වෙමින්…",
   "lang_login_branches_retry": "ශාඛා පූරණය කළ නොහැකි විය - නැවත උත්සාහ කරන්න.",

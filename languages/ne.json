@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "किनमेलका लागि धन्यवाद! यो तपाईंको बिल हो।",
+  "lang_invoice_attachment": "संलग्न PDF",
+  "lang_invoice_pdf_link": "PDF डाउनलोड लिङ्क",
   "lang_login_branch_unavailable": "अघिल्लो शाखा उपलब्ध छैन। अर्को रोज्नुहोस्।",
   "lang_login_branches_loading": "लोड हुँदै…",
   "lang_login_branches_retry": "शाखाहरू लोड गर्न सकिएन - फेरि प्रयास गर्नुहोस्।",

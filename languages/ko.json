@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "구매해 주셔서 감사합니다! 청구서를 보내드립니다.",
+  "lang_invoice_attachment": "PDF 첨부 파일",
+  "lang_invoice_pdf_link": "PDF 다운로드 링크",
   "lang_login_branch_unavailable": "이전 지점을 사용할 수 없습니다. 다른 지점을 선택하세요.",
   "lang_login_branches_loading": "로드 중...",
   "lang_login_branches_retry": "브랜치를 로드할 수 없습니다. 다시 시도하세요.",

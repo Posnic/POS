@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Vielen Dank für Ihren Einkauf! Hier ist Ihre Rechnung.",
+  "lang_invoice_attachment": "PDF-Anhang",
+  "lang_invoice_pdf_link": "PDF-Downloadlink",
   "lang_login_branch_unavailable": "Die bisherige Filiale ist nicht verfügbar. Wählen Sie eine andere.",
   "lang_login_branches_loading": "Wird geladen…",
   "lang_login_branches_retry": "Filialen konnten nicht geladen werden - bitte erneut versuchen.",

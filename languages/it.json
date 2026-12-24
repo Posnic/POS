@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Grazie per l'acquisto! Ecco la sua fattura.",
+  "lang_invoice_attachment": "PDF allegato",
+  "lang_invoice_pdf_link": "Link per scaricare il PDF",
   "lang_login_branch_unavailable": "La filiale precedente non è disponibile. Scegline un’altra.",
   "lang_login_branches_loading": "Caricamento…",
   "lang_login_branches_retry": "Impossibile caricare le filiali - riprova.",
