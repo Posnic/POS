@@ -324,6 +324,7 @@ PosnicPro.registerproductreport = {
                     count = commonData.transactions ?? count;
                     let payment_report = parseFloat(total) + parseFloat(refund);
                     let recive_payement = parseFloat(payment_report) - parseFloat(pendingtotal);
+                    total -= commonData.collections || 0;
                     let expectedval_data = commonData.expected_cash;
                     let counted_amount = commonData.counted_amount;
                     let difference = commonData.difference;

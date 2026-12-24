@@ -276,7 +276,12 @@ class RegisterRepository {
       });
 
       const paymentData = rangeSummary(registers).sale_details;
-      if (list.length && !registers.some((register) => register.register_sales?.length)) {
+      if (
+        list.length &&
+        !registers.some(
+          (register) => register.register_sales?.length || register.invoice_collections?.length
+        )
+      ) {
         paymentData.splice(0, paymentData.length, {
           payment_mode: 'Cash',
           sale_total: 0,
@@ -852,6 +857,7 @@ class RegisterRepository {
       // Compare both journals so racing paid-outs cannot spend the same cash.
       for (const field of [
         'cashInOutDetail',
+        'invoice_collections',
         'cashin_amount',
         'cashout_amount',
         'register_sales',
@@ -994,6 +1000,23 @@ class RegisterRepository {
             };
           registerCollectionData.closing_override = true;
         }
+        if (session.invoice_payment_locks?.length) {
+          if (override && !manager)
+            return {
+              status: false,
+              statusCode: 409,
+              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+            };
+          const sales = await this.model.getCollection('sales');
+          const sources = { registers: collection, sales };
+          for (const lock of session.invoice_payment_locks)
+            await require('../services/invoice-register').recover(sources, session, lock);
+          return {
+            status: false,
+            statusCode: 409,
+            message: 'Check the invoice payment and refresh the register before closing.',
+          };
+        }
         if (session.refund_locks?.length)
           return {
             status: false,
@@ -1034,6 +1057,7 @@ class RegisterRepository {
           'lock_device_id',
           'lock_acquired_at',
           'register_sales',
+          'invoice_collections',
           'cashInOutDetail',
           'cashin_amount',
           'cashout_amount',
@@ -1124,6 +1148,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          'invoice_payment_locks.0': { $exists: false },
           'refund_locks.0': { $exists: false },
           'captain_payment_locks.0': { $exists: false },
           'checkout_locks.0': { $exists: false },

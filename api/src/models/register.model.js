@@ -23,6 +23,7 @@ class RegisterModel extends BaseModel {
       lock_device_id: { type: 'String', select: false },
       lock_acquired_at: { type: 'Date', select: false },
       license: { type: 'ObjectId', select: false },
+      invoice_collections: { type: 'Array', select: true },
       register_sales: { type: 'Array', select: true },
       cashin_amount: { type: 'Double', select: true },
       cashout_amount: { type: 'Double', select: true },

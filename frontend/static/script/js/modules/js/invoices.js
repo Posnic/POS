@@ -1052,6 +1052,14 @@ PosnicPro.invoices = {
         var inv = PosnicPro.invoices._current;
         if (!inv) { return; }
         var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
+        // Preserve one request across retries, independent of other tabs reviewing the same balance.
+        PosnicPro.invoices._paymentAttempt = {
+            invoice: String(inv._id),
+            revision: Number(inv.payment_revision || 0),
+            session: PosnicPro.sales && PosnicPro.sales.saleRegisterId
+                ? PosnicPro.sales.saleRegisterId() : PosnicPro.local.get('cash_register_id') || '',
+            key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
+        };
         $('#ie_pay_amount').val(due.toFixed(2));
         $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
         $('#ie_pay_reference').val('');
@@ -1064,10 +1072,23 @@ PosnicPro.invoices = {
         if (!inv) { return; }
         var amount = parseFloat($('#ie_pay_amount').val());
         if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
+        if ($('#ie_pay_confirm').prop('disabled')) { return; }
+        var attempt = PosnicPro.invoices._paymentAttempt;
+        if (!attempt || attempt.invoice !== String(inv._id) || attempt.revision !== Number(inv.payment_revision || 0)) {
+            PosnicPro.invoices.payClose();
+            return;
+        }
         var $btn = $('#ie_pay_confirm').prop('disabled', true);
         PosnicPro.post({
             url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            data: JSON.stringify({
+                request_id: attempt.key,
+                payment_revision: attempt.revision,
+                register_id: attempt.session,
+                amount: amount,
+                method: $('#ie_pay_method').val() || '',
+                reference: $.trim($('#ie_pay_reference').val())
+            })
         }, function (r) {
             $btn.prop('disabled', false);
             PosnicPro.alert(r.type, r.message);
