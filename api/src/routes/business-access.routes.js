@@ -229,9 +229,22 @@ router.post(
 );
 router.use(protectBusiness);
 router.use(limiter('business-private', 120));
-if (process.env.POSNIC_OWNER_V1 === '1') {
+router.use((req, res, next) => {
+  if (req.businessIdentity.session.ownerRead) {
+    if (req.method === 'DELETE' && req.path === '/session') return next();
+    if (
+      req.method !== 'GET' ||
+      !/^\/owner\/v1\/(summary|stock|movements|report|statement)$/.test(req.path)
+    )
+      return res.status(403).json({ error: { code: 'forbidden' } });
+  }
+  next();
+});
+{
   const endpoint = (action) =>
     wrap(async (req, res) => {
+      if (!req.businessIdentity.session.ownerRead && process.env.POSNIC_OWNER_V1 !== '1')
+        return res.status(404).json({ error: { code: 'unavailable' } });
       const authenticate = () => req.businessAccess.authenticate(token(req));
       const context = await req.businessAccess.contextFor(req.businessIdentity.user);
       const data = req.method === 'GET' ? req.query : req.body;
