@@ -75348,7 +75348,8 @@ test('saved collected tax follows current session restrictions without exposing 
     'access.dashboard.financials':true,'access.dashboard.read':true,
     'access.sales.session_filter':false,'access.report.read':true,
   }});
-  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-120000),sale_process:'Add',payment_status:'Paid',tax_amount:123.45});
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-86400000),sale_process:'Add',payment_status:'Paid',tax_amount:123.45});
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-8*86400000),sale_process:'Add',payment_status:'Paid',tax_amount:99});
   const question='Show tax collected in the last 7 days';
   const result=await post('ask',{question},auth);
   assert.equal(result.intent,'tax',result.answer);

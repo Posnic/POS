@@ -20,7 +20,10 @@ class StockLogsRepository extends BaseModel {
    */
   async getStockLogs(filters = {}, options = {}) {
     try {
-      const { page = 1, limit = 10, sort = { _id: -1 } } = options;
+      // Mobile adjustments and sales use deterministic IDs for retries. Their
+      // IDs do not encode time, so order item history before taking a page.
+      const defaultSort = filters.view_item_id ? { created_date: -1, _id: -1 } : { _id: -1 };
+      const { page = 1, limit = 10, sort = defaultSort } = options;
 
       // Build the query with soft-delete filtering; apply license and branch when set
       const query = {
