@@ -3647,6 +3647,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 }
 #close_cash_review dl > div { align-items: center; }
 #close_cash_review dt { min-width: 0; }
+#v-pills-cashregister #register_close_reason:focus,
 #close_cash_edit:focus {
     outline: 2px solid currentColor;
     outline-offset: 2px;

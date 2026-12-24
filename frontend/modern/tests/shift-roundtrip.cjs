@@ -85,7 +85,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
     await page.focus('#register_cloeButton');
     await press('Enter');
-    await page.waitForSelector('#register_close_reason:focus');
+    await page.waitForSelector('#register_close_reason:focus[aria-required="true"][aria-invalid="true"]');
+    await page.waitForSelector('#close_reason_required', { visible: true });
     assert.equal(closes, 0);
     assert.equal((await registers.findOne()).register_status, 'Opened');
     await capture('shortage');
@@ -108,6 +109,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await press('Enter');
     await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
     await page.waitForSelector('#close_cash_edit:focus');
+    await page.waitForSelector('#register_close_reason[aria-required="false"]:not([aria-invalid])');
+    await page.waitForSelector('#close_reason_required', { hidden: true });
     console.log('STATE shortage blocked, Escape retained 130, keyboard recount returned focus');
     await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
     await page.focus('#register_cloeButton');

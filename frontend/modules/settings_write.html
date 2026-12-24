@@ -995,7 +995,9 @@
                                         </div>
                                     </dl>
                                 </section>
-                                <label for="register_close_reason"><lang class="lang_register_close_reason">Reason for cash difference</lang></label>
+                                <label for="register_close_reason"><lang class="lang_register_close_reason">Reason for cash difference</lang>
+                                    <strong id="close_reason_required" hidden> · <lang class="lang_rd_required">Required</lang></strong>
+                                </label>
                                 <textarea class="form-control mb-2" id="register_close_reason" maxlength="500" rows="2"></textarea>
                                 <button type="button" class="btn btn-danger-rgba my-1" id="register_cloeButton" name="register_cloeButton" onclick="return PosnicPro.registers.registercloseFormSubmit();">
                                     <i class="feather icon-x-circle mr-2"></i><lang class="lang_closedregister"> Close Register</lang></button>

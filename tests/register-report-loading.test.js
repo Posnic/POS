@@ -252,7 +252,10 @@ test('an absent count stays unknown and explicit zero requires a discrepancy rea
       s.dom.window.PosnicPro.alert = () => {};
       s.registers.registercloseFormSubmit();
       assert.equal(s.writes.length, 0);
-      s.$('#register_close_reason').val('Count verified twice');
+      assert.equal(s.$('#close_reason_required').prop('hidden'),false);
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),'true');
+      s.$('#register_close_reason').val('Count verified twice').trigger('input');
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),undefined);
       s.registers.registercloseFormSubmit();
       assert.equal(JSON.parse(s.writes[0][0].data).closing_reason, 'Count verified twice');
     } else {

@@ -178,6 +178,8 @@ PosnicPro.registers = {
         PosnicPro.registers.reportRequestId = requestId;
         function clearReview() {
             $('#close_cash_edit').off('.closeCash');
+            $('#close_reason_required').prop('hidden', true);
+            $('#register_close_reason').removeAttr('aria-required aria-invalid').off('.closeCash');
             $('#close_cash_review').prop('hidden', true).find('bdi').text('—');
         }
         clearReview();
@@ -426,6 +428,12 @@ PosnicPro.registers = {
                         function amount(value) {
                             return Number.isFinite(value) ? prefix + value.toFixed(digits) : '—';
                         }
+                        var needsReason = available && counted && reviewed.expected !== reviewed.counted;
+                        $('#close_reason_required').prop('hidden', !needsReason);
+                        $('#register_close_reason').attr('aria-required', String(needsReason))
+                            .removeAttr('aria-invalid').off('.closeCash').on('input.closeCash', function () {
+                                if (this.value.trim()) $(this).removeAttr('aria-invalid');
+                            });
                         $('#close_cash_review').prop('hidden', !available);
                         $('#close_cash_expected').text(amount(reviewed.expected));
                         $('#close_cash_counted').text(amount(reviewed.counted));
@@ -784,9 +792,9 @@ PosnicPro.registers = {
         }
         if (!session || !current()) return false;
         var reason = String($('#register_close_reason').val() || '').trim();
-        var difference = Number($('#payment_tally_tbody').find('.diffrence_cash').text());
-        if (Number.isFinite(difference) && difference !== 0 && !reason) {
-            $('#register_close_reason').trigger('focus');
+        var cash = PosnicPro.registers.reviewedCash;
+        if (cash && Number.isFinite(cash.counted) && cash.counted !== cash.expected && !reason) {
+            $('#register_close_reason').attr('aria-invalid', 'true').trigger('focus');
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_close_reason', 'Reason for cash difference'));
             return false;
         }
