@@ -46,6 +46,7 @@ async function run(){
         process.env.DEMO_MODE='false';
         await page.goto(fixture.origin+'/public/login.html');
         await page.waitForSelector('#username',{visible:true});
+        if(process.argv.includes('--role-card'))return await require('./role-card.cjs')(page);
         await page.evaluate(()=>{for(const field of ['username','password'])document.getElementById(field).value='';});
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);

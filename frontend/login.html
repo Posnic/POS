@@ -70,6 +70,29 @@
         <link rel="apple-touch-icon" href="static/images/logo/posnic-logo.svg">
         <link crossorigin="anonymous" media="all" rel="stylesheet" href="style/login.css">
         <style>
+            /* The develop sandbox inserts its role table immediately before login. */
+            .loginform_card div:has(+ #login_form) { container-type: inline-size; }
+            @container (max-width: 450px) {
+                .loginform_card table { width: 100%; }
+                .loginform_card table tr {
+                    display: grid;
+                    grid-template-columns: max-content minmax(0, 1fr);
+                    padding-block: 5px;
+                }
+                .loginform_card table tr + tr { border-block-start: 1px solid #dbe3f0; }
+                .loginform_card table td {
+                    min-width: 0;
+                    white-space: normal !important;
+                    padding-block: 1px !important;
+                    overflow-wrap: anywhere;
+                }
+                .loginform_card table td:nth-child(2) {
+                    grid-area: 2 / 1 / 3 / -1;
+                    padding-inline: 0 !important;
+                }
+                .loginform_card table td:last-child { text-align: end; }
+                .loginform_card table code { white-space: normal; }
+            }
             .error{
                 color: #f9616d;
                 float: left;
