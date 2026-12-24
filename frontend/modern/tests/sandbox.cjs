@@ -46,13 +46,16 @@ async function run(){
         process.env.DEMO_MODE='false';
         await page.goto(fixture.origin+'/public/login.html');
         await page.waitForSelector('#username',{visible:true});
+        if(process.argv.includes('--role-card'))return await require('./role-card.cjs')(page);
         await page.evaluate(()=>{for(const field of ['username','password'])document.getElementById(field).value='';});
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
-        await page.click('#login_button');
+        if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
+        else await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(customerDisplay){
             process.env.DEMO_MODE='true';
             await require('./customer-display.cjs')(page,fixture);
