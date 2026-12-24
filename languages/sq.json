@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ekrani u shkëput",
   "lang_display_wait": "Kontrolloni shumën me arkëtarin.",
   "lang_display_latest": "Ndryshimi i fundit",
-  "lang_display_due": "Për të paguar"
+  "lang_display_due": "Për të paguar",
+  "lang_hold_empty": "Nuk ka shitje në pritje.",
+  "lang_hold_load_failed": "Lista nuk u ngarkua. Rifreskojeni.",
+  "lang_hold_reserve": "Rezervoni artikujt pa pagesë tani. Vazhdoni nga shitjet në pritje.",
+  "lang_hold_saved": "Shitja në pritje",
+  "lang_hold_unpaid": "Nuk u mor pagesë",
+  "lang_hold_retry": "Pezullo sërish",
+  "lang_hold_unknown": "Gjendje e panjohur. Provo ta pezullosh sërish këtë shitje para shitjes tjetër."
 }

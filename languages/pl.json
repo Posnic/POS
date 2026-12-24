@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ekran rozłączony",
   "lang_display_wait": "Sprawdź sumę z kasjerem.",
   "lang_display_latest": "Ostatnia zmiana",
-  "lang_display_due": "Do zapłaty"
+  "lang_display_due": "Do zapłaty",
+  "lang_hold_empty": "Brak wstrzymanych transakcji.",
+  "lang_hold_load_failed": "Nie udało się wczytać listy. Odśwież ją.",
+  "lang_hold_reserve": "Zarezerwuj towar bez pobierania płatności. Wznów z listy wstrzymanych transakcji.",
+  "lang_hold_saved": "Sprzedaż wstrzymana",
+  "lang_hold_unpaid": "Nie pobrano płatności",
+  "lang_hold_retry": "Ponów zawieszenie",
+  "lang_hold_unknown": "Stan nieznany. Ponów zawieszenie tej sprzedaży przed następną."
 }

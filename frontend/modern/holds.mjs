@@ -1,8 +1,10 @@
+import { holdLabels } from './hold.labels.mjs';
 import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
 export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,resumeClassic,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+    const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -50,7 +52,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             list.querySelector('p').hidden=!entries.length;
             message.textContent=entries.length
                 ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(entries.length)
-                : search.value.trim()?t('lang_no_matches','No matches.'):t('lang_hold_empty','No parked sales.');
+                : search.value.trim()?t('lang_no_matches','No matches.'):words.empty;
             clearing?.(entries.length>0 && !search.value.trim());
             for(const entry of entries){
                 const button=document.createElement('button');
@@ -66,7 +68,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         }catch{
             if(sequence===version){
                 list.querySelector('p').hidden=true;
-                message.textContent=t('lang_hold_load_failed','Unable to load parked sales. Try Refresh.');
+                message.textContent=words.load_failed;
             }
         }finally{
             if(sequence===version)reload.disabled=false;
@@ -136,7 +138,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         help.hidden=false;
-        help.textContent=issue || t('lang_hold_reserve','Reserve stock now. No payment will be taken. Resume from Parked.');
+        help.textContent=issue || words.reserve;
         confirm.hidden=!!issue;
         confirm.textContent=holdLabel;
         error.textContent='';
@@ -146,6 +148,10 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         if(!issue)confirm.focus();
     });
     on(back,'click',()=>panel.close());
+    // Repeated Escape can produce a non-cancelable native close request.
+    on(panel,'keydown',e=>{
+        if(e.key==='Escape' && (saving || unknown))e.preventDefault();
+    });
     on(panel,'cancel',e=>{if(saving || unknown)e.preventDefault();});
     on(confirm,'click',async()=>{
         if(saving || confirm.hidden || !attempt) return;
@@ -154,6 +160,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             error.textContent=t('lang_hold_cart_changed','Cart changed. Go back and review it.');
             return;
         }
+        panel.setAttribute('closedby','none');
         saving=confirm.disabled=back.disabled=true;
         busy(true,unknown);
         try{
@@ -161,14 +168,14 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             unknown=false;
             attempt=null;
             panel.close();
-            saved([t('lang_hold_saved','Sale held'),money(quote.total),t('lang_hold_unpaid','No payment taken'),
+            saved([words.saved,money(quote.total),words.unpaid,
                 result?.register_review_required?t('lang_hold_register_check','Check the register entry.'):''].filter(Boolean).join(' · '));
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             if(unknown){
                 help.hidden=true;
-                confirm.textContent=t('lang_hold_retry','Retry same hold');
-                error.textContent=t('lang_hold_unknown','Hold status unknown. Retry this hold before starting another sale.');
+                confirm.textContent=words.retry;
+                error.textContent=words.unknown;
             }else{
                 error.textContent=cause.message;
                 if(cause.response?.data?.submission_outcome==='not_saved'){
@@ -180,6 +187,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             }
         }finally{
             saving=confirm.disabled=false;
+            if(!unknown)panel.removeAttribute('closedby');
             back.disabled=unknown;
             busy(false,unknown);
             if(panel.open)(confirm.hidden?back:confirm).focus();

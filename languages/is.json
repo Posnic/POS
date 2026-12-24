@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Skjár ótengdur",
   "lang_display_wait": "Athugaðu heildina með gjaldkera.",
   "lang_display_latest": "Síðasta breyting",
-  "lang_display_due": "Til greiðslu"
+  "lang_display_due": "Til greiðslu",
+  "lang_hold_empty": "Engar sölur í bið.",
+  "lang_hold_load_failed": "Ekki tókst að hlaða listanum. Endurnýjaðu hann.",
+  "lang_hold_reserve": "Taktu vörur frá án greiðslu. Haltu áfram úr sölu í bið.",
+  "lang_hold_saved": "Sala í bið",
+  "lang_hold_unpaid": "Engin greiðsla",
+  "lang_hold_retry": "Reyna aftur að setja í bið",
+  "lang_hold_unknown": "Staða óþekkt. Reyndu að setja þessa sölu í bið aftur fyrir næstu sölu."
 }

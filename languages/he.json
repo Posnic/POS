@@ -6286,5 +6286,12 @@
   "lang_display_offline": "המסך נותק",
   "lang_display_wait": "נא לבדוק את הסכום עם הקופאי.",
   "lang_display_latest": "שינוי אחרון",
-  "lang_display_due": "סכום לתשלום"
+  "lang_display_due": "סכום לתשלום",
+  "lang_hold_empty": "אין מכירות בהמתנה.",
+  "lang_hold_load_failed": "הטעינה נכשלה. יש לרענן את הרשימה.",
+  "lang_hold_reserve": "הפריטים יישמרו ללא גבייה. אפשר להמשיך מרשימת המכירות בהמתנה.",
+  "lang_hold_saved": "המכירה בהמתנה",
+  "lang_hold_unpaid": "לא נגבה תשלום",
+  "lang_hold_retry": "ניסיון חוזר להשהיה",
+  "lang_hold_unknown": "מצב ההשהיה לא ידוע. יש לנסות להשהות מכירה זו שוב לפני המכירה הבאה."
 }

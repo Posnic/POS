@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Skjermen er frakoblet",
   "lang_display_wait": "Sjekk totalen med kasseoperatøren.",
   "lang_display_latest": "Siste endring",
-  "lang_display_due": "Å betale"
+  "lang_display_due": "Å betale",
+  "lang_hold_empty": "Ingen salg på vent.",
+  "lang_hold_load_failed": "Kunne ikke laste listen. Oppdater den.",
+  "lang_hold_reserve": "Reserver varene uten betaling. Fortsett fra salg på vent.",
+  "lang_hold_saved": "Salg satt på vent",
+  "lang_hold_unpaid": "Ingen betaling mottatt",
+  "lang_hold_retry": "Prøv å parkere igjen",
+  "lang_hold_unknown": "Ukjent status. Prøv å parkere dette salget igjen før neste salg."
 }

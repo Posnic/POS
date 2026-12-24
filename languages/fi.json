@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Näytön yhteys katkennut",
   "lang_display_wait": "Tarkista summa kassahenkilön kanssa.",
   "lang_display_latest": "Viimeisin muutos",
-  "lang_display_due": "Maksettavaa"
+  "lang_display_due": "Maksettavaa",
+  "lang_hold_empty": "Ei odottavia myyntejä.",
+  "lang_hold_load_failed": "Lataus epäonnistui. Päivitä luettelo.",
+  "lang_hold_reserve": "Varaa tuotteet ilman maksua. Jatka odottavista myynneistä.",
+  "lang_hold_saved": "Myynti odottaa",
+  "lang_hold_unpaid": "Ei maksua",
+  "lang_hold_retry": "Yritä keskeytystä uudelleen",
+  "lang_hold_unknown": "Tila tuntematon. Yritä keskeyttää tämä myynti uudelleen ennen seuraavaa myyntiä."
 }

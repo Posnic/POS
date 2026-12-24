@@ -6473,5 +6473,12 @@
   "lang_display_offline": "Scherm losgekoppeld",
   "lang_display_wait": "Controleer het totaal met de kassamedewerker.",
   "lang_display_latest": "Laatste wijziging",
-  "lang_display_due": "Te betalen"
+  "lang_display_due": "Te betalen",
+  "lang_hold_empty": "Geen geparkeerde verkopen.",
+  "lang_hold_load_failed": "Laden mislukt. Vernieuw de lijst.",
+  "lang_hold_reserve": "Reserveer artikelen zonder af te rekenen. Ga verder via geparkeerde verkopen.",
+  "lang_hold_saved": "Verkoop geparkeerd",
+  "lang_hold_unpaid": "Geen betaling ontvangen",
+  "lang_hold_retry": "Opnieuw parkeren",
+  "lang_hold_unknown": "Status onbekend. Probeer deze verkoop opnieuw te parkeren vóór de volgende verkoop."
 }

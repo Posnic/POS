@@ -6289,5 +6289,12 @@
   "lang_display_offline": "ڈسپلے کا رابطہ منقطع ہے",
   "lang_display_wait": "کیشیئر سے کل رقم کی تصدیق کریں۔",
   "lang_display_latest": "آخری تبدیلی",
-  "lang_display_due": "قابل ادائیگی رقم"
+  "lang_display_due": "قابل ادائیگی رقم",
+  "lang_hold_empty": "کوئی فروخت روکی نہیں گئی۔",
+  "lang_hold_load_failed": "فہرست لوڈ نہیں ہو سکی۔ تازہ کریں۔",
+  "lang_hold_reserve": "پیسے لیے بغیر سامان محفوظ کریں۔ روکی گئی فروخت سے جاری رکھیں۔",
+  "lang_hold_saved": "فروخت روک دی گئی",
+  "lang_hold_unpaid": "پیسے نہیں لیے گئے",
+  "lang_hold_retry": "دوبارہ روکنے کی کوشش کریں",
+  "lang_hold_unknown": "حالت معلوم نہیں۔ اگلی فروخت سے پہلے اسی فروخت کو دوبارہ روکنے کی کوشش کریں۔"
 }

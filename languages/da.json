@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Skærm afbrudt",
   "lang_display_wait": "Tjek beløbet med kassemedarbejderen.",
   "lang_display_latest": "Seneste ændring",
-  "lang_display_due": "Til betaling"
+  "lang_display_due": "Til betaling",
+  "lang_hold_empty": "Ingen salg på pause.",
+  "lang_hold_load_failed": "Listen kunne ikke indlæses. Opdater den.",
+  "lang_hold_reserve": "Reservér varerne uden betaling. Fortsæt fra salg i bero.",
+  "lang_hold_saved": "Salg sat i bero",
+  "lang_hold_unpaid": "Ingen betaling modtaget",
+  "lang_hold_retry": "Prøv at parkere igen",
+  "lang_hold_unknown": "Ukendt status. Prøv at parkere dette salg igen før næste salg."
 }
