@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "ఆధునికం",
+  "lang_sl_box": "అంచు",
+  "lang_sl_custom_rows": "లేబుల్ వరుసలు",
+  "lang_sl_fit_rows": "అక్షరాలు చిన్నవి చేయండి లేదా పెద్ద లేబుల్ వాడండి.",
+  "lang_sl_row_tip": "ఒకే వెడల్పుతో వరుసగా ఉన్న ఫీల్డ్‌లు పక్కపక్కన కనిపిస్తాయి. బార్‌కోడ్ ప్రత్యేక వరుసలో ఉంటుంది.",
+  "lang_sl_was": "ముందు",
   "lang_receipt_you_saved": "మీ ఆదా",
   "lang_print_savings": "MRP · ధర · మీ ఆదా",
   "lang_print_savings_help": "మీ ఆదా = మొత్తం MRP − అంతిమ మొత్తం (ధరలో కలిపి (ఇన్‌క్లూజివ్))",

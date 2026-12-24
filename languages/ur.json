@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "جدید",
+  "lang_sl_box": "کنارہ",
+  "lang_sl_custom_rows": "لیبل کی قطاریں",
+  "lang_sl_fit_rows": "تحریر چھوٹی کریں یا بڑا لیبل لیں۔",
+  "lang_sl_row_tip": "یکساں چوڑائی والے مسلسل خانے ساتھ دکھتے ہیں۔ بارکوڈ الگ قطار میں ہے۔",
+  "lang_sl_was": "پہلے",
   "lang_receipt_you_saved": "آپ کی بچت",
   "lang_print_savings": "MRP · قیمت · آپ کی بچت",
   "lang_print_savings_help": "آپ کی بچت = کل MRP − گرینڈ ٹوٹ (قیمت میں شامل (شامل))",

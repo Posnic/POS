@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Moderne",
+  "lang_sl_box": "Kornizë",
+  "lang_sl_custom_rows": "Rreshtat e etiketës",
+  "lang_sl_fit_rows": "Zvogëloni tekstin ose zmadhoni etiketën.",
+  "lang_sl_row_tip": "Fushat e njëpasnjëshme me gjerësi të njëjtë janë krah për krah. Barkodi ka rresht më vete.",
+  "lang_sl_was": "Më parë",
   "lang_receipt_you_saved": "Kursyet",
   "lang_print_savings": "MRP · Çmimi · Kursyet",
   "lang_print_savings_help": "Kursyet = Gjithsej MRP − Totali i madh (Përfshirë në çmim (përfshirë))",

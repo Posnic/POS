@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "আধুনিক",
+  "lang_sl_box": "সীমানা",
+  "lang_sl_custom_rows": "লেবেলের সারি",
+  "lang_sl_fit_rows": "লেখা ছোট করুন বা বড় লেবেল নিন।",
+  "lang_sl_row_tip": "সমান প্রস্থের পরপর ঘর পাশাপাশি থাকে। বারকোড আলাদা সারিতে থাকে।",
+  "lang_sl_was": "আগে",
   "lang_receipt_you_saved": "আপনার সাশ্রয়",
   "lang_print_savings": "MRP · মূল্য · আপনার সাশ্রয়",
   "lang_print_savings_help": "আপনার সাশ্রয় = মোট MRP − গ্র্যান্ড টোটাল (দামের মধ্যে অন্তর্ভুক্ত (অন্তর্ভুক্ত))",

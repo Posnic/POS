@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "حديث",
+  "lang_sl_box": "إطار",
+  "lang_sl_custom_rows": "تصميم الصفوف",
+  "lang_sl_fit_rows": "صغّر الخط أو كبّر الملصق.",
+  "lang_sl_row_tip": "ضع الحقول المتساوية العرض بالتتابع لتظهر جنبًا إلى جنب. للباركود صف مستقل.",
+  "lang_sl_was": "سابقًا",
   "lang_receipt_you_saved": "وفّرت",
   "lang_print_savings": "MRP · السعر · وفّرت",
   "lang_print_savings_help": "وفّرت = الإجمالي MRP − الإجمالي الكلي (مشمولة في السعر (شاملة))",

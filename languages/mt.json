@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Modern",
+  "lang_sl_box": "Qafas",
+  "lang_sl_custom_rows": "Ringieli tat-tikketta",
+  "lang_sl_fit_rows": "Ċekken it-test jew kabbar it-tikketta.",
+  "lang_sl_row_tip": "Oqsma wara xulxin tal-istess wisa’ jidhru maġenb xulxin. Il-barkowd għandu ringiela għalih.",
+  "lang_sl_was": "Qabel",
   "lang_receipt_you_saved": "Iffrankajt",
   "lang_print_savings": "MRP · Prezz · Iffrankajt",
   "lang_print_savings_help": "Iffrankajt = Total MRP − Total Gran (Inkluż fil-prezz (inkluż))",

@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "නවීන",
+  "lang_sl_box": "මායිම",
+  "lang_sl_custom_rows": "ලේබල් පේළි",
+  "lang_sl_fit_rows": "අකුරු කුඩා කරන්න හෝ ලේබලය විශාල කරන්න.",
+  "lang_sl_row_tip": "එකම පළල ඇති යාබද කොටු එක ළඟ පෙන්වයි. තීරු කේතය වෙනම පේළියක ඇත.",
+  "lang_sl_was": "පෙර",
   "lang_receipt_you_saved": "ඔබේ ඉතිරිය",
   "lang_print_savings": "MRP · මිල · ඔබේ ඉතිරිය",
   "lang_print_savings_help": "ඔබේ ඉතිරිය = එකතුව MRP − මුළු එකතුව (මිලට ඇතුළත් වේ (බදු සහිත මිල))",

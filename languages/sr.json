@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Модеран",
+  "lang_sl_box": "Оквир",
+  "lang_sl_custom_rows": "Редови етикете",
+  "lang_sl_fit_rows": "Смањите текст или повећајте етикету.",
+  "lang_sl_row_tip": "Узастопна поља исте ширине су једно поред другог. Баркод има засебан ред.",
+  "lang_sl_was": "Пре",
   "lang_receipt_you_saved": "Уштедели сте",
   "lang_print_savings": "MRP · Цена · Уштедели сте",
   "lang_print_savings_help": "Уштедели сте = Укупно MRP − Veliki ukupan (Uključeno u cenu (uključeno))",

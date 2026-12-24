@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Moderno",
+  "lang_sl_box": "Borda",
+  "lang_sl_custom_rows": "Criar linhas da etiqueta",
+  "lang_sl_fit_rows": "Reduza o texto ou aumente a etiqueta.",
+  "lang_sl_row_tip": "Campos consecutivos da mesma largura ficam lado a lado. O código de barras tem uma linha própria.",
+  "lang_sl_was": "Antes",
   "lang_receipt_you_saved": "Poupou",
   "lang_print_savings": "MRP · Preço · Poupou",
   "lang_print_savings_help": "Poupou = Total MRP − Total geral (Incluído no preço (inclusivo))",

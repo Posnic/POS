@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "आधुनिक",
+  "lang_sl_box": "किनार",
+  "lang_sl_custom_rows": "लेबलच्या ओळी",
+  "lang_sl_fit_rows": "अक्षरे लहान करा किंवा मोठे लेबल घ्या.",
+  "lang_sl_row_tip": "समान रुंदीची सलग क्षेत्रे शेजारी दिसतात. बारकोड वेगळ्या ओळीत असतो.",
+  "lang_sl_was": "पूर्वी",
   "lang_receipt_you_saved": "तुमची बचत",
   "lang_print_savings": "MRP · किंमत · तुमची बचत",
   "lang_print_savings_help": "तुमची बचत = एकूण MRP − ग्रँड एकूण (किंमतीमध्ये समाविष्ट (समावेश))",

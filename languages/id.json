@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Modern",
+  "lang_sl_box": "Bingkai",
+  "lang_sl_custom_rows": "Atur baris label",
+  "lang_sl_fit_rows": "Perkecil teks atau perbesar label.",
+  "lang_sl_row_tip": "Kolom berurutan yang sama lebar tampil berdampingan. Kode batang di baris tersendiri.",
+  "lang_sl_was": "Semula",
   "lang_receipt_you_saved": "Anda hemat",
   "lang_print_savings": "MRP · Harga · Anda hemat",
   "lang_print_savings_help": "Anda hemat = Total MRP − Total keseluruhan (Sudah termasuk dalam harga (inklusif))",

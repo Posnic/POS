@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Modern",
+  "lang_sl_box": "Chenar",
+  "lang_sl_custom_rows": "Rândurile etichetei",
+  "lang_sl_fit_rows": "Micșorați textul sau măriți eticheta.",
+  "lang_sl_row_tip": "Câmpurile consecutive de aceeași lățime sunt alăturate. Codul de bare are rând separat.",
+  "lang_sl_was": "Înainte",
   "lang_receipt_you_saved": "Ați economisit",
   "lang_print_savings": "MRP · Preț · Ați economisit",
   "lang_print_savings_help": "Ați economisit = Total MRP − Marele Total (Inclus în preț (inclusiv))",

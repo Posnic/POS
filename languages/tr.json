@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Modern",
+  "lang_sl_box": "Kenarlık",
+  "lang_sl_custom_rows": "Etiket satırları",
+  "lang_sl_fit_rows": "Yazıyı küçültün veya etiketi büyütün.",
+  "lang_sl_row_tip": "Aynı genişlikteki ardışık alanlar yan yana görünür. Barkod ayrı satırdadır.",
+  "lang_sl_was": "Önce",
   "lang_receipt_you_saved": "Tasarrufunuz",
   "lang_print_savings": "MRP · Fiyat · Tasarrufunuz",
   "lang_print_savings_help": "Tasarrufunuz = Toplam MRP − Genel Toplam (Fiyata dahildir (dahil))",

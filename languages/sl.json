@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Sodoben",
+  "lang_sl_box": "Okvir",
+  "lang_sl_custom_rows": "Vrstice nalepke",
+  "lang_sl_fit_rows": "Zmanjšajte pisavo ali povečajte nalepko.",
+  "lang_sl_row_tip": "Zaporedna polja enake širine so drugo ob drugem. Črtna koda ima svojo vrstico.",
+  "lang_sl_was": "Prej",
   "lang_receipt_you_saved": "Prihranili ste",
   "lang_print_savings": "MRP · Cena · Prihranili ste",
   "lang_print_savings_help": "Prihranili ste = Skupaj MRP − Skupna skupna količina (Vključeno v ceno (vključeno))",

@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Moderan",
+  "lang_sl_box": "Okvir",
+  "lang_sl_custom_rows": "Redci etikete",
+  "lang_sl_fit_rows": "Smanjite tekst ili povećajte etiketu.",
+  "lang_sl_row_tip": "Susjedna polja iste širine stoje jedno uz drugo. Barkod je u zasebnom retku.",
+  "lang_sl_was": "Prije",
   "lang_receipt_you_saved": "Uštedjeli ste",
   "lang_print_savings": "MRP · Cijena · Uštedjeli ste",
   "lang_print_savings_help": "Uštedjeli ste = Ukupno MRP − Ukupno (Uključeno u cijenu (uključeno))",

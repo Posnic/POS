@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Nowoczesny",
+  "lang_sl_box": "Ramka",
+  "lang_sl_custom_rows": "Wiersze etykiety",
+  "lang_sl_fit_rows": "Zmniejsz tekst lub powiększ etykietę.",
+  "lang_sl_row_tip": "Kolejne pola tej samej szerokości są obok siebie. Kod kreskowy ma osobny wiersz.",
+  "lang_sl_was": "Było",
   "lang_receipt_you_saved": "Oszczędzasz",
   "lang_print_savings": "MRP · Cena · Oszczędzasz",
   "lang_print_savings_help": "Oszczędzasz = Razem MRP − Całkowita suma (Wliczone w cenę (włącznie))",

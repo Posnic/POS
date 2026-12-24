@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Hiện đại",
+  "lang_sl_box": "Viền",
+  "lang_sl_custom_rows": "Thiết kế dòng nhãn",
+  "lang_sl_fit_rows": "Giảm cỡ chữ hoặc dùng nhãn lớn hơn.",
+  "lang_sl_row_tip": "Các trường liên tiếp cùng chiều rộng nằm cạnh nhau. Mã vạch có dòng riêng.",
+  "lang_sl_was": "Giá cũ",
   "lang_receipt_you_saved": "Bạn đã tiết kiệm",
   "lang_print_savings": "MRP · Giá · Bạn đã tiết kiệm",
   "lang_print_savings_help": "Bạn đã tiết kiệm = Tổng cộng MRP − Tổng tổng (Đã bao gồm trong giá (đã bao gồm))",

@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Moderne",
+  "lang_sl_box": "Ramme",
+  "lang_sl_custom_rows": "Etiketrækker",
+  "lang_sl_fit_rows": "Brug mindre tekst eller en større etiket.",
+  "lang_sl_row_tip": "Nabofelter med samme bredde står side om side. Stregkoden har sin egen række.",
+  "lang_sl_was": "Før",
   "lang_receipt_you_saved": "Du sparede",
   "lang_print_savings": "MRP · Pris · Du sparede",
   "lang_print_savings_help": "Du sparede = I alt MRP − Samlet (Inkluderet i prisen (inklusive))",

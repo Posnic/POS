@@ -1,4 +1,10 @@
 {
+  "lang_modern_layout": "Moderní",
+  "lang_sl_box": "Rámeček",
+  "lang_sl_custom_rows": "Řádky štítku",
+  "lang_sl_fit_rows": "Zmenšete písmo nebo zvětšete štítek.",
+  "lang_sl_row_tip": "Sousední pole stejné šířky jsou vedle sebe. Čárový kód má vlastní řádek.",
+  "lang_sl_was": "Dříve",
   "lang_receipt_you_saved": "Ušetřili jste",
   "lang_print_savings": "MRP · Cena · Ušetřili jste",
   "lang_print_savings_help": "Ušetřili jste = Celkem MRP − Celkový součet (Zahrnuto v ceně (včetně))",
