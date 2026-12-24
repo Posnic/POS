@@ -13439,6 +13439,10 @@ async function seedReceiptReview() {
 for (const [intent,questions] of [
     ['recent_sales',['Display the information from the most recent transaction.',
       'Can I see the details of the last receipt that went through?',
+      'सबसे हाल की बिक्री का विवरण दिखाएं?',
+      'Pode me mostrar os detalhes da venda mais recente?',
+      '¿Puedes mostrar los detalles de la venta más reciente?',
+      '¿Podrías mostrarme detalles de la última venta?',
       'Let me see the newest bill with all the details, please.',
       'Show me the information on the last sale please',
       'Could I see the last receipt that came through?',
@@ -13491,6 +13495,11 @@ for (const [intent,questions] of [
       'Mach den letzten Bon zum Ändern auf.',
       'Sabse naye bill ko sahi karna hai, usko kholo jaldi se',
       'Last receipt theek karna hai, usse khol do',
+      'सबसे हाल की बिक्री में कोई त्रुटि सुधारने के लिए खोल सकते हैं?',
+      'கடைசி விற்பனையில் உள்ள தவறை திருத்த அதை திறக்க முடியுமா?',
+      'Posso abrir a última venda para corrigir um erro nela?',
+      '¿Puedes abrir la última venta para corregir un error en ella?',
+      'Poderia abrir a venda mais recente pra corrigir o erro?',
       'Zeige mir den aktuellsten Verkauf, um eine Berichtigung vorzunehmen.',
       'கடைசி ரசீதை திறந்து தவறை சரி செய்ய வசதி செய்',
       'सबसे हाल में बने बिल को गलती सुधारने के लिए खोलो',
@@ -13538,6 +13547,38 @@ for (const [intent,questions] of [
   assert.equal(stock.find(x=>x._id.equals(milk)).available_quantity,9);
   const finalEffects=await effects();
   assert.deepEqual(finalEffects,originalEffects);
+});
+
+test('Community receipt and delivery guides explain the next step without sharing a bill',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  cloud=false;subscriptionState='community';
+  for(const [question,term] of [
+    ['सबसे हाल की बिक्री का विवरण दिखाएं?',/विवरण/],
+    ['கடைசி விற்பனையில் உள்ள தவறை திருத்த அதை திறக்க முடியுமா?',/பில்லைச்.*Edit this bill/],
+    ['Quais itens foram recebidos dos fornecedores hoje?',/filtre por data e Purchases/],
+    ['¿Puedes mostrar los detalles de la venta más reciente?',/selecciona la venta/],
+    ['Can you prepare a full return of all goods from the latest receipt for review?',/Return Sale/],
+    ['What items were received from suppliers today?',/Inventory Logs.*Purchases/],
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.cloud_offer,'signup');
+    assert.match(reply.answer,term);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.doesNotMatch(reply.answer,/SHOP-002|REMOTE-003|INR/);
+    assert(!reply.receipt_context&&!reply.refund_request&&!reply.proposal&&!reply.presentation);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
+test('localized latest sale wording never strips customer, period or payment filters',()=>{
+  const language=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['सबसे हाल की बिक्री का विवरण दिखाएं कल',
+    'Pode me mostrar os detalhes da venda mais recente de Ana?',
+    '¿Puedes abrir la última venta para corregir un error en ella si se pagó en efectivo?',
+    'கடைசி விற்பனையில் உள்ள தவறை திருத்த அதை திறக்க முடியுமா நேற்று?']){
+    assert.equal(language.operation(q),undefined,q);
+  }
 });
 
 test('localized receipt dates distinguish German introductions and French yesterday',async()=>{
@@ -17185,6 +17226,10 @@ test('spoken supplier receipts use the outlet calendar without model calls or dr
     ['நேற்று சப்ளையர்ல இருந்து எந்த ஐட்டங்கள் வந்துச்சு?', 'yesterday','நேற்று'],
     ['Fala aí, quais itens chegaram dos fornecedores hoje?', 'today','hoje'],
     ['Me diga, quais produtos vieram dos fornecedores ontem?', 'yesterday','ontem'],
+    ['Quais itens foram recebidos dos fornecedores hoje?', 'today','hoje'],
+    ['Quais mercadorias foram recebidas dos fornecedores ontem?', 'yesterday','ontem'],
+    ['இன்று சப்ளையர்களிடமிருந்து எந்த பொருட்கள் பெறப்பட்டுள்ளன?', 'today','இன்று'],
+    ['நேற்று சப்ளையரிடமிருந்து என்ன பொருட்கள் பெறப்பட்டன?', 'yesterday','நேற்று'],
     ['Quais mercadorias foram entregues pelos fornecedores ontem?', 'yesterday','ontem']
   ]){
     assert.equal(service.matches(question),true,question);

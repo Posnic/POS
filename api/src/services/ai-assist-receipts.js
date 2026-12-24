@@ -1224,9 +1224,12 @@ async function propose(req, question, ref, prefs) {
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
           statusCode: 403,
         });
-      result.answer = returning
-        ? 'Open Sales History, select the intended bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
-        : 'Open Sales History, select the intended bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
+      result.answer = require('./ai-assist-receipt-guide').manualSteps(
+        returning ? 'return' : 'editor',
+        question,
+        prefs,
+        req.body?.client
+      );
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
     } else if (
       returning &&
