@@ -31,6 +31,8 @@ before(async()=>{
     assert.equal(u.origin,'https://assist.invalid');
     if(u.pathname.endsWith('/knowledge') && JSON.parse(options.body).question==='What is a winter catalogue?')
       return Response.json({faq:{title:'What is a winter catalogue?',answer:'A winter catalogue contains the seasonal items for the outlet.',revision:3}});
+    if(u.pathname.endsWith('/knowledge') && JSON.parse(options.body).question==='How do I find seasonal shelves?')
+      return Response.json({documents:[{_id:'shelf',title:'Seasonal shelves',content:'Find seasonal shelves. '+ 'Unrelated inventory reference. '.repeat(100)}]});
     if(u.pathname.endsWith('/access'))return Response.json({cloud,voice:false,state:subscriptionState});
     if(u.pathname.endsWith('/archive')||u.pathname.endsWith('/archive/rating'))return new Response(null,{status:204});
     throw Error('Unexpected outbound request: '+u.pathname);
@@ -13052,6 +13054,37 @@ test('show all sales drills into the weekly total and exports the same outlet an
   assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['WEEK-LIST']);
   assert.ok(list.sales_export);
   assert.equal((await ask('show all sales')).period,'all_time');
+});
+test('short page directions never paste unrelated raw document chunks',async()=>{
+  cloud=false;
+  const reply=await ask('How do I find seasonal shelves?');
+  assert.doesNotMatch(reply.answer,/Relevant passages|Unrelated inventory reference/);
+  assert.ok(reply.answer.length<220);
+  assert.equal(reply.citations?.length||0,0);
+  const directory=require('../../src/services/assist-directory');
+  assert.equal(directory.needsDirections('Where do I see outstanding balances?'),true);
+  assert.equal(directory.needsDirections('How can I view balances? Include sources.'),false);
+});
+
+test('short page directions distinguish how to find stock from a live stock request',async()=>{
+  for(const edition of [false,true]){
+    cloud=edition;
+    for(const question of ['how to find low stock ?', 'Where can I see low-stock items?', 'How do I check the low stock report?']){
+      const reply=await ask(question);
+      assert.equal(reply.mode,'directory',question);
+      assert.match(reply.answer,/Open Low Stock/);
+      assert.match(reply.answer,/branch/);
+      assert.ok(reply.answer.length<180 && reply.answer.split('\n').length<=3);
+      assert.equal(reply.citations,undefined);
+      assert.equal(reply.action,undefined);
+    }
+    const other=await ask('How can I find the cash book?');
+    assert.match(other.answer,/Open Cash Book/);
+  }
+  assert.equal((await ask('Show low stock')).intent,'low_stock');
+  const directory=require('../../src/services/assist-directory');
+  for(const question of ['How do I change the low stock alert?', 'How to find low stock for Coke?', 'Which items are low on stock today?'])
+    assert.equal(await directory.answer({},question),null);
 });
 test('Community can discover form details and support through the normal chat endpoint',async()=>{
   cloud=false;

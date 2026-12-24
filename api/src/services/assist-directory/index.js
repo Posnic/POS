@@ -77,6 +77,17 @@ async function answer(req, question, extensions = visibleExtensions) {
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
   if (!fields && !filter) {
     const topic = words(question);
+    // Match the whole destination. Keep product names, dates and other qualifiers
+    // intact so requests for business data cannot silently become page directions.
+    const destination = topic.match(
+      /^(?:please )?(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is)) (?:the |my )?(.+?)(?: page| screen)?$/
+    )?.[1];
+    if (destination) {
+      const guide = workflows.find((w) => w.aliases.includes(destination));
+      if (guide) return guide.guide;
+      const pages = inventory.pages.filter(([, name]) => words(name) === destination);
+      if (pages.length === 1) return 'Open ' + pages[0][1] + ' from the POS menu.';
+    }
     const target = topic
       .replace(/^please /, '')
       .replace(
@@ -159,4 +170,13 @@ async function answer(req, question, extensions = visibleExtensions) {
     '\n\nThe pages available in your menu depend on your role and enabled features.'
   );
 }
-module.exports = { answer, supportGuide };
+// A keyword hit in a long document is not an instruction. Let the caller try
+// a published guide or ask for clarification without attaching unrelated sources.
+function needsDirections(question) {
+  return (
+    /^(?:please )?(?:how (?:to|do i|can i|do we|can we)|where (?:is|are|do i|can i|do we|can we)) /.test(
+      words(question)
+    ) && !/\b(?:excerpts?|passages?|sources?|verbatim|documentation)\b/i.test(question)
+  );
+}
+module.exports = { answer, supportGuide, needsDirections };

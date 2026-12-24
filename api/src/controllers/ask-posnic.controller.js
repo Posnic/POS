@@ -3436,7 +3436,11 @@ class AskPosnicController {
         }
         // An explicitly irrelevant source must not become an answer just because
         // retrieval found a keyword match. Keep the evidence checks intact.
-        if (reason === 'unsupported') matches = [];
+        if (
+          reason === 'unsupported' ||
+          (!answer && require('../services/assist-directory').needsDirections(question))
+        )
+          matches = [];
         if (!answer && matches.length) answer = excerptAnswer(matches);
         let hostedKnowledge;
         if (!answer && !matches.length && reason !== 'unsupported') {

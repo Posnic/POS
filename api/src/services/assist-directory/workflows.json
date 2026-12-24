@@ -1,5 +1,11 @@
 [
   {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
+    "guide": "Open Low Stock to see items at or below their reorder point in this branch.\nIf you have purchase access, select Restock beside an item."
+  },
+  {
     "page": "settings/cashbook",
     "operation": "get_expenses",
     "aliases": ["cash book", "cashbook", "record an expense", "record a cash movement", "money out", "money in"],
