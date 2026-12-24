@@ -212,6 +212,9 @@ $(function () {
             $('<span dir="auto">').text(item.item_name).appendTo(option);
             if (item.itemid) $('<small dir="ltr">').text(item.itemid).appendTo(option);
             $('<bdi>').text([catalogCurrency(),catalogPrice(item).toFixed(catalogMoney?.currencyDigits ?? 2)].join(' ')).appendTo(option);
+            option.onpointermove = e=>{
+                if (e.pointerType === 'mouse' && active !== i) highlight(i);
+            };
             option.onmousedown = e=>e.preventDefault();
             option.onclick = ()=>choose(i);
             return option;

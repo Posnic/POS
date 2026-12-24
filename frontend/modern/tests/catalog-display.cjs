@@ -100,6 +100,16 @@ module.exports=async function catalogDisplay(page,{db}){
     await loaded(1);
     assert.equal(await page.$eval('#list-item bdi',el=>el.innerText.replace(/\s/g,'')),picked.replace(/\s/g,''));
     await clear();
+    await search('Sesame',2);
+    const second = '#catalog-option-1';
+    await page.hover(second);
+    assert.ok(await page.$eval(second,el=>getComputedStyle(el.querySelector('span')).textDecorationLine.includes('underline')));
+    assert.equal(await page.$eval(second,el=>el.getAttribute('aria-selected')),'true');
+    await snap('duplicate-options');
+    await page.click(second);
+    await loaded(1);
+    assert.equal(await page.$eval('#list-item bdi',el=>el.innerText.replace(/\s/g,'')),picked.replace(/\s/g,''));
+    await clear();
     await search('8123000001199',1);
     await page.setViewport({width:360,height:720});
     const aligned=await page.evaluate(()=>{
