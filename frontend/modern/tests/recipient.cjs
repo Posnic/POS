@@ -32,6 +32,11 @@ module.exports=async function recipient(page,{db}){
         assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth &&
             document.querySelector('.receipt').offsetWidth>=Math.min(290,innerWidth-24) &&
             [...document.querySelectorAll('#customer_item_list td:last-child')].every(el=>el.scrollWidth<=el.clientWidth && el.offsetHeight<55)),true);
+        assert.ok(await page.$eval('#canvasTarget',el=>{
+            const rect=el.getBoundingClientRect();
+            const parent=el.parentElement.getBoundingClientRect();
+            return rect.width>0 && Math.abs(rect.left+rect.right-parent.left-parent.right)<2;
+        }),'Short barcode should be centred at '+width);
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/receipt-'+width+'.png',fullPage:true});
     }
     // A long Code 128 value must keep both quiet zones and stay centred.
@@ -45,12 +50,12 @@ module.exports=async function recipient(page,{db}){
         const dark=Array.from({length:el.width},(_,i)=>row[i*4]<128 && row[i*4+3]>0);
         return el.width>300 && rect.width>0 && rect.width<=el.parentNode.clientWidth &&
             Math.abs(rect.left+rect.width/2-el.parentNode.getBoundingClientRect().left-el.parentNode.clientWidth/2)<2 &&
-            dark.indexOf(true)===10 && dark.lastIndexOf(true)===el.width-11;
+            dark.indexOf(true)===20 && dark.lastIndexOf(true)===el.width-21;
     }));
     await page.evaluate(()=>window.PosnicPro.customermail.renderBarcode('無'));
     assert.ok(await page.$eval('#canvasTarget',el=>!el.offsetHeight));
     await page.evaluate(()=>window.PosnicPro.customermail.renderBarcode('T-0304'));
-    assert.ok(await page.$eval('#canvasTarget',el=>el.offsetHeight>0 && el.width<200 && el.height<80));
+    assert.ok(await page.$eval('#canvasTarget',el=>el.offsetHeight>0 && el.width===242 && el.height<80));
     // Capture the actual generated document without invoking the OS download dialog.
     await page.evaluate(()=>{
         const Original=window.jspdf.jsPDF;
@@ -94,7 +99,8 @@ module.exports=async function recipient(page,{db}){
         bytes=file.length;
         assert.ok(bytes>10000 && bytes<1000000,'Unexpected two-item PDF size');
         assert.equal(file.subarray(0,5).toString(),'%PDF-');
-        if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+(width===320?'/receipt-320.pdf':'/receipt.pdf'),file);
+        const folder=process.env.BOARD || process.env.RECEIPT_PDF_DIR;
+        if(folder)require('node:fs').writeFileSync(folder+(width===320?'/receipt-320.pdf':'/receipt.pdf'),file);
     }
     // Interrupt one receipt read. Retry must re-read the same link without a write.
     let interrupt=true;

@@ -9,7 +9,7 @@ PosnicPro.customermail = {
         try {
             // Leave room for Code 128 switches and quiet zones. The plugin draws
             // from the top left and doesn't resize the default 300 x 150 canvas.
-            canvas.width = 100 + value.length * 22;
+            canvas.width = 200 + value.length * 44;
             canvas.height = 72;
             if (!PosnicPro.printBarcode(value)) return;
             const context = canvas.getContext('2d');
@@ -22,6 +22,9 @@ PosnicPro.customermail = {
             const barcode = context.getImageData(0, 0, width, canvas.height);
             canvas.width = width;
             context.putImageData(barcode, 0, 0);
+            // The legacy renderer calls jQuery.show() while hidden, leaving
+            // an inline display override that prevents block auto margins.
+            canvas.style.removeProperty('display');
             canvas.hidden = false;
         } catch {
             // The bill number remains available even when canvas is unavailable.
