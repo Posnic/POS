@@ -22,7 +22,9 @@ jest.mock('../../../src/services/whatsapp.service', () => ({
 jest.mock('../../../src/services/messaging.service', () => {
   const sendWhatsapp = jest.fn();
   const getSettings = jest.fn().mockResolvedValue({ whatsapp_mode: 'web' });
-  const Service = jest.fn(() => ({ sendWhatsapp, getSettings }));
+  const setReceiptDefault = jest.fn();
+  const Service = jest.fn(() => ({ sendWhatsapp, getSettings, setReceiptDefault }));
+  Service.setReceiptDefault = setReceiptDefault;
   Service.getSettings = getSettings;
   Service.sendWhatsapp = sendWhatsapp;
   return Service;
@@ -879,8 +881,10 @@ describe('deleteTemplate', () => {
   test('success: deletes template by id', async () => {
     const req = mockReq({ body: { template_id: 'tpl001' } });
     const res = mockRes();
+    MockTemplate.deleteOne.mockResolvedValueOnce({ deletedCount: 1 });
     await ctrl.deleteTemplate(req, res);
-    expect(MockTemplate.deleteOne).toHaveBeenCalledWith({ _id: 'tpl001' });
+    expect(mockMessaging.setReceiptDefault).toHaveBeenCalledWith('branch001', 'tpl001', false);
+    expect(MockTemplate.deleteOne).toHaveBeenCalledWith({ _id: 'tpl001', branch_id: 'branch001' });
     expect(res.json).toHaveBeenCalledWith({
       type: 'success',
       message: 'Template deleted successfully',
