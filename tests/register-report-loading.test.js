@@ -614,3 +614,42 @@ test('the report register search browses 12 tills and supports partial search, a
   assert.equal(picker.val(), '12');
   dom.window.close();
 });
+
+test('worksheet removal locks close and resubmission, recovers on failure and ignores stale callbacks', () => {
+  const s = screen(true);
+  const { $, registers: reg, writes } = s;
+  const alerts = [];
+  s.dom.window.PosnicPro.alert = (...args) => alerts.push(args);
+  $('body').append($(read('frontend/modules/register_write.html')).filter('#delete_denomination_modal').removeClass('fade'));
+  function load(count) {
+    reg.cashReportRegister('till');
+    respond(s, data({currencyCode:'INR',currencyDigits:2,
+      cashDenomDetail:[{remove_id:'session',0:[{cash:'10',value:String(count)}]}]}));
+    reg.checkDenominationAccess(15);
+  }
+  load(3);
+  $('#register_render_amount input[data-face="10"]').val('4').trigger('input');
+  reg.deleteCashcalculation();
+  assert.equal($('#register_delete_amount').text(),'INR 30.00');
+  reg.deleteDenominationConfirmed();
+  reg.deleteDenominationConfirmed();
+  reg.saveDenominationData();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0][0].method,'DELETE');
+  assert.deepEqual(JSON.parse(writes[0][0].data),{id:'session'});
+  assert.equal($('#register_cloeButton').prop('disabled'),true);
+  writes[0][2]({responseText:'offline'});
+  assert.equal(alerts.length,1);
+  assert.equal($('#denomTotal').text(),'40.00');
+  assert.equal($('#register_delete_confirm').prop('disabled'),false);
+  assert.equal($('#register_cloeButton').prop('disabled'),false);
+  reg.deleteDenominationConfirmed();
+  assert.equal(writes.length,2);
+  load(7);
+  writes[1][1]({type:'success'});
+  reg.deleteDenominationConfirmed();
+  assert.equal(writes.length,2);
+  assert.equal(alerts.length,1);
+  assert.equal($('#denomTotal').text(),'70.00');
+  s.dom.window.close();
+});

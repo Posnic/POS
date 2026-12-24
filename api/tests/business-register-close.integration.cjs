@@ -106,6 +106,24 @@ test('a register keeps one complete worksheet across retries and rejects stale t
   assert.equal((await save(5)).statusCode, 409);
   assert.deepEqual((await read()).cashDenomDetail, saved);
 });
+test('worksheet removal accepts legacy keys, rejects a different device and preserves the cash count', async () => {
+  const f = await fixture();
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const countedAmount = [{ amount: 140 }];
+  const other = { remove_id: new ObjectId() };
+  const sheets = [{ remove_id: String(f.sessionId) }, { remove_id: key._id }, other];
+  await shifts.updateOne(key, { $set: { countedAmount, cashDenomDetail: sheets } });
+  const remove = (device) =>
+    f.repository.deleteCashDenominationModel({ id: f.sessionId, lock_device_id: device });
+  assert.equal((await remove('till-b')).status, false);
+  assert.deepEqual((await shifts.findOne(key)).cashDenomDetail, sheets);
+  assert.equal((await remove('till-a')).status, true);
+  assert.equal((await remove('till-a')).status, true);
+  const shift = await shifts.findOne(key);
+  assert.deepEqual(shift.cashDenomDetail, [other]);
+  assert.deepEqual(shift.countedAmount, countedAmount);
+});
 test('the actual close writer creates a stable scoped fact only after authorized close', async () => {
   const f = await fixture();
   assert.equal(await readRegisterClose(db, f.context, f.branchId, f.sessionId), null);

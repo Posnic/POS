@@ -1794,7 +1794,7 @@ class RegisterRepository {
         {
           $pull: {
             cashDenomDetail: {
-              remove_id: registerId,
+              remove_id: { $in: [registerId, String(registerId)] },
             },
           },
         }

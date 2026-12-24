@@ -16,12 +16,6 @@ PosnicPro.registers = {
         PosnicPro.registers.renderOverview();
         $('#user_name').html(PosnicPro.local.get('username'));
         $('#cash_outbutton_amount').hide();
-        if ($("#denomTotal").is(":empty")) {
-            $('#delete_denomination_modal').modal('hide');
-            $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
-        } else {
-            $("#delete").removeAttr('disabled', false).css({"cursor": 'pointer', "color": '#f9616d', "border-color": '#f9616d'});
-        }
     },
     /*
      * The branch's registers and who holds each, at a glance - the page used
@@ -669,37 +663,23 @@ PosnicPro.registers = {
     },
 
     deleteCashcalculation: function () {
-        if ($("#denomTotal").is(":empty")) {
-            $('#delete_denomination_modal').modal('hide');
-            $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
-        } else {
-            $('#delete_denomination_modal').data('shift', this.reportSession).modal('show');
-        }
+        var reg = this, modal = $('#delete_denomination_modal');
+        if (!reg.hasDenominationData || !reg.denomAllowed || reg.denomPending || !reg.reportReady) return false;
+        var requestId = reg.reportRequestId;
+        $('#register_delete_amount').text([reg.denomCurrency, reg.savedDenomAmount].join(' '));
+        modal.appendTo(document.body).data('sheetRequest', requestId)
+            .one('shown.bs.modal', function () { $('#register_delete_cancel').trigger('focus'); })
+            .one('hidden.bs.modal', function () {
+                modal.removeData('sheetRequest');
+                if (!reg.reportReady || reg.reportRequestId !== requestId) return;
+                $(reg.hasDenominationData ? '#register_delete_sheet' : '#register_render_amount input:first').trigger('focus');
+            }).modal('show');
+        return false;
     },
     deleteDenominationConfirmed: function () {
-        var reg = PosnicPro.registers, id = $('#delete_denomination_modal').data('shift');
-        function current() {
-            return reg.reportReady && id && id === reg.reportSession && id === PosnicPro.local.get('cash_register_id') &&
-                reg.reportBranch === PosnicPro.local.get('branch_id_set');
-        }
-        if (!current() || reg.denomPending) return false;
-        var params = {
-            url: 'registers/deleteCashDenomination',
-            data: JSON.stringify({id: id})
-        };
-        PosnicPro.delete(params, function (response) {
-            if (!current()) return;
-            if (response.type === 'success') {
-                $('#delete_denomination_modal').modal('hide');
-                reg.viewDenomination(null);
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        var modal = $('#delete_denomination_modal');
+        if (modal.data('sheetRequest') !== this.reportRequestId || !this.hasDenominationData) return false;
+        return this.writeRegisterWorksheet(true);
     },
     //register closing form when click close button on cash register
     registercloseFormSubmit: function (approvalToken) {
@@ -856,7 +836,7 @@ PosnicPro.registers = {
         const session = register.reportSession;
         const branch = register.reportBranch;
         const requestId = register.reportRequestId;
-        if (!register.reportReady || register.movementPending || register.countPending || !session ||
+        if (!register.reportReady || register.movementPending || register.countPending || register.denomPending || !session ||
             branch !== PosnicPro.local.get('branch_id_set') || session !== PosnicPro.local.get('cash_register_id')) return false;
         const incoming = $('#cash_button_Incheck').is(':visible');
         const amount = Number($(incoming ? '#cash_button_amount' : '#cash_outbutton_amount').val());
@@ -1102,7 +1082,6 @@ PosnicPro.registers = {
                 $(".infobar-settings-sidebar-overlay").css({"background": "transparent", "position": "initial"});
                 $("#infobar-settings-sidebar-denom").removeClass("sidebarshow");
                 PosnicPro.alert(response.type, response.message);
-                $("#delete").removeAttr('disabled', false).css({"cursor": 'pointer', "color": '#f9616d', "border-color": '#f9616d'});
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
@@ -1232,6 +1211,7 @@ PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency
             });
     });
     reg.updateRegisterDenomTotal();
+    reg.savedDenomAmount = saved ? reg.denomAmount : '';
 };
 
 PosnicPro.registers.updateRegisterDenomTotal = function () {
@@ -1256,12 +1236,14 @@ PosnicPro.registers.updateRegisterDenomTotal = function () {
     $('#apply_count_value').text(valid && total ? reg.denomAmount : '');
     $('#apply_register_count,#saveDenominationBtn,#updateDenominationBtn')
         .prop('disabled', disabled || !valid || !total);
-    $('#denomination_table').closest('.card').find('[id="delete"]').prop('disabled', !reg.hasDenominationData || disabled)
-        .toggle(!!reg.hasDenominationData)
-        .css({opacity: '', cursor: '', color: '', 'border-color': ''});
+    $('#register_delete_sheet').prop('disabled', !reg.hasDenominationData || disabled).toggle(!!reg.hasDenominationData);
+    $('#register_delete_confirm').prop('disabled', !reg.hasDenominationData || disabled);
 };
 
 PosnicPro.registers.saveDenominationData = function () {
+    return this.writeRegisterWorksheet(false);
+};
+PosnicPro.registers.writeRegisterWorksheet = function (remove) {
     var reg = this, id = reg.reportSession, requestId = reg.reportRequestId;
     function current() {
         return reg.reportReady && reg.reportRequestId === requestId && id && id === reg.reportSession &&
@@ -1269,7 +1251,7 @@ PosnicPro.registers.saveDenominationData = function () {
     }
     if (!current() || !reg.denomAllowed || reg.denomPending || reg.countPending || reg.movementPending) return;
     reg.updateRegisterDenomTotal();
-    if (!reg.denomRows.length) return;
+    if (!remove && !reg.denomRows.length) return;
     reg.denomPending = true;
     $('#register_cloeButton').prop('disabled', true);
     reg.updateRegisterDenomTotal();
@@ -1278,17 +1260,24 @@ PosnicPro.registers.saveDenominationData = function () {
         reg.denomPending = false;
         if (!reg.countPending && !reg.movementPending) $('#register_cloeButton').prop('disabled', false);
         if (response && response.type === 'success') {
-            reg.hasDenominationData = true;
-            $('#saveDenominationBtn').hide();
-            $('#updateDenominationBtn').show().css({opacity: '', cursor: ''});
+            if (remove) {
+                reg.viewDenomination(null);
+                $('#delete_denomination_modal').modal('hide');
+            } else {
+                reg.savedDenomAmount = reg.denomAmount;
+                reg.hasDenominationData = true;
+                $('#saveDenominationBtn').hide();
+                $('#updateDenominationBtn').show().css({opacity: '', cursor: ''});
+            }
         }
         reg.updateRegisterDenomTotal();
         if (response && response.type) PosnicPro.alert(response.type, response.message);
         else PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_open_unknown','Check the register status before trying again.'));
     }
     PosnicPro.request({
-        method: 'POST', url: 'registers/registerDenomsubmit', timeout: 20000,
-        data: JSON.stringify({register_id: id, denomination_values: reg.denomRows})
+        method: remove ? 'DELETE' : 'POST', timeout: 20000,
+        url: remove ? 'registers/deleteCashDenomination' : 'registers/registerDenomsubmit',
+        data: JSON.stringify(remove ? {id: id} : {register_id: id, denomination_values: reg.denomRows})
     }, finish, function () { finish(null); });
 };
 PosnicPro.registers.updateDenominationData = PosnicPro.registers.saveDenominationData;

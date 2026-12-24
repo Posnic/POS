@@ -149,6 +149,48 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.ok(await page.$eval('#updateDenominationBtn', button => button.closest('.register-note-actions') &&
         button.getBoundingClientRect().height >= 44));
     console.log('STATE worksheet applied for review, saved 4 x 10 and 1 x 100, reload retained 140');
+    const confirmed = (await registers.findOne()).countedAmount;
+    assert.ok(confirmed?.length);
+    async function activate(control, endpoint) {
+        const result = watch('/registers/' + endpoint);
+        await page.focus(control);
+        await press('Enter');
+        assert.equal((await (await result).json()).type, 'success');
+    }
+    await page.focus(note(10));
+    await press('-');
+    await activate('#updateDenominationBtn','registerDenomsubmit');
+    await page.waitForSelector('#register_delete_sheet:enabled');
+    assert.equal((await registers.findOne()).cashDenomDetail[0][0][0].value,'3');
+    for (const cancel of [true,false]) {
+        await page.focus('#register_delete_sheet');
+        await press('Enter');
+        await page.waitForSelector('#register_delete_cancel:focus');
+        assert.equal(await page.$eval('#register_delete_amount', el => el.textContent), 'INR 130.00');
+        if (cancel) {
+            await capture('remove-sheet');
+            await press('Escape');
+            await page.waitForSelector('#register_delete_sheet:focus');
+            assert.equal((await registers.findOne()).cashDenomDetail.length,1);
+        } else {
+            await press('Tab');
+            await page.waitForSelector('#register_delete_confirm:focus');
+            await activate('#register_delete_confirm','deleteCashDenomination');
+        }
+    }
+    await page.waitForSelector('#register_render_amount input:focus');
+    const cleared = await registers.findOne();
+    assert.equal(cleared.cashDenomDetail.length,0);
+    assert.deepEqual(cleared.countedAmount,confirmed);
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent),'0.00');
+    await page.focus(note(100));
+    await page.keyboard.type('1');
+    await page.focus(note(10));
+    await page.keyboard.type('4');
+    await activate('#saveDenominationBtn','registerDenomsubmit');
+    await page.waitForSelector('#updateDenominationBtn:enabled',{visible:true});
+    assert.equal((await registers.findOne()).cashDenomDetail.length,1);
+    console.log('STATE updated to 130, cancelled then removed worksheet, kept counted 140 and recreated once');
     await page.focus('#register_cloeButton');
     await page.waitForSelector('#close_cash_review', { visible: true });
     const summary = await page.$$eval('#close_cash_review bdi', values => values.map(el => el.textContent));
