@@ -609,6 +609,9 @@
   "Check the return in Sales History.": [
     "src/services/ai-assist-receipts.js"
   ],
+  "Check the saved refund before continuing.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Check the selected customer.": [
     "src/models/setting.model.js"
   ],

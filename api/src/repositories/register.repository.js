@@ -1652,53 +1652,45 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const registerId = new ObjectId(data.register_id);
 
-      // Remove existing denomination for this register
-      const pullResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $pull: {
-            cashDenomDetail: {
-              remove_id: registerId,
-            },
-          },
-        }
-      );
-
-      // Convert denomination_values array to object with numeric keys
-      // Each denomination should be wrapped in an array for frontend compatibility
-      const denomObject = {};
-      if (Array.isArray(data.denomination_values)) {
-        data.denomination_values.forEach((item, index) => {
-          denomObject[index] = [item];
-        });
+      const branch = this.model.branchId || BaseModel.currentBranch;
+      const license = this.model.licenseId || BaseModel.license;
+      if (!branch || !license || !(this.model.user?._id || BaseModel.loggedUser)) {
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      }
+      if (!Array.isArray(data.denomination_values) || !data.denomination_values.length) {
+        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
       }
 
-      // Add new denomination data
-      const pushData = {
-        remove_id: registerId,
-        ...denomObject,
-      };
-
-      const pushResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $push: {
-            cashDenomDetail: pushData,
+      // Keep the established nested format. Replace this shift's worksheet in one
+      // write so concurrent saves cannot append duplicates or leave a gap.
+      const cashfield = { remove_id: registerId };
+      data.denomination_values.forEach((item, index) => {
+        cashfield[index] = [item];
+      });
+      const result = await collection.updateOne(
+        { ...this.reportScope(), ...this.activeTillFilter(data), _id: registerId },
+        [
+          {
+            $set: {
+              cashDenomDetail: {
+                $concatArrays: [
+                  { $literal: [cashfield] },
+                  {
+                    $filter: {
+                      input: { $ifNull: ['$cashDenomDetail', []] },
+                      as: 'sheet',
+                      cond: {
+                        $not: [{ $in: ['$$sheet.remove_id', [registerId, String(registerId)]] }],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
           },
-        }
+        ]
       );
-
-      if (!pullResult.matchedCount || !pushResult.matchedCount) {
+      if (!result.matchedCount) {
         return {
           status: false,
           statusCode: 409,
@@ -1706,26 +1698,9 @@ class RegisterRepository {
           message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
         };
       }
-
-      // Get the updated denomination data
-      const filters = {
-        _id: registerId,
-      };
-
-      const denomList = await collection
-        .aggregate([{ $match: filters }, { $unwind: '$cashDenomDetail' }])
-        .toArray();
-
-      let denomData = {};
-      if (denomList.length > 0) {
-        denomData = {
-          cashfield: denomList[0].cashDenomDetail,
-        };
-      }
-
       return {
         status: true,
-        data: denomData,
+        data: { cashfield },
         message: 'Cash added successfully',
       };
     } catch (error) {

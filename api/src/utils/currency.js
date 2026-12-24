@@ -50,6 +50,21 @@
       factor: 10 ** digits,
     };
   }
+  // Legacy tills can store just the Indian rupee sign. Use it only for
+  // new counter receipts, never to reinterpret an old bill or journal.
+  function counterPolicy(branch = {}) {
+    const money = policy(branch);
+    if (
+      !money.currencyCode &&
+      money.currencySymbol === '₹' &&
+      !branch.currencyCode &&
+      !branch.currency_code &&
+      (!branch.currency || branch.currency === '₹')
+    ) {
+      money.currencyCode = 'INR';
+    }
+    return money;
+  }
   // Existing persisted bills used hundredths. Never reinterpret old journals
   // using today's branch settings or a newly inferred currency precision.
   function snapshot(value = {}) {
@@ -93,7 +108,7 @@
       }).format(amount);
     return p.currencySymbol + new Intl.NumberFormat(locale, options).format(amount);
   }
-  const api = { policy, snapshot, toMinor, fromMinor, format };
+  const api = { policy, counterPolicy, snapshot, toMinor, fromMinor, format };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (host && host.localStorage) {
     api.current = () => {

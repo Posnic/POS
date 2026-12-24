@@ -476,6 +476,8 @@ router.post(
 router.use(protect);
 router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
 router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
+router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);
+router.post('/keyboard-return', require('../controllers/keyboard-sale.controller').record);
 
 // Payment corrections are a separate workflow: never collect money again.
 const paymentCorrection = require('../services/payment-correction');

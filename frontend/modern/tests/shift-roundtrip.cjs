@@ -1,0 +1,207 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function verifyShift(page, { origin, db }) {
+    assert.ok(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
+    assert.equal(new URL(page.url()).origin, origin);
+    const registers = db.collection('cashregister');
+    const sales = db.collection('sales');
+    assert.equal(await registers.countDocuments(), 0);
+    assert.equal(await sales.countDocuments(), 0);
+    const press = key => page.keyboard.press(key);
+    const capture = async name => {
+        if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/' + name + '.png' });
+    };
+    const watch = path => page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() !== 'OPTIONS');
+    const physical = '000000000000000000000703';
+    await page.focus('#choose_register_model');
+    await press('End');
+    assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
+    await press('Tab');
+    await page.waitForSelector('#opening_float:focus');
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.type('100');
+    await press('Tab');
+    await page.waitForSelector('#open_register_log:focus');
+    await capture('float');
+    const opening = watch('/registers/registerAdd');
+    await press('Enter');
+    assert.equal((await opening).status(), 200);
+    await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
+    const sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
+    const shift = await registers.findOne();
+    assert.equal(shift.register_status, 'Opened');
+    assert.equal(Number(shift.opening_float), 100);
+    assert.equal(String(shift._id), sessionId);
+    console.log('STATE opened float 100');
+    const preview = watch('/sales/keyboard-preview');
+    await page.goto(origin + '/public/keyboard-sale.html');
+    const session = await (await preview).json();
+    assert.equal(String(session.registerId), sessionId);
+    await page.waitForSelector('#product-query:focus');
+    if (session.salesTeamEnabled) {
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await press('Enter');
+        await page.waitForFunction(() => document.querySelector('.seller-trigger')?.textContent.includes('Meena'));
+    }
+    await page.keyboard.type('Cro');
+    await press('Enter');
+    await page.waitForSelector('#kb-save:enabled');
+    await capture('shift-sale');
+    const payment = watch('/sales');
+    await page.keyboard.down('Shift');
+    await press('F9');
+    await page.keyboard.up('Shift');
+    assert.equal((await (await payment).json()).type, 'success');
+    await page.waitForSelector('.lines:empty');
+    assert.equal(await sales.countDocuments(), 1);
+    assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+    const sale = await sales.findOne();
+    assert.equal(String(sale.cashregister_id), sessionId);
+    console.log('STATE posted one sale to opened register');
+    await page.goto(origin + '/public/dashboard.html#/registers');
+    await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
+    assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');
+    await capture('tally');
+    assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 140);
+    for (const asset of ['clear.png', 'loading.gif']) {
+        await page.evaluate(async file => {
+            const image = new Image();
+            image.src = 'img/' + file;
+            await image.decode();
+        }, asset);
+    }
+    const note = value => '#register_render_amount input[data-face="' + value + '"]';
+    await page.focus(note(100));
+    await page.keyboard.type('1');
+    await page.focus(note(10));
+    await page.keyboard.type('3');
+    await press('ArrowUp');
+    await press('-');
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '130.00');
+    await page.focus('#apply_register_count');
+    assert.ok(await page.$$eval('.register-note button:first-child bdi', notes =>
+        notes.length > 0 && notes.every(note => note.getClientRects().length === 1)));
+    await capture('worksheet');
+    await press('Enter');
+    await page.waitForSelector('.editable-input input:focus', { visible: true });
+    assert.equal(await page.$eval('.editable-input input:focus', el => Number(el.value)), 130);
+    assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');
+    let closes = 0;
+    page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/registers/registerClose') closes++;
+    });
+    await press('Enter');
+    await page.waitForFunction(() => document.querySelector('#close_cash_difference')?.textContent.endsWith('-10.00'));
+    await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
+    await page.focus('#register_cloeButton');
+    await press('Enter');
+    await page.waitForSelector('#register_close_reason:focus[aria-required="true"][aria-invalid="true"]');
+    await page.waitForSelector('#close_reason_required', { visible: true });
+    assert.equal(closes, 0);
+    assert.equal((await registers.findOne()).register_status, 'Opened');
+    await capture('shortage');
+    const recount = async () => {
+        await page.waitForSelector('#close_cash_edit:focus');
+        await press('Enter');
+        await page.waitForSelector('.editable-input input:focus', { visible: true });
+        assert.equal(await page.$eval('.editable-input input:focus', el => Number(el.value)), 130);
+    };
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await page.keyboard.up('Shift');
+    for (let attempt = 0; attempt < 4; attempt++) {
+        await recount();
+        await press('Escape');
+        await page.waitForSelector('#close_cash_edit:focus');
+        assert.equal(await page.$$eval('#payment_tally_tbody .editable-input input', els => els.length), 0);
+    }
+    await recount();
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.type('140');
+    await press('Enter');
+    await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
+    await page.waitForSelector('#close_cash_edit:focus');
+    await page.waitForSelector('#register_close_reason[aria-required="false"]:not([aria-invalid])');
+    await page.waitForSelector('#close_reason_required', { hidden: true });
+    console.log('STATE shortage blocked, Escape retained 130, keyboard recount returned focus');
+    await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
+    await page.focus(note(10));
+    await press('+');
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '140.00');
+    const saveSheet = watch('/registers/registerDenomsubmit');
+    await page.focus('#saveDenominationBtn');
+    await press('Enter');
+    assert.equal((await (await saveSheet).json()).type, 'success');
+    await page.waitForSelector('#updateDenominationBtn:enabled', { visible:true });
+    const sheets = (await registers.findOne()).cashDenomDetail;
+    assert.equal(sheets.length, 1);
+    assert.equal(sheets[0][0][0].value, '4');
+    assert.equal(sheets[0][1][0].value, '1');
+    await page.reload({waitUntil:'domcontentloaded',timeout:120000});
+    await page.waitForSelector('#counted_cash_amount', { visible:true, timeout:120000 });
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '140.00');
+    assert.equal(await page.$eval(note(10), el => el.value), '4');
+    assert.equal(await page.$eval(note(100), el => el.value), '1');
+    assert.ok(await page.$eval('#updateDenominationBtn', button => button.closest('.register-note-actions') &&
+        button.getBoundingClientRect().height >= 44));
+    console.log('STATE worksheet applied for review, saved 4 x 10 and 1 x 100, reload retained 140');
+    await page.focus('#register_cloeButton');
+    await page.waitForSelector('#close_cash_review', { visible: true });
+    const summary = await page.$$eval('#close_cash_review bdi', values => values.map(el => el.textContent));
+    assert.match(summary[0], /140[.]00$/);
+    assert.equal(summary[1], summary[0]);
+    assert.equal(summary[2], summary[0].replace(/140[.]00$/, '0.00'));
+    const button = await page.$eval('#register_cloeButton', el => {
+        const style = getComputedStyle(el);
+        function luminance(color) {
+            const [r,g,b] = color.match(/[0-9.]+/g).map(Number).slice(0,3).map(channel => {
+                const c = channel / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const bg = luminance(style.backgroundColor);
+        const fg = luminance(style.color);
+        return { focused: document.activeElement === el, height: el.getBoundingClientRect().height,
+            outline: parseFloat(style.outlineWidth), contrast: (Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05) };
+    });
+    console.log('STATE close button', JSON.stringify(button));
+    assert.ok(button.focused && button.height >= 44 && button.outline >= 2 && button.contrast >= 4.5);
+    const bounds = await page.evaluate(() => ({
+        width: innerWidth, height: innerHeight,
+        header: document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0,
+        title: document.querySelector('#register_note_currency').getBoundingClientRect().top,
+        close: document.querySelector('#register_cloeButton').getBoundingClientRect().bottom
+    }));
+    console.log('STATE close framing', JSON.stringify(bounds));
+    assert.ok(bounds.close <= bounds.height);
+    if (bounds.width >= 1200 && bounds.height >= 680) assert.ok(bounds.title >= bounds.header);
+    await capture('counted');
+    // Capture the report at the print boundary. Never invoke a native printer in QA.
+    await page.evaluate(() => {
+        PosnicPro.registers.printSummaryFrame = html => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            window.capturedShift = doc.body.textContent;
+        };
+    });
+    const closing = watch('/registers/registerClose');
+    await press('Enter');
+    assert.equal((await closing).status(), 200);
+    assert.equal(closes, 1);
+    await page.waitForFunction(id => window.capturedShift?.includes(id), {}, sessionId);
+    assert.ok(await page.evaluate(() => window.capturedShift.includes('Counter 703')));
+    console.log('STATE captured saved report for the same shift before printing');
+    assert.equal(await registers.countDocuments(), 1);
+    assert.equal((await registers.findOne()).register_status, 'Closed');
+    const blocked = watch('/sales/keyboard-preview');
+    await page.goto(origin + '/public/keyboard-sale.html');
+    assert.equal((await (await blocked).json()).code, 'REGISTER_REQUIRED');
+    await page.waitForSelector('.sale-recovery a:focus');
+    assert.equal(await sales.countDocuments(), 1);
+    assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+    console.log('STATE counted 140, closed and confirmed next sale blocked');
+};

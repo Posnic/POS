@@ -193,6 +193,35 @@ test('real denomination and editable plugins load a normal report', () => {
   s.dom.window.close();
 });
 
+test('worksheet reload keeps saved coins, precise totals, keyboard edits and confirmed cash separate', () => {
+  const s = screen(true);
+  s.dom.window.PosnicPro.sales.SaleDenomination = [{amount:'1'}, {amount:'0.25'}];
+  s.registers.cashReportRegister('till');
+  respond(s, data({currencyCode:'KWD',currencyDigits:3,
+    cashDenomDetail:[{remove_id:'session',0:[{cash:'0.005',value:'3',amount:'0.015'}]}]}));
+  loaded(s);
+  s.registers.checkDenominationAccess(15);
+  const coin = s.$('#register_render_amount input[data-face="0.25"]');
+  assert.equal(s.$('#denomTotal').text(),'0.015');
+  coin.val('3').trigger('input');
+  assert.equal(s.$('#denomTotal').text(),'0.765');
+  coin.trigger(s.$.Event('keydown',{key:'ArrowUp'}));
+  assert.equal(s.$('#denomTotal').text(),'1.015');
+  assert.equal(s.$('#close_cash_counted').text(),'—');
+  coin.val('1.5').trigger('input');
+  assert.equal(s.$('#apply_register_count').prop('disabled'),true);
+  assert.equal(s.$('#denomTotal').text(),'—');
+  coin.val('1').trigger('input');
+  s.dom.window.PosnicPro.record_id = 'unrelated-document';
+  s.registers.saveDenominationData();
+  s.registers.saveDenominationData();
+  assert.equal(s.writes.length,1);
+  const write = JSON.parse(s.writes[0][0].data);
+  assert.equal(write.register_id,'session');
+  assert.deepEqual(write.denomination_values,[{cash:'0.005',value:'3',amount:'0.015'},{cash:'0.25',value:'1',amount:'0.250'}]);
+  s.dom.window.close();
+});
+
 test('valid multi-payment reports do not require an unused single-payment amount', () => {
   const s = screen(true);
   s.registers.cashReportRegister('till');
@@ -252,7 +281,10 @@ test('an absent count stays unknown and explicit zero requires a discrepancy rea
       s.dom.window.PosnicPro.alert = () => {};
       s.registers.registercloseFormSubmit();
       assert.equal(s.writes.length, 0);
-      s.$('#register_close_reason').val('Count verified twice');
+      assert.equal(s.$('#close_reason_required').prop('hidden'),false);
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),'true');
+      s.$('#register_close_reason').val('Count verified twice').trigger('input');
+      assert.equal(s.$('#register_close_reason').attr('aria-invalid'),undefined);
       s.registers.registercloseFormSubmit();
       assert.equal(JSON.parse(s.writes[0][0].data).closing_reason, 'Count verified twice');
     } else {
@@ -340,6 +372,53 @@ test('a pending or unconfirmed count cannot be closed with the previous value', 
   s.dom.window.close();
 });
 
+test('recount opens the current cash editor only and ignores stale or pending shifts', () => {
+  const s = screen();
+  const opens = [];
+  s.$.fn.editable = function (action) {
+    if (action === 'show') opens.push(this.attr('id'));
+    return this;
+  };
+  for (const id of ['first','second']) {
+    s.registers.cashReportRegister(id);
+    respond(s, data({_id:id,register_id:id,paymentTally:{Cash:15,Card:2}}));
+  }
+  const edit = s.$('#close_cash_edit');
+  s.registers.countPending = true;
+  edit.trigger('click');
+  s.registers.countPending = false;
+  edit.trigger('click');
+  assert.deepEqual(opens, ['counted_cash_amount']);
+  s.$('#counted_cash_amount').trigger('hidden', ['cancel']);
+  assert.equal(s.dom.window.document.activeElement, edit[0]);
+  s.storage.set('cash_register_id','other');
+  edit.trigger('click');
+  assert.equal(opens.length,1);
+  assert.equal(s.writes.length,0);
+  s.dom.window.close();
+});
+
+test('close review separates a missing count from zero and preserves branch precision', () => {
+  const s = screen();
+  for (const [currencyCode,currencyDigits,expected,counted,difference] of [
+    ['JPY',0,310,null,'—'], ['KWD',3,1.235,1.234,'KWD -0.001'], ['USD',2,20,20,'USD 0.00']
+  ]) {
+    s.registers.cashReportRegister('till');
+    respond(s, data({currencyCode, currencyDigits, paymentTally:{Cash:expected},
+      countedAmount:counted === null ? [] : [{paymenttype:'cash',value:counted}]}));
+    loaded(s);
+    assert.equal(s.$('#close_cash_review').prop('hidden'),false);
+    assert.equal(s.$('#close_cash_expected').text(), currencyCode+' '+expected.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_counted').text(), counted === null ? '—' : currencyCode+' '+counted.toFixed(currencyDigits));
+    assert.equal(s.$('#close_cash_difference').text(),difference);
+  }
+  s.registers.cashReportRegister('till');
+  respond(s, data({paymentTally:{Card:12}}));
+  assert.equal(s.$('#close_cash_review').prop('hidden'), true);
+  assert.equal(s.$('#close_cash_counted').text(), '—');
+  s.dom.window.close();
+});
+
 test('an old count callback cannot unlock a different report, and saved zero is reviewed', () => {
   const s = screen();
   s.$.fn.editable = function (options) {
@@ -352,11 +431,14 @@ test('an old count callback cannot unlock a different report, and saved zero is 
     s.$('#counted_cash_amount').data('editor').url({value:'0'});
   }
   s.writes[0][1]({type:'success'});
+  assert.equal(s.$('#close_cash_counted').text(), '—');
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 2);
   assert.equal(s.$('#register_cloeButton').prop('disabled'), true);
   s.writes[1][1]({type:'success'});
   loaded(s);
+  assert.equal(s.$('#close_cash_counted').text(), '0.00');
+  assert.equal(s.$('#close_cash_difference').text(), '-15.00');
   s.$('#register_close_reason').val('Zero confirmed');
   s.registers.registercloseFormSubmit();
   const close = JSON.parse(s.writes[2][0].data);

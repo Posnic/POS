@@ -176,12 +176,20 @@ PosnicPro.registers = {
         var branch = PosnicPro.local.get('branch_id_set');
         var requestId = (PosnicPro.registers.reportRequestId || 0) + 1;
         PosnicPro.registers.reportRequestId = requestId;
+        function clearReview() {
+            $('#close_cash_edit,#apply_register_count').off('.closeCash');
+            $('#close_reason_required').prop('hidden', true);
+            $('#register_close_reason').removeAttr('aria-required aria-invalid').off('.closeCash');
+            $('#close_cash_review').prop('hidden', true).find('bdi').text('—');
+        }
+        clearReview();
         PosnicPro.registers.reportReady = false;
         $('.register_details_data,.register_details_visibledata').hide();
         $('#register_cloeButton').prop('disabled', true);
         let loader = $(".loader-table-cashRegister");
         loader.find('.loadingSpinner,.register-load-error').remove();
         function failLoad(detail, uncertainCount) {
+            clearReview();
             $('.register_details_data,.register_details_visibledata').hide();
             PosnicPro.registers.reportReady = false;
             $('#register_cloeButton').prop('disabled', true);
@@ -254,25 +262,13 @@ PosnicPro.registers = {
                 var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 &&
                     data.currencyDigits <= 4 ? data.currencyDigits : 2;
                 PosnicPro.record_id = data._id;
-                // Initialize denomination buttons
-                PosnicPro.registers.initRegisterDenominationButtons();
-
-                if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
-                    PosnicPro.registers.viewDenomination(data.cashDenomDetail['0']);
-                    $('#updateDenominationBtn').show();
-                    $('#saveDenominationBtn').hide();
-                    PosnicPro.registers.hasDenominationData = true;
-                } else {
-                    // $('#addCashcalculation').show(); // Hidden by user request
-                    $('#editCashcalculation').hide();
-                    $('#saveDenominationBtn').show();
-                    $('#updateDenominationBtn').hide();
-                    PosnicPro.registers.hasDenominationData = false;
-                    // Disable delete button when no denomination data
-                    $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
-                    // Disable Update Denomination button when no denomination data
-                    $("#updateDenominationBtn").attr('disabled', true).css({"cursor": 'not-allowed', "opacity": '0.5'});
-                }
+                var savedSheet = Array.isArray(data.cashDenomDetail) && data.cashDenomDetail[0];
+                var registerState = PosnicPro.registers;
+                registerState.hasDenominationData = !!savedSheet;
+                registerState.initRegisterDenominationButtons(digits, data.currencyCode || PosnicPro.local.get('currencySign'), savedSheet);
+                $('#updateDenominationBtn').toggle(!!savedSheet);
+                $('#saveDenominationBtn').toggle(!savedSheet);
+                $('#editCashcalculation').hide();
                 PosnicPro.local.set('openDate', data.register_opendate);
                 $('#reg_upd_id').val(data._id);
                 PosnicPro.local.set('cash_register_id', data._id);
@@ -386,16 +382,6 @@ PosnicPro.registers = {
                 if (data.paymentTally) {
                     $('#payment_tally_tbody').empty();
 
-                    // Calculate denomination total for cash
-                    var denomTotal = 0;
-                    if (data.cashDenomDetail && Array.isArray(data.cashDenomDetail)) {
-                        $.each(data.cashDenomDetail['0'], function (index, val) {
-                            for (var i = 0; i < val.length; i++) {
-                                denomTotal += parseFloat(val[i].amount);
-                            }
-                        });
-                    }
-
                     // Store counted amounts from database
                     var countedAmounts = {};
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
@@ -412,6 +398,26 @@ PosnicPro.registers = {
                         counted: Object.prototype.hasOwnProperty.call(countedAmounts, 'cash') ? countedAmounts.cash : null
                     };
                     register.reviewedCash = reviewed;
+                    // The denomination worksheet is independent of the confirmed drawer count.
+                    function showReviewedCash() {
+                        var available = Number.isFinite(reviewed.expected);
+                        var counted = Number.isFinite(reviewed.counted);
+                        var prefix = currency ? currency + ' ' : '';
+                        function amount(value) {
+                            return Number.isFinite(value) ? prefix + value.toFixed(digits) : '—';
+                        }
+                        var needsReason = available && counted && reviewed.expected !== reviewed.counted;
+                        $('#close_reason_required').prop('hidden', !needsReason);
+                        $('#register_close_reason').attr('aria-required', String(needsReason))
+                            .removeAttr('aria-invalid').off('.closeCash').on('input.closeCash', function () {
+                                if (this.value.trim()) $(this).removeAttr('aria-invalid');
+                            });
+                        $('#close_cash_review').prop('hidden', !available);
+                        $('#close_cash_expected').text(amount(reviewed.expected));
+                        $('#close_cash_counted').text(amount(reviewed.counted));
+                        $('#close_cash_difference').text(available && counted ? amount(reviewed.counted - reviewed.expected) : '—');
+                    }
+                    showReviewedCash();
                     register.countPending = false;
                     function currentReport() {
                         return register.reportReady && register.reportRequestId === requestId &&
@@ -475,7 +481,7 @@ PosnicPro.registers = {
                             url: function (params) {
                                 // An unconfirmed save requires a fresh report before closing.
                                 var saved = $.Deferred();
-                                if (!currentReport() || register.countPending || register.movementPending)
+                                if (!currentReport() || register.countPending || register.movementPending || register.denomPending)
                                     return saved.reject({status:409}).promise();
                                 register.countPending = true;
                                 $('#register_cloeButton').prop('disabled', true);
@@ -486,9 +492,12 @@ PosnicPro.registers = {
                                         failLoad(null, true);
                                         return saved.reject(xhr);
                                     }
-                                    if (methodLower === 'cash') reviewed.counted = Number(params.value);
+                                    if (methodLower === 'cash') {
+                                        reviewed.counted = Number(params.value);
+                                        showReviewedCash();
+                                    }
                                     saved.resolve(response);
-                                    if (currentReport() && !register.movementPending && !register.countPending)
+                                    if (currentReport() && !register.movementPending && !register.countPending && !register.denomPending)
                                         $('#register_cloeButton').prop('disabled', false);
                                 }
                                 PosnicPro.request({
@@ -534,6 +543,35 @@ PosnicPro.registers = {
 
                         $('#counted_' + methodId + '_amount').editable('setValue', hasCount ? countedAmount.toFixed(digits) : null);
                         
+                        if (methodLower === 'cash') {
+                            var cashLink = $('#counted_cash_amount');
+                            var editCount = $('#close_cash_edit');
+                            editCount.add('#apply_register_count').off('.closeCash').on('click.closeCash', function (event) {
+                                event.stopPropagation();
+                                if (!currentReport() || register.countPending || register.movementPending || register.denomPending) return;
+                                var apply = this.id === 'apply_register_count';
+                                if (apply && (!register.denomAllowed || register.denomPending || !register.denomRows.length)) return;
+                                cashLink.off('hidden.closeCash').one('hidden.closeCash', function (_, reason) {
+                                    // Even a zero-duration jQuery hide can outlive the hidden event.
+                                    // Complete only this editor's teardown before Enter can reopen it.
+                                    cashLink.siblings('.editable-container.editable-inline').finish();
+                                    if (currentReport() && (reason === 'save' || reason === 'cancel' || reason === 'nochange')) {
+                                        editCount.trigger('focus');
+                                    }
+                                });
+                                cashLink.off('shown.applyCount');
+                                if (apply) {
+                                    var proposed = register.denomAmount;
+                                    cashLink.one('shown.applyCount', function () {
+                                        if (!currentReport()) return;
+                                        cashLink.parent().find('.editable-input input').val(proposed)
+                                            .trigger('input').trigger('focus').trigger('select');
+                                    });
+                                }
+                                cashLink.trigger('focus').editable('show');
+                            });
+                        }
+
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {
                             total_cash_sum = expectedAmount - parseFloat(data.opening_float) - cash_inData + cash_outData;
@@ -624,107 +662,37 @@ PosnicPro.registers = {
         PosnicPro.registers.addLineTable = registerNameClose
     },
     viewDenomination: function (data) {
-        $("#denomination_table tbody tr").remove();
-        $('#addCashcalculation').hide();
-        $('#editCashcalculation').hide();
-        var currency = PosnicPro.local.get('currencySign');
-        
-        // Reset denomination counts
-        if (PosnicPro.registers.registerDenominationCounts) {
-            for (let denom in PosnicPro.registers.registerDenominationCounts) {
-                PosnicPro.registers.registerDenominationCounts[denom] = 0;
-            }
-        }
-        
-        var denomTotal = 0;
-        $.each(data, function (index, val) {
-            for (var i = 0; i < val.length; i++) {
-                denomTotal += parseFloat(val[i].amount);
-                
-                // Update denomination button counts
-                let denomValue = parseFloat(val[i].cash);
-                let count = parseInt(val[i].value);
-                if (PosnicPro.registers.registerDenominationCounts && PosnicPro.registers.registerDenominationCounts.hasOwnProperty(denomValue)) {
-                    PosnicPro.registers.registerDenominationCounts[denomValue] = count;
-                    
-                    // Update UI
-                    let $countBadge = $('#register-count-' + denomValue);
-                    let $denomBtn = $('#register-denom-btn-' + denomValue);
-                    let $controls = $('#register-controls-' + denomValue);
-                    
-                    $countBadge.text(count);
-                    if (count > 0) {
-                        $countBadge.css('display', 'inline-block');
-                        $controls.css('display', 'flex');
-                        $denomBtn.css({
-                            'background': '#3498db',
-                            'color': '#fff',
-                            'border-color': '#3498db'
-                        });
-                    }
-                }
-            }
-        });
-        $('#denomTotal').number(denomTotal, 2);
-        $('span.number').number(true, 2);
-        
-        // Enable/disable Update Denomination and Delete buttons based on denomination total
-        if (denomTotal > 0) {
-            $("#updateDenominationBtn").show().removeAttr('disabled').css({"cursor": 'pointer', "opacity": '1'});
-            $("#delete").removeAttr('disabled').css({"cursor": 'pointer', "color": '#f9616d', "border-color": '#f9616d'});
-        } else {
-            $("#updateDenominationBtn").show().attr('disabled', true).css({"cursor": 'not-allowed', "opacity": '0.5'});
-            $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
-        }
-
+        this.hasDenominationData = !!data;
+        this.initRegisterDenominationButtons(this.denomDigits, this.denomCurrency, data);
+        $('#updateDenominationBtn').toggle(!!data);
+        $('#saveDenominationBtn').toggle(!data);
     },
+
     deleteCashcalculation: function () {
         if ($("#denomTotal").is(":empty")) {
             $('#delete_denomination_modal').modal('hide');
             $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
         } else {
-            $('#delete_denomination_modal').modal('show');
+            $('#delete_denomination_modal').data('shift', this.reportSession).modal('show');
         }
     },
     deleteDenominationConfirmed: function () {
+        var reg = PosnicPro.registers, id = $('#delete_denomination_modal').data('shift');
+        function current() {
+            return reg.reportReady && id && id === reg.reportSession && id === PosnicPro.local.get('cash_register_id') &&
+                reg.reportBranch === PosnicPro.local.get('branch_id_set');
+        }
+        if (!current() || reg.denomPending) return false;
         var params = {
             url: 'registers/deleteCashDenomination',
-            data: JSON.stringify({
-                id: PosnicPro.record_id
-            })
+            data: JSON.stringify({id: id})
         };
         PosnicPro.delete(params, function (response) {
+            if (!current()) return;
             if (response.type === 'success') {
-                // Reset displayed total but keep the Total row structure so it can be updated again
-                $("#denomTotal").html('');
-                // $('#addCashcalculation').show(); // Hidden by user request
-                $('#editCashcalculation').hide();
                 $('#delete_denomination_modal').modal('hide');
-                // Reset in-memory denomination state
-                if (PosnicPro.registers.registerDenominationCounts) {
-                    for (let denom in PosnicPro.registers.registerDenominationCounts) {
-                        PosnicPro.registers.registerDenominationCounts[denom] = 0;
-                    }
-                }
-                PosnicPro.registers.hasDenominationData = false;
-
-                // Reset denomination buttons/badges UI
-                $('#register_render_amount').find('[id^="register-count-"]').each(function () {
-                    $(this).text('0').css('display', 'none');
-                });
-                $('#register_render_amount').find('[id^="register-controls-"]').css('display', 'none');
-                $('#register_render_amount').find('[id^="register-denom-btn-"]').css({
-                    'background': '#fff',
-                    'color': '#3498db',
-                    'border-color': '#3498db'
-                });
-
-                // After delete, user should create new denomination set
-                $('#saveDenominationBtn').show();
-                $('#updateDenominationBtn').hide().attr('disabled', true).css({"cursor": 'not-allowed', "opacity": '0.5'});
-
+                reg.viewDenomination(null);
                 PosnicPro.alert(response.type, response.message);
-                $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
             } else {
                 PosnicPro.alert(response.type, response.message);
             }
@@ -736,7 +704,7 @@ PosnicPro.registers = {
     //register closing form when click close button on cash register
     registercloseFormSubmit: function (approvalToken) {
         if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.reportBranch !== PosnicPro.local.get('branch_id_set')) return false;
-        if (PosnicPro.registers.countPending || PosnicPro.registers.movementPending) return false;
+        if (PosnicPro.registers.denomPending || PosnicPro.registers.countPending || PosnicPro.registers.movementPending) return false;
         var session = PosnicPro.registers.reportSession;
         var requestId = PosnicPro.registers.reportRequestId;
         function current() {
@@ -746,9 +714,9 @@ PosnicPro.registers = {
         }
         if (!session || !current()) return false;
         var reason = String($('#register_close_reason').val() || '').trim();
-        var difference = Number($('#payment_tally_tbody').find('.diffrence_cash').text());
-        if (Number.isFinite(difference) && difference !== 0 && !reason) {
-            $('#register_close_reason').trigger('focus');
+        var cash = PosnicPro.registers.reviewedCash;
+        if (cash && Number.isFinite(cash.counted) && cash.counted !== cash.expected && !reason) {
+            $('#register_close_reason').attr('aria-invalid', 'true').trigger('focus');
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_close_reason', 'Reason for cash difference'));
             return false;
         }
@@ -775,7 +743,6 @@ PosnicPro.registers = {
                 $(".cash_Outtable").empty('');
                 $("#register_open_float").val('0.00');
                 $("#register_add_payment_description").val('');
-                $("#denomination_table tbody tr").html('');
                 $("#denomTotal").html('');
                 // $('#addCashcalculation').show(); // Hidden by user request
                 $('#editCashcalculation').hide();
@@ -1186,219 +1153,146 @@ jQuery('.close_cashinOutbutton').click(function () {
 });
 
 // Check if denomination should be accessible based on total sales
-PosnicPro.registers.checkDenominationAccess = function(totalSales) {
-    if (totalSales <= 0) {
-        // Disable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', true).css({
-            'opacity': '0.5',
-            'cursor': 'not-allowed'
-        });
-        // Disable save/update buttons
-        $('#saveDenominationBtn, #updateDenominationBtn').prop('disabled', true).css({
-            'opacity': '0.5',
-            'cursor': 'not-allowed'
-        });
-    } else {
-        // Enable all denomination buttons
-        $('[id^="register-denom-btn-"]').prop('disabled', false).css({
-            'opacity': '1',
-            'cursor': 'pointer'
-        });
-        // Enable save/update buttons
-        $('#saveDenominationBtn, #updateDenominationBtn').prop('disabled', false).css({
-            'opacity': '1',
-            'cursor': 'pointer'
-        });
-    }
+// The worksheet is independent of the confirmed cash tally. All amounts are
+// accumulated in the register's minor units, including fractional coins.
+PosnicPro.registers.checkDenominationAccess = function (totalSales) {
+    this.denomAllowed = totalSales > 0;
+    this.updateRegisterDenomTotal();
 };
 
-// Initialize denomination buttons for Cash Register
-PosnicPro.registers.initRegisterDenominationButtons = function() {
-    $('#register_render_amount').html('');
-    PosnicPro.registers.registerDenominationCounts = {};
-    
-    var currency = PosnicPro.local.get('currencySign');
-    
-    // Get denominations from database or use default
-    let denominations = [];
-    if (PosnicPro.sales.SaleDenomination && PosnicPro.sales.SaleDenomination.length > 0) {
-        denominations = PosnicPro.sales.SaleDenomination.map(d => parseFloat(d.amount)).sort((a, b) => a - b);
-    } else {
-        denominations = PosnicPro.sales.defaultDenominations();
+PosnicPro.registers.initRegisterDenominationButtons = function (digits, currency, saved) {
+    var reg = this, scale = Math.pow(10, digits);
+    var rows = new Map();
+    var grid = $('#register_render_amount').empty();
+    var configured = PosnicPro.sales.SaleDenomination;
+    var values = configured && configured.length ? configured.map(function (item) { return item.amount; }) :
+        PosnicPro.sales.defaultDenominations();
+    function add(face, count) {
+        var value = Number(face), units = Math.round(value * scale);
+        if (!Number.isSafeInteger(units) || units <= 0 || units / scale !== value ||
+            !Number.isSafeInteger(count) || count < 0) return false;
+        rows.set(units, (rows.get(units) || 0) + count);
+        return true;
     }
-    
-    // Build denomination HTML
-    let renderAmount = '';
-    denominations.forEach((denom) => {
-        PosnicPro.registers.registerDenominationCounts[denom] = 0;
-        
-        renderAmount += 
-            '<div class="col-3 mb-2" style="padding: 3px;">' +
-                '<div class="register-denom-card-' + denom + '" style="border: 1px solid #ddd; border-radius: 6px; padding: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">' +
-                    '<div id="register-controls-' + denom + '" style="display: none; align-items: center; gap: 4px; margin-bottom: 4px;">' +
-                        '<button onclick="PosnicPro.registers.decreaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #f8b4b4; color: #fff; border: none; cursor: pointer;">−</button>' +
-                        '<button onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="flex: 1; height: 28px; padding: 0; font-size: 20px; line-height: 28px; font-weight: 600; border-radius: 4px; background: #90ee90; color: #fff; border: none; cursor: pointer;">+</button>' +
-                    '</div>' +
-                    '<div style="position: relative;">' +
-                        '<span id="register-count-' + denom + '" style="position: absolute; top: -4px; left: -4px; display: none; font-size: 11px; min-width: 20px; padding: 2px 5px; background: #34495e; color: #fff; border-radius: 10px; font-weight: 700; text-align: center; z-index: 10; box-shadow: 0 1px 3px rgba(0,0,0,0.3);">0</span>' +
-                        '<button id="register-denom-btn-' + denom + '" onclick="PosnicPro.registers.increaseRegisterDenom(' + denom + '); return false;" style="width: 100%; font-weight: 600; font-size: 13px; padding: 6px 4px; background: #fff; color: #3498db; border: 1.5px solid #3498db; border-radius: 4px; cursor: pointer; transition: all 0.2s;">' + 
-                            currency + ' ' + denom.toFixed(2) +
-                        '</button>' +
-                    '</div>' +
-                '</div>' +
-            '</div>';
+    values.forEach(function (face) { add(face, 0); });
+    reg.denomInvalid = false;
+    // A saved session can include a coin no longer in the branch defaults.
+    Object.keys(saved || {}).forEach(function (key) {
+        if (key === 'remove_id') return;
+        if (!Array.isArray(saved[key])) { reg.denomInvalid = true; return; }
+        saved[key].forEach(function (item) {
+            if (!item || !add(item.cash, Number(item.value))) reg.denomInvalid = true;
+        });
     });
-    
-    $('#register_render_amount').append(renderAmount);
-    
-    // Initialize total to 0.00
-    $('#denomTotal').text('0.00');
-};
-
-PosnicPro.registers.increaseRegisterDenom = function(denom) {
-    if (!PosnicPro.registers.registerDenominationCounts[denom]) {
-        PosnicPro.registers.registerDenominationCounts[denom] = 0;
+    reg.denomDigits = digits;
+    reg.denomCurrency = currency;
+    $('#register_note_currency').text(currency || '');
+    reg.denomInputs = [];
+    reg.denomPending = false;
+    var t = PosnicPro.i18n.t.bind(PosnicPro.i18n);
+    var format;
+    var options = {useGrouping: false, maximumFractionDigits: digits};
+    try {
+        format = new Intl.NumberFormat(document.documentElement.lang || undefined, options);
+    } catch (_) {
+        format = new Intl.NumberFormat(undefined, options);
     }
-    PosnicPro.registers.registerDenominationCounts[denom]++;
-    
-    let $countBadge = $('#register-count-' + denom);
-    let $denomBtn = $('#register-denom-btn-' + denom);
-    let $controls = $('#register-controls-' + denom);
-    
-    $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
-    
-    if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
-        $countBadge.css('display', 'inline-block');
-        $controls.css('display', 'flex');
-        $denomBtn.css({
-            'background': '#3498db',
-            'color': '#fff',
-            'border-color': '#3498db'
-        });
-    }
-    
-    PosnicPro.registers.updateRegisterDenomTotal();
-};
-
-PosnicPro.registers.decreaseRegisterDenom = function(denom) {
-    if (!PosnicPro.registers.registerDenominationCounts[denom]) {
-        PosnicPro.registers.registerDenominationCounts[denom] = 0;
-    }
-    if (PosnicPro.registers.registerDenominationCounts[denom] > 0) {
-        PosnicPro.registers.registerDenominationCounts[denom]--;
-        
-        let $countBadge = $('#register-count-' + denom);
-        let $denomBtn = $('#register-denom-btn-' + denom);
-        let $controls = $('#register-controls-' + denom);
-        
-        $countBadge.text(PosnicPro.registers.registerDenominationCounts[denom]);
-        
-        if (PosnicPro.registers.registerDenominationCounts[denom] === 0) {
-            $countBadge.css('display', 'none');
-            $controls.css('display', 'none');
-            $denomBtn.css({
-                'background': '#fff',
-                'color': '#3498db',
-                'border-color': '#3498db'
+    Array.from(rows.keys()).sort(function (a, b) { return a - b; }).forEach(function (units) {
+        var face = units / scale;
+        var amount = format.format(face);
+        var name = (currency ? currency + ' ' : '') + amount;
+        var group = $('<div class="register-note" role="group">').attr('aria-label', name).appendTo(grid);
+        var plus = $('<button type="button">').attr('aria-label', t('lang_increase','Increase') + ' ' + name)
+            .append($('<bdi dir="ltr">').text(amount + ' +')).appendTo(group);
+        var input = $('<input type="text" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="0">')
+            .attr('data-face', String(face)).attr('aria-label', t('lang_quantity','Quantity') + ' ' + name).val(rows.get(units) || '').appendTo(group);
+        var minus = $('<button type="button">').text('−')
+            .attr('aria-label', t('lang_decrease','Decrease') + ' ' + name).appendTo(group);
+        reg.denomInputs.push({ units: units, input: input, minus: minus });
+        function step(delta) {
+            var number = Number(input.val());
+            if (!Number.isSafeInteger(number) || number < 0 || !reg.denomAllowed || reg.denomPending) return;
+            input.val(Math.max(0, number + delta) || '').trigger('input');
+        }
+        plus.on('click', function () { step(1); });
+        minus.on('click', function () { step(-1); });
+        input.on('focus', function () { this.select(); })
+            .on('input', function () { reg.updateRegisterDenomTotal(); })
+            .on('keydown', function (event) {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+                if (['+', '-', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+                    event.preventDefault();
+                    step(event.key === '+' || event.key === 'ArrowUp' ? 1 : -1);
+                } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    var inputs = grid.find('input');
+                    var next = inputs.eq(inputs.index(this) + 1);
+                    (next.length ? next : $('#apply_register_count')).trigger('focus');
+                }
             });
-        }
-        
-        PosnicPro.registers.updateRegisterDenomTotal();
-    }
+    });
+    reg.updateRegisterDenomTotal();
 };
 
-PosnicPro.registers.updateRegisterDenomTotal = function() {
-    let total = 0;
-    let hasAnyCount = false;
-    
-    for (let denom in PosnicPro.registers.registerDenominationCounts) {
-        let count = PosnicPro.registers.registerDenominationCounts[denom] || 0;
-        total += (parseFloat(denom) * count);
-        if (count > 0) {
-            hasAnyCount = true;
+PosnicPro.registers.updateRegisterDenomTotal = function () {
+    var reg = this, total = 0, valid = !reg.denomInvalid, data = [];
+    var scale = Math.pow(10, reg.denomDigits);
+    var disabled = !reg.denomAllowed || reg.denomPending;
+    $('#register_render_amount').find('button,input').prop('disabled', disabled);
+    (reg.denomInputs || []).forEach(function (row) {
+        var text = row.input.val(), count = Number(text), amount = count * row.units;
+        var ok = /^\d*$/.test(text) && Number.isSafeInteger(amount) && Number.isSafeInteger(total + amount);
+        row.input.attr('aria-invalid', String(!ok));
+        row.minus.prop('disabled', disabled || !ok || !count);
+        if (!ok) { valid = false; return; }
+        if (count) {
+            total += amount;
+            data.push({cash: String(row.units / scale), value: String(count), amount: (amount / scale).toFixed(reg.denomDigits)});
         }
-    }
-    
-    $('#denomTotal').text(total.toFixed(2));
-    
-    // Enable/disable Update Denomination and Delete buttons based on whether any denomination exists
-    if (hasAnyCount) {
-        $("#updateDenominationBtn").removeAttr('disabled').css({"cursor": 'pointer', "opacity": '1'});
-        $("#delete").removeAttr('disabled').css({"cursor": 'pointer', "color": '#f9616d', "border-color": '#f9616d'});
-    } else {
-        $("#updateDenominationBtn").attr('disabled', true).css({"cursor": 'not-allowed', "opacity": '0.5'});
-        $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
-    }
+    });
+    reg.denomRows = valid ? data : [];
+    reg.denomAmount = valid ? (total / scale).toFixed(reg.denomDigits) : '';
+    $('#denomTotal').text(reg.denomAmount || '—');
+    $('#apply_count_value').text(valid && total ? reg.denomAmount : '');
+    $('#apply_register_count,#saveDenominationBtn,#updateDenominationBtn')
+        .prop('disabled', disabled || !valid || !total);
+    $('#denomination_table').closest('.card').find('[id="delete"]').prop('disabled', !reg.hasDenominationData || disabled)
+        .toggle(!!reg.hasDenominationData)
+        .css({opacity: '', cursor: '', color: '', 'border-color': ''});
 };
 
-PosnicPro.registers.saveDenominationData = function() {
-    // Prepare denomination data in API format
-    let denomData = [];
-    for (let denom in PosnicPro.registers.registerDenominationCounts) {
-        let count = PosnicPro.registers.registerDenominationCounts[denom] || 0;
-        if (count > 0) {
-            denomData.push({
-                cash: denom.toString(),
-                value: count.toString(),
-                amount: (parseFloat(denom) * count).toString()
-            });
-        }
+PosnicPro.registers.saveDenominationData = function () {
+    var reg = this, id = reg.reportSession, requestId = reg.reportRequestId;
+    function current() {
+        return reg.reportReady && reg.reportRequestId === requestId && id && id === reg.reportSession &&
+            id === PosnicPro.local.get('cash_register_id') && reg.reportBranch === PosnicPro.local.get('branch_id_set');
     }
-    
-    let params = {
-        method: 'POST',
-        url: 'registers/registerDenomsubmit',
-        data: JSON.stringify({
-            register_id: PosnicPro.record_id,
-            denomination_values: denomData
-        })
-    };
-    
-    PosnicPro.request(params, function(response) {
-        if (response.type === 'success') {
-            PosnicPro.alert(response.type, response.message);
+    if (!current() || !reg.denomAllowed || reg.denomPending || reg.countPending || reg.movementPending) return;
+    reg.updateRegisterDenomTotal();
+    if (!reg.denomRows.length) return;
+    reg.denomPending = true;
+    $('#register_cloeButton').prop('disabled', true);
+    reg.updateRegisterDenomTotal();
+    function finish(response) {
+        if (!current()) return;
+        reg.denomPending = false;
+        if (!reg.countPending && !reg.movementPending) $('#register_cloeButton').prop('disabled', false);
+        if (response && response.type === 'success') {
+            reg.hasDenominationData = true;
             $('#saveDenominationBtn').hide();
-            $('#updateDenominationBtn').show();
-            PosnicPro.registers.hasDenominationData = true;
-        } else {
-            PosnicPro.alert(response.type, response.message);
+            $('#updateDenominationBtn').show().css({opacity: '', cursor: ''});
         }
-    });
-};
-
-PosnicPro.registers.updateDenominationData = function() {
-    // Prepare denomination data in API format
-    let denomData = [];
-    for (let denom in PosnicPro.registers.registerDenominationCounts) {
-        let count = PosnicPro.registers.registerDenominationCounts[denom] || 0;
-        if (count > 0) {
-            denomData.push({
-                cash: denom.toString(),
-                value: count.toString(),
-                amount: (parseFloat(denom) * count).toString()
-            });
-        }
+        reg.updateRegisterDenomTotal();
+        if (response && response.type) PosnicPro.alert(response.type, response.message);
+        else PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_open_unknown','Check the register status before trying again.'));
     }
-    
-    let params = {
-        method: 'POST',
-        url: 'registers/registerDenomsubmit',
-        data: JSON.stringify({
-            register_id: PosnicPro.record_id,
-            denomination_values: denomData
-        })
-    };
-    
-    PosnicPro.request(params, function(response) {
-        if (response.type === 'success') {
-            PosnicPro.alert(response.type, response.message);
-        } else {
-            PosnicPro.alert(response.type, response.message);
-        }
-    });
+    PosnicPro.request({
+        method: 'POST', url: 'registers/registerDenomsubmit', timeout: 20000,
+        data: JSON.stringify({register_id: id, denomination_values: reg.denomRows})
+    }, finish, function () { finish(null); });
 };
+PosnicPro.registers.updateDenominationData = PosnicPro.registers.saveDenominationData;
 
-// Overview table row action -> open flow (delegated: rows repaint)
 $(document).on('click', '.register-open-btn', function () {
     PosnicPro.registers.promptOpen(parseInt($(this).data('idx'), 10));
 });

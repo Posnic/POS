@@ -10,6 +10,11 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        const branches=fixture.db.collection('branches');
+        if(process.argv.includes('--shift-roundtrip')){
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
+                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
+        }
         const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');
         const denied=process.argv.includes('--line-denied');
@@ -60,6 +65,11 @@ async function run(){
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
         if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
         else await page.click('#login_button');
+        if(process.argv.includes('--shift-roundtrip')){
+            process.env.DEMO_MODE='true';
+            await page.waitForSelector('#registerselect_form #choose_register_model',{visible:true});
+            return await require('./shift-roundtrip.cjs')(page,fixture);
+        }
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(returnLayout)return await returnLayout.exercise(page,fixture);
@@ -87,6 +97,69 @@ async function run(){
         process.env.DEMO_MODE='true';
         const open=()=>page.goto(fixture.origin+'/public/keyboard-sale.html');
         const response=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-preview');
+        if(process.argv.includes('--register-recovery')){
+            const check=async(code,route,name)=>{
+                const [blocked]=await Promise.all([response(),open()]);
+                assert.equal(blocked.status(),409);
+                const result=await blocked.json();
+                assert.equal(result.code,code);
+                await page.waitForSelector('.sale-recovery a:focus');
+                assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.getAttribute('href')),route);
+                assert.equal(await page.$('#kb-save,#find-return,a[href="login.html"]'),null);
+                assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
+                if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+            };
+            await page.setViewport({width:320,height:568});
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
+                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
+            const classic='dashboard.html#/sales/new';
+            await check('REGISTER_REQUIRED','dashboard.html?checkRegister=1#/sales/new','closed');
+            await page.setViewport({width:1366,height:768});
+            await Promise.all([
+                page.waitForNavigation({waitUntil:'domcontentloaded',timeout:120000}),
+                page.keyboard.press('Enter')
+            ]);
+            await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model',{visible:true,timeout:120000});
+            await page.waitForFunction(()=>document.querySelector('#sales_choose_register_model').textContent.includes('Counter 703'));
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/choose-register.png'});
+            console.log('STATE Enter reached Classic register picker with assigned counter');
+            await page.setViewport({width:320,height:568});
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:false}});
+            await fixture.db.collection('payment_method').updateOne({payment_field:'Cash'},{$set:{enabled:false}});
+            await check('CASH_UNAVAILABLE',classic,'cash-disabled');
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.equal(await fixture.db.collection('cashregister').countDocuments(),0);
+            console.log('STATE closed register and disabled cash routed without opening a shift or saving a sale');
+            return;
+        }
+        if(process.argv.includes('--route-recovery')){
+            process.env.DEMO_MODE='false';
+            await page.setViewport({width:320,height:568});
+            const [blocked]=await Promise.all([response(),open()]);
+            assert.equal(blocked.status(),404);
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.getAttribute('href').endsWith('dashboard.html')),true);
+            assert.equal(await page.$('#kb-save,#find-return,a[href="login.html"]'),null);
+            if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/unavailable.png'});
+            await page.setRequestInterception(true);
+            let failed=false;
+            page.on('request',req=>{
+                if(!failed && new URL(req.url()).pathname==='/sales/keyboard-preview'){
+                    failed=true;
+                    return req.respond({status:503,body:'Unavailable'});
+                }
+                return req.continue();
+            });
+            process.env.DEMO_MODE='true';
+            await open();
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.textContent),'Try again');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#product-query:focus',{timeout:20000});
+            assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            console.log('STATE non-demo dashboard and transient outage keyboard retry passed');
+            return;
+        }
         if(process.argv.includes('--startup')){
             await page.evaluate(()=>localStorage.setItem('language_code','ar'));
             await page.setCacheEnabled(false);
@@ -128,6 +201,8 @@ async function run(){
         assert.equal(first.status(),restricted?403:200);
         if(restricted){
             assert.equal(await page.$('#product-query'),null);
+            await page.waitForSelector('.sale-recovery a:focus');
+            assert.equal(await page.$eval('.sale-recovery a:focus',el=>el.textContent),'Dashboard');
             console.log('Restricted cashier denied');
             return;
         }
@@ -148,6 +223,11 @@ async function run(){
         if(limit || denied || quickEditOff || process.argv.includes('--line-discount')){
             await page.waitForSelector('.keyboard-sale');
             await require('./line-discount.cjs')(page,fixture.db,{limit,hidden:denied || quickEditOff});
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--cash-return')){
+            await require('./cash-return.cjs')(page,fixture,session);
             assert.deepEqual(errors,[]);
             return;
         }
@@ -452,6 +532,11 @@ async function run(){
         }
         if(process.argv.includes('--parked-search')){
             await require('./parked-search.cjs')(page,fixture);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--preview-paper')){
+            await require('./preview-paper.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }

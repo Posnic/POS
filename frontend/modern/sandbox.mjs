@@ -13,7 +13,49 @@ async function start(client) {
     }
     const owner=()=>({server:location.origin+'/',branch:local.get('branch_id_set'),user:local.get('userid')});
     const journal=window.PosnicOrderJournal.create(localStorage,owner);
-    if(!owner().user || !owner().branch)throw Error('Sign in to the sandbox first.');
+    function unavailable(status,reason){
+        const main=document.querySelector('main');
+        const notice=main.querySelector('#notice');
+        const title=document.createElement('h1');
+        title.textContent=t('lang_keyboard_sales','Keyboard sales');
+        const dashboard=document.createElement('a');
+        dashboard.href='dashboard.html';
+        dashboard.textContent=t('lang_dashboard_title','Dashboard');
+        const primary=document.createElement('a');
+        primary.setAttribute('data-sale-entry','');
+        primary.setAttribute('aria-describedby',notice.id);
+        main.classList.add('sale-recovery');
+        main.replaceChildren(title,notice,primary);
+        if(status===401){
+            notice.textContent=t('lang_unavailable','Unavailable');
+            primary.href='login.html';
+            primary.textContent=t('lang_login','Login');
+        }else if(status===409){
+            const needsRegister=reason?.code==='REGISTER_REQUIRED';
+            notice.textContent=needsRegister?
+                t('lang_select_register_to_open','Please select a register to open before creating sales'):
+                reason?.code==='CASH_UNAVAILABLE'?
+                    t('lang_cash','Cash')+' · '+t('lang_unavailable','Unavailable'):
+                    reason?.message||t('lang_unavailable','Unavailable');
+            primary.href=needsRegister?'dashboard.html?checkRegister=1#/sales/new':'dashboard.html#/sales/new';
+            primary.textContent=(needsRegister?t('lang_choose_register','Choose Register'):t('lang_new_sale','New sale'))+' · Classic';
+            main.append(dashboard);
+        }else if(status===403 || status===404){
+            notice.textContent=status===403?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):
+                t('lang_unavailable','Unavailable');
+            primary.href=dashboard.href;
+            primary.textContent=dashboard.textContent;
+        }else{
+            notice.textContent=status===0?t('lang_network_error','Network error'):
+                t('lang_something_went_wrong_please_try_again','Something went wrong. Please try again.');
+            primary.href=location.href;
+            primary.textContent=t('lang_desktop_retry','Try again');
+            primary.onclick=event=>{event.preventDefault();location.reload();};
+            main.append(dashboard);
+        }
+        primary.focus();
+    }
+    if(!owner().user || !owner().branch)return unavailable(401);
     const pending=journal.pending();
     if(pending.length){
         // Keep the original request in the shared journal. The existing review
@@ -49,6 +91,7 @@ async function start(client) {
                 else resolve(result);
             },xhr=>{
                 const error=Error(xhr.responseJSON?.message||'Check your connection and sandbox access.');
+                error.status=xhr.status;
                 error.response=xhr.responseJSON;
                 if(xhr.status===400)error.refusedAttempt=xhr.getResponseHeader?.('X-Posnic-Stock-Rejected');
                 error.uncertain=!xhr.status || xhr.status===408 || xhr.status>=500;
@@ -58,8 +101,11 @@ async function start(client) {
     }
     const catalogue=data=>new Promise((resolve,reject)=>client.get({
         url:'sales/keyboard-preview',data:{register_id,paged:'true',...data},timeout:15000,quietStatuses:[403,404,409]
-    },resolve,xhr=>reject(Error(xhr.responseJSON?.message||'Sign in with sandbox sales access.'))));
-    const session=await catalogue({});
+    },resolve,xhr=>reject(Object.assign(Error(xhr.responseJSON?.message||
+        t('lang_unavailable','Unavailable')),{status:xhr.status,reason:xhr.responseJSON}))));
+    let session;
+    try{session=await catalogue({});}
+    catch(error){return unavailable(error.status,error.reason);}
     async function fetchPage(data){
         check();
         const result=await catalogue(data);
@@ -125,7 +171,48 @@ async function start(client) {
             throw error;
         }
     }
+    // Device-local pointer only. Never store a refundable payload or replay it.
+    const returnKey=id=>['posnic.till.return.v1',session.branch,session.user,session.registerId||'-',id].join('.');
+    function pendingReturn(id){
+        const raw=localStorage.getItem(returnKey(id));
+        if(!raw)return;
+        const entry=JSON.parse(raw);
+        if(!/^[a-f0-9]{24}$/.test(entry?.requestId) || !(entry.confirm>0) ||
+            entry.currency!==session.currency || entry.digits!==session.digits)throw Error('Check Sales history.');
+        return entry;
+    }
+    function acknowledge(id,requestId){
+        if(pendingReturn(id)?.requestId===requestId)localStorage.removeItem(returnKey(id));
+    }
+    async function recordReturn(input){
+        check();
+        const {id,requestId,confirm}=input;
+        if(pendingReturn(id))throw Error('Check refund history.');
+        localStorage.setItem(returnKey(id),JSON.stringify({
+            requestId,confirm,revision:input.revision,count:input.count,currency:session.currency,digits:session.digits
+        }));
+        try{
+            return await refundRequest(input,true);
+        }catch(error){
+            if([403,404,409,422].includes(error.status))acknowledge(id,requestId);
+            throw error;
+        }
+    }
+    async function refundRequest(input,record=false){
+        check();
+        const result=await post(record?'sales/keyboard-return':'sales/keyboard-return-review',{
+            ...input,...shift,expectedBranch:session.branch,expectedUser:session.user,
+            currency:session.currency,digits:session.digits
+        });
+        check();
+        return record?result.data:result;
+    }
     mountSale(root,{
+        ...(session.canReturn?{refundClient:{
+            cashOnly:true,
+            review:input=>refundRequest(input),
+            record:recordReturn,pendingReturn,acknowledge
+        }}:{}),
         ...session,displayCheck:check,sellerClient,branchCountry:local.get('country_setting'),shop:/\bsandbox\b/i.test(session.shop)?session.shop:session.shop+' · Sandbox',locale,t,
         savedPreview:session.canPreview?savedPreview:undefined,
         allowDeferred:false,
@@ -205,6 +292,7 @@ async function start(client) {
             return submit(draft,total,key,allocation || {Cash:total});
         }
     });
+    if(location.hash==='#return')root.querySelector('#find-return:enabled')?.click();
 }
 start(window.PosnicPro).catch(error=>{
     document.querySelector('#notice').textContent=error.message;
