@@ -133,3 +133,47 @@ test('state option refresh preserves the saved phone with the real phone widget'
   assert.equal(phone.isValidNumber(), true);
   phone.destroy(); dom.window.close();
 });
+
+test('large reference lists refresh once per picker and never simulate user changes', () => {
+  const { dom, w, $ } = fixture();
+  const model = w.PosnicPro.settings;
+  const country = 'São Tomé & Príncipe';
+  const currency = 'Currency <test>';
+  w.PosnicPro.local.get = key => key === 'country_setting' ? country : currency;
+  const places = Array.from({ length: 250 }, (_, id) => ({ id, value: 'Territory ' + id }));
+  const zones = Array.from({ length: 450 }, (_, id) => ({ value: 'Area ' + id, text: 'Area/' + id }));
+  const data = {
+    'setting/getJSONCountry': { countries: [...places, { id: 301, value: country }] },
+    'setting/getJSONCurrency': { currency: [{ value: currency, text: 'XYZ', symbol: '¤', id: 302 }] },
+    'setting/getJSONTimeZone': [...zones, { value: 'Kolkata', text: 'Asia/Calcutta' }]
+  };
+  w.PosnicPro.get = (params, done) => done({ data: data[params.url] });
+  const extra = $('<select class="setCountry"></select>').appendTo(w.document.body);
+  let initialized = 0, changed = 0, refreshed = 0;
+  $.fn.select2 = function() {
+    initialized += this.length;
+    return this.addClass('select2-hidden-accessible');
+  };
+  $('.setCountry, #currency_setting, #time_zone')
+    .on('change.business', () => changed++)
+    .on('change.select2', () => refreshed++);
+  const controls = $('.setCountry, #currency_setting, #time_zone').length;
+  for (const [name, next] of [['loadSelectSettingCountry', 'loadSelectSettingState'],
+    ['loadSelectSettingCurrency', 'timeZone'], ['timeZone', 'paymentKey']]) {
+    model[name] = method(w, settings, name, next);
+    model[name]();
+    model[name]();
+    model[name](true);
+  }
+  assert.equal(initialized, $('.setCountry').length);
+  assert.equal(changed, 0);
+  assert.equal(refreshed, 2 * controls);
+  assert.equal(extra.val(), country);
+  assert.equal(extra.find('option').length, 251);
+  assert.equal($('#setting_country option:selected').attr('data-setting-id'), '301');
+  assert.equal($('#currency_setting option:selected').text(), currency);
+  assert.equal($('#currency_setting option:selected').attr('data-currency-symbol'), '¤');
+  assert.equal($('#time_zone option').length, 451);
+  assert.equal($('#time_zone option:selected').attr('data-timezone-name'), 'Asia/Calcutta');
+  dom.window.close();
+});
