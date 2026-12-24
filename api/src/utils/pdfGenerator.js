@@ -311,10 +311,16 @@ function generateInvoicePDF(options) {
   y += 12;
 
   // ---- items ----
+  const comparison = require('../helpers/receipt-design').saleSavings(
+    data,
+    branch?.print_savings,
+    digits
+  );
   const col = {
     no: { x: xL, w: 22, align: 'left' },
-    item: { x: xL + 28, w: 244, align: 'left' },
-    qty: { x: 322, w: 53, align: 'right' },
+    item: { x: xL + 28, w: comparison ? 157 : 244, align: 'left' },
+    qty: { x: comparison ? 241 : 322, w: 53, align: 'right' },
+    mrp: { x: 300, w: 74, align: 'right' },
     price: { x: 380, w: 75, align: 'right' },
     amount: { x: 460, w: 85, align: 'right' },
   };
@@ -331,6 +337,12 @@ function generateInvoicePDF(options) {
       align: 'right',
       characterSpacing: 0.8,
     });
+    if (comparison)
+      doc.text(wording('lang_mrp', 'MRP'), col.mrp.x, top, {
+        width: col.mrp.w,
+        align: 'right',
+        characterSpacing: 0.8,
+      });
     doc.text(wording('lang_price_title', 'PRICE'), col.price.x, top, {
       width: col.price.w,
       align: 'right',
@@ -353,7 +365,8 @@ function generateInvoicePDF(options) {
     const itemName = item.item_name || item.name || 'Item';
     const quantity = parseFloat(item.item_quantity || 0);
     const unit = item.unit || item.item_unit || '';
-    const price = parseFloat(item.item_price || 0);
+    const line = comparison?.rows[index];
+    const price = line ? line.price : parseFloat(item.item_price || 0);
     const total = parseFloat(item.total_amount || 0);
 
     // discount / tax ride UNDER the name as a quiet meta line, instead of
@@ -364,7 +377,19 @@ function generateInvoicePDF(options) {
     if (item.tax > 0) meta.push(`Tax ${item.tax}%`);
 
     const nameH = doc.font(F).fontSize(9.5).heightOfString(itemName, { width: col.item.w });
-    const rowH = Math.max(16, nameH + (meta.length ? 11 : 0) + 6);
+    const qtyText = String(quantity) + (unit ? ' ' + unit : '');
+    const metaH = meta.length
+      ? doc.fontSize(8).heightOfString(meta.join('  ·  '), { width: col.item.w }) + 1
+      : 0;
+    const rowH =
+      Math.max(
+        10,
+        nameH + metaH,
+        doc.fontSize(9.5).heightOfString(qtyText, { width: col.qty.w }),
+        line ? doc.heightOfString(money(line.mrp), { width: col.mrp.w }) : 0,
+        doc.heightOfString(money(price), { width: col.price.w }),
+        doc.font(FB).heightOfString(money(total), { width: col.amount.w })
+      ) + 6;
 
     // room for the row, the totals to come, and the footer
     if (y + rowH > doc.page.height - 160) {
@@ -386,11 +411,15 @@ function generateInvoicePDF(options) {
         .text(meta.join('  ·  '), col.item.x, doc.y + 1, { width: col.item.w });
     }
     doc.font(F).fontSize(9.5).fillColor(INK);
-    doc.text(`${quantity}${unit ? ' ' + unit : ''}`, col.qty.x, y, {
+    doc.text(qtyText, col.qty.x, y, {
       width: col.qty.w,
       align: 'right',
     });
-    doc.text(money(price), col.price.x, y, { width: col.price.w, align: 'right' });
+    if (line)
+      doc
+        .fillColor(MUTED)
+        .text(money(line.mrp), col.mrp.x, y, { width: col.mrp.w, align: 'right' });
+    doc.fillColor(INK).text(money(price), col.price.x, y, { width: col.price.w, align: 'right' });
     doc.font(FB).text(money(total), col.amount.x, y, { width: col.amount.w, align: 'right' });
 
     y += rowH;
@@ -412,6 +441,18 @@ function generateInvoicePDF(options) {
   const valueX = 455;
   const valueW = 90;
 
+  // Keep the total, savings and payment breakdown together above the footer.
+  const payCount = Object.values(data.multi_payment || {}).filter((v) => parseFloat(v) > 0).length;
+  const reserve =
+    212 +
+    (comparison ? 38 : 0) +
+    (saleExtraDiscount ? 15 : 0) +
+    (data.partial_check === true || data.partial_check === 'true' ? 30 : 0) +
+    Math.max(0, payCount - 1) * 12;
+  if (y > doc.page.height - reserve) {
+    doc.addPage();
+    y = 50;
+  }
   y += 6;
   const totalRow = (label, value, opts = {}) => {
     if (y > doc.page.height - 120) {
@@ -440,6 +481,16 @@ function generateInvoicePDF(options) {
     .stroke(INK);
   y += 7;
   totalRow(wording('lang_total', 'TOTAL'), money(grandTotal), { bold: true });
+
+  if (comparison) {
+    doc.roundedRect(labelX - 9, y + 1, xR - labelX + 16, 27, 4).fill('#e6f4ed');
+    y += 8;
+    totalRow(wording('lang_receipt_you_saved', 'You saved'), money(comparison.saved), {
+      bold: true,
+      color: '#135c3e',
+    });
+    y += 8;
+  }
 
   const partialBalance = parseFloat(data.partial_balance || 0);
   const paymentPending = parseFloat(data.payment_pending || 0);
@@ -492,7 +543,8 @@ function generateInvoicePDF(options) {
     defaultLogoPath;
 
   const footerTextY = footerY + 10;
-  const currentPage = doc.bufferedPageRange().count;
+  const range = doc.bufferedPageRange();
+  const currentPage = (range.start || 0) + range.count;
 
   try {
     doc.image(posnicLogoPath, xL, footerY + 8, { width: 35, height: 15 });
