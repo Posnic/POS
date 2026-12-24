@@ -72,10 +72,10 @@ module.exports.exercise = async (page, {db}) => {
 
     const readableAmounts = async selector => {
         const state = await page.$eval(selector, host => {
-            const row=host.querySelector('tr:has(> td[id^="addSalesRemoveLineItem_"])');
+            const row=host.querySelector('tr:has(> td[id^="addSalesRemoveLineItem_"]), tr[id^="touch_row_return_"]');
             const wrapper=row.closest('.table-responsive');
             const grid=getComputedStyle(row).display==='grid';
-            const cells=[...row.querySelectorAll('td[name="addSalesLineItemPrice"],td[name="addSalesLineTotal"]')];
+            const cells=[...row.querySelectorAll('td[name="addSalesLineItemPrice"],td[name="addSalesLineTotal"],td[id^="returnSalesLineItemPrice_"],td[id^="returnSalesLineTotal_"]')];
             return {
                 count: cells.length,
                 clipped: wrapper.scrollWidth > wrapper.clientWidth + 1,

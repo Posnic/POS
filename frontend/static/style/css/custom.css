@@ -8791,26 +8791,32 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 }
 /* Never cover a monetary value with a pinned action on smaller tills. */
 @container posnic-return (width < 970px) {
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td .table_cart_content):not(:has(tr:not([style*="display: none"]) button)) {
+        min-width: 0;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td .table_cart_content):not(:has(tr:not([style*="display: none"]) button)) thead,
+    #sales_new #table_sale_page tr[id^="touch_row_return_"] > td:nth-child(8) { display: none; }
     #sales_new :is(#table_return_page, #table_sale_page) .table-responsive {
         max-height: max(240px, 40vh);
     }
-    #sales_new :is(#table_return_page, #table_sale_page) table:has(td[id^="addSalesRemoveLineItem_"]) {
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
         display: block;
         min-width: 0;
         width: 100%;
     }
-    #sales_new :is(#table_return_page, #table_sale_page) table:has(td[id^="addSalesRemoveLineItem_"]) thead {
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) thead {
         position: absolute;
         width: 1px;
         height: 1px;
         overflow: hidden;
         clip-path: inset(50%);
     }
-    #sales_new :is(#table_return_page, #table_sale_page) tbody:has(td[id^="addSalesRemoveLineItem_"]) {
+    #sales_new :is(#table_return_page, #table_sale_page) tbody:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
         display: block;
         width: 100%;
     }
-    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) {
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
         display: grid;
         grid-template-columns: minmax(116px, 1fr) minmax(0, 1fr) minmax(96px, 1fr);
         grid-template-areas: "item item total" "qty unit action" "price discount tax";
@@ -8818,7 +8824,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
         align-items: start;
         border-block-end: 1px solid var(--theme-border-color);
     }
-    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td {
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td {
         position: static;
         min-width: 0;
         max-width: none;
@@ -8830,7 +8836,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
         border: 0;
         font-variant-numeric: tabular-nums;
     }
-    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td::before {
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td::before {
         content: var(--return-field);
         display: block;
         font-size: .8rem;
@@ -8846,8 +8852,8 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(5) { grid-area: discount; --return-field: var(--return-label-5); }
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(6) { grid-area: tax; --return-field: var(--return-label-6); }
     #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(7) { grid-area: total; --return-field: var(--return-label-7); }
-    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(8) { grid-area: action; --return-field: var(--return-label-8); }
-    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> td[id^="addSalesRemoveLineItem_"]) > td:is(:first-child, :nth-child(7)) {
+    #sales_new :is(#table_return_page, #table_sale_page) td:has(button:is([data-t-aria-label="lang_move_back_to_sale"], [data-t-aria-label="lang_move_to_returns"])) { grid-area: action; --return-field: var(--return-label-8); }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td:is(:first-child, :nth-child(7)) {
         font-size: 1rem !important;
         font-weight: 650;
     }
