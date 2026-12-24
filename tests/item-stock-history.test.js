@@ -10,7 +10,7 @@ function fixture() {
   const app = { get(options, done, fail) { requests.push({ options, done, fail }); } };
   const $ = (selector) => selector === '<span>'
     ? { text: value => ({ html: () => String(value).replaceAll('<', '&lt;') }) }
-    : { html: value => { html = value; } };
+    : { html: value => { html = value; }, on() {} };
   vm.runInNewContext(source.slice(0, source.indexOf('PosnicPro.itemdetails =')), { PosnicPro: app, $, FormData });
   const select = id => {
     app.items._openDocId = id;
