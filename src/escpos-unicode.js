@@ -338,7 +338,7 @@ async function rasterize(plan) {
 }
 
 async function renderReceipt(sale, options = {}, render = rasterize) {
-  if (!needsRaster(sale)) return renderSale(sale, options);
+  if (options.forceRaster !== true && !needsRaster(sale)) return renderSale(sale, options);
   const plan = layout(sale, options);
   const strips = await render(plan);
   const receipt = new Receipt(plan.paper, { glyphs: false });
