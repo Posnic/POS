@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Az előző üzlet nem érhető el. Válasszon másikat.",
+  "lang_login_branches_loading": "Betöltés...",
+  "lang_login_branches_retry": "Nem sikerült betölteni az ágakat - próbálkozzon újra.",
+  "lang_login_no_branches": "Nincs elérhető üzlet. Kérjen hozzáférést a rendszergazdától, majd frissítse az oldalt.",
   "lang_sales_save_quick_items": "Névvel ellátott gyorsértékesítési tételek mentése fizetés után",
   "lang_sales_save_quick_items_hint": "Alapból kikapcsolva. Csak új nevek teljes fizetés után.",
   "lang_sl_box": "Keret",

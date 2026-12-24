@@ -21,6 +21,8 @@
         return active && Object.keys(active.values).length ? active.values : null;
     }
     function refresh() {
+        // The previous operator may still be cached until sign-in and branch selection finish.
+        if (document.getElementById('login_form')) return;
         values();
         if (pending || !PosnicPro.local.get('usertype') || !PosnicPro.local.get('branch_id_set')) return;
         pending = true;
