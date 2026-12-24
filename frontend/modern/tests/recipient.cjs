@@ -105,6 +105,54 @@ module.exports=async function recipient(page,{db}){
         const folder=process.env.BOARD || process.env.RECEIPT_PDF_DIR;
         if(folder)require('node:fs').writeFileSync(folder+(width===320?'/receipt-320.pdf':'/receipt.pdf'),file);
     }
+    if(process.argv.includes('--long-receipt')){
+        const items=Array.from({length:96},(_,i)=>({...fixture.items[0],item_quantity:1,item_price:2,
+            item_name:'SKU'+String(i+1).padStart(3,'0')+' · Café collection — artisan bread and pastry selection'}));
+        await records.updateOne({_id:insertedId},{$set:{items,number_of_items:items.length,
+            sales_total:192,sales_sub_total:192,discount:0}});
+        await page.setViewport({width:320,height:844});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:15000});
+        await page.evaluate(()=>{
+            const render=window.html2canvas,Original=window.jspdf.jsPDF;
+            window.sections=[];
+            window.html2canvas=async (element,options)=>{
+                const canvas=await render(element,{...options,onclone:async(doc,clone)=>{
+                    await options.onclone?.(doc,clone);
+                    const visible=el=>el?.getBoundingClientRect().height>0;
+                    window.sections.push({
+                        rows:[...clone.querySelectorAll('tbody tr')].filter(visible).map(tr=>tr.textContent.slice(0,6)),
+                        number:visible(clone.querySelector('.sales_id')),columns:visible(clone.querySelector('thead')),
+                        total:visible(clone.querySelector('.customer_total_view')),
+                        barcode:visible(clone.querySelector('#canvasTarget')),
+                        height:clone.getBoundingClientRect().height
+                    });
+                }});
+                return canvas;
+            };
+            window.jspdf.jsPDF=function(options){
+                const pdf=new Original(options);
+                pdf.save=()=>{window.longPDF={pages:pdf.getNumberOfPages(),data:pdf.output('datauristring').split(',')[1]};};
+                return pdf;
+            };
+        });
+        await page.focus('#downloadPDF');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>window.longPDF || !document.querySelector('#pdf-error').hidden,{timeout:60000});
+        const {sections,longPDF}=await page.evaluate(()=>({sections:window.sections,longPDF:window.longPDF}));
+        console.log('STATE long receipt',JSON.stringify(sections.map(s=>[s.rows.length,s.height,s.total,s.barcode])));
+        assert.ok(longPDF?.pages>1 && longPDF.pages===sections.length);
+        assert.deepEqual(sections.flatMap(s=>s.rows),items.map(i=>i.item_name.slice(0,6)));
+        for(const [index,section] of sections.entries()){
+            assert.ok(section.number && section.columns && section.rows.length && section.height<=2400);
+            assert.equal(section.total,index===sections.length-1);
+            assert.equal(section.barcode,section.total);
+        }
+        assert.equal(await page.$$eval('#customer_item_list tbody tr',rows=>rows.length),items.length);
+        assert.equal(await page.evaluate(()=>innerWidth),320);
+        require('node:fs').writeFileSync((process.env.BOARD || process.env.RECEIPT_PDF_DIR)+'/receipt-long.pdf',
+            Buffer.from(longPDF.data,'base64'));
+    }
     // Interrupt one receipt read. Retry must re-read the same link without a write.
     let interrupt=true;
     const intercept=r=>{
