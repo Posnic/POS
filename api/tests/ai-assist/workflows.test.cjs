@@ -5910,6 +5910,68 @@ test('item requests after sales distinguish catalog presence, opening stock and 
   assert.match((await chat('we have mint already?')).answer,/no exact match.*Mint Soda/i);
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
+test('counter product questions after a sales report distinguish catalog, availability and quantities',async()=>{
+  await setMode('read');
+  await item('CK01',{name:'Coke',available_quantity:7,selling_price:40});
+  await item('CK02',{name:'Diet Coke',available_quantity:0});
+  await item('OTHER',{name:'Coke',branch_id:otherBranch,available_quantity:98});
+  await item('OLD',{name:'Coke',is_deleted:true});
+  await item('LIME',{name:'Lime Soda',available_quantity:3});
+  await item('SEVEN',{name:'7 Up',available_quantity:6});
+  const sales=await ask('What are sales today?');
+  assert.equal(sales.intent,'sales');
+  const chat=question=>post('ask',{conversation_id:sales.conversation_id,question});
+  for(const question of ['Have we got Coke?','have we already got Coke','Is Coke there?','Is Coke already there?',
+    'Coke already added?','Is Coke in my item list?','Does Coke exist?','Check if we already have Coke','Do we sell Coke?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/Coke \(SKU CK01\).*7 on hand.*In stock/,question);
+    assert.doesNotMatch(reply.answer,/OTHER|98|OLD|sales|best-selling/i);
+    assert.ok(!reply.action&&!reply.proposal);
+  }
+  for(const question of ['Coke available?','Coke in stock?','Any Coke left?','do we have any Coke?',
+    'Is there any Coke left?','Do we have any Coke in stock?','any CK01 available?']){
+    const reply=await chat(question);
+    assert.equal(reply.intent,'item_availability',question);
+    assert.match(reply.answer,/Coke.*7 on hand.*In stock/,question);
+  }
+  assert.match((await chat('Have we got 8 Coke?')).answer,/Short by 1/);
+  assert.match((await chat('Do we have 9 Coke available?')).answer,/Short by 2/);
+  assert.match((await chat('Do we have any 7 Up?')).answer,/7 Up.*Available/);
+  assert.match((await chat('Is Diet Coke there?')).answer,/already exists.*0 on hand.*Out of stock/);
+  assert.match((await chat('Do you carry Lime Soda?')).answer,/Lime Soda.*3 on hand/);
+  assert.match((await chat('Is stock available?')).answer,/Which product/);
+  for(const question of ['Does this customer exist?','Any orders left?','Did we sell Coke today?','What features do we have?']){
+    const reply=await chat(question);
+    assert.notEqual(reply.intent,'item_availability',question);
+    assert.doesNotMatch(reply.answer,/CK01|no sellable item/i);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('counter product follow-ups refresh a single active item without reusing a retired SKU',async()=>{
+  await setMode('read');
+  const id=await item('MINT',{name:'Mint Soda',available_quantity:7,selling_price:40});
+  const lookup=()=>ask('Have we got Mint Soda?');
+  const next=(prior,question)=>post('ask',{conversation_id:prior.conversation_id,question});
+  const initial=await lookup();
+  await db.collection('items').updateOne({_id:id},{$set:{available_quantity:3}});
+  assert.match((await next(initial,'How many are left?')).answer,/Mint Soda.*3 on hand/);
+  assert.match((await next(await lookup(),'Is it available?')).answer,/Mint Soda.*Available/);
+  const price=await next(await lookup(),'What is its price?');
+  assert.equal(price.intent,'price_estimate');assert.match(price.answer,/INR 40\.00/);
+  const old=await lookup();
+  await db.collection('items').updateOne({_id:id},{$set:{is_deleted:true}});
+  await item('MINT',{name:'Replacement Soda',available_quantity:97});
+  const retired=await next(old,'How many are left?');
+  assert.doesNotMatch(retired.answer,/Replacement|97|3 on hand/);assert.ok(!retired.proposal);
+  await item('M1',{name:'Mint Soda'});await item('M2',{name:'Mint Soda'});
+  assert.match((await next(await lookup(),'What is its price?')).answer,/Which item/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  for(const question of ['Have we got Mint Soda?','Mint Soda available?'])
+    await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('offline item additions and existence questions give a manual path without reading the catalog',async()=>{
   await item('HIDDEN42',{name:'Club Soda'});
   cloud=false;subscriptionState='community';
@@ -5918,6 +5980,12 @@ test('offline item additions and existence questions give a manual path without 
   const check=await post('ask',{question:'We have club soda already?',conversation_id:start.conversation_id});
   assert.equal(check.intent,'help');assert.match(check.answer,/Inventory → Items.*club soda/);
   assert.doesNotMatch(check.answer,/HIDDEN42|already exists|on hand/i);
+  for(const question of ['Have we got Club Soda?','Club Soda in stock?']){
+    const manual=await ask(question);
+    assert.equal(manual.intent,'help');assert.equal(manual.cloud_offer,'signup');
+    assert.equal(manual.answer,'Open Inventory → Items and search for “Club Soda”.\nLive catalog checks require Posnic Cloud.');
+    assert.ok(!manual.presentation&&!manual.proposal);
+  }
 });
 test('catalog and catalogue are destinations, not part of the new item name',async()=>{
   for(const spelling of ['catalog','catalogue']){
