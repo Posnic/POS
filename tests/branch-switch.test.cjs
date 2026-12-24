@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 test('successful switching refreshes an already-open branch list or navigates to it', () => {
     const source = fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/settings.js'), 'utf8');
-    const method = source.slice(source.indexOf('    listBranchName: function'), source.indexOf('    removePopupBranchImage: function'));
+    const method = source.slice(source.indexOf('    changeRegisterBranch: function'), source.indexOf('    removePopupBranchImage: function'));
     for (const hash of ['branches', 'items']) {
         const calls = [];
         const noop = () => {};
@@ -16,19 +16,19 @@ test('successful switching refreshes an already-open branch list or navigates to
             post: (_params, success) => success({ type: 'success', data: { branch_name: 'New branch' } }),
             local: { get: key => values[key], set: (key, value) => { values[key] = value; }, setVolatile: noop },
             branches: { branchClearform: noop, loadList: () => calls.push(['refresh', values.branch_id_set]) },
-            settings: { viewSettings: noop },
+            settings: { viewSettings: noop }, sales: { clear: chain, itemsMenu: chain },
             i18n: { t: (_key, fallback) => fallback },
         }, { get: (target, key) => key in target ? target[key] : chain });
         const context = { PosnicPro, $: chain, document: {}, db: chain, setLocalValue: noop,
             hasher: { getHash: () => hash, setHash: value => calls.push(['navigate', value]) } };
-        const change = vm.runInNewContext('({' + method + '}).listBranchName', context);
-        change('new');
+        Object.assign(PosnicPro.settings, vm.runInNewContext('({' + method + '})', context));
+        PosnicPro.settings.listBranchName('new');
         assert.deepEqual(calls, hash === 'branches' ? [['refresh', 'new']] : [['navigate', 'branches']]);
     }
 });
 
 function setup(record, options = {}) {
-    const dom = new JSDOM('<div id="header_branch_switcher" hidden><span id="header_current_branch"></span><div id="header_branch_list"></div></div><div id="branch_register_swipe"></div>', { runScripts: 'outside-only' });
+    const dom = new JSDOM('<div id="header_branch_switcher" hidden><span id="header_current_branch"></span><button id="header_branch_button"></button><div id="header_branch_list"><input id="header_branch_search"><div id="header_branch_options"></div><div id="header_branch_empty"></div></div></div><div id="branch_register_swipe"></div>', { runScripts: 'outside-only' });
     dom.window.eval(fs.readFileSync(require.resolve('../frontend/static/script/js/jquery.min.js'), 'utf8'));
     const $ = dom.window.jQuery;
     const values = { branch_id_set: 'a', branchname: 'First', ...options.values };
@@ -97,4 +97,21 @@ test('single-branch users and branch-bound windows have no switcher', () => {
     const bound = setup(undefined, { windowId: 'window-1' });
     bound.PosnicPro.renderBranchSwitcher([{ id: 'a' }, { id: 'b' }]);
     assert.equal(bound.$('#header_branch_switcher').prop('hidden'), true);
+});
+
+test('header filters assigned branches and only requests the selected switch once after refresh', () => {
+    const s = setup(undefined);
+    const data = Array.from({length: 20}, (_, i) => ({id: String(i + 1), branch_name: 'Market ' + (i + 1)}));
+    const attempts = [];
+    s.PosnicPro.branches.showChange = id => attempts.push(id);
+    s.PosnicPro.renderBranchSwitcher(data);
+    const input = s.$('#header_branch_search');
+    input.val('KET 19').trigger('input');
+    s.PosnicPro.renderBranchSwitcher(data);
+    assert.equal(s.$('#header_branch_list button:not([hidden])').text(), 'Market 19');
+    input.trigger(s.$.Event('keydown', {key: 'Enter'}));
+    assert.deepEqual(attempts, ['19']);
+    input.val('absent').trigger('input').trigger(s.$.Event('keydown', {key: 'Enter'}));
+    assert.equal(s.$('#header_branch_empty').prop('hidden'), false);
+    assert.deepEqual(attempts, ['19']);
 });

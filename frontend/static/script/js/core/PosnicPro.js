@@ -754,7 +754,7 @@ PosnicPro = {
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
-        var list = $('#header_branch_list').empty();
+        var list = $('#header_branch_options').empty();
         var seen = {};
         var branches = (data || []).filter(function (branch) {
             var id = String(branch.id || '');
@@ -773,6 +773,51 @@ PosnicPro = {
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);
         });
+        var search = $('#header_branch_search');
+        var menu = $('#header_branch_list');
+        function filterBranches() {
+            var query = search.val().trim().toLowerCase();
+            var count = 0;
+            list.children('button').each(function () {
+                this.hidden = !this.textContent.toLowerCase().includes(query);
+                if (!this.hidden) count++;
+            });
+            $('#header_branch_empty').prop('hidden', count > 0);
+            menu.scrollTop(0);
+        }
+        function resetBranches() {
+            search.val('');
+            filterBranches();
+        }
+        if (search.length) {
+            filterBranches();
+            search.off('.branchFilter').on('input.branchFilter', filterBranches);
+            menu.parent().off('.branchFilter')
+                .on('shown.bs.dropdown.branchFilter', function () {
+                    resetBranches();
+                    search.trigger('focus');
+                })
+                .on('hidden.bs.dropdown.branchFilter', resetBranches);
+            menu.off('.branchFilter').on('keydown.branchFilter', function (event) {
+                if (event.originalEvent && event.originalEvent.isComposing) return;
+                if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'Escape') {
+                    $('#header_branch_button').trigger('click').trigger('focus');
+                    return;
+                }
+                var choices = list.children('button:not([hidden]):enabled');
+                var index = choices.index(event.target);
+                if (event.key === 'Enter') {
+                    if (!event.repeat) choices.eq(Math.max(0, index)).trigger('click');
+                    return;
+                }
+                if (event.key === 'ArrowUp' && index === 0) search.trigger('focus');
+                else choices.eq(event.key === 'ArrowUp' ? (index < 0 ? -1 : index - 1) :
+                    Math.min(index + 1, choices.length - 1)).trigger('focus');
+            });
+        }
     },
     getBranchTaxList: function () {
         var data = {

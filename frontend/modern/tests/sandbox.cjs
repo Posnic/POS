@@ -30,6 +30,8 @@ async function run(){
         const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
         if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
+        const headerBranches=process.argv.includes('--header-branches') && require('./header-branches.cjs');
+        if(headerBranches)await headerBranches.seed(fixture.db);
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
         const smallSearch=process.argv.includes('--small-search');
@@ -53,8 +55,9 @@ async function run(){
         assert.equal(await page.$eval('#password',el=>el.value.length),fixture.password.length);
         if(process.argv.includes('--dashboard-focus'))await page.keyboard.press('Enter');
         else await page.click('#login_button');
-        if(branchReview)await branchReview.selectBakery(page);
+        if(branchReview || headerBranches)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(headerBranches)return await headerBranches(page);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(customerDisplay){
             process.env.DEMO_MODE='true';
