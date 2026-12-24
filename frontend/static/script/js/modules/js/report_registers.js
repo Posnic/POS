@@ -235,9 +235,9 @@ PosnicPro.registerreport = {
                 if (summary) {
                     summary.rows.forEach(function (row) {
                         var tr = $('<tr>');
-                        $('<td>').text(row.method).appendTo(tr);
+                        $('<td class="px-1">').text(row.method).appendTo(tr);
                         [row.expected, row.counted, row.difference].forEach(function (value) {
-                            $('<td>').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
+                            $('<td class="px-1 text-nowrap">').text(value == null ? '—' : currency + value.toFixed(digits)).appendTo(tr);
                         });
                         $('#view_payment_tally_tbody').append(tr);
                     });
