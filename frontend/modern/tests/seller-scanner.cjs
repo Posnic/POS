@@ -52,7 +52,8 @@ module.exports=async(page,{db})=>{
                 settings.viewSettings(local.get('branch_id_set'));
             });
             await page.waitForFunction(()=>PosnicPro.shiftWidget._setting('sales_team_enable',false));
-            await page.waitForSelector(trigger,{visible:true,timeout:3500});
+            await page.waitForFunction(selector=>document.querySelector(selector)?.getClientRects().length,
+                {polling:100,timeout:3500},trigger);
             assert.equal(await page.$$eval(trigger,nodes=>nodes.length),1);
             console.log('Late settings mounted one seller picker');
         }
