@@ -938,7 +938,7 @@ PosnicPro.items = {
                lives on Inventory Logs; this door lands there pre-filtered
                to the item (owner: "let him search in inventory logs"). */
             html += '<div style="margin-top:8px; font-size:13px;">'
-                + '<a href="#/stocklogs" class="item-all-movements">All movements for this item &rarr;</a></div>';
+                + '<a href="#/stocklogs" class="item-all-movements"><lang class="lang_view_all">View All</lang> &rarr;</a></div>';
             $('#i_doc_moves').html(html);
             $('#i_doc_moves .item-all-movements').on('click', function (event) {
                 event.preventDefault();

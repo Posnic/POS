@@ -51,6 +51,7 @@ test('All movements opens the selected item by ID across dates without stale tex
     logs._chrome = logs.mountFilters = () => {};
     let loads = 0;
     logs.loadList = () => { loads++; };
+    assert.equal(w.$('#i_doc_moves a .lang_view_all').length, 1);
     w.$('#i_doc_moves a')[0].click();
     assert.equal(destination, 'stocklogs');
     logs.showDataTablePage();
