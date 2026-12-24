@@ -64,7 +64,8 @@ module.exports=async page=>{
        const rect=el.getBoundingClientRect();
        const panel=el.closest('.record-dialog').getBoundingClientRect();
        const title=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h')) || 0;
-       return panel.top>=title && panel.bottom<=innerHeight+1 && rect.bottom<=innerHeight && [0.15,0.5,0.8].every(ratio=>
+       const bottom=document.querySelector('#posnic_demo_bar')?.getBoundingClientRect().top ?? innerHeight;
+       return panel.top>=title && panel.bottom<=bottom+1 && rect.bottom<=bottom && [0.15,0.5,0.8].every(ratio=>
          el.contains(document.elementFromPoint(rect.x+rect.width*ratio,rect.y+rect.height/2)));
      }),'Customer Save must be clear of floating controls at '+width);
    }

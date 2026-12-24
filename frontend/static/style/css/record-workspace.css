@@ -4,7 +4,7 @@
     max-width: none !important;
     height: fit-content !important;
     min-height: 0 !important;
-    max-height: calc(100dvh - 64px);
+    max-height: calc(100dvh - 64px - var(--posnic-demo-height, 0px));
     bottom: auto;
     top: 32px;
     right: max(32px, calc((100vw - 820px) / 2));
@@ -92,7 +92,7 @@
 #category_tile_swatches .tile-swatch.is-picked { outline: 2px solid var(--theme-primary-color); outline-offset: 2px; }
 [dir="rtl"] .record-dialog.sidebarshow { left: max(32px, calc((100vw - 820px) / 2)); right: auto; }
 @media (max-width: 767.98px) {
-    .record-dialog.sidebarshow { width: 100vw !important; height: auto; max-height: calc(100dvh - var(--titlebar-h, 0px)); top: 0; right: 0; border-radius: 0; }
+    .record-dialog.sidebarshow { width: 100vw !important; height: auto; max-height: calc(100dvh - var(--titlebar-h, 0px) - var(--posnic-demo-height, 0px)); top: 0; right: 0; border-radius: 0; }
     [dir="rtl"] .record-dialog.sidebarshow { left: 0; right: auto; }
     .record-dialog .custom-mode-setting { padding: 20px 18px 0 !important; }
     .record-dialog .infobar-settings-sidebar-head { padding: 14px 18px; }
@@ -172,7 +172,7 @@
     .checkout-contact .form-control, .checkout-contact .record-actions .btn { min-height: 44px; }
 }
 @media (max-width: 619px), (max-height: 520px) {
-    .record-dialog.checkout-contact.sidebarshow { top: 10px; max-height: calc(100dvh - max(20px, var(--titlebar-h, 0px))); }
+    .record-dialog.checkout-contact.sidebarshow { top: 10px; max-height: calc(100dvh - max(20px, var(--titlebar-h, 0px)) - var(--posnic-demo-height, 0px)); }
     .checkout-contact .custom-mode-setting { padding: 10px 12px 0 !important; }
     .checkout-contact .record-actions .btn { padding-inline: 9px; }
 }
