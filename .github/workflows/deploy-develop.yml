@@ -207,7 +207,7 @@ jobs:
           BROWSER
           ssh -i ~/.ssh/develop.pem \
             "${{ secrets.DEVELOP_USER }}@${{ secrets.DEVELOP_HOST }}" \
-            'bash -lc "cd ~/posnic-develop/api && export POSNIC_SANDBOX_NGINX=1 && npm install --omit=dev --no-audit --no-fund && pm2 reload posnic-develop --update-env || pm2 start server.js --name posnic-develop"'
+            'bash -lc "cd ~/posnic-develop/api && npm install --omit=dev --no-audit --no-fund && export POSNIC_SANDBOX_NGINX=1 POSNIC_OWNER_V1=1 POSNIC_BUSINESS_RECEIPTS=1 POSNIC_BUSINESS_CUSTOMER_SALES=1 && (pm2 reload posnic-develop --update-env || pm2 start server.js --name posnic-develop)"'
 
       - name: Prove it is actually serving
         run: |
