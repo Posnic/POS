@@ -719,6 +719,8 @@ class Receipt {
     for (const w of wrap(ascii(s), size ? Math.floor(this.width / (size + 1)) : this.width)) {
       this.line(w);
     }
+    // ESC E survives line feeds and alignment changes on a thermal printer.
+    if (bold) this.bold(false);
     if (size) this.size(0, 0);
     this.align(0);
     return this;
