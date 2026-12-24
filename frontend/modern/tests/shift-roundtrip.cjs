@@ -85,6 +85,22 @@ module.exports = async function verifyShift(page, { origin, db }) {
     assert.match(summary[0], /140[.]00$/);
     assert.equal(summary[1], summary[0]);
     assert.equal(summary[2], summary[0].replace(/140[.]00$/, '0.00'));
+    const button = await page.$eval('#register_cloeButton', el => {
+        const style = getComputedStyle(el);
+        function luminance(color) {
+            const [r,g,b] = color.match(/[0-9.]+/g).map(Number).slice(0,3).map(channel => {
+                const c = channel / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const bg = luminance(style.backgroundColor);
+        const fg = luminance(style.color);
+        return { focused: document.activeElement === el, height: el.getBoundingClientRect().height,
+            outline: parseFloat(style.outlineWidth), contrast: (Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05) };
+    });
+    console.log('STATE close button', JSON.stringify(button));
+    assert.ok(button.focused && button.height >= 44 && button.outline >= 2 && button.contrast >= 4.5);
     await capture('counted');
     // Capture the report at the print boundary. Never invoke a native printer in QA.
     await page.evaluate(() => {

@@ -3637,3 +3637,23 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
+
+/* Keep the selected register action legible on warm, light and dark counters. */
+#v-pills-cashregister #register_cloeButton {
+    min-height: 44px;
+    width: 100%;
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister #register_cloeButton:enabled:hover {
+    text-decoration: underline;
+}
+#v-pills-cashregister #register_cloeButton:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
