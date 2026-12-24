@@ -6313,13 +6313,11 @@ class SalesRepository {
           await drawer.finish(drawerTotals);
         } catch (error) {
           if (refundSession) throw error;
-          throw Object.assign(
-            new Error(
+          throw Object.assign(new Error('Refund posting not confirmed', { cause: error }), {
+            status: 409,
+            message:
               'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
-              { cause: error }
-            ),
-            { status: 409 }
-          );
+          });
         }
       }
 

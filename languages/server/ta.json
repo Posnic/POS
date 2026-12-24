@@ -1,4 +1,6 @@
 {
+  "Refund posted. Refresh the register and review the count before closing.": "பணம் திருப்பிய பதிவு சேர்க்கப்பட்டது. பணப் பதிவேட்டைப் புதுப்பித்து, மூடும் முன் எண்ணிய தொகையைச் சரிபார்க்கவும்.",
+  "Refund recorded. Do not refund again. Check the receipt and review the register before closing.": "பணம் திருப்பியது பதிவாகிவிட்டது. மீண்டும் பணத்தைத் திருப்ப வேண்டாம். ரசீதைச் சரிபார்த்து, மூடும் முன் பணப் பதிவேட்டைப் பார்க்கவும்.",
   "Check the active register on this device before collecting payment.": "பணம் பெறும் முன் இந்தச் சாதனத்தில் செயலில் உள்ள பணப் பதிவேட்டைச் சரிபார்க்கவும்.",
   "Choose a single payment method.": "ஒரே ஒரு கட்டண முறையைத் தேர்ந்தெடுக்கவும்.",
   "Check the invoice amount and register currency.": "விலைப்பட்டியல் தொகையையும் பணப் பதிவேட்டின் நாணயத்தையும் சரிபார்க்கவும்.",
