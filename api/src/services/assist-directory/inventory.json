@@ -145,7 +145,7 @@
 {"source":"/customersearch.html","form":"","fields":[{"key":"sales_new_item_name","label":"Search","type":"search"},{"key":"range-slider","label":"range slider","type":"text"},{"key":"filter_customer_search","label":"filter customer search","type":"choice"}]},
 {"source":"/forgotpassword.html","form":"forgotpassword_form","fields":[]},
 {"source":"/login.html","form":"Branch_selection_form","fields":[]},
-{"source":"/login.html","form":"login_form","fields":[{"key":"username","label":"Enter username (or) email here","type":"text","required":true},{"key":"rememberme","label":"Remember Me","type":"checkbox"}]},
+{"source":"/login.html","form":"login_form","fields":[{"key":"username","label":"Email or username","type":"text","required":true},{"key":"rememberme","label":"Remember Me","type":"checkbox"}]},
 {"source":"/login.html","form":"forget_form","fields":[{"key":"email","label":"Enter email here","type":"email","required":true}]},
 {"source":"/login.html","form":"registerselect_form","fields":[{"key":"choose_register_model","label":"choose register model","type":"choice"},{"key":"opening_float","label":"Opening Float","type":"text"}]},
 {"source":"/login.html","form":"","fields":[{"key":"language_select","label":"Language","type":"choice"}]},
