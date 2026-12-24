@@ -146,7 +146,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         splitQuote=null;
         show('select',t('lang_modern_choose_return','Enter the quantity to return for each item.'),
             t('lang_modern_review_return','Review refund'));
-        history(review);
+        if(!client.cashOnly)history(review);
         if(review.exchangeIssue)add(area,'p',review.exchangeIssue==='rewards'?
             t('lang_exchange_rewards_review','Check rewards in Sales history before exchanging items.'):
             t('lang_exchange_account_review','Check the original customer account before exchanging items.'));
@@ -166,6 +166,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             input.max=String(line.quantity);
             input.inputMode='decimal';
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
+        }
+        if(client.cashOnly && review.history.length){
+            const details=add(area,'details','');
+            const heading=add(details,'summary',t('lang_modern_prior_returns','Previous refunds')+' · ');
+            add(heading,'bdi',money(review.history.reduce((sum,row)=>sum+Number(row.amount),0)));
+            for(const row of review.history){
+                const entry=add(details,'div','');
+                add(entry,'span',row.reference).dir='ltr';
+                add(entry,'bdi',money(row.amount));
+            }
         }
     }
     function step(input,delta){

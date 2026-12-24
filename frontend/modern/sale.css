@@ -1112,6 +1112,12 @@
     gap: 12px; padding-block: 12px; border-block-start: var(--edge);
 }
 .modern-sale #refund section > * { flex-shrink: 0; }
+.modern-sale #refund section > details { display: block; padding-block: 0; }
+.modern-sale #refund details summary { cursor: pointer; padding-block: 14px; font-weight: 600; }
+.modern-sale #refund details > div { display: flex; align-items: center; gap: 12px; padding-block: 8px; }
+.modern-sale #refund :is(section,details) > div > span:first-child { min-inline-size: 0; }
+.modern-sale #refund :is(section,details) > div > bdi { margin-inline-start: auto; }
+.modern-sale #refund :is(section,details) bdi { flex: none; max-inline-size: 100%; display: inline-block; }
 .modern-sale #refund small { display: block; margin-block-start: 4px; }
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
 .modern-sale #refund .refund-line span:last-child { display: flex; gap: 5px; }

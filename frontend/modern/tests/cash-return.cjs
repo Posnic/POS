@@ -67,6 +67,35 @@ module.exports=async function cashReturn(page,{db},session){
         await wait('#refund .refund-line input');
         assert.equal(await page.evaluate(()=>document.activeElement.matches('.refund-line input')),true);
         await key('ArrowUp');
+        if(process.env.BOARD){
+            for(const width of [320,768,1024,1366]){
+                await page.setViewport({width,height:width===320?568:768});
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                const fits=await page.evaluate(()=>{
+                    const dialog=document.querySelector('#refund');
+                    const field=dialog.querySelector('.refund-line input');
+                    const visible=el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth &&
+                            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                    };
+                    return document.activeElement===field && visible(field) && visible(dialog.querySelector('.primary')) &&
+                        dialog.scrollWidth<=dialog.clientWidth;
+                });
+                assert.ok(fits,'quantity and review must be reachable at '+width);
+                if(width===320){
+                    await capture('compact'+i);
+                    if(i){
+                        await page.focus('#refund summary');
+                        await key('Enter');
+                        await wait('#refund details[open]');
+                        await capture('history'+i);
+                        await key('Enter');
+                        await page.focus('#refund .refund-line input');
+                    }
+                }
+            }
+        }
         await capture('quantity'+i);
         await key('Enter');
         await page.waitForFunction(()=>!document.querySelector('#refund input') &&
