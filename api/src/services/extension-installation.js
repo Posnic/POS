@@ -58,6 +58,9 @@ async function stageExtensionArchive(
       id: metadata.id,
       version: metadata.version,
       packageDigest,
+      accessReview: require('../../../src/extension-access-policy').review(
+        loaded.descriptor.accessPolicy
+      ),
       directory: target,
       existing: true,
     };

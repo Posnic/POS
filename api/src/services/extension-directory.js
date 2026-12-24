@@ -42,6 +42,7 @@ async function visibleExtensions(req, registry = runtime) {
       version: item.version,
       ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
       salesWorkspace: item.salesWorkspace || null,
+      printProfiles: disabled.has(item.id) ? [] : item.printProfiles || [],
       ...(item.search?.length &&
         !disabled.has(item.id) && { searchPages: item.search.filter((page) => !page.records) }),
       enabled: !disabled.has(item.id),

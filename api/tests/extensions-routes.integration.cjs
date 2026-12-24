@@ -211,6 +211,23 @@ test('signed view and catalogue retain staff, installation and branch boundaries
   assert.equal(new Set([...first.products, ...second.products].map((p) => p.id)).size, 55);
 });
 
+test('only enabled signed profiles reach print settings', async (t) => {
+  const profiles = [{ id: 'label', label: 'Label', paperSize: '100x150', methods: ['pdf'] }];
+  descriptor.printProfiles = profiles;
+  t.after(() => { delete descriptor.printProfiles; });
+  const getList = async (token) => (await (await fetch(url.replace('/posnic.example', ''), {
+    headers: { Authorization: 'Bearer ' + token },
+  })).json()).extensions;
+  assert.deepEqual((await getList('reader'))[0].printProfiles, profiles);
+  assert.equal((await request('/enabled', { body: { enabled: false } })).status, 200);
+  try {
+    assert.deepEqual(await getList('reader'), []);
+    assert.deepEqual((await getList('owner'))[0].printProfiles, []);
+  } finally {
+    assert.equal((await request('/enabled', { body: { enabled: true } })).status, 200);
+  }
+});
+
 test('only managers change lifecycle and disabled packages are hidden from staff but retained for managers', async () => {
   assert.equal((await request('/enabled', { token: 'reader', body: { enabled: false } })).status, 403);
   assert.equal((await request('/enabled', { token: 'key', body: { enabled: false } })).status, 403);
