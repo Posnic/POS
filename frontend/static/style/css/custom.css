@@ -2492,7 +2492,7 @@ input:checked + .slider:before {
 }
 #posnic-mobile-search { width: 36px; padding: 0; justify-content: center; }
 /* Keep the customer dialog's Save action clear until the dialog closes. */
-body:has(#infobar-settings-sidebar-customer.sidebarshow) > :is(#ai-assist-launch, #posnic-desktop-fab) {
+body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     display: none !important;
 }
 #header_add_list {

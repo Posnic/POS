@@ -5,6 +5,7 @@ module.exports=async page=>{
  await page.waitForFunction(()=>document.querySelector('#header_branch_button') && window.PosnicPro?.renderBranchSwitcher,{timeout:65000});
  const capture=async id=>{if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+id+'.png'});};
  await page.waitForFunction(()=>document.querySelectorAll('#header_branch_list button').length===20,{timeout:35000});
+ console.log('STATE dashboard ready ms',await page.evaluate(()=>Math.round(performance.now())));
  const limited=process.argv.includes('--add-limited');
  const button='#dropdownMenuButton';
  const search='#header_add_search';
@@ -53,6 +54,7 @@ module.exports=async page=>{
    await page.keyboard.press('Enter');
    await page.waitForFunction(()=>location.hash==='#/customers/new',{timeout:8000});
    await page.waitForFunction(()=>[...document.querySelectorAll('input')].some(el=>el.offsetHeight && /customer.*name/i.test(el.id)),{timeout:12000});
+   await page.waitForSelector('body.customer-editor-open',{timeout:4000});
    await capture('new-customer');
    for(const width of [700,390,320]){
      await page.setViewport({width,height:640});
@@ -66,6 +68,7 @@ module.exports=async page=>{
    }
    await page.click('#infobar-settings-sidebar-customer .infobar-settings-close');
    await page.waitForSelector('#infobar-settings-sidebar-customer.sidebarshow',{hidden:true});
+   await page.waitForFunction(()=>!document.body.classList.contains('customer-editor-open'),{timeout:3500});
  }
  console.log('PASS Add menu',limited?'limited':'authorized');
 };
