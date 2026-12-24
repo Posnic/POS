@@ -91,3 +91,49 @@ test('every language flag is bundled in both shapes used by the picker', () => {
 function readFlag(shape, flag) {
   return fs.readFileSync(path.join(root, 'frontend/static/images/flags', shape, flag + '.svg'), 'utf8');
 }
+
+test('language picker browses with arrows, commits once and clears stale filters on reopen', async () => {
+  const source = fs.readFileSync(path.join(root, 'frontend/static/script/js/modules/js/dashboard.js'), 'utf8');
+  const start = source.indexOf('(function buildLanguageMenu() {');
+  const dom = new JSDOM('<div><button id="languagelink"></button><div id="change_language"></div></div>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(fs.readFileSync(path.join(root, 'frontend/static/script/js/jquery.min.js'), 'utf8'));
+  w.fetch = async () => ({ ok: true, json: async () => config.LANGUAGES });
+  w.PosnicPro = { local: { set() {} }, i18n: { t: (k, text) => text, ready: Promise.resolve(), code: () => 'en' } };
+  w.posnicLanguageStyling = () => {};
+  w.eval(source.slice(start, source.indexOf('}());', start) + 5));
+  await new Promise(resolve => setImmediate(resolve));
+  const menu = w.document.querySelector('#change_language');
+  const search = menu.querySelector('[data-language-search]');
+  const picked = [];
+  menu.addEventListener('click', event => { event.preventDefault(); picked.push(event.target.dataset.code); });
+  const open = () => w.$(menu.parentElement).trigger('shown.bs.dropdown');
+  const key = (key, options = {}) => w.document.activeElement.dispatchEvent(
+    new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+  const filter = value => {
+    search.value = value;
+    search.dispatchEvent(new w.Event('input'));
+  };
+  open();
+  assert.equal(w.document.activeElement, search);
+  key('ArrowDown');
+  assert.equal(w.document.activeElement.dataset.code, config.LANGUAGES[0].code);
+  key('ArrowUp');
+  assert.equal(w.document.activeElement, search);
+  filter('dUtCh');
+  key('ArrowDown');
+  assert.equal(w.document.activeElement.dataset.code, 'nl');
+  key('Enter', { repeat: true });
+  key('Enter');
+  assert.deepEqual(picked, ['nl']);
+  open();
+  assert.equal(search.value, '');
+  filter('no-such-language');
+  key('Enter');
+  filter('Urdu');
+  key('Enter', { isComposing: true });
+  assert.deepEqual(picked, ['nl']);
+  key('Enter');
+  assert.deepEqual(picked, ['nl', 'ur']);
+  dom.window.close();
+});

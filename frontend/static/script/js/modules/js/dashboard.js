@@ -676,6 +676,12 @@ $(document).ready(function () {
 /* Type sizes and spacing a language needs, settled here rather than by
    loading a different page. Tamil runs long in the sidebar and report tabs. */
 function posnicLanguageStyling(code) {
+    var link = document.getElementById('languagelink');
+    if (link) link.dataset.languageCode = code.split('-')[0];
+    document.querySelectorAll('#change_language a[data-code]').forEach(function (row) {
+        if (row.dataset.code === code) row.setAttribute('aria-current', 'true');
+        else row.removeAttribute('aria-current');
+    });
     $('.report_tab_font').toggleClass('tamil_font14', code === 'ta');
     $('.vertical-menu').toggleClass('tamil_verticalmenu', code === 'ta');
     $('.top_sales_tamil').toggleClass('card_tamil_padding', code === 'ta');
@@ -747,7 +753,7 @@ function posnicLanguageStyling(code) {
         .then(function (list) {
             if (!Array.isArray(list) || !list.length) return;
             menu.innerHTML = '<div class="px-3 py-2"><input type="search" class="form-control form-control-sm" data-language-search></div>'
-                + '<div data-language-options style="max-height:55vh;overflow-y:auto">' + list.map(function (l) {
+                + '<div data-language-options>' + list.map(function (l) {
                 /*
                  * An unreviewed language says so. "beta" is the one word every
                  * script here reads, and the tooltip carries the number a
@@ -773,7 +779,7 @@ function posnicLanguageStyling(code) {
                     + '<i class="flag flag-icon-' + (l.flag || 'us') + ' flag-icon-squared"></i> '
                     + '<bdi>' + l.name + '</bdi>' + note
                     + (typeof l.coverage === 'number' ? ' <small class="text-muted">' + l.coverage + '%</small>' : '') + '</a>';
-            }).join('') + '</div><p class="px-3 py-2 mb-0" data-language-empty hidden></p>';
+            }).join('') + '</div><p class="px-3 py-2 mb-0" data-language-empty role="status" hidden></p>';
             var search = menu.querySelector('[data-language-search]');
             search.placeholder = PosnicPro.i18n.t('lang_search_languages', 'Search languages');
             search.setAttribute('aria-label', search.placeholder);
@@ -786,8 +792,48 @@ function posnicLanguageStyling(code) {
                 return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
             }
             search.addEventListener('click', function (event) { event.stopPropagation(); });
-            search.addEventListener('keydown', function (event) {
-                if (event.key !== 'Escape') event.stopPropagation();
+            var trigger = document.getElementById('languagelink');
+            var options = menu.querySelector('[data-language-options]');
+            var rows = Array.from(options.querySelectorAll('a[data-code]'));
+            function resetSearch() {
+                search.value = '';
+                search.dispatchEvent(new Event('input'));
+                options.scrollTop = 0;
+            }
+            function openPicker() {
+                resetSearch();
+                search.focus();
+            }
+            if (trigger && window.jQuery) {
+                $(trigger.parentNode).on('shown.bs.dropdown', openPicker)
+                    .on('hidden.bs.dropdown', resetSearch);
+            }
+            menu.addEventListener('keydown', function (event) {
+                if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+                if (!['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)) return;
+                event.stopPropagation();
+                event.preventDefault();
+                if (event.key === 'Escape') {
+                    if (trigger && menu.classList.contains('show')) {
+                        trigger.click();
+                        trigger.focus();
+                    }
+                    return;
+                }
+                var matches = rows.filter(function (row) { return row.style.display !== 'none'; });
+                if (!matches.length) return;
+                var index = matches.indexOf(event.target);
+                if (event.key === 'Enter') {
+                    if (!event.repeat) matches[Math.max(0, index)].click();
+                    return;
+                }
+                if (event.key === 'ArrowUp' && index === 0) {
+                    search.focus();
+                    return;
+                }
+                var next = event.key === 'ArrowUp' ? (index < 0 ? matches.length - 1 : index - 1)
+                    : Math.min(index + 1, matches.length - 1);
+                matches[next].focus();
             });
             search.addEventListener('input', function () {
                 var query = foldLanguage(search.value.trim());
@@ -800,6 +846,8 @@ function posnicLanguageStyling(code) {
                 });
                 empty.hidden = shown !== 0;
             });
+
+            if (menu.classList.contains('show')) openPicker();
 
             /* The label and the type sizes follow the SETTLED language - after
                the first-run detection in PosnicPro.i18n has had its say. */
@@ -840,6 +888,7 @@ $('#change_language').on('click', 'a', function () {
      */
     var code = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/.test(nav_id) ? nav_id
         : (/^([a-z]{2})_/.test(nav_id) ? nav_id.slice(0, 2) : 'en');
+    document.getElementById('languagelink').focus();
     PosnicPro.i18n.change(code).then(function () { posnicLanguageStyling(code); });
 });
 jQuery(document).ready(function () {
