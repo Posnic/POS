@@ -138,6 +138,31 @@ module.exports=async function recipient(page,{db}){
             assert.equal(await page.$eval(selector,el=>el.textContent.replace(/\s/g,'')),expected);
         }
     }
+    const weight=125.75;
+    const unitPrice=9876;
+    const total=unitPrice*weight;
+    await records.updateOne({_id:insertedId},{$set:{
+        currencyCode:'KWD',currencyDigits:3,sales_total:total,sales_sub_total:total,
+        items:[{...fixture.items[0],item_name:'Roasted coffee beans 1 kg',item_quantity:weight,item_price:unitPrice}]
+    }});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#downloadPDF:enabled',{visible:true,timeout:8000});
+    for(const width of [320,390,1366]){
+        await page.setViewport({width,height:844});
+        const result=await page.evaluate(()=>{
+            const cells=[...document.querySelectorAll('#customer_item_list tbody td')].slice(1);
+            const numbers=[...cells,document.querySelector('.customer_total_view')];
+            return {fit:document.body.scrollWidth<=innerWidth && numbers.every(el=>{
+                const range=document.createRange();
+                range.selectNodeContents(el);
+                return range.getClientRects().length===1 && el.scrollWidth<=el.clientWidth;
+            }),values:numbers.map(el=>el.textContent.replace(/\s/g,''))};
+        });
+        const amount='KWD'+total.toFixed(3);
+        assert.deepEqual(result,{fit:true,values:['125.75',amount,amount]},'Weighted sale at '+width);
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/weighted-'+width+'.png',fullPage:true});
+    }
+    console.log('STATE weighted quantity and seven-digit KWD price fit at 320/390/1366');
     console.log('STATE KWD 1.235 and JPY 125 preserved after outlet change');
     await page.goto(start,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#receipt-error',{visible:true});
