@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "മുമ്പത്തെ ശാഖ ലഭ്യമല്ല. മറ്റൊന്ന് തിരഞ്ഞെടുക്കുക.",
+  "lang_login_branches_loading": "ലോഡ് ചെയ്യുന്നു…",
+  "lang_login_branches_retry": "ബ്രാഞ്ചുകൾ ലോഡ് ചെയ്യാനായില്ല - വീണ്ടും ശ്രമിക്കുക.",
+  "lang_login_no_branches": "ശാഖകളൊന്നും ലഭ്യമല്ല. അഡ്മിനിൽ നിന്ന് അനുമതി നേടി പേജ് പുതുക്കുക.",
   "lang_modern_layout": "ആധുനികം",
   "lang_sl_box": "അതിർ",
   "lang_sl_custom_rows": "ലേബൽ വരികൾ",

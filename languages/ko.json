@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "이전 지점을 사용할 수 없습니다. 다른 지점을 선택하세요.",
+  "lang_login_branches_loading": "로드 중...",
+  "lang_login_branches_retry": "브랜치를 로드할 수 없습니다. 다시 시도하세요.",
+  "lang_login_no_branches": "사용 가능한 지점이 없습니다. 관리자에게 권한을 요청한 후 새로고침하세요.",
   "lang_modern_layout": "모던",
   "lang_sl_box": "테두리",
   "lang_sl_custom_rows": "라벨 행 편집",

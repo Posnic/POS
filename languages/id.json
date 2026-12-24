@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Cabang sebelumnya tidak tersedia. Pilih cabang lain.",
+  "lang_login_branches_loading": "Memuat…",
+  "lang_login_branches_retry": "Tidak dapat memuat cabang - coba lagi.",
+  "lang_login_no_branches": "Tidak ada cabang yang tersedia. Minta akses kepada administrator lalu muat ulang.",
   "lang_modern_layout": "Modern",
   "lang_sl_box": "Bingkai",
   "lang_sl_custom_rows": "Atur baris label",

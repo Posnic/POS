@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Eelmine haru pole saadaval. Valige teine.",
+  "lang_login_branches_loading": "Laadimine...",
+  "lang_login_branches_retry": "Filiaale ei õnnestunud laadida - proovige uuesti.",
+  "lang_login_no_branches": "Ükski haru pole saadaval. Paluge administraatorilt juurdepääsu ja värskendage lehte.",
   "lang_modern_layout": "Moodne",
   "lang_sl_box": "Raam",
   "lang_sl_custom_rows": "Sildi read",

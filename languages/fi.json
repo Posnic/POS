@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Edellinen toimipiste ei ole käytettävissä. Valitse toinen.",
+  "lang_login_branches_loading": "Ladataan...",
+  "lang_login_branches_retry": "Haaroja ei voitu ladata - yritä uudelleen.",
+  "lang_login_no_branches": "Ei käytettävissä olevia toimipisteitä. Pyydä ylläpitäjältä käyttöoikeus ja päivitä sivu.",
   "lang_modern_layout": "Moderni",
   "lang_sl_box": "Kehys",
   "lang_sl_custom_rows": "Etiketin rivit",

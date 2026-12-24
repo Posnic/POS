@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Předchozí pobočka již není dostupná. Vyberte jinou.",
+  "lang_login_branches_loading": "Načítání...",
+  "lang_login_branches_retry": "Nelze načíst větve - zkuste to znovu.",
+  "lang_login_no_branches": "Žádná pobočka není dostupná. Požádejte správce o přístup a obnovte stránku.",
   "lang_modern_layout": "Moderní",
   "lang_sl_box": "Rámeček",
   "lang_sl_custom_rows": "Řádky štítku",

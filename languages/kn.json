@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "ಹಿಂದಿನ ಶಾಖೆ ಲಭ್ಯವಿಲ್ಲ. ಬೇರೊಂದನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+  "lang_login_branches_loading": "ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+  "lang_login_branches_retry": "ಶಾಖೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ - ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  "lang_login_no_branches": "ಯಾವುದೇ ಶಾಖೆ ಲಭ್ಯವಿಲ್ಲ. ನಿರ್ವಾಹಕರಿಂದ ಪ್ರವೇಶ ಪಡೆದು ಪುಟವನ್ನು ರಿಫ್ರೆಶ್ ಮಾಡಿ.",
   "lang_modern_layout": "ಆಧುನಿಕ",
   "lang_sl_box": "ಅಂಚು",
   "lang_sl_custom_rows": "ಲೇಬಲ್ ಸಾಲುಗಳು",
