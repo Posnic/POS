@@ -32,6 +32,33 @@ module.exports.exercise = async (page, {db}) => {
     await enter();
     await page.waitForFunction(() => document.activeElement.id === 'tendered_amount' &&
         !PosnicPro.sales._loadingPaymentMethods && !document.querySelector('#save_btn').disabled);
+    // The checkout can save even if the preview failed. Check the actual
+    // receipt before continuing. Keep Electron's offscreen renderer painting.
+    const preview = await page.waitForFunction(() => {
+        const host = document.querySelector('#tender_receipt_preview');
+        if (window.electronAPI?.printer?.previewReceipt) {
+            const image = host?.querySelector('.tender-receipt-thermal');
+            if (!image?.naturalWidth || !image.naturalHeight) return false;
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(image, 0, 0);
+            const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            let ink = 0;
+            for (let i = 0; i < pixels.length; i += 4) {
+                if (pixels[i + 3] > 128 && pixels[i] < 128) ink++;
+            }
+            return {type:'thermal',ink,area:canvas.width * canvas.height};
+        }
+        const text = host?.querySelector('iframe')?.contentDocument?.body?.innerText;
+        return text?.includes('Croissant') && text.includes('40.00') && {type:'web'};
+    }, {timeout:35000});
+    const receipt = await preview.jsonValue();
+    if (receipt.type === 'thermal') assert.ok(receipt.ink > 100 && receipt.ink < receipt.area / 2);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tendered_amount');
+    console.log('STATE receipt preview with cash focus',receipt.type);
+    await capture('payment');
     await enter();
     await page.waitForFunction(() => document.activeElement.matches('.sale-done-primary'));
     const sale = await sales.findOne({});
