@@ -219,21 +219,20 @@ $("#downloadPDF").click(async function () {
         });
         const imgData = canvas.toDataURL("image/png"); // PNG = lossless
 
-        // Set PDF dimensions. The receipt keeps its 80mm width; a left margin is
-        // added to the PDF only (the on-screen receipt is unaffected).
-        const contentWidth = 80; // receipt width in mm
-        const leftMarginMm = 60 * 25.4 / 96; // 60px -> ~15.88mm at 96dpi
-        const pageWidth = contentWidth + leftMarginMm;
-        const pdfHeight = (canvas.height * contentWidth) / canvas.width; // keep aspect ratio
-
+        // Keep the complete receipt inside an 80 mm roll, including print margins.
+        const pageWidth = 80;
+        const margin = 4;
+        const contentWidth = pageWidth - 2 * margin;
+        const contentHeight = canvas.height * contentWidth / canvas.width;
+        const pageHeight = contentHeight + 2 * margin;
         const pdf = new jsPDF({
             unit: "mm",
-            format: [pageWidth, pdfHeight],
+            orientation: pageHeight < pageWidth ? "landscape" : "portrait",
+            format: [pageWidth, pageHeight],
             compress: true
         });
 
-        // Lossless PNG compression keeps text sharp and small enough to share.
-        pdf.addImage(imgData, "PNG", leftMarginMm, 0, contentWidth, pdfHeight, undefined, "FAST");
+        pdf.addImage(imgData, "PNG", margin, margin, contentWidth, contentHeight, undefined, "FAST");
         let saleId = $('.sales_id').text();
         await pdf.save(saleId + ".pdf", {returnPromise: true});
     } catch {

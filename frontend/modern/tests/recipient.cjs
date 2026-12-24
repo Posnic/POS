@@ -39,22 +39,46 @@ module.exports=async function recipient(page,{db}){
         const Original=window.jspdf.jsPDF;
         window.jspdf.jsPDF=function(options){
             const pdf=new Original(options);
-            pdf.save=name=>{window.captured={name,data:pdf.output('datauristring').split(',')[1]};};
+            const addImage=pdf.addImage;
+            pdf.addImage=function(...args){
+                const [x,y,w,h]=args.slice(2,6);
+                const size=pdf.internal.pageSize;
+                window.margins=[x,y,size.getWidth()-x-w,size.getHeight()-y-h];
+                return addImage.apply(this,args);
+            };
+            pdf.save=name=>{window.captured={name,width:pdf.internal.pageSize.getWidth(),margins:window.margins,
+                pages:pdf.getNumberOfPages(),data:pdf.output('datauristring').split(',')[1]};};
             return pdf;
         };
     });
-    await page.click('#downloadPDF');
-    await page.waitForFunction(()=>window.captured || !document.querySelector('#pdf-error').hidden);
-    const captured=await page.evaluate(()=>window.captured);
-    assert.equal(captured?.name,'T-0304.pdf');
-    const file=Buffer.from(captured.data,'base64');
-    assert.ok(file.length<1000000,'Two-item receipt exceeds 1 MB');
-    assert.equal(file.subarray(0,5).toString(),'%PDF-');
-    if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+'/receipt.pdf',file);
-    await page.evaluate(()=>{window.jspdf.jsPDF=function(){throw new Error('Unavailable');};});
-    await page.click('#downloadPDF');
-    await page.waitForSelector('#pdf-error',{visible:true});
-    assert.ok(await page.$eval('#downloadPDF',el=>!el.disabled));
+    let bytes;
+    for(const width of [1366,320]){
+        await page.setViewport({width,height:844});
+        if(width===320){
+            // Fail one download then retry from the keyboard, without reloading the sale.
+            await page.evaluate(()=>{
+                const Pdf=window.jspdf.jsPDF;
+                window.jspdf.jsPDF=function(){window.jspdf.jsPDF=Pdf;throw new Error('Unavailable');};
+                window.captured=null;
+            });
+            await page.click('#downloadPDF');
+            await page.waitForSelector('#pdf-error',{visible:true});
+            assert.ok(await page.$eval('#downloadPDF',el=>!el.disabled));
+            await page.focus('#downloadPDF');
+            await page.keyboard.press('Enter');
+        }else await page.click('#downloadPDF');
+        await page.waitForFunction(()=>window.captured || !document.querySelector('#pdf-error').hidden);
+        const captured=await page.evaluate(()=>window.captured);
+        assert.equal(captured?.name,'T-0304.pdf');
+        assert.equal(captured.pages,1);
+        assert.ok(Math.abs(captured.width-80)<0.01);
+        assert.ok(captured.margins.every(mm=>Math.abs(mm-4)<0.01));
+        const file=Buffer.from(captured.data,'base64');
+        bytes=file.length;
+        assert.ok(bytes>10000 && bytes<1000000,'Unexpected two-item PDF size');
+        assert.equal(file.subarray(0,5).toString(),'%PDF-');
+        if(process.env.BOARD)require('node:fs').writeFileSync(process.env.BOARD+(width===320?'/receipt-320.pdf':'/receipt.pdf'),file);
+    }
     // Interrupt one receipt read. Retry must re-read the same link without a write.
     let interrupt=true;
     const intercept=r=>{
@@ -96,5 +120,5 @@ module.exports=async function recipient(page,{db}){
     await page.waitForSelector('#receipt-error',{visible:true});
     assert.ok(await page.$eval('#downloadPDF',el=>el.disabled && !el.offsetWidth));
     assert.equal(await records.countDocuments(),1);
-    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',file.length,'missing link blocked, keyboard retry recovered');
+    console.log('STATE receipt 200 two rows ₹180 widths 390/320/1366, PDF bytes',bytes,'missing link blocked, keyboard retry recovered');
 };
