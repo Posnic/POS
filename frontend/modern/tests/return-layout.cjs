@@ -11,7 +11,10 @@ module.exports.exercise = async (page, {db}) => {
         if (process.env.BOARD) await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
     };
     const sales = db.collection('sales');
-    const stock = async () => Number((await db.collection('items').findOne({name:'Croissant'})).available_quantity);
+    const mixed = process.argv.includes('--mixed-return');
+    const paid = mixed ? 140 : 40;
+    const stock = async (name='Croissant') => Number((await db.collection('items').findOne({name})).available_quantity);
+    const rollBefore = mixed && await stock('Cinnamon Roll');
     const before = await stock();
     assert.equal(await sales.countDocuments(), 0);
     await page.setViewport({width:1366,height:768});
@@ -19,9 +22,20 @@ module.exports.exercise = async (page, {db}) => {
     await page.evaluate(() => { location.hash = '#/sales/new'; });
     await page.waitForSelector('#classic-salesperson .seller-trigger', {visible:true});
     await page.waitForFunction(() => document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length >= 2);
-    const tile = await page.evaluateHandle(() => Array.from(document.querySelectorAll('.wsk-cp')).find(el => el.innerText.includes('Croissant')));
-    await tile.asElement().click();
+    const addProduct = async name => {
+        const tile = await page.evaluateHandle(name => [...document.querySelectorAll('.wsk-cp')].find(el => el.innerText.includes(name)), name);
+        assert.ok(tile.asElement(),name);
+        await tile.asElement().click();
+        await tile.dispose();
+    };
+    await addProduct('Croissant');
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]', {visible:true});
+    if (mixed) {
+        await addProduct('Croissant');
+        await page.waitForFunction(() => Number(document.querySelector('#sales_new .sale-cart-quantity').textContent) === 2);
+        await addProduct('Cinnamon Roll');
+        await page.waitForFunction(() => Number(document.querySelector('#sales_new .sale-cart-quantity').textContent) === 3);
+    }
     const scan = '#sales_new_item_name';
     const enter = () => page.keyboard.press('Enter');
     await page.focus(scan);
@@ -48,7 +62,7 @@ module.exports.exercise = async (page, {db}) => {
         !PosnicPro.sales._loadingPaymentMethods && !document.querySelector('#save_btn').disabled);
     // The checkout can save even if the preview failed. Check the actual
     // receipt before continuing. Keep Electron's offscreen renderer painting.
-    const preview = await page.waitForFunction(() => {
+    const preview = await page.waitForFunction(paid => {
         const host = document.querySelector('#tender_receipt_preview');
         if (window.electronAPI?.printer?.previewReceipt) {
             const image = host?.querySelector('.tender-receipt-thermal');
@@ -66,8 +80,8 @@ module.exports.exercise = async (page, {db}) => {
             return {type:'thermal',ink,area:canvas.width * canvas.height};
         }
         const text = host?.querySelector('iframe')?.contentDocument?.body?.innerText;
-        return text?.includes('Croissant') && text.includes('40.00') && {type:'web'};
-    }, {timeout:35000});
+        return text?.includes('Croissant') && text.includes(paid.toFixed(2)) && {type:'web'};
+    }, {timeout:35000}, paid);
     const receipt = await preview.jsonValue();
     if (receipt.type === 'thermal') assert.ok(receipt.ink > 100 && receipt.ink < receipt.area / 2);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'tendered_amount');
@@ -78,7 +92,7 @@ module.exports.exercise = async (page, {db}) => {
     const sale = await sales.findOne({});
     assert.equal(sale.payment_status, 'Paid');
     assert.equal(sale.salesperson_credit.id, '000000000000000000000154');
-    assert.equal(Number(sale.sales_total), 40);
+    assert.equal(Number(sale.sales_total), paid);
     await enter();
     await page.waitForFunction(() => document.activeElement.id === 'sales_new_item_name');
     await wait(700);
@@ -164,35 +178,68 @@ module.exports.exercise = async (page, {db}) => {
             await wait(600);
         }
     }
-    const counts = async expected => {
+    const counts = async (expected, lines=expected) => {
         const values = await page.evaluate(() => ['.sale-cart-quantity','.sale-cart-lines'].map(selector =>
             document.querySelector('#sales_new ' + selector).textContent.trim()));
-        assert.deepEqual(values, [expected,expected]);
+        assert.deepEqual(values, [expected,lines]);
     };
     await counts('0');
-    await page.click('#table_return_page button[data-t-aria-label="lang_move_to_returns"]');
-    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
-    await counts('1');
-    await capture('moved');
-    await page.setViewport({width:390,height:844});
-    await wait(500);
-    await capture('moved-narrow');
-    await readableAmounts('#table_sale_page');
-    await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
-    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
-    await counts('0');
-    await page.click('#return_button');
-    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
-    await counts('1');
-    await capture('return-all');
-    await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
-    await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
-    await counts('0');
+    if (mixed) {
+        const act = async (list, name, selector) => {
+            const control = await page.evaluateHandle((list,name,selector) =>
+                [...document.querySelectorAll(list + ' tbody tr')].find(row =>
+                    row.cells[0]?.textContent.includes(name))?.querySelector(selector), list, name, selector);
+            assert.ok(control.asElement(), name + ' ' + selector);
+            await control.asElement().click();
+            await control.dispose();
+        };
+        const check = async (units, lines, amount) => {
+            await page.waitForFunction(amount => Number(document.querySelector('#refund_grand_total').textContent) === amount, {}, amount);
+            await counts(String(units),String(lines));
+        };
+        const undo = name => act('#table_sale_page',name,'button[data-t-aria-label="lang_move_back_to_sale"]');
+        await page.setViewport({width:390,height:844});
+        await act('#table_return_page','Croissant','button[data-t-aria-label="lang_move_to_returns"]');
+        await check(2,1,80);
+        await undo('Croissant');
+        await check(0,0,0);
+        await act('#table_return_page','Croissant','.input-group-prepend');
+        await check(1,1,40);
+        await capture('one-unit');
+        await page.click('#return_button');
+        await check(3,2,140);
+        await capture('mixed-all');
+        await undo('Croissant');
+        await check(1,1,60);
+        await undo('Cinnamon Roll');
+        await check(0,0,0);
+        assert.equal(await stock('Cinnamon Roll'),rollBefore-1);
+        console.log('STATE mixed refund totals 80, 0, 40, 140, 60, 0');
+    } else {
+        await page.click('#table_return_page button[data-t-aria-label="lang_move_to_returns"]');
+        await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
+        await counts('1');
+        await capture('moved');
+        await page.setViewport({width:390,height:844});
+        await wait(500);
+        await capture('moved-narrow');
+        await readableAmounts('#table_sale_page');
+        await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
+        await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
+        await counts('0');
+        await page.click('#return_button');
+        await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 40);
+        await counts('1');
+        await capture('return-all');
+        await page.click('#table_sale_page button[data-t-aria-label="lang_move_back_to_sale"]');
+        await page.waitForFunction(() => Number(document.querySelector('#refund_grand_total').textContent) === 0);
+        await counts('0');
+    }
     console.log('STATE move, undo, return all and undo matched counts and totals');
     assert.equal(await sales.countDocuments(),1);
-    assert.equal(await stock(),before-1);
+    assert.equal(await stock(),before-(mixed ? 2 : 1));
     const current = await sales.findOne({_id:sale._id});
     assert.equal(current.payment_status,'Paid');
-    assert.equal(Number(current.sales_total),40);
+    assert.equal(Number(current.sales_total),paid);
     console.log('STATE move and undo preserved original stock movement and paid sale');
 };
