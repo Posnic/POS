@@ -2611,7 +2611,10 @@ if ($("#sale_quick_edit").is(":checked")) {
                 if (generalNow !== was.general) {
                     PosnicPro.local.set('general_settings', generalNow);
                 }
-                if (trackingChanged) PosnicPro.applyModuleSidebar();
+                if (trackingChanged) {
+                    PosnicPro.quickstock?.refresh();
+                    $('#stockModule, #inventoryCountsModule, #itemLowModule').toggle(trackInventory);
+                }
             }
             if (response.type !== 'success' || !done) PosnicPro.alert(response.type,
                 (response.type === 'success' && successLabel) ? successLabel : response.message);

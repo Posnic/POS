@@ -256,8 +256,12 @@ test('tracking changes refresh the current inventory menu after updating its cac
         const observed = [];
         p.features = { keepFirstRunFlag: () => true };
         p.local.set = (key, value) => { if (key === 'general_settings') saved = value; };
-        p.applyModuleSidebar = () => observed.push(JSON.parse(saved).stock_management);
-        for (const value of [false, true, true, false]) apply({general:saved}, value);
+        h.$('body').append('<li id="inventoryCountsModule" style="display:none"></li>');
+        p.quickstock = { refresh: () => observed.push(JSON.parse(saved).stock_management) };
+        for (const value of [false, true, true, false]) {
+            apply({general:saved}, value);
+            assert.equal(h.$('#inventoryCountsModule').css('display') !== 'none', value);
+        }
         assert.deepEqual(observed, [true,false]);
         assert.equal(JSON.parse(saved).module_mobile_pos_enable,true);
     } finally { h.dom.window.close(); }
