@@ -12440,6 +12440,12 @@ $(function () {
         deferRequestBy: 0,
         lookup: function (query, done) {
             var seq = ++itemLookupSeq;
+            // A scanner pause can expose a badge to autocomplete before Enter.
+            // Invalidate old results, but never send seller codes to item search.
+            if (PosnicPro.sales.seller && /^PNSELL1-/i.test(query.trim())) {
+                done({ suggestions: [] });
+                return;
+            }
             var result = {};
             var suggestions = [];
             var params = {
