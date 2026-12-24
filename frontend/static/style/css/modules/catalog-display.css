@@ -40,7 +40,7 @@ body.catalog-display {
 }
 @media(max-width:300px) { #catalog-form, #list-item { grid-template-columns:minmax(0,1fr) } }
 #catalog-form input { width:100%; max-width:none }
-#catalog-form input::placeholder { color:var(--theme-text-muted); opacity:1 }
+#catalog-form #catalog-query::placeholder { color:var(--theme-text-secondary)!important; opacity:1!important }
 
 #catalog-photo { display:block; width:100%; max-height:260px; object-fit:contain; border-radius:8px; margin:0 auto 12px }
 #catalog-photos { display:flex; gap:8px; overflow-x:auto }
@@ -54,3 +54,8 @@ body.catalog-display {
     #view_item_details .card-body { padding:12px }
     #catalog-photo { max-height:170px }
 }
+#view_item_details :is(#item_view_category,#available_stock_display,#no_stock_display) { background:var(--theme-table-header-bg); color:var(--theme-text-primary) }
+#view_item_details .catalog-summary { margin:0 }
+#view_item_details #catalog-secondary:not([hidden]) { margin-top:16px }
+#view_item_details .modal-footer button { min-height:44px }
+#view_item_details .catalog-money { color:var(--theme-text-primary) }

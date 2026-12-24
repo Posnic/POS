@@ -28,6 +28,7 @@ module.exports=async function catalogDisplay(page,{db}){
     await page.waitForFunction(()=>document.querySelector('#customer_item_name')?.innerText==='Danish Pastry',{timeout:6500});
     await new Promise(resolve=>setTimeout(resolve,400));
     await page.waitForFunction(()=>document.querySelector('#catalog-photo').naturalWidth>0,{timeout:6500});
+    assert.ok(await page.$eval('#catalog-secondary',el=>el.hidden || el.querySelector('.show-branch-list button')!==null));
     await snap('detail');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#list-item button:focus',{timeout:6000});
@@ -52,6 +53,14 @@ module.exports=async function catalogDisplay(page,{db}){
     await loaded(52);
     await page.select('#filter_customer_search','high');
     await page.waitForFunction(()=>document.querySelector('#list-item strong')?.innerText==='Sourdough',{timeout:5000});
+    await page.type(query,'Unavailable');
+    await loaded(0);
+    await page.waitForFunction(()=>document.querySelector('#catalog-status').textContent.includes('No matches'),{timeout:5000});
+    await page.click('#catalog-clear');
+    await loaded(52);
+    await page.type(query,'Pack54');
+    await loaded(1);
+    assert.match(await page.$eval('#list-item',el=>el.innerText),/Packet 54/);
     assert.equal(await db.collection('sales').countDocuments(),0);
     console.log('STATE focus returned, paging, mixed case, decimal range and price sort passed');
 };

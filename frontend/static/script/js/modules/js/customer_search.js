@@ -49,11 +49,24 @@ function catalogPrice(data) {
 
 PosnicPro.customersearch = {
     viewCustomerViewItem: function (id, openerImage) {
-        $('#view_item_details').modal('show');
+        const modal = $('#view_item_details');
+        const request = Symbol();
+        modal.data('item-load',request);
+        const content = modal.find('.loader-customer-search-view > div').prop('hidden', true);
+        modal.find('.loadingSpinner').remove();
+        modal.find('.search-branch-name,.search-branch-address,.search-branch-no,.search-branch-mobile,.search-branch-email').empty();
+        modal.modal('show');
+        function failed() {
+            if (modal.data('item-load') !== request) return;
+            modal.find('.loadingSpinner').remove();
+            modal.modal('hide');
+            PosnicPro.alert('error',PosnicPro.i18n.t('lang_something_went_wrong_please_try_again','Something went wrong. Please try again.'));
+        }
         $('#item_view_discriptions,#item_view_discription').html('');
         var loader = $(".loader-customer-search-view");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         PosnicPro.get('items/' + id, function (response) {
+            if (modal.data('item-load') !== request) return;
             if (response.type === 'success') {
                 loader.find(".loadingSpinner:first").remove();
                 const data = response.data;
@@ -87,6 +100,13 @@ PosnicPro.customersearch = {
                 $('.customer_image_view').attr('src', image_path);
                 $('#item_view_category').text(data.category_name);
                 $('#item_view_discription').text(data.description || '');
+                const description = !!String(data.description || '').trim();
+                const branches = !!$('.show-branch-list button').length;
+                content.prop('hidden', false);
+                $('#catalog-secondary').prop('hidden',!description && !branches);
+                $('#description-tab-line').parent().prop('hidden',!description);
+                $('#guide-tab-line').parent().prop('hidden',!branches);
+                $(description ? '#description-tab-line' : '#guide-tab-line').tab('show');
                 var htmlView = $('#item_view_discription').text();
                 $('#item_view_discriptions').text(htmlView);
 
@@ -106,34 +126,33 @@ PosnicPro.customersearch = {
                         }).appendTo(choices);
                     $('<img alt="" width="40" height="40">').attr('src',url).appendTo(choice);
                 });
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+            } else failed();
+        }, failed);
     },
     getBranchDetails: function (id) {
-        var loader = $(".loader-branch-search-view");
-        $("<div class='loadingSpinner'></div>").appendTo(loader);
-        PosnicPro.get('branches/' + id, function (response) {
-            if (response.type === 'success') {
-                var data = response.data;
-                $('.search-branch-no').html(data.branch_no);
-                $('.search-branch-name').html(data.branch_name);
-                $('.search-branch-address').text(data.store_address);
-                $('.search-branch-mobile').text(data.store_telephone);
-                $('.search-branch-email').text(data.store_email);
-                loader.find(".loadingSpinner:first").remove();
-            } else {
-                PosnicPro.alert(response.type, response.message);
+        const modal = $('#view_item_details');
+        const request = Symbol();
+        modal.data('branch-load', request);
+        const loader = $('.loader-branch-search-view');
+        loader.find('.loadingSpinner').remove();
+        loader.find('span').empty();
+        $('<div class="loadingSpinner"></div>').appendTo(loader);
+        function finish(response) {
+            if (modal.data('branch-load') !== request) return;
+            loader.find('.loadingSpinner').remove();
+            if (response?.type !== 'success') {
+                PosnicPro.alert('error',PosnicPro.i18n.t('lang_unavailable','Unavailable'));
+                return;
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
-    },
+            const data = response.data;
+            $('.search-branch-no').text(data.branch_no || '');
+            $('.search-branch-name').text(data.branch_name || '');
+            $('.search-branch-address').text(data.store_address || '');
+            $('.search-branch-mobile').text(data.store_telephone || '');
+            $('.search-branch-email').text(data.store_email || '');
+        }
+        PosnicPro.get('branches/' + id,finish,()=>finish(null));
+    }
 };
 $(document).ready(function () {
     db.customerPlan.get('1').then(function (data) {
@@ -195,6 +214,7 @@ $(function () {
         return button;
     }
     $('#view_item_details').on('hidden.bs.modal', () => {
+        $('#view_item_details').removeData('item-load branch-load');
         if (opener?.isConnected) opener.focus();
         else field.focus();
     });
