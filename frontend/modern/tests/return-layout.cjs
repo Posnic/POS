@@ -69,7 +69,7 @@ module.exports.exercise = async (page, {db}) => {
             assert.equal(title,expected);
             console.log('STATE heading',mode,code);
             if (mode !== 'return') continue;
-            for (const width of [1366,1024,768,390,320,1920]) {
+            for (const width of [1366,1024,768,390,320,1920,2560]) {
                 await page.setViewport({width,height:768});
                 await wait(500);
                 await capture(code+width);

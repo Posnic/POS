@@ -8680,12 +8680,12 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }
 
-/* The two return tables need room for eight columns each. Use the actual
+/* Tamil needs 926px per table plus the column gutters. Use the actual
    workspace width so opening the sidebar cannot cover the row actions. */
 #sales_new:has(#sales-text-change .lang_return_sale) #touchsales_page {
     container: posnic-return / inline-size;
 }
-@container posnic-return (width < 1480px) {
+@container posnic-return (width < 1920px) {
     #sales_new :is(#table_return_page_parent, #instance-view) {
         flex: 0 0 100%;
         max-width: 100%;
