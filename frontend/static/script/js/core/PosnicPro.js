@@ -754,7 +754,7 @@ PosnicPro = {
     },
     renderBranchSwitcher: function (data) {
         var current = String(PosnicPro.local.get('branch_id_set') || '');
-        var list = $('#header_branch_list').empty();
+        var list = $('#header_branch_options').empty();
         var seen = {};
         var branches = (data || []).filter(function (branch) {
             var id = String(branch.id || '');
@@ -773,6 +773,61 @@ PosnicPro = {
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);
         });
+        PosnicPro.bindHeaderFilter('branch', $('#header_branch_button'), list, 'button');
+    },
+    bindHeaderFilter: function (name, trigger, list, selector) {
+        var search = $('#header_' + name + '_search');
+        var menu = $('#header_' + name + '_list');
+        var empty = $('#header_' + name + '_empty');
+        var actions = name === 'add';
+        function available() {
+            var items = list.children(selector);
+            return actions ? items.filter(':visible').not('[hidden]') : items.not('[hidden]');
+        }
+        function filterItems() {
+            var query = search.val().trim().toLowerCase();
+            list.children(selector).each(function () {
+                var excluded = !this.textContent.trim().toLowerCase().includes(query);
+                // Only the permission and feature owners may change an action's hidden state.
+                if (actions) $(this).toggleClass('add-filtered', excluded);
+                else this.hidden = excluded;
+            });
+            empty.prop('hidden', available().length > 0);
+            menu.scrollTop(0);
+        }
+        function resetFilter() {
+            search.val('');
+            filterItems();
+        }
+        if (search.length) {
+            filterItems();
+            search.off('.headerFilter').on('input.headerFilter', filterItems);
+            menu.parent().off('.headerFilter')
+                .on('shown.bs.dropdown.headerFilter', function () {
+                    resetFilter();
+                    search.trigger('focus');
+                })
+                .on('hidden.bs.dropdown.headerFilter', resetFilter);
+            menu.off('.headerFilter').on('keydown.headerFilter', function (event) {
+                if (event.originalEvent && event.originalEvent.isComposing) return;
+                if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'Escape') {
+                    trigger.trigger('click').trigger('focus');
+                    return;
+                }
+                var choices = available().not(':disabled, [aria-disabled=true], .disabled');
+                var index = choices.index(event.target);
+                if (event.key === 'Enter') {
+                    if (!event.repeat && choices.length) choices.get(Math.max(0, index)).click();
+                    return;
+                }
+                if (event.key === 'ArrowUp' && index === 0) search.trigger('focus');
+                else choices.eq(event.key === 'ArrowUp' ? (index < 0 ? -1 : index - 1) :
+                    Math.min(index + 1, choices.length - 1)).trigger('focus');
+            });
+        }
     },
     getBranchTaxList: function () {
         var data = {

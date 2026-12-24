@@ -65,7 +65,17 @@
                     '<span style="opacity:.65;"> · no credit card, and the offline desktop till is free forever</span>';
                 if (!sandbox) {
                     document.body.appendChild(bar);
-                    document.body.style.paddingBottom = '34px';
+                    // At narrow widths the disclosure wraps. Reserve its real height
+                    // for the bottom of the page and the support dialogs.
+                    var sizeBar = function () {
+                        var height = (bar.offsetHeight || 34) + 'px';
+                        document.body.style.paddingBottom = height;
+                        if (document.body.style.setProperty) {
+                            document.body.style.setProperty('--posnic-demo-height', height);
+                        }
+                    };
+                    sizeBar();
+                    if (window.ResizeObserver) new window.ResizeObserver(sizeBar).observe(bar);
                 }
 
                 var user = document.getElementById('username');
