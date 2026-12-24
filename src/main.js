@@ -1845,6 +1845,7 @@ ipcMain.handle('connectors:enable', async (event, payload) => {
     if (!CONNECTOR_NAME_RE.test(String(name || ''))) {
       return { ok: false, error: 'Not a valid connector name' };
     }
+    if (connectorSupervisor?.desktopGrants?.has(name)) return {ok:false,error:'Use the installed extension to manage this connection.'};
     if (typeof token !== 'string' || !token.startsWith('posnic_')) {
       return { ok: false, error: 'That does not look like a Posnic API token' };
     }
@@ -1885,6 +1886,10 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
       if (e.code !== 'ENOENT') fs.rmSync(file, { force: true });
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
+    }
+    if(connectorSupervisor.desktopGrants?.has(name)){
+      connectorSupervisor.registerDesktop(name,null);
+      fs.writeFileSync(file,JSON.stringify({enabled:false}),{mode:0o600});
     }
     connectorSupervisor.stop(name);
     return { ok: true, connectors: connectorSupervisor.status() };
@@ -5650,10 +5655,14 @@ function startServer() {
         const { ConnectorSupervisor } = require('./connector-runtime');
         const resourcesRoot = app.isPackaged ? process.resourcesPath : __dirname;
         const connectorKeyFile = path.join(resourcesRoot, 'asset-signing-key.pub');
+        const dedicatedConnectorKeyFile = path.join(resourcesRoot, 'connector-signing-key.pub');
         connectorSupervisor = new ConnectorSupervisor({
           root: path.join(app.getPath('userData'), 'connector-runtime'),
           publicKey: fs.existsSync(connectorKeyFile)
             ? fs.readFileSync(connectorKeyFile, 'utf8')
+            : null,
+          connectorPublicKey: fs.existsSync(dedicatedConnectorKeyFile)
+            ? fs.readFileSync(dedicatedConnectorKeyFile, 'utf8')
             : null,
           apiPort: () => apiPort(),
           appVersion: app.getVersion(),
@@ -5666,7 +5675,19 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(connectorSupervisor.startAll(adopt)).catch((e) =>
+        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+          const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+          const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
+          if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
+            const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
+              profile: app.getPath('userData'), db: global.mongooseConnection.db, storage:safeStorage,
+              register:(name,grant)=>connectorSupervisor.registerDesktop(name,grant),
+              descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
+            });
+            for (const result of results) console.log('[extension desktop]', result.id, result.state, result.code || '');
+          }
+          await connectorSupervisor.startAll(adopt);
+        })()).catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );
       } catch (connErr) {
