@@ -213,6 +213,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,
         pickUnit:(item,stock)=>chooseUnit(item,false,stock),
         measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
+        resumeScan(){if(!cart.size && !pending && !scanning)search.focus();},
         recorded(sale,result){
             if(cart.size || !refundClient.cashOnly)return;
             for(const target of [status,get('#receipt-status')]){

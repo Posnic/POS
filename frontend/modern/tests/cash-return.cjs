@@ -8,9 +8,16 @@ module.exports=async function cashReturn(page,{db},session){
     const key=name=>page.keyboard.press(name);
     const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:10000});
     await wait('#product-query');
+    const request=(url,data)=>page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+        url,data:JSON.stringify(data),quietStatuses:[400,403,404,409]
+    },()=>resolve(200),xhr=>resolve(xhr.status))),{url,data});
+    const read='sales/keyboard-return-review',write='sales/keyboard-return';
+    const scope={branch:session.branch,user:session.user,currency:session.currency,digits:session.digits};
     if(process.argv.includes('--write-only')){
         assert.equal(session.canReturn,false);
         assert.equal(await page.$('#find-return'),null);
+        for(const url of [read,write])assert.equal(await request(url,{...scope,number:'T-0'}),403);
+        console.log('STATE write-only user denied lookup and record');
         return;
     }
     assert.equal(session.canReturn,true);
@@ -41,12 +48,16 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(sale.sales_total,120);
     assert.equal(await stock(),before-3);
     console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,branch:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,user:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id+'-missing'}),404);
     const attempts=[];
     page.on('request',request=>{
         if(new URL(request.url()).pathname==='/sales/keyboard-return')
             attempts.push(JSON.parse(request.postData()));
     });
-    for(let i=0;i<2;i++){
+    for(let i=0;i<3;i++){
+        await page.select('.layout-choice',['keyboard','grid','modern'][i]);
         await wait('#find-return');
         await page.focus('#find-return');
         await key('Enter');
@@ -69,10 +80,7 @@ module.exports=async function cashReturn(page,{db},session){
         await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
             document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
         assert.equal(attempts.length,i*2+1);
-        const replay=await page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
-            url:'sales/keyboard-return',data:JSON.stringify(data),quietStatuses:[409]
-        },()=>resolve(200),xhr=>resolve(xhr.status))),attempts.at(-1));
-        assert.equal(replay,409);
+        assert.equal(await request(write,attempts.at(-1)),409);
         const current=await sales.findOne({_id:sale._id});
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));
@@ -84,6 +92,19 @@ module.exports=async function cashReturn(page,{db},session){
         await key('Escape');
         await page.waitForFunction(()=>!document.querySelector('#refund').open);
         assert.equal(await page.$('.sandbox-preview'),null);
+        await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:5000});
         await capture('outcome'+i);
     }
+    assert.equal(await stock(),before);
+    assert.equal((await sales.findOne({_id:sale._id})).sale_process,'FullReturn');
+    assert.equal(await sales.countDocuments(),1);
+    await page.goto(new URL('#return',page.url()).href.replace('#return','?lookup=1#return'));
+    await wait('#refund-number');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
+    await page.keyboard.type(sale.sales_id);
+    await key('Enter');
+    await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('120'));
+    assert.equal(await page.$('#refund input'),null);
+    await capture('complete');
+    console.log('STATE fully returned, history only');
 };

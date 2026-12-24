@@ -10,40 +10,72 @@ const { key } = require('../utils/order-line');
 module.exports = async function tillCashReturn(req, res, context) {
   const { db, license, branchId, register, operation, validId } = context;
   const input = req.body;
-  const byNumber = typeof input.number === 'string' && input.number.length > 0 &&
-    input.number.length <= 128 && input.number === input.number.trim();
+  const byNumber =
+    typeof input.number === 'string' &&
+    input.number.length > 0 &&
+    input.number.length <= 128 &&
+    input.number === input.number.trim();
   if (!byNumber && !validId(input.id)) return res.sendStatus(400);
-  const matches = await db.collection('sales').find({
-    license, branch_id: branchId, user_id: new ObjectId(input.user),
-    ...(byNumber ? { sales_id: input.number } : { _id: new ObjectId(input.id) }),
-  }).limit(2).toArray();
+  const matches = await db
+    .collection('sales')
+    .find({
+      license,
+      branch_id: branchId,
+      user_id: new ObjectId(input.user),
+      ...(byNumber ? { sales_id: input.number } : { _id: new ObjectId(input.id) }),
+    })
+    .limit(2)
+    .toArray();
   if (matches.length !== 1) return res.sendStatus(404);
   const sale = matches[0];
   const revision = version(sale);
-  const history = (sale.return_refund_transactions || []).map(row => ({
-    reference: row.return_id, amount: row.amount,
+  const history = (sale.return_refund_transactions || []).map((row) => ({
+    reference: row.return_id,
+    amount: row.amount,
   }));
   const info = { id: String(sale._id), number: sale.sales_id, revision, history };
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
-  const available = new Map(rows.map(line => [key(line), line]));
-  const eligible = sale.sale_process === (prior ? 'PartialReturn' : 'Add') && sale.payment_status === 'Paid' &&
-    sale.payment_mode === 'Cash' && !sale.payment_pending && !sale.wallet_amount &&
-    !sale.loyalty_redeem_value && !sale.loyalty_redeem_points && !sale.customer_id &&
-    !sale.refund_reconciliation_pending && !sale.return_refund_lock &&
-    !sale.payment_correction_pending && !sale.register_review_required &&
-    !sale.hold_edit_pending && !sale.is_deleted && !sale.del_status &&
-    sale.sales_total > 0 && sale.multi_payment?.Cash === sale.sales_total &&
+  const available = new Map(rows.map((line) => [key(line), line]));
+  const eligible =
+    sale.sale_process === (prior ? 'PartialReturn' : 'Add') &&
+    sale.payment_status === 'Paid' &&
+    sale.payment_mode === 'Cash' &&
+    !sale.payment_pending &&
+    !sale.wallet_amount &&
+    !sale.loyalty_redeem_value &&
+    !sale.loyalty_redeem_points &&
+    !sale.customer_id &&
+    !sale.refund_reconciliation_pending &&
+    !sale.return_refund_lock &&
+    !sale.payment_correction_pending &&
+    !sale.register_review_required &&
+    !sale.hold_edit_pending &&
+    !sale.is_deleted &&
+    !sale.del_status &&
+    sale.sales_total > 0 &&
+    sale.multi_payment?.Cash === sale.sales_total &&
     Object.keys(sale.multi_payment).length === 1 &&
     (sale.currencyCode || sale.currency_code || '') === input.currency &&
-    sale.currencyDigits === input.digits && history.length === prior &&
-    rows.length > 0 && available.size === rows.length &&
-    rows.every(line => line.item_id && line.item_quantity > 0 && Number.isFinite(line.total_amount));
+    sale.currencyDigits === input.digits &&
+    history.length === prior &&
+    rows.length > 0 &&
+    available.size === rows.length &&
+    rows.every(
+      (line) => line.item_id && line.item_quantity > 0 && Number.isFinite(line.total_amount)
+    );
   if (operation === 'review' && input.lines === undefined) {
-    if (!eligible) return res.json({ ...info, unavailable: true, complete: !rows.length && prior > 0 });
-    return res.json({ ...info, lines: rows.map(line => ({
-      key: key(line), name: line.item_name, quantity: line.item_quantity, amount: line.total_amount,
-    })) });
+    if (!eligible)
+      return res.json({ ...info, unavailable: true, complete: !rows.length && prior > 0 });
+    return res.json({
+      ...info,
+      lines: rows.map((line) => ({
+        key: key(line),
+        name: line.item_name,
+        quantity: line.item_quantity,
+        amount: line.total_amount,
+      })),
+    });
   }
   if (!eligible || byNumber || input.revision !== revision || input.count !== prior)
     return res.sendStatus(409);
@@ -53,26 +85,39 @@ module.exports = async function tillCashReturn(req, res, context) {
   for (const entry of input.lines) {
     const line = available.get(entry?.key);
     const quantity = entry?.quantity;
-    if (!line || !Number.isFinite(quantity) || quantity <= 0 || quantity > line.item_quantity ||
-        Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-8)
+    if (
+      !line ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      quantity > line.item_quantity ||
+      Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-8
+    )
       return res.sendStatus(400);
     available.delete(entry.key);
     selected.push({ ...line, item_quantity: quantity, refund_condition: undefined });
   }
   const payload = {
-    sales_id: info.id, items_return: selected, expected_return_count: prior,
+    sales_id: info.id,
+    items_return: selected,
+    expected_return_count: prior,
     round_off_check: Number(sale.sales_round_off || 0) !== 0,
     return_register_id: register?._id && String(register._id),
   };
   const result = await service.returnSalesOrder(payload, { preview: true });
   if (!result.status) return res.sendStatus(result.statusCode || 409);
   const quote = result.data;
-  if (quote.receipt_version !== revision || quote.currencyDigits !== input.digits ||
-      quote.expected_return_count !== prior || !(quote.return_amount > 0))
+  if (
+    quote.receipt_version !== revision ||
+    quote.currencyDigits !== input.digits ||
+    quote.expected_return_count !== prior ||
+    !(quote.return_amount > 0)
+  )
     return res.sendStatus(409);
   if (operation === 'review') {
     return res.json({
-      ...info, amount: quote.return_amount, confirm: quote.return_amount,
+      ...info,
+      amount: quote.return_amount,
+      confirm: quote.return_amount,
       selected: quote.items,
     });
   }

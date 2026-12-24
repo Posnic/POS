@@ -69,17 +69,28 @@ async function keyboardSale(req, res, next, operation) {
     if (!methods.includes('Cash'))
       return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
     res.set('Cache-Control', 'no-store');
-    const canReturn = sales.checkPermission('sales', 'read', req.user) &&
-      req.user.access?.sales?.write === true && canPos(req.user, 'refund') &&
+    const canReturn =
+      sales.checkPermission('sales', 'read', req.user) &&
+      req.user.access?.sales?.write === true &&
+      canPos(req.user, 'refund') &&
       !(Number(req.user.access?.pos?.refund_max_amount) > 0);
     if (operation !== 'sale') {
       if (!canReturn) return res.sendStatus(403);
       const input = req.body || {};
-      if (input.branch !== String(branchId) || input.user !== String(scope.userId) ||
-          input.currency !== currencyCode || input.digits !== money.currencyDigits)
+      if (
+        input.branch !== String(branchId) ||
+        input.user !== String(scope.userId) ||
+        input.currency !== currencyCode ||
+        input.digits !== money.currencyDigits
+      )
         return res.sendStatus(409);
       return await require('../services/till-cash-return')(req, res, {
-        db, license, branchId, register, operation, validId,
+        db,
+        license,
+        branchId,
+        register,
+        operation,
+        validId,
       });
     }
     const filter = {

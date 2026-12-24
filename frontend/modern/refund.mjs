@@ -2,7 +2,7 @@ import { mountExchange } from './exchange.mjs';
 import { decimalValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,pointsChanged,exchanged,pickUnit,measure}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,resumeScan,pointsChanged,exchanged,pickUnit,measure}) {
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
     dialog.id='refund';
@@ -458,6 +458,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         const refresh=refreshReceipt;
         refreshReceipt=null;
         if(attempted)refresh?.();
+        if(state==='done' && !root.querySelector('dialog[open]'))resumeScan?.();
         attempted=false;
     });
     function open(sale,afterAttempt){
