@@ -55,6 +55,7 @@ async function run(){
         else await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--footer-feedback'))return await require('./footer-feedback.cjs')(page);
         if(process.argv.includes('--about-screen'))return await require('./about-screen.cjs')(page);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(customerDisplay){

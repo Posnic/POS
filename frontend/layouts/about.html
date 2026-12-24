@@ -45,7 +45,7 @@
         <form class="modal-content" id="posnic_feedback_form">
             <div class="modal-header">
                 <h5 class="modal-title" id="posnic_feedback_title"><lang class="lang_help_feedback">Help &amp; feedback</lang></h5>
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><span aria-hidden="true"><lang class="lang_text">&times;</lang></span></button>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke-width="2" stroke-linecap="round"/></svg></button>
             </div>
             <div class="modal-body">
                 <p class="text-muted"><lang class="lang_feedback_destination">Send your message to info@posnic.com.</lang></p>
@@ -61,17 +61,19 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="posnic_feedback_email"><lang class="lang_feedback_email">Reply email</lang> <span aria-hidden="true">*</span></label>
-                    <input class="form-control" id="posnic_feedback_email" type="email" maxlength="254" autocomplete="email" required>
-                </div>
-                <div class="form-group">
-                    <label for="posnic_feedback_name"><lang class="lang_feedback_name">Name (optional)</lang></label>
-                    <input class="form-control" id="posnic_feedback_name" maxlength="120" autocomplete="name">
-                </div>
-                <div class="form-group">
                     <label for="posnic_feedback_comment"><lang class="lang_feedback_comment">Comment</lang> <span aria-hidden="true">*</span></label>
-                    <textarea class="form-control" id="posnic_feedback_comment" rows="5" maxlength="7000" required aria-describedby="posnic_feedback_privacy"></textarea>
+                    <textarea class="form-control" id="posnic_feedback_comment" rows="3" maxlength="7000" required aria-describedby="posnic_feedback_privacy"></textarea>
                     <small class="form-text text-muted" id="posnic_feedback_privacy"><lang class="lang_feedback_privacy">Please do not include passwords, payment card details or customer records.</lang></small>
+                </div>
+                <div class="feedback-reply">
+                    <div class="form-group">
+                        <label for="posnic_feedback_email"><lang class="lang_feedback_email">Reply email</lang> <span aria-hidden="true">*</span></label>
+                        <input class="form-control" id="posnic_feedback_email" type="email" maxlength="254" autocomplete="email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="posnic_feedback_name"><lang class="lang_feedback_name">Name (optional)</lang></label>
+                        <input class="form-control" id="posnic_feedback_name" maxlength="120" autocomplete="name">
+                    </div>
                 </div>
                 <div class="form-group" id="posnic_feedback_assist_context" hidden>
                     <label><input type="checkbox" id="posnic_feedback_include_chat" aria-controls="posnic_feedback_attachment" aria-expanded="false"> <lang class="lang_include_assist_chat_diagnostics">Include this AI Assist conversation and diagnostics</lang></label>
@@ -87,11 +89,12 @@
                     <input id="posnic_feedback_website" name="website" tabindex="-1" autocomplete="off">
                 </div>
                 <p class="text-muted small" id="posnic_feedback_context"></p>
-                <div id="posnic_feedback_status" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+                <div id="posnic_feedback_status" tabindex="-1" role="status" aria-live="polite" aria-atomic="true" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-dismiss="modal"><lang class="lang_close_title">Close</lang></button>
-                <button type="submit" class="btn btn-primary" id="posnic_feedback_send"><lang class="lang_feedback_send">Send</lang></button>
+                <button type="button" class="btn btn-primary" id="posnic_feedback_retry" hidden><lang class="lang_retry">Retry</lang></button>
+                <button type="submit" class="btn btn-primary" id="posnic_feedback_send" disabled><lang class="lang_feedback_send">Send</lang></button>
             </div>
         </form>
     </div>

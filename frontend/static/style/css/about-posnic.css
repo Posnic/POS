@@ -46,6 +46,68 @@
     .posnic-app-footer { padding: 12px 15px 20px; }
     .posnic-about-dialog { margin: 12px; }
 }
+.posnic-app-footer :is(.posnic-feedback-link,.posnic-about-link) {
+    min-height:44px; padding:6px 4px; font-size:.875rem; color:var(--theme-text-primary);
+}
+#posnic_feedback_dialog .modal-dialog { max-width:640px; margin-inline:auto; width:calc(100% - 16px) }
+#posnic_feedback_dialog .modal-content {
+    border-radius:14px; background:var(--theme-card-bg); color:var(--theme-text-primary);
+    overflow:hidden; border:1px solid var(--theme-border-color);
+}
+#posnic_feedback_dialog .modal-header {
+    padding:8px 16px; background:transparent!important; border:0; border-bottom:1px solid; color:inherit; align-items:center;
+    border-color:var(--theme-border-color);
+}
+#posnic_feedback_dialog .modal-title { color:inherit!important; font-size:1.1rem; font-weight:650 }
+#posnic_feedback_dialog .close {
+    color:inherit!important; margin:0; padding:0; min-width:44px; min-height:44px; opacity:1;
+}
+#posnic_feedback_dialog .close svg { display:block; margin:auto; stroke:currentColor }
+#posnic_feedback_dialog .modal-body { padding:14px 16px; overflow-wrap:anywhere; overscroll-behavior:contain }
+#posnic_feedback_dialog .modal-body > p { margin:0 0 12px }
+#posnic_feedback_dialog .form-group { margin:0 0 12px; min-width:0 }
+#posnic_feedback_dialog label { font-weight:600; margin-bottom:5px; display:block }
+#posnic_feedback_dialog .form-control {
+    font:inherit; width:100%; min-height:44px; border-radius:7px;
+    border:1px solid var(--theme-text-secondary); color:var(--theme-text-primary)!important;
+    background-color:var(--theme-card-bg)!important;
+}
+#posnic_feedback_dialog select.form-control { height:auto; text-overflow:ellipsis }
+#posnic_feedback_dialog .text-muted { color:var(--theme-text-secondary)!important }
+#posnic_feedback_dialog .small, #posnic_feedback_dialog small { font-size:.875em; line-height:1.45 }
+#posnic_feedback_dialog .feedback-reply {
+    display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:0 14px;
+}
+#posnic_feedback_dialog .modal-footer {
+    padding:10px 16px; gap:10px; border-color:var(--theme-border-color); flex-wrap:wrap;
+}
+#posnic_feedback_dialog .modal-footer .btn {
+    margin:0; padding:8px 18px; border-radius:8px; min-height:44px; white-space:normal;
+    background:var(--theme-card-bg); color:var(--theme-text-primary)!important; border:1px solid var(--theme-border-color);
+}
+#posnic_feedback_dialog .modal-footer .btn-primary {
+    background:var(--theme-text-primary); color:var(--theme-card-bg)!important; border-color:transparent;
+}
+#posnic_feedback_dialog button:not(:disabled):hover { text-decoration:underline; text-underline-offset:4px }
+#posnic_feedback_dialog .close:hover { background:var(--theme-table-row-hover) }
+#posnic_feedback_dialog :is(input,textarea,button,select):focus-visible {
+    outline:3px solid var(--theme-text-primary)!important; outline-offset:2px;
+}
+#posnic_feedback_dialog #posnic_feedback_status {
+    color:var(--theme-text-primary); background:var(--theme-body-bg); margin:4px 0;
+    padding:10px 12px; border:0; border-inline-start:4px solid var(--theme-primary-color);
+}
+#posnic_feedback_dialog #posnic_feedback_status.alert-danger { border-inline-start-color:var(--theme-danger-color,#b94035) }
+#posnic_feedback_dialog #posnic_feedback_status.alert-success { border-inline-start-color:var(--theme-success-color,#257853) }
+@media (max-width:540px) {
+    #posnic_feedback_dialog .feedback-reply { grid-template-columns:minmax(0,1fr) }
+    #posnic_feedback_dialog .modal-header { padding-block:4px }
+    #posnic_feedback_dialog .modal-body { padding-block:10px }
+    #posnic_feedback_dialog .modal-footer .btn { flex:1 }
+}
+
+#posnic_feedback_dialog [hidden] { display:none!important }
+#posnic_feedback_status:focus-visible { outline:2px solid currentColor; outline-offset:1px }
 @media print {
     .posnic-app-footer, #posnic_about_dialog, #posnic_feedback_dialog { display: none !important; }
 }

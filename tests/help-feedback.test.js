@@ -133,6 +133,8 @@ test('public demo shows the form but disables sending and explains why', (t) => 
 });
 test('Community can submit without a name; one request while busy, receipt visible', (t) => {
   const u = ui(t);
+  u.open();
+  u.get().ok({data:{}});
   const category = u.f('category');
   const option = category.querySelector('option[value="customization"]');
   assert.equal(option.dataset.t, 'lang_feedback_customization');
@@ -161,6 +163,8 @@ test('Community can submit without a name; one request while busy, receipt visib
 });
 test('network errors preserve the draft and allow retry; invalid forms do not send', (t) => {
   const u = ui(t);
+  u.open();
+  u.get().ok({data:{}});
   u.send();
   assert.equal(u.calls.length, 0);
   u.f('email').value = 'shop@example.com';
@@ -213,4 +217,24 @@ test('chat handoff shares the footer form and attaches the conversation only by 
   assert.equal(u.f('assist_context').hidden,true);
   assert.equal(u.f('transcript').value,'');
   assert.equal(u.f('include_chat').checked,false);
+});
+
+test('pending context and failed lookup cannot send, retry only reloads context', (t) => {
+  const u = ui(t);
+  u.open();
+  u.f('email').value = 'draft@example.invalid';
+  u.f('comment').value = 'Keep this draft';
+  u.send();
+  assert.equal(u.calls.length, 0);
+  assert.ok(u.f('send').disabled);
+  u.get().fail({});
+  assert.equal(u.f('retry').hidden, false);
+  u.send();
+  assert.equal(u.calls.length, 0);
+  u.f('retry').click();
+  u.get().ok({data:{demo:true}});
+  assert.equal(u.f('comment').value, 'Keep this draft');
+  assert.ok(u.f('send').disabled);
+  u.send();
+  assert.equal(u.calls.length, 0);
 });

@@ -14,6 +14,11 @@
         node.hidden = false;
         node.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
         node.textContent = message;
+        // Disabling Send can leave the keyboard on the document body.
+        if (field('dialog').classList.contains('show') &&
+            (document.activeElement === document.body || document.activeElement === field('send'))) {
+            node.focus({preventScroll:true});
+        }
         if (typeof node.scrollIntoView === 'function') node.scrollIntoView({block:'nearest',behavior:'instant'});
     }
     function clearAttachmentError() {
@@ -48,7 +53,7 @@
         busy = value;
         field('include_chat').disabled = value || demo;
         field('transcript').disabled = value || !field('include_chat').checked;
-        field('send').disabled = value || demo;
+        field('send').disabled = value || demo || !contextLoaded;
         ['email', 'name', 'category', 'comment'].forEach(function (name) { field(name).disabled = value; });
         field('send').textContent = value
             ? t('lang_feedback_sending', 'Sending...') : t('lang_feedback_send', 'Send');
@@ -63,6 +68,8 @@
         ['email', 'name'].forEach(function (name) { delete field(name).dataset.edited; });
         attachment();
         pending(false);
+        field('retry').hidden = true;
+        field('send').hidden = false;
         field('assist_context').hidden = true;
         field('context').textContent = '';
         field('status').hidden = true;
@@ -74,20 +81,44 @@
         // Bootstrap ignores hide() during its opening transition.
         $(this).one('shown.bs.modal', function () {
             if (scope !== session) $(this).modal('hide');
+            else if (!field('retry').hidden) field('retry').focus();
+            else if (demo) field('status').focus();
+            else if (document.activeElement === this) field('category').focus();
         });
         // Only fetch after the user opens the form. Never overwrite manual edits
         // if context arrives after they have begun typing.
         const assist = !!$(this).data('assistSubmit');
         field('assist_context').hidden = !assist;
         attachment();
-        if (opened || contextLoaded) { return; }
+        loadContext();
+    });
+    $(document).on('click', '#posnic_feedback_retry', loadContext);
+    function loadContext() {
+        if (opened || contextLoaded) return;
+        const scope = session;
+        const retrying = !field('retry').hidden;
+        field('status').hidden = true;
+        field('retry').hidden = true;
+        field('send').hidden = false;
+        field('send').disabled = true;
+        field('send').textContent = t('lang_loading_3', 'Loading…');
+        function unavailable() {
+            if (scope !== session) return;
+            opened = false;
+            field('send').hidden = true;
+            field('retry').hidden = false;
+            status(t('lang_something_went_wrong_please_try_again', 'Something went wrong. Please try again.'), false);
+            if (retrying && field('dialog').classList.contains('show')) field('retry').focus();
+        }
         opened = true;
         PosnicPro.get('base/help-feedback', function (response) {
             if (scope !== session) return;
+            if (!response || response.type === 'error' || !response.data) return unavailable();
             opened = false;
             contextLoaded = true;
             var data = (response && response.data) || {};
             demo = data.demo === true;
+            pending(false);
             if (demo) {
                 field('send').disabled = true;
                 status(t('lang_feedback_demo_disabled', 'This is a public demo. Sending messages is switched off.'), false);
@@ -98,8 +129,11 @@
             });
             var details = [data.branch, data.account, data.version].filter(Boolean).join(' · ');
             field('context').textContent = details ? t('lang_feedback_included', 'Shop / account / version included:') + ' ' + details : '';
-        }, function () { if (scope === session) opened = false; });
-    });
+            if (retrying && field('dialog').classList.contains('show')) {
+                field(demo ? 'status' : 'comment').focus();
+            }
+        }, unavailable);
+    }
     $(document).on('input', '#posnic_feedback_email, #posnic_feedback_name', function () {
         this.dataset.edited = 'true';
     });
@@ -118,7 +152,7 @@
     });
     $(document).on('submit', '#posnic_feedback_form', function (event) {
         event.preventDefault();
-        if (demo || busy || !this.reportValidity()) { return; }
+        if (!contextLoaded || demo || busy || !this.reportValidity()) { return; }
         if (!field('comment').value.trim()) { field('comment').focus(); return; }
         const transcript = field('transcript').value;
         if (field('include_chat').checked && !transcript.trim()) {
