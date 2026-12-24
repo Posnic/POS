@@ -413,7 +413,10 @@ const processSale = async (
         resumingParked =
           existingSale.sale_process === 'Hold' &&
           existingSale.billing_transaction_id?.startsWith('assist-hold-');
-        if (resumingParked) {
+        if (
+          resumingParked ||
+          (existingSale.sale_process === 'Hold' && existingSale.payment_status === 'Unpaid')
+        ) {
           const message = await registerRepository.checkParkedAttempt({
             saleId: id,
             registerId: existingSale.get?.('parked_checkout_locks')?.length
@@ -2281,6 +2284,18 @@ const processSale = async (
         }
       }
       doc.set(updateData);
+      // A counter hold can also add a tracked SKU while taking payment.
+      // Use the same atomic stock claim as a reviewed basket, without changing
+      // partial payments, table orders or edits to an already paid receipt.
+      if (
+        existingSale.sale_process === 'Hold' &&
+        existingSale.payment_status === 'Unpaid' &&
+        paymentStatus === 'Paid' &&
+        saleProcess !== 'KOT' &&
+        changes_items.length &&
+        !existingSale.cashregister_id
+      )
+        resumingParked = true;
       if (resumingParked && (data.register_id || changes_items.length)) {
         if (paymentStatus !== 'Paid' || !updateData.payment_mode)
           return { status: false, message: 'Collect full payment to complete this parked sale.' };
