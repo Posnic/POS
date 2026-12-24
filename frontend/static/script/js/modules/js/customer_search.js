@@ -222,7 +222,7 @@ $(function () {
             if (error?.status === 403) {
                 form.hidden = true;
                 $('#catalog-clear').prop('hidden',true);
-                status.textContent = t('lang_you_are_unauthorized','You are unauthorized');
+                status.textContent = t('lang_you_are_unauthorized','You are Unauthorized');
                 return;
             }
             status.textContent = t('lang_something_went_wrong_please_try_again','Something went wrong. Please try again.');
@@ -284,7 +284,7 @@ $(function () {
     Promise.resolve().then(()=>db.customerPlan.get('1')).catch(()=>null).then(plan=>{
         if (plan?.read === false) {
             form.hidden = true;
-            status.textContent = t('lang_you_are_unauthorized','You are unauthorized');
+            status.textContent = t('lang_you_are_unauthorized','You are Unauthorized');
         } else load();
     });
 });

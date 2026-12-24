@@ -69,6 +69,40 @@ module.exports=async function catalogDisplay(page,{db}){
     await page.type(query,'Pack54');
     await loaded(1);
     assert.match(await page.$eval('#list-item',el=>el.innerText),/Packet 54/);
+    const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    for(const preset of [...presets,'custom']){
+        const sample=await page.evaluate(name=>{
+            const custom=name==='custom';
+            PosnicPro.themeManager.applyTheme({preset:name,overrides:custom?{bodyBg:'#f9f0e5',cardBg:'#fffaf4',textPrimary:'#241709'}:{}});
+            const card=getComputedStyle(document.querySelector('#list-item button'));
+            const field=document.querySelector('#catalog-query');
+            function luminance(rgb){
+                const linear=rgb.match(/\d+/g).slice(0,3).map(channel=>Number(channel)/255)
+                    .map(n=>n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4));
+                return linear[0]*.2126+linear[1]*.7152+linear[2]*.0722;
+            }
+            function ratio(fg,bg){
+                const a=luminance(fg),b=luminance(bg);
+                return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+            }
+            return {card:ratio(card.color,card.backgroundColor),
+                hint:ratio(getComputedStyle(field,'::placeholder').color,getComputedStyle(field).backgroundColor),
+                overflow:document.documentElement.scrollWidth-innerWidth};
+        },preset);
+        assert.ok(sample.card>=4.5 && sample.hint>=4.5 && sample.overflow<=0,preset+' '+JSON.stringify(sample));
+        if(['dark','comfort','custom'].includes(preset))await snap('catalog-'+preset);
+    }
+    console.log('STATE theme samples',presets.length,'presets and custom passed');
+    await page.evaluate(()=>{
+        document.documentElement.dir='rtl';
+        document.querySelector('#list-item strong').textContent='قهوة عربية · SKU 123';
+    });
+    await snap('catalog-rtl');
+    const edges=await page.evaluate(()=>{
+        const button=document.querySelector('#list-item button');
+        return [button.getBoundingClientRect().right,button.querySelector('bdi').getBoundingClientRect().right];
+    });
+    assert.ok(Math.abs(edges[0]-edges[1])<=2);
     assert.equal(await db.collection('sales').countDocuments(),0);
     console.log('STATE focus returned, paging, mixed case, decimal range and price sort passed');
 };
