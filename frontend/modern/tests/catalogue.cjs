@@ -32,6 +32,16 @@ exports.exercise=async(page,db,session)=>{
     assert.equal(last.catalog.at(-1).sku,'SKU1199');
     const exact=await request({paged:'true',kind:'barcode',query:'8123000001199'});
     assert.deepEqual(exact.catalog.map(p=>p.sku),['SKU1199']);
+    assert.equal(exact.firstPricing,undefined);
+    const firstUnit=query=>request({paged:'true',kind:'barcode',query,firstUnit:'true'});
+    const unique=await firstUnit('8123000001199');
+    assert.equal(unique.firstPricing.header.salesTotalForDoc,40);
+    for(const code of ['9000000000001','8123000099999']){
+        const unresolved=await firstUnit(code);
+        assert.equal(unresolved.firstPricing,undefined);
+    }
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await db.collection('stocklogs').countDocuments(),0);
     const oldFirst=await page.$('.shelf button');
     await page.select('.layout-choice','grid');
     await wait('#next-products');

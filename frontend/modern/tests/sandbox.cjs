@@ -96,6 +96,13 @@ async function run(){
             return;
         }
         const session=await first.json();
+        if(process.argv.includes('--first-scan')){
+            assert.ok(large,'--first-scan requires --large');
+            await page.waitForSelector('.keyboard-sale');
+            await require('./first-scan.cjs')(page,fixture.db);
+            assert.deepEqual(errors,[]);
+            return;
+        }
         if(large && !process.argv.includes('--minute')){
             await page.waitForSelector('.keyboard-sale');
             await require('./catalogue.cjs').exercise(page,fixture.db,session);
@@ -396,7 +403,15 @@ async function run(){
         }
         const isSale=r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST';
         const keys=[],confirmed=[];
+        let scans=0,reprices=0;
         const track=request=>{
+            if(barcodes){
+                const url=new URL(request.url());
+                if(url.pathname==='/sales/keyboard-preview'){
+                    if(request.method()==='POST')reprices++;
+                    if(url.searchParams.get('firstUnit')==='true')scans++;
+                }
+            }
             if(isSale(request))keys.push(JSON.parse(request.postData()).idempotencyKey);
         };
         page.on('request',track);
@@ -439,6 +454,10 @@ async function run(){
         }
         const elapsed=performance.now()-start;
         page.off('request',track);
+        if(barcodes){
+            assert.equal(scans,count,'each fresh sale uses one live scan');
+            assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
+        }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
         assert.equal(sales.length,count);
         assert.equal(keys.length,count);
