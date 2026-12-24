@@ -20307,6 +20307,15 @@ test('supplier report covers invoice charges and returns by business event date 
   assert.equal(credits.list[0].return,12);
   const report=await call(base+'receivingReportTable'+filter+'&supplierId='+supplier);
   assert.equal(report.summary.purchased,200);
+  // The purchase was edited after midnight. The displayed minute must still
+  // match the invoice date used by the report, even on a UTC host.
+  assert.deepEqual(report.list.map(row=>row.string_date),['12/23/2026 11:59 pm','12/23/2026 11:59 pm']);
+  assert.equal(credits.list[0].date,'12/23/2026 11:59 pm');
+  const midnight=filter.replaceAll('2026/12/23+11:59+PM','2026/12/24+12:00+AM');
+  const next=await call(base+'receivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(next.list.map(row=>row.string_date),['12/24/2026 12:00 am']);
+  const creditNext=await call(base+'returnReceivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(creditNext.list.map(row=>row.date),['12/24/2026 12:00 am']);
   const grouped=await call(base+'supplierReceivingReportTable'+filter+'&supplier_id='+supplier);
   assert.equal(grouped.total,1);
   assert.equal(grouped.list[0].receiving_count,2);
