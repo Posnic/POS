@@ -43,6 +43,11 @@ module.exports = async function diningEntry(page,{db,origin}) {
     assert.equal(await page.$('#kb-save,#find-return,a[href*="sales/new"]'),null);
     const history='a[href="dashboard.html#/kothistory"]';
     assert.ok(await page.$(history));
+    assert.ok(await page.evaluate(()=>{
+        const [entry,history,home]=[...document.querySelectorAll('.restaurant-entry a')].map(a=>a.getBoundingClientRect());
+        return Math.abs(history.width-home.width)<1 && Math.abs(history.top-home.top)<1 &&
+            Math.abs(home.right-entry.right)<1;
+    }));
     await snap('dining');
     if(!desktop){
         await page.setViewport({width:320,height:568});

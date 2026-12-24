@@ -50,8 +50,8 @@ async function start(client) {
                 const orders=document.createElement('a');
                 orders.href='dashboard.html#/kothistory';
                 orders.textContent=t('lang_table_kot_activity','Table / KOT activity');
-                choices.append(orders);
-                main.append(choices,dashboard);
+                choices.append(orders,dashboard);
+                main.append(choices);
                 primary.focus();
                 return;
             }
