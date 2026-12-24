@@ -13549,6 +13549,28 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('Community receipt and delivery guides explain the next step without sharing a bill',async()=>{
+  const {sales,rows,effects,originalEffects}=await seedReceiptReview();
+  cloud=false;subscriptionState='community';
+  for(const [question,term] of [
+    ['सबसे हाल की बिक्री का विवरण दिखाएं?',/विवरण/],
+    ['கடைசி விற்பனையில் உள்ள தவறை திருத்த அதை திறக்க முடியுமா?',/பில்லைச்.*Edit this bill/],
+    ['Quais itens foram recebidos dos fornecedores hoje?',/filtre por data e Purchases/],
+    ['¿Puedes mostrar los detalles de la venta más reciente?',/selecciona la venta/],
+    ['Can you prepare a full return of all goods from the latest receipt for review?',/Return Sale/],
+    ['What items were received from suppliers today?',/Inventory Logs.*Purchases/],
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.cloud_offer,'signup');
+    assert.match(reply.answer,term);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.doesNotMatch(reply.answer,/SHOP-002|REMOTE-003|INR/);
+    assert(!reply.receipt_context&&!reply.refund_request&&!reply.proposal&&!reply.presentation);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('localized latest sale wording never strips customer, period or payment filters',()=>{
   const language=require('../../src/services/ai-assist-receipt-language');
   for(const q of ['सबसे हाल की बिक्री का विवरण दिखाएं कल',
