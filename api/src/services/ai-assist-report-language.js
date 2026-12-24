@@ -1105,7 +1105,10 @@ function receiptProduct(question) {
       subject
     );
   if (!match) return;
-  const term = match.slice(1).find(Boolean).replace(/ (?:units|pieces)$/i, '');
+  const term = match
+    .slice(1)
+    .find(Boolean)
+    .replace(/ (?:units|pieces)$/i, '');
   const quoted = /^["“](.+?)["”]$/.exec(term);
   const product = quoted?.[1] || term;
   if (!validReceiptProduct(product)) return;
@@ -1143,8 +1146,12 @@ function salesActivity(question) {
 function unresolvedQuantity(question) {
   return (
     !salesActivity(question) &&
-    (/\bhow (?:many|much) .+? (?:did (?:we|you|i) sell|(?:were |have been )?sold)\b/i.test(question) ||
-      /^(?:did (?:we|you) sell|have (?:we|you) sold) (?!anything\b|today\b|yesterday\b).+/i.test(question.trim()))
+    (/\bhow (?:many|much) .+? (?:did (?:we|you|i) sell|(?:were |have been )?sold)\b/i.test(
+      question
+    ) ||
+      /^(?:did (?:we|you) sell|have (?:we|you) sold) (?!anything\b|today\b|yesterday\b).+/i.test(
+        question.trim()
+      ))
   );
 }
 

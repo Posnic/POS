@@ -136,7 +136,9 @@ async function read(model, range, intent, period, category, hourly = false, prod
       period
     );
     if (product) {
-      const when = /^(week|month|year)$/.test(period) ? 'this ' + period : period.replace(/_/g, ' ');
+      const when = /^(week|month|year)$/.test(period)
+        ? 'this ' + period
+        : period.replace(/_/g, ' ');
       answer.ranking_product = product;
       answer.presentation.title = 'Units sold by receipt product';
       answer.answer =
@@ -155,11 +157,7 @@ async function read(model, range, intent, period, category, hourly = false, prod
               '” for ' +
               when +
               '. See the separate quantities below.'
-            : 'No units sold for “' +
-              product +
-              '” ' +
-              when +
-              '.';
+            : 'No units sold for “' + product + '” ' + when + '.';
       answer.source = 'Receipt products by base units';
     }
     if (category) {
