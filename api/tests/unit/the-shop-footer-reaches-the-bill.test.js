@@ -169,6 +169,9 @@ test('an opt-in bill keeps the original MRP and counts the final discount once',
   };
   expect(buildBillPayload(sale, {}).savings).toBeUndefined();
   const bill = buildBillPayload(sale, { print_savings: true });
+  expect(bill.items).toHaveLength(1);
+  expect(bill.items[0]).toMatchObject({ mrp: 1000, sellingPrice: 900, amount: 1800 });
+  expect(bill.savings.rows).toBeUndefined();
   expect(bill.savings.highlight).toBe('You saved 250.00');
   expect(bill.receiptDocument.items[0].receipt_mrp).toBe(1000);
 });
