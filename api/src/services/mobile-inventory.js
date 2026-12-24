@@ -381,7 +381,9 @@ async function history(req) {
       note: String(
         r.note ||
           (canReadSales && r.process === 'Add Sale' && r.reference) ||
-          (r.process === 'Return Sale' && r.reference !== original[index].reference && r.reference) ||
+          (r.process === 'Return Sale' &&
+            r.reference !== original[index].reference &&
+            r.reference) ||
           ''
       ),
       opening: String(r.opening_balance ?? ''),
