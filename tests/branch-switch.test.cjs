@@ -45,7 +45,7 @@ function setup(record, options = {}) {
     vm.runInNewContext(fs.readFileSync(require.resolve('../frontend/static/script/js/modules/js/branches.js'), 'utf8'), context);
     const core = fs.readFileSync(require.resolve('../frontend/static/script/js/core/PosnicPro.js'), 'utf8');
     const method = core.slice(core.indexOf('    renderBranchSwitcher: function'), core.indexOf('    getBranchTaxList: function'));
-    vm.runInNewContext('PosnicPro.renderBranchSwitcher = ({' + method + '}).renderBranchSwitcher;', context);
+    vm.runInNewContext('Object.assign(PosnicPro, {' + method + '});', context);
     return { PosnicPro, $, values, calls, dom };
 }
 

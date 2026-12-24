@@ -72,8 +72,13 @@
                                 <i class="feather icon-plus mr-2"></i>
                                 <lang class="lang_nav_add">Add</lang>
                             </button>
-                            <div class="dropdown-menu" aria-labelledby="dropdownMenuButton"
+                            <div id="header_add_list" class="dropdown-menu" aria-labelledby="dropdownMenuButton"
                                 style="position: absolute; will-change: transform; top: 0px; left: 0px; transform: translate3d(0px, 36px, 0px);">
+                                <div class="add-filter">
+                                    <input type="search" id="header_add_search" class="form-control" autocomplete="off"
+                                        aria-label="Search" data-t-aria-label="lang_search" placeholder="Search" data-t-placeholder="lang_search">
+                                </div>
+                                <div id="header_add_empty" class="px-3 py-2" role="status" hidden><lang class="lang_no_matches">No matches.</lang></div>
                                 <a class="dropdown-item sales_new_shortcut" data-module="sales" data-access="write"
                                     href="#/sales/new">
                                     <lang class="lang_newsale_title">Sale</lang>

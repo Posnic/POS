@@ -773,44 +773,54 @@ PosnicPro = {
             item.on('click', function () { PosnicPro.branches.showChange(String(branch.id)); });
             list.append(item);
         });
-        var search = $('#header_branch_search');
-        var menu = $('#header_branch_list');
-        function filterBranches() {
+        PosnicPro.bindHeaderFilter('branch', $('#header_branch_button'), list, 'button');
+    },
+    bindHeaderFilter: function (name, trigger, list, selector) {
+        var search = $('#header_' + name + '_search');
+        var menu = $('#header_' + name + '_list');
+        var empty = $('#header_' + name + '_empty');
+        var actions = name === 'add';
+        function available() {
+            var items = list.children(selector);
+            return actions ? items.filter(':visible').not('[hidden]') : items.not('[hidden]');
+        }
+        function filterItems() {
             var query = search.val().trim().toLowerCase();
-            var count = 0;
-            list.children('button').each(function () {
-                this.hidden = !this.textContent.toLowerCase().includes(query);
-                if (!this.hidden) count++;
+            list.children(selector).each(function () {
+                var excluded = !this.textContent.trim().toLowerCase().includes(query);
+                // Only the permission and feature owners may change an action's hidden state.
+                if (actions) $(this).toggleClass('add-filtered', excluded);
+                else this.hidden = excluded;
             });
-            $('#header_branch_empty').prop('hidden', count > 0);
+            empty.prop('hidden', available().length > 0);
             menu.scrollTop(0);
         }
-        function resetBranches() {
+        function resetFilter() {
             search.val('');
-            filterBranches();
+            filterItems();
         }
         if (search.length) {
-            filterBranches();
-            search.off('.branchFilter').on('input.branchFilter', filterBranches);
-            menu.parent().off('.branchFilter')
-                .on('shown.bs.dropdown.branchFilter', function () {
-                    resetBranches();
+            filterItems();
+            search.off('.headerFilter').on('input.headerFilter', filterItems);
+            menu.parent().off('.headerFilter')
+                .on('shown.bs.dropdown.headerFilter', function () {
+                    resetFilter();
                     search.trigger('focus');
                 })
-                .on('hidden.bs.dropdown.branchFilter', resetBranches);
-            menu.off('.branchFilter').on('keydown.branchFilter', function (event) {
+                .on('hidden.bs.dropdown.headerFilter', resetFilter);
+            menu.off('.headerFilter').on('keydown.headerFilter', function (event) {
                 if (event.originalEvent && event.originalEvent.isComposing) return;
                 if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (event.key === 'Escape') {
-                    $('#header_branch_button').trigger('click').trigger('focus');
+                    trigger.trigger('click').trigger('focus');
                     return;
                 }
-                var choices = list.children('button:not([hidden]):enabled');
+                var choices = available().not(':disabled, [aria-disabled=true], .disabled');
                 var index = choices.index(event.target);
                 if (event.key === 'Enter') {
-                    if (!event.repeat) choices.eq(Math.max(0, index)).trigger('click');
+                    if (!event.repeat && choices.length) choices.get(Math.max(0, index)).click();
                     return;
                 }
                 if (event.key === 'ArrowUp' && index === 0) search.trigger('focus');

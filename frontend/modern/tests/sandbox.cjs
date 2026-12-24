@@ -30,7 +30,8 @@ async function run(){
         const salesTeam=(keySearch || process.argv.includes('--seller')) && require('./seller.cjs');
         if(salesTeam)await salesTeam.seed(fixture.db,true);
         const branchReview=process.argv.includes('--branch-reopen') && require('./branch-reopen.cjs');
-        const headerBranches=process.argv.includes('--header-branches') && require('./header-branches.cjs');
+        const headerBranches=process.argv.includes('--header-add') ? require('./header-add.cjs') :
+            process.argv.includes('--header-branches') && require('./header-branches.cjs');
         if(headerBranches)await headerBranches.seed(fixture.db);
         const outlets=branchReview && await branchReview.seed(fixture.db);
         const large=process.argv.includes('--large');
