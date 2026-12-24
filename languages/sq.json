@@ -1,4 +1,7 @@
 {
+  "lang_invoice_caption": "Faleminderit për blerjen! Ja fatura juaj.",
+  "lang_invoice_attachment": "PDF i bashkëngjitur",
+  "lang_invoice_pdf_link": "Lidhja për shkarkimin e PDF-së",
   "lang_login_branch_unavailable": "Dega e mëparshme nuk është e disponueshme. Zgjidhni një tjetër.",
   "lang_login_branches_loading": "Ngarkohet...",
   "lang_login_branches_retry": "Nuk mund të ngarkoni degët - provoni përsëri.",
