@@ -20,7 +20,7 @@ async function run(){
         if(quickEditOff)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{sale_quick_edit_enable:false}});
         const customerDisplay=process.argv.includes('--customer-display');
-        if(scanSeller || customerDisplay || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
+        if(scanSeller || customerDisplay || process.argv.includes('--parked-search') || process.argv.includes('--classic-fields'))await require('./seller.cjs').seed(fixture.db);
         const compactHeader=process.argv.includes('--compact-header') && require('./compact-header.cjs');
         if(compactHeader)await fixture.db.collection('branches').updateOne({branch_name:'Test Bakery'},
             {$set:{branch_name:'Develop Sandbox Store'}});
@@ -413,6 +413,11 @@ async function run(){
         if(process.argv.includes('--customer-keys')){
             await require('./customer-keys.cjs')(page);
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);
+            assert.deepEqual(errors,[]);
+            return;
+        }
+        if(process.argv.includes('--parked-search')){
+            await require('./parked-search.cjs')(page,fixture);
             assert.deepEqual(errors,[]);
             return;
         }

@@ -2680,6 +2680,26 @@ describe('SalesService', () => {
   // ── getLatestSales ────────────────────────────────────────────────────────
 
   describe('getLatestSales', () => {
+    test('parked search keeps branch and license scope and treats punctuation literally', async () => {
+      salesRepository.aggregate.mockResolvedValue([]);
+      const options = {
+        branchId: BRANCH_ID,
+        licenseId: LICENSE_ID,
+        holdOnly: true,
+        holdSearch: ' A+B. ',
+      };
+      await salesService.getLatestSales(options);
+      const [first] = salesRepository.aggregate.mock.calls[0][0];
+      expect(first.$match.license).toBe(LICENSE_ID);
+      expect(first.$match.$or).toHaveLength(2);
+      expect(first.$match.$and[0].$or).toContainEqual({
+        customer_name: { $regex: 'A\\+B\\.', $options: 'i' },
+      });
+      await salesService.getLatestSales({ ...options, holdOnly: false });
+      expect(salesRepository.aggregate.mock.calls[1][0][0].$match.$and).toBeUndefined();
+      expect(await salesService.getLatestSales({ ...options, branchId: null })).toEqual([]);
+      expect(salesRepository.aggregate).toHaveBeenCalledTimes(2);
+    });
     test.each([true, false])(
       'cleared holds are filtered before the page limit (%s)',
       async (holdOnly) => {
