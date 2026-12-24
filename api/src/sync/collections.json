@@ -121,6 +121,7 @@
     "captain_voice_archive": "Recording bytes and storage references belong to the server that archived them. Cloud storage uses the configured provider directly; generic sync must not copy private audio or inaccessible local paths.",
     "takeaway_numbers": "Atomic number reservations and request bindings belong to the allocating server. Last-writer-wins replication could reuse numbers or bind one reservation to different orders; completed sales carry their assigned display number through sales sync.",
     "dojo_payment_operations": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
+    "extension_transport_grants": "Encrypted transport grants are local to the issuing host. Never replicate credentials to another till.",
     "extension_payments": "Payment attempt identities, reservations and recovery belong to the executing installation. Finalized ordinary sales sync normally; command journals must not be replayed on another server.",
     "extension_command_receipts": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
     "extension_stock_commands": "Command idempotency, state revisions and effect recovery belong to the executing installation. No independent cross-installation merge contract exists.",
