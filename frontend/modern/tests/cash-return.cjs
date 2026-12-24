@@ -130,11 +130,18 @@ module.exports=async function cashReturn(page,{db},session){
                 document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
             await unsettled();
             await capture('unconfirmed');
-            for(let n=0;n<2;n++){
-                await page.focus('#refund .primary');
-                await key('Enter');
-                if(!n)await unsettled();
-            }
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await unsettled();
+            await page.reload();
+            await wait('#find-return');
+            await page.focus('#find-return');
+            await key('Enter');
+            await wait('#refund-number');
+            await page.keyboard.type(sale.sales_id);
+            await key('Enter');
+            await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('40'),
+                {timeout:10000});
         }
         await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
             document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
@@ -146,7 +153,7 @@ module.exports=async function cashReturn(page,{db},session){
         assert.ok(await page.$eval('#refund section',(el,id)=>el.textContent.includes(id),transaction.return_id));
         if(i===1){
             await capture('recovered');
-            console.log('STATE second identical refund recovered by exact reference after lost reply and failed read');
+            console.log('STATE second identical refund recovered by exact reference after lost reply, failed read and reload');
         }
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));

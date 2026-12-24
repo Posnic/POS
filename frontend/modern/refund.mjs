@@ -221,6 +221,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 get('h2').textContent=title+' · ';
                 add(get('h2'),'bdi','#'+review.number).dir='ltr';
             }
+            if(!checkOnly && client.pendingReturn){
+                const pending=client.pendingReturn(saved._id);
+                if(pending){
+                    command=pending;
+                    return await load(true);
+                }
+            }
             if(review.pointsRecovery && client.finishPoints){
                 const pending=review.pointsRecovery;
                 show('points',t('lang_points_pending','Refund saved. Finish the points update only. Do not refund again.'),finishLabel);
@@ -486,6 +493,9 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         const refresh=refreshReceipt;
         refreshReceipt=null;
         if(attempted)refresh?.();
+        if(state==='done' && client.acknowledge && command?.requestId){
+            try{client.acknowledge(saved._id,command.requestId);}catch{/* Keep the read-only check on the next visit. */}
+        }
         if(state==='done' && !root.querySelector('dialog[open]'))resumeScan?.();
         attempted=false;
     });
