@@ -2748,7 +2748,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                    branch against the new branch's session. */
                 if (response.type === 'success') {
                     $("#branch_name option[value='" + branch_no + "']").prop("selected", "selected");
-                    PosnicPro.local.set("branch_id_set", branch_no);
+                    PosnicPro.settings.changeRegisterBranch(branch_no);
                     $(document).trigger('posnic:branch-changed');
                     if (PosnicPro.sales && PosnicPro.sales.itemCache) {
                         PosnicPro.sales.itemCache.clear();
@@ -2798,6 +2798,26 @@ if ($("#sale_quick_edit").is(":checked")) {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    changeRegisterBranch: function (id) {
+        var sales = PosnicPro.sales;
+        var checkId = (sales.registerCheckId || 0) + 1;
+        sales.registerCheckId = checkId;
+        if (String(PosnicPro.local.get('branch_id_set')) !== String(id)) {
+            PosnicPro.local.set('cash_register_id', '');
+            PosnicPro.local.set('register_id', '');
+            PosnicPro.local.set('register_name', '');
+            PosnicPro.users.restoreRegisterSession(null);
+        }
+        PosnicPro.local.set('branch_id_set', id);
+        PosnicPro.get({ url: 'branches/userRegisterBranchSelect', data: {id: id} }, function (response) {
+            if (String(PosnicPro.local.get('branch_id_set')) !== String(id) || sales.registerCheckId !== checkId) return;
+            if (response.type !== 'success') return;
+            var restored = PosnicPro.users.restoreRegisterSession(response.data);
+            if (!restored && response.data.cash_register_enable !== false && response.data.register_data.length) {
+                PosnicPro.alert('warning', PosnicPro.i18n.t('lang_branch_changed_please_select_a_register_be', 'Branch changed - Please select a register before creating sales'));
+            }
+        });
+    },
     listBranchName: function (id) {
         var params = {
             url: 'users/changeBranch',
@@ -2806,7 +2826,7 @@ if ($("#sale_quick_edit").is(":checked")) {
         PosnicPro.post(params, function (response) {
             if (response.type === 'success') {
                 $("#v-pills-dashboard-tab,#v-pills-sales-tab,#v-pills-inventory-tab,#v-pills-purchase-tab,#v-pills-customer-tab,#v-pills-report-tab,#v-pills-manage-tab,#v-pills-branch-tab").removeClass("active");
-                PosnicPro.local.set("branch_id_set", id);
+                PosnicPro.settings.changeRegisterBranch(id);
                 PosnicPro.getBranchTaxList();
                 PosnicPro.getBranchDropdownOption();
                 $(document).trigger('posnic:branch-changed');
@@ -2843,42 +2863,6 @@ if ($("#sale_quick_edit").is(":checked")) {
                 PosnicPro.sales.clear.cartItems();
                 PosnicPro.receivings.resetReceivingsForm();
                 setLocalValue();
-                
-                // Check if there's an open register for this branch in database
-                var registerParams = {
-                    url: 'branches/userRegisterBranchSelect',
-                    data: {id: id}
-                };
-                PosnicPro.get(registerParams, function (registerResponse) {
-                    if (registerResponse.type === 'success' && registerResponse.data.open_register && registerResponse.data.open_register.register_status === 'Opened') {
-                        // Load existing open register
-                        PosnicPro.local.set('cash_register_id', registerResponse.data.open_register.cash_register_id);
-                        PosnicPro.local.set('register_id', registerResponse.data.open_register.register_id);
-                        PosnicPro.local.set('register_name', registerResponse.data.open_register.register_name);
-                        PosnicPro.local.set('userRegisterStatus', 'Open');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({
-                            id: '1', 
-                            register_id: registerResponse.data.open_register.register_id, 
-                            register_name: registerResponse.data.open_register.register_name, 
-                            register_status: 'open'
-                        });
-                        
-                        PosnicPro.alert('success', 'Branch changed - Continuing with open register: ' + registerResponse.data.open_register.register_name);
-                    } else {
-                        // No open register - clear register data
-                        PosnicPro.local.set('userRegisterStatus', 'Closed');
-                        PosnicPro.local.set('cash_register_id', '');
-                        PosnicPro.local.set('register_id', '');
-                        PosnicPro.local.set('register_name', '');
-                        PosnicPro.local.set('branch_has_no_registers', '');
-                        
-                        db.currentregister.put({id: '1', register_id: '', register_name: '', register_status: 'close'});
-                        
-                        PosnicPro.alert('success', PosnicPro.i18n.t('lang_branch_changed_please_select_a_register_be', 'Branch changed - Please select a register before creating sales'));
-                    }
-                });
                 
                 PosnicPro.stocklogs.viewLowStockDashboard();
                 PosnicPro.sales.itemsMenu.onlineProductList();
