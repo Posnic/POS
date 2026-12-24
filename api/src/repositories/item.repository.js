@@ -4379,9 +4379,25 @@ class ItemRepository extends BaseModel {
         sort = { selling_price: -1, _id: 1 }; // TODO: Should use calculated price with tax/discount
       }
 
-      const [total, items] = await Promise.all([
+      const [total, items, outlet] = await Promise.all([
         collection.countDocuments(filter),
         collection.find(filter).sort(sort).skip(skip).limit(limit).toArray(),
+        params.includeCurrency && licenseObjectId && branchObjectId
+          ? Promise.resolve(this.getCollection('branches')).then((branches) =>
+              branches.findOne(
+                { _id: branchObjectId, license: licenseObjectId },
+                {
+                  projection: {
+                    currency: 1,
+                    currency_type: 1,
+                    currency_symbol: 1,
+                    currencyCode: 1,
+                    currencyDigits: 1,
+                  },
+                }
+              )
+            )
+          : null,
       ]);
 
       const list = items.map((item) => ({
@@ -4400,6 +4416,7 @@ class ItemRepository extends BaseModel {
 
       return {
         status: true,
+        ...(outlet ? { money: require('../utils/currency').policy(outlet) } : {}),
         total,
         current_page: page,
         total_pages: Math.ceil(total / limit),

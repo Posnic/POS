@@ -39,3 +39,5 @@ body.catalog-display {
     #list-item button { font-size:.95rem }
 }
 @media(max-width:300px) { #catalog-form, #list-item { grid-template-columns:minmax(0,1fr) } }
+#catalog-form input { width:100%; max-width:none }
+#catalog-form input::placeholder { color:var(--theme-text-muted); opacity:1 }

@@ -843,6 +843,7 @@ class ItemsController extends BaseController {
           startingPrice,
           endingPrice,
           query: typeof req.query.query === 'string' ? req.query.query.trim() : '',
+          includeCurrency: req.query.includeCurrency === 'true',
           filterValue: filter,
           options,
         },

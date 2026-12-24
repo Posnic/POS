@@ -1,3 +1,7 @@
+let catalogMoney;
+function catalogCurrency() {
+    return catalogMoney?.currencySymbol || PosnicPro.local.get('currencySign') || '';
+}
 function catalogPrice(data) {
     let price = 0;
     const sellingPrice = Number(data.selling_price);
@@ -6,7 +10,7 @@ function catalogPrice(data) {
     const tax = Number(data.tax) || 0;
     let taxType = data.tax_type;
     let taxPrice = (sellingPrice * tax) / (100 + tax);
-    var inclusive_price = sellingPrice - taxPrice.toFixed(2);
+    var inclusive_price = sellingPrice - taxPrice.toFixed(catalogMoney?.currencyDigits ?? 2);
     if (discountAmount > 0 && tax > 0) {
         var discountValue = 0;
         if (taxType === 'exclusive') {
@@ -65,13 +69,13 @@ PosnicPro.customersearch = {
                 const price = catalogPrice(data);
                 const sellingPrice = Number(data.selling_price);
                 $('.hide-total-customer-search').show();
-                if (sellingPrice.toFixed(2) === price.toFixed(2)) {
+                if (sellingPrice.toFixed(catalogMoney?.currencyDigits ?? 2) === price.toFixed(catalogMoney?.currencyDigits ?? 2)) {
                     $('.hide-total-customer-search').hide();
                 }
-                var currency = PosnicPro.local.get('currencySign');
+                const currency = catalogCurrency();
                 $('.current-currency').text(currency);
-                $('#item_view_sellingprice').number(sellingPrice, 2);
-                $('#item_view_sellingprice_discount').number(price, 2);
+                $('#item_view_sellingprice').number(sellingPrice, catalogMoney?.currencyDigits ?? 2);
+                $('#item_view_sellingprice_discount').number(price, catalogMoney?.currencyDigits ?? 2);
                 if (data.available_quantity !== 0) {
                     $('#available_stock_display').show();
                     $('#no_stock_display').hide();
@@ -225,8 +229,8 @@ $(function () {
         button.append(image);
         if (item.category_name) $('<small>').text(item.category_name).appendTo(button);
         $('<strong dir="auto">').text(item.item_name).appendTo(button);
-        const symbol = PosnicPro.local.get('currencySign') || '';
-        const money = value => (symbol ? symbol + ' ' : '') + Number(value).toFixed(2);
+        const symbol = catalogCurrency();
+        const money = value => (symbol ? symbol + ' ' : '') + Number(value).toFixed(catalogMoney?.currencyDigits ?? 2);
         const amount = catalogPrice(item);
         const price = document.createElement('bdi');
         if (amount < item.selling_price) $('<del>').text(money(item.selling_price)).appendTo(price);
@@ -246,7 +250,7 @@ $(function () {
         clearTimeout(timer);
         const id = ++generation;
         if (!form.reportValidity()) return;
-        const data = {page,limit:52,query:field.value.trim(),filter:$('#filter_customer_search').val(),
+        const data = {page,limit:52,includeCurrency:!catalogMoney,query:field.value.trim(),filter:$('#filter_customer_search').val(),
             starting_price:low.value,ending_price:high.value};
         $('#catalog-clear').prop('hidden',!(data.query || low.value || high.value || data.filter !== 'new'));
         $('#catalog-retry,.catalog-pager').prop('hidden',true);
@@ -264,6 +268,7 @@ $(function () {
             if (generation !== id) return;
             const result = response.data;
             if (response.type !== 'success' || !Array.isArray(result?.list)) return failed();
+            if (result.money) catalogMoney = result.money;
             current = Number(result.current_page);
             const pages = Number(result.total_pages);
             list.replaceChildren(...result.list.map(card));
