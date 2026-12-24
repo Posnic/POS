@@ -268,14 +268,25 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
       if (!context.branches.length || !context.capabilities.some((c) => c.endsWith('.read')))
         fail('access_denied', 403);
       const read = row.ownerRead;
-      if (read !== undefined && (
-        row.authorization !== 'cloud-browser' || row.stepUp !== true ||
-        !(row.authenticatedAt instanceof Date) || !(row.authenticatedAt.getTime() >= now()-600000 && row.authenticatedAt.getTime() <= now()+30000) ||
-        user.usertype !== 'admin' || !(read?.expiresAt instanceof Date) || !(read.expiresAt > now()) ||
-        !Array.isArray(read.branchIds) || !read.branchIds.length || read.branchIds.length > 100 ||
-        new Set(read.branchIds).size !== read.branchIds.length ||
-        !read.branchIds.every(id => context.branches.some(b => b.id === id))
-      )) fail('access_denied',403);
+      if (
+        read !== undefined &&
+        (row.authorization !== 'cloud-browser' ||
+          row.stepUp !== true ||
+          !(row.authenticatedAt instanceof Date) ||
+          !(
+            row.authenticatedAt.getTime() >= now() - 600000 &&
+            row.authenticatedAt.getTime() <= now() + 30000
+          ) ||
+          user.usertype !== 'admin' ||
+          !(read?.expiresAt instanceof Date) ||
+          !(read.expiresAt > now()) ||
+          !Array.isArray(read.branchIds) ||
+          !read.branchIds.length ||
+          read.branchIds.length > 100 ||
+          new Set(read.branchIds).size !== read.branchIds.length ||
+          !read.branchIds.every((id) => context.branches.some((b) => b.id === id)))
+      )
+        fail('access_denied', 403);
       const claimed = await requests.updateOne(
         { ...filter, status: 'approved' },
         { $set: { status: 'consumed' } }
@@ -283,9 +294,10 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
       if (!claimed.modifiedCount) fail('access_denied', 403);
       const token = 'pb1_' + opaque(),
         expiresAt = new Date(now() + (row.stepUp === true ? 10 * 60_000 : SESSION_MS));
-      if (read) expiresAt.setTime(Math.min(+expiresAt,+read.expiresAt,+row.authenticatedAt+600000));
+      if (read)
+        expiresAt.setTime(Math.min(+expiresAt, +read.expiresAt, +row.authenticatedAt + 600000));
       await sessions.insertOne({
-        ...(read ? {ownerRead:read} : {}),
+        ...(read ? { ownerRead: read } : {}),
         _id: opaque(),
         tokenHash: hash(token),
         userId: user._id,
@@ -297,7 +309,11 @@ function createBusinessAccess(db, { now = Date.now } = {}) {
           row.authorization === 'cloud-browser' ? row.authenticatedAt || null : row.issuedAt,
         expiresAt,
       });
-      return { token, expiresAt: expiresAt.toISOString(), ...(read ? {ownerRead:true} : {context}) };
+      return {
+        token,
+        expiresAt: expiresAt.toISOString(),
+        ...(read ? { ownerRead: true } : { context }),
+      };
     },
     async context(token) {
       return contextFor((await authenticate(token)).user);

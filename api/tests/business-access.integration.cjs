@@ -1948,31 +1948,45 @@ test('disabled owner pilot hides discovery and rejects even authenticated reads 
   assert.equal(await db.collection('owner_transfers').countDocuments({ license: f.license }), 0);
 });
 
-test('website read grant is pinned, cannot rotate, write or outlive administrator access',async()=>{
- const f=await fixture();
- await approve(f);
- const users=db.collection('users');
- await users.updateOne({_id:f.user._id},{$set:{usertype:'admin'}});
- const rows=db.collection('business_authorizations'), filter={_id:hash(f.request)};
- const read={branchIds:[String(f.branch._id)],expiresAt:new Date(Date.now()+90000)};
- await rows.updateOne(filter,{$set:{ownerRead:read}});
- await assert.rejects(f.access.exchange(f.request,f.verifier),is('access_denied'));
- await rows.updateOne(filter,{$set:{authorization:'cloud-browser',stepUp:true,authenticatedAt:new Date()}});
- const value=await f.access.exchange(f.request,f.verifier);
- assert.equal(value.ownerRead,true);
- assert.equal(value.context,undefined);
- assert.equal(value.expiresAt,read.expiresAt.toISOString());
- const http=(path,method='GET')=>fetch(base+'/api/business/v1/'+path,{method,headers:{'x-forwarded-proto':'https',authorization:'Bearer '+value.token}});
- const summary=await http('owner/v1/summary');
- assert.equal(summary.status,200);
- const {rows:shops}=await summary.json();
- assert.deepEqual(shops.map(x=>x.branchId),read.branchIds);
- assert.equal(shops[0].actions.includes('transfers'),false);
- assert.equal((await http('owner/v1/stock?branchId='+new ObjectId()+'&q=tea')).status,403);
- for(const path of ['owner/v1/transfers','owner/v1/transfers/'+new ObjectId()+'/dispatch','session/rotate'])
- assert.equal((await http(path,'POST')).status,403);
- assert.equal((await http('sessions')).status,403);
- await users.updateOne({_id:f.user._id},{$set:{usertype:'manager'}});
- assert.equal((await http('owner/v1/summary')).status,403);
- assert.equal((await http('session','DELETE')).status,200);
+test('website read grant is pinned, cannot rotate, write or outlive administrator access', async () => {
+  const f = await fixture();
+  await approve(f);
+  const users = db.collection('users');
+  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'admin' } });
+  const rows = db.collection('business_authorizations'),
+    filter = { _id: hash(f.request) };
+  const read = { branchIds: [String(f.branch._id)], expiresAt: new Date(Date.now() + 90000) };
+  await rows.updateOne(filter, { $set: { ownerRead: read } });
+  await assert.rejects(f.access.exchange(f.request, f.verifier), is('access_denied'));
+  await rows.updateOne(filter, {
+    $set: { authorization: 'cloud-browser', stepUp: true, authenticatedAt: new Date() },
+  });
+  const value = await f.access.exchange(f.request, f.verifier);
+  assert.equal(value.ownerRead, true);
+  assert.equal(value.context, undefined);
+  assert.equal(value.expiresAt, read.expiresAt.toISOString());
+  const http = (path, method = 'GET') =>
+    fetch(base + '/api/business/v1/' + path, {
+      method,
+      headers: { 'x-forwarded-proto': 'https', authorization: 'Bearer ' + value.token },
+    });
+  const summary = await http('owner/v1/summary');
+  assert.equal(summary.status, 200);
+  const { rows: shops } = await summary.json();
+  assert.deepEqual(
+    shops.map((x) => x.branchId),
+    read.branchIds
+  );
+  assert.equal(shops[0].actions.includes('transfers'), false);
+  assert.equal((await http('owner/v1/stock?branchId=' + new ObjectId() + '&q=tea')).status, 403);
+  for (const path of [
+    'owner/v1/transfers',
+    'owner/v1/transfers/' + new ObjectId() + '/dispatch',
+    'session/rotate',
+  ])
+    assert.equal((await http(path, 'POST')).status, 403);
+  assert.equal((await http('sessions')).status, 403);
+  await users.updateOne({ _id: f.user._id }, { $set: { usertype: 'manager' } });
+  assert.equal((await http('owner/v1/summary')).status, 403);
+  assert.equal((await http('session', 'DELETE')).status, 200);
 });
