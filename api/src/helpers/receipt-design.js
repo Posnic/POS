@@ -313,6 +313,22 @@
         if (block.type === 'store' && block.showEmail === false) b.showEmail = false;
         if (textTypes.includes(block.type)) {
           b.bold = block.bold === true;
+          if (block.type === 'totals') {
+            for (const row of ['subtotal', 'grandTotal']) {
+              const weight = block[row + 'Weight'];
+              if (weight != null && weight !== '') {
+                if (!['normal', 'medium', 'bold', 'black'].includes(weight))
+                  throw new Error('Choose a valid receipt text weight.');
+                b[row + 'Weight'] = weight;
+              }
+              const size = block[row + 'Size'];
+              if (size != null && size !== '') {
+                if (!Number.isInteger(size) || size < 8 || size > 32)
+                  throw new Error('Receipt amount size must be between 8 and 32 px.');
+                b[row + 'Size'] = size;
+              }
+            }
+          }
           if (block.fontSize != null && block.fontSize !== '') {
             const fontSize = Number(block.fontSize);
             if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 32)

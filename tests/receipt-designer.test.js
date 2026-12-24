@@ -1978,3 +1978,51 @@ test('designer keeps MRP next to quantity and only the saving below the total', 
         }
     } finally { dom.window.close(); }
 });
+
+test('amount styles persist independently per roll, override block bold, and reset', () => {
+    const { dom, w, $, branch, engine, sale } = setup();
+    try {
+        let saved;
+        w.PosnicPro.put = (request, done) => {
+            saved = contract.normalize(JSON.parse(request.data).receipt_designs);
+            done({ type: 'success', data: { receipt_designs: saved } });
+        };
+        function edit(data) {
+            w.PosnicPro.receiptDesignerEditor.load(data);
+            $('.rd-block-card').filter((i, e) => $(e).find('.rd-select').text().startsWith('Totals')).find('.rd-select').trigger('click');
+        }
+        const prop = key => $('[data-prop="' + key + '"]');
+        edit(branch);
+        prop('bold').prop('checked', true).trigger('change');
+        prop('subtotalWeight').val('black').trigger('change');
+        prop('grandTotalWeight').val('normal').trigger('change');
+        prop('subtotalSize').val('12').trigger('change');
+        prop('grandTotalSize').val('15').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        assert.equal(saved.layouts['58'].blocks.find(b => b.type === 'totals').grandTotalWeight, undefined);
+        edit({ ...branch, receipt_designs: saved });
+        assert.equal(prop('grandTotalSize').val(), '15');
+        assert.equal(prop('grandTotalWeight').val(), 'normal');
+        const html = engine.render({ ...sale, receipt_designs: saved }, '80', false);
+        const output = $('<div>').html(html);
+        assert.equal(output.find('.rd-grand-total')[0].style.fontWeight, '400');
+        assert.equal(output.find('.rd-grand-total')[0].style.fontSize, '15px');
+        assert.equal(output.find('.rd-total-row')[0].style.fontWeight, '900');
+        output.find('img,svg,canvas').remove();
+        const rows = [], lines = engine.fastLines(output.html(), rows);
+        const index = lines.findIndex(line => line.includes('26.00'));
+        assert.ok(index >= 0 && !rows.includes(index));
+        assert.ok(rows.includes(lines.findIndex(line => line.startsWith('Subtotal'))));
+        prop('grandTotalSize').val('').trigger('change');
+        prop('grandTotalWeight').val('').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        const block = saved.layouts['80'].blocks.find(b => b.type === 'totals');
+        assert.equal(block.grandTotalSize, undefined);
+        assert.equal(block.grandTotalWeight, undefined);
+        block.grandTotalSize = 99;
+        assert.throws(() => contract.normalize(saved), /size/);
+        delete block.grandTotalSize;
+        block.grandTotalWeight = 'invalid';
+        assert.throws(() => contract.normalize(saved), /weight/);
+    } finally { dom.window.close(); }
+});

@@ -230,7 +230,22 @@
         };
         var tightDollar = !sheet && currency.trim().endsWith('$');
         var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
-        var pair = function (name, value, total) { return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"><span>' + esc(label(name)) + '</span><span>' + value + '</span></div>'; };
+        var pair = function (name, value, total, block) {
+            var key = total ? 'grandTotal' : 'subtotal';
+            var weight = block && block[key + 'Weight'];
+            var size = block && block[key + 'Size'];
+            var style = '';
+            if (['normal', 'medium', 'bold', 'black'].indexOf(weight) !== -1) {
+                style = 'font-weight:' + ({normal:400, medium:500, bold:700, black:900})[weight] + ';';
+                // Many thermal monospace fonts have only two real weights.
+                if (weight === 'medium' || weight === 'black') style += '-webkit-text-stroke:0.025em currentColor;';
+            }
+            if (Number.isInteger(size) && size >= 8 && size <= 32) style += 'font-size:' + size + 'px;';
+            if (style) style += 'flex-wrap:wrap;overflow-wrap:anywhere;row-gap:2px;';
+            return '<div class="rd-total-row' + (total ? ' rd-grand-total' : '') + '"' +
+                (style ? ' style="' + style + '"' : '') + '><span>' + esc(label(name)) + '</span><span' +
+                (style ? ' style="margin-left:auto;text-align:right;max-width:100%"' : '') + '>' + value + '</span></div>';
+        };
         var items = data.items || [];
         // Saved/reprinted receipts can supply canonical lines without legacy items.
         // Totals and the visible rows must use the same source.
@@ -374,7 +389,7 @@
                 } else if ((columns || sheet) && hasField('total_quantity')) content += '<tr class="rd-total-quantity"><td colspan="' + ((sheet ? 1 : hsnColumn ? 3 : 2) + (b.showRowNumbers ? 1 : 0)) + '">' + esc(label('Total Items')) + ': ' + receiptItems.length + '</td><td class="rd-number rd-quantity">' + esc(values.total_quantity) + '</td>' + (b.showUnit ? '<td></td>' : '') + (sheet ? '<td></td>' : '') + '<td></td></tr>';
                 content += '</tbody></table>';
             } else if (b.type === 'totals') {
-                content = '<div class="rd-totals">' + (b.taxDisplay === 'hidden' ? '' : pair('Subtotal', money(data.items_subtotal)));
+                content = '<div class="rd-totals">' + (b.taxDisplay === 'hidden' ? '' : pair('Subtotal', money(data.items_subtotal), false, b));
                 var discount = data.receipt_discount == null ? (Number(data.discount) || 0) + (Number(data.sale_extra_discount) || 0) : Number(data.receipt_discount);
                 if (discount) content += pair('Discount', money(-discount));
                 var igst = items.reduce(function (n, i) { return n + Number(i.igst_tax || 0); }, 0);
@@ -394,7 +409,7 @@
                 else if (hasTaxAmount(data.tax)) content += pair(contract.taxLabel(data, PosnicPro.local.get('country_setting')), money(data.tax));
                 (data.charges || []).forEach(function (c) { content += pair((c.name || 'Charge') + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : ''), money(Number(c.amount || 0))); });
                 if (Number(data.round_off)) content += pair('Round Off', money(data.round_off));
-                content += pair('Total', money(data.items_total), true);
+                content += pair('Total', money(data.items_total), true, b);
                 if (savings) content += contract.savingsHtml(data, text, money, esc);
                 if (!beforePayment && data.sales_id) {
                     var paymentRows = PosnicSalePayments.receiptRows(data);
@@ -573,7 +588,8 @@
             if (el.tagName === 'HR') { lines.push('-'.repeat(width)); return true; }
             if (el.matches('.rd-total-row,.rd-transaction') && el.children.length === 2) {
                 pair(value(el.children[0]), value(el.children[1]));
-                if (el.closest('.rd-block-totals')?.style.fontWeight === 'bold') emphasize();
+                const weight = el.style.fontWeight || el.closest('.rd-block-totals')?.style.fontWeight;
+                if (weight === 'bold' || Number(weight) >= 700) emphasize();
                 return true;
             }
             let text = '';

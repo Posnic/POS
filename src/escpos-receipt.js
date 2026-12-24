@@ -914,20 +914,27 @@ function renderSale(sale, options = {}, renderer) {
    * where a guest does - a count belongs with the arithmetic it is part of.
    */
   if (sale.totalQty) r.pairAtColumn('Total Qty', String(sale.totalQty), r.qtyColumn);
-  if (sale.subTotal != null) r.pair('Subtotal', money(sale.subTotal));
+  // Keep the same digit size as Subtotal. Hardware tests have no design.
+  const layouts = sale.receiptDocument?.receipt_designs?.layouts;
+  const layout = layouts?.[r.paper] ?? (String(r.paper) === '112' ? layouts?.['80'] : undefined);
+  const totals = Array.isArray(layout?.blocks) && layout.blocks.find(block => block?.type === 'totals');
+  function rowStyle(key) {
+    const weight = totals?.[key + 'Weight'];
+    const size = totals?.[key + 'Size'];
+    return {
+      bold: weight ? weight === 'bold' || weight === 'black' : totals?.bold === true,
+      weight,
+      size,
+    };
+  }
+  if (sale.subTotal != null) r.pair('Subtotal', money(sale.subTotal), rowStyle('subtotal'));
   for (const t of sale.taxes || []) r.pair(t.label, money(t.amount));
   for (const c of sale.charges || []) r.pair(c.name || 'Charge', money(c.amount));
   if (sale.discount) r.pair('Discount', '-' + money(sale.discount));
   if (sale.roundOff) r.pair('Round off', money(sale.roundOff));
 
-  /*
-   * The total, twice the height and fenced by rules.
-   *
-   * It is the one number the customer looks for, so it is the one thing on the
-   * receipt that does not have to be searched for.
-   */
   r.rule('=');
-  r.size(0, 1).pair('TOTAL', money(sale.total), { bold: true }).size(0, 0);
+  r.pair('TOTAL', money(sale.total), rowStyle('grandTotal'));
   r.rule('=');
 
   for (const p of sale.payments || []) r.pair(p.label, money(p.amount));
