@@ -506,8 +506,8 @@ test('the report register search browses 12 tills and supports partial search, a
   key(27);
   assert.equal(picker.val(), '3');
   open();
-  key(84);
-  $('.select2-search__field').val('ter 1').trigger('input').trigger('keyup');
+  // Touch keyboards and paste can insert an entire query without a keydown.
+  $('.select2-search__field').val('ter 1').trigger('input');
   assert.equal(options().length, 4);
   key(40);
   key(13);

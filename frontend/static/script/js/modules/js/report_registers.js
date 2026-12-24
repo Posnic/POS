@@ -485,6 +485,12 @@ PosnicPro.registerroot = {
         PosnicPro.registerproductreport.pending = null;
         PosnicPro.registerreport.listReady = null;
         PosnicPro.registerreport.listRequest = (PosnicPro.registerreport.listRequest || 0) + 1;
+        // Select2 remembers a prevented Escape until the next input. Start
+        // each search cleanly, including paste and touch without keydown.
+        picker.off('select2:open.registerReport').on('select2:open.registerReport', function () {
+            var dropdown = picker.data('select2')?.dropdown;
+            if (dropdown?._keyUpPrevented) dropdown._keyUpPrevented = false;
+        });
         picker.empty().trigger('change.select2');
         loader.find('.loadingSpinner,.register-report-error').remove();
         $('#view_registerreport tbody').empty();
