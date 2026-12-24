@@ -571,7 +571,11 @@ PosnicPro.registers = {
                     });
                 }
 
-                var total_saleAmount = total_amount + total_pending_sum;
+                // A collection pays down an existing invoice. It is a receipt, not a new sale.
+                var collections = (data.invoice_collections || []).reduce(function (sum, row) {
+                    return sum + money(row.amount);
+                }, 0);
+                var total_saleAmount = total_amount + total_pending_sum - collections;
                 $('#register_total_sales').html(total_saleAmount.toFixed(digits));
                 var payment_receive_sum = parseFloat(total_amount + return_sum);
                 $('#payment_receive').html(payment_receive_sum.toFixed(digits));
