@@ -713,30 +713,68 @@ describe('getUserRegisterList', () => {
     expect(res.status).toHaveBeenCalledWith(401);
   });
 
-  test('200 with registers from branch', async () => {
-    const user = { _id: 'u1', branch_access: [{ branch_id: 'b1' }], default_branch_id: 'b1' };
-    mockUserModel.findById.mockReturnValue(buildUserChain(user));
-    const fakeBranch = {
-      register: [{ register_id: 'r1', register_name: 'Reg 1' }],
-    };
-    mockBranchModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(fakeBranch) });
+  const license = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const defaultBranch = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const selected = 'cccccccccccccccccccccccc';
+  function assigned() {
+    mockUserModel.findById.mockReturnValue(
+      buildUserChain({
+        license,
+        default_branch_id: defaultBranch,
+        branch_access: [{ branch_id: defaultBranch }, { branch_id: selected }],
+      })
+    );
+  }
+
+  test.each([
+    { headers: { 'x-branch-id': selected } },
+    { session: { selectedBranchId: selected } },
+    { tenantContext: { licenseId: license, branchId: selected } },
+    { query: { branch: selected } },
+  ])('the active outlet wins over the saved default %j', async (scope) => {
+    assigned();
+    const register = [{ register_id: 'r1', register_name: 'Reg 1' }];
+    mockBranchModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue({ register }) });
     const res = mockRes();
-    await ctrl.getUserRegisterList(mockReq(), res);
+    await ctrl.getUserRegisterList(mockReq(scope), res);
+    expect(mockBranchModel.findOne).toHaveBeenCalledWith({ _id: selected, license });
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json.mock.calls[0][0].data).toHaveLength(1);
+    expect(res.json.mock.calls[0][0].data).toEqual(register);
   });
 
-  test('200 with empty registers when branch has none', async () => {
-    const user = { _id: 'u1', branch_access: [{ branch_id: 'b1' }], default_branch_id: 'b1' };
-    mockUserModel.findById.mockReturnValue(buildUserChain(user));
-    mockBranchModel.findById.mockReturnValue({
-      lean: jest.fn().mockResolvedValue({ register: [] }),
+  test('an empty outlet never borrows another register', async () => {
+    assigned();
+    mockBranchModel.findOne.mockImplementation((filter) => ({
+      lean: async () => ({ register: filter.license ? [] : [{ register_id: 'wrong' }] }),
+    }));
+    const res = mockRes();
+    await ctrl.getUserRegisterList(mockReq({ query: { branch: selected } }), res);
+    expect(res.json.mock.calls[0][0].data).toEqual([]);
+    expect(mockBranchModel.findOne).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    { query: { branch: 'dddddddddddddddddddddddd' } },
+    { query: { branch: defaultBranch }, tenantContext: { branchId: selected, licenseId: license } },
+    { tenantContext: { branchId: selected, licenseId: 'dddddddddddddddddddddddd' } },
+  ])('rejects an unassigned or conflicting scope %j', async (scope) => {
+    assigned();
+    const res = mockRes();
+    await ctrl.getUserRegisterList(mockReq(scope), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockBranchModel.findOne).not.toHaveBeenCalled();
+  });
+
+  test('a lookup error is retryable without returning another outlet or server internals', async () => {
+    assigned();
+    mockBranchModel.findOne.mockReturnValue({
+      lean: jest.fn().mockRejectedValue(new Error('synthetic database failure')),
     });
-    mockBranchModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
     const res = mockRes();
     await ctrl.getUserRegisterList(mockReq(), res);
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json.mock.calls[0][0].data).toHaveLength(0);
+    expect(mockBranchModel.findOne).toHaveBeenCalledTimes(1);
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json.mock.calls[0][0].data).toBeNull();
   });
 });
 
