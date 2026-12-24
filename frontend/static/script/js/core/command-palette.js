@@ -15,7 +15,7 @@
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
     ['Item Report', 'itemreport', ['report', 'read'], 'product analytics'],
-    ['Low Stock', 'lowstock', ['item', 'read'], 'reorder empty'],
+    ['Low Stock', 'lowstockitems', ['item', 'read'], 'reorder empty'],
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
     ['Categories', 'categories', ['category', 'read'], 'groups import export csv excel'],
     ['Customers', 'customers', ['customer', 'read'], 'clients import export csv excel'],

@@ -23,6 +23,7 @@ jest.mock('../../../src/repositories/customer.repository', () =>
 
 const mockRegisterRepositoryInstance = {
   reserveCheckout: jest.fn(),
+  checkParkedAttempt: jest.fn(),
   addSaleRegisterEntry: jest.fn(),
   updateSaleRegisterEntry: jest.fn(),
   validateSessionOwner: jest.fn(),
@@ -1838,6 +1839,27 @@ describe('SalesService', () => {
 
   describe('processSale – Edit mode', () => {
     const SALE_ID = '64f8f2f4c2b9c0a1e4b55555';
+
+    it('keeps an unpaid counter hold unchanged while checkout is in progress', async () => {
+      salesRepository.getById.mockResolvedValueOnce({
+        sale_process: 'Hold',
+        payment_status: 'Unpaid',
+      });
+      const message = 'Checkout is in progress. Do not collect again.';
+      mockRegisterRepositoryInstance.checkParkedAttempt.mockResolvedValueOnce(message);
+      const result = await salesService.processSale(
+        makeSaleData({ sale_process: 'KOT', payment_mode: '' }),
+        SALE_ID,
+        'Edit',
+        makeContext()
+      );
+      expect(result).toEqual({ status: false, message });
+      expect(mockRegisterRepositoryInstance.checkParkedAttempt).toHaveBeenCalledWith(
+        expect.objectContaining({ saleId: SALE_ID })
+      );
+      expect(salesRepository.save).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.updateStock).not.toHaveBeenCalled();
+    });
 
     describe('a payment changed while the edit was repriced', () => {
       let server, connection, Model;
