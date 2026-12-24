@@ -389,36 +389,17 @@ class UsersController extends BaseController {
       const branchAccess = Array.isArray(user.branch_access) ? user.branch_access : [];
       if (branchAccess.length === 0) {
         // Match legacy PHP behaviour for users without any branch:
-        // response('error', 'User Have not Any Branch', $response['data'], 404);
         return res.status(404).json({
           type: 'error',
-          message: 'User Have not Any Branch',
+          message:
+            'No branch is assigned to this account. Ask your administrator for access, then sign in again.',
           data: null,
         });
       }
 
-      // Store user id in session for PHP-style primary auth
-      if (req.session) {
-        stampSession(req, user);
-        req.session.userId = user._id.toString();
-        // Reset outstandingCustomersModal flag on login so modal shows every time
-        req.session.outstandingCustomersModal = false;
-      }
-
-      // Build branch condition list and find the last branchId (matches PHP behaviour)
-      const branchCondition = [];
-      let branchId = '';
-      for (const data of branchAccess) {
-        if (data.branch_id) {
-          branchCondition.push({ _id: data.branch_id });
-          branchId = data.branch_id;
-        }
-      }
-
-      // Store branch_id in session (PHP-style)
-      if (req.session && branchId) {
-        req.session.branch_id = String(branchId);
-      }
+      const branchCondition = branchAccess
+        .filter((entry) => entry.branch_id)
+        .map((entry) => ({ _id: entry.branch_id }));
 
       // Load branch details for the user based on license and branch access
       let checkUserBranch = null;
@@ -436,16 +417,23 @@ class UsersController extends BaseController {
       if (!checkUserBranch) {
         return res.status(404).json({
           type: 'error',
-          message: "User don't have valid branch. Please contact Administrator",
+          message:
+            'No branch is available for this account. Ask your administrator to assign a branch, then sign in again.',
           data: null,
         });
       }
+
+      // The last assignment may reference a removed outlet. Bind the session
+      // to the same licensed branch that supplied the login details.
+      const branchId = checkUserBranch._id;
 
       // Persist the authenticated session before the browser starts the next
       // request from the login success callback. With a Mongo-backed session
       // store, relying only on the response-end hook can race the immediate
       // /users/userBranchSelection request and make it appear anonymous.
       if (req.session) {
+        stampSession(req, user);
+        req.session.outstandingCustomersModal = false;
         req.session.userId = user._id.toString();
         req.session.selectedBranchId = String(branchId);
         req.session.branch_id = String(branchId);
@@ -908,18 +896,27 @@ class UsersController extends BaseController {
         });
       }
 
-      const branches = branchAccess.map((entry) => {
-        const branchId = String(entry.branch_id || '');
-        const design = printingDesign.find((p) => String(p.branch_id) === branchId);
+      const available = await Branch.find({
+        license: req.tenantContext?.licenseId || req.user.license,
+        _id: { $in: branchAccess.map((entry) => entry.branch_id).filter(Boolean) },
+      })
+        .select('_id branch_name')
+        .lean();
+      const byId = new Map(available.map((branch) => [String(branch._id), branch]));
+      const branches = branchAccess
+        .filter((entry) => byId.has(String(entry.branch_id)))
+        .map((entry) => {
+          const branchId = String(entry.branch_id || '');
+          const design = printingDesign.find((p) => String(p.branch_id) === branchId);
 
-        return {
-          branch_access: branchId,
-          branch_name: entry.branch_name || '',
-          branch_image: entry.branch_image || 'store.png',
-          printing_design: design?.printing_design || 'standard',
-          printing_max_char: design?.printing_max_char || 'default',
-        };
-      });
+          return {
+            branch_access: branchId,
+            branch_name: byId.get(branchId).branch_name || entry.branch_name || '',
+            branch_image: entry.branch_image || 'store.png',
+            printing_design: design?.printing_design || 'standard',
+            printing_max_char: design?.printing_max_char || 'default',
+          };
+        });
 
       return res.status(200).json({
         type: 'success',
@@ -2450,27 +2447,23 @@ class UsersController extends BaseController {
       if (branchLength < 1) {
         return res.status(404).json({
           type: 'error',
-          message: 'User Have not Any Branch',
+          message:
+            'No branch is assigned to this account. Ask your administrator for access, then sign in again.',
           data: null,
         });
       }
 
-      let branchId = '';
-      for (const data of branchAccess) {
-        if (data.branch_id) {
-          branchId = data.branch_id;
-        }
-      }
-
       const checkUserBranch = await Branch.findOne({
         license: ssoRecord.license,
-        _id: branchId,
+        _id: { $in: branchAccess.map((entry) => entry.branch_id).filter(Boolean) },
       }).lean();
+      const branchId = checkUserBranch?._id;
 
       if (!checkUserBranch) {
         return res.status(404).json({
           type: 'error',
-          message: "User don't have valid branch. Please contact Administrator",
+          message:
+            'No branch is available for this account. Ask your administrator to assign a branch, then sign in again.',
           data: null,
         });
       }
@@ -2513,6 +2506,8 @@ class UsersController extends BaseController {
       // requests are anonymous and the frontend returns to the login page.
       if (req.session) {
         req.session.userId = String(recordsFiltered._id);
+        req.session.selectedBranchId = String(branchId);
+        req.session.branch_name = String(checkUserBranch.branch_name || '').trim();
         req.session.branch_id = String(branchId);
         req.session.outstandingCustomersModal = false;
       }

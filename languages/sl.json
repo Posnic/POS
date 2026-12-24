@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Prejšnja poslovalnica ni na voljo. Izberite drugo.",
+  "lang_login_branches_loading": "Nalaganje...",
+  "lang_login_branches_retry": "Vej ni mogoče naložiti - poskusite znova.",
+  "lang_login_no_branches": "Na voljo ni nobene poslovalnice. Prosite skrbnika za dostop in osvežite stran.",
   "lang_sales_save_quick_items": "Po plačilu shrani poimenovane izdelke hitre prodaje",
   "lang_sales_save_quick_items_hint": "Privzeto izklopljeno. Le nova imena po polnem plačilu.",
   "lang_sl_box": "Okvir",

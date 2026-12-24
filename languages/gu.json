@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "અગાઉની શાખા ઉપલબ્ધ નથી. બીજી પસંદ કરો.",
+  "lang_login_branches_loading": "લોડ થઈ રહ્યું છે...",
+  "lang_login_branches_retry": "શાખાઓ લોડ કરી શકાઈ નથી - ફરીથી પ્રયાસ કરો.",
+  "lang_login_no_branches": "કોઈ શાખા ઉપલબ્ધ નથી. સંચાલક પાસેથી ઍક્સેસ મેળવી પાનું તાજું કરો.",
   "lang_sales_save_quick_items": "ચુકવણી પછી ઝડપી વેચાણની નામવાળી વસ્તુઓ સાચવો",
   "lang_sales_save_quick_items_hint": "મૂળભૂત રીતે બંધ. પૂરી ચુકવણી પછી માત્ર નવાં નામ ઉમેરાય છે.",
   "lang_sl_box": "કિનારી",
