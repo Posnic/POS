@@ -472,6 +472,8 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  if (reportLanguage.receiptProduct(question)) return 'top_items';
+  if (reportLanguage.salesActivity(question)) return 'sales';
   if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   const timedMeasure = reportLanguage.salesHours(question);

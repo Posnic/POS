@@ -42045,6 +42045,69 @@ test('Portuguese stock valuation keeps price basis and refuses an unsupported su
   assert.notEqual(scoped.intent,'stock_valuation',scoped.answer);
   assert.doesNotMatch(scoped.answer,/21\.00/);
 });
+test('Community inventory help keeps manual steps short and separate from live figures',async()=>{
+  cloud=false;subscriptionState='community';
+  await item('PRIVATE',{available_quantity:0});
+  for(const [question,words] of [
+    ['What items have zero stock left right now?',/exactly 0/],
+    ['ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',/ठीक 0/],
+    ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?',/கொள்முதல்/],
+    ['Quais itens estão com exatamente zero no estoque agora?',/igual a 0/],
+    ['¿Qué artículos tienen exactamente cero existencias ahora?',/iguales a 0/],
+    ['What products are at or below their reorder level right now?',/Low Stock/],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.equal(r.cloud_offer,'signup');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.match(r.answer,words);
+    assert.doesNotMatch(r.answer,/PRIVATE/);
+    assert(!r.presentation&&!r.proposal&&!r.action);
+  }
+  const guide=require('../../src/services/ai-assist-inventory-guide').inventoryGuide;
+  for(const question of ['Show stock valuation for category Drinks','Which items have zero stock in London?', 'How much stock was sold yesterday?']){
+    assert.equal(await guide(question),undefined,question);
+  }
+});
+
+test('current inventory wording keeps zero distinct from negative, threshold and stock value',async()=>{
+  await setMode('read');
+  await item('PAPER',{available_quantity:3,reorder_point:3,company_price:7,selling_price:11});
+  await item('NONE',{available_quantity:0,reorder_point:3});
+  await item('SHORT',{available_quantity:-2,reorder_point:2});
+  await item('OTHER',{branch_id:otherBranch,available_quantity:0});
+  for(const q of ['Which products have exactly zero stock left right now?',
+    'What items have zero stock left right now?', 'ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',
+    'Quais produtos têm zero no estoque?', '¿Qué artículos tienen exactamente cero existencias ahora?']){
+    const r=await ask(q);
+    if(q.startsWith('ठीक'))assert.match(r.answer,/शून्य.*1$/);
+    if(q.startsWith('Quais'))assert.match(r.answer,/estoque zerado.*1$/);
+    if(q.startsWith('¿'))assert.match(r.answer,/existencias en cero.*1$/);
+    assert.equal(r.intent,'zero_stock',q);
+    assert.deepEqual(r.presentation.rows,[['Drink NONE','NONE',0]]);
+    assert.equal(require('../../src/services/ai-assist-stock-snapshot').zeroNow(q.replace('?',' except Paper?')),false);
+  }
+  const low=await ask('वर्तमान में अपने नए आदेश के थ्रेशहोल्ड पर या उसके नीचे वाले उत्पाद कौन से हैं?');
+  assert.equal(low.intent,'low_stock');
+  assert.match(low.answer,/कम स्टॉक.*3$/);
+  assert.match(JSON.stringify(low.presentation.rows),/PAPER/);
+  for(const [q,basis,amount] of [
+    ['खरीद मूल्य के आधार पर वर्तमान स्टॉक मूल्य क्या है?','cost','21.00'],
+    ['बिक्री मूल्य के आधार पर मौजूदा स्टॉक का मूल्य कितना है?','retail','33.00'],
+    ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?','cost','21.00'],
+    ['விற்பனை விலை அடிப்படையில் கையிருப்பு மதிப்பு என்ன?','retail','33.00']]){
+    const r=await ask(q);
+    assert.equal(r.intent,'stock_valuation',q);
+    assert.equal(r.basis,basis);
+    assert.ok(r.answer.includes(amount),r.answer);
+  }
+  for(const q of ['खरीद मूल्य के आधार पर कल का स्टॉक मूल्य क्या है?',
+    'கொள்முதல் செலவின அடிப்படையில் நேற்றைய ஸ்டாக் மதிப்பு எவ்வளவு?']){
+    const r=await ask(q);
+    assert.notEqual(r.intent,'stock_valuation',r.answer);
+    assert.doesNotMatch(r.answer,/21\.00/);
+  }
+});
 test('multilingual directories and stock comparisons preserve current outlet restrictions',async()=>{
   const directory=require('../../src/services/ai-assist-directory-language');
   const stock=require('../../src/services/ai-assist-stock-snapshot');
@@ -45939,6 +46002,62 @@ test('worst sellers include unsold legacy stock and rank packs by inventory unit
   assert.deepEqual(health.presentations[2].rows,unsold.presentation.rows);
   assert.deepEqual(health.presentations[2].stats,unsold.presentation.stats);
   if(process.env.WORST_SELLERS_PROOF)fs.writeFileSync(process.env.WORST_SELLERS_PROOF,JSON.stringify({prompts,rows:expected,unsold:unsold.presentation},null,2));
+});
+
+test('receipt product units give short manual steps without live data on Community',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const q of ['How many Coke did we sell today?', 'Did we sell Coke today?', 'Any sales today?']){
+    const r=await ask(q);
+    assert.equal(r.cloud_offer,'signup');
+    assert.match(r.answer,/^Open Sales History.*\nLive reports in chat require Posnic Cloud\.$/);
+    if(q.includes('Coke'))assert.match(r.answer,/“Coke”/);
+    assert(!r.presentation&&!r.ranking_export&&!r.action);
+  }
+});
+
+test('receipt product units keep exact names, periods, exports and permissions separate from outlet totals',async()=>{
+  await setMode('read');
+  const coke=await item('CK01',{name:'Renamed'}),diet=await item('CK02',{name:'Diet Coke'});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',sales_total:435,number_of_items:2};
+  const sold={item_id:coke,item_name:'Coke',item_sku:'CK01',item_quantity:1.5,unit_conversion:{factor:2}};
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    {...bill,items:[sold,{item_id:diet,item_name:'Diet Coke',item_sku:'CK02',item_quantity:5}]},
+    {...bill,branch_id:otherBranch,items:[{...sold,item_quantity:99}]},
+    {...bill,sale_process:'FullReturn',items:[{...sold,item_quantity:13}]},
+  ]);
+  for(const q of ['Any sales today?', 'do we have any sales today?', 'did we sell anything today?']){
+    const total=await ask(q);
+    assert.equal(total.intent,'sales',q);
+    assert.match(total.answer,/435/);
+  }
+  const question='How many Coke did we sell today?';
+  const r=await ask(question);
+  assert.equal(r.answer,'Coke · 3 units sold today.');
+  assert.equal(r.ranking_product,'Coke');
+  assert.deepEqual(r.presentation.rows,[['Coke',3]]);
+  for(const q of ['Did we sell coke today?', 'how many units of CK01 were sold today?', 'Did anyone buy Coke today?', 'How many Coke have we sold today?', 'How many Coke units sold today?', 'Did we sell Coke?', 'How many units of Coke did we sell?']){
+    assert.deepEqual((await ask(q)).presentation.rows,r.presentation.rows,q);
+  }
+  const prior=await post('ask',{question:'What about yesterday?',conversation_id:r.conversation_id});
+  assert.equal(prior.ranking_product,'Coke',prior.answer);
+  assert.deepEqual(prior.presentation.rows,[]);
+  const query={intent:r.intent,report_branch:String(branch),from:r.scope.from,to:r.scope.to,product:r.ranking_product,check:r.ranking_export.check};
+  const download=()=>post('reports/product-ranking',query);
+  assert.deepEqual((await download()).rows,r.presentation.rows);
+  await post('reports/product-ranking',{...query,report_branch:String(otherBranch)},{status:403});
+  await post('reports/product-ranking',{...query,category:'Drinks'},{status:400});
+  for(const product of [undefined,'Diet Coke'])await post('reports/product-ranking',{...query,product},{status:409});
+  await post('ask',{question},{bearer:staffToken,status:403});
+  await post('reports/product-ranking',query,{bearer:staffToken,status:403});
+  for(const q of ['How many Coke did we sell today by cash?', 'How many Coke did we sell today in branch 2?', 'How many items did we sell today?', 'How much Coke did we sell today?', 'How many Coke did I sell today?', 'How many bottles of Coke sold today?']){
+    assert.equal((await ask(q)).intent,'clarification',q);
+  }
+  await sales.insertOne({...bill,items:[{item_id:diet,item_name:'Coke',item_sku:'CK02',item_quantity:4},
+    {item_id:coke,item_name:'C+',item_sku:'Special',item_quantity:1}]});
+  await post('reports/product-ranking',query,{status:409});
+  assert.deepEqual((await ask(question)).presentation.rows,[['Coke (CK02)',4],['Coke (CK01)',3]]);
+  assert.deepEqual((await ask('C+ sold today?')).presentation.rows,[['C+',1]]);
 });
 
 test('best sellers rank distinct receipt products by base units even when names match',async()=>{
