@@ -46004,6 +46004,62 @@ test('worst sellers include unsold legacy stock and rank packs by inventory unit
   if(process.env.WORST_SELLERS_PROOF)fs.writeFileSync(process.env.WORST_SELLERS_PROOF,JSON.stringify({prompts,rows:expected,unsold:unsold.presentation},null,2));
 });
 
+test('receipt product units give short manual steps without live data on Community',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const q of ['How many Coke did we sell today?', 'Did we sell Coke today?', 'Any sales today?']){
+    const r=await ask(q);
+    assert.equal(r.cloud_offer,'signup');
+    assert.match(r.answer,/^Open Sales History.*\nLive reports in chat require Posnic Cloud\.$/);
+    if(q.includes('Coke'))assert.match(r.answer,/“Coke”/);
+    assert(!r.presentation&&!r.ranking_export&&!r.action);
+  }
+});
+
+test('receipt product units keep exact names, periods, exports and permissions separate from outlet totals',async()=>{
+  await setMode('read');
+  const coke=await item('CK01',{name:'Renamed'}),diet=await item('CK02',{name:'Diet Coke'});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',sales_total:435,number_of_items:2};
+  const sold={item_id:coke,item_name:'Coke',item_sku:'CK01',item_quantity:1.5,unit_conversion:{factor:2}};
+  const sales=db.collection('sales');
+  await sales.insertMany([
+    {...bill,items:[sold,{item_id:diet,item_name:'Diet Coke',item_sku:'CK02',item_quantity:5}]},
+    {...bill,branch_id:otherBranch,items:[{...sold,item_quantity:99}]},
+    {...bill,sale_process:'FullReturn',items:[{...sold,item_quantity:13}]},
+  ]);
+  for(const q of ['Any sales today?', 'do we have any sales today?', 'did we sell anything today?']){
+    const total=await ask(q);
+    assert.equal(total.intent,'sales',q);
+    assert.match(total.answer,/435/);
+  }
+  const question='How many Coke did we sell today?';
+  const r=await ask(question);
+  assert.equal(r.answer,'Coke · 3 units sold today.');
+  assert.equal(r.ranking_product,'Coke');
+  assert.deepEqual(r.presentation.rows,[['Coke',3]]);
+  for(const q of ['Did we sell coke today?', 'how many units of CK01 were sold today?', 'Did anyone buy Coke today?', 'How many Coke have we sold today?', 'How many Coke units sold today?', 'Did we sell Coke?', 'How many units of Coke did we sell?']){
+    assert.deepEqual((await ask(q)).presentation.rows,r.presentation.rows,q);
+  }
+  const prior=await post('ask',{question:'What about yesterday?',conversation_id:r.conversation_id});
+  assert.equal(prior.ranking_product,'Coke',prior.answer);
+  assert.deepEqual(prior.presentation.rows,[]);
+  const query={intent:r.intent,report_branch:String(branch),from:r.scope.from,to:r.scope.to,product:r.ranking_product,check:r.ranking_export.check};
+  const download=()=>post('reports/product-ranking',query);
+  assert.deepEqual((await download()).rows,r.presentation.rows);
+  await post('reports/product-ranking',{...query,report_branch:String(otherBranch)},{status:403});
+  await post('reports/product-ranking',{...query,category:'Drinks'},{status:400});
+  for(const product of [undefined,'Diet Coke'])await post('reports/product-ranking',{...query,product},{status:409});
+  await post('ask',{question},{bearer:staffToken,status:403});
+  await post('reports/product-ranking',query,{bearer:staffToken,status:403});
+  for(const q of ['How many Coke did we sell today by cash?', 'How many Coke did we sell today in branch 2?', 'How many items did we sell today?', 'How much Coke did we sell today?', 'How many Coke did I sell today?', 'How many bottles of Coke sold today?']){
+    assert.equal((await ask(q)).intent,'clarification',q);
+  }
+  await sales.insertOne({...bill,items:[{item_id:diet,item_name:'Coke',item_sku:'CK02',item_quantity:4},
+    {item_id:coke,item_name:'C+',item_sku:'Special',item_quantity:1}]});
+  await post('reports/product-ranking',query,{status:409});
+  assert.deepEqual((await ask(question)).presentation.rows,[['Coke (CK02)',4],['Coke (CK01)',3]]);
+  assert.deepEqual((await ask('C+ sold today?')).presentation.rows,[['C+',1]]);
+});
+
 test('best sellers rank distinct receipt products by base units even when names match',async()=>{
   const tea=await item('T'),soap=await item('S'),fine=await item('P');
   const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
