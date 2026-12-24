@@ -1068,7 +1068,10 @@ PosnicPro.sales.view = {
         var format = new Intl.NumberFormat(locale || undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
         var currency = data.currency_type || PosnicPro.local.get('currencySign') || '';
         var money = function (n) { return PosnicPro.escapeHtml((currency + ' ' + format.format(n)).trim()); };
-        var translate = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        var translate = function (key, fallback) {
+            if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
+            return PosnicPro.i18n.t(key, fallback);
+        };
         var mrp = translate('lang_mrp', 'MRP');
         var rows = root.find(sheet ? 'td.lineitem_qty' : '.receipt-row-item-holder');
         if (rows.length !== summary.rows.length) return;
@@ -1093,7 +1096,7 @@ PosnicPro.sales.view = {
             var narrow = String(layout || data.print_width || PosnicPro.local.get('print_width')).includes('58');
             var compact = narrow && multiple;
             var stack = narrow || (multiple && String(layout) !== '112');
-            var grid = compact ? '0.52fr 1fr 1fr 1fr' : (stack ? '' : 'minmax(0,1.55fr) ') + 'minmax(0,0.6fr) repeat(' + (multiple ? 3 : 2) + ',minmax(0,1fr))';
+            var grid = compact ? '0.52fr 1fr 1fr 1fr' : (stack ? '' : 'minmax(0,1.82fr) ') + 'minmax(0,0.52fr) repeat(' + (multiple ? 3 : 2) + ',minmax(0,1fr))';
             // Fit the same columns on every line. A narrow roll gives the name its own line.
             var style = '.receipt-prices{display:grid!important;grid-template-columns:' + grid + ';column-gap:4px;align-items:baseline;break-inside:avoid}' +
                 '.receipt-prices:before,.receipt-prices:after{display:none!important}' +
