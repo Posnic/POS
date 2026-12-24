@@ -81,7 +81,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
     const discount=get('.discount input');
-    action(tools,'discount',lineDiscount?t('lang_modern_order_discount','Order discount'):t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
+    action(tools,'discount',lineDiscount?t('lang_modern_order_discount',t('lang_discount_title','Order discount')):t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
     const payment=action(tools,'review',t('lang_payment_2','Payment'),'F9',()=>review.click());
     const noteHint=make('kbd','');
     noteHint.dir='ltr';
@@ -103,7 +103,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         const id='page:keyboard-sale.line-discount';
         actions.push([id,t('lang_line_discount','Line discount'),'.lines [data-current] .edit-discount']);
         defaults.set(id,'Alt+9');
-        const label=make('span','kb-line-discount',t('lang_discount_title','Discount'));
+        const label=make('span','kb-line-discount',t('lang_line_discount','Discount'));
         const key=make('kbd','');
         key.dir='ltr';
         label.append(key);
@@ -409,7 +409,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             facts.replaceChildren();
             for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
                 [t('lang_tax','Tax'),money(items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
-                [t('lang_modern_order_discount','Order discount'),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
+                [t('lang_modern_order_discount',t('lang_discount_title','Order discount')),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
                 if(value===null)continue;
                 const part=make('div','');
                 part.append(make('small','',label),make('bdi','',value));

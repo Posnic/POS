@@ -17,6 +17,7 @@ module.exports=async function saleLabels(page){
         await page.keyboard.press('Enter');
         await page.waitForSelector('#kb-save:enabled',{timeout:10000});
         assert.ok((await page.$eval('#kb-discount',el=>el.textContent)).startsWith(labels.lang_discount_title));
+        assert.equal(await page.$eval('.kb-line-discount',el=>el.firstChild.textContent),labels.lang_line_discount);
         assert.equal(await page.$eval('#new-customer',el=>el.textContent),labels.lang_new_customer);
         await page.keyboard.press('ArrowUp');
         assert.ok((await page.$eval('.kb-line-help',el=>el.textContent)).includes(labels.lang_scan_next));
