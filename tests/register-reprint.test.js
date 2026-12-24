@@ -112,3 +112,18 @@ test('a browser print frame preserves RTL, sends one print and cleans up on comp
   assert.equal($('iframe').length,0);
   assert.equal(calls,2);
 });
+
+test('empty shift has a zero range and a later sales history page keeps its row offset',t=>{
+  const {view,requests,details,$}=fixture(t);
+  const show=(page,total,count)=>{
+    view();
+    const result=details();
+    Object.assign(result.data,{current_page:page,per_page:5,total,total_pages:Math.ceil(total/5),
+      list:Array.from({length:count},()=>({sale_id:'QA',date:'Today',register_paymentmode:'cash',register_return_total:0,register_amount:42}))});
+    requests.shift().ok(result);
+    return ['page_total','page_perpage_total','total'].map(key=>$('#view_registerdetails_'+key).text());
+  };
+  assert.deepEqual(show(1,0,0),['0','0','0']);
+  assert.deepEqual(show(2,7,2),['6','7','7']);
+  assert.ok($('#view_payment_tally_tbody').closest('.table-responsive').length);
+});
