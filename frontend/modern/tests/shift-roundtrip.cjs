@@ -64,6 +64,13 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
     await capture('tally');
     assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 140);
+    for (const asset of ['clear.png', 'loading.gif']) {
+        await page.evaluate(async file => {
+            const image = new Image();
+            image.src = 'img/' + file;
+            await image.decode();
+        }, asset);
+    }
     await page.focus('#counted_cash_amount');
     await press('Enter');
     await page.waitForSelector('.editable-input input', { visible: true });
@@ -73,9 +80,19 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
     await page.focus('#register_cloeButton');
     await capture('counted');
+    // Capture the report at the print boundary. Never invoke a native printer in QA.
+    await page.evaluate(() => {
+        PosnicPro.registers.printSummaryFrame = html => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            window.capturedShift = doc.body.textContent;
+        };
+    });
     const closing = watch('/registers/registerClose');
     await press('Enter');
-    assert.equal((await (await closing).json()).type, 'success');
+    assert.equal((await closing).status(), 200);
+    await page.waitForFunction(id => window.capturedShift?.includes(id), {}, sessionId);
+    assert.ok(await page.evaluate(() => window.capturedShift.includes('Counter 703')));
+    console.log('STATE captured saved report for the same shift before printing');
     assert.equal(await registers.countDocuments(), 1);
     assert.equal((await registers.findOne()).register_status, 'Closed');
     const blocked = watch('/sales/keyboard-preview');
