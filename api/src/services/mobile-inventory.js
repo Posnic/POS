@@ -306,6 +306,7 @@ async function catalogue(req) {
       { itemid: { $regex: escaped, $options: 'i' } },
       { name: { $regex: escaped, $options: 'i' } },
       ...(kind === 'categories' ? [{ category_name: { $regex: escaped, $options: 'i' } }] : []),
+      ...(kind === 'suppliers' ? [{ supplier_name: { $regex: escaped, $options: 'i' } }] : []),
       ...(kind === 'items' ? [{ stock_locations: { $regex: escaped, $options: 'i' } }] : []),
       { barcode_id: q },
       { barcodes: q },
@@ -356,7 +357,7 @@ async function history(req) {
   const itemId = oid(req.params?.id);
   const product = await req.db.collection('items').findOne({ _id: itemId, ...wall(c) });
   if (!product) mobile.fail('Item not found in this branch.', 404);
-  const filter = { ...wall(c), view_item_id: itemId };
+  const filter = { ...wall(c), view_item_id: itemId, is_deleted: { $ne: true } };
   if (req.query?.before) {
     const [date, id] = String(req.query.before).split('|');
     const at = new Date(date);
@@ -370,16 +371,22 @@ async function history(req) {
     .limit(51)
     .toArray();
   const page = rows.slice(0, 50);
+  const canReadSales = mobile.allowed(req.user, 'sales', 'read');
+  const staffLabel = req.user.name || req.user.username;
+  // Older sale logs store a staff ID. Resolve only the signed-in user here,
+  // without changing the original audit record or looking up other accounts.
   return {
     rows: page.map((r) => ({
       id: String(r._id),
       at: r.created_date || r.date || null,
       reason: String(r.process || ''),
-      note: String(r.note || ''),
+      note: String(r.note || (canReadSales && r.process === 'Add Sale' && r.reference) || ''),
       opening: String(r.opening_balance ?? ''),
       closing: String(r.closing_balance ?? ''),
       quantity: String(r.count ?? ''),
-      actor: String(r.changed_by || ''),
+      actor: String(
+        staffLabel && String(r.changed_by) === String(c.userId) ? staffLabel : r.changed_by || ''
+      ),
     })),
     next:
       rows.length > 50

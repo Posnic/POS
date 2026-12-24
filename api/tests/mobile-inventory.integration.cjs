@@ -634,3 +634,68 @@ test('item category requires a permitted reader and a live category in this bran
   await assert.rejects(inventory.editDetails(req),{status:403});
   assert.equal((await db.collection('items').findOne({_id:row._id})).category_id,undefined);
 });
+
+test('stock history skips deleted movements before paging tied timestamps', async () => {
+  req.params = { id: String(row._id) };
+  const records = Array.from({ length: 53 }, (_, i) => ({
+    _id: new ObjectId(),
+    view_item_id: row._id,
+    license: row.license,
+    branch_id: row.branch_id,
+    created_date: new Date('2026-01-01T10:00:00Z'),
+    process: String(i),
+    ...(i === 52 || i === 2 ? { is_deleted: true } : {}),
+  }));
+  await db.collection('stocklogs').insertMany(records);
+  const first = await inventory.history(req);
+  assert.equal(first.rows.length, 50);
+  assert.ok(first.next);
+  req.query.before = first.next;
+  const second = await inventory.history(req);
+  assert.equal(second.next, null);
+  assert.deepEqual(
+    [...first.rows, ...second.rows].map((entry) => entry.reason),
+    records.filter((r) => !r.is_deleted).reverse().map((r) => r.process)
+  );
+});
+
+test('supplier search matches the displayed legacy label within the active branch', async () => {
+  const supplier = {
+    license: row.license,
+    branch_id: row.branch_id,
+    supplier_name: 'North [Grain] Depot',
+  };
+  await db.collection('suppliers').insertMany([
+    { ...supplier },
+    { ...supplier, branch_id: new ObjectId() },
+    { ...supplier, is_deleted: true },
+    { ...supplier, supplier_name: 'South Grain Depot' },
+  ]);
+  req.query = { kind: 'suppliers', q: '[gRAiN]' };
+  const page = await inventory.catalogue(req);
+  assert.deepEqual(page.rows.map((entry) => entry.name), [supplier.supplier_name]);
+});
+test('sale movement identifies the signed-in cashier and respects receipt access', async () => {
+  req.params = { id: String(row._id) };
+  const movement = {
+    license: row.license,
+    branch_id: row.branch_id,
+    view_item_id: row._id,
+    created_date: new Date(),
+    process: 'Add Sale',
+    reference: 'M-TEST-000031',
+    changed_by: String(req.user._id),
+  };
+  await db.collection('stocklogs').insertOne(movement);
+  const read = async () => (await inventory.history(req)).rows[0];
+  assert.equal((await read()).actor, 'test');
+  assert.equal((await read()).note, movement.reference);
+  req.user.usertype = 'staff';
+  req.user.access = { item: { read: true }, sales: { read: false, write: false } };
+  assert.equal((await read()).note, '');
+  const other = String(new ObjectId());
+  await db.collection('stocklogs').updateOne({}, { $set: { changed_by: other, note: 'Existing note' } });
+  assert.equal((await read()).actor, other);
+  assert.equal((await read()).note, 'Existing note');
+  assert.equal((await db.collection('stocklogs').findOne({})).changed_by, other);
+});
