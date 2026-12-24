@@ -86,6 +86,14 @@ jobs:
 
       - name: Sync the app
         run: |
+          # The API imports these host modules from its sibling src directory.
+          # Transfer only the shared runtime before switching the API.
+          rsync -az \
+            -e "ssh -i ~/.ssh/develop.pem" \
+            src/asset-updater.js src/cloud-activation.js src/extension-access-policy.js \
+            src/extension-desktop-connector.js src/extension-file.js src/extension-package.js \
+            src/extension-update-feed.js src/extension-update-channel.json src/extension-worker.js \
+            "${{ secrets.DEVELOP_USER }}@${{ secrets.DEVELOP_HOST }}:~/posnic-develop/src/"
           # .env is excluded on purpose. The sandbox generates its own secrets
           # once and keeps them; overwriting them on every deploy would sign
           # out every tester mid-test.

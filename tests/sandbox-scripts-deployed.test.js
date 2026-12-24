@@ -149,3 +149,24 @@ test('a rebuilt shop inherits what the old one was configured with', () => {
   assert.match(keeper, /\$set: \{ online_ordering: row\.online_ordering \}/);
   assert.match(keeper, /db\.kept_branches\.drop\(\);/);
 });
+
+test('develop ships shared extension modules before the API, including local dependencies', () => {
+  const sync = DEPLOY.slice(DEPLOY.indexOf('- name: Sync the app'), DEPLOY.indexOf('api/ "${{ secrets.DEVELOP_USER'));
+  assert.match(sync, /:~\/posnic-develop\/src\//);
+  const shipped = new Set([...sync.matchAll(/\bsrc\/([\w.-]+\.(?:js|json))\b/g)].map(m => m[1]));
+  const pending = [...shipped].map(file => path.join(ROOT, 'src', file));
+  for (const name of ['services', 'routes']) {
+    for (const file of fs.readdirSync(path.join(ROOT, 'api', 'src', name))) {
+      if (file.startsWith('extension') && file.endsWith('.js')) pending.push(path.join(ROOT, 'api', 'src', name, file));
+    }
+  }
+  for (const file of pending) {
+    const body = fs.readFileSync(file, 'utf8');
+    for (const [, request] of body.matchAll(/require\(['"](\.[^'"]+)['"]\)/g)) {
+      const target = path.resolve(path.dirname(file), request);
+      if (path.dirname(target) !== path.join(ROOT, 'src')) continue;
+      const moduleName = path.basename(target) + (path.extname(target) ? '' : '.js');
+      assert.ok(shipped.has(moduleName), path.basename(file) + ' needs ' + moduleName);
+    }
+  }
+});
