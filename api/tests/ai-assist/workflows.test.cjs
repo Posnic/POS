@@ -27402,7 +27402,7 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
       else {json.data.presentations[1].projection.high='0.000';json.data.answer='UNVERIFIED TEST VALUE';}
     }
     return route.fulfill({status:res.status,json});
-  });
+  },String(branch));
   page.on('pageerror',e=>errors.push(e.message));
   const send=async()=>{await page.getByTestId('assist-question').fill(question);await btn('Send').click()};
   const capture=async(name,anchor)=>{
@@ -27417,9 +27417,10 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   assert.equal(reply.intent,'sales_forecast');
   assert.equal(reply.presentations.length,2);
   const download=async node=>{
-    const file=page.waitForEvent('download',{timeout:4000});
-    await node.getByTestId('report-export').click();
-    return fs.readFileSync(await (await file).path(),'utf8');
+    const control=node.getByTestId('report-export');
+    await control.waitFor({state:'visible'});
+    const [file]=await Promise.all([page.waitForEvent('download',{timeout:4000}),control.click()]);
+    return fs.readFileSync(await file.path(),'utf8');
   };
   for(const [i,v] of reply.presentations.entries()){
     if(i)await report.getByTestId('report-view-'+i).click();
