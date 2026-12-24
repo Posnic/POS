@@ -1,0 +1,253 @@
+// Only return items from the new sale in this isolated shop.
+const assert=require('node:assert/strict');
+module.exports=async function cashReturn(page,{db},session){
+    assert.match(page.url(),/^http:\/\/(localhost|127\.0\.0\.1):\d+\//);
+    const capture=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    const key=name=>page.keyboard.press(name);
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:10000});
+    await wait('#product-query');
+    const request=(url,data)=>page.evaluate(({url,data})=>new Promise(resolve=>window.PosnicPro.post({
+        url,data:JSON.stringify(data),quietStatuses:[400,403,404,409]
+    },()=>resolve(200),xhr=>resolve(xhr.status))),{url,data});
+    const read='sales/keyboard-return-review',write='sales/keyboard-return';
+    const scope={expectedBranch:session.branch,expectedUser:session.user,currency:session.currency,digits:session.digits};
+    if(process.argv.includes('--write-only')){
+        assert.equal(session.canReturn,false);
+        assert.equal(await page.$('#find-return'),null);
+        for(const url of [read,write])assert.equal(await request(url,{...scope,number:'T-0'}),403);
+        console.log('STATE write-only user denied lookup and record');
+        return;
+    }
+    assert.equal(session.canReturn,true);
+    const sales=db.collection('sales');
+    const stock=async()=> (await db.collection('items').findOne({name:'Croissant'})).available_quantity;
+    const before=await stock();
+    assert.equal(await sales.countDocuments(),0);
+    if(session.salesTeamEnabled){
+        await page.focus('#product-query');
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('.seller-trigger')?.textContent.includes('Meena'));
+    }
+    for(let i=1;i<=3;i++){
+        await page.focus('#product-query');
+        await page.keyboard.type('Cro');
+        await key('Enter');
+        await page.waitForFunction(count=>document.querySelector('#kb-save:enabled') &&
+            document.querySelector('#product-query').value==='' &&
+            document.querySelector('.lines').textContent.includes(String(40*count)),{},i);
+    }
+    await page.keyboard.down('Shift');
+    await key('F9');
+    await page.keyboard.up('Shift');
+    await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount);
+    const sale=await sales.findOne({});
+    if(session.salesTeamEnabled)assert.equal(sale.salesperson_credit.id,'000000000000000000000154');
+    assert.equal(sale.sales_total,120);
+    assert.equal(sale.currencyCode,session.currency);
+    assert.equal(sale.currencyDigits,session.digits);
+    assert.equal(await stock(),before-3);
+    console.log('STATE cash bill',sale.currencyCode,sale.currencyDigits,!!sale.customer_id,sale.items.length);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,expectedBranch:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id,expectedUser:'000000000000000000000000'}),409);
+    assert.equal(await request(read,{...scope,number:sale.sales_id+'-missing'}),404);
+    const localized=process.argv.includes('--return-languages');
+    const attempts=[];
+    page.on('request',request=>{
+        if(new URL(request.url()).pathname==='/sales/keyboard-return')
+            attempts.push(JSON.parse(request.postData()));
+    });
+    for(let i=0;i<3;i++){
+        const code=localized?['en','ar','ta'][i]:'en';
+        const labels=require('../../../languages/'+(code==='en'?'_english':code)+'.json');
+        if(localized && i){
+            await page.evaluate(code=>localStorage.setItem('language_code',code),code);
+            await page.reload();
+            await wait('#find-return');
+            assert.equal(await page.evaluate(()=>document.documentElement.dir),code==='ar'?'rtl':'ltr');
+            assert.equal(await page.$eval('#find-return',el=>el.textContent),labels.lang_modern_returns);
+            console.log('STATE loaded refund language',code);
+        }
+        const digits=new Intl.NumberFormat(code,{useGrouping:false}).format;
+        await page.select('.layout-choice',['keyboard','grid','modern'][i]);
+        await wait('#find-return');
+        await page.focus('#find-return');
+        await key('Enter');
+        await wait('#refund-number');
+        await page.keyboard.type(sale.sales_id);
+        await key('Enter');
+        await wait('#refund .refund-line input');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('.refund-line input')),true);
+        await key('ArrowUp');
+        if(process.env.BOARD){
+            for(const width of [320,768,1024,1366]){
+                await page.setViewport({width,height:width===320?568:768});
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                const fits=await page.evaluate(()=>{
+                    const dialog=document.querySelector('#refund');
+                    const field=dialog.querySelector('.refund-line input');
+                    const visible=el=>{
+                        const r=el.getBoundingClientRect();
+                        return r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth &&
+                            el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+                    };
+                    return document.activeElement===field && visible(field) && visible(dialog.querySelector('.primary')) &&
+                        dialog.scrollWidth<=dialog.clientWidth;
+                });
+                assert.ok(fits,'quantity and review must be reachable at '+width);
+                if(width===320){
+                    await capture('compact'+i);
+                    if(i){
+                        await page.focus('#refund summary');
+                        await key('Enter');
+                        await wait('#refund details[open]');
+                        await capture('history'+i);
+                        await key('Enter');
+                        await page.focus('#refund .refund-line input');
+                    }
+                }
+            }
+        }
+        await capture('quantity'+i);
+        await key('Enter');
+        await page.waitForFunction(amount=>!document.querySelector('#refund input') &&
+            document.querySelector('#refund section').textContent.includes(amount),{timeout:10000},digits(40));
+        assert.equal(await page.$eval('#refund .primary',el=>el.textContent),labels.lang_modern_record_return);
+        await capture('review'+i);
+        assert.equal(await stock(),before-3+i);
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund footer button[type=button]')),true);
+        await key('Tab');
+        assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
+        if(i===2){
+            // A different failure: the request never leaves the browser.
+            await page.evaluate(()=>{
+                const post=window.PosnicPro.post;
+                window.PosnicPro.post=function(params,done,fail){
+                    if(params.url!=='sales/keyboard-return')return post.call(this,params,done,fail);
+                    window.PosnicPro.post=post;
+                    fail({status:0});
+                };
+            });
+            await key('Enter');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_check_refund);
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_return_items);
+            await capture('missing');
+            assert.equal(attempts.length,4);
+            assert.equal(await stock(),before-1);
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await wait('#refund .refund-line input');
+            assert.equal(await page.$eval('#refund input',el=>el.value),'0');
+            await key('ArrowUp');
+            await key('Enter');
+            await page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label,{},labels.lang_modern_record_return);
+            assert.equal(attempts.length,4);
+            await key('Tab');
+            assert.equal(await page.evaluate(()=>document.activeElement.matches('#refund .primary')),true);
+            console.log('STATE missing request required new quantity and explicit confirmation');
+        }
+        if(i===1){
+            // Drop only the second response after the real server has committed.
+            // Also fail the first history read. Neither action may repeat the POST.
+            await page.evaluate(()=>{
+                const post=window.PosnicPro.post;
+                let dropped=false;
+                window.PosnicPro.post=function(params,done,fail){
+                    if(params.url==='sales/keyboard-return' && !dropped){
+                        dropped=true;
+                        return post.call(this,params,()=>fail({status:0}),fail);
+                    }
+                    if(dropped && params.url==='sales/keyboard-return-review'){
+                        window.PosnicPro.post=post;
+                        return fail({status:0});
+                    }
+                    return post.call(this,params,done,fail);
+                };
+            });
+        }
+        await key('Enter');
+        if(i===1){
+            const unsettled=()=>page.waitForFunction(label=>document.querySelector('#refund .primary').textContent===label &&
+                document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000},labels.lang_modern_check_refund);
+            await unsettled();
+            await capture('unconfirmed');
+            await page.focus('#refund .primary');
+            await key('Enter');
+            await unsettled();
+            await page.reload();
+            await wait('#find-return');
+            await page.focus('#find-return');
+            await key('Enter');
+            await wait('#refund-number');
+            await page.keyboard.type(sale.sales_id);
+            await key('Enter');
+            await page.waitForFunction(amount=>document.querySelector('#refund section').textContent.includes(amount),
+                {timeout:10000},digits(40));
+        }
+        await page.waitForFunction(()=>document.querySelector('#refund .primary').hidden &&
+            document.querySelector('#refund').getAttribute('aria-busy')==='false',{timeout:10000});
+        assert.equal(attempts.length,i*2+1);
+        assert.equal(await request(write,attempts.at(-1)),409);
+        const current=await sales.findOne({_id:sale._id});
+        const transaction=current.return_refund_transactions.at(-1);
+        assert.equal(transaction.till_request_id,attempts.at(-1).requestId);
+        assert.ok(await page.$eval('#refund section',(el,id)=>el.textContent.includes(id),transaction.return_id));
+        if(i===1){
+            await capture('recovered');
+            console.log('STATE second identical refund recovered by exact reference after lost reply, failed read and reload');
+        }
+        assert.equal(current.items_return.length,i+1);
+        assert.equal(current.items_return_total,40*(i+1));
+        assert.equal(await stock(),before-2+i);
+        assert.equal(await db.collection('stocklogs').countDocuments(),2+i);
+        assert.equal(current.return_refund_transactions.length,i+1);
+        assert.equal(new Set(current.return_refund_transactions.map(r=>r.return_id)).size,i+1);
+        console.log('STATE confirmed refund',i+1,current.items_return_total);
+        await key('Escape');
+        await page.waitForFunction(()=>!document.querySelector('#refund').open);
+        assert.equal(await page.$('.sandbox-preview'),null);
+        await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:5000});
+        await capture('outcome'+i);
+    }
+    assert.equal(await stock(),before);
+    assert.equal((await sales.findOne({_id:sale._id})).sale_process,'FullReturn');
+    assert.equal(await sales.countDocuments(),1);
+    if(localized)await page.evaluate(()=>localStorage.setItem('language_code','nl'));
+    await page.goto(new URL('#return',page.url()).href.replace('#return','?lookup=1#return'));
+    await wait('#refund-number');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
+    await page.keyboard.type(sale.sales_id);
+    // Simulate bills saved before a currency or precision change. Touch only
+    // this test's own receipt and restore it before the final history lookup.
+    try{
+        for(const mismatch of [{currencyCode:'USD'},{currencyCode:''},{currencyDigits:3}]){
+            const original={currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits};
+            await sales.updateOne({_id:sale._id},{$set:{...original,...mismatch}});
+            assert.equal(await request(read,{...scope,number:sale.sales_id}),409);
+            assert.equal(await request(write,{...scope,id:String(sale._id)}),409);
+            if(mismatch.currencyCode==='USD'){
+                await key('Enter');
+                await page.waitForFunction(()=>document.querySelector('#refund [role=alert]').textContent.trim());
+                assert.equal(await page.$eval('#refund-number',el=>el.value),sale.sales_id);
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
+                assert.ok(!await page.$eval('#refund section',el=>el.textContent.includes('120')));
+                const pack=localized?require('../../../languages/nl.json'):require('../../../languages/_english.json');
+                assert.equal(await page.$eval('#refund [role=alert]',el=>el.textContent),pack.lang_refund_currency_check);
+                await capture('currency-blocked');
+            }
+        }
+    }finally{
+        await sales.updateOne({_id:sale._id},{$set:{currencyCode:sale.currencyCode,currencyDigits:sale.currencyDigits}});
+    }
+    console.log('STATE mixed currency, unknown currency and mismatched precision blocked');
+    await key('Enter');
+    await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('120'));
+    assert.equal(await page.$('#refund input'),null);
+    if(localized)assert.equal(await page.$eval('#refund-title',el=>el.firstChild.textContent),require('../../../languages/nl.json').lang_modern_return_items+' · ');
+    await capture('complete');
+    console.log('STATE fully returned, history only');
+};

@@ -213,6 +213,16 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     const refund=refundClient && mountRefund(root,{on,t,money,locale,digits,client:refundClient,receipt,
         pickUnit:(item,stock)=>chooseUnit(item,false,stock),
         measure:(item,before,options)=>weigh(item,before,options),refresh:refreshPrices,
+        resumeScan(){if(!cart.size && !pending && !scanning)search.focus();},
+        recorded(sale,result){
+            if(cart.size || !refundClient.cashOnly)return;
+            for(const target of [status,get('#receipt-status')]){
+                if(target.querySelector('.receipt-number')?.textContent!=='#'+sale.sale_number)continue;
+                // The old preview is a snapshot of the original payment.
+                target.textContent=t('lang_modern_refund_recorded','Refund recorded.')+' '+money(result.return_amount);
+                appendNumber(sale.sale_number,target);
+            }
+        },
         pointsChanged(number){
             // A receipt's post-sale balance and change are stale after a return.
             for(const target of [status,get('#receipt-status')]){
@@ -1551,6 +1561,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 appendNumber(saved.sale_number,status,mobileStatus);
                 if (receipt && saved._id) receipt.offer(forcePrint ? {...saved,print:true} : saved,status,mobileStatus);
                 if (refund && saved._id && !credit && !(wallet && allocation) &&
+                    (!refundClient.cashOnly || (!wallet && !allocation && !quoteCustomer)) &&
                     (!allocation || (allocation.Card > 0 && Object.keys(allocation).every(key=>['Cash','Card'].includes(key)))))
                     refund.offer(saved,status,mobileStatus);
             }

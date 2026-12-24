@@ -7,7 +7,7 @@ const { canPos } = require('../utils/pos-permission.util');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
-const { policy } = require('../utils/currency');
+const { counterPolicy } = require('../utils/currency');
 const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
@@ -21,16 +21,16 @@ const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
 
-// Read-only adapter for the sandbox. All writes still go through POST /sales.
-module.exports = async function keyboardSale(req, res, next) {
+// The router selects the operation. A preview body must never trigger a write.
+async function keyboardSale(req, res, next, operation) {
   try {
     if (!isDemoMode()) return res.sendStatus(404);
     if (!sales.checkPermission('sales', 'write', req.user)) return res.sendStatus(403);
     await sales.ensureContext(req);
     const scope = await sales.buildSaleContext(req);
     const branch = scope.branchSettings;
-    const money = policy(branch);
-    const currencyCode = money.currencyCode || (money.currencySymbol === '₹' ? 'INR' : '');
+    const money = counterPolicy(branch);
+    const { currencyCode } = money;
     if (
       !scope.licenseId ||
       !scope.branchId ||
@@ -69,6 +69,30 @@ module.exports = async function keyboardSale(req, res, next) {
     if (!methods.includes('Cash'))
       return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
     res.set('Cache-Control', 'no-store');
+    const canReturn =
+      sales.checkPermission('sales', 'read', req.user) &&
+      req.user.access?.sales?.write === true &&
+      canPos(req.user, 'refund') &&
+      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    if (operation !== 'sale') {
+      if (!canReturn) return res.sendStatus(403);
+      const input = req.body || {};
+      if (
+        input.expectedBranch !== String(branchId) ||
+        input.expectedUser !== String(scope.userId) ||
+        input.currency !== currencyCode ||
+        input.digits !== money.currencyDigits
+      )
+        return res.sendStatus(409);
+      return await require('../services/till-cash-return')(req, res, {
+        db,
+        license,
+        branchId,
+        register,
+        operation,
+        validId,
+      });
+    }
     const filter = {
       license,
       'branch_access.branch_id': branchId,
@@ -215,6 +239,7 @@ module.exports = async function keyboardSale(req, res, next) {
         canFind,
         canCreate,
         customerFields,
+        canReturn,
         canPreview: sales.checkPermission('sales', 'read', req.user),
         digits: money.currencyDigits,
         registerName: register?.register_name,
@@ -278,4 +303,8 @@ module.exports = async function keyboardSale(req, res, next) {
   } catch (err) {
     return next(err);
   }
-};
+}
+
+module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
+module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');

@@ -4970,6 +4970,7 @@ class SalesRepository {
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,
@@ -5115,6 +5116,16 @@ class SalesRepository {
 
       // New tills identify the exact return history displayed for this operation.
       // Older tills retain content-based duplicate detection.
+      if (
+        tillReturnRequestId &&
+        existingReturnTransactions.some((entry) => entry.till_request_id === tillReturnRequestId)
+      ) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Check the saved refund before continuing.',
+        };
+      }
       const expectedCount = payload.expected_return_count;
       const versioned = expectedCount !== undefined;
       const priorCount = Array.isArray(saleDocument.items_return)
@@ -5814,6 +5825,7 @@ class SalesRepository {
               items_return: itemsReturnData,
               return_refund_transactions: {
                 ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
+                ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
@@ -5934,6 +5946,7 @@ class SalesRepository {
               expectedRefund,
               expectedVersion,
               mobileReviewId,
+              tillReturnRequestId,
               recordRefundAudit,
               beforeRefund,
               reviewExpires,
