@@ -1124,7 +1124,8 @@ function receiptLines(row, allowedToReturn) {
   return (row.lines || row.sale.cart.lines).map((line) => {
     const key = line.modifiers ? line.id : String(line.itemId);
     const balance = remaining.get(key);
-    const quantity = Number.isSafeInteger(balance) && balance > 0 && balance <= line.quantity ? balance : 0;
+    const quantity =
+      Number.isSafeInteger(balance) && balance > 0 && balance <= line.quantity ? balance : 0;
     return {
       name: line.name,
       quantity: line.quantity,
@@ -1324,7 +1325,10 @@ async function receipts(req) {
       ...(row.sale.payment.method === 'cash'
         ? { received: row.sale.payment.received, change: row.sale.payment.change }
         : {}),
-      lines: receiptLines(row, canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)),
+      lines: receiptLines(
+        row,
+        canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+      ),
     })),
     next:
       rows.length > 50
