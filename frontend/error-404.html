@@ -1,47 +1,19 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-recovery-page>
 <head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="description" content="Soyuz is a bootstrap 4x + laravel admin dashboard template">
-    <meta name="keywords" content="admin, admin dashboard, admin panel, admin template, analytics, bootstrap 4, laravel, clean, crm, ecommerce, hospital, responsive, rtl, sass support, ui kits">
-    <meta name="author" content="Themesbox17">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0, minimal-ui">
-    <title>Posnic - Page Not Found</title>
-    <!-- Fevicon -->
-    <link rel="shortcut icon" href="static/images/favicon.ico">
-    <!-- Start CSS -->
-    <link href="style/error-404.css" rel="stylesheet" type="text/css">
-    <!-- End CSS -->
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page not found | Posnic</title>
+    <link rel="icon" href="static/images/favicon.ico">
+    <link rel="stylesheet" href="style/recovery.css">
 </head>
-<body class="vertical-layout">
-    <!-- Start Containerbar -->
-    <div id="containerbar" class="containerbar authenticate-bg">
-        <!-- Start Container -->
-        <div class="container">
-            <div class="auth-box error-box">
-                <!-- Start row -->
-                 <div class="row no-gutters align-items-center justify-content-center">
-                    <!-- Start col -->
-                    <div class="col-md-8 col-lg-6">
-                        <div class="text-center">
-                            <a href="index.html"> <img src="static/images/logo/posnic.svg" class="img-fluid error-logo" alt="logo"> </a>
-                            <img src="static/images/error/404.svg" class="img-fluid error-image" alt="404">
-                            <h4 class="error-subtitle mb-4">Oops! Page not Found</h4>
-                            <p class="mb-4">We did not find the page you are looking for. Please return to previous page or visit home page. </p>
-                            <a href="index.html" class="btn btn-primary font-16"><i class="feather icon-home mr-2"></i> Go back to Dashboard</a>
-                        </div>
-                    </div>
-                    <!-- End col -->
-                </div>
-                <!-- End row -->
-            </div>
-        </div>
-        <!-- End Container -->
-    </div>
-    <!-- End Containerbar -->
-    <!-- Start js -->        
-    <script src="script/error-404.js"></script>
-    <!-- End js -->
+<body>
+    <main class="recovery">
+        <img src="static/images/logo/posnic.svg" alt="Posnic" width="124">
+        <h1 data-t="lang_recovery_404_title">Page not found</h1>
+        <p data-t="lang_recovery_404_detail">Check the address or open the page from the Posnic menu. If this was a password reset link, request a new one from sign-in.</p>
+        <a href="index.html"><span data-t="lang_recovery_home">Open Posnic</span><b aria-hidden="true">→</b></a>
+    </main>
+    <script src="script/recovery.js"></script>
 </body>
 </html>

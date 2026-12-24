@@ -1,0 +1,17 @@
+html[data-recovery-page] body {
+    display:grid; place-items:center; min-height:100vh; margin:0;
+    background:var(--theme-body-bg,#f7f8f6); color:var(--theme-text-primary,#152e42);
+    font:var(--theme-font-size-base,17px)/1.55 var(--theme-font-family,system-ui);
+}
+.recovery { max-width:30rem; width:100%; min-width:0; padding:24px; box-sizing:border-box; overflow-wrap:anywhere }
+.recovery img { display:block; width:124px; max-width:100%; margin-block-end:36px }
+.recovery h1 { font-size:clamp(1.65em,4vw,2.15em); line-height:1.14; letter-spacing:-.025em; margin:0 0 16px; text-wrap:balance }
+.recovery p { margin:0 0 28px }
+.recovery a {
+    display:inline-flex; align-items:center; gap:20px; min-height:48px; box-sizing:border-box;
+    background:var(--theme-text-primary,#152e42); color:var(--theme-body-bg,#f7f8f6);
+    border-radius:8px; padding:8px 18px; font-weight:600; text-decoration:none;
+}
+.recovery a:hover { text-decoration:underline; text-underline-offset:4px }
+.recovery a:focus-visible { outline:3px solid var(--theme-text-primary,#152e42); outline-offset:4px }
+[dir=rtl] .recovery b { transform:scaleX(-1) }

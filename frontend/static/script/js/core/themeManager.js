@@ -921,6 +921,15 @@ PosnicPro.themeManager = {
     }
 };
 
-$(document).ready(function() {
-    PosnicPro.themeManager.init();
-});
+// Error pages must remain usable when the API or the application shell fails.
+if (document.documentElement?.hasAttribute?.('data-recovery-page')) {
+    const manager = PosnicPro.themeManager;
+    if (manager.moduleEnabled()) {
+        const saved = manager.getFromLocal();
+        if (saved) manager.applyTheme(saved);
+    }
+} else {
+    $(document).ready(function() {
+        PosnicPro.themeManager.init();
+    });
+}

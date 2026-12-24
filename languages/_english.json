@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Page not found",
+  "lang_recovery_404_detail": "Check the address or open the page from the Posnic menu. If this was a password reset link, request a new one from sign-in.",
+  "lang_recovery_500_title": "We couldn’t load this page",
+  "lang_recovery_500_detail": "Try opening the page again later. If you were taking payment, check the sale and payment status before charging again.",
+  "lang_recovery_email_title": "This link is no longer valid",
+  "lang_recovery_email_detail": "Open the most recent email and use the link in it. If that link has expired, request a new one.",
+  "lang_recovery_home": "Open Posnic",
   "lang_sl_box": "Border",
   "lang_sl_custom_rows": "Design label rows",
   "lang_sl_fit_rows": "Reduce the text size or use a larger label.",

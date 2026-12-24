@@ -55,6 +55,7 @@ async function run(){
         else await page.click('#login_button');
         if(branchReview)await branchReview.selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
+        if(process.argv.includes('--recovery-pages'))return await require('./recovery-pages.cjs')(page);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
         if(customerDisplay){
             process.env.DEMO_MODE='true';

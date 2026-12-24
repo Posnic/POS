@@ -1,4 +1,11 @@
 {
+  "lang_recovery_404_title": "Seite nicht gefunden",
+  "lang_recovery_404_detail": "Prüfen Sie die Adresse oder öffnen Sie die Seite über das Posnic-Menü. Für ein neues Passwort können Sie auf der Anmeldeseite einen neuen Link anfordern.",
+  "lang_recovery_500_title": "Seite konnte nicht geladen werden",
+  "lang_recovery_500_detail": "Öffnen Sie die Seite später erneut. Prüfen Sie bei einer Zahlung zuerst den Verkaufs- und Zahlungsstatus, bevor Sie den Betrag erneut einziehen.",
+  "lang_recovery_email_title": "Dieser Link ist nicht mehr gültig",
+  "lang_recovery_email_detail": "Verwenden Sie den Link in der neuesten E-Mail. Falls er abgelaufen ist, fordern Sie einen neuen an.",
+  "lang_recovery_home": "Posnic öffnen",
   "lang_sales_save_quick_items": "Benannte Schnellverkaufsartikel nach Zahlung speichern",
   "lang_sales_save_quick_items_hint": "Standardmäßig aus. Nur neue Namen nach vollständiger Zahlung.",
   "lang_sl_box": "Rahmen",

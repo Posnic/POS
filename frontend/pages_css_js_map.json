@@ -386,30 +386,15 @@
             "static/style/scss/style.scss"
         ]
     },
-    "error-404": {
+    "recovery": {
         "js": [
-            "static/script/js/jquery.min.js",
-            "static/script/js/popper.min.js",
-            "static/script/js/bootstrap.min.js",
-            "static/script/js/modernizr.min.js"
+            "static/script/js/modules/js/recovery.js",
+            "static/script/js/core/themeManager.js"
         ],
         "css": [
-            "static/style/css/bootstrap.min.css",
             "static/style/css/modules/font.css",
-            "static/style/scss/style.scss"
-        ]
-    },
-    "error-500": {
-        "js": [
-            "static/script/js/jquery.min.js",
-            "static/script/js/popper.min.js",
-            "static/script/js/bootstrap.min.js",
-            "static/script/js/modernizr.min.js"
-        ],
-        "css": [
-            "static/style/css/bootstrap.min.css",
-            "static/style/css/modules/font.css",
-            "static/style/scss/style.scss"
+            "static/style/css/theme-variables.css",
+            "static/style/css/modules/recovery.css"
         ]
     },
     "lazy_reports": [
