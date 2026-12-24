@@ -6381,5 +6381,12 @@
   "lang_display_offline": "Pantalla desconectada",
   "lang_display_wait": "Confirma el total con el personal de caja.",
   "lang_display_latest": "Último cambio",
-  "lang_display_due": "Total a pagar"
+  "lang_display_due": "Total a pagar",
+  "lang_hold_empty": "No hay ventas en espera.",
+  "lang_hold_load_failed": "No se pudo cargar la lista. Actualícela.",
+  "lang_hold_reserve": "Reserve artículos sin cobrar. Continúe desde las ventas en espera.",
+  "lang_hold_saved": "Venta en espera",
+  "lang_hold_unpaid": "Sin cobro",
+  "lang_hold_retry": "Reintentar la misma pausa",
+  "lang_hold_unknown": "Estado desconocido. Vuelve a pausar esta venta antes de iniciar otra."
 }

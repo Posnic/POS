@@ -734,6 +734,11 @@ label{
 .error {
     color: #f9616d;
 }
+/* Catalogue progress belongs below the payment drawer, including during a slow lookup. */
+#sales_new_productList,
+#sales_new_categoryList {
+    isolation: isolate;
+}
 .loadingSpinner {
     position: absolute;
     left: 0px;

@@ -6289,5 +6289,12 @@
   "lang_display_offline": "Màn hình mất kết nối",
   "lang_display_wait": "Vui lòng kiểm tra tổng tiền với thu ngân.",
   "lang_display_latest": "Thay đổi gần nhất",
-  "lang_display_due": "Tổng phải trả"
+  "lang_display_due": "Tổng phải trả",
+  "lang_hold_empty": "Không có đơn tạm giữ.",
+  "lang_hold_load_failed": "Không tải được danh sách. Hãy tải lại.",
+  "lang_hold_reserve": "Giữ hàng mà không thu tiền. Tiếp tục từ danh sách đơn tạm giữ.",
+  "lang_hold_saved": "Đã tạm giữ đơn",
+  "lang_hold_unpaid": "Chưa thu tiền",
+  "lang_hold_retry": "Thử giữ lại đơn",
+  "lang_hold_unknown": "Chưa rõ trạng thái. Thử giữ lại đơn này trước khi mở đơn tiếp theo."
 }

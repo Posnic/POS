@@ -6289,5 +6289,12 @@
   "lang_display_offline": "显示屏连接已断开",
   "lang_display_wait": "请向收银员核对总金额。",
   "lang_display_latest": "最近更改",
-  "lang_display_due": "应付金额"
+  "lang_display_due": "应付金额",
+  "lang_hold_empty": "暂无挂单。",
+  "lang_hold_load_failed": "无法加载列表，请刷新。",
+  "lang_hold_reserve": "预留商品，暂不收款。可从挂单列表继续。",
+  "lang_hold_saved": "已挂单",
+  "lang_hold_unpaid": "未收款",
+  "lang_hold_retry": "重新尝试挂单",
+  "lang_hold_unknown": "挂单状态未知。开始下一笔销售前，请重新尝试将这笔销售挂单。"
 }

@@ -6367,5 +6367,12 @@
   "lang_display_offline": "Schermo scollegato",
   "lang_display_wait": "Verifica il totale con il personale alla cassa.",
   "lang_display_latest": "Ultima modifica",
-  "lang_display_due": "Totale da pagare"
+  "lang_display_due": "Totale da pagare",
+  "lang_hold_empty": "Nessuna vendita in sospeso.",
+  "lang_hold_load_failed": "Caricamento non riuscito. Aggiorna l’elenco.",
+  "lang_hold_reserve": "Riserva gli articoli senza incassare. Riprendi dalle vendite sospese.",
+  "lang_hold_saved": "Vendita sospesa",
+  "lang_hold_unpaid": "Nessun incasso",
+  "lang_hold_retry": "Riprova la sospensione",
+  "lang_hold_unknown": "Stato incerto. Riprova a sospendere questa vendita prima di iniziarne un’altra."
 }

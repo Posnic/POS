@@ -6286,5 +6286,12 @@
   "lang_display_offline": "ارتباط نمایشگر قطع شد",
   "lang_display_wait": "لطفاً مبلغ را با صندوقدار بررسی کنید.",
   "lang_display_latest": "آخرین تغییر",
-  "lang_display_due": "مبلغ قابل پرداخت"
+  "lang_display_due": "مبلغ قابل پرداخت",
+  "lang_hold_empty": "فروشی در انتظار نیست.",
+  "lang_hold_load_failed": "بارگیری نشد. فهرست را تازه کنید.",
+  "lang_hold_reserve": "کالا را بدون دریافت وجه رزرو کنید. از فروش‌های معلق ادامه دهید.",
+  "lang_hold_saved": "فروش معلق شد",
+  "lang_hold_unpaid": "وجهی دریافت نشد",
+  "lang_hold_retry": "تلاش دوباره برای تعلیق",
+  "lang_hold_unknown": "وضعیت نامشخص است. پیش از فروش بعدی، تعلیق همین فروش را دوباره امتحان کنید."
 }

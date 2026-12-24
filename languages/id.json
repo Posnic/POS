@@ -6367,5 +6367,12 @@
   "lang_display_offline": "Layar terputus",
   "lang_display_wait": "Periksa total bersama kasir.",
   "lang_display_latest": "Perubahan terakhir",
-  "lang_display_due": "Total tagihan"
+  "lang_display_due": "Total tagihan",
+  "lang_hold_empty": "Tidak ada penjualan tertunda.",
+  "lang_hold_load_failed": "Gagal memuat. Segarkan daftar.",
+  "lang_hold_reserve": "Cadangkan stok tanpa pembayaran. Lanjutkan dari penjualan tertunda.",
+  "lang_hold_saved": "Penjualan ditunda",
+  "lang_hold_unpaid": "Tanpa pembayaran",
+  "lang_hold_retry": "Coba tunda lagi",
+  "lang_hold_unknown": "Status belum diketahui. Coba tunda lagi transaksi ini sebelum transaksi berikutnya."
 }

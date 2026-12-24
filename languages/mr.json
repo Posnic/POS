@@ -6289,5 +6289,12 @@
   "lang_display_offline": "डिस्प्लेचा संपर्क तुटला",
   "lang_display_wait": "रोखपालाकडून एकूण रक्कम तपासा.",
   "lang_display_latest": "शेवटचा बदल",
-  "lang_display_due": "एकूण देय"
+  "lang_display_due": "एकूण देय",
+  "lang_hold_empty": "स्थगित विक्री नाही.",
+  "lang_hold_load_failed": "यादी लोड झाली नाही. रिफ्रेश करा.",
+  "lang_hold_reserve": "पैसे न घेता माल राखून ठेवा. थांबवलेल्या विक्रीतून पुढे जा.",
+  "lang_hold_saved": "विक्री थांबवली",
+  "lang_hold_unpaid": "पैसे घेतले नाहीत",
+  "lang_hold_retry": "पुन्हा स्थगित करा",
+  "lang_hold_unknown": "स्थिती अज्ञात आहे. पुढील विक्रीपूर्वी हीच विक्री पुन्हा स्थगित करून पहा."
 }

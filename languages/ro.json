@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ecran deconectat",
   "lang_display_wait": "Verificați suma cu casierul.",
   "lang_display_latest": "Ultima modificare",
-  "lang_display_due": "Total de plată"
+  "lang_display_due": "Total de plată",
+  "lang_hold_empty": "Nu există vânzări în așteptare.",
+  "lang_hold_load_failed": "Lista nu a putut fi încărcată. Reîmprospătați lista.",
+  "lang_hold_reserve": "Rezervați produsele fără plată. Continuați din vânzările în așteptare.",
+  "lang_hold_saved": "Vânzare în așteptare",
+  "lang_hold_unpaid": "Fără încasare",
+  "lang_hold_retry": "Reîncearcă suspendarea",
+  "lang_hold_unknown": "Stare necunoscută. Reîncearcă suspendarea acestei vânzări înainte de următoarea."
 }

@@ -6289,5 +6289,12 @@
   "lang_display_offline": "ડિસ્પ્લેનું જોડાણ તૂટી ગયું",
   "lang_display_wait": "કેશિયર સાથે કુલ રકમ ચકાસો.",
   "lang_display_latest": "છેલ્લો ફેરફાર",
-  "lang_display_due": "કુલ ચૂકવવાપાત્ર"
+  "lang_display_due": "કુલ ચૂકવવાપાત્ર",
+  "lang_hold_empty": "કોઈ વેચાણ બાકી રાખેલ નથી.",
+  "lang_hold_load_failed": "યાદી લોડ થઈ નથી. રિફ્રેશ કરો.",
+  "lang_hold_reserve": "ચુકવણી લીધા વિના માલ અનામત રાખો. રોકેલાં વેચાણમાંથી આગળ વધો.",
+  "lang_hold_saved": "વેચાણ રોક્યું",
+  "lang_hold_unpaid": "પૈસા લીધા નથી",
+  "lang_hold_retry": "ફરી સ્થગિત કરો",
+  "lang_hold_unknown": "સ્થિતિ અજ્ઞાત છે. આગલા વેચાણ પહેલાં આ જ વેચાણ ફરી સ્થગિત કરવાનો પ્રયાસ કરો."
 }

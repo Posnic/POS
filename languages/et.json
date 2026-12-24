@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Ekraan on lahti ühendatud",
   "lang_display_wait": "Kontrollige summat koos kassapidajaga.",
   "lang_display_latest": "Viimane muudatus",
-  "lang_display_due": "Tasuda"
+  "lang_display_due": "Tasuda",
+  "lang_hold_empty": "Ootel müüke pole.",
+  "lang_hold_load_failed": "Laadimine nurjus. Värskendage loendit.",
+  "lang_hold_reserve": "Broneerige kaup ilma makseta. Jätkake ootel müükide loendist.",
+  "lang_hold_saved": "Müük ootel",
+  "lang_hold_unpaid": "Makset ei võetud",
+  "lang_hold_retry": "Pane uuesti ootele",
+  "lang_hold_unknown": "Olek teadmata. Enne järgmist müüki proovi see müük uuesti ootele panna."
 }

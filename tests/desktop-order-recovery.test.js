@@ -156,3 +156,26 @@ test('zero decimals, bad locale settings and legacy amounts never prevent review
  assert.equal(a.calls.length,0);
  a.dom.window.close();
 });
+
+test('a held order stays on the unpaid endpoint through reload, retry and duplicate clicks',()=>{
+ const a=app();
+ try {
+  const payload={idempotencyKey:'park-1',sales_total:120,items:[{item_name:'Coffee',item_quantity:2}]};
+  const entry=a.journal.saveHold(payload);
+  assert.equal(entry.version,2);
+  assert.throws(()=>a.journal.save(payload));
+  assert.throws(()=>a.journal.saveHold(a.entry.payload));
+  const reloaded=create(a.w.localStorage,()=>a.scope).pending().find(e=>e.id==='park-1');
+  a.recovery.show();
+  assert.match(a.w.document.querySelector('dialog').textContent,/hold sale/i);
+  a.recovery.retry({...reloaded,operation:undefined});
+  assert.equal(a.calls.length,0);
+  a.recovery.retry(reloaded);
+  a.recovery.retry(reloaded);
+  assert.equal(a.calls.length,1);
+  assert.equal(a.calls[0][0].url,'sales/hold');
+  assert.deepEqual(JSON.parse(a.calls[0][0].data),payload);
+  a.calls[0][1]({type:'success',data:{_id:'hold-1'}});
+  assert.deepEqual(a.journal.pending().map(e=>e.id),['request-1']);
+ }finally{a.dom.window.close();}
+});

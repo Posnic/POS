@@ -23,7 +23,7 @@
     function entries() { return PosnicPro.sales.submissionJournal().pending(); }
     function identity(entry) { return entry.owner + ':' + entry.id; }
     function current(entry) {
-        return entries().some(function (saved) { return saved.id === entry.id && saved.owner === entry.owner; });
+        return entries().some(function (saved) { return saved.id === entry.id && saved.owner === entry.owner && saved.operation === entry.operation; });
     }
     function refresh() {
         var button = document.getElementById('desktop-pending-orders');
@@ -43,12 +43,15 @@
         if (busy.has(key) || PosnicPro.sales.submissionInProgress) return;
         try {
             if (!current(entry)) throw new Error(t('lang_submission_original_account','Sign in to the original account and branch to retry this order.'));
-            var params = {url:'sales', data:JSON.stringify(entry.payload)};
+            var holding = entry.operation === 'hold';
+            var params = {url:holding ? 'sales/hold' : 'sales', data:JSON.stringify(entry.payload)};
             PosnicPro.sales.guardDiscountApproval(params, function () {
                 try {
                     // The account may have changed while approval was open.
                     if (!current(entry) || busy.has(key)) return;
-                    PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
+                    var journal = PosnicPro.sales.submissionJournal();
+                    var saved = holding ? journal.saveHold(JSON.parse(params.data)) : journal.save(JSON.parse(params.data));
+                    if (saved.state !== 'pending') return;
                     busy.add(key); render();
                     PosnicPro.post(params, function (response) {
                         try {
@@ -125,7 +128,9 @@
             if (!saved.length) dialog.appendChild(text('lang_no_pending_submissions','No pending submissions.','p'));
             saved.forEach(function(entry){
                 var section=node('section',undefined,'border rounded p-3 mb-3');
-                if (entry.payload.table_number) {
+                if (entry.operation === 'hold') {
+                    section.appendChild(text('lang_hold_sale','Hold Sale','h5'));
+                } else if (entry.payload.table_number) {
                     var table=node('h5');
                     table.append(text('lang_table','Table','span'),' ',node('bdi',entry.payload.table_number));
                     section.appendChild(table);

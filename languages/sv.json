@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Skärmen är frånkopplad",
   "lang_display_wait": "Kontrollera totalen med kassören.",
   "lang_display_latest": "Senaste ändringen",
-  "lang_display_due": "Att betala"
+  "lang_display_due": "Att betala",
+  "lang_hold_empty": "Inga parkerade köp.",
+  "lang_hold_load_failed": "Listan kunde inte läsas in. Uppdatera den.",
+  "lang_hold_reserve": "Reservera varor utan betalning. Fortsätt från parkerade köp.",
+  "lang_hold_saved": "Köpet parkerat",
+  "lang_hold_unpaid": "Ingen betalning mottagen",
+  "lang_hold_retry": "Parkera på nytt",
+  "lang_hold_unknown": "Okänd status. Försök parkera detta köp igen före nästa köp."
 }

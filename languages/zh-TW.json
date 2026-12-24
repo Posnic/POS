@@ -6289,5 +6289,12 @@
   "lang_display_offline": "螢幕已中斷連線",
   "lang_display_wait": "請與收銀員確認總金額。",
   "lang_display_latest": "上次變更",
-  "lang_display_due": "應付總額"
+  "lang_display_due": "應付總額",
+  "lang_hold_empty": "目前沒有掛單。",
+  "lang_hold_load_failed": "無法載入清單，請重新整理。",
+  "lang_hold_reserve": "預留商品，暫不收款。可從掛單清單繼續。",
+  "lang_hold_saved": "已掛單",
+  "lang_hold_unpaid": "未收款",
+  "lang_hold_retry": "重試掛單",
+  "lang_hold_unknown": "掛單狀態不明。開始下一筆交易前，請重試本筆掛單。"
 }

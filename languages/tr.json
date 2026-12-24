@@ -6289,5 +6289,12 @@
   "lang_display_offline": "Ekran bağlantısı kesildi",
   "lang_display_wait": "Toplamı kasiyerle kontrol edin.",
   "lang_display_latest": "Son değişiklik",
-  "lang_display_due": "Ödenecek tutar"
+  "lang_display_due": "Ödenecek tutar",
+  "lang_hold_empty": "Bekleyen satış yok.",
+  "lang_hold_load_failed": "Liste yüklenemedi. Listeyi yenileyin.",
+  "lang_hold_reserve": "Ödeme almadan ürünleri ayırın. Bekleyen satışlardan devam edin.",
+  "lang_hold_saved": "Satış beklemede",
+  "lang_hold_unpaid": "Ödeme alınmadı",
+  "lang_hold_retry": "Tekrar beklemeye al",
+  "lang_hold_unknown": "Durum bilinmiyor. Yeni satıştan önce bu satışı tekrar beklemeye almayı deneyin."
 }

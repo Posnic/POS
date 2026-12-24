@@ -6106,5 +6106,12 @@
   "lang_display_offline": "Display disconnected",
   "lang_display_wait": "Please check the total with your cashier.",
   "lang_display_latest": "Last change",
-  "lang_display_due": "Total due"
+  "lang_display_due": "Total due",
+  "lang_hold_empty": "No parked sales.",
+  "lang_hold_load_failed": "Unable to load parked sales. Try Refresh.",
+  "lang_hold_reserve": "Reserve stock now. No payment will be taken. Resume from Parked.",
+  "lang_hold_saved": "Sale held",
+  "lang_hold_unpaid": "No payment taken",
+  "lang_hold_retry": "Retry same hold",
+  "lang_hold_unknown": "Hold status unknown. Retry this hold before starting another sale."
 }

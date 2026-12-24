@@ -6367,5 +6367,12 @@
   "lang_display_offline": "Skrini imetenganishwa",
   "lang_display_wait": "Thibitisha jumla na keshia.",
   "lang_display_latest": "Badiliko la mwisho",
-  "lang_display_due": "Jumla ya kulipa"
+  "lang_display_due": "Jumla ya kulipa",
+  "lang_hold_empty": "Hakuna mauzo yanayosubiri.",
+  "lang_hold_load_failed": "Orodha haikupakiwa. Ipakie tena.",
+  "lang_hold_reserve": "Tenga bidhaa bila kupokea malipo. Endelea kutoka mauzo yanayosubiri.",
+  "lang_hold_saved": "Mauzo yanasubiri",
+  "lang_hold_unpaid": "Hakuna malipo yaliyopokelewa",
+  "lang_hold_retry": "Jaribu kusitisha tena",
+  "lang_hold_unknown": "Hali haijulikani. Jaribu kusitisha tena mauzo haya kabla ya kuanza mengine."
 }

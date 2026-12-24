@@ -6286,5 +6286,12 @@
   "lang_display_offline": "Displej odpojený",
   "lang_display_wait": "Overte sumu s pokladníkom.",
   "lang_display_latest": "Posledná zmena",
-  "lang_display_due": "Na úhradu"
+  "lang_display_due": "Na úhradu",
+  "lang_hold_empty": "Žiadne odložené predaje.",
+  "lang_hold_load_failed": "Zoznam sa nepodarilo načítať. Obnovte ho.",
+  "lang_hold_reserve": "Rezervujte tovar bez platby. Pokračujte z odložených predajov.",
+  "lang_hold_saved": "Predaj odložený",
+  "lang_hold_unpaid": "Bez platby",
+  "lang_hold_retry": "Znova odložiť",
+  "lang_hold_unknown": "Stav neznámy. Pred ďalším predajom skúste tento predaj znova odložiť."
 }
