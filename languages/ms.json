@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Cawangan terdahulu tidak tersedia. Pilih yang lain.",
+  "lang_login_branches_loading": "Memuatkan...",
+  "lang_login_branches_retry": "Tidak dapat memuatkan cawangan - cuba lagi.",
+  "lang_login_no_branches": "Tiada cawangan tersedia. Minta akses daripada pentadbir dan muat semula halaman.",
   "lang_sales_save_quick_items": "Simpan item bernama jualan pantas selepas bayaran",
   "lang_sales_save_quick_items_hint": "Dimatikan secara lalai. Nama baharu sahaja selepas bayaran penuh.",
   "lang_sl_box": "Bingkai",

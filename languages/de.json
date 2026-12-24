@@ -1,4 +1,8 @@
 {
+  "lang_login_branch_unavailable": "Die bisherige Filiale ist nicht verfügbar. Wählen Sie eine andere.",
+  "lang_login_branches_loading": "Wird geladen…",
+  "lang_login_branches_retry": "Filialen konnten nicht geladen werden - bitte erneut versuchen.",
+  "lang_login_no_branches": "Keine Filiale verfügbar. Bitten Sie die Administration um Zugriff und aktualisieren Sie die Seite.",
   "lang_sales_save_quick_items": "Benannte Schnellverkaufsartikel nach Zahlung speichern",
   "lang_sales_save_quick_items_hint": "Standardmäßig aus. Nur neue Namen nach vollständiger Zahlung.",
   "lang_sl_box": "Rahmen",
