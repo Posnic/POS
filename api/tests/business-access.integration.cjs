@@ -43,6 +43,7 @@ before(async () => {
     req.db = db;
     next();
   });
+  delete process.env.POSNIC_OWNER_V1;
   app.use('/api/business/v1', require('../src/routes/business-access.routes'));
   app.get(
     '/pos-only',
@@ -2114,4 +2115,24 @@ test('receipts opt-in, tied dates, branch restrictions, details and returned sto
   await get(orders, 403);
 
   assert.doesNotMatch(JSON.stringify(detail), /DO-NOT-SEND/);
+});
+
+test('disabled owner pilot hides discovery and rejects even authenticated reads and writes', async () => {
+  const f = await fixture();
+  const value = await grant(f);
+  const headers = {
+    'x-forwarded-proto': 'https',
+    authorization: 'Bearer ' + value.token,
+    'content-type': 'application/json',
+  };
+  const root = base + '/api/business/v1';
+  const discovery = await fetch(root + '/discovery?owner=1&insights=1', { headers });
+  assert.equal(discovery.status, 200);
+  const info = await discovery.json();
+  assert.equal(info.owner, undefined);
+  assert.equal(info.insightReporting, 'bounded-insights-v1');
+  assert.equal((await fetch(root + '/owner/v1/summary', { headers })).status, 404);
+  const result = await fetch(root + '/owner/v1/transfers', { method: 'POST', headers, body: '{}' });
+  assert.equal(result.status, 404);
+  assert.equal(await db.collection('owner_transfers').countDocuments({ license: f.license }), 0);
 });
