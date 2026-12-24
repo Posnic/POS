@@ -63,9 +63,17 @@ module.exports=async page=>{
    await page.type(input,term);
    await key('ArrowDown');
    assert.equal(await page.evaluate(()=>document.activeElement.dataset.code),code);
+   if(code==='ta'){
+     await page.hover('#themelink');
+     await pause(300);
+   }
    await enter(code);
    await pause(500);
    await capture('chosen-'+code);
+   assert.ok(await page.evaluate(()=>Array.from(document.querySelectorAll('.topbar [data-toggle="tooltip"][aria-describedby]')).every(el=>{
+     const tip=document.getElementById(el.getAttribute('aria-describedby'));
+     return !tip?.classList.contains('show') || tip.querySelector('.tooltip-inner')?.textContent===el.getAttribute('data-original-title');
+   })),'Visible toolbar tooltips follow the selected language');
    assert.ok(await page.evaluate(()=>{
      const tools=['#header_branch_button','#profilelink','#themelink','#languagelink']
        .map(q=>document.querySelector(q).getBoundingClientRect().top);

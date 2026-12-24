@@ -889,7 +889,12 @@ $('#change_language').on('click', 'a', function () {
     var code = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/.test(nav_id) ? nav_id
         : (/^([a-z]{2})_/.test(nav_id) ? nav_id.slice(0, 2) : 'en');
     document.getElementById('languagelink').focus();
-    PosnicPro.i18n.change(code).then(function () { posnicLanguageStyling(code); });
+    PosnicPro.i18n.change(code).then(function () {
+        posnicLanguageStyling(code);
+        // Switching direction can move a toolbar control under a stationary
+        // pointer. Bootstrap caches the displayed title until mouseleave.
+        if ($.fn.tooltip) $('.topbar [data-toggle="tooltip"][aria-describedby]').tooltip('hide');
+    });
 });
 jQuery(document).ready(function () {
     console.log('WORKING');
