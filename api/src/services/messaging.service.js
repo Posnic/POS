@@ -175,15 +175,22 @@ class MessagingService {
 
   // A default points at a template on this sender, never another installation.
   async setReceiptDefault(branchId, id, enabled) {
+    const asKey = (value) => {
+      if (value instanceof ObjectId) return value.toHexString();
+      if (typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)) return value.toLowerCase();
+      throw new TypeError('Invalid receipt default identifier');
+    };
+    const branchKey = asKey(branchId);
+    const templateKey = asKey(id);
     const db = await BaseModel.getDb();
-    const filter = { license: BaseModel.license, branch_id: oid(branchId) };
+    const filter = { license: BaseModel.license, branch_id: new ObjectId(branchKey) };
     const key = 'whatsapp_receipt_template_id';
     const now = new Date();
     if (!enabled) {
       await db
         .collection('messaging_settings')
         .updateOne(
-          { ...filter, [key]: String(id) },
+          { ...filter, [key]: templateKey },
           { $unset: { [key]: '' }, $set: { updated_date: now } }
         );
       return;
@@ -192,7 +199,7 @@ class MessagingService {
       .collection('messaging_settings')
       .updateOne(
         filter,
-        { $set: { [key]: String(id), updated_date: now }, $setOnInsert: { created_date: now } },
+        { $set: { [key]: templateKey, updated_date: now }, $setOnInsert: { created_date: now } },
         { upsert: true }
       );
   }
