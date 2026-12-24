@@ -300,6 +300,8 @@ function classifyGap(question, intent) {
     require('./ai-assist-report-language').salesHours(question)?.intent === intent
   )
     return null;
+  if (intent === 'sales' && require('./ai-assist-report-language').salesActivity(question))
+    return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
   if (intent === 'receipt_average' && require('./ai-assist-report-language').receiptHours(question))
     return null;

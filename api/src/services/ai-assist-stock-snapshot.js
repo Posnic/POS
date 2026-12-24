@@ -222,6 +222,16 @@ function quantityPattern(subject, { zeroStock, negativeStock, depletedStock }, t
 const tamilPresence = ' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
 const quantityPatterns = [
   quantityPattern(
+    '(?:what|which) (?:items|products|skus) (?:have|with) ',
+    { zeroStock: '(?:exactly )?(?:zero|0) (?:stock|units)(?: left| on hand)?' },
+    '(?: right now| now| today)?'
+  ),
+  quantityPattern(
+    '(?:अभी |वर्तमान में )?',
+    { zeroStock: '(?:ठीक )?(?:शून्य|जीरो|0) (?:स्टॉक|स्टाक)' },
+    ' वाले (?:आइटम|उत्पाद|प्रोडक्ट्स) (?:कौन से हैं|दिखाओ|बताओ)'
+  ),
+  quantityPattern(
     '(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?' +
       '(?:இப்போதைக்கு |தற்போது |இப்போது |இப்போ )?(?:சரியாக )?(?:ஸ்டாக்|ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பு|கையிருப்பில்|இருப்பில்) ',
     {
@@ -253,7 +263,8 @@ const quantityPatterns = [
   quantityPattern(
     '¿?qué (?:productos|artículos) ',
     {
-      zeroStock: 'tienen (?:(?:exactamente )?(?:cero|0) unidades en stock|stock cero)',
+      zeroStock:
+        'tienen (?:(?:exactamente )?(?:cero|0) (?:unidades en stock|existencias)|stock cero)',
       negativeStock: 'tienen (?:existencias negativas|stock negativo)',
       depletedStock: 'están (?:agotados|sin stock)',
     },
@@ -262,7 +273,8 @@ const quantityPatterns = [
   quantityPattern(
     'quais (?:produtos|itens) ',
     {
-      zeroStock: '(?:estão com|têm) estoque (?:zerado|zero)',
+      zeroStock:
+        '(?:estão com|têm) (?:estoque (?:zerado|zero)|(?:exatamente )?(?:zero|0) no estoque)',
       negativeStock: '(?:estão com|têm) estoque negativo',
       depletedStock: 'estão (?:sem estoque|esgotados)',
     },
@@ -313,6 +325,11 @@ function snapshot(question) {
     .replace(/[.!?]+$/u, '')
     .replace(/\s+/gu, ' ')
     .trim();
+  const reorder =
+    /^(?:अभी |वर्तमान में )?(?:अपने )?(?:नए आदेश के थ्रेशहोल्ड|रीऑर्डर (?:लेवल|पॉइंट)) (पर या उससे नीचे|पर या उसके नीचे|से नीचे|से कम) वाले (?:उत्पाद|आइटम|प्रोडक्ट्स) (?:कौन से हैं|दिखाओ|बताओ)$/u.exec(
+      text
+    );
+  if (reorder) return { below: !reorder[1].includes('या') };
   const hindi =
     /^(?:अभी )?जिन (?:उत्पादों|आइटम्स|वस्तुओं) का स्टॉक रीऑर्डर (?:लेवल|पॉइंट) (पर या उससे नीचे|से नीचे|से कम) है,? उनकी (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(
       text

@@ -460,9 +460,13 @@ class DashboardModel extends BaseModel {
     return result.total;
   }
 
-  async getDashboardBestSellingProductsModel(data, fullRanking = false, category) {
+  async getDashboardBestSellingProductsModel(data, fullRanking = false, category, product) {
     try {
       const salesCollection = await this.getCollection('sales');
+      // Only the recorded SKU or name counts. Catalog edits and a reused
+      // SKU must not silently combine distinct receipt identities.
+      const exact =
+        product && new RegExp('^' + product.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$', 'i');
       const fromTimestamp = fullRanking
         ? data.starting_date
         : BaseModel.startingDate(data.starting_date, this.timeZone);
@@ -507,6 +511,7 @@ class DashboardModel extends BaseModel {
             sku: { $ifNull: ['$items.item_sku', ''] },
           },
         },
+        ...(exact ? [{ $match: { $or: [{ name: exact }, { sku: exact }] } }] : []),
         {
           $group: {
             _id: {
