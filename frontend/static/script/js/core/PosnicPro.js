@@ -1484,6 +1484,11 @@ PosnicPro = {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
         });
         if (!spec) { fallback(); return; }
+        var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
+        function unavailable() {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+        }
+        if (register && !register.listReady?.()) { unavailable(); return; }
         var $table = $(spec.table);
         var $per = $(spec.per);
         var total = parseInt($table.data('total'), 10) || 0;
@@ -1510,16 +1515,19 @@ PosnicPro = {
         };
         var failsafe = setTimeout(restore, 25000);
         loader.call(owner);
+        // Register exports must finish against the same selection and response.
+        var registerRequest = register && register.listRequest;
         var waited = 0;
         var t = setInterval(function () {
             waited += 300;
             var busy = $(cfg.root).find('.loadingSpinner').length > 0;
             var n = $table.children('tbody').children('tr').not('.explode').length;
-            if (waited > 20000) {
+            if (waited > 20000 || (register && (register.listRequest !== registerRequest ||
+                (!busy && !register.listReady?.())))) {
                 clearInterval(t);
                 clearTimeout(failsafe);
                 restore();
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
+                unavailable();
                 return;
             }
             if (!busy && n >= total) {
