@@ -129,7 +129,7 @@ class ConnectorSupervisor {
       const file = this._configFile(name);
       if (!fs.existsSync(file)) return null;
       const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (cfg.enabled !== true || !cfg.token) return null;
+      if (cfg.settings?.binding?.extensionId || cfg.enabled !== true || !cfg.token) return null;
       return cfg;
     } catch (err) {
       this.log(`[connector:${name}] invalid config: ${err.message}`);

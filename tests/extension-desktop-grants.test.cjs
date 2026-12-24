@@ -43,7 +43,10 @@ test('session uses only the encrypted local record, and rotation invalidates pri
   assert.equal(resolved.secret.toString('hex'), f.settings.deviceSecret);
   for (const field of Object.keys(f.binding))
     await assert.rejects(grants.resolve(f.db, { ...f.binding, [field]: 'other' }));
-  const next = await grants.enroll({ ...f, settings: { deviceSecret: 'f'.repeat(64) } });
+  const next = await grants.enroll({
+    ...f,
+    settings: { deviceSecret: 'f'.repeat(64) },
+  });
   assert.equal(first.config(), null);
   first.revoke();
   assert.equal((await grants.resolve(f.db, f.binding)).secret.toString('hex'), 'f'.repeat(64));
@@ -68,7 +71,77 @@ test('no plaintext fallback when OS protection is unavailable', async () => {
   const f = fixture();
   await assert.rejects(grants.enroll({ ...f, storage: null }));
   await assert.rejects(
-    grants.enroll({ ...f, storage: { ...f.storage, getSelectedStorageBackend: () => 'basic_text' } }),
+    grants.enroll({
+      ...f,
+      storage: { ...f.storage, getSelectedStorageBackend: () => 'basic_text' },
+    }),
   );
   assert.equal(f.records.size, 0);
+});
+
+test('upgrade retires only verified legacy credentials and resumes after interruption', async (t) => {
+  const fs = require('node:fs'),
+    path = require('node:path');
+  const { retireLegacy } = require('../src/extension-desktop-connector');
+  const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'migration-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const root = path.join(profile, 'connector-runtime');
+  fs.mkdirSync(root);
+  const name = 'example',
+    config = path.join(root, name + '.config.json'),
+    secretFile = path.join(root, name + '.transport-secret'),
+    list = path.join(profile, 'extension-connectors.json');
+  const f = fixture(),
+    { binding, settings, port } = f;
+  const input = { ...f, profile, name };
+  const records = f.db.collection('extension_desktop_grants');
+  records.updateOne = async (query, change) => records.replaceOne(query, change.$setOnInsert);
+  f.db.collection = () => records;
+  const original = JSON.stringify({
+    enabled: true,
+    token: 'posnic_' + settings.deviceSecret,
+    settings: { ...settings, localPort: port, binding },
+  });
+  const grant = {
+    ...binding,
+    enabled: true,
+    secretFile,
+    endpoint: 'http://127.0.0.1:' + port + '/v1/requests',
+  };
+  const other = {
+    ...grant,
+    extensionId: 'example.other',
+    secretFile: secretFile + '.other',
+  };
+  fs.writeFileSync(config, original);
+  fs.writeFileSync(secretFile, Buffer.from(settings.deviceSecret, 'hex'));
+  fs.writeFileSync(list, JSON.stringify([grant, other]));
+  await assert.rejects(retireLegacy({ ...input, binding: { ...binding, license: 'another' } }));
+  fs.writeFileSync(list, JSON.stringify([grant, { ...other, secretFile }]));
+  await assert.rejects(retireLegacy(input));
+  assert.equal(fs.readFileSync(config, 'utf8'), original);
+  assert.equal(f.records.size, 0);
+  fs.writeFileSync(list, JSON.stringify([grant, other]));
+  await assert.rejects(
+    retireLegacy({
+      ...input,
+      storage: {
+        ...f.storage,
+        decryptString: () => {
+          throw Error('locked');
+        },
+      },
+    }),
+  );
+  assert.equal(fs.readFileSync(secretFile, 'hex'), settings.deviceSecret);
+  assert.equal(fs.readFileSync(config, 'utf8'), original);
+  assert.ok(!JSON.stringify([...f.records]).includes(settings.deviceSecret));
+  await retireLegacy(input);
+  assert.deepEqual(JSON.parse(fs.readFileSync(list)), [other]);
+  assert.equal(fs.statSync(secretFile).size, 0);
+  assert.equal(JSON.parse(fs.readFileSync(config)).managedBy, 'extension');
+  fs.writeFileSync(config, original);
+  await retireLegacy(input);
+  await retireLegacy(input);
+  assert.ok(!fs.readFileSync(config, 'utf8').includes(settings.deviceSecret));
 });

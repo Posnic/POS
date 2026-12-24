@@ -13,11 +13,18 @@ function storageReady(storage) {
 }
 async function enroll({ db, storage, binding, settings, port }) {
   storageReady(storage);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[a-f0-9]{64}$/.test(settings.deviceSecret))
+  if (
+    !Number.isInteger(port) ||
+    port < 1024 ||
+    port > 65535 ||
+    !/^[a-f0-9]{64}$/.test(settings.deviceSecret)
+  )
     throw Error('Invalid desktop grant');
   const _id = identity(binding);
   const revision = crypto.randomUUID();
-  const payload = storage.encryptString(JSON.stringify({ _id, revision, settings })).toString('base64');
+  const payload = storage
+    .encryptString(JSON.stringify({ _id, revision, settings }))
+    .toString('base64');
   const collection = db.collection('extension_desktop_grants');
   await collection.replaceOne({ _id }, { _id, revision, payload }, { upsert: true });
   function unlock(record) {

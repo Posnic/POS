@@ -69,7 +69,10 @@ async function provision({ cloud, identity, extensionId, packageDigest, branchId
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
-    headers: { authorization: 'Bearer ' + cloud.deviceToken, 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer ' + cloud.deviceToken,
+      'content-type': 'application/json',
+    },
     body: JSON.stringify({ extensionId, packageDigest, branchId }),
   });
   if (!response.ok) fail('extension_desktop_setup_unavailable');
@@ -92,6 +95,87 @@ async function provision({ cloud, identity, extensionId, packageDigest, branchId
     fail('extension_desktop_setup_scope_mismatch');
   return result;
 }
+// Retire only the old Desktop-generated files belonging to this installation.
+// Keep the config until last so an interrupted migration can safely resume.
+async function retireLegacy({ profile, name, binding, db, storage }) {
+  const invalid = () => fail('extension_desktop_migration_required');
+  if (!/^[a-z][a-z0-9-]{1,40}$/.test(name)) invalid();
+  const root = path.join(profile, 'connector-runtime');
+  if (fs.lstatSync(root).isSymbolicLink()) invalid();
+  const config = path.join(root, name + '.config.json');
+  const secret = path.join(root, name + '.transport-secret');
+  const list = path.join(profile, 'extension-connectors.json');
+  function read(file) {
+    try {
+      const info = fs.lstatSync(file);
+      if (!info.isFile() || info.nlink !== 1 || info.size > 1048576) invalid();
+      return fs.readFileSync(file);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    }
+  }
+  const raw = read(config);
+  const prior = JSON.parse(raw?.toString() || 'null');
+  const key = read(secret);
+  if (!prior?.token && !prior?.settings && !key?.length) return;
+  const old = prior?.settings;
+  const scope = old?.binding;
+  if (
+    !scope ||
+    prior.enabled !== true ||
+    scope.extensionId !== binding.extensionId ||
+    scope.license !== binding.license ||
+    scope.branchId !== binding.branchId ||
+    !/^[a-f0-9]{64}$/.test(scope.packageDigest) ||
+    !/^[a-f0-9]{64}$/.test(old.deviceSecret) ||
+    prior.token !== 'posnic_' + old.deviceSecret ||
+    !Number.isInteger(old.localPort) ||
+    !key ||
+    (key.length && key.toString('hex') !== old.deviceSecret)
+  )
+    invalid();
+  const original = read(list);
+  const entries = JSON.parse(original?.toString() || 'null');
+  if (!Array.isArray(entries)) invalid();
+  const related = entries.filter(
+    (g) =>
+      g.extensionId === scope.extensionId && g.license === scope.license && g.branchId === scope.branchId,
+  );
+  const match = related[0];
+  const other = entries.filter((g) => g !== match);
+  if (
+    related.length > 1 ||
+    (match &&
+      (match.enabled !== true ||
+        match.packageDigest !== scope.packageDigest ||
+        match.endpoint !== 'http://127.0.0.1:' + old.localPort + '/v1/requests' ||
+        path.resolve(match.secretFile) !== path.resolve(secret))) ||
+    other.some(
+      (g) => !g.secretFile || path.resolve(g.secretFile).toLowerCase() === path.resolve(secret).toLowerCase(),
+    )
+  )
+    invalid();
+  const collection = db.collection('extension_desktop_grants');
+  const _id = 'retired-' + crypto.createHash('sha256').update(raw).digest('hex');
+  if (match && key.length) {
+    const text = JSON.stringify({ config: prior, grant: match });
+    const payload = storage.encryptString(text).toString('base64');
+    await collection.updateOne({ _id }, { $setOnInsert: { payload } }, { upsert: true });
+  }
+  const saved = await collection.findOne({ _id });
+  if (
+    !saved ||
+    JSON.stringify(JSON.parse(storage.decryptString(Buffer.from(saved.payload, 'base64'))).config) !==
+      JSON.stringify(prior)
+  )
+    invalid();
+  if (!read(config)?.equals(raw) || !read(list)?.equals(original) || !read(secret)?.equals(key)) invalid();
+  if (match) atomicWrite(list, JSON.stringify(other));
+  if (key.length) atomicWrite(secret, Buffer.alloc(0));
+  atomicWrite(config, JSON.stringify({ enabled: true, managedBy: 'extension' }));
+}
+
 async function prepare({ profile, db, descriptors, publicKey, storage, register, fetcher = fetch }) {
   const outcomes = [];
   for (const descriptor of descriptors) {
@@ -101,7 +185,11 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
     try {
       const installs = await db
         .collection('extension_installations')
-        .find({ extensionId: descriptor.id, packageDigest: descriptor.packageDigest, enabled: true })
+        .find({
+          extensionId: descriptor.id,
+          packageDigest: descriptor.packageDigest,
+          enabled: true,
+        })
         .toArray();
       if (!installs.length) continue;
       // A connector is configured for exactly one branch; never guess among shops.
@@ -192,7 +280,13 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
         settings,
         port,
       });
-      register(name, grant);
+      try {
+        await retireLegacy({ profile, name, binding, db, storage });
+        register(name, grant);
+      } catch (error) {
+        grant.revoke();
+        throw error;
+      }
       outcomes.push({ id: descriptor.id, state: 'ready' });
     } catch (error) {
       outcomes.push({
@@ -207,4 +301,11 @@ async function prepare({ profile, db, descriptors, publicKey, storage, register,
   atomicWrite(path.join(profile, 'extension-desktop-status.json'), JSON.stringify(outcomes));
   return outcomes;
 }
-module.exports = { declaration, stage, provision, prepare, atomicWrite };
+module.exports = {
+  declaration,
+  stage,
+  provision,
+  prepare,
+  atomicWrite,
+  retireLegacy,
+};
