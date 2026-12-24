@@ -3388,9 +3388,6 @@
   "The live voice service did not answer": [
     "src/services/ai.service.js"
   ],
-  "The operation needs recovery. Do not submit another payment.": [
-    "src/routes/extensions.routes.js"
-  ],
   "The order stands": [
     "src/repositories/sale.repository.js"
   ],
@@ -3507,6 +3504,9 @@
     "src/services/ask-posnic-routing.js"
   ],
   "This API key has been deactivated.": [
+    "src/middleware/api-key.js"
+  ],
+  "This API key is restricted to its approved endpoint.": [
     "src/middleware/api-key.js"
   ],
   "This Branch details already exist in our system": [
@@ -3936,6 +3936,9 @@
   ],
   "Use the latest return request in this chat.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Use the marketplace extension to record the refund and physical return separately.": [
+    "src/repositories/sale.repository.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"
