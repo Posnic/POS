@@ -478,7 +478,9 @@
             ' style="text-align:' +
             (i ? 'right' : 'left') +
             ';padding:2px;overflow-wrap:anywhere' +
-            (i && tag === 'td' ? ';font-size:92%;font-variant-numeric:tabular-nums' : '') +
+            (i && tag === 'td'
+              ? ';font-size:90%!important;padding:2px 0!important;white-space:normal!important;font-variant-numeric:tabular-nums'
+              : '') +
             '">' +
             cell +
             '</' +
