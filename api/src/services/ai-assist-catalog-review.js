@@ -551,6 +551,13 @@ async function fromChat(req, question, preferences, intent) {
     locale,
     gaps
   );
+  if (intent === 'zero_stock')
+    require('./ai-assist-inventory-guide').localizeCount(
+      response,
+      locale,
+      'zero',
+      response.presentation.stockCount
+    );
   response.catalog_branch = String(req.tenantContext.branchId);
   return saveReply(req, question, response);
 }

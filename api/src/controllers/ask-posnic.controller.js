@@ -1962,20 +1962,31 @@ class AskPosnicController {
       if (platform.capabilityAllowed(preferences, 'help', req.user)) {
         const directory = require('../services/assist-directory');
         const answer = await directory.answer(req, question);
-        if (answer) {
+        const guide =
+          !answer && req.assistAccess.cloud === false && req.assistAccess.state === 'community'
+            ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
+                question,
+                preferences.response_language,
+                req.body?.client
+              )
+            : undefined;
+        if (answer || guide) {
           const conversation_id = await platform.saveMessage(
             req,
             req.body.conversation_id,
             'user',
             { question }
           );
-          const localized = await require('../services/ai-assist-feature-guides').localized(
-            req,
-            question,
-            preferences,
-            answer
-          );
+          const localized =
+            guide ||
+            (await require('../services/ai-assist-feature-guides').localized(
+              req,
+              question,
+              preferences,
+              answer
+            ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
+          if (guide) data.cloud_offer = 'signup';
           if (answer === directory.supportGuide) data.tool = 'support';
           await platform.saveMessage(req, conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });
@@ -2620,7 +2631,20 @@ class AskPosnicController {
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const rankingScope =
-        intent === 'top_items' && (rankingHours || language.quantityLeaderScope(question));
+        intent === 'top_items' &&
+        (rankingHours ||
+          language.receiptProduct(question) ||
+          language.quantityLeaderScope(question));
+      if (
+        req.assistAccess.cloud &&
+        !followup.clarification &&
+        !rankingScope &&
+        language.unresolvedQuantity(question) &&
+        ['sales', 'recorded_total', 'unknown', 'top_items'].includes(intent)
+      ) {
+        followup.clarification =
+          'I can count one item at this outlet. Give me its receipt name or SKU and a period, such as “How many Tea did we sell today?”';
+      }
       const stockWindow = require('../services/ai-assist-stock-window');
       const requestedHours =
         followup.stockHours ||
@@ -3056,6 +3080,18 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer && (rankingScope?.product || language.salesActivity(question))) {
+          const instruction = rankingScope?.product
+            ? 'Open Sales History, filter by date and check receipt quantities for “' +
+              rankingScope.product +
+              '”.'
+            : 'Open Sales History and filter by date to see the sales recorded at this outlet.';
+          data.answer =
+            instruction +
+            (data.cloud_offer === 'renew'
+              ? '\nRenew Posnic Cloud for live reports in chat.'
+              : '\nLive reports in chat require Posnic Cloud.');
+        }
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
@@ -3067,7 +3103,8 @@ class AskPosnicController {
           data: null,
         });
       if (followup.rankingDownload) {
-        const { scope, period, ranking_export, ranking_category, ranking_hours } = previous;
+        const { scope, period, ranking_export, ranking_category, ranking_product, ranking_hours } =
+          previous;
         if (!ranking_export)
           return res.status(409).json({
             type: 'error',
@@ -3079,6 +3116,7 @@ class AskPosnicController {
           from: scope.from,
           to: scope.to,
           category: ranking_category,
+          product: ranking_product,
           check: ranking_export.check,
         });
         if (verified.status)
@@ -3092,6 +3130,7 @@ class AskPosnicController {
           scope,
           ranking_export,
           ...(ranking_category ? { ranking_category } : {}),
+          ...(ranking_product ? { ranking_product } : {}),
           ...(ranking_hours ? { ranking_hours } : {}),
           ...(previous.presentation ? { presentation: previous.presentation } : {}),
           ...(previous.presentations ? { presentations: previous.presentations } : {}),
@@ -3611,6 +3650,17 @@ class AskPosnicController {
           conversation_id: conversationId,
           scope: { branch_id: String(model.branchId), as_of: new Date().toISOString() },
         };
+        const locale = require('../services/ai-assist-valuation-language').language(
+          question,
+          preferences.response_language,
+          req.body?.client
+        );
+        require('../services/ai-assist-inventory-guide').localizeCount(
+          data,
+          locale,
+          snapshot?.exact ? 'exact' : snapshot?.below ? 'below' : 'low',
+          data.presentation.stats[0][1]
+        );
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
@@ -4479,15 +4529,16 @@ class AskPosnicController {
           data: null,
         });
       if (ranking.intents.includes(intent)) {
-        const category =
-          intent === 'top_items'
-            ? rankingScope?.category ||
-              (followup.intent === 'top_items' &&
-              followup.period &&
-              previous?.scope?.branch_id === String(model.branchId)
-                ? previous.ranking_category
-                : undefined)
+        const priorRanking =
+          intent === 'top_items' &&
+          !rankingScope &&
+          followup.intent === 'top_items' &&
+          followup.period &&
+          previous?.scope?.branch_id === String(model.branchId)
+            ? previous
             : undefined;
+        const category = rankingScope?.category || priorRanking?.ranking_category;
+        const product = rankingScope?.product || priorRanking?.ranking_product;
         const selectedPeriod = stockHours
           ? stockWindow.label(filtered, model.timeZone, range.partial)
           : period;
@@ -4497,7 +4548,8 @@ class AskPosnicController {
           intent,
           selectedPeriod,
           category,
-          Boolean(stockHours)
+          Boolean(stockHours),
+          product
         );
         const data = {
           intent,
