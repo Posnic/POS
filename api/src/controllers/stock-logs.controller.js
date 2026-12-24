@@ -108,7 +108,8 @@ class StockLogController extends BaseController {
 
       // Apply MongoDateFilter to add string_date field (mirrors PHP base.php MongoDateFilter)
       if (result.data && result.data.list) {
-        result.data.list = this.mongoDateFilter(result.data.list);
+        const labelled = await require('../services/stock-movement-labels')(req, result.data.list);
+        result.data.list = this.mongoDateFilter(labelled);
 
         // Convert date fields to MongoDB extended JSON format to match PHP
         result.data.list = result.data.list.map((item) => {
