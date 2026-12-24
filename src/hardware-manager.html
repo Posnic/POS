@@ -401,7 +401,9 @@
                             <button type="button" onclick="rpLoadPrinters()">Reload printers</button></div>
                         <div id="rpPrinterList"><p class="printer-note">Loading printers…</p></div>
                         <div class="printer-actions"><button class="btn btn-primary" onclick="rpSave()">Save settings</button>
-                            <button id="rpTestBtn" onclick="rpTestPrint()">Print test receipt</button>
+                            <button id="rpTestBtn" onclick="rpTestPrint()">Test printer text</button>
+                            <button id="rpRasterTestBtn" onclick="rpTestPrint(true)">Test image print</button>
+                            <span class="printer-note">One test slip on the first selected roll. Compare the digits with Receipt Design → Print sample.</span>
                             <span id="rpSummary" role="status" class="printer-note"></span></div>
                     </div>
                     <div class="printer-health-strip"><span id="printerHealthSummary" role="status">Checking print service…</span><button type="button" onclick="showPrinterPanel(2, true)">View diagnostics</button></div>
@@ -2291,15 +2293,8 @@
          * does not load the till's scripts - and the point is to prove the
          * printer and the width before a customer is waiting.
          */
-        /*
-         * A sample receipt through the same path a real sale takes.
-         *
-         * Sales print as ESC/POS on the desktop, so a test that sent HTML
-         * would prove nothing about them. The figures below are chosen to be
-         * awkward on purpose: a name longer than the paper, an amount at the
-         * widest it gets, and a total that has to stay hard right.
-         */
-        async function rpTestPrint() {
+        // Compare native and raster output independently of the saved sale design.
+        async function rpTestPrint(graphic = false) {
             /* Test the first ticked printer on its own paper. Testing all of
                them would spend a sheet per printer to answer one question,
                which is whether this machine can reach a printer at all. */
@@ -2323,38 +2318,40 @@
             const now = new Date();
             const sale = {
                 storeName: 'TEST RECEIPT',
-                storeAddress: width + 'mm roll \u00b7 ' + (width === '58' ? '32' : '48') + ' columns',
+                storeAddress: width + 'mm - ' + (graphic ? 'IMAGE' : 'PRINTER TEXT'),
                 billNo: 'TEST-001',
-                date: now.toLocaleString('en-IN'),
+                date: now.toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
                 items: [
-                    { name: 'Rice 5kg premium sona masoori', qty: '1', amount: 480 },
+                    { name: 'Rice 5kg premium sona masoori', qty: '1', amount: 569 },
                     { name: 'Sugar 1kg', qty: '2', amount: 90 },
                     { name: 'Cooking oil 1L pouch', qty: '1', amount: 145 }
                 ],
-                subTotal: 715, taxes: [{ label: 'CGST 9%', amount: 32.18 }, { label: 'SGST 9%', amount: 32.18 }],
-                roundOff: 0.64, total: 780,
-                payments: [{ label: 'Cash', amount: 1000 }], change: 220,
+                subTotal: 804, taxes: [{ label: 'Test tax 5%', amount: 40.20 }],
+                total: 844.20,
+                payments: [{ label: 'Cash', amount: 1000 }], change: 155.80,
                 itemCount: 3,
-                footer: 'If every amount above ends flush with\nthe right edge, the width is correct.',
+                footer: '0123456789  444  888  0.04\nTEST ONLY - DO NOT COLLECT',
                 showThanks: false
             };
 
             const btn = document.getElementById('rpTestBtn');
-            btn.disabled = true;
+            const imageBtn = document.getElementById('rpRasterTestBtn');
+            if (btn.disabled || imageBtn.disabled) return;
+            btn.disabled = imageBtn.disabled = true;
             rpShowStatus('Sending a test receipt...', 'info');
             try {
                 const result = await window.electronAPI.printer.printReceipt(sale, {
-                    printerName: printer, paperWidth: width, cut: true
+                    printerName: printer, paperWidth: width, cut: true, openDrawer: false, forceRaster: graphic === true
                 });
                 if (result && result.success) {
-                    rpShowStatus('Sent ' + result.bytes + ' bytes. Check that every amount ends flush right.', 'success');
+                    rpShowStatus('Sent ' + result.bytes + ' bytes. Check the 4s in 804.00 and 844.20 and the decimal points.', 'success');
                 } else {
                     rpShowStatus((result && result.status || 'Failed') + ': ' + ((result && result.error) || 'unknown reason'), result && result.pending ? 'warn' : 'error');
                 }
             } catch (e) {
                 rpShowStatus('Print failed: ' + e.message, 'error');
             } finally {
-                btn.disabled = false;
+                btn.disabled = imageBtn.disabled = false;
             }
         }
 
