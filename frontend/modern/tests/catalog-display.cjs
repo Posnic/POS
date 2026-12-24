@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 module.exports=async function catalogDisplay(page,{db}){
     const origin=new URL(page.url()).origin;
     assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    const restricted=process.argv.includes('--restricted');
     const items=db.collection('items');
     const pastry=await items.findOne({name:'Danish Pastry'});
     assert.ok(pastry);
@@ -12,6 +13,13 @@ module.exports=async function catalogDisplay(page,{db}){
     const snap=async name=>{
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
     };
+    if(restricted){
+        await page.waitForFunction(()=>document.querySelector('#catalog-form')?.hidden,{timeout:8500});
+        assert.equal(await page.$$eval('#list-item button',list=>list.length),0);
+        assert.ok(await page.$eval('#catalog-status',el=>el.textContent.trim().length>0));
+        console.log('STATE restricted user has no product rows and sees the access message');
+        return;
+    }
     await loaded(4);
     assert.doesNotMatch(await page.$eval('#list-item',el=>el.innerText),/Unavailable/);
     for(const width of [1366,390,320]){

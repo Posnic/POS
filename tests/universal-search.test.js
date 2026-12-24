@@ -54,6 +54,16 @@ test('header search resolves action wording, settings and role changes through t
   const previousOpen = w.open;
   let opened;
   w.open = url => { opened = url; };
+  const catalog = () => matches('catalogue').find(row => row.textContent.includes('Catalog Display'));
+  w.PosnicPro.userACL.plan = {read: false};
+  assert.equal(catalog(), undefined);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.plan.read = true;
+  catalog().click();
+  assert.equal(opened, 'customersearch.html');
+  w.PosnicPro.userACL.plan.read = false;
+  assert.equal(catalog(), undefined);
+  w.PosnicPro.palette.close();
   w.BroadcastChannel = class {};
   assert.equal(display(), undefined);
   w.PosnicPro.palette.close();

@@ -155,20 +155,6 @@ PosnicPro.customersearch = {
     }
 };
 $(document).ready(function () {
-    db.customerPlan.get('1').then(function (data) {
-        if(data.read ===  false) {
-            swal({
-                title: PosnicPro.i18n.t('lang_you_are_unauthorized', 'You are Unauthorized'),
-                showCancelButton: true,
-                confirmButtonClass: 'btn btn-outline-primary',
-                cancelButtonClass: 'btn btn-outline-danger m-l-10',
-                confirmButtonText: 'Yes',
-                cancelButtonText: 'No'
-            }).then(function () {
-          }, function () {});
-        }
-    }).catch(function () {
-    });
     if (typeof PosnicPro.themeManager !== 'undefined') {
         PosnicPro.themeManager.init();
         window.addEventListener('storage', function (e) {
@@ -230,9 +216,15 @@ $(function () {
         list.replaceChildren();
         $('#view_customersearch_total').text('');
         status.textContent = t('lang_loading_3','Loading…');
-        const failed = () => {
+        const failed = error => {
             if (generation !== id) return;
             list.removeAttribute('aria-busy');
+            if (error?.status === 403) {
+                form.hidden = true;
+                $('#catalog-clear').prop('hidden',true);
+                status.textContent = t('lang_you_are_unauthorized','You are unauthorized');
+                return;
+            }
             status.textContent = t('lang_something_went_wrong_please_try_again','Something went wrong. Please try again.');
             $('#catalog-retry').prop('hidden',false);
         };
@@ -288,5 +280,11 @@ $(function () {
     $('#catalog-clear').on('click',()=>{form.reset();high.min='0';field.focus();load();});
     $('.next').on('click',()=>load(current+1,true));
     $('.previous').on('click',()=>load(current-1,true));
-    load();
+    // Preserve the cached restriction before loading. The API checks the current account too.
+    Promise.resolve().then(()=>db.customerPlan.get('1')).catch(()=>null).then(plan=>{
+        if (plan?.read === false) {
+            form.hidden = true;
+            status.textContent = t('lang_you_are_unauthorized','You are unauthorized');
+        } else load();
+    });
 });
