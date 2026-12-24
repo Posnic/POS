@@ -21014,7 +21014,10 @@ for (const scenario of ['native plain','native race','native short','plain','rac
     responses.push(await submit(original));
     fault.mock.restore();
     interrupted=await state();
-    assert.equal(responses[0].message,'Simulated interruption',JSON.stringify(responses));
+    // Once the receipt is saved, the operator must not be prompted to collect twice.
+    const expectedMessage=rollback?'Simulated interruption':
+      'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.';
+    assert.equal(responses[0].message,expectedMessage,JSON.stringify(responses));
     if(registered){
       const repo=new (require('../../src/repositories/register.repository'))({
         branchId:branch,licenseId:license,user:{_id:owner,role:'admin'},getCollection:name=>db.collection(name)
