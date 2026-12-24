@@ -1,8 +1,10 @@
+import { refundLabels } from './refund.labels.mjs';
 import { mountExchange } from './exchange.mjs';
 import { decimalValue } from './weight.mjs';
 import { mountApproval } from './approval.mjs';
 
-export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,pointsChanged,exchanged,pickUnit,measure}) {
+export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refresh,recorded,resumeScan,pointsChanged,exchanged,pickUnit,measure}) {
+    const words=refundLabels(t);
     const number=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:3}).format;
     const dialog=document.createElement('dialog');
     dialog.id='refund';
@@ -20,16 +22,16 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     const area=get('section'), note=get('p'), alert=get('[role=alert]');
     const back=get('[type=button]'), submit=get('.primary');
     const close=t('lang_close','Close');
-    const title=t('lang_modern_return_items','Return items');
-    const find=add(root.querySelector('.cart-heading')||root,'button',t('lang_modern_returns','Returns'));
+    const title=words.returnItems;
+    const find=add(root.querySelector('.cart-heading')||root,'button',words.returns);
     find.id='find-return';
     find.type='button';
     find.setAttribute('aria-haspopup','dialog');
     function lookup(number=''){
         get('h2').textContent=title;
-        show('lookup',t('lang_modern_receipt_hint','Enter the full number printed on the receipt.'),
-            t('lang_modern_find_return','Find receipt'));
-        const label=add(area,'label',t('lang_modern_return_number','Receipt number'));
+        show('lookup',words.receiptHint,
+            words.findReturn);
+        const label=add(area,'label',words.returnNumber);
         const input=add(label,'input','');
         input.id='refund-number';
         input.dir='ltr';
@@ -47,7 +49,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     let saved, state, review, command, splitQuote, busy=false;
     let approvalTarget;
     const approvalDialog=mountApproval(root,on,(method,value)=>client.authorize(approvalTarget,method,value),
-        'refund',t('lang_modern_approve_return','Approve refund'),t);
+        'refund',words.approveReturn,t);
     function approve(label,accepted,target=saved._id,heading){
         approvalTarget=target;
         approvalDialog(label,accepted,heading);
@@ -63,7 +65,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     if(exchange && client.pendingExchange)queueMicrotask(()=>{
         if(dialog.isConnected)exchange.recover(client.pendingExchange);
     });
-    const swap=exchange && add(get('footer'),'button',t('lang_exchange_items','Exchange items'));
+    const swap=exchange && add(get('footer'),'button',words.exchangeItems);
     if(swap){
         swap.id='start-exchange';
         swap.type='submit';
@@ -93,29 +95,29 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         submit.hidden=!action;
         submit.disabled=busy;
         submit.textContent=action||'';
-        back.textContent=['allocate','confirm'].includes(step)?t('lang_back','Back'):close;
+        back.textContent=['allocate','confirm'].includes(step)?words.back:close;
     }
     const lineLabel=line=>line.unit?line.name+' · '+line.unit:line.name;
     function summary(name,amount) {
         const row=add(area,'div','');
         add(row,'span',name).dir='auto';
-        add(row,'bdi',money(amount));
+        if(amount!==undefined)add(row,'bdi',money(amount));
     }
     const walletLabel=t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,'');
-    const walletReview=t('lang_wallet_return_review','Return saved. Check the wallet, stock and register before taking any further action. Do not refund again.');
-    const pointsReview=t('lang_return_points_check','Refund saved. Check points, wallet, stock and register before continuing. Do not refund again.');
-    const checkPoints=t('lang_points_check_refund','Check points');
-    const finishLabel=t('lang_points_finish','Finish points update');
+    const walletReview=words.walletReturnReview;
+    const pointsReview=words.returnPointsCheck;
+    const checkPoints=words.pointsCheckRefund;
+    const finishLabel=words.pointsFinish;
     function restored(value,preview=false){
         if(!Number.isInteger(value))return;
         const row=add(area,'div','');
-        add(row,'span',preview?t('lang_restore_points_preview','Points to give back'):t('lang_restore_points','Points given back'));
+        add(row,'span',preview?words.restorePointsPreview:words.restorePoints);
         add(row,'bdi',value.toLocaleString(locale));
     }
     function points(value,preview=false){
         if(!Number.isInteger(value))return;
         const row=add(area,'div','');
-        add(row,'span',preview?t('lang_return_points_preview','Points to remove'):t('lang_return_points','Earned points removed'));
+        add(row,'span',preview?words.returnPointsPreview:words.returnPoints);
         add(row,'bdi',value.toLocaleString(locale));
     }
     function breakdown(pair) {
@@ -131,25 +133,24 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             controls.className='return-reprint';
             receipt.offer({_id:info.id,sale_number:info.number},controls);
         }
-        add(area,'strong',t('lang_modern_prior_returns','Previous refunds'));
+        add(area,'strong',words.priorReturns);
         for(const row of info.history) {
             summary(row.manualCard&&!row.allocation?t('lang_card','Card')+' · '+row.reference:row.reference,row.amount);
             breakdown(row.allocation);
             if(!row.pointsReview){restored(row.restored);points(row.points);}
-            if(row.review) alert.textContent=row.pointsReview?pointsReview:row.walletReview?walletReview:t('lang_refund_review',
-                'Refund recorded. Check stock and the register. Do not refund again.');
+            if(row.review) alert.textContent=row.pointsReview?pointsReview:row.walletReview?walletReview:words.refundReview;
         }
-        if(info.history.length>1)summary(t('lang_modern_total_refunded','Total refunded'),
+        if(info.history.length>1)summary(words.totalRefunded,
             info.history.reduce((sum,row)=>sum+Number(row.amount),0));
     }
     function select(previous=[]) {
         splitQuote=null;
-        show('select',t('lang_modern_choose_return','Enter the quantity to return for each item.'),
-            t('lang_modern_review_return','Review refund'));
-        history(review);
+        show('select',words.chooseReturn,
+            words.reviewReturn);
+        if(!client.cashOnly)history(review);
         if(review.exchangeIssue)add(area,'p',review.exchangeIssue==='rewards'?
-            t('lang_exchange_rewards_review','Check rewards in Sales history before exchanging items.'):
-            t('lang_exchange_account_review','Check the original customer account before exchanging items.'));
+            words.exchangeRewardsReview:
+            words.exchangeAccountReview);
         for(const line of review.lines) {
             const row=add(area,'div','');
             row.className='refund-line';
@@ -160,12 +161,22 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const input=add(controls,'input','');
             const plus=add(controls,'button','+');
             minus.type=plus.type='button';
-            minus.setAttribute('aria-label',t('lang_modern_less_return','Return fewer')+' · '+lineLabel(line));
-            plus.setAttribute('aria-label',t('lang_modern_more_return','Return more')+' · '+lineLabel(line));
+            minus.setAttribute('aria-label',words.lessReturn+' · '+lineLabel(line));
+            plus.setAttribute('aria-label',words.moreReturn+' · '+lineLabel(line));
             input.setAttribute('aria-label',title+' · '+lineLabel(line));
             input.max=String(line.quantity);
             input.inputMode='decimal';
             input.value=number(previous.find(entry=>entry.key===line.key)?.quantity||0);
+        }
+        if(client.cashOnly && review.history.length){
+            const details=add(area,'details','');
+            const heading=add(details,'summary',words.priorReturns+' · ');
+            add(heading,'bdi',money(review.history.reduce((sum,row)=>sum+Number(row.amount),0)));
+            for(const row of review.history){
+                const entry=add(details,'div','');
+                add(entry,'span',row.reference).dir='ltr';
+                add(entry,'bdi',money(row.amount));
+            }
         }
     }
     function step(input,delta){
@@ -187,50 +198,77 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         }
     });
     function unknownMessage(){
-        if(review?.wallet)return t('lang_wallet_return_unknown','Check refund history and the customer wallet before taking any further action. Do not credit twice.');
-        return review?.manualCard||command?.cardRefundConfirmed?t('lang_manual_card_unknown','Record unconfirmed. Check refund history and the terminal. Do not refund the card again.'):
-            t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.');
+        if(review?.wallet)return words.walletReturnUnknown;
+        return review?.manualCard||command?.cardRefundConfirmed?words.manualCardUnknown:
+            words.refundUnknown;
     }
     async function load(checkOnly=false,number,pointsOnly=false) {
         show('load',t('lang_loading_3','Loading…'));
         lock(true);
         try {
             const uncertainWallet=checkOnly&&review?.wallet;
-            review=await client.review(number?{number}:{id:saved._id});
+            const checkRequest=checkOnly && client.cashOnly && command?.requestId;
+            review=await client.review(number?{number}:{id:saved._id,...(checkRequest?{checkRequest,revision:command.revision,count:command.count}:{})});
+            if(checkRequest && review.reviewAgain){
+                show('restart',words.refundCheckCash,
+                    words.returnItems);
+                history(review);
+                return;
+            }
+            if(checkRequest && review.recorded && review.recorded.return_amount===command.confirm){
+                const result=review.recorded;
+                show('done',words.refundRecorded);
+                summary(result.return_id,result.return_amount);
+                recorded?.(saved,result);
+                refresh();
+                return;
+            }
             if(number){
                 saved={_id:review.id,sale_number:review.number};
                 get('h2').textContent=title+' · ';
                 add(get('h2'),'bdi','#'+review.number).dir='ltr';
             }
+            if(!checkOnly && client.pendingReturn){
+                const pending=client.pendingReturn(saved._id);
+                if(pending){
+                    command=pending;
+                    return await load(true);
+                }
+            }
             if(review.pointsRecovery && client.finishPoints){
                 const pending=review.pointsRecovery;
-                show('points',t('lang_points_pending','Refund saved. Finish the points update only. Do not refund again.'),finishLabel);
+                show('points',words.pointsPending,finishLabel);
                 restored(pending.restored,true);
                 points(pending.points,true);
                 summary(review.history.at(-1).reference,review.history.at(-1).amount);
-                if(review.otherReview)alert.textContent=t('lang_points_other_review','Check the remaining refund warnings in history.');
+                if(review.otherReview)alert.textContent=words.pointsOtherReview;
                 return;
             }
             if(pointsOnly){
-                show('history',t('lang_points_history','Check the saved refund below. Do not refund again.'));
+                show('history',words.pointsHistory);
                 history(review);
                 return;
             }
             if(checkOnly || review.unavailable) {
                 if(uncertainWallet)review.wallet=true;
                 const pending=!checkOnly&&review.walletPending;
+                if(checkRequest){
+                    show('unknown',unknownMessage(),words.checkRefund);
+                    history(review);
+                    return;
+                }
                 show('history',checkOnly?unknownMessage():
-                    pending?t('lang_wallet_return_pending','Another wallet transaction is pending. Check its status before continuing. Do not repeat the payment or refund.'):
+                    pending?words.walletReturnPending:
                     review.complete?t('lang_refunded','Refunded'):
-                    review.loyaltyRestricted?t('lang_return_points_issuer','Check the original points ledger on the issuing till before refunding.'):
-                    review.walletRestricted?t('lang_wallet_return_unavailable','Wallet return unavailable. Check the original payment and wallet ledger on the issuing till.'):
-                    review.payment?.due?t('lang_modern_return_due','This receipt has an unpaid balance. Check the payment in Sales history before returning items.'):
-                    t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'),
-                    pending?t('lang_wallet_check_again','Check wallet again'):undefined);
+                    review.loyaltyRestricted?words.returnPointsIssuer:
+                    review.walletRestricted?words.walletReturnUnavailable:
+                    review.payment?.due?words.returnDue:
+                    words.cashOnlyReturn,
+                    pending?words.walletCheckAgain:undefined);
                 if(!checkOnly && review.payment){
                     const {total,due,methods}=review.payment;
                     const labels={Cash:t('lang_cash','Cash'),Card:t('lang_card','Card'),UPI:t('lang_upi','UPI'),
-                        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,''),Other:t('lang_modern_other_methods','Other payment methods')};
+                        Wallet:t('lang_wallet','Wallet :').replace(/\s*[:：]\s*$/u,''),Other:words.otherMethods};
                     if(methods.length)add(area,'strong',t('lang_payment_details','Payment Details'));
                     if(due)summary(t('lang_sale_total','Sale total'),total);
                     if(!methods.length)summary(t('lang_paid','Paid'),0);
@@ -244,11 +282,15 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         } catch (error) {
             if(number){
                 lookup(number);
-                alert.textContent=error.status===404?t('lang_modern_return_missing','Check the receipt number and branch.'):
-                    t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.');
+                alert.textContent=error.status===404?words.returnMissing:
+                    words.returnLoad;
                 return;
             }
-            show('error',t('lang_modern_return_load','Could not check this receipt. Open Sales history to review it.'));
+            if(checkOnly && client.cashOnly){
+                show('unknown',unknownMessage(),words.checkRefund);
+                return;
+            }
+            show('error',words.returnLoad);
         } finally {
             lock(false);
             (get('input')||(review?.walletPending&&!submit.hidden?submit:back)).focus();
@@ -258,13 +300,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     function allocate(result,lines,swapping=false){
         splitQuote=result;
         command={lines,swapping,limits:result.limits};
-        show('allocate',result.wallet?t('lang_wallet_return_split','Enter the cash refund to see the amount to credit to the wallet.'):
-            t('lang_refund_split_choose','Enter the cash refund to see the amount for the original card.'),
-            swapping?t('lang_exchange_items','Exchange items'):t('lang_modern_review_return','Review refund'));
+        show('allocate',result.wallet?words.walletReturnSplit:
+            words.refundSplitChoose,
+            swapping?words.exchangeItems:words.reviewReturn);
         summary(t('lang_refundpaytotal_title','Return Total'),result.amount);
         const label=add(area,'label','');
         const {min,max}=result.limits;
-        const range=t('lang_refund_cash_range','Cash refund from {min} to {max}')
+        const range=words.refundCashRange
             .replace('{min}',money(min)).replace('{max}',money(max));
         add(label,'span',range);
         const input=add(label,'input','');
@@ -288,7 +330,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     async function confirm(lines,cash,swapping=false) {
         lock(true);
         try {
-            const input={id:saved._id,revision:review.revision,lines,cash,...(swapping?{forExchange:true}:{})};
+            const input={id:saved._id,revision:review.revision,lines,cash,
+                ...(client.cashOnly?{count:review.history.length}:{}),...(swapping?{forExchange:true}:{})};
             const result=await client.review(input);
             if(result.limits){allocate(result,lines,swapping);return;}
             if(swapping){
@@ -301,13 +344,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 return;
             }
             if(!result.confirm) { await load(); return; }
-            command={...input,confirm:result.confirm};
+            command={...input,confirm:result.confirm,...(client.cashOnly?{requestId:result.requestId}:{})};
             show('confirm',result.allocation?.Wallet>0?
-                t('lang_wallet_return_confirm','Recording this refund credits the original customer wallet. Check the amounts before continuing.'):
+                words.walletReturnConfirm:
                 result.manualCard?
-                t('lang_modern_terminal_record','Only record a refund already completed on the card terminal. Posnic will not send money.'):
-                t('lang_modern_cash_return','Check the items and cash refund before recording it.'),
-                t('lang_modern_record_return','Record refund'));
+                words.terminalRecord:
+                words.cashReturn,
+                words.recordReturn);
             for(const line of result.selected) summary(number(line.quantity)+' × '+lineLabel(line),line.amount);
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
             if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
@@ -322,13 +365,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 check.id='terminal-refund';
                 check.type='checkbox';
                 check.required=true;
-                add(label,'span',t('lang_modern_terminal_verified','I verified the card refund of {amount}.')
+                add(label,'span',words.terminalVerified
                     .replace('{amount}',money(result.allocation?.Card??result.amount)));
                 check.onchange=()=>{submit.disabled=!check.checked;};
             }
             review=result;
         } catch {
-            show('error',t('lang_modern_stale_return','Check the receipt and quantities again.'),t('lang_retry','Retry'));
+            show('error',words.staleReturn,t('lang_retry','Retry'));
         } finally { lock(false); (get('#refund-cash')||back).focus(); }
     }
     let attempted=false;
@@ -338,7 +381,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         lock(true);
         try {
             const result=await client.record({...command,approval_token:token});
-            show('done',t('lang_modern_refund_recorded','Refund recorded.'));
+            show('done',words.refundRecorded);
+            recorded?.(saved,result);
             if(Number.isInteger(result.points_reversed)){
                 pointsChanged?.(saved.sale_number);
                 if(!result.review_required?.includes('loyalty')){
@@ -354,15 +398,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 state='checkPoints';
             }
             if(result.review_required?.length)alert.textContent=result.review_required.includes('loyalty')?
-                (result.review_required.length===1?t('lang_points_incomplete','Points update incomplete. Check points on this till. Do not refund again.'):pointsReview):
-                result.review_required.includes('wallet')?walletReview:t('lang_refund_review',
-                'Refund recorded. Check stock and the register. Do not refund again.');
+                (result.review_required.length===1?words.pointsIncomplete:pointsReview):
+                result.review_required.includes('wallet')?walletReview:words.refundReview;
             refresh();
         } catch(error) {
             if([403,404,409,422].includes(error.status))
-                show('error',t('lang_modern_return_refused','Refund refused. Check the bill and your permissions.'),t('lang_retry','Retry'));
+                show('error',words.returnRefused,t('lang_retry','Retry'));
             else show('unknown',unknownMessage(),
-                t('lang_modern_check_refund','Check refund history'));
+                words.checkRefund);
         } finally { lock(false); back.focus(); }
     }
     async function finishPoints(token){
@@ -372,20 +415,31 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         const pending=review.pointsRecovery;
         try{
             await client.finishPoints({id:saved._id,...pending,approval_token:token});
-            show('done',t('lang_points_finished','Points updated. No second refund was issued.'));
+            show('done',words.pointsFinished);
             restored(pending.restored);
             points(pending.points);
             summary(review.history.at(-1).reference,review.history.at(-1).amount);
-            if(review.otherReview)alert.textContent=t('lang_points_other_review','Check the remaining refund warnings in history.');
+            if(review.otherReview)alert.textContent=words.pointsOtherReview;
             pointsChanged?.(saved.sale_number);
             refresh();
         }catch{
-            show('checkPoints',t('lang_points_uncertain','Points update unconfirmed. Check history on the issuing till. Do not refund again.'),checkPoints);
+            show('checkPoints',words.pointsUncertain,checkPoints);
         }finally{lock(false);back.focus();}
     }
     on(get('form'),'submit',event=>{
         event.preventDefault();
         if(busy||submit.hidden)return;
+        if(state==='restart'){
+            try{
+                client.acknowledge(saved._id,command.requestId);
+                select();
+                get('input')?.focus();
+                get('input')?.select();
+            }catch{
+                show('unknown',unknownMessage(),words.checkRefund);
+            }
+            return;
+        }
         if(state==='points'){
             if(review.approval)approve(finishLabel+' · #'+saved.sale_number,finishPoints);
             else finishPoints();
@@ -400,7 +454,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 const line=review.lines[i];
                 const quantity=decimalValue(input.value,locale,3);
                 if(!Number.isFinite(quantity)||quantity>line.quantity||(line.whole&&!Number.isInteger(quantity))){
-                    alert.textContent=t('lang_modern_check_quantity','Check the return quantity for this item.');
+                    alert.textContent=words.checkQuantity;
                     input.focus();
                     input.select();
                     return;
@@ -408,7 +462,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 if(quantity>0)lines.push({key:line.key,quantity});
             }
             if(!lines.length){
-                alert.textContent=t('lang_modern_choose_return','Enter the quantity to return for each item.');
+                alert.textContent=words.chooseReturn;
                 get('input')?.focus();
                 return;
             }
@@ -418,7 +472,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             const cash=decimalValue(input.value,locale,digits);
             if(!(cash>=command.limits.min&&cash<=command.limits.max)){
                 input.setAttribute('aria-invalid','true');
-                alert.textContent=t('lang_refund_cash_invalid','Cash refund must be between {min} and {max}.')
+                alert.textContent=words.refundCashInvalid
                     .replace('{min}',money(command.limits.min)).replace('{max}',money(command.limits.max));
                 input.focus();
                 input.select();
@@ -456,6 +510,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         const refresh=refreshReceipt;
         refreshReceipt=null;
         if(attempted)refresh?.();
+        if(state==='done' && client.acknowledge && command?.requestId){
+            try{client.acknowledge(saved._id,command.requestId);}catch{/* Keep the read-only check on the next visit. */}
+        }
+        if(state==='done' && !root.querySelector('dialog[open]'))resumeScan?.();
         attempted=false;
     });
     function open(sale,afterAttempt){

@@ -1,0 +1,162 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const { version } = require('../utils/refund-version');
+const sales = require('../controllers/sales.controller');
+const service = require('./sale.service');
+const { key } = require('../utils/order-line');
+
+// Exact lookup only. Return a small cashier view, never the customer or payment record.
+module.exports = async function tillCashReturn(req, res, context) {
+  const { db, license, branchId, register, operation, validId } = context;
+  const input = req.body;
+  const byNumber =
+    typeof input.number === 'string' &&
+    input.number.length > 0 &&
+    input.number.length <= 128 &&
+    input.number === input.number.trim();
+  if (!byNumber && !validId(input.id)) return res.sendStatus(400);
+  const matches = await db
+    .collection('sales')
+    .find({
+      license,
+      branch_id: branchId,
+      user_id: new ObjectId(input.expectedUser),
+      ...(byNumber ? { sales_id: input.number } : { _id: new ObjectId(input.id) }),
+    })
+    .limit(2)
+    .toArray();
+  if (matches.length !== 1) return res.sendStatus(404);
+  const sale = matches[0];
+  const revision = version(sale);
+  const history = (sale.return_refund_transactions || []).map((row) => ({
+    reference: row.return_id,
+    amount: row.amount,
+  }));
+  const info = { id: String(sale._id), number: sale.sales_id, revision, history };
+  const rows = sale.items || [];
+  const prior = (sale.items_return || []).length;
+  const available = new Map(rows.map((line) => [key(line), line]));
+  const eligible =
+    sale.sale_process === (prior ? 'PartialReturn' : 'Add') &&
+    sale.payment_status === 'Paid' &&
+    sale.payment_mode === 'Cash' &&
+    !sale.payment_pending &&
+    !sale.wallet_amount &&
+    !sale.loyalty_redeem_value &&
+    !sale.loyalty_redeem_points &&
+    !sale.customer_id &&
+    !sale.refund_reconciliation_pending &&
+    !sale.return_refund_lock &&
+    !sale.payment_correction_pending &&
+    !sale.register_review_required &&
+    !sale.hold_edit_pending &&
+    !sale.is_deleted &&
+    !sale.del_status &&
+    sale.sales_total > 0 &&
+    sale.multi_payment?.Cash === sale.sales_total &&
+    Object.keys(sale.multi_payment).length === 1 &&
+    (sale.currencyCode || sale.currency_code || '') === input.currency &&
+    sale.currencyDigits === input.digits &&
+    history.length === prior &&
+    rows.length > 0 &&
+    available.size === rows.length &&
+    rows.every(
+      (line) => line.item_id && line.item_quantity > 0 && Number.isFinite(line.total_amount)
+    );
+  // Identical partial refunds are valid. A matching amount or a new history
+  // entry alone does not establish that this particular request was saved.
+  if (operation === 'review' && input.checkRequest !== undefined) {
+    if (byNumber || !validId(input.checkRequest) || input.lines !== undefined)
+      return res.sendStatus(400);
+    const hits = (sale.return_refund_transactions || []).filter(
+      (row) =>
+        row.till_request_id === input.checkRequest && String(row.created_by) === input.expectedUser
+    );
+    const hit = hits.length === 1 && hits[0];
+    const verified =
+      hit &&
+      !sale.refund_reconciliation_pending &&
+      !sale.return_refund_lock &&
+      !sale.register_review_required &&
+      String(hit.cashregister_id || '') === String(register?._id || '') &&
+      (sale.currencyCode || sale.currency_code) === input.currency &&
+      sale.currencyDigits === input.digits &&
+      sale.items_return?.some((block) => block.returnArray?.returnId === hit.return_id);
+    // Allow a new selection only against the same unchanged receipt. A
+    // late first attempt still races under the native version/count guard.
+    if (!hits.length && eligible && input.revision === revision && input.count === prior)
+      return res.json({ ...info, lines: availableLines(), reviewAgain: true });
+    return res.json({
+      ...info,
+      unavailable: true,
+      ...(verified ? { recorded: { return_id: hit.return_id, return_amount: hit.amount } } : {}),
+    });
+  }
+  if (operation === 'review' && input.lines === undefined) {
+    if (!eligible)
+      return res.json({ ...info, unavailable: true, complete: !rows.length && prior > 0 });
+    return res.json({ ...info, lines: availableLines() });
+  }
+  function availableLines() {
+    return rows.map((line) => ({
+      key: key(line),
+      name: line.item_name,
+      quantity: line.item_quantity,
+      amount: line.total_amount,
+    }));
+  }
+  if (!eligible || byNumber || input.revision !== revision || input.count !== prior)
+    return res.sendStatus(409);
+  if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > rows.length)
+    return res.sendStatus(400);
+  const selected = [];
+  for (const entry of input.lines) {
+    const line = available.get(entry?.key);
+    const quantity = entry?.quantity;
+    if (
+      !line ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      quantity > line.item_quantity ||
+      Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-8
+    )
+      return res.sendStatus(400);
+    available.delete(entry.key);
+    selected.push({ ...line, item_quantity: quantity, refund_condition: undefined });
+  }
+  const payload = {
+    sales_id: info.id,
+    items_return: selected,
+    expected_return_count: prior,
+    round_off_check: Number(sale.sales_round_off || 0) !== 0,
+    return_register_id: register?._id && String(register._id),
+  };
+  const result = await service.returnSalesOrder(payload, { preview: true });
+  if (!result.status) return res.sendStatus(result.statusCode || 409);
+  const quote = result.data;
+  if (
+    quote.receipt_version !== revision ||
+    quote.currencyDigits !== input.digits ||
+    quote.expected_return_count !== prior ||
+    !(quote.return_amount > 0)
+  )
+    return res.sendStatus(409);
+  if (operation === 'review') {
+    return res.json({
+      ...info,
+      amount: quote.return_amount,
+      confirm: quote.return_amount,
+      requestId: new ObjectId().toHexString(),
+      selected: quote.items,
+    });
+  }
+  if (operation !== 'record' || input.confirm !== quote.return_amount || !validId(input.requestId))
+    return res.sendStatus(409);
+  req.tillReturnRequestId = input.requestId;
+  // Retain the native permission, register, stock, audit and stale-write checks.
+  req.body = payload;
+  req.assistExpectedRefund = quote.return_amount;
+  req.assistRefundVersion = revision;
+  return sales.returnSales(req, res);
+};
