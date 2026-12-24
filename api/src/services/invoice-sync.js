@@ -278,6 +278,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   }
   if (payment.request_id !== undefined && !validPaymentRequestId(payment.request_id))
     return { status: false, message: 'Invalid payment request ID' };
+  const drawer = require('./invoice-register');
   const normalized = {
     amount: payment.amount == null || payment.amount === '' ? null : Number(payment.amount),
     method: String(payment.method || '')
@@ -311,6 +312,17 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   let entry = sale.invoice_payment_receipts?.find((row) => row.requestId === requestId);
   if (entry) {
     if (context.beforePayment) await context.beforePayment();
+    if (
+      entry.register_id &&
+      context.counterPayment &&
+      payment.register_id !== undefined &&
+      String(entry.register_id) !== payment.register_id
+    ) {
+      return {
+        status: false,
+        message: 'Check the payment on its original register before continuing.',
+      };
+    }
     if (Object.keys(normalized).some((key) => normalized[key] !== entry.input[key])) {
       return {
         status: false,
@@ -356,6 +368,16 @@ async function recordPayment(invoice, payment = {}, context = {}) {
         message: 'The outstanding balance changed. Review the payment again.',
       };
     }
+    if (
+      context.counterPayment &&
+      payment.payment_revision !== undefined &&
+      payment.payment_revision !== before.payment_revision
+    ) {
+      return {
+        status: false,
+        message: 'The invoice balance changed. Refresh and review the payment.',
+      };
+    }
     const { amount, error } = paymentAmount(payment.amount, before.balance);
     if (error) return { status: false, message: error };
     const balance = round2(before.balance - amount);
@@ -377,6 +399,8 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     // Authorization must follow every asynchronous lookup for a new claim.
     // Once claimed, finish the same payment without splitting its writes.
     if (context.beforePayment) await context.beforePayment({ newClaim: true });
+    const lock = await drawer.reserve(db, context, payment, sale, invoice, entry);
+    if (lock) entry.register_lock = lock;
     const claim = await sales.updateOne(
       {
         // The database may receive the claim after the signed review expires.
@@ -388,6 +412,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
           : {}),
         invoice_payment_pending: null,
         'invoice_payment_receipts.requestId': { $ne: requestId },
+        ...(lock ? { cancelled_invoice_attempts: { $ne: lock.attempt } } : {}),
         payment_pending: sale.payment_pending ?? null,
         payment_status: sale.payment_status ?? null,
         partial_balance: sale.partial_balance ?? null,
@@ -407,6 +432,13 @@ async function recordPayment(invoice, payment = {}, context = {}) {
       }
     );
     if (claim.matchedCount === 0) {
+      if (lock)
+        await drawer.finish(
+          db.collection('cashregister'),
+          { _id: entry.register_id, ...scope },
+          lock.attempt,
+          null
+        );
       if (context.beforePayment) await context.beforePayment();
       const current = await sales.findOne(identity, {
         projection: { 'invoice_payment_receipts.requestId': 1 },
@@ -421,6 +453,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     }
   }
 
+  if (entry.register_id) await drawer.publish(db.collection('cashregister'), sale, entry);
   const { amount, balance: pendingAfter, date: now, by: userName } = entry;
   const { method, reference, note } = entry.input;
   if (Object.hasOwn(entry, 'customerId') && String(entry.customerId) !== String(customerId))

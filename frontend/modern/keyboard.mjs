@@ -1,8 +1,9 @@
+import { badgeLabels } from './seller.labels.mjs';
 import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,lineDiscount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -37,7 +38,10 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     get('.line-count').after(help);
     const last=make('div','kb-last');
     last.setAttribute('aria-live','polite');
-    last.append(make('small','',labels.lastChange),make('bdi','','—'));
+    const changedName=make('bdi','','—'), counts=make('bdi','kb-counts');
+    counts.dir='ltr';
+    last.setAttribute('aria-atomic','true');
+    last.append(make('small','',labels.lastChange),changedName,counts);
     get('.search').append(last);
     const columns=make('div','kb-cols');
     for (const [id,label] of [['line','Line'],['product','Product'],['code','Code'],['unit_price','Unit price'],['qty','Qty'],['amount','Amount']])
@@ -78,7 +82,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     }
     action(tools,'qty',t('lang_quantity','Quantity'),'Alt+Y',quantity);
     const discount=get('.discount input');
-    action(tools,'discount',t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
+    action(tools,'discount',lineDiscount?t('lang_modern_order_discount',t('lang_discount_title','Order discount')):t('lang_discount_title','Discount'),'Alt+5',()=>discount.focus());
     const payment=action(tools,'review',t('lang_payment_2','Payment'),'F9',()=>review.click());
     const noteHint=make('kbd','');
     noteHint.dir='ltr';
@@ -92,9 +96,22 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     const print=canPrint && action(foot,'print',previewOnly?t('lang_save_title','Save')+' & '+t('lang_preview','Preview'):t('lang_save_print','Save & Print'),'page:keyboard-sale.print',()=>finish(true));
     const defaults=new Map([[actions[0][0],'Shift+F9']]);
     if(print)defaults.set(actions[1][0],'F7');
-    if(get('#seller-selection .seller-trigger')){
+    const acceptsBadge=!!get('#seller-selection .seller-trigger');
+    const sellerText=acceptsBadge && badgeLabels(t);
+    if(acceptsBadge){
         actions.push(['page:keyboard-sale.seller',t('lang_salesperson','Salesperson'),'#seller-selection .seller-trigger']);
         defaults.set('page:keyboard-sale.seller','Alt+T');
+    }
+    if(lineDiscount){
+        const id='page:keyboard-sale.line-discount';
+        actions.push([id,t('lang_line_discount','Line discount'),'.lines [data-current] .edit-discount']);
+        defaults.set(id,'Alt+9');
+        const label=make('span','kb-line-discount',t('lang_line_discount','Discount'));
+        const key=make('kbd','');
+        key.dir='ltr';
+        label.append(key);
+        columns.children[1].append(label);
+        hints.set(id,key);
     }
     // Only host-resolved, authorized actions. Never interpret manifest code.
     const ids=new Set();
@@ -122,6 +139,11 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
     function fitSearch(){
         if(signal.aborted)return;
         const exact=barcodeMode?.getAttribute('aria-pressed')==='true';
+        const badgeHint=acceptsBadge && active() && (exact
+            ? sellerText.scan_badge_barcode
+            : sellerText.scan_badge_item);
+        if(badgeHint)search.setAttribute('aria-description',badgeHint);
+        else search.removeAttribute('aria-description');
         const full=exact ? t('lang_modern_scan',t('lang_barcode_title','Scan or type a barcode'))
             : active() ? t('lang_scan_search',t('lang_search_or_scan_barcode','Scan or type an item name')) : placeholder;
         if(!active()){
@@ -136,7 +158,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         context.font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(' ');
         const short=exact?t('lang_barcode_title','Barcode'):t('lang_search_products','Search products');
         const compact=exact?short:t('lang_search','Search');
-        search.placeholder=[full,short].find(text=>context.measureText(text).width<=available)||compact;
+        search.placeholder=[badgeHint,full,short].find(text=>text && context.measureText(text).width<=available)||compact;
     }
     const sizing=new ResizeObserver(fitSearch);
     sizing.observe(search,{box:'border-box'});
@@ -167,6 +189,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             move(get('#sale-note'),tools,more);
             move(get('#hold-sale'),heading);
             move(get('.total'),foot,save);
+            move(get('#open-customer-display'),menu);
             move(get('#about-design'),menu);
             move(get('#classic'),menu);
             move(get('#shelf-photos'),menu);
@@ -299,9 +322,12 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         else qty()?.focus({preventScroll:true});
     });
     function sync(){
-        payment.disabled=save.disabled=review.disabled || !!search.value.trim();
-        if(print)print.disabled=save.disabled;
-        root.classList.toggle('kb-searching',!!search.value.trim());
+        const searching=!!search.value.trim();
+        const disabled=review.disabled || searching;
+        if(payment.disabled!==disabled)payment.disabled=disabled;
+        if(save.disabled!==disabled)save.disabled=disabled;
+        if(print && print.disabled!==disabled)print.disabled=disabled;
+        root.classList.toggle('kb-searching',searching);
     }
     // A premature shortcut gives feedback only. Never queue a payment.
     let pricing=false;
@@ -360,14 +386,21 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             choices[step>0?Math.min(step,choices.length)-1:Math.max(0,choices.length+step)]?.focus();
         },
         hints(map){ for(const [id,el] of hints)el.textContent=map.get(id)||''; },
-        render(cart,key){
+        resetChange(){
+            changedName.textContent='—';
+            counts.textContent='';
+        },
+        render(cart,key,previous,number){
             let i=0;
             for(const {row,item} of cart.values()){
                 row.prepend(make('bdi','kb-line',String(++i).padStart(2,'0')),make('bdi','kb-code',item.sku||'—'),make('bdi','kb-amount','…'));
             }
             const current=cart.get(key)?.row || lines.lastElementChild;
             if(current)current.dataset.current='';
-            last.lastChild.textContent=current?.querySelector('b')?.textContent || '—';
+            // Selection moves after removal. Report the removed line, not its neighbour.
+            const changed=cart.get(key);
+            changedName.textContent=(changed || previous)?.row.querySelector('b')?.textContent || '—';
+            counts.textContent=number(previous?.count ?? 0)+' → '+number(changed?.count ?? 0);
         },
         pricing(){ pricing=true; },
         clear(){
@@ -375,7 +408,6 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             resetHelp();
             facts.replaceChildren();
             for(const el of lines.querySelectorAll('.kb-amount'))el.textContent='…';
-            if(!lines.childElementCount)last.lastChild.textContent='—';
             sync();
         },
         price(cart,{items,header}){
@@ -386,7 +418,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
             facts.replaceChildren();
             for(const [label,value] of [[t('lang_lines','Lines'),cart.size],
                 [t('lang_tax','Tax'),money(items.reduce((sum,item)=>sum+(item.taxAmount||0),0))],
-                [t('lang_modern_order_discount','Order discount'),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
+                [t('lang_modern_order_discount',t('lang_discount_title','Order discount')),header.salesExtraDiscount ? money(header.salesExtraDiscount) : null]]){
                 if(value===null)continue;
                 const part=make('div','');
                 part.append(make('small','',label),make('bdi','',value));

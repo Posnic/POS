@@ -1,5 +1,12 @@
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
-const { tally, tender, reconciliation, rangeSummary } = require('../helpers/register-tally');
+const {
+  tally,
+  tender,
+  movements,
+  reconciliation,
+  rangeSummary,
+} = require('../helpers/register-tally');
+const registerLinkId = require('../utils/register-link');
 const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
@@ -270,7 +277,12 @@ class RegisterRepository {
       });
 
       const paymentData = rangeSummary(registers).sale_details;
-      if (list.length && !registers.some((register) => register.register_sales?.length)) {
+      if (
+        list.length &&
+        !registers.some(
+          (register) => register.register_sales?.length || register.invoice_collections?.length
+        )
+      ) {
         paymentData.splice(0, paymentData.length, {
           payment_mode: 'Cash',
           sale_total: 0,
@@ -494,11 +506,7 @@ class RegisterRepository {
         if (
           Array.isArray(links) &&
           links.length &&
-          !links.some(
-            (link) =>
-              String(link?.register_id?.$oid || link?.register_id || link?.id || link) ===
-              String(registerId)
-          )
+          !links.some((link) => registerLinkId(link) === String(registerId))
         )
           return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       }
@@ -836,16 +844,31 @@ class RegisterRepository {
           message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED,
         };
       }
-      if (outgoing && outgoing > tally(row, money).get('cash') + incoming)
+      const available = tally(row, money).get('cash') + incoming;
+      if (outgoing && outgoing > available)
         return {
           status: false,
           statusCode: 409,
           message: 'The cash till does not have enough funds.',
         };
       // Compare both journals so racing paid-outs cannot spend the same cash.
-      for (const field of ['cashInOutDetail', 'register_sales', 'opening_float'])
+      for (const field of [
+        'cashInOutDetail',
+        'invoice_collections',
+        'cashin_amount',
+        'cashout_amount',
+        'register_sales',
+        'opening_float',
+      ])
         filter[field] = row[field] === undefined ? { $exists: false } : { $eq: row[field] };
-      const result = await collection.updateOne(filter, { $push: { cashInOutDetail: entry } });
+      // Promote aggregate-only shifts atomically with the first new entry. Keep the
+      // original fields for audit, never treat their totals as a reversible posting.
+      const carried = row.cashInOutDetail == null ? movements(row) : [];
+      const update =
+        carried.length || row.cashInOutDetail === null
+          ? { $set: { cashInOutDetail: [...carried, entry] } }
+          : { $push: { cashInOutDetail: entry } };
+      const result = await collection.updateOne(filter, update);
       if (!result.matchedCount) return conflict;
       return { status: true, data: entry, message: SUCCESS_MESSAGES.REGISTER_CASHDETAIL_UPDATED };
     } catch {
@@ -875,6 +898,7 @@ class RegisterRepository {
         !Number.isSafeInteger(index) ||
         index < 0 ||
         !original ||
+        original.legacy_summary ||
         original.reversal_of != null ||
         entries.some((entry) => entry?.reversal_of === index) ||
         !reason ||
@@ -973,12 +997,53 @@ class RegisterRepository {
             };
           registerCollectionData.closing_override = true;
         }
-        if (session.refund_locks?.length)
+        if (session.invoice_payment_locks?.length) {
+          if (override && !manager)
+            return {
+              status: false,
+              statusCode: 409,
+              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+            };
+          const sales = await this.model.getCollection('sales');
+          const sources = { registers: collection, sales };
+          for (const lock of session.invoice_payment_locks)
+            await require('../services/invoice-register').recover(sources, session, lock);
           return {
             status: false,
             statusCode: 409,
-            message: 'Check pending refunds before closing this register.',
+            message: 'Check the invoice payment and refresh the register before closing.',
           };
+        }
+        if (session.refund_locks?.length) {
+          if (override && !manager)
+            return {
+              status: false,
+              statusCode: 409,
+              message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+            };
+          const sales = await this.model.getCollection('sales');
+          const { recoverRefund } = require('../services/business-return-register');
+          let recovered = false;
+          for (const lock of session.refund_locks) {
+            if (
+              await recoverRefund(
+                { registers: collection, sales },
+                session,
+                lock,
+                currentUserId,
+                override ? data.closing_reason.trim() : null
+              )
+            )
+              recovered = true;
+          }
+          return {
+            status: false,
+            statusCode: 409,
+            message: recovered
+              ? 'Refund posted. Refresh the register and review the count before closing.'
+              : 'Check pending refunds before closing this register.',
+          };
+        }
         if (session.captain_payment_locks?.length)
           return {
             status: false,
@@ -1013,7 +1078,10 @@ class RegisterRepository {
           'lock_device_id',
           'lock_acquired_at',
           'register_sales',
+          'invoice_collections',
           'cashInOutDetail',
+          'cashin_amount',
+          'cashout_amount',
           'opening_float',
           'currencyCode',
           'currencyDigits',
@@ -1101,6 +1169,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          'invoice_payment_locks.0': { $exists: false },
           'refund_locks.0': { $exists: false },
           'captain_payment_locks.0': { $exists: false },
           'checkout_locks.0': { $exists: false },
@@ -1181,6 +1250,7 @@ class RegisterRepository {
 
       const simplifiedDoc = BaseModel.simplifyFields(document);
       simplifiedDoc.paymentTally = paymentTally;
+      if (document.cashInOutDetail == null) simplifiedDoc.cashInOutDetail = movements(document);
 
       // Add register_id to response for frontend use
       simplifiedDoc.register_id = id;

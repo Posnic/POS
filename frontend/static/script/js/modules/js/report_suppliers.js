@@ -129,9 +129,16 @@ PosnicPro.supplierreport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.supplier_name + '</td> <td>' + row.supplier_phone + '</td> <td class="text-center">' + row.receiving_count + '</td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.receiving_avg + '</span></td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.receiving_payment + '</span></td></tr>';
-                            $('#view_supplierreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            var trow = $('<tr>');
+                            $('<td scope="row">').text(row_no).appendTo(trow);
+                            $('<td>').text(row.supplier_name || '—').appendTo(trow);
+                            $('<td>').text(row.supplier_phone || '—').appendTo(trow);
+                            $('<td class="text-center">').text(row.receiving_count).appendTo(trow);
+                            [row.receiving_avg, row.receiving_payment].forEach(function (amount) {
+                                var cell = $('<td class="text-right">').text(currency + '\u00a0').appendTo(trow);
+                                $('<span class="number">').text(amount).number(true, 2).appendTo(cell);
+                            });
+                            table.children('tbody').append(trow);
                         }
                     } else {
                         var supplierreport = [];

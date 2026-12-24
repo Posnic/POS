@@ -7,12 +7,16 @@ module.exports=async function exercise(page,names){
     await press('F2');await page.keyboard.sendCharacter(name);await press('Enter');
     await page.waitForFunction(n=>document.querySelector('.lines').childElementCount===n&& !document.querySelector('#kb-save').disabled,{timeout:10000},i+1);
  }
+ const last=()=>page.$$eval('.kb-last bdi',els=>els.map(e=>e.textContent));
  assert.deepEqual(await counts(),[1,1]);
+ assert.deepEqual(await last(),[names[1],'0 → 1']);
  await press('ArrowUp');assert.equal(await current(),0);
  await press('ArrowDown');assert.equal(await current(),1);
  await press('ArrowUp');await press('ArrowRight');
  assert.deepEqual(await counts(),[2,1]);
+ assert.deepEqual(await last(),[names[0],'1 → 2']);
  await press('ArrowLeft');assert.deepEqual(await counts(),[1,1]);
+ assert.deepEqual(await last(),[names[0],'2 → 1']);
  await press('NumpadAdd');assert.deepEqual(await counts(),[2,1]);
  await press('NumpadSubtract');assert.deepEqual(await counts(),[1,1]);
  await press('1');await press('2');await page.waitForSelector('#ask-quantity[open]');
@@ -38,6 +42,7 @@ module.exports=async function exercise(page,names){
  assert.deepEqual(immediate,['12',true]);
  await page.waitForFunction(()=>document.activeElement.id==='product-query',{timeout:4000});
  assert.deepEqual(await counts(),[12,1]);
+ assert.deepEqual(await last(),[names[0],'1 → 12']);
  console.log('Up Down, arrows, numpad and direct replacement passed');
  await page.keyboard.down('Shift');await press('F9');await page.keyboard.up('Shift');
  assert.match(await page.$eval('.kb-line-help',e=>e.innerText),/Try again.*Shift\+F9/);
@@ -76,5 +81,9 @@ module.exports=async function exercise(page,names){
  await press('F9');await page.waitForSelector('#cash[open]',{timeout:3000});
  await press('Escape');
  assert.equal(writes,0);
+ await page.waitForSelector('#cash:not([open])');
+ await page.click('.lines>div:nth-child(2)>button:first-of-type');
+ assert.deepEqual(await counts(),[12]);
+ assert.deepEqual(await last(),[names[1],'1 → 0']);
  console.log('Unresolved search blocked. Escape, All items, F9 review and cancel passed.');
 };

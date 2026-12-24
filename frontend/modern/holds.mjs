@@ -1,11 +1,108 @@
+import { holdLabels } from './hold.labels.mjs';
 import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLabel,on,recoverShift,hold,parked,resumeClassic,reviewClear,clearParked,reviewHold,cancelHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+    const words=holdLabels(t);
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
+    const list=document.createElement('dialog');
+    list.id='parked-list';
+    list.setAttribute('aria-labelledby','parked-title');
+    list.innerHTML=`
+        <h2 id="parked-title">Parked sales</h2>
+        <p>Resume in Classic to edit or take payment.</p>
+        <input type="search" maxlength="120" autocomplete="off" autofocus dir="auto"><p aria-live="polite"></p><div></div>
+        <footer><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
+    const open=get('#parked'), search=list.querySelector('input');
+    search.placeholder=t('lang_search_customer_or_invoice','Search customer or invoice #');
+    search.setAttribute('aria-label',search.placeholder);
+    list.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
+    root.append(list);
+    get('#close-parked').textContent=t('lang_back_title','Back');
+    let timer;
+    get('#parked-title').textContent=t('lang_parked_title','Parked');
+    get('#reload-parked').textContent=t('lang_refresh','Refresh');
+    if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
+    else list.querySelector('p').textContent=t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
+    const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
+    const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
+    let sequence=0;
+    const clearing=reviewClear && clearParked && mountClearParked(root,list,{
+        t,on,reviewClear,clearParked,busy,locale,
+        invalidate:()=>++sequence,
+        refresh:async notice=>{
+            await load();
+            if(list.open)message.textContent=notice+' '+message.textContent;
+        },
+    });
+    async function load(){
+        clearTimeout(timer);
+        if(!list.open || !list.isConnected)return;
+        const version=++sequence;
+        clearing?.(false);
+        reload.disabled=true;
+        rows.replaceChildren();
+        message.textContent=t('lang_loading_3','Loading…');
+        try{
+            const entries=await parked(search.value.trim());
+            if(sequence!==version || !list.open)return;
+            list.querySelector('p').hidden=!entries.length;
+            message.textContent=entries.length
+                ? t('lang_showing','Showing')+' '+new Intl.NumberFormat(locale).format(entries.length)
+                : search.value.trim()?t('lang_no_matches','No matches.'):words.empty;
+            clearing?.(entries.length>0 && !search.value.trim());
+            for(const entry of entries){
+                const button=document.createElement('button');
+                button.type='button';
+                const time=new Date(entry.parked_at);
+                const detail=document.createElement('small');
+                detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
+                button.append((entry.customer_name || t('lang_walk_in_customer','Walk-in customer'))+' · '+money(entry.total_amount),detail);
+                button.dir='auto';
+                button.onclick=()=>{if(button.isConnected && rows.contains(button))resume(entry.sales_document_id);};
+                rows.append(button);
+            }
+        }catch{
+            if(sequence===version){
+                list.querySelector('p').hidden=true;
+                message.textContent=words.load_failed;
+            }
+        }finally{
+            if(sequence===version)reload.disabled=false;
+        }
+    }
+    on(open,'click',()=>{search.value='';list.showModal();search.focus();load();});
+    on(list,'close',()=>{if(!list.open)clearTimeout(timer);});
+    on(search,'input',()=>{
+        list.querySelector('p').hidden=true;
+        ++sequence;
+        clearTimeout(timer);
+        rows.replaceChildren();
+        clearing?.(false);
+        reload.disabled=true;
+        message.textContent=t('lang_loading_3','Loading…');
+        timer=setTimeout(load,180);
+    });
+    on(list,'keydown',e=>{
+        if(e.isComposing || e.altKey || e.ctrlKey || e.metaKey)return;
+        const index=Array.prototype.indexOf.call(rows.children,e.target);
+        if(e.target!==search && index<0)return;
+        if(e.key==='Enter' && e.target===search){
+            e.preventDefault();
+            if(!e.repeat)rows.firstElementChild?.focus();
+        }else if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+            e.preventDefault();
+            const next=index+(e.key==='ArrowDown'?1:-1);
+            if(next<0)search.focus();
+            else rows.children[next]?.focus();
+        }
+    });
+    on(get('#close-parked'),'click',()=>list.close());
+    on(reload,'click',load);
+    if(!hold)return (_disabled,dirty)=>{open.disabled=dirty;};
     const review=get('#review');
     const actions=document.createElement('div');
     actions.className='checkout-actions';
@@ -20,22 +117,12 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         <p id="hold-buyer"></p><dl><dt>Total</dt><dd></dd></dl>
         <p id="hold-help"></p><p role="alert"></p>
         <footer><button id="stay">Back</button><button class="primary" id="park-confirm">Hold sale</button></footer>`;
-    const list=document.createElement('dialog');
-    list.id='parked-list';
-    list.setAttribute('aria-labelledby','parked-title');
-    list.innerHTML=`
-        <h2 id="parked-title">Parked sales</h2>
-        <p>Resume in Classic to edit or take payment.</p>
-        <p aria-live="polite"></p><div></div>
-        <footer><button id="close-parked">Back</button><button id="reload-parked">Refresh</button></footer>`;
-    for(const modal of [panel,list])modal.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
-    root.append(panel,list);
-    const park=get('#hold-sale'), open=get('#parked'), back=get('#stay'), confirm=get('#park-confirm');
+    panel.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
+    root.append(panel);
+    const park=get('#hold-sale'), back=get('#stay'), confirm=get('#park-confirm');
     const error=panel.querySelector('[role=alert]'), help=get('#hold-help');
     const holdLabel=t('lang_hold_sale','Hold sale');
-    back.textContent=get('#close-parked').textContent=t('lang_back_title','Back');
-    get('#parked-title').textContent=t('lang_parked_title','Parked');
-    get('#reload-parked').textContent=t('lang_refresh','Refresh');
+    back.textContent=get('#close-parked').textContent;
     get('#park-title').textContent=holdLabel;
     panel.querySelector('dt').textContent=t('lang_total','Total');
     let attempt, saving=false, unknown=false;
@@ -51,7 +138,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         help.hidden=false;
-        help.textContent=issue || t('lang_hold_reserve','Reserve stock now. No payment will be taken. Resume from Parked.');
+        help.textContent=issue || words.reserve;
         confirm.hidden=!!issue;
         confirm.textContent=holdLabel;
         error.textContent='';
@@ -61,6 +148,10 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         if(!issue)confirm.focus();
     });
     on(back,'click',()=>panel.close());
+    // Repeated Escape can produce a non-cancelable native close request.
+    on(panel,'keydown',e=>{
+        if(e.key==='Escape' && (saving || unknown))e.preventDefault();
+    });
     on(panel,'cancel',e=>{if(saving || unknown)e.preventDefault();});
     on(confirm,'click',async()=>{
         if(saving || confirm.hidden || !attempt) return;
@@ -69,6 +160,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             error.textContent=t('lang_hold_cart_changed','Cart changed. Go back and review it.');
             return;
         }
+        panel.setAttribute('closedby','none');
         saving=confirm.disabled=back.disabled=true;
         busy(true,unknown);
         try{
@@ -76,14 +168,14 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             unknown=false;
             attempt=null;
             panel.close();
-            saved([t('lang_hold_saved','Sale held'),money(quote.total),t('lang_hold_unpaid','No payment taken'),
+            saved([words.saved,money(quote.total),words.unpaid,
                 result?.register_review_required?t('lang_hold_register_check','Check the register entry.'):''].filter(Boolean).join(' · '));
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             if(unknown){
                 help.hidden=true;
-                confirm.textContent=t('lang_hold_retry','Retry same hold');
-                error.textContent=t('lang_hold_unknown','Hold status unknown. Retry this hold before starting another sale.');
+                confirm.textContent=words.retry;
+                error.textContent=words.unknown;
             }else{
                 error.textContent=cause.message;
                 if(cause.response?.data?.submission_outcome==='not_saved'){
@@ -95,6 +187,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             }
         }finally{
             saving=confirm.disabled=false;
+            if(!unknown)panel.removeAttribute('closedby');
             back.disabled=unknown;
             busy(false,unknown);
             if(panel.open)(confirm.hidden?back:confirm).focus();
@@ -118,8 +211,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         <button id="release-parked" class="primary"></button></footer>`;
     detail.querySelectorAll('p,h2').forEach(node=>node.dir='auto');
     root.append(detail);
-    if(reviewHold)list.querySelector('p').textContent=t('lang_hold_choose','Choose a sale to review its items and amount due.');
-    else list.querySelector('p').textContent=t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
+
     const leave=get('#leave-hold'), edit=get('#edit-held'), collect=get('#collect-held');
     const adjust=get('#adjust-held'), form=get('#held-quantities'), alert=detail.querySelector('[role=alert]');
     const reviewChanges=t('lang_review_changes','Review changes');
@@ -163,7 +255,7 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
         get('#resume-help').textContent=info.trackingChanged?
             t('lang_hold_tracking_review','Check item availability and inventory tracking with a manager before taking payment.'):
             info.eligible?t('lang_hold_cash_reserved','Stock is reserved. Confirm only after receiving cash.'):
-            t('lang_hold_classic_help','Open this sale in Classic to check the payment details.');
+            t('lang_resume_this_sale','Resume this sale')+' · '+t('lang_modern_keys_classic','Classic');
         collect.textContent=t('lang_modern_confirm_cash','Confirm cash');
         detail.querySelector('[role=alert]').textContent='';
         if(info.cancelling){
@@ -295,7 +387,10 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
     function classic(id){location.assign('dashboard.html#/sales/'+id+'/hold');}
     async function resume(id){
         if(open.disabled || !list.open)return;
-        if(!reviewHold)return classic(id);
+        if(!reviewHold){
+            try{return resumeClassic?resumeClassic(id):classic(id);}
+            catch{message.textContent=t('lang_hold_unavailable','Hold unavailable. Refresh Parked and try again.');return;}
+        }
         const request=++sequence;
         message.textContent=t('lang_loading_3','Loading…');
         try{
@@ -386,51 +481,6 @@ export function mountHolds(root,{notes,t=(_,fallback)=>fallback,seller,sellerLab
             if(detail.open && form.hidden)(alert.querySelector('button') || (collect.hidden?leave:collect)).focus();
         }
     });
-    const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');
-    const date=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short'});
-    let sequence=0;
-    const clearing=reviewClear && clearParked && mountClearParked(root,list,{
-        t,on,reviewClear,clearParked,busy,locale,
-        invalidate:()=>++sequence,
-        refresh:async notice=>{
-            await load();
-            if(list.open)message.textContent=notice+' '+message.textContent;
-        },
-    });
-    async function load(){
-        const version=++sequence;
-        clearing?.(false);
-        reload.disabled=true;
-        rows.replaceChildren();
-        message.textContent=t('lang_loading_3','Loading…');
-        try{
-            const entries=await parked();
-            if(sequence!==version || !list.open)return;
-            list.querySelector('p').hidden=!entries.length;
-            message.textContent=entries.length?t('lang_hold_latest','Most recent holds')+' · '+new Intl.NumberFormat(locale).format(entries.length):t('lang_hold_empty','No parked sales.');
-            clearing?.(entries.length>0);
-            for(const entry of entries){
-                const button=document.createElement('button');
-                button.type='button';
-                const time=new Date(entry.parked_at);
-                const detail=document.createElement('small');
-                detail.textContent=[entry.sales_id,entry.parked_at && Number.isFinite(+time)?date.format(time):''].filter(Boolean).join(' · ');
-                button.append(entry.customer_name+' · '+money(entry.total_amount),detail);
-                button.onclick=()=>resume(entry.sales_document_id);
-                rows.append(button);
-            }
-        }catch{
-            if(sequence===version){
-                list.querySelector('p').hidden=true;
-                message.textContent=t('lang_hold_load_failed','Unable to load parked sales. Try Refresh.');
-            }
-        }finally{
-            if(sequence===version)reload.disabled=false;
-        }
-    }
-    on(open,'click',()=>{list.showModal();load();});
-    on(get('#close-parked'),'click',()=>list.close());
-    on(reload,'click',load);
     return (disabled,dirty)=>{
         park.disabled=disabled;
         open.disabled=dirty;

@@ -44,11 +44,12 @@ test('every toggle the client payload sends is persisted by updateCommonSettings
   const client = fs.readFileSync(FRONTEND, 'utf8');
   const model = fs.readFileSync(API_MODEL, 'utf8');
 
-  // The client payload block: between the updateCommonSetting url line and
-  // the request send. Collect every toggle key mentioned there.
-  const payloadStart = client.indexOf("'setting/updateCommonSettings'");
-  assert.ok(payloadStart >= 0, 'client updateCommonSetting payload not found');
-  const payload = client.slice(payloadStart, client.indexOf('PosnicPro.put', payloadStart));
+  // Features serializes its registry for both local and remote branches.
+  // Core still owns scalar inputs such as till_lock_idle_minutes.
+  const payloadStart = client.indexOf('    updateCommonSetting: function');
+  const registry = client.split('_moduleToggleIds: [')[1].split(']')[0];
+  assert.ok(payloadStart >= 0 && registry, 'both settings paths must exist');
+  const payload = registry + client.slice(payloadStart, client.indexOf('PosnicPro.put', payloadStart));
   const sent = [...new Set(payload.match(TOGGLE_RE) || [])];
   assert.ok(sent.length >= 10, `expected the payload to carry the toggle keys, found ${sent.length}`);
 

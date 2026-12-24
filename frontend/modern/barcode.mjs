@@ -5,7 +5,7 @@ import { canSell } from './units.mjs';
 // Never send badge identifiers to product search or show them in errors.
 export const isSellerBadge = value => /^PNSELL1-/i.test(value.trim());
 
-export function mountBarcode(root, { seller, t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+export function mountBarcode(root, { seller, t = (_, english) => english, lookup, saving = () => false, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -35,7 +35,29 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     }
     function reset(){
         if(!missed.size)return;
+        draining=false;
         missed.clear();
+        showMissed();
+    }
+    // A keyboard wedge can start while the cash controls are disabled and
+    // finish in the next sale. Never look up the tail as a separate code.
+    // Keep no input data, since this could also be a seller credential.
+    let draining=false, interrupted=false;
+    root.ownerDocument.addEventListener('keydown',event=>{
+        if(event.ctrlKey || event.metaKey || event.altKey || event.isComposing)return;
+        const printable=event.key.length===1;
+        const end=event.key==='Enter' || event.key==='Tab';
+        if(!draining && !(printable && saving()))return;
+        if(!printable && !end)return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        draining=!end;
+        if(printable && saving())interrupted=true;
+    },{capture:true,signal});
+    function paymentSettled(){
+        if(!interrupted)return;
+        interrupted=false;
+        missed.set(t('lang_barcode_title','Barcode'),t('lang_could_not_run_the_scan_try_again','Could not run the scan - try again.'));
         showMissed();
     }
     on(dismiss,'click',()=>{reset();search.focus();});
@@ -145,9 +167,10 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
             }
             return;
         }
-        shelf();
         queue.push(code);
+        // Start the lookup before restoring the catalogue and its images.
         if (!running) void drain();
+        shelf();
     }
     on(find('#cancel-scan'),'click',()=>dialog.close());
     on(mode,'click',()=>{
@@ -159,7 +182,7 @@ export function mountBarcode(root, { seller, t = (_, english) => english, lookup
     });
     on(find('#lookup-code'),'click',()=>submit());
     return {
-        exact, submit, reset,
+        exact, submit, reset, paymentSettled,
         unresolved:()=>missed.size>0,
         enter() {
             if (!exact() && !isSellerBadge(search.value) && !/^\d{7,}$/.test(search.value.trim())) return false;

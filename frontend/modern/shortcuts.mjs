@@ -1,3 +1,5 @@
+import { searchableChoice } from './searchable-choice.mjs';
+
 // Only expose actions implemented by this register. The shared profile also
 // checks conflicts with other pages without disclosing their labels.
 const standardActions = [
@@ -11,6 +13,9 @@ const standardActions = [
 export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fallback)=>fallback,keyboard) {
     const get = selector => root.querySelector(selector);
     const actions = standardActions.slice();
+    const parkedId='page:keyboard-sale.parked';
+    const parked=get('#parked');
+    if(parked)actions.push([parkedId,parked.textContent,'#parked']);
     if(keyboard)actions.push(...keyboard.actions,['Alt+8',t('lang_saledescription_title','Sale note'),'#sale-note']);
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
@@ -29,7 +34,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
     for (const [index,[id,label,selector]] of actions.entries()) {
         if (id==='Alt+Y') actions[index]=[id,t('lang_modern_keys_quantity','Edit quantity'),selector];
         else if (id==='F3') actions[index]=[id,t('lang_modern_keys_add','Add customer to current sale'),selector];
-        else if (labels[id]) actions[index]=[id,t(labels[id],label),selector];
+        else if (labels[id]) actions[index]=[id,t(labels[id],id==='Alt+5'?t('lang_discount_title',label):label),selector];
     }
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
@@ -45,14 +50,22 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         </div>
         <div id="key-editor" hidden>
           <p></p>
-          <label>Action<select id="key-action"></select></label>
+          <div class="sale-choice">
+            <label></label>
+            <button type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+            <section hidden>
+              <input type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
+              <div role="listbox"></div>
+              <div role="status"></div>
+            </section>
+          </div>
           <label>New shortcut<input id="key-choice" readonly placeholder="Press keys" aria-describedby="key-message"></label>
           <p id="key-message" role="status"></p>
           <footer><button id="key-save" class="primary">Save</button><button id="key-reset">Restore default</button></footer>
           <button id="key-back">Back to shortcuts</button>
         </div>`;
     root.append(guide);
-    const editor = get('#key-editor'), select = get('#key-action'), choice = get('#key-choice');
+    const editor = get('#key-editor'), choice = get('#key-choice');
     const save = get('#key-save'), reset = get('#key-reset'), message = get('#key-message');
     const trigger = get('#open-guide');
     const title=t('lang_shortcut_title','Shortcuts');
@@ -65,8 +78,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         ? t('lang_modern_keys_enter','Edit quantity opens the current amount. Enter saves it.')
         : t('lang_modern_keys_adjust','For quantity, use ↑ or ↓, then Enter to return to search.');
     get('#edit-keys').textContent=editTitle;
-    get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device, in both layouts.');
-    select.parentNode.firstChild.nodeValue=t('lang_action','Action');
+    get('#key-editor p').textContent=t('lang_modern_keys_scope','Changes apply to your profile at this branch on this device.');
+    const select=searchableChoice(get('.sale-choice'),{
+        id:'key-action',on,t,label:t('lang_action','Action'),changed:prepare
+    });
     choice.parentNode.firstChild.nodeValue=t('lang_modern_keys_new','New shortcut');
     choice.placeholder=t('lang_modern_keys_press','Press keys');
     choice.dir='ltr';
@@ -82,11 +97,23 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             if(key && !map.has(id) && ![...map.values()].includes(key))map.set(id,key);
         }
         else if(keyboard)for(const id of keyboard.defaults.keys())map.delete(id);
+        if(parked && !map.has(parkedId) && ![...map.values()].includes('Alt+P'))map.set(parkedId,'Alt+P');
         return map;
     }
     function refresh() {
         const map = keys();
         keyboard?.hints(map);
+        for(const [button,id] of [[parked,parkedId],[get('#hold-sale'),'F4']]){
+            if(!button)continue;
+            button.querySelector('kbd')?.remove();
+            const chord=map.get(id);
+            if(chord){
+                const hint=document.createElement('kbd');
+                hint.dir='ltr';
+                hint.textContent=chord;
+                button.append(hint);
+            }else button.removeAttribute('aria-keyshortcuts');
+        }
         const list = get('.guide-list');
         list.replaceChildren();
         for (const [id, label, selector] of actions) {
@@ -145,8 +172,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
             : normalHelp;
         refresh();
         edit(false);
-        select.replaceChildren();
-        for (const [id,label] of actions) if (keys().has(id) || (keyboard?.active() && keyboard.defaults.has(id))) select.add(new Option(label,id));
+        const map=keys();
+        select.set(actions.filter(([id])=>map.has(id) || id===parkedId || (keyboard?.active() && keyboard.defaults.has(id))));
         guide.showModal();
     }
     function describe(label) {
@@ -159,7 +186,8 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         choice.value = '';
         describe(t('lang_modern_keys_current','Current shortcut'));
         save.disabled = true;
-        reset.disabled = keys().get(select.value) === select.value;
+        reset.disabled = select.value.startsWith('page:') ? !bindings.mapping().has(select.value) :
+            keys().get(select.value) === select.value;
     }
     function store(value) {
         if ((value && [...keys()].some(([id,key])=>id!==select.value && key===value)) ||
@@ -181,25 +209,6 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         select.focus();
     });
     on(get('#key-back'),'click',() => { edit(false); get('#edit-keys').focus(); });
-    on(select,'change',prepare);
-    // A closed customizable select opens its picker on arrows in Chromium.
-    // Keep the native till's single-key selection, but leave the open picker,
-    // Alt+Arrow and non-customizable selects to the browser.
-    on(select,'keydown',event=>{
-        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-            !['Home','End','ArrowUp','ArrowDown'].includes(event.key) ||
-            getComputedStyle(select).appearance!=='base-select' || select.matches(':open')) return;
-        const last=select.options.length-1;
-        if (last<0) return;
-        event.preventDefault();
-        const step=event.key==='ArrowUp' ? -1 : 1;
-        const index=event.key==='Home' ? 0 : event.key==='End' ? last :
-            Math.max(0,Math.min(last,select.selectedIndex+step));
-        if (select.selectedIndex!==index) {
-            select.selectedIndex=index;
-            select.dispatchEvent(new Event('change',{bubbles:true}));
-        }
-    });
     on(save,'click',() => store(choice.value));
     on(reset,'click',() => store(null));
     on(choice,'keydown',e => {
@@ -265,7 +274,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact, t = (_,fal
         if (keyboard?.paymentKey?.(id,key)) return;
         if (!target || target.disabled) return;
         if(keyboard?.active() && id==='Alt+Y'){ keyboard.quantity(); return; }
-        if(id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
+        if(id===parkedId || id==='Alt+8' || keyboard?.defaults.has(id)){ if(!target.hidden)target.click(); return; }
         if (compact.matches) {
             showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F4' || id === 'F9' || id === 'Alt+C' || id === 'F3' || id === 'Alt+7') get('#back-products').focus();

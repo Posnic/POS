@@ -27,23 +27,30 @@
             var raw = storage.getItem(key(scope, id));
             if (!raw) return null;
             var entry = JSON.parse(raw);
-            if (entry.version !== 1 || entry.owner !== scope || entry.id !== id ||
+            // A legacy client must reject a held request instead of retrying it as a paid sale.
+            var known = (entry.version === 1 && entry.operation === undefined) ||
+                (entry.version === 2 && entry.operation === 'hold');
+            if (!known || entry.owner !== scope || entry.id !== id ||
                 entry.payload.idempotencyKey !== id || !['pending', 'confirmed', 'rejected'].includes(entry.state)) {
                 throw new Error(t('lang_submission_unreadable', 'The saved order could not be read.'));
             }
             return entry;
         }
-        function save(payload, money) {
+        function save(payload, money) { return remember(payload, money, false); }
+        function saveHold(payload, money) { return remember(payload, money, true); }
+        function remember(payload, money, hold) {
             var scope = owner(), id = payload && payload.idempotencyKey;
             if (typeof id !== 'string' || !id.trim()) throw new Error(t('lang_submission_id_required', 'An order request ID is required.'));
             var clean = body(payload), existing = read(scope, id);
             if (existing) {
-                if (JSON.stringify(canonical(existing.payload)) !== JSON.stringify(canonical(clean))) {
+                if ((existing.operation === 'hold') !== hold ||
+                    JSON.stringify(canonical(existing.payload)) !== JSON.stringify(canonical(clean))) {
                     throw new Error(t('lang_submission_resolve_first', 'Resolve the previous submission before sending changes.'));
                 }
                 return existing;
             }
             var entry = { version: 1, owner: scope, id: id, state: 'pending', createdAt: Date.now(), payload: clean };
+            if (hold) { entry.version = 2; entry.operation = 'hold'; }
             // Presentation only. Never include these fields in the request or change them on retry.
             if (money && typeof money.currency === 'string' && /^[A-Z]{3}$/.test(money.currency) &&
                 Number.isInteger(money.digits) && money.digits >= 0 && money.digits <= 6) {
@@ -52,15 +59,26 @@
             storage.setItem(key(scope, id), JSON.stringify(entry));
             return entry;
         }
-        function pending() {
+        function pending(includeHidden) {
             var scope = owner(), starts = prefix + scope + ':', entries = [];
             for (var index = 0; index < storage.length; index++) {
                 var name = storage.key(index);
                 if (!name || !name.startsWith(starts)) continue;
                 var entry = read(scope, decodeURIComponent(name.slice(starts.length)));
-                if (entry && entry.state === 'pending') entries.push(entry);
+                if (entry && entry.state === 'pending' && (includeHidden || !entry.hidden)) entries.push(entry);
             }
             return entries.sort(function (a, b) { return a.createdAt - b.createdAt; });
+        }
+        // A local review preference only. Never settle a request or modify its payload.
+        function setHidden(entry, hidden) {
+            var scope = owner();
+            if (entry.owner !== scope) throw new Error(t('lang_submission_original_account', 'Sign in to the original account and branch to retry this order.'));
+            var saved = read(scope, entry.id);
+            if (!saved || saved.state !== 'pending' || saved.operation !== entry.operation ||
+                saved.createdAt !== entry.createdAt || !!saved.hidden !== !!entry.hidden) return;
+            if (hidden) saved.hidden = true;
+            else delete saved.hidden;
+            storage.setItem(key(scope, entry.id), JSON.stringify(saved));
         }
         function confirm(entry, response) {
             var scope = owner();
@@ -87,7 +105,7 @@
             storage.setItem(key(scope, entry.id), JSON.stringify(saved));
             return true;
         }
-        return { save: save, pending: pending, confirm: confirm, reject: reject };
+        return { save: save, saveHold: saveHold, pending: pending, setHidden: setHidden, confirm: confirm, reject: reject };
     }
     if (typeof module === 'object' && module.exports) module.exports = { create: create };
     else root.PosnicOrderJournal = { create: create };

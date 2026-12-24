@@ -20360,6 +20360,72 @@ test('voiding a partial delivery restores stock and outstanding purchase units o
     JSON.stringify({order:orderId,receipt:created.receiving_id,stock:await stock(),answer:history.answer,rows:history.presentation.rows},null,2));
 });
 
+test('supplier report covers every millisecond of the selected minute without leaking into tomorrow', async () => {
+  const supplier = new ObjectId();
+  const receipt = {
+    ...scope, supplier_id:supplier, supplier_name:'Closing supplier', receiving_status:'Received',
+    items:[{item_quantity:1}], items_total:142.5, paid_amount:40, balance:102.5,
+  };
+  const start = Date.parse('2026-12-23T23:59:00+05:30');
+  await db.collection('receivings').insertMany([-1,0,18567,59999,60000].map(offset=>({
+    ...receipt, receiving_number:String(offset), date:new Date(start+offset)
+  })));
+  const range = '2026/12/23+11:59+PM';
+  const query = '/api/receivings/receivingReportTable?branch='+branch+'&supplierId='+supplier;
+  const report = await call(query+'&starting_date='+range+'&ending_date='+range+'&limit=2');
+  assert.deepEqual(report.summary,{count:3,purchased:427.5,paid:120,outstanding:307.5,unknown:0});
+  assert.deepEqual(report.list.map(row=>row.receiving_number),['59999','18567']);
+  const next = await call(query+'&starting_date=2026/12/24+12:00+AM&ending_date=2026/12/24+12:00+AM');
+  assert.deepEqual(next.list.map(row=>row.receiving_number),['60000']);
+  const exact = await call(query+'&starting_date='+range+'&ending_date=2026-12-23T18:29:18.566Z');
+  assert.deepEqual(exact.list.map(row=>row.receiving_number),['0']);
+});
+
+test('supplier report covers invoice charges and returns by business event date across midnight',async()=>{
+  const supplier=new ObjectId(), other=new ObjectId();
+  const end=Date.parse('2026-12-23T23:59:59.999+05:30');
+  const receipt={
+    ...scope, supplier_id:supplier, supplier_name:'Closing supplier', receiving_status:'Received',
+    date:new Date(end), updated_date:new Date(end+1000), items:[{item_quantity:1}],
+    items_total:137.5, additional_charges_total:5, paid_amount:40, balance:102.5
+  };
+  const credit=ms=>({returnId:String(ms),returnDate:new Date(ms),returnValue:[{total_amount:12}]});
+  await db.collection('receivings').insertMany([
+    {...receipt,receiving_number:'FREIGHT',supplier_id:String(supplier),receiving_status:'PartialReturn',
+      items_return:[{returnArray:[credit(end),credit(end+1)]}]},
+    {...receipt,receiving_number:'LEGACY',supplier_phone:'123',
+      date:new Date(end-5000),items_total:null,total_amount:'57.50'},
+    {...receipt,receiving_number:'TOMORROW',date:new Date(end+1),updated_date:new Date(end)},
+    {...receipt,receiving_number:'UNRELATED',supplier_id:other},
+    {...receipt,receiving_number:'CANCELLED',receiving_status:'Cancelled'},
+    {...receipt,receiving_number:'OTHER BRANCH',branch_id:otherBranch}
+  ]);
+  const filter='?branch='+branch+'&starting_date=2026/12/23+11:59+PM&ending_date=2026/12/23+11:59+PM';
+  const base='/api/receivings/';
+  const credits=await call(base+'returnReceivingReportTable'+filter+'&supplierId='+supplier);
+  assert.equal(credits.total,1);
+  assert.equal(credits.list[0].return,12);
+  const report=await call(base+'receivingReportTable'+filter+'&supplierId='+supplier);
+  assert.equal(report.summary.purchased,200);
+  // The purchase was edited after midnight. The displayed minute must still
+  // match the invoice date used by the report, even on a UTC host.
+  assert.deepEqual(report.list.map(row=>row.string_date),['12/23/2026 11:59 pm','12/23/2026 11:59 pm']);
+  assert.equal(credits.list[0].date,'12/23/2026 11:59 pm');
+  const midnight=filter.replaceAll('2026/12/23+11:59+PM','2026/12/24+12:00+AM');
+  const next=await call(base+'receivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(next.list.map(row=>row.string_date),['12/24/2026 12:00 am']);
+  const creditNext=await call(base+'returnReceivingReportTable'+midnight+'&supplierId='+supplier);
+  assert.deepEqual(creditNext.list.map(row=>row.date),['12/24/2026 12:00 am']);
+  const grouped=await call(base+'supplierReceivingReportTable'+filter+'&supplier_id='+supplier);
+  assert.equal(grouped.total,1);
+  assert.equal(grouped.list[0].receiving_count,2);
+  assert.equal(grouped.list[0].receiving_payment,report.summary.purchased);
+  assert.equal(grouped.list[0].receiving_avg,100);
+  const paged=await call(base+'supplierReceivingReportTable'+filter+'&limit=1&page=2');
+  assert.equal(paged.total,2);
+  assert.equal(paged.list[0].supplier_id,String(other));
+});
+
 test('supplier report reconciles invoice charges and exclusive tax with a recorded partial payment', async () => {
   const supplier = new ObjectId();
   const sku = await item('FREIGHT-TEA',{supplier_id:supplier,supplier_name:'Freight supplier',company_price:12.5,tax_type:'exclusive',tax:10});

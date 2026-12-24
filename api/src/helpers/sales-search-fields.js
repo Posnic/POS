@@ -4,13 +4,16 @@ const SEARCH = ['name', 'sku', 'barcode', 'plu', 'supplier', 'category', 'locati
 const DISPLAY = ['sku', 'barcode', 'supplier', 'category', 'price', 'stock', 'image', 'location'];
 const DEFAULT_SEARCH = ['name', 'sku', 'barcode', 'plu'];
 
+const CUSTOMER_FIELDS = ['phone', 'email', 'date_of_birth', 'address', 'city'];
+
 function validate(key, value) {
   if (value === null) return null;
   if (key === 'sales_customer_fields') {
-    const names = ['phone', 'email', 'date_of_birth', 'address', 'city'];
     if (
       !Array.isArray(value) ||
-      value.some((item) => !names.some((name) => item === name || item === name + ':required')) ||
+      value.some(
+        (item) => !CUSTOMER_FIELDS.some((name) => item === name || item === name + ':required')
+      ) ||
       new Set(value.map((item) => item.split(':')[0])).size !== value.length
     ) {
       throw new Error('Invalid or duplicate checkout customer field.');
@@ -26,6 +29,25 @@ function validate(key, value) {
     throw new Error('Choose valid sales search fields; select at least one field to search.');
   }
   return [...new Set(value)];
+}
+
+// The Modern till has always asked for these three fields on unconfigured branches.
+function checkoutCustomerFields(branch) {
+  return validate(
+    'sales_customer_fields',
+    branch.sales_customer_fields ?? ['phone', 'email', 'address']
+  );
+}
+
+function matchesCheckoutForm(fields, submitted, data) {
+  if (!Array.isArray(submitted) || submitted.length !== fields.length) return false;
+  if (!fields.every((choice) => submitted.includes(choice))) return false;
+  for (const field of CUSTOMER_FIELDS) {
+    const required = fields.includes(field + ':required');
+    if (required && (typeof data[field] !== 'string' || !data[field].trim())) return false;
+    if (!required && !fields.includes(field) && data[field]) return false;
+  }
+  return true;
 }
 
 function conditions(fields, query, regex) {
@@ -70,6 +92,8 @@ function exactNumericCodes(query, fields) {
   );
 }
 module.exports = {
+  checkoutCustomerFields,
+  matchesCheckoutForm,
   pickerCodeFields,
   SEARCH,
   DISPLAY,

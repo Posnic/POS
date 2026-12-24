@@ -58,6 +58,49 @@ function failed(s) {
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 0);
 }
+test('invoice collections reconcile as receipts without counting another sale', () => {
+  const s = screen();
+  s.registers.cashReportRegister('till');
+  respond(s, data({opening_float:100,invoice_collections:[{amount:15},{amount:'35'}],paymentTally:{Cash:115,Card:35}}));
+  loaded(s);
+  assert.equal(s.$('#register_total_sales').text(),'0.00');
+  assert.equal(s.$('#payment_receive').text(),'50.00');
+  assert.equal(s.$('#net_receipt').text(),'50.00');
+  s.dom.window.close();
+});
+
+test('invoice counter preserves the same payment and session for a retry only', () => {
+  const s = screen(), w = s.dom.window;
+  const invoice = read('frontend/static/script/js/modules/js/invoices.js');
+  s.$('body').append(read('frontend/modules/invoices.html'));
+  w.PosnicPro.post = (...args) => s.writes.push(args);
+  w.PosnicPro.alert = () => {};
+  w.eval('PosnicPro.invoices = {' + invoice.slice(invoice.indexOf('    payOpen: function'),invoice.indexOf('    /* From the quote page:')) + '};');
+  const ui = w.PosnicPro.invoices;
+  ui._current = {_id:'invoice',balance:50,payment_revision:2};
+  ui._booked = () => true;
+  ui._money = String;
+  s.storage.set('cash_register_id','drawer-A');
+  ui.payOpen();
+  s.$('#ie_pay_amount').val('15');
+  ui.payConfirm();
+  ui.payConfirm();
+  assert.equal(s.writes.length,1);
+  const body = JSON.parse(s.writes[0][0].data);
+  assert.deepEqual([body.method,body.amount,body.register_id,body.payment_revision],['Cash',15,'drawer-A',2]);
+  s.writes[0][2]({responseText:''});
+  s.storage.set('cash_register_id','drawer-B');
+  ui.payConfirm();
+  assert.deepEqual(JSON.parse(s.writes[1][0].data),body);
+  s.writes[1][2]({responseText:''});
+  ui.payOpen();
+  ui.payConfirm();
+  const next = JSON.parse(s.writes[2][0].data);
+  assert.notEqual(next.request_id,body.request_id);
+  assert.equal(next.register_id,'drawer-B');
+  w.close();
+});
+
 test('numeric and legacy string amounts render identical accurate totals', () => {
   for (const stringify of [v => v, String]) {
     const s = screen();
@@ -233,10 +276,11 @@ test('range CSV keeps cash variance separate from split card and cheque', () => 
   w.eval(report.slice(report.indexOf('PosnicPro.registerproductreport = {'), report.indexOf('    registerProductTabClick: function')) + '};');
   w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
   s.requests[0].success({type:'success',data:{
-    common_details:{opening_float:100,expected_cash:138,counted_amount:136.5,difference:-1.5,digits:2,transactions:3,refunds:7},
+    common_details:{opening_float:100,expected_cash:138,counted_amount:136.5,difference:-1.5,digits:2,transactions:3,refunds:7,collections:15},
     cash_details:[{cashin_amount:5,cashout_amount:12}],
     sale_details:[{payment_mode:'Cash',sale_total:45},{payment_mode:'CreditCard',sale_total:30}]
   }});
+  assert.deepEqual([csv.totalSale,csv.paymentReceived,csv.netSale],[60,82,75]);
   assert.deepEqual([csv.expectedAmount,csv.actualAmount,csv.difference,csv.cash,csv.card,csv.cheque,csv['no.of.transaction']],[138,136.5,-1.5,45,30,0,3]);
   s.dom.window.close();
 });
@@ -356,4 +400,22 @@ test('visible report CSV includes signed cash variance, distinct card and unknow
   assert.match(lines[1], /INR 138\.00,INR 136\.50,INR -1\.50,INR 30\.00$/);
   assert.match(lines[2], /INR 138\.00,—,—,—$/);
   dom.window.close();
+});
+
+test('carried totals are visible without attributing them to the cashier or offering reversal', () => {
+  const s = screen();
+  s.registers.cashReportRegister('till');
+  respond(s, data({cashInOutDetail: [
+    {legacy_summary:true, cashin_amount:'15.75', cashout_amount:4.25},
+    {cashout_amount:10}
+  ]}));
+  loaded(s);
+  const rows = s.$('.cashinout-row');
+  assert.equal(rows.length, 3);
+  assert.match(rows.eq(0).text(), /15\.75/);
+  assert.match(rows.eq(1).text(), /4\.25/);
+  assert.doesNotMatch(rows.slice(0,2).text(), /Test owner/);
+  assert.equal(rows.find('.delete-cashinout-btn').length, 1);
+  assert.equal(rows.find('.delete-cashinout-btn').closest('tr').attr('data-index'), '1');
+  s.dom.window.close();
 });

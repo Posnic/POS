@@ -326,6 +326,13 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Replay was checked above. Both missing-item checks precede stock and sale writes.
+    // Only a new, identified submission can be released from local recovery.
+    const missingItemOutcome =
+      !preview && id === '' && typeof data.idempotencyKey === 'string' && data.idempotencyKey
+        ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+        : null;
+
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
     // In strict PHP parity, we would check collection count.
 
@@ -583,7 +590,7 @@ const processSale = async (
       if (!document) {
         return {
           status: false,
-          data: null,
+          data: missingItemOutcome,
           message: ERROR_MESSAGES.ITEM_REMOVED,
         };
       }
@@ -1875,7 +1882,7 @@ const processSale = async (
           return {
             status: false,
             stockRejected: true,
-            data: null,
+            data: missingItemOutcome,
             message: ERROR_MESSAGES.ITEM_REMOVED,
           };
         const qty = require('../helpers/selling-units').stockQuantity(
@@ -3280,7 +3287,10 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
  * @param {mongoose.Model} [options.SaleModel]
  * @returns {Promise<Array>} list of simplified latest sale rows
  */
-const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } = {}) => {
+const getLatestSales = async (
+  { branchId, licenseId, holdOnly, holdSearch },
+  { SaleModel } = {}
+) => {
   const Model = getModel(SaleModel);
 
   const branchMatch = [];
@@ -3311,6 +3321,22 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
 
   if (licenseId) {
     baseFilter.license = licenseId;
+  }
+
+  // Match before limiting the latest holds. Keep the branch alternatives intact.
+  if (holdOnly && typeof holdSearch === 'string' && holdSearch.trim()) {
+    if (!branchMatch.length || !licenseId) return [];
+    const literal = holdSearch
+      .trim()
+      .slice(0, 120)
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    baseFilter.$and = [
+      {
+        $or: ['customer_name', 'sales_id', 'invoice_number'].map((field) => ({
+          [field]: { $regex: literal, $options: 'i' },
+        })),
+      },
+    ];
   }
 
   const pipeline = [

@@ -7764,7 +7764,6 @@ PosnicPro.sales.setSaleDefaults = function () {
     // Settings > Modules sells the plain way, and nothing here may block it.
     var registerModuleOn = !!(PosnicPro.shiftWidget
         && PosnicPro.shiftWidget._setting('cash_register_enable', true));
-    var branchHasNoRegisters = PosnicPro.local.get('branch_has_no_registers');
     // Local 'Open' state can outlive a restart or a resume on another till.
     // Verify ownership before checkout; never silently take over a device lock.
     // The sales form is also initialized in the background on the settings page.
@@ -7772,7 +7771,7 @@ PosnicPro.sales.setSaleDefaults = function () {
     var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
     PosnicPro.sales.registerCheckId = checkId;
     var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
-    if (registerModuleOn && branchHasNoRegisters !== 'true' && !onSettings()) {
+    if (registerModuleOn && !onSettings()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7782,8 +7781,8 @@ PosnicPro.sales.setSaleDefaults = function () {
         PosnicPro.get(params, function (response) {
             if (PosnicPro.local.get('branch_id_set') !== branchId || checkId !== PosnicPro.sales.registerCheckId || onSettings()) return;
             if (response.type === 'success') {
-                if (PosnicPro.users.restoreRegisterSession(response.data)) {
-                    // This device already holds the open session.
+                if (PosnicPro.users.restoreRegisterSession(response.data) || response.data.cash_register_enable === false) {
+                    // Already verified, or this outlet does not use registers.
                 } else if (response.data.register_data && response.data.register_data.length > 0) {
                     PosnicPro.users.fillRegisterSelect($('.choose_register_model'), response.data.register_data);
                     $('#salesRegisterModal').modal('show');
@@ -8177,18 +8176,22 @@ PosnicPro.sales.itemsMenu = {
         offset = offset || 0;
         /* crash-hunt probe gate: skippable render */
         if (window.__posnicSkip === 'menu' || window.__posnicSkip === 'all') { return; }
-        var loader = $(".loader-product");
+        var spinner;
         var sales = PosnicPro.sales;
         var branch = PosnicPro.local.get('branch_id_set');
         var shelf = sales._visibleShelf;
         if (!background) {
             sales._visibleShelf = null;
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            // Superseded tile responses are intentionally ignored. Retire their
+            // spinner now, before the next request takes ownership of the shelf.
+            var loader = $(".loader-product");
+            loader.children(".sale-tile-loading").remove();
+            spinner = $("<div class='loadingSpinner sale-tile-loading'></div>").appendTo(loader);
             $('#sales_new_productList').show();
             $('#sales_new_categoryList').hide();
         }
         sales.loadSalesTilePage(offset, categoryId, function (response) {
-            if (!background) loader.find(".loadingSpinner:first").remove();
+            if (spinner) spinner.remove();
             if (branch !== PosnicPro.local.get('branch_id_set')) return;
             if (background) {
                 shelf.pending = false;
@@ -8968,6 +8971,7 @@ PosnicPro.sales.categoryMenu = {
     listCategories: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-category");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
 
@@ -9039,6 +9043,7 @@ PosnicPro.sales.recentMenu = {
     salesList: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         $('#sales_new_productList').show();
@@ -9161,6 +9166,7 @@ PosnicPro.sales.recentMenu = {
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
+            salesperson_credit: result.salesperson_credit,
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),
             updated_date: result.updated_date,
@@ -9203,7 +9209,7 @@ PosnicPro.sales.recentMenu = {
             // "table_id": result.table_id,
             "table_number": result.table_number,
             "person_count": result.person_count,
-            "dine_type": result.dine_type || 'Dine-in',
+            "dine_type": result.dine_type || '',
             // Preserve person count (pax) for KOT / dine-in flows
             "person_count": (typeof result.person_count !== 'undefined' && result.person_count !== null)
                 ? result.person_count
@@ -9247,7 +9253,7 @@ PosnicPro.sales.recentMenu = {
             .prop('checked', isPaidForToggle)
             .trigger('change');
 
-        PosnicPro.sales.dineType = PosnicPro.sales.EditRecentSaleParams.dine_type;
+        PosnicPro.sales.dineType = PosnicPro.sales.EditRecentSaleParams.dine_type || 'Dine-in';
         $('#sale_dine_type').val(PosnicPro.sales.dineType);
         if (PosnicPro.sales.dineType === 'Dine-in') {
             $('#dinein_label').addClass('active');
@@ -9318,6 +9324,8 @@ PosnicPro.sales.recentMenu = {
             PosnicPro.sales.editSaleAction = true;
             /* Edit Sale Document Id store in array editSaleId*/
             PosnicPro.sales.editSaleId = id;
+            // Restore the seller once per document, before rendering its lines.
+            PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
             $('.highlight-select').removeClass('table-highlight-row');
             /*Table Blinking*/
             var row = "recent_sales_table_row_" + id;
@@ -9393,7 +9401,6 @@ PosnicPro.sales.recentMenu = {
             $('#click_discount_description').css({ color: '#5fd799' });
         }
 
-        PosnicPro.sales.mountSalesperson(PosnicPro.sales.EditRecentSaleParams);
         // For KOT edit screens opened from KOT History (kotsales/{id}/edit),
         // always show "Update" as the primary action, even if the original
         // sale_process was "Hold". Other edit flows keep the existing
@@ -9528,6 +9535,7 @@ PosnicPro.sales.parkedMenu = {
     list: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         $('#sales_new_productList').show();
@@ -11607,12 +11615,30 @@ PosnicPro.sales.chooseBarcodeItem = function (items) {
 PosnicPro.sales.mountSalesperson = function(sale) {
     var mount = document.getElementById('classic-salesperson');
     PosnicPro.sales.seller = null;
+    PosnicPro.sales.syncSalesperson = null;
     if (!mount) return;
     mount.hidden = true;
-    if (!PosnicPro.shiftWidget._setting('sales_team_enable', false) ||
-        (sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
-    PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,sale?.salesperson_credit,
-        function(){ $('#sales_new_item_name').focus(); });
+    mount.replaceChildren();
+    if ((sale && sale.sale_process !== 'Hold') || PosnicPro.sales.saleProcess === 'KOT') return;
+    // New Sale can render before the first branch settings response. A
+    // later refresh must not replace an existing selection or its lookup.
+    const branch = PosnicPro.local.get('branch_id_set');
+    const heldId = sale && PosnicPro.sales.editSaleId;
+    PosnicPro.sales.syncSalesperson = function () {
+        if (!mount.isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+        if (!PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+            mount.hidden = true;
+            mount.replaceChildren();
+            PosnicPro.sales.seller = null;
+            return;
+        }
+        if (PosnicPro.sales.seller || PosnicPro.sales.saleProcess === 'KOT') return;
+        const previous = heldId && heldId === PosnicPro.sales.editSaleId
+            ? PosnicPro.sales.EditRecentSaleParams?.salesperson_credit : undefined;
+        PosnicPro.sales.seller = window.salespersonPicker(mount,PosnicPro,previous,
+            function(){ $('#sales_new_item_name').focus(); });
+    };
+    PosnicPro.sales.syncSalesperson();
 };
 PosnicPro.sales.addByBarcode = function (barcode) {
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
