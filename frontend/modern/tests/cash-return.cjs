@@ -214,6 +214,7 @@ module.exports=async function cashReturn(page,{db},session){
     assert.equal(await stock(),before);
     assert.equal((await sales.findOne({_id:sale._id})).sale_process,'FullReturn');
     assert.equal(await sales.countDocuments(),1);
+    if(localized)await page.evaluate(()=>localStorage.setItem('language_code','nl'));
     await page.goto(new URL('#return',page.url()).href.replace('#return','?lookup=1#return'));
     await wait('#refund-number');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'refund-number');
@@ -221,6 +222,7 @@ module.exports=async function cashReturn(page,{db},session){
     await key('Enter');
     await page.waitForFunction(()=>document.querySelector('#refund section').textContent.includes('120'));
     assert.equal(await page.$('#refund input'),null);
+    if(localized)assert.equal(await page.$eval('#refund-title',el=>el.firstChild.textContent),require('../../../languages/nl.json').lang_modern_return_items+' · ');
     await capture('complete');
     console.log('STATE fully returned, history only');
 };
