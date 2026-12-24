@@ -997,6 +997,26 @@ register(/última (?:venta|factura)/, {
   refund:
     /¿?(?:prepara|preparar|tramita) (?:la|una) devolución (?:completa|total) de (?:todo lo|todos los artículos) de la @/u,
 });
+// Keep requests to open a correction separate from detail lookups. A
+// pronoun may refer back to the same sale, but never discard a qualifier.
+register(/(?:última venda|venda mais recente)/, {
+  view: /(?:(?:pode|poderia) (?:me )?)?(?:mostrar|exibir) (?:os )?detalhes da @/u,
+  editor:
+    /(?:(?:posso|pode|poderia|quero) )?abrir a @ (?:para|pra) corrigir (?:um|o) erro(?: nela)?/u,
+});
+register(/(?:última venta|venta más reciente)/, {
+  view: /¿?(?:(?:puedes|podrías) )?(?:mostrar(?:me)?|ver) (?:los )?detalles de la @/u,
+  editor:
+    /¿?(?:(?:puedes|podrías|puedo|quiero) )?abrir la @ para corregir (?:un|el) error(?: en ella)?/u,
+});
+register(/(?:सबसे हाल की|नवीनतम|पिछली) बिक्री/u, {
+  view: /@ का विवरण (?:दिखाएं|दिखाएँ|दिखाओ|दिखाइए)/u,
+  editor: /@ में (?:कोई |एक )?(?:त्रुटि|गलती) सुधारने के लिए (?:खोल सकते हैं|खोलें|खोलो)/u,
+});
+register(/(?:கடைசி|கடைசியாக செய்த) விற்பனை/u, {
+  editor:
+    /@யில் உள்ள (?:தவறை|பிழையை) (?:திருத்த|சரிசெய்ய) (?:அதை )?(?:திறக்க முடியுமா|திறக்கவும்)/u,
+});
 // A request to void a receipt does not authorize a refund. Resolve only
 // complete, outlet-relative references and let the user choose the next step.
 const latestSpanishReceipt =
