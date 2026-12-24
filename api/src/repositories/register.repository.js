@@ -6,6 +6,7 @@ const {
   reconciliation,
   rangeSummary,
 } = require('../helpers/register-tally');
+const registerLinkId = require('../utils/register-link');
 const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
@@ -505,11 +506,7 @@ class RegisterRepository {
         if (
           Array.isArray(links) &&
           links.length &&
-          !links.some(
-            (link) =>
-              String(link?.register_id?.$oid || link?.register_id || link?.id || link) ===
-              String(registerId)
-          )
+          !links.some((link) => registerLinkId(link) === String(registerId))
         )
           return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       }

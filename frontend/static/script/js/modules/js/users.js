@@ -1149,8 +1149,28 @@ PosnicPro.users = {
     },
 
     restoreRegisterSession: function (data) {
-        var open = data && data.open_register;
-        if (!open || open.register_status !== 'Opened' || open.resume_required !== false) {
+        var disabled = data && data.cash_register_enable === false;
+        PosnicPro.local.set('branch_has_no_registers', disabled ? 'true' : '');
+        if (disabled) {
+            PosnicPro.local.set('cash_register_id', '');
+            PosnicPro.local.set('register_id', '');
+            PosnicPro.local.set('register_name', '');
+        }
+        var open = !disabled && data && data.open_register;
+        // Multiple local shifts require a choice unless this exact session is
+        // still assigned to the cashier and verified on the requesting device.
+        if (!disabled && !open && data && Array.isArray(data.register_data)) {
+            var saved = PosnicPro.local.get('cash_register_id');
+            var matches = data.register_data.filter(function (row) {
+                return saved && row.resume_session_id === saved && row.in_use_by_me === true &&
+                    row.resume_required === false && row.register_id;
+            });
+            if (matches.length === 1) {
+                open = { cash_register_id: saved, register_id: matches[0].register_id,
+                    register_name: matches[0].register_name, resume_required: false, register_status: 'Opened' };
+            }
+        }
+        if (!open || !open.cash_register_id || !open.register_id || open.register_status !== 'Opened' || open.resume_required !== false) {
             PosnicPro.local.set('userRegisterStatus', 'Closed');
             db.currentregister.put({id: '1', register_status: 'closed'});
             return false;
@@ -1183,10 +1203,7 @@ PosnicPro.users = {
                  * not populated yet on a fresh browser at this point.
                  */
                 if (data.cash_register_enable === false) {
-                    PosnicPro.local.set('userRegisterStatus', 'Closed');
-                    PosnicPro.local.set('cash_register_id', '');
-                    PosnicPro.local.set('register_id', '');
-                    PosnicPro.local.set('branch_has_no_registers', 'true');
+                    PosnicPro.users.restoreRegisterSession(data);
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
                     window.location = 'dashboard.html#/dashboard';
