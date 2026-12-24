@@ -572,6 +572,9 @@ PosnicPro.registers = {
                                 event.stopPropagation();
                                 if (!currentReport() || register.countPending || register.movementPending) return;
                                 cashLink.off('hidden.closeCash').one('hidden.closeCash', function (_, reason) {
+                                    // Even a zero-duration jQuery hide can outlive the hidden event.
+                                    // Complete only this editor's teardown before Enter can reopen it.
+                                    cashLink.siblings('.editable-container.editable-inline').finish();
                                     if (currentReport() && (reason === 'save' || reason === 'cancel' || reason === 'nochange')) {
                                         editCount.trigger('focus');
                                     }

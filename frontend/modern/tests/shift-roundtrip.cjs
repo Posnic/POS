@@ -99,8 +99,12 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.keyboard.down('Shift');
     await press('Tab');
     await page.keyboard.up('Shift');
-    await recount();
-    await press('Escape');
+    for (let attempt = 0; attempt < 4; attempt++) {
+        await recount();
+        await press('Escape');
+        await page.waitForSelector('#close_cash_edit:focus');
+        assert.equal(await page.$$eval('#payment_tally_tbody .editable-input input', els => els.length), 0);
+    }
     await recount();
     await page.keyboard.down('Control');
     await press('a');
