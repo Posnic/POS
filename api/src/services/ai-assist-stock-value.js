@@ -90,6 +90,15 @@ async function select(req, text) {
     .trim()
     .replace(/^¿/, '')
     .replace(/[.?!।]+$/, '');
+  // Only accept an explicit basis with the entire current inventory.
+  const localBasis =
+    /^(खरीद मूल्य|खरीद लागत|बिक्री मूल्य) के आधार पर (?:वर्तमान |मौजूदा )?(?:स्टॉक|माल) (?:का )?मूल्य (?:क्या है|कितना है)$/u.exec(
+      q
+    ) ||
+    /^(கொள்முதல் செலவின|கொள்முதல் விலை|விற்பனை விலை) அடிப்படையில் (?:தற்போதைய )?(?:ஸ்டாக்|கையிருப்பு) மதிப்பு (?:எவ்வளவு|என்ன)$/u.exec(
+      q
+    );
+  if (localBasis) return { basis: /^(बिक्री|விற்பனை)/u.test(localBasis[1]) ? 'retail' : 'cost' };
   // The price basis and the stock scope must both be explicit. Do not
   // turn a historical or filtered Portuguese query into an outlet total.
   if (/\bestoque\b/iu.test(q) && /\b(?:valor|custo|preço)\b/iu.test(q)) {

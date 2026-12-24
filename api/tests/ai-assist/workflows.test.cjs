@@ -42042,6 +42042,40 @@ test('Portuguese stock valuation keeps price basis and refuses an unsupported su
   assert.notEqual(scoped.intent,'stock_valuation',scoped.answer);
   assert.doesNotMatch(scoped.answer,/21\.00/);
 });
+test('current inventory wording keeps zero distinct from negative, threshold and stock value',async()=>{
+  await setMode('read');
+  await item('PAPER',{available_quantity:3,reorder_point:3,company_price:7,selling_price:11});
+  await item('NONE',{available_quantity:0,reorder_point:3});
+  await item('SHORT',{available_quantity:-2,reorder_point:2});
+  await item('OTHER',{branch_id:otherBranch,available_quantity:0});
+  for(const q of ['Which products have exactly zero stock left right now?',
+    'What items have zero stock left right now?', 'ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',
+    'Quais produtos têm zero no estoque?', '¿Qué artículos tienen exactamente cero existencias ahora?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'zero_stock',q);
+    assert.deepEqual(r.presentation.rows,[['Drink NONE','NONE',0]]);
+    assert.equal(require('../../src/services/ai-assist-stock-snapshot').zeroNow(q.replace('?',' except Paper?')),false);
+  }
+  const low=await ask('वर्तमान में अपने नए आदेश के थ्रेशहोल्ड पर या उसके नीचे वाले उत्पाद कौन से हैं?');
+  assert.equal(low.intent,'low_stock');
+  assert.match(JSON.stringify(low.presentation.rows),/PAPER/);
+  for(const [q,basis,amount] of [
+    ['खरीद मूल्य के आधार पर वर्तमान स्टॉक मूल्य क्या है?','cost','21.00'],
+    ['बिक्री मूल्य के आधार पर मौजूदा स्टॉक का मूल्य कितना है?','retail','33.00'],
+    ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?','cost','21.00'],
+    ['விற்பனை விலை அடிப்படையில் கையிருப்பு மதிப்பு என்ன?','retail','33.00']]){
+    const r=await ask(q);
+    assert.equal(r.intent,'stock_valuation',q);
+    assert.equal(r.basis,basis);
+    assert.ok(r.answer.includes(amount),r.answer);
+  }
+  for(const q of ['खरीद मूल्य के आधार पर कल का स्टॉक मूल्य क्या है?',
+    'கொள்முதல் செலவின அடிப்படையில் நேற்றைய ஸ்டாக் மதிப்பு எவ்வளவு?']){
+    const r=await ask(q);
+    assert.notEqual(r.intent,'stock_valuation',r.answer);
+    assert.doesNotMatch(r.answer,/21\.00/);
+  }
+});
 test('multilingual directories and stock comparisons preserve current outlet restrictions',async()=>{
   const directory=require('../../src/services/ai-assist-directory-language');
   const stock=require('../../src/services/ai-assist-stock-snapshot');
