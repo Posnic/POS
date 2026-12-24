@@ -132,7 +132,12 @@ module.exports=async function recipient(page,{db}){
             };
             window.jspdf.jsPDF=function(options){
                 const pdf=new Original(options);
-                pdf.save=()=>{window.longPDF={pages:pdf.getNumberOfPages(),data:pdf.output('datauristring').split(',')[1]};};
+                const label=pdf.text,labels=[];
+                pdf.text=function(text,...args){
+                    labels.push([pdf.internal.getCurrentPageInfo().pageNumber,text]);
+                    return label.call(this,text,...args);
+                };
+                pdf.save=()=>{window.longPDF={labels,pages:pdf.getNumberOfPages(),data:pdf.output('datauristring').split(',')[1]};};
                 return pdf;
             };
         });
@@ -142,6 +147,7 @@ module.exports=async function recipient(page,{db}){
         const {sections,longPDF}=await page.evaluate(()=>({sections:window.sections,longPDF:window.longPDF}));
         console.log('STATE long receipt',JSON.stringify(sections.map(s=>[s.rows.length,s.height,s.total,s.barcode])));
         assert.ok(longPDF?.pages>1 && longPDF.pages===sections.length);
+        assert.deepEqual(longPDF.labels,sections.map((_,i)=>[i+1,(i+1)+' / '+sections.length]));
         assert.deepEqual(sections.flatMap(s=>s.rows),items.map(i=>i.item_name.slice(0,6)));
         for(const [index,section] of sections.entries()){
             assert.ok(section.number && section.columns && section.rows.length && section.height<=2400);

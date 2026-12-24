@@ -245,7 +245,7 @@ $("#downloadPDF").click(async function () {
         const pageWidth = 80;
         const margin = 4;
         const contentWidth = pageWidth - 2 * margin;
-        const maxHeight = 2400;
+        const maxHeight = 2360;
         const itemCount = receiptElement.querySelectorAll('tbody tr').length;
         let start = 0;
         let pdf;
@@ -280,7 +280,8 @@ $("#downloadPDF").click(async function () {
                 }
             });
             const contentHeight = canvas.height * contentWidth / canvas.width;
-            const pageHeight = contentHeight + 2 * margin;
+            const footerHeight = start || next < itemCount ? 5 : 0;
+            const pageHeight = contentHeight + 2 * margin + footerHeight;
             const orientation = pageHeight < pageWidth ? "landscape" : "portrait";
             const format = [pageWidth, pageHeight];
             if (!pdf) pdf = new jsPDF({unit: "mm", orientation, format, compress: true});
@@ -289,6 +290,16 @@ $("#downloadPDF").click(async function () {
             canvas.width = canvas.height = 0;
             start = next;
         } while (start < itemCount);
+        const pages = pdf.getNumberOfPages();
+        if (pages > 1) {
+            pdf.setFontSize(9);
+            pdf.setTextColor(55);
+            for (let page = 1; page <= pages; page++) {
+                pdf.setPage(page);
+                pdf.text(page + ' / ' + pages, pageWidth / 2, pdf.internal.pageSize.getHeight() - margin,
+                    { align: 'center' });
+            }
+        }
         let saleId = $('.sales_id').text();
         await pdf.save(saleId + ".pdf", {returnPromise: true});
     } catch {
