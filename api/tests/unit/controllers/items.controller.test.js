@@ -1214,6 +1214,19 @@ describe('quantityCount', () => {
 // =============================================================================
 
 describe('itemSearchTable', () => {
+  test.each(['itemSearchTable', 'getCustomerSearchItemsAjaxList'])(
+    '%s respects an explicit catalog display restriction',
+    async (action) => {
+      const req = mockReq({
+        query: {},
+        user: { ...adminUser(), access: { plan: { read: false } } },
+      });
+      const res = mockRes();
+      await ctrl[action](req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+    }
+  );
+
   test('returns 200 on success', async () => {
     svc.itemSearchPage.mockResolvedValue({ status: true, list: [], total: 0 });
     const req = mockReq({ query: { filter: 'rice' }, user: adminUser() });

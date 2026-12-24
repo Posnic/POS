@@ -65,6 +65,7 @@ async function run(){
         if(returnLayout)return await returnLayout.exercise(page,fixture);
         if(headerBranches)return await headerBranches(page);
         if(process.argv.includes('--dashboard-focus'))return await require('./dashboard-focus.cjs')(page,fixture);
+        if(process.argv.includes('--catalog-display'))return await require('./catalog-display.cjs')(page,fixture);
         if(customerDisplay){
             process.env.DEMO_MODE='true';
             await require('./customer-display.cjs')(page,fixture);
