@@ -4629,10 +4629,10 @@ $(function () {
     }
     // Release the modal before navigating to a POS record or report.
     // Keep the conversation and leave modified clicks to the browser.
-    feed.on('click','a[href^="#/returnreceivingreport/"],a[href="#/quotes"],a[href="#/stocklogs"],a[href="#/sales"],a[href^="#/sales/"],.assist-business-report a[href^="#/"]',function(event){
+    feed.on('click','a[href^="#/returnreceivingreport/"],a[href="#/quotes"],a[href="#/stocklogs"],a[href="#/sales"],a[href^="#/sales/"],a.assist-page-link[href^="#/"],.assist-business-report a[href^="#/"]',function(event){
         if(event.isDefaultPrevented() || event.ctrlKey || event.metaKey || event.altKey ||
             event.shiftKey || event.button > 0 || this.target || this.hasAttribute('download'))return;
-        if(this.closest('.assist-business-report') ||
+        if(this.matches('a.assist-page-link') || this.closest('.assist-business-report') ||
             /^#\/(?:quotes|stocklogs|returnreceivingreport\/[a-f0-9]{24}\/details|sales(?:\/[a-f0-9]{24})?)$/i.test(this.getAttribute('href')))setOpen(false);
     });
     function recordLink(host,href,label){
