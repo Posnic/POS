@@ -7,8 +7,6 @@ jest.mock('../../../src/services/messaging.service', () =>
 jest.mock('../../../src/utils/email', () => ({ resolveConfiguredShopTransport: jest.fn() }));
 jest.mock('../../../src/services/receipt-document.service', () => ({
   prepare: jest.fn(),
-  savingsCaption: jest.requireActual('../../../src/services/receipt-document.service')
-    .savingsCaption,
 }));
 jest.mock('../../../src/controllers/whatsapp.controller', () => ({ sendMessage: jest.fn() }));
 jest.mock('../../../src/controllers/settings.controller', () => ({ salesSmsReceipt: jest.fn() }));
@@ -229,7 +227,7 @@ test('a disabled sender points to Connections before checking the receipt switch
   expect(wa).not.toHaveBeenCalled();
 });
 
-test('only WhatsApp preview adds the comparison and never exposes private line data', async () => {
+test('invoice preview keeps item details and savings off the message', async () => {
   Object.assign(records.branches, { print_savings: true, currency_type: 'INR' });
   Object.assign(records.sales, {
     sales_total: 900,
@@ -239,7 +237,8 @@ test('only WhatsApp preview adds the comparison and never exposes private line d
   });
   await run('whatsapp');
   const data = res.json.mock.calls[0][0].data;
-  expect(data.savingsCaption).toContain('You saved INR 100.00');
+  expect(data.savingsCaption).toBeUndefined();
+  expect(JSON.stringify(data)).not.toContain('Shirt');
   expect(JSON.stringify(data)).not.toContain('456');
   await run('sms');
   expect(res.json.mock.calls[1][0].data.savingsCaption).toBeUndefined();

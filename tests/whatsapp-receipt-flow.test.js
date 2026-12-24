@@ -41,9 +41,47 @@ test('real sales modal gets a visible WhatsApp message field and SMS switch remo
   w.eval('PosnicPro.sales.'+name+' = ({'+source.slice(a,b)+'}).'+name+';');
  }
  w.PosnicPro.sales.showWhatsAppReceipt('sale-1','9008427482','Test');
- assert.equal($('#customer_sms_message').length,1);assert.equal($('#customer_sms_message').attr('rows'),'7');
+ assert.equal($('#customer_sms_message').length,1);assert.equal($('#customer_sms_message').attr('rows'),'2');
+ assert.equal($('#customer_sms_message').val(),'Thank you for your purchase! Here is your invoice.');
+ assert.match($('#whatsapp_receipt_message_group').text(),/PDF/);
  assert.equal($('#sms_form').data('message-channel'),'whatsapp');
  w.PosnicPro.sales.showSMS('sale-1','9008427482','Test');
  assert.equal($('#customer_sms_message').length,0);assert.equal($('#sms_form').data('message-channel'),'sms');
+ dom.window.close();
+});
+
+test('invoice remains separate from searchable captions and stale replies cannot change a new draft',()=>{
+ const {dom,w,$,requests}=setup();
+ const html=fs.readFileSync('frontend/modules/sales_write.html','utf8');
+ $('body').html(html.slice(html.indexOf('<div class="modal fade" id="smsModal"'),html.indexOf('<!-- Register Selection Modal -->')));
+ const start=source.indexOf('    showWhatsAppReceipt: function');
+ w.eval('Object.assign(PosnicPro.sales,{'+source.slice(start,source.indexOf('    showReturnPrint:',start))+'});');
+ const callbacks=[];
+ w.PosnicPro.get=(_,callback)=>callbacks.push(callback);
+ const rows=Array.from({length:14},(_,i)=>({_id:String(i),name:'Option '+i+' Shop',message:'Thanks '+i,template_type:'sales_receipt'}));
+ const sales=w.PosnicPro.sales;
+ sales.showWhatsAppReceipt('old','','','1');
+ sales.showWhatsAppReceipt('new','+447700900123','','2');
+ callbacks[1]({type:'success',receiptDelivery:'link',data:[...rows,{...rows[1],message:'{items_list}'}]});
+ callbacks[0]({type:'success',receiptDelivery:'pdf',data:[]});
+ assert.match($('#whatsapp_receipt_message_group').text(),/shareable PDF link/);
+ const panel=$('details'),search=panel.find('input[type=search]');
+ panel.prop('open',true).trigger('toggle');
+ assert.equal(panel.find('button').length,15);
+ search.val('ON 1').trigger('input');
+ assert.equal(panel.find('button').length,5);
+ search.trigger($.Event('keydown',{key:'ArrowDown'}));
+ assert.equal(w.document.activeElement.textContent,'Option 1 Shop');
+ $(w.document.activeElement).trigger($.Event('keydown',{key:'Escape'}));
+ assert.equal(panel.prop('open'),false);
+ assert.equal($('#whatsapp_receipt_template').val(),'');
+ panel.prop('open',true).trigger('toggle');
+ search.val('12 sh').trigger('input').trigger($.Event('keydown',{key:'Enter'}));
+ assert.equal($('#customer_sms_message').val(),'Thanks 12');
+ assert.equal($('#customer_sms_message').prop('readOnly'),true);
+ w.sendReceipt();
+ const payload=JSON.parse(requests[0][0].data);
+ assert.equal(payload.template_id,'12');
+ assert.equal(payload.sale_id,'new');
  dom.window.close();
 });
