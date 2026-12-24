@@ -12,7 +12,7 @@ name: CLA
 on:
   issue_comment:
     types: [created]
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -27,9 +27,37 @@ jobs:
     # Only act on pull requests, and on comments that belong to one.
     if: >
       github.event.issue.pull_request ||
-      github.event_name == 'pull_request_target'
+      github.event_name == 'pull_request'
     steps:
+      # Forks and Dependabot have a read-only token. Check signatures against
+      # the base repository without checking out or executing contributor code.
+      - name: Check signatures for read-only contributions
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { data } = await github.rest.repos.getContent({
+              ...context.repo, ref: 'cla-signatures', path: 'signatures/v1/cla.json'
+            });
+            const { signedContributors } = JSON.parse(Buffer.from(data.content, 'base64').toString());
+            const signed = new Set(signedContributors.map(person => String(person.id)));
+            const allowed = new Set(['dependabot[bot]', 'github-actions[bot]', 'sridharkalaibala', 'sridharposnic']);
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              ...context.repo, pull_number: pr.number, per_page: 100
+            });
+            if (!commits.length || commits.length !== pr.commits || commits.at(-1).sha !== pr.head.sha) {
+              return core.setFailed('Cannot verify the complete commit list. Check the current PR head.');
+            }
+            for (const { author } of commits) {
+              if (!author?.id || !author.login) {
+                return core.setFailed('A commit author is not linked to a GitHub account. Review attribution before merging.');
+              }
+              if (allowed.has(author.login) || signed.has(String(author.id))) continue;
+              return core.setFailed('CLA required. Read .github/CLA.md on develop. Comment "recheck" on this PR to start the signing instructions, then follow the CLA bot.');
+            }
       - name: Check or record the signature
+        if: github.event_name == 'issue_comment' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
         uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
