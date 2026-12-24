@@ -1701,7 +1701,7 @@ class RegisterRepository {
       return {
         status: true,
         data: { cashfield },
-        message: 'Cash added successfully',
+        message: 'Saved',
       };
     } catch (error) {
       console.error('Error in registerDenomsubmitModel:', error);

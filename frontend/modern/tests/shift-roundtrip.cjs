@@ -155,7 +155,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
         const result = watch('/registers/' + endpoint);
         await page.focus(control);
         await press('Enter');
-        assert.equal((await (await result).json()).type, 'success');
+        const response = await (await result).json();
+        assert.equal(response.type, 'success');
+        if (endpoint === 'registerDenomsubmit') assert.equal(response.message, 'Saved');
     }
     await page.focus(note(10));
     await press('-');
@@ -168,6 +170,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.waitForSelector('#register_delete_cancel:focus');
         assert.equal(await page.$eval('#register_delete_amount', el => el.textContent), 'INR 130.00');
         if (cancel) {
+            assert.ok(await page.$eval('#register_delete_cancel', el =>
+                el.getBoundingClientRect().height >= 44 && parseFloat(getComputedStyle(el).outlineWidth) >= 2));
             await capture('remove-sheet');
             await press('Escape');
             await page.waitForSelector('#register_delete_sheet:focus');

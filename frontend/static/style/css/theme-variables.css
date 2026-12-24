@@ -3653,10 +3653,36 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     outline-offset: 2px;
 }
 
+#delete_denomination_modal .modal-footer .btn {
+    min-height: 44px;
+    min-width: 6rem;
+    margin: .375rem;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#delete_denomination_modal .modal-footer .btn:enabled:hover {
+    text-decoration: underline;
+}
+#delete_denomination_modal .modal-footer .btn:focus,
+#v-pills-cashregister #register_delete_sheet:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+#v-pills-cashregister #register_delete_sheet {
+    min-height: 44px;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: currentColor !important;
+}
 /* Keep the selected register action legible on warm, light and dark counters. */
 #v-pills-cashregister #register_cloeButton {
     min-height: 44px;
     width: 100%;
+}
+#delete_denomination_modal #register_delete_confirm,
+#v-pills-cashregister #register_cloeButton {
     color: var(--theme-card-bg, #fff) !important;
     background-color: var(--theme-text-primary, #212529) !important;
     border-color: var(--theme-text-primary, #212529) !important;

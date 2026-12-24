@@ -875,7 +875,7 @@ describe('RegisterRepository', () => {
         denomination_values: [100, 200],
       });
       expect(r.status).toBe(true);
-      expect(r.message).toBe('Cash added successfully');
+      expect(r.message).toBe('Saved');
       expect(col.updateOne).toHaveBeenCalledTimes(1);
       expect(r.data.cashfield[0]).toEqual([100]);
       expect(r.data.cashfield[1]).toEqual([200]);
