@@ -3673,6 +3673,16 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     box-shadow: none !important;
 }
 
+/* Keep register controls clear of the fixed dashboard bar on keyboard focus. */
+#v-pills-cashregister :is(input, button, textarea, a) {
+    scroll-margin-block-start: 6rem;
+}
+@media (min-width: 1200px) and (min-height: 680px) {
+    /* On side-by-side tills keep the count in view as focus moves to Close. */
+    #v-pills-cashregister #register_cloeButton {
+        scroll-margin-block-start: min(29rem, 65vh);
+    }
+}
 /* Register worksheet: a fixed target for each note, even at zero. */
 #register_render_amount {
     display: grid;

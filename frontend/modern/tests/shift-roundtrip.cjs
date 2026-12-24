@@ -171,6 +171,15 @@ module.exports = async function verifyShift(page, { origin, db }) {
     });
     console.log('STATE close button', JSON.stringify(button));
     assert.ok(button.focused && button.height >= 44 && button.outline >= 2 && button.contrast >= 4.5);
+    const bounds = await page.evaluate(() => ({
+        width: innerWidth, height: innerHeight,
+        header: document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0,
+        title: document.querySelector('#register_note_currency').getBoundingClientRect().top,
+        close: document.querySelector('#register_cloeButton').getBoundingClientRect().bottom
+    }));
+    console.log('STATE close framing', JSON.stringify(bounds));
+    assert.ok(bounds.close <= bounds.height);
+    if (bounds.width >= 1200 && bounds.height >= 680) assert.ok(bounds.title >= bounds.header);
     await capture('counted');
     // Capture the report at the print boundary. Never invoke a native printer in QA.
     await page.evaluate(() => {
