@@ -67,6 +67,7 @@ module.exports=async function lineDiscount(page,db,{limit,hidden}={}){
     await chord('Shift','F9');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount &&
         document.activeElement.id==='product-query',{timeout:8000});
+    assert.deepEqual(await page.$$eval('.kb-last bdi',els=>els.map(el=>el.textContent)),['—','']);
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     assert.equal(Number(sales[0].sales_total),96);

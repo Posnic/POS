@@ -87,7 +87,9 @@
 .keyboard-sale #sale-cart .discount:not(:focus-within):has(input:placeholder-shown){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
 
 .keyboard-sale #sale-cart .kb-customer>label{width:auto;overflow-wrap:anywhere}
-.keyboard-sale #products .search>.kb-last{display:grid;justify-content:stretch;gap:2px}
+.keyboard-sale #products .search>.kb-last{display:grid;justify-content:stretch;grid-template-columns:minmax(0,1fr) auto;gap:2px .75em}
+.keyboard-sale .kb-last small{grid-column:1/-1}
+.keyboard-sale .kb-last .kb-counts{font-variant-numeric:tabular-nums;max-width:100%}
 .keyboard-sale #sale-cart .lines>div>.kb-line{grid-column:1}
 .keyboard-sale #sale-cart .lines>div>.kb-code{grid-column:3}
 .keyboard-sale #sale-cart .lines>div>.kb-amount{grid-column:8}

@@ -758,7 +758,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll(':scope > button')[delta > 0 ? 1 : 0].focus();
         }
-        keyboard.render(cart,key);
+        keyboard.render(cart,key,previous,number);
         refreshQuantityKey();
         if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
@@ -773,6 +773,7 @@ export function mountSale(root, { branchCountry, savedPreview, allowDeferred, ke
     }
     function resetCart() {
         barcode?.reset();
+        keyboard.resetChange();
         seller?.reset();
         cart.clear();
         shortages.clear();
