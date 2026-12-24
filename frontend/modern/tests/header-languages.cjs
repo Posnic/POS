@@ -66,6 +66,11 @@ module.exports=async page=>{
    await enter(code);
    await pause(500);
    await capture('chosen-'+code);
+   assert.equal(await page.evaluate(()=>document.documentElement.dir),code==='ar'?'rtl':'ltr');
+   assert.ok(await page.$eval('.leftbar',el=>{
+     const r=el.getBoundingClientRect();
+     return getComputedStyle(el).visibility==='hidden' || r.right<=0 || r.left>=innerWidth;
+   }),'Changing language should leave the drawer closed');
    console.log('STATE chosen',code,await page.evaluate(()=>document.documentElement.dir));
  }
 };

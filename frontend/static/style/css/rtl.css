@@ -53,6 +53,14 @@
     right: 60px;
 }
 
+/* Compact navigation is an overlay. Changing direction must not open it. */
+@media (max-width: 767px) {
+    [dir="rtl"] .vertical-layout .leftbar { margin: 0; }
+    [dir="rtl"] .vertical-layout:not(.toggle-menu) .leftbar { visibility: hidden; transform: translateX(100%); }
+    [dir="rtl"] .vertical-layout .rightbar { margin-right: 0; }
+    [dir="rtl"] .vertical-layout .rightbar .topbar { right: 0; left: 0; }
+}
+
 @media (min-width: 1025px) {
     [dir="rtl"] .vertical-layout.toggle-menu .leftbar:hover~.rightbar .topbar {
         left: 0;

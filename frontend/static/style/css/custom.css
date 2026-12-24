@@ -2537,10 +2537,6 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 }
 @media (min-width: 768px) and (max-width: 920px) {
     #change_language { width: 245px; }
-    .topbar #header_current_branch { max-width: 55px !important; }
-}
-@media (max-width: 375px) {
-    .topbar #header_current_branch { max-width: 20vw !important; }
 }
 .topbar .languagebar { display: block; }
 #change_language .dropdown-item { padding: 8px 10px !important; }
@@ -2551,7 +2547,7 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
 }
 @media (min-width: 768px) and (max-width: 920px) {
     .topbar #header_branch_button { max-width: 80px; }
-    .topbar #header_current_branch { max-width: 46px !important; }
+    .topbar #header_branch_switcher #header_current_branch { max-width: 46px !important; }
     .topbar .add_dropdown #dropdownMenuButton { padding-inline: 8px; }
 }
 @media (max-width: 400px) {
@@ -2559,7 +2555,7 @@ body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     .topbar .infobar > ul { justify-content: space-between; }
     .topbar #header_branch_switcher { margin-inline-end: 0; }
     .topbar #header_branch_button { max-width: 86px; }
-    .topbar #header_current_branch { max-width: 52px !important; }
+    .topbar #header_branch_switcher #header_current_branch { max-width: 52px !important; }
     .topbar .infobar .languagebar { margin: 0; }
     .topbar #profilelink { padding-inline: 0; }
 }
