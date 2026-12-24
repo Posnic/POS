@@ -11,7 +11,8 @@ function setup() {
     const requests = [];
     const sales = { categoryMenu: { listCategories() {} }, draft: [{ price: 40 }] };
     let branch = 'shop', tick;
-    const P = { sales, get: (params, done, fail) => requests.push({params, done, fail}),
+    const alerts = [];
+    const P = { sales, i18n: { t: (_, fallback) => fallback }, alert: (type, text) => alerts.push([type, text]), get: (params, done, fail) => requests.push({params, done, fail}),
         local: {get: key => key === 'branch_id_set' ? branch : ''}, resolveTile: () => ({}) };
     const start = source.indexOf('PosnicPro.sales.itemCache =');
     const stop = source.indexOf('    /* One tile for the whole family',start);
@@ -25,7 +26,7 @@ function setup() {
     const respond = price => requests.shift().done({type:'success',data:{items:price ? [{id:'x',name:'Tea',selling_price:price}] : []}});
     sales.itemsMenu.onlineProductList('drinks',0);
     respond(40);
-    return {sales, $, window, requests, tick, respond, switchShop: () => { branch='other'; }};
+    return {sales, $, window, alerts, requests, tick, respond, switchShop: () => { branch='other'; }};
 }
 test('new sale refreshes a changed price without touching the draft, focus, page or scroll', () => {
     const {sales,$,requests,tick,respond,window} = setup();
@@ -67,4 +68,28 @@ test('hidden tabs, variant selection and parked orders are left alone', () => {
     respond(88); tick();
     assert.equal($('#item-lists').text(),'Parked');
     assert.equal(requests.length,0);
+});
+test('only the latest product request owns the shelf spinner, even after errors', () => {
+    const {sales,$,requests,respond,window,alerts} = setup();
+    const pending=()=>$('#sales_new_productList > .loadingSpinner').length;
+    try {
+        sales.itemsMenu.onlineProductList('drinks',0);
+        sales.itemsMenu.onlineProductList('snacks',0);
+        assert.equal(pending(),1);
+        respond(18);
+        assert.equal(pending(),1);
+        respond(25);
+        assert.equal(pending(),0);
+        assert.match($('.price').text(),/25\.00/);
+        sales.itemsMenu.onlineProductList('drinks',0);
+        sales.itemsMenu.onlineProductList('snacks',0);
+        requests.pop().fail();
+        assert.deepEqual(alerts,[['error','Could not load items - try again.']]);
+        assert.equal(pending(),0);
+        respond(5);
+        assert.equal(pending(),0);
+        assert.match($('.price').text(),/25\.00/);
+    } finally {
+        window.close();
+    }
 });

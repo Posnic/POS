@@ -8176,18 +8176,22 @@ PosnicPro.sales.itemsMenu = {
         offset = offset || 0;
         /* crash-hunt probe gate: skippable render */
         if (window.__posnicSkip === 'menu' || window.__posnicSkip === 'all') { return; }
-        var loader = $(".loader-product");
+        var spinner;
         var sales = PosnicPro.sales;
         var branch = PosnicPro.local.get('branch_id_set');
         var shelf = sales._visibleShelf;
         if (!background) {
             sales._visibleShelf = null;
-            $("<div class='loadingSpinner'></div>").appendTo(loader);
+            // Superseded tile responses are intentionally ignored. Retire their
+            // spinner now, before the next request takes ownership of the shelf.
+            var loader = $(".loader-product");
+            loader.children(".sale-tile-loading").remove();
+            spinner = $("<div class='loadingSpinner sale-tile-loading'></div>").appendTo(loader);
             $('#sales_new_productList').show();
             $('#sales_new_categoryList').hide();
         }
         sales.loadSalesTilePage(offset, categoryId, function (response) {
-            if (!background) loader.find(".loadingSpinner:first").remove();
+            if (spinner) spinner.remove();
             if (branch !== PosnicPro.local.get('branch_id_set')) return;
             if (background) {
                 shelf.pending = false;
@@ -8967,6 +8971,7 @@ PosnicPro.sales.categoryMenu = {
     listCategories: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-category");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
 
@@ -9038,6 +9043,7 @@ PosnicPro.sales.recentMenu = {
     salesList: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         $('#sales_new_productList').show();
@@ -9529,6 +9535,7 @@ PosnicPro.sales.parkedMenu = {
     list: function () {
         PosnicPro.sales._visibleShelf = null;
         PosnicPro.sales._catalogueGeneration = (PosnicPro.sales._catalogueGeneration || 0) + 1;
+        $(".loader-product").children(".sale-tile-loading").remove();
         var loader = $(".loader-product");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         $('#sales_new_productList').show();
