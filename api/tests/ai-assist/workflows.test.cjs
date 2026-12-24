@@ -45970,7 +45970,7 @@ test('receipt product units keep exact names, periods, exports and permissions s
   assert.equal(r.answer,'Coke · 3 units sold today.');
   assert.equal(r.ranking_product,'Coke');
   assert.deepEqual(r.presentation.rows,[['Coke',3]]);
-  for(const q of ['Did we sell coke today?', 'how many units of CK01 were sold today?', 'Did anyone buy Coke today?']){
+  for(const q of ['Did we sell coke today?', 'how many units of CK01 were sold today?', 'Did anyone buy Coke today?', 'How many Coke have we sold today?', 'How many Coke units sold today?', 'Did we sell Coke?', 'How many units of Coke did we sell?']){
     assert.deepEqual((await ask(q)).presentation.rows,r.presentation.rows,q);
   }
   const prior=await post('ask',{question:'What about yesterday?',conversation_id:r.conversation_id});
@@ -45984,7 +45984,7 @@ test('receipt product units keep exact names, periods, exports and permissions s
   for(const product of [undefined,'Diet Coke'])await post('reports/product-ranking',{...query,product},{status:409});
   await post('ask',{question},{bearer:staffToken,status:403});
   await post('reports/product-ranking',query,{bearer:staffToken,status:403});
-  for(const q of ['How many Coke did we sell today by cash?', 'How many Coke did we sell today in branch 2?', 'How many items did we sell today?']){
+  for(const q of ['How many Coke did we sell today by cash?', 'How many Coke did we sell today in branch 2?', 'How many items did we sell today?', 'How much Coke did we sell today?', 'How many Coke did I sell today?', 'How many bottles of Coke sold today?']){
     assert.equal((await ask(q)).intent,'clarification',q);
   }
   await sales.insertOne({...bill,items:[{item_id:diet,item_name:'Coke',item_sku:'CK02',item_quantity:4},

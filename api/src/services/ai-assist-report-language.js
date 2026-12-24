@@ -1097,19 +1097,21 @@ function receiptProduct(question) {
     .trim()
     .replace(/^(?:please |(?:could|can) you )+/i, '');
   const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
-  if (!dated) return;
+  // For an undated quantity request, let the existing report preference
+  // choose the period. Never treat a trailing date or filter as a name.
+  const subject = dated ? dated[1] : text;
   const match =
-    /^(?:how many (?:units of |pieces of )?(.+?) (?:did (?:we|you) sell|(?:were |have been )?sold)|did (?:we|you) sell (?:any )?(.+)|(?:have (?:we|you) sold|did anyone buy) (?:any )?(.+)|(?:units sold (?:of|for)|quantity sold (?:of|for)) (.+)|(.+?) sold)$/i.exec(
-      dated[1]
+    /^(?:(?:how many|number of) (?:units of |pieces of )?(.+?) (?:did (?:we|you) sell|have (?:we|you) sold|(?:were |have been )?sold)|did (?:we|you) sell (?:any )?(.+)|(?:have (?:we|you) sold|did anyone buy) (?:any )?(.+)|(?:units sold (?:of|for)|quantity sold (?:of|for)) (.+)|(.+?) sold)$/i.exec(
+      subject
     );
   if (!match) return;
-  const term = match.slice(1).find(Boolean);
+  const term = match.slice(1).find(Boolean).replace(/ (?:units|pieces)$/i, '');
   const quoted = /^["“](.+?)["”]$/.exec(term);
   const product = quoted?.[1] || term;
   if (!validReceiptProduct(product)) return;
   if (
     !quoted &&
-    (/\b(?:all|any|anything|nothing|everything|items?|products?|units?|pieces?|categories|customers?|bills?|receipts?|invoices?|sales?|transactions?|orders?|stock|cash|card|credit|online|branch|outlet|in|on|profit|revenue|returns?|refunds?|most|least|best|worst|only|total|today|yesterday|last|this|by|except|excluding|from|at|between|versus|vs|for|and|or|with)\b/i.test(
+    (/\b(?:all|any|bottles? of|boxes? of|packs? of|anything|nothing|everything|items?|products?|units?|pieces?|categories|customers?|bills?|receipts?|invoices?|sales?|transactions?|orders?|stock|cash|card|credit|online|branch|outlet|in|on|profit|revenue|returns?|refunds?|most|least|best|worst|only|total|today|yesterday|tomorrow|tonight|week|month|year|last|this|previous|since|during|before|after|i|we|have|did|sold|by|except|excluding|from|at|between|versus|vs|for|and|or|with)\b/i.test(
       product
     ) ||
       /^(?:how|what|which|who|when|where|why|show|list|find|compare|top|bottom|number|did|was|were|are|is)\b/i.test(
@@ -1117,7 +1119,7 @@ function receiptProduct(question) {
       ))
   )
     return;
-  return { product, period: dated[2].toLowerCase().replace('this ', '').replace(' ', '_') };
+  return { product, period: dated?.[2].toLowerCase().replace('this ', '').replace(' ', '_') };
 }
 function validReceiptProduct(value) {
   return (
@@ -1141,7 +1143,8 @@ function salesActivity(question) {
 function unresolvedQuantity(question) {
   return (
     !salesActivity(question) &&
-    /\bhow many .+? (?:did (?:we|you) sell|(?:were |have been )?sold)\b/i.test(question)
+    (/\bhow (?:many|much) .+? (?:did (?:we|you|i) sell|(?:were |have been )?sold)\b/i.test(question) ||
+      /^(?:did (?:we|you) sell|have (?:we|you) sold) (?!anything\b|today\b|yesterday\b).+/i.test(question.trim()))
   );
 }
 
