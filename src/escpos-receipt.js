@@ -906,14 +906,12 @@ function renderSale(sale, options = {}, renderer) {
   if (sale.discount) r.pair('Discount', '-' + money(sale.discount));
   if (sale.roundOff) r.pair('Round off', money(sale.roundOff));
 
-  /*
-   * The total, twice the height and fenced by rules.
-   *
-   * It is the one number the customer looks for, so it is the one thing on the
-   * receipt that does not have to be searched for.
-   */
+  // Keep the same digit size as Subtotal. Hardware tests have no design.
+  const layouts = sale.receipt_designs?.layouts ?? sale.receiptDocument?.receipt_designs?.layouts;
+  const layout = layouts?.[r.paper] ?? (String(r.paper) === '112' ? layouts?.['80'] : undefined);
+  const totals = Array.isArray(layout?.blocks) && layout.blocks.find(block => block?.type === 'totals');
   r.rule('=');
-  r.size(0, 1).pair('TOTAL', money(sale.total), { bold: true }).size(0, 0);
+  r.pair('TOTAL', money(sale.total), { bold: totals?.bold === true });
   r.rule('=');
 
   for (const p of sale.payments || []) r.pair(p.label, money(p.amount));
