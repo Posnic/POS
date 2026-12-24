@@ -666,7 +666,7 @@ PosnicPro.registers = {
         var reg = this, modal = $('#delete_denomination_modal');
         if (!reg.hasDenominationData || !reg.denomAllowed || reg.denomPending || !reg.reportReady) return false;
         var requestId = reg.reportRequestId;
-        $('#register_delete_amount').text([reg.denomCurrency, reg.savedDenomAmount].join(' '));
+        $('#register_delete_amount').text([reg.denomCurrency, reg.savedDenomAmount].filter(Boolean).join(' '));
         modal.appendTo(document.body).data('sheetRequest', requestId)
             .one('shown.bs.modal', function () { $('#register_delete_cancel').trigger('focus'); })
             .one('hidden.bs.modal', function () {

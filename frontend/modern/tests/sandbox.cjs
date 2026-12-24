@@ -12,7 +12,7 @@ async function run(){
     try{
         const branches=fixture.db.collection('branches');
         if(process.argv.includes('--shift-roundtrip')){
-            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,
+            await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,currency_code:'INR',currency:'\u20b9',
                 register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
         }
         const scanSeller=process.argv.includes('--seller-scanner');
