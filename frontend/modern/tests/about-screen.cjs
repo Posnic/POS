@@ -23,6 +23,8 @@ module.exports=async page=>{
    const state=await page.$eval(dialog,d=>({width:d.scrollWidth,focus:d.contains(document.activeElement),action:d.querySelector('#posnic_about_copy').getBoundingClientRect().bottom,rows:d.querySelectorAll('dd:not([hidden])').length}));
    console.log('STATE About',width,JSON.stringify(state));
    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/about-'+width+'.png'});
+   assert.ok(await page.$$eval('#posnic_about_dialog dd:not([hidden])',rows=>
+      rows.every(row=>Math.abs(row.getBoundingClientRect().top-row.previousElementSibling.getBoundingClientRect().top)<2)));
    assert.ok(state.focus && state.width<=width && state.action<= (width===320?568:768));
    assert.ok(await page.$eval('#posnic_about_dialog button.close',el=>el.offsetHeight>=44 && !!el.querySelector('svg')));
    await page.focus('#posnic_about_copy');
@@ -30,6 +32,7 @@ module.exports=async page=>{
    await page.waitForFunction(()=>document.getElementById('posnic_about_copy_status').textContent.length>0);
    assert.ok(await page.evaluate(()=>window.aboutSample?.includes(document.getElementById('posnic_about_page').textContent)));
    assert.match(await page.$eval('#posnic_about_copy_status',el=>el.textContent),width===320?/manually/i:/copied/i);
+   assert.ok(await page.$eval('#posnic_about_copy',el=>el.getBoundingClientRect().bottom<=innerHeight));
    if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/copy-'+width+'.png'});
    await page.keyboard.press('Escape');
    await page.waitForSelector(dialog,{hidden:true,timeout:4500});

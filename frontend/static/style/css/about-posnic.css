@@ -28,7 +28,7 @@
 #posnic_about_dialog .modal-body { padding:12px 18px 0; overflow-wrap:anywhere }
 #posnic_about_dialog .posnic-about-product { font-size:1.65rem; letter-spacing:-.03em; font-weight:600; margin-bottom:4px; color:inherit }
 #posnic_about_dialog #posnic_about_help { color:var(--theme-text-secondary)!important; margin-bottom:16px }
-#posnic_about_dialog .posnic-about-details { margin:0; gap:0 14px; grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+#posnic_about_dialog .posnic-about-details { display:grid; margin:0; gap:0 14px; grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
 #posnic_about_dialog .posnic-about-details :is(dt,dd) { border-top:1px solid var(--theme-border-color); padding-block:10px; line-height:1.4; color:inherit }
 #posnic_about_dialog dd { text-align:end; font-weight:600; margin:0; user-select:all; unicode-bidi:isolate }
 #posnic_about_dialog .posnic-about-copy-status { font-size:inherit; margin:0; min-height:0 }
