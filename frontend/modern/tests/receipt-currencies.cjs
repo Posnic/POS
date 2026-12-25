@@ -293,7 +293,7 @@ async function inspectReturnHistory(page, {db, capture}) {
     await page.waitForSelector('#table_return_item_length',{hidden:true});
     const originalPrice = await page.$eval('td[name="addSalesLineItemPrice"]', el => el.firstChild.textContent.trim());
     assert.equal(originalPrice, price.toFixed(digits));
-    const choose = '[onclick*="qtyreturnDecrease(this.id,0)"]';
+    const choose = '#table_return_page button[data-t-aria-label="lang_decrease_quantity"]';
     const pending = '#sales_return_items_table';
     const lineTotal = pending + ' [id^="returnSalesLineTotal_"]';
     const amount = async selector => page.$eval(selector, el => el.textContent.trim());
