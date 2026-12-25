@@ -1,21 +1,48 @@
 'use strict';
 const assert = require('node:assert/strict');
-// Only the table and period lists are simulated. Use the signed-in sandbox for sales requests.
-module.exports = async function historyChoices(page,{origin}) {
+// Disposable sandbox only. Exercise real branch settings, lists and history queries.
+module.exports = async function historyChoices(page,{origin,db}) {
  assert.equal(new URL(page.url()).origin,origin);
  assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
  await page.waitForSelector('#view_sales_page');
- await page.setRequestInterception(true);
- page.on('request',r=>{
- const url=new URL(r.url());
+ const branch=await db.collection('branches').findOne({branch_name:'Test Bakery'});
+ const user=await db.collection('users').findOne({username:'bakery'});
+ assert.ok(branch && user);
+ const scope={license:branch.license,branch_id:branch._id};
+ const sales=db.collection('sales');
+ assert.equal(await sales.countDocuments(),0);
+ await db.collection('branches').updateOne({_id:branch._id},{$set:{table_options:'enable',time_zone:'UTC'}});
  const list=Array.from({length:18},(_,i)=>String(i+1).padStart(2,'0'));
- const data=url.pathname.endsWith('/getTableOrderAll')?list.map(n=>({tableorder_value:'Patio '+n})):url.pathname.endsWith('/servingPeriods')?{serving_periods:list.map(n=>({id:'shift'+n,name:'Lunch '+n}))}:null;
- if(url.origin===origin&&data)return r.respond({status:200,contentType:'application/json',body:JSON.stringify({type:'success',data})});
- return r.continue();
- });
+ const hours=Object.fromEntries(['sun','mon','tue','wed','thu','fri','sat'].map(day=>[day,[{open:'11:00',close:'14:00'}]]));
+ await db.collection('tableorder').insertMany(list.map(n=>({...scope,tableorder_value:'Patio '+n})));
+ await db.collection('settings').insertOne({...scope,menu_dayparts:list.map(n=>({id:'shift'+n,name:'Lunch '+n,hours}))});
+ await sales.insertMany([['17',12],['17',17],['16',12]].map(([n,h])=>{
+    const date=new Date();
+    date.setUTCHours(h,0,0,0);
+    return {...scope,user_id:user._id,user_name:'Till',date,updated_date:date,created_date:date,
+        sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',table_number:'Patio '+n,
+        sales_id:'QA-'+n+'-'+h,customer_name:'Walk-in',sales_total:10,items_total:10,items_subtotal:10,
+        number_of_items:1,items:[{item_name:'Tea',item_status:'instant',item_quantity:1,item_price:10,total_amount:10}]};
+ }));
+ const checkRows=async (request,count)=>{
+    const response=await request;
+    assert.ok([200,304].includes(response.status()),'Sales request failed '+response.status());
+    const ids=['QA-17-12','QA-17-17','QA-16-12'].slice(0,count).sort();
+    if(response.status()===200){
+        const {data}=await response.json();
+        assert.equal(data.total,count);
+        assert.deepEqual(data.list.map(row=>row.sales_id).sort(),ids);
+    }
+    await page.waitForFunction(expected=>{
+        const shown=[...document.querySelectorAll('#sales_list_rows tbody tr td:first-child')].map(el=>el.textContent).sort();
+        return shown.join('|')===expected.join('|');
+    },{timeout:10000},ids);
+ };
+ const nextList=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales')&&r.request().method()==='GET',{timeout:15000});
  await page.evaluate(()=>{localStorage.setItem('table_options','enable');location.hash='#/sales';});
  await page.waitForSelector('#sales_filter_btn',{visible:true,timeout:15000});
  await page.evaluate(()=>{if(PosnicPro.local.get('table_options')!=='enable'){PosnicPro.local.set('table_options','enable');PosnicPro.sales.mountRestaurantHistory();}});
+ await page.waitForFunction(()=>document.querySelector('#sales_history_period').options.length>=19,{timeout:10000});
  await page.click('#sales_filter_btn');
  await page.waitForSelector('#sales_filter_dialog[open]',{timeout:5000});
  await page.waitForFunction(()=>document.querySelector('#sales_history_table').options.length>=20,{timeout:8000});
@@ -25,6 +52,9 @@ module.exports = async function historyChoices(page,{origin}) {
  const capture = async name => {
     if(process.env.BOARD) await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
  };
+ const cleared=nextList();
+ await page.click('#sales_provenance_reset');
+ await checkRows(cleared,3);
  for(const width of [1366,390,320]){
     await page.setViewport({width,height:768});
     await page.$eval('#sales_restaurant_filters',el=>el.scrollIntoView({block:'center'}));
@@ -38,11 +68,24 @@ module.exports = async function historyChoices(page,{origin}) {
         await page.waitForSelector(search,{visible:true,timeout:4000});
         assert.ok(await page.$$eval(choices,els=>els.length>10));
         await page.waitForFunction(s=>document.activeElement.matches(s),{timeout:3000},search);
+        await page.waitForFunction(()=>document.querySelector('.history-restaurant-results').getBoundingClientRect().height>100);
         await capture('browse-'+field+'-'+width);
         await page.keyboard.type(query);
         await page.waitForFunction(s=>document.querySelectorAll(s).length===1,{timeout:4000},choices);
-        await page.keyboard.press('Enter');
+        const response=nextList();
+        if(width===390) await page.click(choices);
+        else if(width===320) await page.tap(choices);
+        else {
+            await page.keyboard.press('ArrowDown');
+            await page.keyboard.press('Enter');
+        }
+        await checkRows(response,field==='table'?2:1);
         assert.equal(await page.$eval(id,e=>e.value),value);
+        assert.ok(await page.$eval(button,el=>{
+            const label=el.querySelector('.select2-selection__rendered');
+            return label.scrollWidth<=label.clientWidth+1 && label.scrollHeight<=label.clientHeight+1 &&
+                el.getBoundingClientRect().height>=44;
+        }),'Selected filter must show the whole label');
         await page.click(button);
         await page.waitForSelector(search,{visible:true,timeout:4000});
         await page.keyboard.type('03');
@@ -53,7 +96,9 @@ module.exports = async function historyChoices(page,{origin}) {
     }
     await page.waitForFunction(()=>PosnicPro.sales._lastHistoryQuery?.table_number==='Patio 17' &&
         PosnicPro.sales._lastHistoryQuery?.serving_period==='shift14',{timeout:4000});
+    const reset=nextList();
     await page.click('#sales_provenance_reset');
+    await checkRows(reset,3);
     await page.waitForFunction(()=>!PosnicPro.sales._lastHistoryQuery.table_number &&
         !PosnicPro.sales._lastHistoryQuery.serving_period,{timeout:4000});
     assert.deepEqual(await page.$$eval('#sales_restaurant_filters .select2-selection__rendered',els=>els.map(e=>e.textContent)),['All sales','All day']);

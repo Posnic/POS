@@ -859,8 +859,13 @@ PosnicPro.sales = {
                 var control = field.next('.select2').find('.select2-selection');
                 control.attr('aria-labelledby', label.attr('id') + ' ' + control.attr('aria-labelledby'));
                 field.on('select2:open.restaurantPicker', function () {
-                    results.find('.select2-search__field').attr('aria-labelledby', label.attr('id'));
-                    results[0].scrollIntoView({block:'nearest'});
+                    results.find('.select2-search__field').attr({
+                        'aria-labelledby': label.attr('id'),
+                        placeholder: PosnicPro.i18n.t('lang_search', 'Search')
+                    });
+                    requestAnimationFrame(function () {
+                        if (dialog[0].open && results.is(':visible')) results[0].scrollIntoView({block:'nearest'});
+                    });
                 });
             });
             dialog.off('close.restaurantPicker').on('close.restaurantPicker', function () {
