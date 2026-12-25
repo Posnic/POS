@@ -3,6 +3,8 @@
 // Manual instructions only. Never fetch a report or infer that any items matched.
 const guides = {
   en: {
+    negative: 'In Inventory → Items, count tracked items below 0.',
+    depleted: 'In Inventory → Items, count tracked items at 0 or below.',
     low: 'Open Low Stock to compare quantities and alert levels.',
     zero: 'In Inventory → Items, look for tracked stock of exactly 0.',
     cost: 'Add up positive quantities × purchase cost per item.',
@@ -10,6 +12,8 @@ const guides = {
     limit: 'Live reports in chat require Posnic Cloud.',
   },
   hi: {
+    negative: 'Inventory → Items में 0 से कम स्टॉक वाले आइटम गिनें।',
+    depleted: 'Inventory → Items में 0 या उससे कम स्टॉक वाले आइटम गिनें।',
     low: 'Low Stock में मात्रा और अलर्ट सीमा की तुलना करें।',
     zero: 'Inventory → Items में ठीक 0 स्टॉक वाले आइटम देखें।',
     cost: 'हर आइटम की धनात्मक मात्रा × खरीद मूल्य का योग लें।',
@@ -17,6 +21,8 @@ const guides = {
     limit: 'लाइव रिपोर्ट के लिए Posnic Cloud चाहिए।',
   },
   ta: {
+    negative: 'Inventory → Items இல் இருப்பு 0க்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
+    depleted: 'Inventory → Items இல் இருப்பு 0 அல்லது அதற்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     low: 'Low Stock இல் இருப்பையும் எச்சரிக்கை அளவையும் ஒப்பிடுங்கள்.',
     zero: 'Inventory → Items இல் இருப்பு 0 உள்ளவற்றைப் பாருங்கள்.',
     cost: 'இருப்பு 0-க்கு மேல் என்றால், அளவு × கொள்முதல் விலை எனக் கூட்டுங்கள்.',
@@ -24,6 +30,8 @@ const guides = {
     limit: 'நேரடி அறிக்கைக்கு Posnic Cloud தேவை.',
   },
   es: {
+    negative: 'En Inventory → Items, cuenta los artículos con stock menor que 0.',
+    depleted: 'En Inventory → Items, cuenta los artículos con stock de 0 o menos.',
     low: 'Compara las cantidades y los límites en Low Stock.',
     zero: 'En Inventory → Items, busca existencias iguales a 0.',
     cost: 'Suma cada cantidad positiva × su costo de compra.',
@@ -31,6 +39,8 @@ const guides = {
     limit: 'Los informes en vivo requieren Posnic Cloud.',
   },
   pt: {
+    negative: 'Em Inventory → Items, conte os itens com estoque abaixo de 0.',
+    depleted: 'Em Inventory → Items, conte os itens com estoque igual ou inferior a 0.',
     low: 'Compare quantidades e limites em Low Stock.',
     zero: 'Em Inventory → Items, confira o estoque igual a 0.',
     cost: 'Some cada quantidade positiva × o custo de compra.',
@@ -42,7 +52,10 @@ const guides = {
 async function inventoryGuide(question, preference, client) {
   const stock = require('./ai-assist-stock-snapshot');
   let topic;
-  if (stock.zeroNow(question)) topic = 'zero';
+  const quantity = stock.quantityReport(question);
+  if (quantity === 'zeroStock') topic = 'zero';
+  else if (quantity === 'negativeStock') topic = 'negative';
+  else if (quantity === 'depletedStock') topic = 'depleted';
   else if (stock.snapshot(question)) topic = 'low';
   else {
     // A standalone valuation has no previous report or conversation to read.

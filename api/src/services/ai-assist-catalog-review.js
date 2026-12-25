@@ -430,6 +430,14 @@ async function fromChat(req, question, preferences, intent) {
     if (merge) return merge;
   }
   if (!intent && require('./ai-assist-business-health').composite(question)) return null;
+  if (!intent && require('./ai-assist-stock-snapshot').unresolvedCount(question)) {
+    return saveReply(req, question, {
+      intent: 'clarification',
+      answer:
+        'I couldn’t apply all those filters. Should I count products in the current outlet right now?',
+      suggestions: ['How many items are running low?', 'How many items are out of stock?'],
+    });
+  }
   const pricing =
     req.assistAccess.cloud &&
     (intent === margin.intent
