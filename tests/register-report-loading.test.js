@@ -633,12 +633,21 @@ test('the report register search browses 12 tills and supports partial search, a
   assert.equal(picker.val(), '3');
   open();
   assert.equal(w.document.activeElement, panel.find('.select2-search__field')[0]);
+  // Select2 schedules a second focus on the closed selection. It can run
+  // after Escape, Enter and the first few characters of the next query.
+  const field = panel.find('.select2-search__field')[0];
+  $(field).val('ter ').trigger('input');
+  const selection = picker.next('.select2').find('.select2-selection')[0];
+  selection.focus();
+  assert.equal(w.document.activeElement, field);
+  assert.equal(field.value, 'ter ');
   // Touch keyboards and paste can insert an entire query without a keydown.
   $('.select2-search__field').val('ter 1').trigger('input');
   assert.equal(options().length, 4);
   key(40);
   key(13);
   assert.equal(picker.val(), '10');
+  assert.equal(w.document.activeElement, selection);
   open();
   options().last().trigger('mouseup');
   assert.equal(picker.val(), '12');
