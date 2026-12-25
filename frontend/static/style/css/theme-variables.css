@@ -2821,20 +2821,25 @@ html:not([data-theme]) .card-body {
 }
 #sales_coupon_panel .sales-coupon-apply {
     flex: 0 0 auto;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     padding: 0 16px;
     height: 26px;
-    border: 0;
+    border: 1px solid currentColor;
     border-radius: 6px;
-    background: rgba(67, 209, 135, 0.16);
-    color: #2ca77b;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
 }
 #sales_coupon_panel .sales-coupon-apply:hover {
-    background: #43d187;
-    color: #ffffff;
+    background: var(--theme-text-primary);
+    color: var(--theme-card-bg);
+}
+#sales_coupon_panel .sales-coupon-apply lang { color: inherit !important; }
+#sales_coupon_panel .sales-coupon-apply:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
 }
 #sales_coupon_panel .sales-coupon-clear {
     flex: 0 0 auto;
