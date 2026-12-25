@@ -531,15 +531,25 @@ async function saveMessage(req, conversationId, role, payload, session) {
   const id = /^[a-f0-9]{24}$/i.test(String(conversationId || ''))
     ? new ObjectId(conversationId)
     : new ObjectId();
-  await conversations.updateOne(
-    { _id: id, ...s },
-    {
-      $setOnInsert: { ...s, created_at: now() },
-      $set: { updated_at: now() },
-      $push: { messages: { $each: [{ role, payload, at: now() }], $slice: -100 } },
-    },
-    { upsert: true, session }
-  );
+  try {
+    await conversations.updateOne(
+      { _id: id, ...s },
+      {
+        $setOnInsert: { ...s, created_at: now() },
+        $set: { updated_at: now() },
+        $push: { messages: { $each: [{ role, payload, at: now() }], $slice: -100 } },
+      },
+      { upsert: true, session }
+    );
+  } catch (error) {
+    // A stale chat after changing accounts or branches cannot match this scope.
+    // Never retry the append without the signed-in user's scope.
+    if (error.code === 11000 && error.keyPattern?._id === 1 && id.equals(error.keyValue?._id))
+      throw Object.assign(new Error('This chat is unavailable. Start a new chat.'), {
+        statusCode: 409,
+      });
+    throw error;
+  }
   return String(id);
 }
 

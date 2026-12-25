@@ -77238,3 +77238,56 @@ test('localized daily reports preserve figures, dates, preferences and missing c
   assert.match(splitProfit.answer,/सकल लाभ KWD 1\.020/);
   assert.doesNotMatch(splitProfit.answer,/23\.01/);
 });
+
+test('daily totals require a recent unfiltered sales topic and recompute the requested day',async()=>{
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sales=db.collection('sales');
+  const bill=(total,offset,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:day.clone().add(offset,'days').toDate(),items_total:total,sales_total:total,total_companyprice:10,
+    items_return_total:0,items:[{igst_tax:0}],...extra});
+  await sales.insertMany([bill(41,0),bill(64,-1),bill(300,-1,{branch_id:otherBranch}),bill(900,-1,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for (const [question,dayLabel] of [['¿Cuánto fue ayer en total?', 'ayer'],['Ah, e quanto foi o total de ontem? Só pra comparar... ?', 'ontem']]){
+    const askTotal=await ask(question);
+    assert.equal(askTotal.intent,'clarification',askTotal.answer);
+    assert.ok(askTotal.answer.includes(dayLabel),askTotal.answer);
+    assert.doesNotMatch(askTotal.answer,/\d/);
+    assert.equal(askTotal.suggestions.length,2);
+    for(const suggestion of askTotal.suggestions){
+      const choice=await post('ask',{question:suggestion,conversation_id:askTotal.conversation_id});
+      const expected=suggestion.startsWith('Total')?'64.00':'54.00';
+      assert.ok(choice.answer.includes(expected),suggestion+' '+choice.answer);
+    }
+  }
+  const direct=await ask("What was yesterday's total sales number again?");
+  assert.equal(direct.intent,'recorded_total',direct.answer);
+  assert.ok(direct.answer.includes('64.00'),direct.answer);
+  const first=await ask('Total sales today');
+  const conversation_id=first.conversation_id;
+  assert.ok(first.answer.includes('41.00'));
+  const chat=()=>db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(conversation_id)});
+  const saved=await chat();
+  assert.ok(saved);
+  const separate=await post('ask',{question:'¿Cuánto fue ayer en total?',conversation_id},
+    {bearer:staffToken,status:409,envelope:true});
+  assert.equal(separate.data,null);
+  assert.match(separate.message,/start a new chat/i);
+  assert.deepEqual(await chat(),saved);
+  for(const [question,label,amount] of [
+    ['¿Cuánto fue en total ayer, a ver?', 'Ayer','64.00'],
+    ['Quanto deu no total hoje?', 'Hoje','41.00'],
+    ['Ah, e quanto foi o total de ontem? Só pra comparar... ?', 'Ontem','64.00'],
+  ]){
+    const r=await post('ask',{question,conversation_id});
+    assert.equal(r.intent,'recorded_total',r.answer);
+    assert.ok(r.answer.includes(label)&&r.answer.includes(amount),r.answer);
+  }
+  for(const topic of ['Cash sales today','Average per receipt today','How to find low stock?']){
+    const other=await ask(topic);
+    const r=await post('ask',{question:'¿Cuánto fue ayer en total?',conversation_id:other.conversation_id});
+    assert.equal(r.intent,'clarification',topic+' '+r.answer);
+    assert.doesNotMatch(r.answer,/\d/);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
