@@ -2490,6 +2490,8 @@ class AskPosnicController {
           loyaltyReport.follow(question, walletPrior)) ||
         loyaltyReport.parse(question);
       const questionIntent = wallet ? 'loyalty_points' : assistant.intentFrom(question);
+      const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
+      const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -2498,6 +2500,8 @@ class AskPosnicController {
       if (
         req.assistAccess?.cloud === false &&
         (saleRequest ||
+          manualDiscount ||
+          manualSplit ||
           pdfRequest ||
           op ||
           largestBill ||
@@ -2630,6 +2634,24 @@ class AskPosnicController {
             'Open Sales Reports and compare the hourly sales amounts for the period. ' + answer;
         if (peakDay)
           answer = 'Open Sales Reports and compare the daily totals for the period. ' + answer;
+        if (state === 'community') {
+          if (manualDiscount && Number(manualDiscount[1]) > 0 && Number(manualDiscount[1]) <= 100)
+            answer =
+              'In New Sale, apply ' +
+              manualDiscount[1] +
+              '% to the bill and check the total.\n' +
+              'Get approval if prompted, then choose payment. Nothing was charged.';
+          else if (manualDiscount)
+            answer =
+              'Enter a bill discount above 0% and up to 100% in New Sale.\nNo discount was applied.';
+          else if (manualSplit)
+            answer =
+              'In New Sale, open Pay and split the total across the enabled payment methods.\n' +
+              'Check the balance is zero before confirming. Nothing was charged.';
+          else if (questionIntent === 'sale_checkout_action')
+            answer =
+              'Open New Sale and add the items and quantities.\nCheck the total, then select Pay. No sale was saved.';
+        }
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
