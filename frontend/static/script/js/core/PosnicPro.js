@@ -1997,7 +1997,18 @@ PosnicPro = {
             if (separators.length) delimiter = separators[0];
         }
         var cell = function () { row.push(value); value = ''; closed = false; };
-        var record = function () { cell(); if (row.some(function (v) { return v.trim() !== ''; })) rows.push(row); row = []; };
+        // Keep sheet record numbers across blank separators for import previews.
+        // Non-enumerable so existing array consumers and JSON stay unchanged.
+        var recordNumber = directive ? 2 : 1;
+        var record = function () {
+            cell();
+            if (row.some(function (v) { return v.trim() !== ''; })) {
+                Object.defineProperty(row, 'sourceRecord', { value: recordNumber });
+                rows.push(row);
+            }
+            recordNumber++;
+            row = [];
+        };
         for (var i = 0; i < text.length; i++) {
             var ch = text[i];
             if (quoted) {
@@ -2016,8 +2027,8 @@ PosnicPro = {
         if (rows.length) {
             var headers = rows[0].map(function (h) { return h.trim().toLowerCase(); });
             if (headers.some(function (h) { return !h; }) || new Set(headers).size !== headers.length) throw new Error('CSV headers must be non-empty and unique.');
-            rows.slice(1).forEach(function (r, index) {
-                if (r.length !== headers.length) throw new Error('CSV record ' + (index + 2) + ' has a different number of columns than the header.');
+            rows.slice(1).forEach(function (r) {
+                if (r.length !== headers.length) throw new Error('CSV record ' + r.sourceRecord + ' has a different number of columns than the header.');
             });
         }
         return rows;

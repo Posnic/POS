@@ -168,6 +168,12 @@ test('CSV roundtrip keeps custom axes, literal identifiers and unrelated familie
   const doc = codec.csv(table);
   assert.ok(!doc.includes('"+00034"'));
   const [header, ...records] = parse(doc);
+  const separated = parse('sku,name\n,\n1,"two\nlines"\n\n2,three');
+  assert.deepEqual(
+    separated.map((r) => r.sourceRecord),
+    [1, 3, 5],
+  );
+  assert.equal(JSON.stringify(separated[2]), '["2","three"]');
   const mapping = header.map((h) =>
     h.startsWith('attr:') ? { field: 'attribute', axis: h.slice(5) } : { field: h },
   );
@@ -175,4 +181,46 @@ test('CSV roundtrip keeps custom axes, literal identifiers and unrelated familie
     valid(codec.mapped(records, mapping), items).map((o) => o.kind),
     ['skip', 'skip', 'skip'],
   );
+});
+
+test('subitems require confirmed child identities, active categories, weight units and costs', () => {
+  const cats = new Map([['tea', { name: 'Tea', _id: 'c1' }]]);
+  const batch = rows.map((r) => ({
+    ...r,
+    subitems: true,
+    category: ' tea ',
+    sale_mode: 'Fraction',
+    unit: 'KG',
+    company_price: '0',
+  }));
+  const check = (change, pattern) => {
+    const result = plan([{ ...batch[0], ...change }, batch[1]], [], 'shop', cats);
+    assert.equal(result.token, null);
+    assert.match(result.errors[0].message, pattern);
+    assert.equal(result.errors[0].row, 2);
+  };
+  check({ sku: '' }, /SubItem_SKU/);
+  check({ group_sku: '' }, /group_sku/);
+  check({ category: 'Other' }, /unique active/);
+  check({ unit: '' }, /weight unit/);
+  check({ company_price: ' ' }, /confirmed cost/);
+  check({ sale_mode: 'Unit' }, /qty/);
+  check({ action: 'update' }, /export/);
+  const result = plan(batch, [], 'shop', cats);
+  assert.ok(result.token);
+  assert.notEqual(
+    result.token,
+    plan(batch, [], 'shop', new Map([['tea', { name: 'Tea', _id: 'c2' }]])).token,
+  );
+  for (const { patch } of result.operations) {
+    assert.equal(patch.category_id, 'c1');
+    assert.equal(patch.category_name, 'Tea');
+    assert.equal(patch.unit, 'kg');
+    assert.equal(patch.item_weight_machine_based, true);
+    assert.equal(patch.company_price, 0);
+  }
+  const counted = batch.map((r) => ({ ...r, sale_mode: 'Unit', unit: '' }));
+  assert.equal(plan(counted, [], 'shop', cats).operations[0].patch.unit, 'qty');
+  assert.equal(plan([batch[0], counted[1]], [], 'shop', cats).token, null);
+  invalid([{ ...rows[0], cost_column: true, company_price: '' }, rows[1]], [], /confirmed cost/);
 });
