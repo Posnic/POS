@@ -117,6 +117,8 @@ module.exports=async function saleTools(page,{origin,db}){
         return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
             host?.querySelector('iframe')?.contentDocument?.body?.innerText.length>20;
     },{timeout:45000});
+    await page.waitForFunction(()=>![...document.querySelectorAll('.leftbar [aria-describedby]')]
+        .some(el=>document.getElementById(el.getAttribute('aria-describedby'))?.matches('.tooltip.show')),{timeout:3000});
     await snap('tools-payment');
     assert.equal(await page.$eval('.leftbar',el=>getComputedStyle(el).visibility),'hidden');
     assert.equal(await db.collection('sales').countDocuments(),0);

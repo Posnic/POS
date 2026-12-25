@@ -14529,7 +14529,10 @@ $(function () {
         // Closing payment by keyboard should not expand the rail under an idle mouse.
         const resumeRail = () => rail.classList.remove('sale-rail-resting');
         new window.MutationObserver(() => {
-            if (tender.classList.contains('sidebarview')) rail.classList.add('sale-rail-resting');
+            if (!tender.classList.contains('sidebarview')) return;
+            rail.classList.add('sale-rail-resting');
+            // Bootstrap appends open hints to body, outside the hidden rail.
+            if ($.fn.tooltip) $(rail).find('[data-toggle="tooltip"][aria-describedby]').tooltip('hide');
         }).observe(tender, {attributes:true, attributeFilter:['class']});
         for (const event of ['pointermove', 'pointerdown', 'focusin']) rail.addEventListener(event, resumeRail);
     }
