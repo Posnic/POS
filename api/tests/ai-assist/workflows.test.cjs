@@ -42756,6 +42756,24 @@ test('stock report orders keep product identity, deduct outstanding units and sa
   },null,2));
 });
 
+test('stock report orders resolve list references and keep partial requests out of bulk ordering',async t=>{
+  const {orders,follow}=await reportOrderFixture(t);
+  const before=await orders.countDocuments({});
+  const zero=()=>ask('How many items have zero stock?');
+  for(const q of ['Create purchase orders for the above items','Draft a purchase order for the items shown','Place an order for those','Raise a PO for those products','Buy more of those']){
+    const review=await follow(q,await zero());
+    assert.ok(review.purchase_review,q);
+    assert.deepEqual(review.presentation.rows,[['Fine Drinks','Empty',4,3.25]],q);
+    await post('actions/'+review.purchase_action_id+'/cancel',{token:review.purchase_review});
+  }
+  for(const q of ['Just reorder the first one','Order two of each','Create purchase orders for the above items except drinks','Prepare a PO for half of those']){
+    const reply=await follow(q,await zero());
+    assert.match(reply.answer,/specify/i,q);
+    assert(!reply.purchase_review&&!reply.action&&!reply.proposal,q);
+  }
+  assert.equal(await orders.countDocuments({}),before);
+});
+
 test('stock report orders stop on stale lists, scoped modifiers, cancellation and changed stock',async t=>{
   const {orders,empty,follow}=await reportOrderFixture(t);
   const before=await orders.countDocuments({});

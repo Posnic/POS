@@ -81,11 +81,23 @@ function reference(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|could|would) you (?:please )?/, '');
-  const match =
-    /^(?:(?:(?:prepare|create|make|draft) (?:a |the )?(?:purchase orders?|pos?) (?:for |from )?)|(?:reorder|restock|order|replenish) )(?:all (?:of )?)?(?:these|those|them)(?: (?:products|items|skus|ones))?\b(.*)$/.exec(
+  const verb =
+    /^(?:just )?(?:(?:prepare|create|make|draft|raise|place) (?:a |an |the )?(?:purchase orders?|pos?|orders?)(?: for| from)?|reorder|restock|order|replenish|buy(?: more of)?) /.exec(
       text
     );
-  return match && { qualified: !!match[1] };
+  if (!verb) return null;
+  const target = text.slice(verb[0].length).replace(/^all (?:of )?/, '');
+  const group =
+    /^(?:(?:these|those|them)(?: (?:products|items|skus|ones))?|(?:the )?(?:(?:above|listed|shown|previous) (?:products|items|skus)|(?:items|products|skus) (?:above|shown|listed|in (?:the|this) (?:list|report))))$/.test(
+      target
+    );
+  if (group) return { qualified: false };
+  // A partial or modified reference cannot authorize a whole-list preview.
+  return /\b(?:these|those|them|above|listed|shown|previous|of each|first|last|(?:this|the) (?:list|report))\b/.test(
+    target
+  )
+    ? { qualified: true }
+    : null;
 }
 
 async function fromReport(model, previous, request) {
