@@ -75418,6 +75418,58 @@ test('current stock quantity parser leaves compound, dated and scoped questions 
   ])assert.equal(quantityReport(question),undefined,question);
 });
 
+test('product counts honor the requested threshold, active outlet and item access',async t=>{
+  const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await setMode('read');
+  await users.updateOne(key,{$set:{'access.item.read':true,'access.dashboard.financials':false}});
+  const auth={bearer:staffToken};
+  for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
+    await item(name.toUpperCase(),{name,track_inventory:true,available_quantity:n,reorder_point:4});
+  await item('OTHER',{name:'Other branch',branch_id:otherBranch,track_inventory:true,available_quantity:-5,reorder_point:4});
+  const snapshot=()=>db.collection('items').find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  const cases=[
+    ['How many products are at or below their reorder level?','low_stock',['Boundary','Deficit','Empty'],'#/lowstockitems'],
+    ['Could you tell me how many products are below their reorder level?','low_stock',['Deficit','Empty'],'#/lowstockitems/filter/below'],
+    ['How many items are exactly at the reorder point?','low_stock',['Boundary'],'#/lowstockitems/filter/at'],
+    ['How many low stock items are there?','low_stock',['Boundary','Deficit','Empty'],'#/lowstockitems'],
+    ['How many items are out of stock?','out_of_stock',['Deficit','Empty'],'#/items'],
+    ['How many products have negative stock?','negative_stock',['Deficit'],'#/items'],
+    ['Count the items with zero stock','zero_stock',['Empty'],'#/items'],
+  ];
+  for(const [question,intent,names,link] of cases){
+    const r=await post('ask',{question},auth);
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.equal(r.link,link);
+    assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),names);
+    assert.equal(Number(r.answer.split(' ')[0]),names.length);
+    assert(!r.proposal&&!r.action);
+  }
+  for(const question of ['How many low stock items are in Chennai?','How many products were running low yesterday?',
+    'How many items are below their reorder point except drinks?','How many items have negative stock in the other outlet?',
+    'How many items are running low and how many are out of stock?']){
+    const r=await post('ask',{question},auth);
+    assert.equal(r.intent,'clarification',question+' '+r.answer);
+    assert(!r.presentation&&!r.metrics&&!r.proposal&&!r.action);
+  }
+  await users.updateOne(key,{$set:{'access.item.read':false}});
+  for(const [question] of cases)await post('ask',{question},{...auth,status:403});
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('Community product counts distinguish zero and negative balances without returning data',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const [question,detail] of [['How many items are out of stock?','at 0 or below'],
+    ['How many products have negative stock?','below 0'],['How many items have zero stock?','exactly 0']]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.ok(r.answer.includes(detail),r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.metrics&&!r.proposal&&!r.action);
+  }
+});
+
 test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
   for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
     await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
