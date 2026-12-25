@@ -9800,10 +9800,12 @@ class SalesRepository {
       let couponDiscount = 0;
       let couponUsed = null;
       if (wantedCoupon) {
-        const said = await coupons.validate(wantedCoupon, {
-          billTotal: foodTotal,
-          branchId: branchObjectId,
-        });
+        // A guest has no till session. Use the licence of the resolved storefront.
+        const said = await coupons.validate(
+          wantedCoupon,
+          { billTotal: foodTotal, branchId: branchObjectId },
+          branchDoc.license || null
+        );
         if (!said || said.valid !== true || !said.data) {
           if (idempotencyKey) {
             const saved = await previousOrder();
