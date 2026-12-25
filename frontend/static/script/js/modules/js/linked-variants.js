@@ -583,7 +583,7 @@
           throw Error(
             P.i18n.t(
               'lang_lv_use_1_5_000_rows_and_at_most_200_columns',
-              'Use 1–5,000 rows and at most 200 columns.',
+              'Use 1 to 5,000 rows and at most 200 columns.',
             ),
           );
         element('h4', box, P.i18n.t('lang_lv_match_columns', 'Match columns'));

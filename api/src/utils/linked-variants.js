@@ -56,7 +56,7 @@ function attributesOf(item) {
 function attributes(input, schema) {
   requireValid(
     Array.isArray(input) && input.length && input.length <= 32,
-    'Supply 1–32 attributes'
+    'Supply 1 to 32 attributes'
   );
   const pairs = new Map();
   for (const entry of input) {
@@ -134,7 +134,7 @@ function indexItems(items) {
 // Read-only. All identifiers resolve within the caller's branch snapshot.
 // A new group's anchor SKU is written first so a retry can always find it.
 function plan(rows, items, scope) {
-  requireValid(Array.isArray(rows) && rows.length && rows.length <= MAX_ROWS, 'Supply 1–5000 rows');
+  requireValid(Array.isArray(rows) && rows.length && rows.length <= MAX_ROWS, 'Supply 1 to 5000 rows');
   const { skus, barcodes, families } = indexItems(items);
   const seen = new Map(),
     seenCodes = new Map(),
