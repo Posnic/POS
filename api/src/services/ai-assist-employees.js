@@ -69,6 +69,8 @@ function spokenSeller(question) {
 }
 
 function salesRequest(question) {
+  if (/\bby\b/i.test(question) && require('./ai-assist-daily-measure').sameClock(question))
+    return null;
   const spoken = spokenSeller(question);
   if (spoken) return spoken;
   const text = question

@@ -94,6 +94,14 @@ function resolve(window, day, zone, now = Date.now(), allowPartial = false) {
     return matches.length === 1 ? matches[0] : NaN;
   }
   const start = instant(window.start);
+  if (window.sameClock) {
+    // Resolve yesterday's local clock independently of the length of either day.
+    const local = moment.tz(now, zone);
+    if (date !== local.clone().subtract(1, 'day').format('YYYY-MM-DD')) return;
+    const until = instant(local.hours() * 60 + local.minutes()) + local.seconds() * 1000;
+    if (!(start < until && until <= now)) return;
+    return { start_date: new Date(start), end_date: new Date(until - 1) };
+  }
   const end =
     window.end === undefined ? Math.min(+new Date(day.end_date), now) : instant(window.end) - 1;
   // Only a valid interval already underway can yield a partial report.

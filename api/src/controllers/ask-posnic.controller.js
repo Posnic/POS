@@ -3215,7 +3215,10 @@ class AskPosnicController {
         if (data.cloud_offer === 'signup' && intent === 'receipt_average')
           data.answer =
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
-        if (data.cloud_offer === 'signup' && ['gross_profit', 'receipt_average'].includes(intent))
+        if (
+          data.cloud_offer === 'signup' &&
+          ['gross_profit', 'receipt_average', 'payment_mix'].includes(intent)
+        )
           data.answer =
             require('../services/ai-assist-daily-measure').manualMeasure(
               question,
@@ -4075,9 +4078,11 @@ class AskPosnicController {
             period: 'custom',
             label: stockWindow.label(interval, model.timeZone, interval.partial),
           };
-          measureContext = {
-            sales_hours: { ...pending, start: receiptHours.start, end: receiptHours.end },
-          };
+          // A moving cutoff must not become an open-ended window on a follow-up.
+          if (!receiptHours.sameClock)
+            measureContext = {
+              sales_hours: { ...pending, start: receiptHours.start, end: receiptHours.end },
+            };
         }
       }
       if (
@@ -4971,7 +4976,9 @@ class AskPosnicController {
                   model,
                   { starting_date: filtered.start_date, ending_date: filtered.end_date },
                   period,
-                  intent === 'payment_mix' ? question : undefined
+                  intent === 'payment_mix' ? question : undefined,
+                  preferences.response_language,
+                  intent === 'payment_mix' ? followup.paymentSelection : undefined
                 )
               );
               continue;

@@ -360,7 +360,7 @@ router.post(
     const prefs = await platform.getPreferences(req);
     if (!require('../services/ai-assist-invoice-list').canExport(req, prefs))
       return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
-    const { report_branch, from, to, tender, after, latest } = req.body || {};
+    const { report_branch, from, to, tender, after, latest, payment_details } = req.body || {};
     const start = from === null ? null : new Date(from),
       end = new Date(to);
     if (
@@ -369,6 +369,8 @@ router.post(
       typeof to !== 'string' ||
       !Number.isFinite(+end) ||
       (start && start > end) ||
+      (payment_details !== undefined &&
+        (payment_details !== true || latest !== undefined || tender != null || !start)) ||
       (latest !== undefined &&
         (!Number.isInteger(latest) || latest < 1 || latest > 100 || after != null)) ||
       (after != null && (typeof after !== 'string' || !/^[a-f\d]{24}$/i.test(after))) ||
@@ -384,7 +386,7 @@ router.post(
       'custom',
       tender || '',
       latest ? 'recent_sales' : 'export_sales',
-      { start_date: start, end_date: end, label: 'selected dates', after },
+      { start_date: start, end_date: end, label: 'selected dates', after, payment_details },
       undefined,
       undefined,
       latest ? { count: latest } : undefined
