@@ -160,7 +160,11 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.goto(origin + '/public/dashboard.html#/registers');
         const rows = '#register_overview_body tr';
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);
-        assert.equal(await page.$(rows + ' .register-open-btn'), null);
+        const actions = await page.$$eval(rows, all => all.map(row =>
+            [row.cells[1].textContent, !!row.querySelector('.register-open-btn')]));
+        const expected = [['Counter 703', false]];
+        if (process.argv.includes('--refresh-picker')) expected.push(['Counter 704', true]);
+        assert.deepEqual(actions, expected);
         assert.ok(await page.$eval('#register_cloeButton', el => el.disabled || !el.offsetWidth));
         const label = await page.$eval(rows + ' .register-replica', el => {
             const style = getComputedStyle(el);

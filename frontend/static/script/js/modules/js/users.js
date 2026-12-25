@@ -1131,6 +1131,7 @@ PosnicPro.users = {
                 option.dataset.inuse = occupied ? '1' : '';
                 option.dataset.mine = mine ? '1' : '';
                 option.dataset.name = row.register_name;
+                option.dataset.status = status;
                 if (mine && row.resume_session_id) option.dataset.session = row.resume_session_id;
                 $sel.append(option);
             });
@@ -1141,7 +1142,7 @@ PosnicPro.users = {
             }
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
-                $note = $('<div class="register-inuse-note" role="status"></div>');
+                $note = $('<div class="register-inuse-note" role="status"></div>').attr('id', this.id + '_status');
                 $sel.after($note);
             }
             var update = function () {
@@ -1151,7 +1152,7 @@ PosnicPro.users = {
                     PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_openregbutton', 'Open Register'));
                 $float.closest('.form-group').toggle(!blocked && !$opt.attr('data-session'));
                 if (blocked) {
-                    $note.text($opt.length ? $opt.text() : list.length ? label : unavailable).show();
+                    $note.text($opt.length ? ($opt.attr('data-status') || unavailable) : list.length ? label : unavailable).show();
                 } else if ($opt.attr('data-session')) {
                     $note.text(PosnicPro.i18n.t('lang_this_is_your_open_session_opening_will_res', 'This is your open session - opening will resume it.')).show();
                 } else {
@@ -1204,10 +1205,15 @@ PosnicPro.users = {
                     width: '100%',
                     dropdownParent: sales ? $sel.closest('.modal') : $(document.body),
                     minimumResultsForSearch: 0,
+                    templateSelection: function (data) {
+                        return data.element && data.element.dataset.name || data.text;
+                    },
                     language: { noResults: function () { return PosnicPro.i18n.t('lang_no_matches', 'No matches.'); } },
                     dir: document.documentElement.dir || 'ltr'
                 });
-                var $selection = $sel.next('.select2').find('.select2-selection').attr('aria-label', label);
+                var $selection = $sel.next('.select2').find('.select2-selection').attr({
+                    'aria-label': label, 'aria-describedby': $note.attr('id')
+                });
                 var dropdown = $sel.data('select2').$dropdown[0];
                 // A still pointer can emit mouseover after a list reflow or window repaint.
                 // Keep the keyboard highlight until the operator actually moves or clicks.
@@ -1245,9 +1251,14 @@ PosnicPro.users = {
                 });
             }
             if (sales) {
-                $('#salesRegisterModal').off('shown.bs.modal.registerPicker').on('shown.bs.modal.registerPicker', function () {
-                    $sel.next('.select2').find('.select2-selection').trigger('focus');
-                });
+                var $dialog = $('#salesRegisterModal');
+                var focusPicker = function () {
+                    if (document.activeElement !== $dialog[0] || !current()) return;
+                    var picker = $sel.next('.select2').find('.select2-selection')[0] || $sel[0];
+                    if (!$sel.prop('disabled')) picker.focus();
+                };
+                $dialog.off('.registerPicker').on('focus.registerPicker shown.bs.modal.registerPicker', focusPicker);
+                focusPicker();
             }
             update();
         });
