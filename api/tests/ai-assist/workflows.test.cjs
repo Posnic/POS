@@ -77141,3 +77141,36 @@ test('daily measures consume the entire request before selecting an unfiltered r
   }
   assert.deepEqual(await snapshot(),before);
 });
+test('explicit currency totals read the installed branch label without guessing from its symbol',async()=>{
+  const branches=db.collection('branches');
+  const sales=db.collection('sales');
+  await sales.insertOne({...scope,sale_process:'Add',sales_id:'LOCAL',date:new Date(),items_total:72});
+  const snapshot=()=>sales.find({}).toArray();
+  const before=await snapshot();
+  const original=await branches.findOne({_id:branch});
+  const keys=['currency','currency_text','currency_type','currencyCode','currency_code'];
+  const apply=async fields=>{
+    const update={$set:fields};
+    const unset=Object.fromEntries(keys.filter(k=>!Object.hasOwn(fields,k)).map(k=>[k,'']));
+    if(Object.keys(unset).length)update.$unset=unset;
+    await branches.updateOne({_id:branch},update);
+  };
+  try{
+    await apply({currency:'₹',currency_text:'India Rupee / INR or ₹',currency_type:'₹'});
+    const local=await ask('Total sales today in INR');
+    assert.equal(local.intent,'sales',local.answer);
+    assert.match(local.answer,/72/);
+    const foreign=await ask('Total sales today in USD');
+    assert.equal(foreign.intent,'clarification');
+    assert.match(foreign.answer,/INR/);
+    assert.doesNotMatch(foreign.answer,/72/);
+    await apply({currency:'$'});
+    const unknown=await ask('Total sales today in USD');
+    assert.equal(unknown.intent,'clarification');
+    assert.match(unknown.answer,/could not verify/i);
+    assert.doesNotMatch(unknown.answer,/72/);
+  }finally{
+    await apply(Object.fromEntries(keys.filter(k=>Object.hasOwn(original,k)).map(k=>[k,original[k]])));
+  }
+  assert.deepEqual(await snapshot(),before);
+});
