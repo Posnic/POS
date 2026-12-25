@@ -11711,7 +11711,9 @@ PosnicPro.sales.mountSalesperson = function(sale) {
     };
     PosnicPro.sales.syncSalesperson();
 };
-PosnicPro.sales.addByBarcode = function (barcode) {
+PosnicPro.sales.addByBarcode = function (barcode, onTextMiss) {
+    var lookup = {};
+    PosnicPro.sales._lastBarcodeLookup = lookup;
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
         $('#sales_new_item_name').val('');
         PosnicPro.sales.seller.scan(String(barcode).trim());
@@ -11724,6 +11726,12 @@ PosnicPro.sales.addByBarcode = function (barcode) {
         if (items.length > 1) { PosnicPro.sales.chooseBarcodeItem(items); }
         else if (items.length === 1) { PosnicPro.sales.addScannedItem(items[0]); }
         else {
+            // A very fast word may look like a scanner with no Enter suffix.
+            // Only an explicit empty result may return it to autocomplete.
+            if (typeof onTextMiss === 'function' && response && Array.isArray(response.suggestions)) {
+                if (lookup === PosnicPro.sales._lastBarcodeLookup) onTextMiss();
+                return;
+            }
             $('#sales_new_item_name').focus();
             swal({ title: PosnicPro.i18n.t('lang_not_found', 'Not found!'), text: 'Barcode item not found. Please check item page.', icon: 'warning', button: 'Ok' });
         }
@@ -11810,7 +11818,13 @@ $('#sales_new_item_name').scannerDetection({
             }
         }
         validScan = true;
-        PosnicPro.sales.addByBarcode(barcode);
+        var field = $('#sales_new_item_name');
+        var prefix = field.val();
+        var word = !terminated && /^[\p{L}\p{M} ]+$/u.test(barcode);
+        PosnicPro.sales.addByBarcode(barcode, word ? function () {
+            if (!field.is(':focus') || field.val() !== prefix || PosnicPro.sales._searchScanPending) return;
+            field.val(prefix + barcode).trigger('input');
+        } : undefined);
     },
     onError: function (string, terminated) {
         PosnicPro.sales._searchScanPending = false;
