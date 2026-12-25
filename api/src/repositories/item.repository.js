@@ -2040,6 +2040,9 @@ class ItemRepository extends BaseModel {
         (!Number.isFinite(Number(data.parcel_charge)) || Number(data.parcel_charge) < 0)
       )
         return { status: false, message: 'Enter a valid non-negative parcel charge.' };
+      if (context.linkedImport && resolvedItemId !== data.sku_id) {
+        return { status: false, message: 'SKU already in use. Preview again.' };
+      }
       const updateData = {
         branch_id: branchObjectId,
         branch_name: branchName,
@@ -2089,7 +2092,7 @@ class ItemRepository extends BaseModel {
         sort_order: parseInt(data.position, 10) || 0,
         description: (data.description || '').trim(),
         track_inventory:
-          !id && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
+          !id && !context.linkedImport && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
             ? branch.item_stock_default === 'track_quantities'
             : Boolean(data.inventory),
         ecommerce: Boolean(data.ecommerce),
@@ -2293,6 +2296,7 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
+        if (context.linkedImport) updateData.variant_attributes = data.variant_attributes;
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();

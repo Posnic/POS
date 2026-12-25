@@ -296,6 +296,7 @@ router.get('/demo/status', bindController(itemsController.demoStatus));
 // Raise/lower prices across many items at once; and a per-item price history.
 // V1 variant families: all-or-nothing creation of linked variant items,
 // and the members of one family for the edit page's strip.
+router.post('/linkedVariants', bindController(itemsController.linkedVariants));
 router.post('/createFamily', bindController(itemsController.createFamily));
 router.get('/family', bindController(itemsController.getFamily));
 router.get('/priceGrid', bindController(itemsController.priceGrid));
