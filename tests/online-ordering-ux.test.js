@@ -5000,3 +5000,100 @@ test('a second call starts its patience fresh', () => {
   const js = VOICE();
   assert.match(js, /room\.lastNear = room\.since;/);
 });
+
+test('coupon checkout shows each revised amount and keeps a cancelled basket', async () => {
+  for (const accept of [false, true]) {
+    const page = checkoutPage({ cart: [{ id: 'm1', name: 'Rice', price: 100, quantity: 1 }] });
+    const sent = [];
+    const shown = [];
+    const normal = page.box.fetch;
+    page.box.localStorage.getItem = key => key === 'posnic.promo-code' ? 'QA25' : null;
+    page.box.t = text => text;
+    page.box.showOrderProcessingScreen = () => {};
+    page.box.reviewCouponTotal = async quote => {
+      shown.push(quote.total);
+      return accept;
+    };
+    page.box.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      sent.push(body);
+      if (body.coupon_review === 'second') return normal(url, init);
+      const first = !body.coupon_review;
+      const data = { state: 'coupon_review', total: first ? 80 : 85, saving: first ? 20 : 15,
+        digits: 2, reference: first ? 'first' : 'second' };
+      return { status: 409, clone: () => ({ json: async () => ({ data }) }) };
+    };
+    const placed = await page.box.performCheckout('', 'Cash', {});
+    assert.equal(placed, accept);
+    assert.deepEqual(shown, accept ? [80, 85] : [80]);
+    assert.deepEqual(sent.map(x => x.coupon_review), accept ? [undefined, 'first', 'second'] : [undefined]);
+    assert.ok(sent.every(x => x.idempotencyKey === 'attempt-1' && x.coupon_code === 'QA25'));
+    assert.equal(page.basket().length, accept ? 0 : 1);
+    if (!accept) assert.equal(page.went.href, 'cart.html');
+  }
+});
+
+test('a code applied before gateway launch returns to the cart without requesting payment', async () => {
+  const source = read('assets/payment/script.js');
+  const box = { localStorage: { getItem: () => 'QA25' }, window: { location: {} } };
+  vm.runInNewContext(lift(source, 'createRazorPayMobile'), box);
+  assert.equal(await box.createRazorPayMobile(100, 'QA', ''), false);
+  assert.equal(box.window.location.href, 'cart.html');
+});
+
+test('changing or clearing the coupon in another tab sends the customer back before checkout', async () => {
+  const page = checkoutPage({ cart: [{ id: 'm1', name: 'Rice', price: 100, quantity: 1 }] });
+  page.box.payState = { couponCode: 'QA25' };
+  assert.equal(await page.box.performCheckout('', 'Cash', {}), false);
+  assert.equal(page.went.href, 'cart.html');
+  assert.equal(page.calls.fetch.length, 0);
+  assert.equal(page.basket().length, 1);
+});
+
+test('the review page includes the parcel fee only when collecting', () => {
+  const source = read('assets/payment/script.js');
+  const elements = { 'pay-charges': {}, 'pay-total': {}, 'proceed-btn': {} };
+  const box = {
+    document: { getElementById: id => elements[id] },
+    payState: { chosen: 'takeaway', parcelAmount: 3, subtotal: 100, hasCoupon: true },
+    t: key => key, money: value => String(value),
+  };
+  vm.runInNewContext([lift(source, 'paintCharges'), lift(source, 'paintProceed')].join('\n'), box);
+  box.paintProceed();
+  assert.equal(elements['pay-total'].textContent, 'Before coupon · 103');
+  assert.equal(elements['proceed-btn'].textContent, 'Review coupon and total');
+  box.payState.chosen = 'dine_in';
+  box.paintProceed();
+  assert.equal(box.payState.total, 100);
+});
+
+test('a localized cart refresh registers the fetched catalogue before coupon entry', async () => {
+  const item = { id: 'tea', default_language: 'en', translations: [{ locale: 'ta' }] };
+  let registered, saved, validated, error;
+  const box = {
+    window: { i18n: { registerItems: rows => { registered = rows; } } },
+    navigator: { onLine: true },
+    document: { getElementById: () => null },
+    console: { log() {}, error() {}, warn() {} },
+    CONFIG: { API_BASE_URL: '/api' },
+    BRANCH_STORE: 'branches', STORE_NAME: 'products',
+    getDB: async () => ({}), getData: async () => [{ id: 'shop' }],
+    fetch: async () => ({ status: 200 }),
+    readJsonResponse: async () => ({
+      type: 'success', data: { menu: { categories: [{ category_name: 'Drinks', items: [item] }] } },
+    }),
+    catalogueItem: row => row,
+    saveData: async (store, rows) => { if (store === 'products') saved = rows; },
+    rememberStoreAddress() {}, rememberShop() {}, loadProducts() {},
+    validateCartWithProducts: async rows => { validated = rows; },
+    showAppErrorScreen: (_, message) => { error = message; },
+    hideAppErrorScreen() {},
+  };
+  vm.runInNewContext(lift(read('indexedDB.js'), 'fetchAndStoreBranch'), box);
+  const refreshed = await box.fetchAndStoreBranch('shop', false);
+  assert.strictEqual(error, undefined);
+  assert.strictEqual(refreshed, true);
+  assert.strictEqual(registered[0], item);
+  assert.strictEqual(registered, saved);
+  assert.strictEqual(registered, validated);
+});
