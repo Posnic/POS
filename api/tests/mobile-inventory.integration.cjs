@@ -729,6 +729,18 @@ test('return movements resolve only readable receipts for this cashier and branc
   await controller.getAll(req, response);
   assert.equal(response.list[0].reference, sales[0].sales_id);
   assert.equal(response.list[0].changed_by, 'test');
+  const search = async filters => {
+    req.query.filters = JSON.stringify(filters);
+    const found = {};
+    await controller.getAll(req, found);
+    return found.list.map(entry => entry.reference);
+  };
+  const reference = { $regex: '(?=.*s-qa)(?=.*00000)', $options: 'i' };
+  const all = { $or: [{ item_name: reference }, { reference }] };
+  assert.deepEqual(await search(all), [sales[0].sales_id]);
+  assert.deepEqual(await search({ reference: { $regex: '^S-QA-000000$', $options: 'i' } }), [sales[0].sales_id]);
+  assert.deepEqual(await search({ ...all, view_item_id: String(new ObjectId()) }), []);
+  req.query.filters = JSON.stringify({ view_item_id: String(row._id) });
   assert.equal(labelled[0].changed_by, 'test');
   assert.equal(labelled[0].reference, sales[0].sales_id);
   assert.deepEqual(labelled.slice(1).map(r => r.reference), sales.slice(1).map(s => s._id));
@@ -738,4 +750,31 @@ test('return movements resolve only readable receipts for this cashier and branc
   req.user.access = { item: { read: true }, sales: { read: false } };
   assert.deepEqual(await notes(), ['', '', '', '', '']);
   assert.equal((await labels(req, moves))[0].reference, sales[0]._id);
+  assert.deepEqual(await search(all), []);
+  req.user.usertype = 'owner';
+  delete req.user.access;
+  const bill = sales[0].sales_id;
+  const add = { ...moves[0], _id: new ObjectId(), reference: bill, process: 'Add Sale',
+    opening_balance: 2, closing_balance: 1 };
+  const returned = { ...moves[0], _id: new ObjectId(), reference: String(sales[0]._id),
+    opening_balance: 1, closing_balance: 2 };
+  await db.collection('stocklogs').insertMany([add, returned]);
+  req.query.limit = '1';
+  controller.sendResponse = (res, data) => Object.assign(res, data);
+  const page = async (number, order) => {
+    req.query.page = number;
+    req.query.movementSort = order;
+    const result = {};
+    await controller.getAll(req, result);
+    assert.equal(result.total, order ? 1 : 3);
+    assert.equal(result.list.length, 1);
+    assert.equal(result.list[0].reference, bill);
+    assert.equal(result.list[0].returnBill, undefined);
+    return String(result.list[0]._id);
+  };
+  assert.equal(await page(1), String(returned._id));
+  assert.equal(await page(2), String(add._id));
+  assert.equal(await page(3), String(moves[0]._id));
+  assert.equal(await page(1, 'increase'), String(returned._id));
+  assert.equal(await page(1, 'decrease'), String(add._id));
 });
