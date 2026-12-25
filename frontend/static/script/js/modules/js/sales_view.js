@@ -1158,9 +1158,10 @@ PosnicPro.sales.view = {
             jQuery.extend($, jQuery);
         }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
-        var moneyDigits = transferredBill && Number.isInteger(transferredBill.currencyDigits)
-            && transferredBill.currencyDigits >= 0 && transferredBill.currencyDigits <= 4
-            ? transferredBill.currencyDigits : 2;
+        // Saved receipts retain the bill's precision even after the operator changes outlets.
+        var digits = transferredBill ? transferredBill.currencyDigits :
+            (data.currencyDigits ?? data.currency_digits ?? data.receipt_currency_digits);
+        var moneyDigits = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2;
         if (transferredBill) {
             // Keep the input immutable: the editor and subsequent reprints share it.
             data = jQuery.extend({}, data, {
@@ -1439,7 +1440,7 @@ PosnicPro.sales.view = {
                         var method = $('<span>').text(row.method).html();
                         return '<div class="payment-line" style="display:flex;justify-content:space-between;gap:12px">' +
                             '<span class="payment-method">' + method + '</span>' +
-                            '<span class="payment-amount">' + currency + ' ' + row.amount.toFixed(2) + '</span></div>';
+                            '<span class="payment-amount">' + currency + ' ' + row.amount.toFixed(moneyDigits) + '</span></div>';
                     }).join('');
 
                     if (paymentHtml) {
