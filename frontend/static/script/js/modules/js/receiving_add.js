@@ -2967,12 +2967,38 @@ PosnicPro.purchaseorders.renderAttachments = function (list) {
     }
     $('#po_view_attachments').html(list.map(function (a) {
         var kb = a.size ? ' <span class="text-muted">(' + Math.max(1, Math.round(a.size / 1024)) + ' KB)</span>' : '';
-        return '<li class="mb-1" style="font-size:13px;">'
-            + '<a href="' + esc(a.url) + '" target="_blank" rel="noopener"><i class="feather icon-file mr-1"></i>' + esc(a.name) + '</a>' + kb
-            + ' <a href="javascript:void(0)" class="text-danger ml-2 po-attach-remove" data-att="' + esc(a.id) + '" title="Remove" data-t-title="lang_remove">&times;</a>'
+        var id = /^[a-f0-9]{24}$/.test(a.id) ? a.id : '';
+        var name = esc(a.name);
+        var file = a.privateDocument && id
+            ? '<button type="button" class="btn btn-link p-0 po-download" data-att="' + id + '">' + name + '</button>'
+            : name + ' (unavailable pending review)';
+        return '<li class="mb-1" style="font-size:13px;">' + file + kb
+            + (id ? ' <button type="button" class="btn btn-link text-danger ml-2 po-attach-remove" data-att="' + id + '" title="Remove" data-t-title="lang_remove">&times;</button>' : '')
             + '</li>';
     }).join(''));
 };
+$(document).on('click', '.po-download', async function () {
+    var po = PosnicPro.purchaseorders._detail;
+    var id = this.getAttribute('data-att');
+    if (!po || !/^[a-f0-9]{24}$/.test(po._id) || !/^[a-f0-9]{24}$/.test(id)) return;
+    var token = PosnicPro.local.get('posnic_jwt_token');
+    try {
+        var response = await fetch('api/receivings/' + po._id + '/attachments/' + id, {
+            headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error'
+        });
+        var ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' }[response.headers.get('Content-Type')];
+        if (!response.ok || !ext) throw new Error();
+        var blob = await response.blob();
+        if (po !== PosnicPro.purchaseorders._detail || token !== PosnicPro.local.get('posnic_jwt_token')) return;
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'purchase-' + id + '.' + ext;
+        link.click();
+        setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+    } catch (_) {
+        PosnicPro.alert('error', 'Purchase document unavailable.');
+    }
+});
 $(document).on('change', '#po_attach_file', function () {
     var file = this.files && this.files[0];
     this.value = '';

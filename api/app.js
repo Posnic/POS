@@ -948,6 +948,23 @@ app.use(
 // Also serve at root for backward compatibility
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Legacy purchase documents stay in place for review, outside public delivery.
+app.use('/uploads', (req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  let key;
+  try {
+    key = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, '/'));
+  } catch {
+    return res.sendStatus(400);
+  }
+  if (
+    /^\/attachments(?:\/|$)/i.test(key) ||
+    (/^\/file-\d+-\d+/i.test(key) && !/\.(png|jpe?g)$/i.test(key))
+  )
+    return res.set('Cache-Control', 'private, no-store').sendStatus(404);
+  return next();
+});
+
 // Serve uploaded files (receiving images, etc.) with CORS headers
 app.use(
   '/uploads',
