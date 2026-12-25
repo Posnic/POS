@@ -61,11 +61,14 @@ const profiles = new (require('./shop-profiles').ShopProfiles)(app.getPath('user
 const runningProfile = profiles.state.active;
 let nextProfile = null;
 process.env.POSNIC_MULTIPLE_SHOPS = profiles.state.shops.length > 1 ? '1' : '0';
-process.env.POSNIC_ISOLATED_SHOP = runningProfile === 'original' ? '0' : '1';
+const isolatedShop = customUserData || runningProfile !== 'original';
+process.env.POSNIC_ISOLATED_SHOP = isolatedShop ? '1' : '0';
 if (runningProfile !== 'original') {
   const directory = profiles.directory(runningProfile);
   require('./user-data-path').configure(app, { POSNIC_USER_DATA: directory });
-  process.env.POSNIC_UPLOADS_DIR = path.join(directory, 'uploads');
+}
+if (isolatedShop) {
+  process.env.POSNIC_UPLOADS_DIR = path.join(app.getPath('userData'), 'uploads');
   process.env.FILE_UPLOAD_PATH = process.env.POSNIC_UPLOADS_DIR;
 }
 
@@ -988,7 +991,7 @@ async function runScheduledTaskAndExit(taskName) {
     const creds = store.read(
       [
         path.join(userData, '.mongodb-credentials.json'),
-        path.join(__dirname, '.mongodb-credentials.json'),
+        ...(isolatedShop ? [] : [path.join(__dirname, '.mongodb-credentials.json')]),
       ],
       userData,
       safeStorage
@@ -3777,9 +3780,11 @@ async function removeFullAccountData(resetUri) {
   const pathsToRemove = [
     path.join(userDataPath, '.mongodb-credentials.json'),
     path.join(userDataPath, '.mongodb-setup-done'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-setup-done'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
+    ...(isolatedShop ? [] : [
+      path.join(__dirname, '.mongodb-credentials.json'),
+      path.join(__dirname, '.mongodb-setup-done'),
+      path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
+    ]),
     mongoDBManager?.dataPath,
     mongoDBManager?.logPath ? path.dirname(mongoDBManager.logPath) : null
   ].filter(Boolean);
@@ -4659,12 +4664,16 @@ app.whenReady().then(async () => {
     const ports = await resolveLocalPorts({
       appName: app.getName(),
       userDataPath: app.getPath('userData'),
+      isolated: customUserData,
       ownsMongo: port => new MongoDBManager()._ownsRunningMongo(port),
     });
     process.env.SYNC_AGENT_PORT = String(await resolveSyncStatusPort(ports));
     process.env.POSNIC_MONGO_PORT = String(ports.mongoPort);
     process.env.POSNIC_RESOLVED_MONGO_PORT = String(ports.mongoPort);
-    if (process.env.MONGODB_URI) {
+    if (isolatedShop) {
+      // Ignore inherited connections. Only this shop's own credentials may override the local endpoint.
+      process.env.MONGODB_URI = 'mongodb://127.0.0.1:' + ports.mongoPort + '/PosnicPro';
+    } else if (process.env.MONGODB_URI) {
       process.env.MONGODB_URI = require('./cloud-local-mongo').resolvedLocalUri(process.env.MONGODB_URI);
     }
     process.env.PORT = String(ports.apiPort);
@@ -4796,7 +4805,7 @@ app.whenReady().then(async () => {
         updateStartupStatus(
           'error',
           'Database could not be started',
-          error.code === 'MONGODB_PROFILE_MISMATCH' ? error.message :
+          ['MONGODB_PROFILE_MISMATCH', 'MONGODB_PROFILE_RECOVERY'].includes(error.code) ? error.message :
             error.message + ' Check available disk space and the database log before retrying. Your data has not been repaired or reset.'
         );
         return; // do not start the API against a dead database
