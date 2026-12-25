@@ -2357,14 +2357,77 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
     assert.equal(second.digital, 50);
     assert.equal(second.cash, 1000);
-    const other = await confirm(second.review);
-    assert.equal(other.status, 'processed');
-    assert.equal(other.cash, 1000);
-    assert.equal(attempts, 2);
+    // A list can lag behind an accepted refund. Keep both SDK and direct
+    // requests on the same local adapter and lose the first POST response.
+    const axios = require('axios');
     assert.equal(
-      refunds.reduce((s, r) => s + r.amount, 0),
-      1100
+      require.resolve('axios'),
+      require.resolve('axios', { paths: [require.resolve('razorpay')] })
     );
+    const adapter = axios.defaults.adapter;
+    const requests = [];
+    const accepted = new Map();
+    const reviews = db.collection('mobile_return_reviews');
+    const original = await reviews.findOne({ _id: new ObjectId(first.review) });
+    const retry = () =>
+      returns.confirm({ ...req, body: { review: second.review, destination: 'original' } });
+    try {
+      axios.defaults.adapter = async (config) => {
+        if (config.method === 'get') return { data: { items: [] } };
+        const key = config.headers.get('X-Refund-Idempotency');
+        const payload = JSON.parse(config.data);
+        requests.push({ key, payload, url: config.url });
+        const identity = key || String(requests.length);
+        if (!accepted.has(identity))
+          accepted.set(identity, {
+            ...payload,
+            payment_id: payment.id,
+            currency: 'INR',
+            id: 'rfnd_Transport' + requests.length,
+            status: 'processed',
+          });
+        if (requests.length === 1) throw Error('Lost provider reply');
+        return { data: accepted.get(identity) };
+      };
+      assert.equal((await retry()).status, 'pending');
+      const pending = await reviews.findOne({ _id: new ObjectId(second.review) });
+      const recovered = await retry();
+      assert.equal(requests.length, 2);
+      assert.equal(accepted.size, 1);
+      assert.equal(recovered.reference, 'rfnd_Transport1');
+      assert.equal(recovered.status, 'processed');
+      assert.equal(recovered.cash, 1000);
+      assert.equal(
+        requests[0].url,
+        'https://api.razorpay.com/v1/payments/' + payment.id + '/refund'
+      );
+      assert.match(requests[0].key, /^[0-9a-f-]{36}$/);
+      assert.equal(requests[0].key, pending.refundKey);
+      assert.notEqual(pending.refundKey, original.refundKey);
+      assert.deepEqual(requests[0], requests[1]);
+      assert.equal(requests[0].payload.amount, 50);
+      assert.equal(refunds[0].amount + requests[0].payload.amount, 1100);
+      assert.deepEqual(await retry(), recovered);
+      assert.equal(requests.length, 2);
+
+      // Old unkeyed submissions may be missing from the list temporarily.
+      // They may only be reconciled by receipt, never sent a second time.
+      const legacy = { ...pending, _id: new ObjectId() };
+      delete legacy.refundKey;
+      await reviews.insertOne(legacy);
+      const settle = require('../src/services/mobile-digital-refunds').settle;
+      assert.equal((await settle(req, legacy)).status, 'review');
+      assert.equal(requests.length, 2);
+      const prior = { ...accepted.get(pending.refundKey), receipt: 'mobile_' + legacy._id };
+      const lookupOnly = { fetchMultipleRefund: async () => ({ items: [prior] }) };
+      assert.equal(
+        (await settle(req, legacy, { razorpay: { payments: lookupOnly } })).status,
+        'processed'
+      );
+      await reviews.deleteOne({ _id: legacy._id });
+    } finally {
+      axios.defaults.adapter = adapter;
+    }
     const delayed = { ...draft, id: crypto.randomUUID() };
     assert.equal((await send(delayed, { cancel: true })).status, 'cancelled');
     assert.equal((await send(delayed)).status, 'cancelled');
