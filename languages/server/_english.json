@@ -446,9 +446,6 @@
   "Card not recognised or not authorised for this action": [
     "src/services/authorization.service.js"
   ],
-  "Cash added successfully": [
-    "src/repositories/register.repository.js"
-  ],
   "Cash entry reversed.": [
     "src/repositories/register.repository.js"
   ],
@@ -608,6 +605,9 @@
   ],
   "Check the return in Sales History.": [
     "src/services/ai-assist-receipts.js"
+  ],
+  "Check the saved refund before continuing.": [
+    "src/repositories/sale.repository.js"
   ],
   "Check the selected customer.": [
     "src/models/setting.model.js"
@@ -2941,7 +2941,8 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Saved": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/register.repository.js"
   ],
   "Saved action status": [
     "src/controllers/ask-posnic.controller.js"

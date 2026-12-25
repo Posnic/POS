@@ -7,7 +7,7 @@ const { canPos } = require('../utils/pos-permission.util');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
-const { policy } = require('../utils/currency');
+const { counterPolicy } = require('../utils/currency');
 const { activeCatalog } = require('../services/ask-posnic-catalog');
 const demoData = require('../services/demo-data');
 const { codes } = require('../utils/item-barcodes');
@@ -21,25 +21,96 @@ const SettingsRepository = require('../repositories/settings.repository');
 const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
 const amount = (value) => Number.isFinite(value) && value >= 0;
 
-// Read-only adapter for the sandbox. All writes still go through POST /sales.
-module.exports = async function keyboardSale(req, res, next) {
+// Read only the identifiers needed to open an existing kitchen ticket.
+async function tableOrders(req, res, scope) {
+  if (!sales.checkPermission('sales', 'read', req.user)) return res.sendStatus(403);
+  const { expectedUser, expectedBranch, term = '', start = '0' } = req.query;
+  if (expectedUser !== String(scope.userId) || expectedBranch !== String(scope.branchId))
+    return res.sendStatus(409);
+  if (
+    typeof term !== 'string' ||
+    term.length > 80 ||
+    typeof start !== 'string' ||
+    !/^\d{1,6}$/.test(start)
+  )
+    return res.sendStatus(400);
+  const sessions = require('../utils/session-filter.util');
+  const { tableOccupancy } = require('../helpers/floor-eligibility');
+  const filter = await sessions.applySessionFilterToSalesFilters(req, {});
+  const text = (field) => ({
+    $convert: { input: '$' + field, to: 'string', onError: '', onNull: '' },
+  });
+  const match = (field, regex) => ({ $regexMatch: { input: text(field), regex, options: 'i' } });
+  const tests = [match('table_number', '\\S')];
+  if (term.trim()) {
+    const pattern = searchPattern(term);
+    tests.push({ $or: [match('table_number', pattern), match('sales_id', pattern)] });
+  }
+  const db = await BaseModel.getDb();
+  const rows = await db
+    .collection('sales')
+    .find(
+      {
+        ...filter,
+        license: new ObjectId(scope.licenseId),
+        branch_id: new ObjectId(scope.branchId),
+        sale_process: 'KOT',
+        payment_status: { $nin: ['Paid', 'Cancelled'] },
+        dine_type: { $not: /^take[\s_-]*away$/i },
+        $and: [tableOccupancy(), { $expr: { $and: tests } }],
+      },
+      { projection: { table_number: 1, sales_id: 1 } }
+    )
+    .sort({ _id: -1 })
+    .skip(Number(start))
+    .limit(7)
+    .toArray();
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    branch: expectedBranch,
+    user: expectedUser,
+    more: rows.length > 6,
+    rows: rows.slice(0, 6).map((row) => ({
+      id: String(row._id),
+      table: String(row.table_number),
+      order: String(row.sales_id ?? ''),
+    })),
+  });
+}
+
+// The router selects the operation. A preview body must never trigger a write.
+async function keyboardSale(req, res, next, operation) {
   try {
     if (!isDemoMode()) return res.sendStatus(404);
     if (!sales.checkPermission('sales', 'write', req.user)) return res.sendStatus(403);
     await sales.ensureContext(req);
     const scope = await sales.buildSaleContext(req);
     const branch = scope.branchSettings;
-    const money = policy(branch);
-    const currencyCode = money.currencyCode || (money.currencySymbol === '₹' ? 'INR' : '');
+    const money = counterPolicy(branch);
+    const { currencyCode } = money;
     if (
       !scope.licenseId ||
       !scope.branchId ||
       !scope.userId ||
       String(branch?._id) !== String(scope.branchId) ||
       String(branch.license) !== String(scope.licenseId) ||
-      branch.table_options ||
       !currencyCode
     )
+      return res.status(409).json({ message: 'Use Classic for this branch.' });
+    // Older shops can store switches as strings. Unknown states must still
+    // keep restaurant pricing, seating and kitchen actions on the full till.
+    const lookup =
+      operation === 'sale' && req.method === 'GET' && req.query.kind === 'table-orders';
+    if ([true, 'true', 'enable', 1, '1'].includes(branch.table_options)) {
+      if (lookup) return await tableOrders(req, res, scope);
+      return res.status(409).json({
+        code: 'RESTAURANT_WORKSPACE',
+        canReadOrders: sales.checkPermission('sales', 'read', req.user) === true,
+        message: 'Use Classic for this branch.',
+      });
+    }
+    if (lookup) return res.sendStatus(409);
+    if (![undefined, null, false, 'false', 'disable', 0, '0', ''].includes(branch.table_options))
       return res.status(409).json({ message: 'Use Classic for this branch.' });
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
@@ -62,13 +133,44 @@ module.exports = async function keyboardSale(req, res, next) {
           { projection: { register_name: 1 } }
         ));
       if (!register)
-        return res.status(409).json({ message: 'Open your register in Classic first.' });
+        return res.status(409).json({
+          code: 'REGISTER_REQUIRED',
+          message: 'Open your register in Classic first.',
+        });
     }
     const methods = await paymentMethods.read(db, branch);
     const canFind = sales.checkPermission('customer', 'read', req.user);
     if (!methods.includes('Cash'))
-      return res.status(409).json({ message: 'Cash is unavailable. Use Classic.' });
+      return res.status(409).json({
+        code: 'CASH_UNAVAILABLE',
+        message: 'Cash is unavailable. Use Classic.',
+      });
     res.set('Cache-Control', 'no-store');
+    const canReturn =
+      sales.checkPermission('sales', 'read', req.user) &&
+      req.user.access?.sales?.write === true &&
+      canPos(req.user, 'refund') &&
+      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    if (operation !== 'sale') {
+      if (!canReturn) return res.sendStatus(403);
+      const input = req.body || {};
+      if (
+        input.expectedBranch !== String(branchId) ||
+        input.expectedUser !== String(scope.userId) ||
+        input.currency !== currencyCode ||
+        input.digits !== money.currencyDigits
+      )
+        return res.sendStatus(409);
+      return await require('../services/till-cash-return')(req, res, {
+        db,
+        license,
+        branchId,
+        register,
+        operation,
+        validId,
+        canFind,
+      });
+    }
     const filter = {
       license,
       'branch_access.branch_id': branchId,
@@ -215,6 +317,7 @@ module.exports = async function keyboardSale(req, res, next) {
         canFind,
         canCreate,
         customerFields,
+        canReturn,
         canPreview: sales.checkPermission('sales', 'read', req.user),
         digits: money.currencyDigits,
         registerName: register?.register_name,
@@ -278,4 +381,8 @@ module.exports = async function keyboardSale(req, res, next) {
   } catch (err) {
     return next(err);
   }
-};
+}
+
+module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
+module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');

@@ -1419,6 +1419,7 @@ if ($wrapper.length) {
                     $kotReportLi.hide();
                     $newSaleLi.show();
                 }
+                PosnicPro.kot_v2?.settingsLoaded?.();
 
                 $('#stock_management').prop('checked', data.stock_management === true || data.stock_management === 'true');
                 $('#stock_log_management').prop('checked', data.stock_management_log === true || data.stock_management_log === 'true');

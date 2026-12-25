@@ -1299,7 +1299,10 @@ const processSale = async (
       if (validation.error) return { status: false, message: validation.error };
     }
 
-    const currencyPolicy = require('../utils/currency').policy(context.branchSettings);
+    const currency = require('../utils/currency');
+    const currencyPolicy = counter
+      ? currency.counterPolicy(context.branchSettings)
+      : currency.policy(context.branchSettings);
     const cashTender = {};
     let receivedMinor = context.cashReceivedMinor;
     if (
@@ -5138,6 +5141,7 @@ module.exports = {
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,
@@ -5150,6 +5154,7 @@ module.exports = {
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
       reviewExpires,

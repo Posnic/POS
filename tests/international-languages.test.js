@@ -162,3 +162,22 @@ test('sale modes keep a complete translatable heading when the operator switches
   assert.equal(modes.length, 0);
   w.close();
 });
+
+test('return controls and recovery warnings preserve translated amounts', async () => {
+  const { refundLabels } = await import('../frontend/modern/refund.labels.mjs');
+  const tokens = value => (value.match(/\{\w+\}/g) || []).sort();
+  const packs = Object.keys(require('./i18n-coverage-baseline.json')).map(code => [code, require('../languages/' + code + '.json')]);
+  const calls = new Set();
+  refundLabels((key, fallback) => {
+    calls.add(key);
+    assert.equal(english[key], fallback, key);
+    for (const [code, pack] of packs) {
+      assert.ok(pack[key]?.trim(), code + ' ' + key);
+      assert.deepEqual(tokens(pack[key]), tokens(fallback), code + ' ' + key);
+    }
+    return fallback;
+  });
+  for (const key of ['lang_refund_unknown', 'lang_refund_check_cash', 'lang_modern_terminal_verified', 'lang_refund_cash_range']) {
+    assert.ok(calls.has(key), key);
+  }
+});

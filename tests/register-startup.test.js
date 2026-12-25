@@ -83,6 +83,17 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
   return { context, state, indexed, shown, requests };
 }
 
+test('explicit sale recovery rechecks a stale module flag without opening a register', () => {
+  const screen = registerScreen({ moduleOn: false });
+  screen.context.window.location = { hash: '#/sales/new', search: '?checkRegister=1' };
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  assert.equal(screen.requests.length, 1);
+  assert.equal(screen.requests[0].params.url, 'branches/userRegisterBranchSelect');
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  assert.deepEqual(screen.shown, [['#salesRegisterModal', 'show']]);
+  assert.equal(screen.state.get('cash_register_id'), 'cached-session');
+});
+
 const openRegister = (resumeRequired) => ({
   open_register: { register_status: 'Opened', resume_required: resumeRequired,
     cash_register_id: 'server-session', register_id: 'register-1', register_name: 'Main' },

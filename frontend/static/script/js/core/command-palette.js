@@ -66,6 +66,18 @@
       },
     },
     {
+      name: 'Return items', nameKey: 'lang_modern_return_items', group: 'Sales',
+      keywords: 'keyboard till return items cash refund receipt number touch modern',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' &&
+          aclCan('sales', 'read') && aclCan('sales', 'write') && PosnicPro.posCan?.('refund') &&
+          !(Number(PosnicPro.userACL?.pos?.refund_max_amount) > 0);
+      },
+      run: function () {
+        window.open('keyboard-sale.html#return', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Customer Display', nameKey: 'lang_customerview_title', group: 'Sales',
       keywords: 'second screen facing till cart basket customer display',
       visible: function () {
