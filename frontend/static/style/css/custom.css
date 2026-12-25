@@ -9075,13 +9075,19 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
 #sales_return_items_table button { scroll-margin-block: 9rem 6rem; }
 @container posnic-return (width < 970px) {
     #sales_new #table_return_page .input-group:has(input[id^="touchsale_item_return_qty"]) {
-        width: 128px !important;
+        width: 140px !important;
+    }
+    #sales_new #table_return_page .input-group input.cart-qty {
+        flex: 1 1 52px;
+        max-width: 54px;
+        padding-inline: 2px !important;
+        font-variant-numeric: tabular-nums;
     }
     #sales_new #table_return_page .input-group button.button_qty_check {
         width: 44px !important;
         min-width: 44px !important;
     }
     #sales_new #table_return_page tr:has(input[id^="touchsale_item_return_qty"]) {
-        grid-template-columns: minmax(138px, 1fr) minmax(0, 1fr) minmax(92px, 1fr);
+        grid-template-columns: minmax(148px, 1fr) minmax(0, 1fr) minmax(92px, 1fr);
     }
 }

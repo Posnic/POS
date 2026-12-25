@@ -317,6 +317,8 @@ async function inspectReturnHistory(page, {db, capture}) {
                 const ok = await page.evaluate(() => {
                     const row = document.querySelector('#table_return_page tr[id^="touch_row_"]');
                     const cells = [...row.cells].slice(0,8).map(c=>c.getBoundingClientRect()).filter(r=>r.width&&r.height);
+                    const field = row.querySelector('input.cart-qty');
+                    if (!field || field.scrollWidth > field.clientWidth + 1) return false;
                     const buttons = [...row.querySelectorAll('button.button_qty_check')].map(b=>b.getBoundingClientRect());
                     if (buttons.length !== 2 || buttons.some(r=>r.width<44 || r.height<44 || r.right>cells[1].right+1 || r.left<cells[1].left-1)) return false;
                     return cells.every((r,i)=> r.left>=-1 && r.right<=innerWidth+1 &&
