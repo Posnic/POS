@@ -508,6 +508,9 @@
   "Complete Add customer before taking payment.": [
     "src/services/sale.service.js"
   ],
+  "Confirm your order total after the coupon.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
   ],
@@ -618,6 +621,9 @@
   ],
   "Could not sweep the print queue": [
     "src/repositories/print-job.repository.js"
+  ],
+  "Coupon checkout could not be confirmed. Review your order before retrying.": [
+    "src/repositories/sale.repository.js"
   ],
   "Coupon redemptions reversed": [
     "src/services/coupon.service.js"
@@ -2025,8 +2031,14 @@
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the coupon against the current bill.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
+  ],
+  "Review the payment before cancelling this order.": [
+    "src/repositories/sale.repository.js"
   ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
