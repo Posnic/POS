@@ -813,3 +813,18 @@ body.customer-display .contentbar {
     #sales_quick_controls .sales-date-group { flex-basis:110px; }
     #sales_filter_dialog .lf-row, #sales_filter_dialog .sales-history-provenance { grid-template-columns:minmax(0,1fr); gap:12px; }
 }
+#sales_filter_dialog #sales_restaurant_filters { width:100%; align-items:end; }
+#sales_restaurant_filters > div:not(.history-restaurant-results) { flex:1 1 124px; min-width:0; }
+#sales_restaurant_filters .select2-selection--single { min-height:40px; display:flex; align-items:center; }
+#sales_restaurant_filters .select2-selection__arrow { top:50%; transform:translateY(-50%); }
+#sales_restaurant_filters .history-restaurant-results { flex:1 0 100%; min-width:0; }
+#sales_restaurant_filters .history-restaurant-results:empty { display:none; }
+#sales_restaurant_filters .history-restaurant-results :is(.select2-container, .select2-dropdown) {
+    display:block; position:static !important; width:100% !important;
+}
+#sales_restaurant_filters .select2-results__options { max-height:min(180px, 24dvh); }
+#sales_restaurant_filters .select2-results__option { padding:10px; min-height:44px; overflow-wrap:anywhere; }
+#sales_restaurant_filters .select2-search__field { min-height:40px; width:100%; }
+#sales_restaurant_filters :is(.select2-selection, .select2-search__field):focus-visible {
+    outline:2px solid var(--theme-primary-color); outline-offset:-2px;
+}

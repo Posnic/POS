@@ -693,6 +693,7 @@ PosnicPro.sales = {
             var mounted = PosnicPro.listFilter._mounted.sales;
             PosnicPro.sales._saleFacets = {};
             $('#sales_history_staff, #sales_history_device, #sales_history_source, #sales_history_source_search, #sales_history_table, #sales_history_period').val('').removeData('filterValue');
+            $('#sales_history_table, #sales_history_period').trigger('change.select2');
             mounted.state = { search:'', field:'all', exact:false, preset:scope.from?'custom':'all', from:scope.from?new Date(scope.from):null, to:new Date(scope.to), extra:{} };
             PosnicPro.listFilter.render('sales');
         }
@@ -838,8 +839,34 @@ PosnicPro.sales = {
     mountRestaurantHistory: function () {
         var enabled = PosnicPro.local.get('table_options') === 'enable';
         $('#sales_restaurant_filters').css('display', enabled ? 'flex' : 'none');
-        if (!enabled) { $('#sales_history_table, #sales_history_period').val(''); return; }
+        if (!enabled) { $('#sales_history_table, #sales_history_period').val('').trigger('change.select2'); return; }
         var table = $('#sales_history_table'), period = $('#sales_history_period');
+        var panel = $('#sales_restaurant_filters');
+        var dialog = $('#sales_filter_dialog');
+        if ($.fn.select2 && dialog.length) {
+            // Keep the search inside the modal and let its results use both columns.
+            var results = panel.children('.history-restaurant-results');
+            if (!results.length) results = $('<div class="history-restaurant-results">').appendTo(panel);
+            table.add(period).each(function () {
+                var field = $(this);
+                if (field.data('select2')) return;
+                var label = field.prev('label').attr('id', this.id + '_label');
+                field.select2({
+                    width: '100%', dropdownParent: results, minimumResultsForSearch: 0,
+                    dir: getComputedStyle(this).direction,
+                    language: { noResults: function () { return PosnicPro.i18n.t('lang_no_records', 'No Records'); } }
+                });
+                var control = field.next('.select2').find('.select2-selection');
+                control.attr('aria-labelledby', label.attr('id') + ' ' + control.attr('aria-labelledby'));
+                field.on('select2:open.restaurantPicker', function () {
+                    results.find('.select2-search__field').attr('aria-labelledby', label.attr('id'));
+                    results[0].scrollIntoView({block:'nearest'});
+                });
+            });
+            dialog.off('close.restaurantPicker').on('close.restaurantPicker', function () {
+                table.add(period).select2('close');
+            });
+        }
         PosnicPro.get({ url: 'setting/getTableOrderAll' }, function (r) {
             if (r.type !== 'success') return;
             var prior = table.val() || '';
@@ -847,7 +874,7 @@ PosnicPro.sales = {
                 .append($('<option>').val('__tables').text(PosnicPro.i18n.t('lang_tables_only', 'Tables only')));
             (r.data || []).forEach(function (t) { table.append($('<option>').val(t.tableorder_value).text(PosnicPro.i18n.t('lang_table', 'Table') + ' ' + t.tableorder_value)); });
             if (prior && !table.find('option').toArray().some(function (o) { return o.value === prior; })) table.append($('<option>').val(prior).text(prior));
-            table.val(prior);
+            table.val(prior).trigger('change.select2');
         });
         var failed = function () { $('#sales_history_period_hint').text(PosnicPro.i18n.t('lang_period_load_failed', 'Could not load serving periods. Reopen this page to retry.')); };
         PosnicPro.get({ url: 'sales/servingPeriods', data: { branch: PosnicPro.local.get('branch_id_set') } }, function (r) {
@@ -855,12 +882,12 @@ PosnicPro.sales = {
             var parts = r.data.serving_periods || [], prior = period.val() || '';
             period.empty().append($('<option>').val('').text(PosnicPro.i18n.t('lang_all_day', 'All day')));
             parts.forEach(function (p) { period.append($('<option>').val(p.id).text(p.name)); });
-            period.val(parts.some(function (p) { return p.id === prior; }) ? prior : '');
+            period.val(parts.some(function (p) { return p.id === prior; }) ? prior : '').trigger('change.select2');
             $('#sales_history_period_hint').text(parts.length ? '' : PosnicPro.i18n.t('lang_set_serving_periods', 'Set breakfast, lunch and dinner in Restaurant > Menu.'));
             if (prior && !period.val()) PosnicPro.sales.loadHistory(1);
         }, failed);
         $('#sales_history_table, #sales_history_period').off('change.restaurantHistory').on('change.restaurantHistory', function () { PosnicPro.sales.loadHistory(1); });
-        $('#sales_restaurant_reset').off('click.restaurantHistory').on('click.restaurantHistory', function () { $('#sales_history_table, #sales_history_period').val(''); PosnicPro.sales.loadHistory(1); });
+        $('#sales_restaurant_reset').off('click.restaurantHistory').on('click.restaurantHistory', function () { $('#sales_history_table, #sales_history_period').val('').trigger('change.select2'); PosnicPro.sales.loadHistory(1); });
     },
 
     mountProvenanceHistory: function () {
@@ -942,6 +969,7 @@ PosnicPro.sales = {
         });
         $('#sales_provenance_reset').off('click.history').on('click.history', function () {
             $('#sales_history_staff, #sales_history_device, #sales_history_source, #sales_history_source_search, #sales_history_table, #sales_history_period').val('').removeData('filterValue');
+            $('#sales_history_table, #sales_history_period').trigger('change.select2');
             var mounted = PosnicPro.listFilter._mounted && PosnicPro.listFilter._mounted.sales;
             if (mounted) {
                 PosnicPro.sales._saleFacets = {};
@@ -983,7 +1011,7 @@ PosnicPro.sales = {
             var input = $('#sales_history_' + field);
             if (!input.val()) return;
             var label = input.is('select') ? input.find('option:selected').text() : input.val();
-            add(label, function () { input.val('').removeData('filterValue'); if (field === 'source') $('#sales_history_source_search').val(''); });
+            add(label, function () { input.val('').removeData('filterValue'); if (field === 'table' || field === 'period') input.trigger('change.select2'); if (field === 'source') $('#sales_history_source_search').val(''); });
         });
         $('#sales_filter_btn .lf-count').remove();
         $('#sales_filter_btn').toggleClass('lf-btn-active', count > 0);
