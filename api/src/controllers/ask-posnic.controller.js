@@ -2492,6 +2492,9 @@ class AskPosnicController {
       const questionIntent = wallet ? 'loyalty_points' : assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const manualSplit = !req.assistAccess.cloud && cashSales.requestsSplit(question);
+      const manualCustomerPrice =
+        req.assistAccess.state === 'community' &&
+        cashSales.customerPriceRequest(question).customerPrice;
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -2502,6 +2505,7 @@ class AskPosnicController {
         (saleRequest ||
           manualDiscount ||
           manualSplit ||
+          manualCustomerPrice ||
           pdfRequest ||
           op ||
           largestBill ||
@@ -2644,6 +2648,9 @@ class AskPosnicController {
           else if (manualDiscount)
             answer =
               'Enter a bill discount above 0% and up to 100% in New Sale.\nNo discount was applied.';
+          else if (manualCustomerPrice)
+            answer =
+              'In New Sale, select the customer before adding items.\nRe-add existing items to apply saved prices, then check the total.';
           else if (manualSplit)
             answer =
               'In New Sale, open Pay and split the total across the enabled payment methods.\n' +
@@ -2661,7 +2668,7 @@ class AskPosnicController {
           conversation_id,
           ...(state === 'expired'
             ? { cloud_offer: 'renew' }
-            : state === 'community'
+            : state === 'community' && !manualCustomerPrice
               ? { cloud_offer: 'signup' }
               : {}),
         };
