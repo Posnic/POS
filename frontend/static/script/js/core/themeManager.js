@@ -464,6 +464,9 @@ PosnicPro.themeManager = {
                 }
             }
             root.style.setProperty(cfg.cssVar, val);
+            // Preset rules match both html and body. Keep the root override
+            // visible below body without replacing the preset's other tokens.
+            document.body.style.setProperty(cfg.cssVar, 'inherit');
         }
     },
 
@@ -540,6 +543,9 @@ PosnicPro.themeManager = {
         for (var i = 0; i < keys.length; i++) {
             var cfg = this.tokenMap[keys[i]];
             root.style.removeProperty(cfg.cssVar);
+            if (document.body.style.getPropertyValue(cfg.cssVar) === 'inherit') {
+                document.body.style.removeProperty(cfg.cssVar);
+            }
         }
     },
 
