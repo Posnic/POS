@@ -30884,6 +30884,7 @@ test('damaged return retains condition when another conversation opens the same 
 });
 
 test('profit comparison reconciles damaged stock and Cash Book expenses together',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
   t.after(()=>branches.updateOne({_id:branch},{$unset:{pl_include_cashbook:1}}));
@@ -32753,7 +32754,8 @@ if(process.env.ASSIST_METRIC_WEB)for(const width of [320,768,1440])test('daily s
   fs.writeFileSync(path.join(dir,'Metric-source-'+width+'.json'),JSON.stringify({width,scope,before,after,prompt,reply,values,selected},null,2));
 });
 
-test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async()=>{
+test('daily and hourly charts preserve recorded currency and reconcile with partial returns',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const rows=[
     ['2026-11-15T05:00Z','KWD',3,2.468],['2026-11-16T06:00Z','KWD',3,3.702,1.234],
