@@ -367,6 +367,392 @@ class CouponService {
     };
   }
 
+  // Serialize final decisions for a campaign by writing its document first.
+  // A transaction retry gets a fresh snapshot of the active redemption ledger.
+  async commitOrder(db, order, quote, billTotal, insert) {
+    if (!order.license || !order.branch_id || !quote.couponId || !db.client?.startSession)
+      throw new Error('Coupon checkout unavailable');
+    const license = new ObjectId(String(order.license));
+    const branchId = new ObjectId(String(order.branch_id));
+    const couponId = new ObjectId(String(quote.couponId));
+    const code = norm(quote.code);
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const filter = {
+            _id: couponId,
+            license,
+            code,
+            $or: [{ branch_id: null }, { branch_id: branchId }],
+          };
+          const now = new Date();
+          const coupon = await db
+            .collection('coupons')
+            .findOneAndUpdate(
+              filter,
+              { $inc: { times_used: 1 }, $set: { updated_date: now } },
+              { session, returnDocument: 'before', includeResultMetadata: false }
+            );
+          if (!coupon) throw new Error('Coupon unavailable');
+          const ledger = db.collection('coupon_redemptions');
+          const active = { license, coupon_id: couponId, voided: { $ne: true } };
+          const timesUsed = await ledger.countDocuments(active, { session });
+          if (coupon.discount_budget) {
+            const budget = coupon.discount_budget;
+            const prefix = String(coupon._id) + ':';
+            const claim = order.single_use_coupon || '';
+            if (
+              !validBudget(coupon, budget) ||
+              !claim.startsWith(prefix) ||
+              !/^[0-9]{7}$/.test(claim.slice(prefix.length)) ||
+              Number(claim.slice(prefix.length)) > budget.limit ||
+              (await ledger.countDocuments({ license, coupon_id: couponId }, { session })) >=
+                budget.limit
+            )
+              throw new Error('Coupon budget unavailable');
+          } else if (Number(coupon.usage_limit) === 1) {
+            if (order.single_use_coupon !== String(coupon._id)) throw new Error('Coupon changed');
+          } else if (order.single_use_coupon) throw new Error('Coupon changed');
+          // Public online orders do not supply a verified customer identity.
+          const price = CouponService.computeDiscount(coupon, billTotal, { timesUsed, now });
+          if (
+            !price.valid ||
+            price.discount !== round2(order.coupon_discount) ||
+            price.discount !== round2(quote.discount) ||
+            price.discount > round2(billTotal) ||
+            (coupon.currency || '') !== (quote.currency || '')
+          )
+            throw new Error('Coupon must be reviewed');
+          const saved = await insert(session);
+          if (!saved?.insertedId) throw new Error('Order was not saved');
+          await ledger.insertOne(
+            {
+              license,
+              branch_id: branchId,
+              sale_id: saved.insertedId,
+              coupon_id: couponId,
+              code: coupon.code,
+              customer_id: null,
+              customer_name: '',
+              reference: order.sales_id,
+              discount: price.discount,
+              bill_total: round2(billTotal),
+              currency: coupon.currency || '',
+              voided: false,
+              date: now,
+              created_date: now,
+              changed_by: '',
+              changed_by_id: null,
+            },
+            { session }
+          );
+          return saved;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  // Keep the original currency precision and distribute the discount in minor units.
+  // Cumulative rounding makes every line add back to the recorded discount.
+  static allocation(lines, discount, money, paid) {
+    const Money = require('../utils/currency');
+    const amounts = lines.map((line) =>
+      Money.toMinor(line.total ?? line.item_total ?? line.total_amount, money)
+    );
+    const gross = amounts.reduce((sum, value) => sum + value, 0);
+    const off = Money.toMinor(discount, money);
+    if (!Number.isSafeInteger(gross) || amounts.some((n) => n < 0) || off < 1 || off > gross)
+      throw new Error('Coupon must be reviewed');
+    let through = 0n,
+      allocated = 0;
+    const shares = amounts.map((amount) => {
+      through += BigInt(amount);
+      const cumulative = Number((through * BigInt(off) + BigInt(gross) / 2n) / BigInt(gross));
+      const share = cumulative - allocated;
+      allocated = cumulative;
+      return share;
+    });
+    // Exclude delivery and other non-merchandise fees from the refundable amount.
+    const paidMinor = paid == null ? gross - off : Money.toMinor(paid, money);
+    if (!Number.isSafeInteger(paidMinor) || paidMinor < 0)
+      throw new Error('Coupon must be reviewed');
+    const net = gross - off;
+    let assigned = 0;
+    let netThrough = 0n;
+    const receipt = lines.map((line, i) => {
+      netThrough += BigInt(amounts[i] - shares[i]);
+      const cumulative = net
+        ? Number((netThrough * BigInt(paidMinor) + BigInt(net) / 2n) / BigInt(net))
+        : 0;
+      const value = cumulative - assigned;
+      assigned = cumulative;
+      return {
+        key: String(line.line_id || line.item_id || line.item || line.id || line._id || ''),
+        units: Math.round(Number(line.item_quantity ?? line.quantity ?? 1) * 1000),
+        paid: value,
+      };
+    });
+    if (assigned !== paidMinor) throw new Error('Coupon must be reviewed');
+    return {
+      receipt,
+      paidMinor,
+      version: 1,
+      currencyDigits: money.currencyDigits,
+      discountMinor: off,
+      lineDiscountMinor: shares,
+    };
+  }
+
+  // Allocate by original quantities. Cumulative rounding pays the final cent exactly once.
+  static refund(order, previous, incoming) {
+    let pricing = order.coupon_pricing;
+    if (!pricing) return null;
+    const Money = require('../utils/currency');
+    const invalid = () => {
+      throw new Error('Coupon must be reviewed');
+    };
+    // A prior snapshot can be completed only while every original line is present.
+    if (pricing.version === 1 && pricing.receipt == null && !order.items_return?.length) {
+      if (order.charges?.length || order.delivery_fee || order.loyalty_redeem_value) invalid();
+      const original = CouponService.allocation(
+        order.items,
+        order.coupon_discount,
+        pricing,
+        order.sales_total
+      );
+      if (
+        original.discountMinor !== pricing.discountMinor ||
+        JSON.stringify(original.lineDiscountMinor) !== JSON.stringify(pricing.lineDiscountMinor)
+      )
+        invalid();
+      pricing = original;
+    }
+    if (
+      pricing.version !== 1 ||
+      !Array.isArray(pricing.receipt) ||
+      !Number.isSafeInteger(pricing.paidMinor) ||
+      pricing.paidMinor < 0 ||
+      pricing.paidMinor > Money.toMinor(order.sales_total, pricing)
+    )
+      invalid();
+    const lines = new Map();
+    for (const line of pricing.receipt) {
+      if (
+        !line.key ||
+        !Number.isSafeInteger(line.units) ||
+        line.units <= 0 ||
+        !Number.isSafeInteger(line.paid) ||
+        line.paid < 0
+      )
+        invalid();
+      const row = lines.get(line.key) || { units: 0, paid: 0 };
+      row.units += line.units;
+      row.paid += line.paid;
+      lines.set(line.key, row);
+    }
+    for (const key of [...previous.keys(), ...incoming.keys()]) if (!lines.has(key)) invalid();
+    let before = 0,
+      after = 0,
+      total = 0;
+    for (const [key, line] of lines) {
+      const share = (units) => {
+        if (!Number.isSafeInteger(units) || units < 0 || units > line.units) invalid();
+        return Number(
+          (BigInt(units) * BigInt(line.paid) + BigInt(line.units) / 2n) / BigInt(line.units)
+        );
+      };
+      const prior = Math.round((previous.get(key) || 0) * 1000);
+      before += share(prior);
+      after += share(prior + Math.round((incoming.get(key) || 0) * 1000));
+      total += line.paid;
+    }
+    const recorded = (order.items_return || []).reduce(
+      (sum, entry) => sum + Money.toMinor(entry.returnArray.itemsTotalAmount, pricing),
+      0
+    );
+    if (total !== pricing.paidMinor || before !== recorded || after < before) invalid();
+    return {
+      pricing,
+      amount: Money.fromMinor(after - before, pricing),
+      remaining: Money.fromMinor(total - after, pricing),
+      digits: pricing.currencyDigits,
+    };
+  }
+
+  // The original use is already counted. Change its amount and the unpaid bill together.
+  async amendOrder(db, order, values, food, money, roundOff) {
+    const license = new ObjectId(String(order.license));
+    const branch_id = new ObjectId(String(order.branch_id));
+    const coupon_id = new ObjectId(String(order.coupon_id));
+    const sale_id = new ObjectId(String(order._id));
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const now = new Date();
+          const coupon = await db.collection('coupons').findOneAndUpdate(
+            {
+              _id: coupon_id,
+              license,
+              code: norm(order.coupon_code),
+              $or: [{ branch_id: null }, { branch_id }],
+            },
+            { $set: { updated_date: now } },
+            { session, returnDocument: 'before', includeResultMetadata: false }
+          );
+          if (!coupon) return null;
+          const claim = order.single_use_coupon || '';
+          if (coupon.discount_budget) {
+            const prefix = String(coupon_id) + ':';
+            const slot = claim.slice(prefix.length);
+            if (
+              !validBudget(coupon, coupon.discount_budget) ||
+              !claim.startsWith(prefix) ||
+              !/^[0-9]{7}$/.test(slot) ||
+              Number(slot) < 1 ||
+              Number(slot) > coupon.discount_budget.limit
+            )
+              return null;
+          } else if (claim !== (Number(coupon.usage_limit) === 1 ? String(coupon_id) : ''))
+            return null;
+          const ledger = db.collection('coupon_redemptions');
+          const active = { coupon_id, license, voided: false };
+          const record = await ledger.findOne({ ...active, sale_id, branch_id }, { session });
+          if (
+            !record ||
+            record.discount !== order.coupon_discount ||
+            record.currency !== (coupon.currency || '')
+          )
+            return null;
+          const timesUsed = await ledger.countDocuments(
+            { license, coupon_id, voided: { $ne: true }, sale_id: { $ne: sale_id } },
+            { session }
+          );
+          const price = CouponService.computeDiscount(coupon, food, { timesUsed, now });
+          if (!price.valid || price.discount > food) return null;
+          const Money = require('../utils/currency');
+          const round = (n) => Money.fromMinor(Money.toMinor(n, money), money);
+          if (round(price.discount) !== price.discount) return null;
+          const rounded = require('./sale-header').roundSaleTotal(
+            round(values.total - price.discount),
+            roundOff,
+            money.currencyDigits
+          );
+          const total = rounded.total;
+          const patch = {
+            ...values,
+            total,
+            sales_total: total,
+            items_total: total,
+            discount: round(values.discount + price.discount),
+            coupon_discount: price.discount,
+            coupon_discount_value: price.discount,
+            coupon_pricing: CouponService.allocation(
+              values.items,
+              price.discount,
+              money,
+              Math.min(total, Math.max(0, food - price.discount + rounded.roundOff))
+            ),
+            sales_round_off: rounded.roundOff,
+            round_off: rounded.roundOff,
+            ...(order.payment_pending != null ? { payment_pending: total } : {}),
+          };
+          const updated = await db.collection('sales').updateOne(
+            {
+              _id: sale_id,
+              license,
+              branch_id,
+              coupon_id,
+              updated_date: order.updated_date ?? null,
+              payment_status: 'Unpaid',
+              transaction_id: '',
+              paid_amount: { $in: [0, null] },
+              payment_pending: { $in: [0, null, Number(order.sales_total)] },
+              captain_payment_plan: { $exists: false },
+              payment_correction_pending: { $exists: false },
+              order_state: { $ne: 'rejected' },
+              cancel_requested: { $ne: true },
+              sales_total: Number(order.sales_total),
+              coupon_discount: Number(order.coupon_discount),
+            },
+            { $set: patch },
+            { session }
+          );
+          if (updated.modifiedCount !== 1) return null;
+          const changed = await ledger.updateOne(
+            { ...active, branch_id, sale_id, _id: record._id },
+            { $set: { discount: price.discount, bill_total: food, updated_date: now } },
+            { session }
+          );
+          if (changed.matchedCount !== 1) throw new Error('Coupon must be reviewed');
+          return total;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  // Only a confirmed unpaid cancellation can release an online allocation.
+  // The sale, usage counter and ledger must move together, including on retry.
+  async cancelUnpaidOrder(db, order, change) {
+    const license = new ObjectId(String(order.license));
+    const branch_id = new ObjectId(String(order.branch_id));
+    const coupon_id = new ObjectId(String(order.coupon_id));
+    const sale_id = new ObjectId(String(order._id));
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const cancelled = await db.collection('sales').updateOne(
+            {
+              _id: sale_id,
+              license,
+              branch_id,
+              coupon_id,
+              payment_status: 'Unpaid',
+              transaction_id: '',
+              captain_payment_plan: { $exists: false },
+              payment_correction_pending: { $exists: false },
+              // This field is the remaining balance. A partial balance needs review.
+              payment_pending: { $in: [null, 0, Number(order.sales_total)] },
+              paid_amount: { $in: [null, 0] },
+              updated_date: order.updated_date ?? null,
+            },
+            { ...change, $unset: { single_use_coupon: '' } },
+            { session }
+          );
+          if (!cancelled.modifiedCount) return cancelled;
+          const record = await db
+            .collection('coupon_redemptions')
+            .updateOne(
+              { license, branch_id, coupon_id, sale_id, voided: false },
+              { $set: { voided: true, voided_date: new Date() } },
+              { session }
+            );
+          if (record.modifiedCount !== 1) throw new Error('Coupon unavailable');
+          const usage = await db
+            .collection('coupons')
+            .updateOne(
+              { _id: coupon_id, license, times_used: { $gt: 0 } },
+              { $inc: { times_used: -1 }, $set: { updated_date: new Date() } },
+              { session }
+            );
+          if (usage.modifiedCount !== 1) throw new Error('Coupon unavailable');
+          return cancelled;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
   /**
    * Record a coupon redemption against a committed sale and bump the coupon's
    * usage counter. Idempotent per sale, so a retry cannot count a coupon twice.
