@@ -196,6 +196,8 @@ function averageIntent(question) {
     .replace(/\s+/gu, ' ');
   // Keep the calendar unit. Only absorb progress wording attached to it.
   const scoped = text
+    .replace(/^(?:so|well|all right), /, '')
+    .replace(/\bso far (today|this (?:week|month|year))\b/g, '$1')
     .replace(/, (?:che|por favor|hein)$/u, '')
     .replace(/ (?:hoy )?hasta ahora$/u, ' hoy')
     .replace(/\b(today|this (?:week|month|year)) so far\b/g, '$1')
@@ -442,7 +444,11 @@ function rankingHours(question) {
 // Parse the measure and both endpoints together. A named opening time
 // is not midnight and bare clock numbers have no reliable meridiem.
 function salesHours(question) {
-  if (!/\d/.test(question)) return;
+  if (!/\d/.test(question)) {
+    if (/yesterday/i.test(question) && require('./ai-assist-daily-measure').sameClock(question))
+      return { intent: 'recorded_total', period: 'yesterday', start: 0, sameClock: true };
+    return;
+  }
   const text = question
     .normalize('NFC')
     .trim()
@@ -1087,6 +1093,74 @@ function revenueRanking(question) {
       ')$'
   ).test(subject);
 }
+// Use the same date vocabulary as the quantity ranking. A named product
+// is a receipt filter, never a request for the entire outlet's turnover.
+function receiptProduct(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/u, '')
+    .trim()
+    .replace(/^(?:please |(?:could|can) you )+/i, '');
+  const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
+  // For an undated quantity request, let the existing report preference
+  // choose the period. Never treat a trailing date or filter as a name.
+  const subject = dated ? dated[1] : text;
+  const match =
+    /^(?:(?:how many|number of) (?:units of |pieces of )?(.+?) (?:did (?:we|you) sell|have (?:we|you) sold|(?:were |have been )?sold)|did (?:we|you) sell (?:any )?(.+)|(?:have (?:we|you) sold|did anyone buy) (?:any )?(.+)|(?:units sold (?:of|for)|quantity sold (?:of|for)) (.+)|(.+?) sold)$/i.exec(
+      subject
+    );
+  if (!match) return;
+  const term = match
+    .slice(1)
+    .find(Boolean)
+    .replace(/ (?:units|pieces)$/i, '');
+  const quoted = /^["“](.+?)["”]$/.exec(term);
+  const product = quoted?.[1] || term;
+  if (!validReceiptProduct(product)) return;
+  if (
+    !quoted &&
+    (/\b(?:all|any|bottles? of|boxes? of|packs? of|anything|nothing|everything|items?|products?|units?|pieces?|categories|customers?|bills?|receipts?|invoices?|sales?|transactions?|orders?|stock|cash|card|credit|online|branch|outlet|in|on|profit|revenue|returns?|refunds?|most|least|best|worst|only|total|today|yesterday|tomorrow|tonight|week|month|year|last|this|previous|since|during|before|after|i|we|have|did|sold|by|except|excluding|from|at|between|versus|vs|for|and|or|with)\b/i.test(
+      product
+    ) ||
+      /^(?:how|what|which|who|when|where|why|show|list|find|compare|top|bottom|number|did|was|were|are|is)\b/i.test(
+        product
+      ))
+  )
+    return;
+  return { product, period: dated?.[2].toLowerCase().replace('this ', '').replace(' ', '_') };
+}
+function validReceiptProduct(value) {
+  return (
+    typeof value === 'string' &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+.'()_/-]{0,159}$/u.test(value) &&
+    value === value.trim()
+  );
+}
+function salesActivity(question) {
+  const text = question
+    .trim()
+    .replace(/[?!.]+$/u, '')
+    .trim()
+    .replace(/\s+/gu, ' ');
+  return /^(?:(?:(?:do|did) we have |(?:have we made|did we make|were there|are there) )?any sales|did we sell anything|have we sold anything) (?:for )?(?:today|yesterday|(?:last|this) (?:week|month|year))$/i.test(
+    text
+  );
+}
+
+// Keep an unresolved request for units out of outlet-wide turnover.
+function unresolvedQuantity(question) {
+  return (
+    !salesActivity(question) &&
+    (/\bhow (?:many|much) .+? (?:did (?:we|you|i) sell|(?:were |have been )?sold)\b/i.test(
+      question
+    ) ||
+      /^(?:did (?:we|you) sell|have (?:we|you) sold) (?!anything\b|today\b|yesterday\b).+/i.test(
+        question.trim()
+      ))
+  );
+}
+
 // A narrower product class cannot be recovered from the outlet's top five.
 // Keep it separate from a generic item noun before selecting a ranking.
 function quantityLeaderScope(question) {
@@ -1404,6 +1478,10 @@ module.exports = {
   rankingHours,
   clockFilter,
   validRankingCategory,
+  receiptProduct,
+  validReceiptProduct,
+  salesActivity,
+  unresolvedQuantity,
   quantityLeaderScope,
   productProfitRatio,
   revenueRanking,

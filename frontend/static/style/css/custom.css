@@ -2495,6 +2495,101 @@ input:checked + .slider:before {
 body.customer-editor-open > :is(#ai-assist-launch, #posnic-desktop-fab) {
     display: none !important;
 }
+#change_language {
+    min-width: 0;
+    width: min(336px, calc(100vw - 24px));
+    padding: 0 0 6px;
+    background: var(--theme-card-bg, white);
+    color: var(--theme-text-primary, #263859);
+}
+#change_language [data-language-search] {
+    min-height: 40px;
+    color: var(--theme-text-primary, #263859);
+}
+#change_language [data-language-search]::placeholder { color: var(--theme-text-secondary, #53647a) !important; opacity: 1; }
+#change_language [data-language-options] { max-height: min(55vh, calc(100dvh - 250px - var(--titlebar-h, 0px))); overflow-y: auto; }
+#change_language .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: normal;
+    padding: 8px 12px;
+    min-height: 44px;
+    color: inherit;
+}
+#change_language bdi { flex: 1; overflow-wrap: anywhere; }
+#change_language .flag { flex-shrink: 0; margin: 0; }
+#change_language small { font-size: .8em; color: var(--theme-text-secondary, #53647a) !important; }
+#change_language .dropdown-item[aria-current="true"] bdi { font-weight: 700; }
+#change_language .dropdown-item[aria-current="true"] bdi::after { content: " ✓"; }
+#change_language .dropdown-item:hover, #change_language .dropdown-item:focus-visible,
+#change_language [data-language-search]:focus {
+    outline: 2px solid var(--theme-primary-color, #506fe4);
+    outline-offset: -2px;
+}
+#languagelink { display: inline-flex; align-items: center; }
+#languagelink .select_language { max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1150px) {
+    #languagelink { justify-content: center; width: 42px; min-height: 44px; }
+    #languagelink .select_language { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+    #languagelink .icon-chevron-down { display: none; }
+    #languagelink::before { content: attr(data-language-code); text-transform: uppercase; font-weight: 600; }
+}
+@media (min-width: 768px) and (max-width: 920px) {
+    #change_language { width: 245px; }
+}
+.topbar .languagebar { display: block; }
+#change_language .dropdown-item { padding: 8px 10px !important; }
+#change_language .dropdown-item:focus { color: var(--theme-text-primary, #263859); background: var(--theme-hover-bg, rgba(90,130,200,.15)); }
+@media (max-width: 767px) {
+    #change_language { max-width: calc(100vw - 24px); }
+    #change_language [data-language-options] { max-height: min(50vh, max(100px, calc(100dvh - 280px - var(--titlebar-h, 0px)))); }
+}
+@media (min-width: 768px) and (max-width: 920px) {
+    .topbar #header_branch_button { max-width: 80px; }
+    .topbar #header_branch_switcher #header_current_branch { max-width: 46px !important; }
+    .topbar .add_dropdown #dropdownMenuButton { padding-inline: 8px; }
+}
+@media (max-width: 400px) {
+    .topbar-toggle-menu .topbar { padding-inline: 6px; }
+    .topbar .infobar > ul { justify-content: space-between; }
+    .topbar #header_branch_switcher { margin-inline-end: 0; }
+    .topbar #header_branch_button { max-width: 86px; }
+    .topbar #header_branch_switcher #header_current_branch { max-width: 52px !important; }
+    .topbar .infobar .languagebar { margin: 0; }
+    .topbar #profilelink { padding-inline: 0; }
+}
+@media (max-width: 767px) {
+    .topbar-mobile > .row > .col-md-12 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+    .topbar-mobile .mobile-logobar { min-width: 0; }
+    .topbar-mobile .mobile-logo h1 {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .topbar-mobile .mobile-togglebar { float: none; margin: 0; }
+    .topbar-mobile .mobile-togglebar > ul { display: flex; align-items: center; margin: 0; gap: 6px; }
+    .topbar-mobile .mobile-togglebar li.list-inline-item { margin: 0; }
+    .topbar-mobile .mobile-togglebar .menu-hamburger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 40px;
+        min-height: 40px;
+    }
+    .topbar .infobar > ul > li.list-inline-item { margin-inline: 0; }
+}
+@media (min-width: 768px) and (max-width: 840px) {
+    .topbar > .row > .align-self-center { column-gap: 2px; }
+    .topbar .add_dropdown #dropdownMenuButton { padding-inline: 6px; }
+    .topbar .add_dropdown #dropdownMenuButton i { display: none; }
+}
 #header_add_list {
     width: min(292px, calc(100vw - 28px));
     max-height: min(560px, max(130px, calc(100dvh - 110px - var(--titlebar-h, 0px))));
@@ -8132,7 +8227,31 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sale_keys #keys_choice:focus { caret-color:transparent; outline:2px solid #315fd5; outline-offset:1px; }
 #sale_keys[open] { max-height:92vh; overflow:auto; }
 #sales_new .sale-header-time { margin-inline-start:auto; display:flex; align-items:center; gap:8px; max-width:100%; }
-#sales_new .sale-header-time input { min-width:0; }
+#sales_new .sale-header-time input { min-width:0; flex:1 1 165px; }
+#sales_new .sale-header-time :is(#ai-assist-launch,#posnic-desktop-fab) {
+    position:relative; inset:auto; z-index:30; flex:none; box-shadow:none;
+}
+#sales_new .sale-header-time #ai-assist-launch,
+#sales_new .sale-header-time #posnic-desktop-fab .fab-btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:44px; height:44px; min-width:44px; margin:0; padding:0;
+    color:var(--theme-text-primary); background:var(--theme-card-bg);
+    border:1px solid var(--theme-border-color); border-radius:8px; box-shadow:none;
+}
+#sales_new .sale-header-time #ai-assist-launch[hidden] { display:none; }
+#sales_new .sale-header-time #posnic-desktop-fab .fab-label {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+#sales_new .sale-header-time #posnic-desktop-fab .fab-menu {
+    inset:auto; inset-block-start:calc(100% + 6px); inset-inline-end:0;
+    min-width:min(250px,calc(100vw - 48px)); max-height:50vh;
+}
+#sales_new .sale-header-time :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):hover {
+    background:var(--theme-table-row-hover); border-color:var(--theme-primary-color);
+}
+#sales_new .sale-header-time :is(#ai-assist-launch,#posnic-desktop-fab .fab-btn):focus-visible {
+    outline:2px solid var(--theme-text-primary); outline-offset:2px;
+}
 #sales_new .sale-drawer-icon {
     flex:0 0 36px; height:36px; padding:0; margin:0; border-radius:8px;
     color:inherit; border:1px solid transparent; background:transparent;
@@ -8591,4 +8710,259 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 #team-panel .team-starters button[aria-pressed="true"] {
     color: var(--theme-primary-color); border-color: currentColor;
     background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
+}
+
+/* Tamil needs 926px per table plus the column gutters. Use the actual
+   workspace width so opening the sidebar cannot cover the row actions. */
+#sales_new:has(#sales-text-change .lang_return_sale) #touchsales_page {
+    container: posnic-return / inline-size;
+}
+@container posnic-return (width < 1920px) {
+    #sales_new :is(#table_return_page_parent, #instance-view) {
+        flex: 0 0 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+}
+@container posnic-return (width > 0px) {
+    #sales_new :is(#table_return_page, #table_sale_page) .table-responsive {
+        max-height: max(180px, 31vh);
+        overflow: auto;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) :is(th, td) { padding: 6px; }
+    #sales_new :is(#table_return_page, #table_sale_page) th { white-space: normal; }
+    #sales_new :is(#table_return_page, #table_sale_page) .sales-cart-image { display: none; }
+    #sales_new :is(#table_return_page, #table_sale_page) .table_cart_content { margin: 0; padding: 10px; white-space: normal; overflow-wrap: anywhere; }
+    /* The ordinary sale's tax is distinct from the tax being refunded. */
+    #sales_new #paymentdisplay .return_discount_hide { display: none !important; }
+    #sales_new #paymentdisplay #return_button { max-width: 16rem; }
+    #sales_new #paymentdisplay #payment_note { width: auto; }
+    #sales_new #edit_style_button { flex-wrap: wrap; }
+    #sales_new #edit_style_button > span { flex: 0 0 auto; }
+    #sales_new #edit_style_button > span > button { min-width: 44px; }
+    #sales_new #edit_style_button > :is(#closeSaleButton, #check_button) {
+        flex: 1 1 110px;
+        max-width: none;
+        white-space: normal;
+        word-break: normal;
+    }
+    #sales_new #paymentdisplay :is(#refund_sub_hide, #refund_sub_total, #refund_pay_hide, #refund_pay_total) {
+        width: auto !important;
+        height: auto !important;
+        line-height: 1.5;
+        min-height: 36px;
+    }
+}
+@container posnic-return (width < 720px) {
+    #sales_new #paymentdisplay, #sales_new #paymentdisplay > tbody {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+    #sales_new #paymentdisplay > tbody > tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #sales_new #paymentdisplay td { min-width: 0; padding: 6px; white-space: normal; overflow-wrap: anywhere; }
+    #sales_new #paymentdisplay :is(#button_return, #payment_note, #edit_style_button) {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+    #sales_new #paymentdisplay :is(#refund_pay_hide, #refund_pay_total) { grid-row: 1; }
+    #sales_new #paymentdisplay #edit_style_button { grid-row: 2; }
+    #sales_new #touchsales_page :is(#sales_coupon_panel, .sales-coupon-box) { max-width: 100%; }
+    #sales_new #table_sale_page table:has(.sales_new_tablerow_content_area) thead { display: none; }
+    #sales_new #table_sale_page table:has(.sales_new_tablerow_content_area) { min-width: 0 !important; }
+
+    /* Keep move and undo reachable while scrolling prices and taxes. */
+    #sales_new :is(#table_sale_page, #table_return_page) :is(th:last-child, td[id^="addSalesRemoveLineItem_"], td:has(> button[data-t-aria-label="lang_move_back_to_sale"])) {
+        position: sticky;
+        inset-inline-end: 0;
+        z-index: 6;
+        background: var(--theme-card-bg, white) !important;
+        min-width: 92px;
+        max-width: 110px;
+        border-inline-start: 1px solid var(--theme-border-color, #ccc);
+        text-align: center !important;
+    }
+    #sales_new :is(#table_sale_page, #table_return_page) td > button[data-t-aria-label] {
+        min-width: 40px;
+        min-height: 40px;
+        margin: 0 !important;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table { min-width: 660px; }
+    #sales_new #table_return_page table { table-layout: fixed; width: 660px; }
+    #sales_new #table_return_page th:first-child { width: clamp(78px, 100cqi - 211px, 140px); }
+    #sales_new #table_return_page th:nth-child(2) { width: 118px; }
+    #sales_new #table_return_page td { white-space: normal; overflow-wrap: anywhere; }
+    #sales_new #table_return_page .input-group {
+        width: 104px !important;
+        min-width: 0 !important;
+        isolation: isolate;
+        flex-wrap: nowrap;
+    }
+    #sales_new #table_return_page .input-group .button_qty_check {
+        width: 32px !important;
+        min-width: 32px !important;
+        padding-inline: 4px !important;
+    }
+    #sales_new #table_return_page .input-group .cart-qty {
+        flex: 1 1 40px;
+        padding-inline: 2px;
+        min-width: 0 !important;
+        max-width: 48px;
+    }
+    #sales_new #table_return_page :is(th:last-child, td[id^="addSalesRemoveLineItem_"]) {
+        padding-inline: 2px;
+        width: 93px;
+        min-width: 93px;
+        max-width: 93px;
+        overflow-wrap: anywhere;
+    }
+    #sales_new #table_sale_page td:has(.table_cart_content) { max-width: 90cqi; white-space: normal; }
+}
+/* Never cover a monetary value with a pinned action on smaller tills. */
+@container posnic-return (width < 970px) {
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td .table_cart_content):not(:has(tr:not([style*="display: none"]) button)) {
+        min-width: 0;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(td .table_cart_content):not(:has(tr:not([style*="display: none"]) button)) thead,
+    #sales_new #table_sale_page tr[id^="touch_row_return_"] > td:nth-child(8) { display: none; }
+    #sales_new :is(#table_return_page, #table_sale_page) .table-responsive {
+        max-height: max(240px, 40vh);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) table:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tbody:has(:is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
+        display: block;
+        width: 100%;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) {
+        display: grid;
+        grid-template-columns: minmax(116px, 1fr) minmax(0, 1fr) minmax(96px, 1fr);
+        grid-template-areas: "item item total" "qty unit action" "price discount tax";
+        padding: 4px 0 !important;
+        align-items: start;
+        border-block-end: 1px solid var(--theme-border-color);
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td {
+        position: static;
+        min-width: 0;
+        max-width: none;
+        width: auto !important;
+        padding: 5px 4px;
+        text-align: start !important;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        border: 0;
+        font-variant-numeric: tabular-nums;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td::before {
+        content: var(--return-field);
+        display: block;
+        font-size: .8rem;
+        font-weight: 500;
+        color: var(--theme-text-secondary);
+        line-height: 1.35;
+        margin-bottom: 3px;
+    }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(1) { grid-area: item; --return-field: var(--return-label-1); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(2) { grid-area: qty; --return-field: var(--return-label-2); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(3) { grid-area: unit; --return-field: var(--return-label-3); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(4) { grid-area: price; --return-field: var(--return-label-4); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(5) { grid-area: discount; --return-field: var(--return-label-5); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(6) { grid-area: tax; --return-field: var(--return-label-6); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:nth-child(7) { grid-area: total; --return-field: var(--return-label-7); }
+    #sales_new :is(#table_return_page, #table_sale_page) td:has(button:is([data-t-aria-label="lang_move_back_to_sale"], [data-t-aria-label="lang_move_to_returns"])) { grid-area: action; --return-field: var(--return-action); }
+    #sales_new :is(#table_return_page, #table_sale_page) tr:has(> :is(td[id^="addSalesRemoveLineItem_"], td[id^="returnSalesLineItemPrice_"])) > td:is(:first-child, :nth-child(7)) {
+        font-size: 1rem !important;
+        font-weight: 650;
+    }
+}
+@media (max-width: 1024px) {
+    body:has(#sales_new:not([style*="display: none"]) #sales-text-change .lang_return_sale) > :is(#ai-assist-launch, #posnic-desktop-fab) {
+        position: static !important;
+        margin-inline: 16px;
+    }
+}
+
+@media (max-width: 480px) {
+    #sales_new:has(#sales-text-change .lang_return_sale) .contentbar { padding-inline: 8px; }
+    #sales_new:has(#sales-text-change .lang_return_sale) .sale-header .break_title { max-width: 100%; }
+}
+
+/* Use the width left for the basket after the catalogue and rail are laid out. */
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) .col-12:has(> #paymentdisplay) {
+    container: sale-summary / inline-size;
+}
+@container sale-summary (width < 570px) {
+    #sales_new #paymentdisplay, #sales_new #paymentdisplay > tbody {
+        display:block;
+        width:100%;
+        min-width:0;
+    }
+    #sales_new #paymentdisplay > tbody > tr {
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+    #sales_new #paymentdisplay td {
+        width:auto !important;
+        height:auto !important;
+        min-width:0;
+        padding:6px;
+        white-space:normal;
+        overflow-wrap:anywhere;
+    }
+    #sales_new #paymentdisplay :is(#payment_note,#edit_style_button,#button_return) {
+        grid-column:1/-1;
+    }
+    #sales_new #paymentdisplay :is(#pay_hide,#pay_total_hide) { grid-row:1; }
+    #sales_new #paymentdisplay #edit_style_button { grid-row:2; flex-wrap:wrap; }
+    #sales_new #edit_style_button > span { min-width:44px; }
+    #sales_new #edit_style_button > .salesBalanceAmount { min-width:70px; }
+    #sales_new #paymentdisplay .RoundOff-hide-show td:first-child { grid-column:1/-1; padding:0; }
+    #sales_new #paymentdisplay :is(#pay_total_hide,#sub_total_hide) { text-align:end; }
+}
+@media(max-width:575px) {
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .contentbar { padding-inline:8px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .contentbar > .breadcrumbbar:has(.sale-header) { padding:4px 0 !important; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-header { gap:4px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-header-main { gap:6px; }
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-actionbar-sep { display:none; }
+}
+
+/* An empty sale has no columns. Keep the summary reachable on short tills. */
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) {
+    width: 100%;
+    min-width: 0 !important;
+    table-layout: fixed;
+}
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) > thead {
+    display: none;
+}
+#sales_new #viewtest #sales_new_items_tbody > tr:only-child:has(.lang_sale_empty) .table_cart_content {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 10px;
+}
+#sales_new #viewtest #sales_new_items_tbody > tr:only-child:has(.lang_sale_empty) .sales-cart-image {
+    object-fit: contain;
+    max-height: clamp(48px, 10vh, 112px);
+}
+
+/* A parked pointer must not open the navigation over tender or its cash keys. */
+body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
+    visibility: hidden;
 }

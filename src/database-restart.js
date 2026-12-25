@@ -18,7 +18,7 @@ module.exports = function databaseRestart({ start, stopping, status, failed, wai
           return;
         } catch (error) {
           lastError = error;
-          if (['MONGODB_DISK_FULL', 'MONGODB_PROFILE_MISMATCH'].includes(error.code)) break;
+          if (['MONGODB_DISK_FULL', 'MONGODB_PROFILE_MISMATCH', 'MONGODB_PROFILE_RECOVERY'].includes(error.code)) break;
         }
       }
       if (!stopping()) { status('failed'); failed(lastError); }

@@ -257,6 +257,9 @@
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Assign suppliers to the products needing stock, then request a fresh review.": [
+    "src/services/ask-posnic-inventory-drafts.service.js"
+  ],
   "At least one branch must be assigned to the user": [
     "src/models/user.model.js"
   ],
@@ -579,6 +582,9 @@
   "Check the cash received amount.": [
     "src/services/sale.service.js"
   ],
+  "Check the configured tax before saving.": [
+    "src/repositories/item.repository.js"
+  ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
   ],
@@ -721,6 +727,9 @@
   "Choose discount or markup quotation pricing.": [
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
+  ],
+  "Choose either setup or pack replacement.": [
+    "src/services/install.service.js"
   ],
   "Choose your country and currency": [
     "src/models/setting.model.js"
@@ -1478,6 +1487,12 @@
   "I could not verify the POS result. Check the record in POS before trying again.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "I couldn’t apply all those filters. Choose a current outlet report below.": [
+    "src/services/ai-assist-catalog-review.js"
+  ],
+  "I couldn’t apply all those filters. Count low-stock products in the current outlet instead?": [
+    "src/services/ai-assist-catalog-review.js"
+  ],
   "ID is required": [
     "src/models/base.model.js"
   ],
@@ -2076,6 +2091,9 @@
   ],
   "No token provided": [
     "src/routes/auth-utils.routes.js"
+  ],
+  "No top-up is needed for those products after incoming orders are counted.": [
+    "src/services/ask-posnic-inventory-drafts.service.js"
   ],
   "No unprinted KOT sales found for the specified branch.": [
     "src/repositories/sale.repository.js"

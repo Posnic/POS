@@ -34,8 +34,9 @@ async function isAdmin() {
   }
 }
 
-// Get writable base path (userData in packaged app, __dirname in dev)
+const isolatedShop = process.env.POSNIC_ISOLATED_SHOP === '1' || !!process.env.POSNIC_USER_DATA;
 function getWritableBasePath() {
+  if (isolatedShop) return require('electron').app.getPath('userData');
   try {
     const { app } = require('electron');
     if (app && app.isPackaged) {
@@ -45,6 +46,12 @@ function getWritableBasePath() {
     // Electron not available
   }
   return __dirname;
+}
+
+function credentialFiles(base) {
+  const file = '.mongodb-credentials.json';
+  const local = path.join(base, file);
+  return isolatedShop ? [local] : [local, path.join(__dirname, file), path.join(__dirname, '..', 'api', file)];
 }
 
 /*
@@ -59,11 +66,7 @@ function getWritableBasePath() {
  */
 function loadCredentials() {
   const writableBase = getWritableBasePath();
-  const credentialsPaths = [
-    path.join(writableBase, '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
-  ];
+  const credentialsPaths = credentialFiles(writableBase);
 
   let store;
   try {
@@ -231,7 +234,7 @@ async function checkMongoDBInstalled() {
   if (credUri) uris.push(credUri);
   uris.push(MONGODB_URI);
   uris.push(`mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`);
-  uris.push('mongodb://127.0.0.1:27017');
+  if (!isolatedShop) uris.push('mongodb://127.0.0.1:27017');
   
   for (const uri of uris) {
     try {
@@ -271,7 +274,7 @@ async function checkMongoDBInstalled() {
     // MongoDB might be installed but service is not running
     // Try to start the service
     console.log('🔍 Checking if MongoDB service exists...');
-    const serviceStarted = await startMongoDBService();
+    const serviceStarted = !isolatedShop && await startMongoDBService();
     
     if (serviceStarted) {
       // Try connecting multiple times after starting service
@@ -372,11 +375,7 @@ async function isFirstTimeSetup() {
   console.log('🔍 Checking installation state...');
   
   // Priority 1: Credentials file is the strongest signal of completed installation
-  const credentialsFiles = [
-    path.join(getWritableBasePath(), '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
-  ];
+  const credentialsFiles = credentialFiles(getWritableBasePath());
   
   for (const credFile of credentialsFiles) {
     if (fs.existsSync(credFile)) {
@@ -385,7 +384,7 @@ async function isFirstTimeSetup() {
         if (creds.uri && creds.username) {
           console.log(`✅ Credentials file found at: ${credFile}`);
           console.log('✅ Installation already completed - showing LOGIN page');
-          process.env.MONGODB_URI = creds.uri;
+          process.env.MONGODB_URI = isolatedShop ? loadCredentials() || MONGODB_URI : creds.uri;
           return false;
         }
       } catch (e) {

@@ -481,6 +481,12 @@ async function printStatus(req, res) {
   return res.json({ type: 'success', data: { id, status: job.status } });
 }
 
+// Match the report's all-time cutoff for relative requests. Explicit receipt
+// references have their own scope. Preserve the tighter session window.
+function throughNow(filter) {
+  filter.date ??= { $lte: new Date() };
+}
+
 async function saleFilter(req, db, options) {
   const scope = { license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId };
   const filter = { ...scope, ...recordedSales(options) };
@@ -1224,9 +1230,12 @@ async function propose(req, question, ref, prefs) {
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
           statusCode: 403,
         });
-      result.answer = returning
-        ? 'Open Sales History, select the intended bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
-        : 'Open Sales History, select the intended bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
+      result.answer = require('./ai-assist-receipt-guide').manualSteps(
+        returning ? 'return' : 'editor',
+        question,
+        prefs,
+        req.body?.client
+      );
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
     } else if (
       returning &&
@@ -1391,6 +1400,7 @@ async function propose(req, question, ref, prefs) {
             ? { $in: [ref.number, numeric] }
             : ref.number;
       }
+      if (!currentId && !ref.number && !ref.window && !ref.printed) throughNow(filter);
       const candidates = await db
         .collection('sales')
         .find(filter, {
@@ -1804,6 +1814,7 @@ async function propose(req, question, ref, prefs) {
           ? 'Which receipt should I check? Ask “Tax on receipt” followed by its number.'
           : 'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
     } else {
+      if (ref.latestInOutlet) throughNow(filter);
       const cursor = db.collection('sales').find(filter, {
         projection: {
           sales_id: 1,
@@ -1950,6 +1961,7 @@ async function latestReturnCandidate(req, prefs) {
     return null;
   const db = await Base.getDb();
   const filter = await saleFilter(req, db, { includeFullyReturned: true });
+  throughNow(filter);
   const row = await db.collection('sales').findOne(filter, {
     sort: { date: -1, _id: -1 },
     projection: { _id: 1, sales_id: 1 },
@@ -1970,6 +1982,7 @@ async function recordedReturnStatus(req, prefs, tamil) {
     });
   const db = await Base.getDb();
   const filter = await saleFilter(req, db, { includeFullyReturned: true });
+  throughNow(filter);
   const sale = await db.collection('sales').findOne(filter, {
     sort: { date: -1, _id: -1 },
     projection: {

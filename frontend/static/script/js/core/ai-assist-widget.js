@@ -4701,7 +4701,7 @@ $(function () {
     }
     const reportTables={
         category_performance:{url:'sales/categorySalesReportTable',fields:{name:'Category',item_quantity:'Quantity sold',total_amount:'Total'}},
-        payment_mix:{url:'sales/paymentSalesTranscationReportTable',fields:{sales_id:'Receipt',payment_mode:'Payment method',report_amount:'Amount'}}
+        payment_mix:{allocations:true}
     };
     function csvRow(values, signedAmounts){
         return values.map((value,index)=>{
@@ -4714,9 +4714,12 @@ $(function () {
     }
     // A report can stay open while receipts change. Verify each currency
     // independently and save only after the last page agrees with the report.
+    function salesExportChanged(){
+        throw Error(i18n.t('lang_assist_sales_export_changed',
+            'Sales changed or the download is incomplete. Run the sales report again.'));
+    }
     function salesExportCheck(expected) {
-        const changed = () => { throw Error(i18n.t('lang_assist_sales_export_changed',
-            'Sales changed or the download is incomplete. Run the sales report again.')); };
+        const changed=salesExportChanged;
         const totals = new Map();
         if (expected != null) {
             if (!Array.isArray(expected)) changed();
@@ -4748,8 +4751,49 @@ $(function () {
         };
     }
 
+    async function exportPaymentDetails(report,current){
+        const scope=report.scope,parts=['\uFEFF',csvRow(['Receipt','Currency','Payment method','Amount'])];
+        const changed=salesExportChanged;
+        const balances=new Map();
+        const key=(code,method)=>JSON.stringify([code,method.trim().toLowerCase()]);
+        const units=(amount,digits)=>{
+            if(typeof amount!=='string'||!/^\d+(?:\.\d+)?$/.test(amount)||Number(amount).toFixed(digits)!==amount)changed();
+            return BigInt(amount.replace('.',''));
+        };
+        for(const view of report.presentations||[report.presentation]){
+            if(!view||!Number.isInteger(view.currencyDigits)||view.currencyDigits<0||view.currencyDigits>4)changed();
+            for(const [method,amount] of view.rows){
+                const id=key(view.currency,method);
+                if(balances.has(id))changed();
+                balances.set(id,{digits:view.currencyDigits,left:units(amount,view.currencyDigits)});
+            }
+        }
+        const checkPage=salesExportCheck();
+        let after=null,count=0;
+        do{
+            const page=await request('reports/sales',{report_branch:scope.branch_id,from:scope.from,to:scope.to,payment_details:true,after});
+            if(!current())return 0;
+            checkPage(page);
+            for(const row of page.rows){
+                const code=row.currencyCode||page.currency||'Outlet currency';
+                if(!Array.isArray(row.allocations)||!row.allocations.length)changed();
+                for(const entry of row.allocations){
+                    const balance=balances.get(key(code,entry.method));
+                    if(!balance)changed();
+                    balance.left-=units(entry.amount,balance.digits);
+                    parts.push(csvRow([row.sales_id??row._id,code,entry.method,entry.amount]));
+                    count++;
+                }
+            }
+            after=page.after;
+        }while(after);
+        if(Array.from(balances.values()).some(b=>b.left!==0n))changed();
+        if(count)await current.saveCsv(parts,'payment_mix-'+scope.to.slice(0,10));
+        return count;
+    }
     async function exportReport(report,current){
         const scope=report.scope,table=reportTables[report.intent];
+        if(table?.allocations)return exportPaymentDetails(report,current);
         const parts=['\uFEFF'];let count=0;
         if(table){
             parts.push(csvRow(Object.values(table.fields)));
@@ -5318,7 +5362,7 @@ $(function () {
             downloadButton(actions,report.scope.branch_id,async current=>{
                 const {check,count,digest}=report.ranking_export;
                 const {branch_id,from,to}=report.scope;
-                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category});
+                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category,product:report.ranking_product});
                 if(!current())return 0;
                 const bytes=new TextEncoder().encode(JSON.stringify([result.columns,result.rows]));
                 const hash=await window.crypto.subtle.digest('SHA-256',bytes);
@@ -5789,14 +5833,15 @@ $(function () {
         },i18n.t('lang_download_csv','Download CSV'));
     }
     function salesSummary(summary){
+        const labels=summary.labels||{};
         const card=$('<section class="assist-report-summary">').appendTo(feed);
-        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.day?(summary.period==='today'?i18n.t('lang_today_so_far','Today so far'):summary.period)+' · '+summary.day:summary.period).appendTo(card);
+        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.day?(summary.period==='today'?labels.day||i18n.t('lang_today_so_far','Today so far'):summary.period)+' · '+summary.day:summary.period).appendTo(card);
         if(summary.outlet)$('<span>').text(summary.outlet).appendTo(card);
-        $('<div>').text(i18n.t('lang_total_sales','Total sales')).appendTo(card);
+        $('<div>').text(labels.total||i18n.t('lang_total_sales','Total sales')).appendTo(card);
         $('<strong>').text(summary.amount).appendTo(card);
         if(summary.day){
             const metrics=$('<dl class="assist-day-metrics">').appendTo(card);
-            for(const [label,value] of [[i18n.t('lang_bills','Bills'),summary.bills],[i18n.t('lang_average_bill','Average bill'),summary.average],[i18n.t('lang_highest_bill','Highest bill'),summary.highest]]){
+            for(const [label,value] of [[labels.bills||i18n.t('lang_bills','Bills'),summary.bills],[labels.average||i18n.t('lang_average_bill','Average bill'),summary.average],[labels.highest||i18n.t('lang_highest_bill','Highest bill'),summary.highest]]){
                 const cell=$('<div>').appendTo(metrics);
                 $('<dt>').text(label).appendTo(cell);
                 $('<dd>').text(value??'—').appendTo(cell);

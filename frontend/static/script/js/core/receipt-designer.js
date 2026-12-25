@@ -196,6 +196,11 @@
             '.rd-muted{color:#555;font-size:.9em;}.rd-text{white-space:pre-wrap;}.rd-divider{border:0;border-top:1px dashed #777;margin:10px 0;}' +
             '.rd-sheet .rd-store{padding-bottom:12px;border-bottom:2px solid #222;}.rd-terms{margin-top:20px;font-size:.9em;white-space:pre-line;}' +
             (sheet ? sheetCss(format) :
+                // Use the same printable area as the 80 mm raster path before wrapping any text.
+                (String(format) === '80' ?
+                    '.rd-document[data-roll-insets]{padding:1mm 3mm 6mm 1mm;}' +
+                    '.rd-transaction{column-gap:4px;}' +
+                    '.rd-field-row:has(>.rd-field-table:first-child):has(>.rd-field-order_type:last-child){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);}' : '') +
                 '.rd-document{display:flow-root;padding:1mm 0;}.rd-block:last-child{margin-bottom:0;}' +
                 '.rd-document th{padding:3px 2px;}.rd-document td{padding:3px 2px;}' +
                 '.rd-document h1{margin-bottom:3px;}.rd-document p{margin:0;}' +
@@ -421,7 +426,7 @@
             } else if (b.type === 'field') {
                 var value = values[b.field];
                 if (!present(value)) return '';
-                content = '<div class="rd-text">' + (b.field === 'brand_url' ? '' : '<strong class="rd-field-label">' + esc(fieldLabel(b.field)) + ':</strong> ') + esc(String(value).trim()) + '</div>';
+                content = '<div class="rd-text">' + (b.field === 'brand_url' ? '' : '<strong class="rd-field-label">' + esc(fieldLabel(b.field)) + ':</strong> ') + (b.field === 'order_type' && String(format) === '80' ? headerValue(String(value).trim()) : esc(String(value).trim())) + '</div>';
             } else if (b.type === 'text') {
                 if (!String(b.text || '').trim()) return '';
                 content = '<div class="rd-text">' + esc(b.text) + '</div>';
@@ -474,7 +479,7 @@
             if (notes) html += '<div class="rd-invoice-end"><div class="rd-invoice-end-notes">' + notes + '</div></div>';
         }
 
-        return '<style>' + css(format, layout.fontSize) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + (fixedItems.lineStyle || 'dotted') + ';border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-transaction{border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-total-quantity td{border-top:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-bottom:6px;}' : '') + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '">' + html + '</article>';
+        return '<style>' + css(format, layout.fontSize) + (fixedItems ? '.rd-fixed-columns .rd-number{white-space:nowrap;}.rd-fixed-columns td{border-bottom:0;padding-top:2px;padding-bottom:2px;}.rd-fixed-columns th,.rd-total-quantity td,.rd-grand-total{border-color:#333;border-top-style:' + (fixedItems.lineStyle || 'dotted') + ';border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-transaction{border-bottom-style:' + (fixedItems.lineStyle || 'dotted') + ';}.rd-total-quantity td{border-top:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-top:6px;}.rd-grand-total{border-top-width:1px;border-bottom:1px ' + (fixedItems.lineStyle || 'dotted') + ' #333;padding-bottom:6px;}' : '') + '</style><article class="rd-document' + (sheet ? ' rd-sheet' : '') + '" data-receipt-design="' + format + '"' + (String(format) === '80' ? ' data-roll-insets' : '') + '>' + html + '</article>';
     }
     // Serialize receipt batches, but suppress double clicks only for the same ticket.
     const pendingReceipts = new Set();

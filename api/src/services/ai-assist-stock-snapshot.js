@@ -1,4 +1,5 @@
 'use strict';
+const { conversational, conversationalBody } = require('./ai-assist-request-prefix');
 
 // A snapshot can answer a question about current levels, never a transition
 // into low stock. Match the complete scope, including any trailing modifiers.
@@ -222,6 +223,16 @@ function quantityPattern(subject, { zeroStock, negativeStock, depletedStock }, t
 const tamilPresence = ' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
 const quantityPatterns = [
   quantityPattern(
+    '(?:what|which) (?:items|products|skus) (?:have|with) ',
+    { zeroStock: '(?:exactly )?(?:zero|0) (?:stock|units)(?: left| on hand)?' },
+    '(?: right now| now| today)?'
+  ),
+  quantityPattern(
+    '(?:अभी |वर्तमान में )?',
+    { zeroStock: '(?:ठीक )?(?:शून्य|जीरो|0) (?:स्टॉक|स्टाक)' },
+    ' वाले (?:आइटम|उत्पाद|प्रोडक्ट्स) (?:कौन से हैं|दिखाओ|बताओ)'
+  ),
+  quantityPattern(
     '(?:(?:சருக்கு சரக்கா|ஒவ்வொன்றாக|பட்டியலாக) (?:சொல்லுங்க|காட்டுங்க),? )?' +
       '(?:இப்போதைக்கு |தற்போது |இப்போது |இப்போ )?(?:சரியாக )?(?:ஸ்டாக்|ஸ்டாக்கில்|ஸ்டாக்ல|ஹேண்ட்ல|கையிருப்பு|கையிருப்பில்|இருப்பில்) ',
     {
@@ -253,7 +264,8 @@ const quantityPatterns = [
   quantityPattern(
     '¿?qué (?:productos|artículos) ',
     {
-      zeroStock: 'tienen (?:(?:exactamente )?(?:cero|0) unidades en stock|stock cero)',
+      zeroStock:
+        'tienen (?:(?:exactamente )?(?:cero|0) (?:unidades en stock|existencias)|stock cero)',
       negativeStock: 'tienen (?:existencias negativas|stock negativo)',
       depletedStock: 'están (?:agotados|sin stock)',
     },
@@ -262,7 +274,8 @@ const quantityPatterns = [
   quantityPattern(
     'quais (?:produtos|itens) ',
     {
-      zeroStock: '(?:estão com|têm) estoque (?:zerado|zero)',
+      zeroStock:
+        '(?:estão com|têm) (?:estoque (?:zerado|zero)|(?:exatamente )?(?:zero|0) no estoque)',
       negativeStock: '(?:estão com|têm) estoque negativo',
       depletedStock: 'estão (?:sem estoque|esgotados)',
     },
@@ -283,7 +296,117 @@ const quantityPatterns = [
     depletedStock: 'sind (?:aktuell )?ausverkauft',
   }),
 ];
+// Count products, not units. Consume the whole stock condition before letting
+// either the catalog or the watchlist use a current-outlet report.
+function productCount(text) {
+  if (typeof text !== 'string') return;
+  const request = /^(?:how many|count(?: the)?|number of) (.+)$/.exec(text);
+  if (!request) return;
+  const body = request[1]
+    .replace(/ (?:right now|now|currently|today)$/, '')
+    .replace(/ (?:here|(?:at|in) this (?:outlet|branch|store))$/, '')
+    .replace(/ (?:do we have|are there)$/, '');
+  const match = /^(?:items|products|skus|goods) (.+)$/.exec(body);
+  const condition = match
+    ? match[1].replace(/^(?:(?:that|which) )?(?:are|have|with) (?:currently )?/, '')
+    : body.replace(/ (?:items|products|skus|goods)$/, '');
+  if (!match && condition === body) return;
+  if (
+    /^(?:low[ -](?:stock|inventory)|running low(?: on stock)?|running out of stock)$/.test(
+      condition
+    )
+  )
+    return { below: false };
+  if (/^(?:out[ -]of[ -]stock|sold[ -]out)$/.test(condition)) return { report: 'depletedStock' };
+  if (/^negative (?:stock|inventory|quantities)$/.test(condition))
+    return { report: 'negativeStock' };
+  if (/^(?:exactly )?(?:zero|0) (?:stock|inventory|units(?: left| on hand)?)$/.test(condition))
+    return { report: 'zeroStock' };
+  if (match) {
+    const comparison = 'which products are ' + condition;
+    if (exactLevels.some((pattern) => pattern.test(comparison)))
+      return { below: false, exact: true };
+    return englishLevel(comparison, comparison);
+  }
+}
+const countRequest = conversational(productCount, { report: true });
+// Relative requests identify a report, never a set of cached rows. Only the
+// immediately preceding answer in this user's outlet can supply the subject.
+function refinement(question) {
+  const text = conversationalBody(question).replace(/^(?:and|also) /, '');
+  if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
+  if (
+    /^(?:(?:which|what) ones(?: are they)?|show (?:me )?(?:them|those|the list)|list them|how many(?: are there)?)$/.test(
+      text
+    )
+  )
+    return { repeat: true };
+  const condition = text.replace(/^(?:how many|which ones|what about) /, '');
+  if (condition === text && !/^(?:below|under|(?:exactly )?at|negative|zero|out of) /.test(text))
+    return;
+  const reference =
+    /^(?:are )?((?:at or )?(?:below|under)|(?:exactly |right )?at) (?:it|that|that level|that point)$/u.exec(
+      condition
+    );
+  const detail = reference
+    ? reference[1] + ' the reorder point'
+    : condition.replace(/^(?:are )?at (?:zero|0)$/, 'zero stock');
+  const count = productCount('how many products ' + detail);
+  if (count) return { count, thresholdReference: !!reference };
+}
+
+function resolveRefinement(request, previous, branch) {
+  if (!previous || !request) return;
+  const { reportCapabilities } = require('./ai-assist-report-capabilities');
+  const low = reportCapabilities.lowStock.intent;
+  if (request.offer) {
+    if (previous.intent === 'clarification' && previous.low_stock_offer === branch)
+      return { intent: low, stockComparison: { below: false } };
+    return;
+  }
+  const watchlist = previous.intent === low && previous.scope?.branch_id === branch;
+  const balance =
+    previous.catalog_branch === branch &&
+    ['zeroStock', 'negativeStock', 'depletedStock'].some(
+      (key) => reportCapabilities[key].intent === previous.intent
+    );
+  if (!watchlist && !balance) return;
+  if (request.repeat) {
+    if (balance) return { intent: previous.intent };
+    const link = previous.link;
+    if (
+      !['#/lowstockitems', '#/lowstockitems/filter/at', '#/lowstockitems/filter/below'].includes(
+        link
+      )
+    )
+      return;
+    return {
+      intent: low,
+      stockComparison: { below: link.endsWith('/below'), exact: link.endsWith('/at') },
+    };
+  }
+  if (request.thresholdReference && !watchlist) return;
+  const count = request.count;
+  return count.report
+    ? { intent: reportCapabilities[count.report].intent }
+    : { intent: low, stockComparison: count };
+}
+
+function unresolvedCount(question) {
+  const text = conversationalBody(question);
+  return (
+    /\b(?:how many|count(?: the)?|number of) (?:items|products|goods|skus|(?:low|negative|zero|out[ -]of)[ -](?:stock|inventory) (?:items|products|goods|skus))\b/.test(
+      text
+    ) &&
+    /\b(?:low[ -](?:stock|inventory)|running low|running out of stock|out[ -]of[ -]stock|sold[ -]out|(?:negative|zero|0) (?:stock|inventory)|(?:reorder|restock) (?:point|level|threshold)s?)\b/.test(
+      text
+    ) &&
+    !countRequest(question)
+  );
+}
 function quantityReport(question) {
+  const count = countRequest(question);
+  if (count) return count.report;
   const text = conversationalBody(question);
   for (const pattern of quantityPatterns) {
     const match = pattern.exec(text);
@@ -305,6 +428,8 @@ const exactLevels = [
   /^quais (?:itens|produtos) estão exatamente no (?:nível|ponto) de reposição(?: agora)?$/u,
 ];
 function snapshot(question) {
+  const count = countRequest(question);
+  if (count) return count.report ? undefined : count;
   const text = question
     .normalize('NFC')
     .toLowerCase()
@@ -313,6 +438,11 @@ function snapshot(question) {
     .replace(/[.!?]+$/u, '')
     .replace(/\s+/gu, ' ')
     .trim();
+  const reorder =
+    /^(?:अभी |वर्तमान में )?(?:अपने )?(?:नए आदेश के थ्रेशहोल्ड|रीऑर्डर (?:लेवल|पॉइंट)) (पर या उससे नीचे|पर या उसके नीचे|से नीचे|से कम) वाले (?:उत्पाद|आइटम|प्रोडक्ट्स) (?:कौन से हैं|दिखाओ|बताओ)$/u.exec(
+      text
+    );
+  if (reorder) return { below: !reorder[1].includes('या') };
   const hindi =
     /^(?:अभी )?जिन (?:उत्पादों|आइटम्स|वस्तुओं) का स्टॉक रीऑर्डर (?:लेवल|पॉइंट) (पर या उससे नीचे|से नीचे|से कम) है,? उनकी (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(
       text
@@ -331,6 +461,12 @@ function snapshot(question) {
     const resolved = parse(subject);
     if (resolved) return resolved;
   }
+  if (
+    /^(?:what|which) (?:products|items|goods|skus) are (?:running low|running out of stock)$/.test(
+      subject
+    )
+  )
+    return { below: false };
   const requested = subject.replace(listRequest, '');
   if (exactLevels.some((pattern) => pattern.test(requested))) return { below: false, exact: true };
   const level = englishLevel(subject, requested) || restatedLevel(requested);
@@ -352,7 +488,6 @@ function snapshot(question) {
 }
 // The controller must resolve the same comparison as report routing,
 // including requests with a polite introduction.
-const { conversational, conversationalBody } = require('./ai-assist-request-prefix');
 const resolve = conversational(snapshot, { report: true });
 // If a scoped threshold could not be parsed, a generic watchlist would
 // silently drop filters or include products exactly at the reorder point.
@@ -364,4 +499,12 @@ function unresolvedThreshold(question) {
     ) && !resolve(question)
   );
 }
-module.exports = { quantityReport, zeroNow, snapshot: resolve, unresolvedThreshold };
+module.exports = {
+  refinement,
+  resolveRefinement,
+  unresolvedCount,
+  quantityReport,
+  zeroNow,
+  snapshot: resolve,
+  unresolvedThreshold,
+};

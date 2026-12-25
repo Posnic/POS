@@ -472,6 +472,10 @@ function receiptCountRequest(question) {
 }
 
 function intentFrom(question) {
+  const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
+  if (daily && activityPeriod(question, null)) return daily;
+  if (reportLanguage.receiptProduct(question)) return 'top_items';
+  if (reportLanguage.salesActivity(question)) return 'sales';
   if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   const timedMeasure = reportLanguage.salesHours(question);
@@ -877,6 +881,12 @@ function intentFrom(question) {
     /supplier (?:message|email)|message (?:to|for) (?:the |a |my )?supplier/.test(text)
   )
     return 'supplier_message_action';
+  if (
+    /^(?:order|restock|reorder|replenish) all (?:the )?low[ -]stock (?:products|items|skus)[.!?]*$/.test(
+      text
+    )
+  )
+    return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /purchase order|reorder|\bpo\b/.test(text))
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))

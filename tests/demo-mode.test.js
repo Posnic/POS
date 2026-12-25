@@ -119,3 +119,55 @@ test('Develop never guesses missing demo fields and ordinary shops have no short
     submits: ['admin', 'manager', 'cashier'].map(role => [role, role]), banners: 1,
   });
 });
+
+test('a timed demo invitation waits for the dashboard and never covers a sale or return', t => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<body></body>', {
+    url: 'https://test.invalid/public/dashboard.html#/sales/new',
+    pretendToBeVisual: true, runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const timers = [];
+  w.setTimeout = (run, delay) => timers.push({ run, delay });
+  w.XMLHttpRequest = class {
+    open() {}
+    send() { this.responseText = JSON.stringify({demo:true}); this.onload(); }
+  };
+  w.eval(read('frontend/static/script/js/core/demo-mode.js'));
+  const prompt = () => w.document.getElementById('posnic_demo_nudge_close');
+  const tick = () => {
+    assert.equal(timers.length,1);
+    timers.shift().run();
+  };
+  assert.ok(timers[0].delay > 170000);
+  for (const route of ['sales/new','sales/123/edit','sales/123/return','settings']) {
+    w.history.replaceState({}, '', '#/' + route);
+    tick();
+    assert.equal(prompt(),null);
+    assert.equal(w.localStorage.getItem('posnic_demo_nudge_done'),null);
+    assert.equal(timers[0].delay,30000);
+  }
+  w.history.replaceState({}, '', '#/dashboard');
+  const field = w.document.body.appendChild(w.document.createElement('input'));
+  field.focus();
+  tick();
+  assert.equal(prompt(),null);
+  field.blur();
+  const drawer = w.document.createElement('div');
+  drawer.className = 'infobar-settings-sidebar sidebarview';
+  drawer.setAttribute('role','dialog');
+  drawer.setAttribute('aria-modal','true');
+  drawer.getBoundingClientRect = () => ({top:0,left:0,bottom:600,right:400,width:400,height:600});
+  w.document.body.appendChild(drawer);
+  tick();
+  assert.equal(prompt(),null);
+  drawer.classList.remove('sidebarview');
+  tick();
+  assert.ok(prompt());
+  assert.equal(w.localStorage.getItem('posnic_demo_nudge_done'),'1');
+  w.history.replaceState({}, '', '#/sales/new');
+  w.dispatchEvent(new w.Event('hashchange'));
+  assert.equal(prompt(),null);
+  assert.equal(timers.length,0);
+});

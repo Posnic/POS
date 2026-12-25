@@ -593,3 +593,28 @@ for (const layout of ['58', '80', '112', 'a4']) {
         dom.window.close();
     });
 }
+
+test('failed thermal preview keeps a labelled browser receipt and retries only on request', async () => {
+    const { dom, win, $, branch, preview } = till();
+    let calls = 0;
+    win.PosnicPro.paperCss = () => '';
+    win.PosnicPro.get = (_request, done) => done({ type: 'success', data: branch });
+    $.ajax = () => $.Deferred().resolve('body{color:black}').promise();
+    win.electronAPI = { printer: { previewReceipt: async () => {
+        calls++;
+        throw new Error('Empty paint');
+    } } };
+    try {
+        preview.show();
+        for (let i = 0; i < 2; i++) {
+            const deadline = Date.now() + 2000;
+            while (!$('.tender-preview-recovery').length && Date.now() < deadline)
+                await new Promise(resolve => setTimeout(resolve, 10));
+            assert.equal(calls, i + 1);
+            assert.equal($('.tender-preview-recovery [role=status]').text(), 'Browser · Preview');
+            assert.equal($('#tender_receipt_preview iframe').length, 1);
+            assert.equal($('.tender-preview-recovery button').text(), 'Retry · Sale print preview');
+            if (!i) $('.tender-preview-recovery button').trigger('click');
+        }
+    } finally { dom.window.close(); }
+});

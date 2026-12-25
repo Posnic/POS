@@ -646,7 +646,8 @@ async function read(
   customerName,
   employee,
   recent,
-  measure
+  measure,
+  responseLanguage
 ) {
   const { licenseId, branchId } = req.tenantContext;
   if (!licenseId || !branchId)
@@ -1024,6 +1025,20 @@ async function read(
             ? currencyFractionDigits(row.currencyCode)
             : precision;
       row.amount = checkedAmount(row.receiptAmount, digits);
+      if (row.allocations) {
+        // One receipt can contribute to several methods. Validate every
+        // portion before sending any export rows to the dashboard.
+        row.allocations = row.allocations.map(({ k, v }) => ({
+          method: String(k || 'Other').trim() || 'Other',
+          amount: checkedAmount(v, digits).toFixed(digits),
+        }));
+        const minor = (amount) => BigInt(amount.replace('.', ''));
+        if (
+          row.allocations.reduce((sum, entry) => sum + minor(entry.amount), 0n) !==
+          minor(row.amount.toFixed(digits))
+        )
+          throw receiptError();
+      }
       delete row.invalidReceipt;
       delete row.receiptAmount;
     }
@@ -1061,7 +1076,13 @@ async function read(
               currencyCode: salesCurrencyGroup('$currencyCode'),
               date: 1,
               amount: 1,
-              items: receiptLines(true),
+              ...(sharedRange.payment_details
+                ? {
+                    allocations: {
+                      $cond: ['$invalidReceipt', [], reportPaymentEntries('$receiptAmount')],
+                    },
+                  }
+                : { items: receiptLines(true) }),
             },
           },
         ],
@@ -1415,6 +1436,10 @@ async function read(
       average && summaries.length
         ? new Date(Math.min(...summaries.map((row) => +row.firstDate)))
         : null;
+    const daily =
+      !tender && when === range.period && ['recorded_total', 'receipt_average'].includes(intent)
+        ? require('./ai-assist-daily-report').dailyReport(question, intent, responseLanguage, when)
+        : null;
     function currencyReport(summary) {
       const code = summary?._id || outletCurrency;
       const digits =
@@ -1463,13 +1488,16 @@ async function read(
               (!start ? ' since the first recorded sale' : '')
             : '';
         return {
-          answer:
-            (count ? '' : 'No sales were recorded. ') +
-            metrics.map((row) => row.label + ' ' + periodName + ': ' + row.value + '.').join(' ') +
-            ' Based on ' +
-            basis +
-            dailyBasis +
-            '.',
+          answer: daily
+            ? daily.receipts(amount, count, metrics[0]?.value)
+            : (count ? '' : 'No sales were recorded. ') +
+              metrics
+                .map((row) => row.label + ' ' + periodName + ': ' + row.value + '.')
+                .join(' ') +
+              ' Based on ' +
+              basis +
+              dailyBasis +
+              '.',
           metrics,
           period: range.period,
           scope: {
@@ -1490,23 +1518,24 @@ async function read(
             ? 'Recorded sales for ' + customerName
             : 'Total recorded sales';
       return {
-        answer:
-          label +
-          ' for ' +
-          when +
-          ' were ' +
-          amount +
-          ' across ' +
-          count +
-          ' ' +
-          (count === 1 ? 'bill.' : 'bills.') +
-          (collections
-            ? ' Includes the ' +
-              (tender === 'upi' ? 'UPI' : tender) +
-              (net
-                ? ' portion of paid bills after returns, by sale date.'
-                : ' portion of split payments on recorded paid bills, before refunds.')
-            : ''),
+        answer: daily
+          ? daily.receipts(amount, count)
+          : label +
+            ' for ' +
+            when +
+            ' were ' +
+            amount +
+            ' across ' +
+            count +
+            ' ' +
+            (count === 1 ? 'bill.' : 'bills.') +
+            (collections
+              ? ' Includes the ' +
+                (tender === 'upi' ? 'UPI' : tender) +
+                (net
+                  ? ' portion of paid bills after returns, by sale date.'
+                  : ' portion of split payments on recorded paid bills, before refunds.')
+              : ''),
         period: range.period,
         metrics: [{ label: label + ' · ' + when, value: amount }],
         ...(intent === 'employee_sales'
@@ -1536,6 +1565,7 @@ async function read(
         ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
           ? {
               sales_summary: {
+                ...(daily && { labels: daily.summaryLabels }),
                 amount,
                 bills: count,
                 outlet: branch.branch_name,

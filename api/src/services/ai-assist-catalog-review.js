@@ -430,6 +430,20 @@ async function fromChat(req, question, preferences, intent) {
     if (merge) return merge;
   }
   if (!intent && require('./ai-assist-business-health').composite(question)) return null;
+  if (!intent && require('./ai-assist-stock-snapshot').unresolvedCount(question)) {
+    const offer =
+      req.assistAccess.cloud &&
+      preferences.store_conversations !== false &&
+      /\b(?:low[ -]stock|running low)\b/i.test(question);
+    return saveReply(req, question, {
+      intent: 'clarification',
+      ...(offer ? { low_stock_offer: String(req.tenantContext.branchId) } : {}),
+      answer: offer
+        ? 'I couldn’t apply all those filters. Count low-stock products in the current outlet instead?'
+        : 'I couldn’t apply all those filters. Choose a current outlet report below.',
+      suggestions: ['How many items are running low?', 'How many items are out of stock?'],
+    });
+  }
   const pricing =
     req.assistAccess.cloud &&
     (intent === margin.intent
@@ -551,6 +565,13 @@ async function fromChat(req, question, preferences, intent) {
     locale,
     gaps
   );
+  if (intent === 'zero_stock')
+    require('./ai-assist-inventory-guide').localizeCount(
+      response,
+      locale,
+      'zero',
+      response.presentation.stockCount
+    );
   response.catalog_branch = String(req.tenantContext.branchId);
   return saveReply(req, question, response);
 }

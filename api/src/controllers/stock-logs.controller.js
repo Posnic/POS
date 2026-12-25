@@ -96,7 +96,12 @@ class StockLogController extends BaseController {
       }
 
       const parsedPage = parseInt(page);
+      const search = require('../services/stock-movement-labels').referenceSearch(
+        req,
+        parsedFilters
+      );
       const result = await this.service.getStockLogs(parsedFilters, {
+        ...(search && { referenceSearch: search }),
         movementSort: req.query.movementSort,
         page: parsedPage && parsedPage > 0 ? parsedPage : 1,
         limit: parseInt(limit) || 10,
@@ -108,7 +113,8 @@ class StockLogController extends BaseController {
 
       // Apply MongoDateFilter to add string_date field (mirrors PHP base.php MongoDateFilter)
       if (result.data && result.data.list) {
-        result.data.list = this.mongoDateFilter(result.data.list);
+        const labelled = await require('../services/stock-movement-labels')(req, result.data.list);
+        result.data.list = this.mongoDateFilter(labelled);
 
         // Convert date fields to MongoDB extended JSON format to match PHP
         result.data.list = result.data.list.map((item) => {

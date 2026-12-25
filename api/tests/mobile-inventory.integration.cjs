@@ -699,3 +699,82 @@ test('sale movement identifies the signed-in cashier and respects receipt access
   assert.equal((await read()).note, 'Existing note');
   assert.equal((await db.collection('stocklogs').findOne({})).changed_by, other);
 });
+
+test('return movements resolve only readable receipts for this cashier and branch', async () => {
+  req.params = { id: String(row._id) };
+  const base = { license: row.license, branch_id: row.branch_id, user_id: req.user._id };
+  const sales = [{}, { license: new ObjectId() }, { branch_id: new ObjectId() },
+    { user_id: new ObjectId() }, { is_deleted: true }].map((extra, i) => ({
+    ...base, ...extra, _id: new ObjectId(), sales_id: 'S-QA-00000' + i,
+  }));
+  await db.collection('sales').insertMany(sales);
+  const moves = sales.map((sale, i) => ({
+    license: row.license, branch_id: row.branch_id, view_item_id: row._id,
+    changed_by: String(req.user._id), created_date: new Date(10000 - i),
+    process: 'Return Sale', reference: sale._id,
+  }));
+  await db.collection('stocklogs').insertMany(moves);
+  const notes = async () => (await inventory.history(req)).rows.map(r => r.note);
+  assert.deepEqual(await notes(), ['S-QA-000000', '', '', '', '']);
+  const labels = require('../src/services/stock-movement-labels');
+  const labelled = await labels(req, moves);
+  const BaseModel = require('../src/models/base.model');
+  BaseModel.mongoClient = client;
+  BaseModel.database = db;
+  req.tenantContext.branchName = 'QA';
+  req.query.filters = JSON.stringify({ view_item_id: String(row._id) });
+  const controller = Object.create(require('../src/controllers/stock-logs.controller'));
+  controller.sendResponse = (res, data) => { res.list = data.list; };
+  const response = {};
+  await controller.getAll(req, response);
+  assert.equal(response.list[0].reference, sales[0].sales_id);
+  assert.equal(response.list[0].changed_by, 'test');
+  const search = async filters => {
+    req.query.filters = JSON.stringify(filters);
+    const found = {};
+    await controller.getAll(req, found);
+    return found.list.map(entry => entry.reference);
+  };
+  const reference = { $regex: '(?=.*s-qa)(?=.*00000)', $options: 'i' };
+  const all = { $or: [{ item_name: reference }, { reference }] };
+  assert.deepEqual(await search(all), [sales[0].sales_id]);
+  assert.deepEqual(await search({ reference: { $regex: '^S-QA-000000$', $options: 'i' } }), [sales[0].sales_id]);
+  assert.deepEqual(await search({ ...all, view_item_id: String(new ObjectId()) }), []);
+  req.query.filters = JSON.stringify({ view_item_id: String(row._id) });
+  assert.equal(labelled[0].changed_by, 'test');
+  assert.equal(labelled[0].reference, sales[0].sales_id);
+  assert.deepEqual(labelled.slice(1).map(r => r.reference), sales.slice(1).map(s => s._id));
+  assert.equal(moves[0].reference, sales[0]._id);
+  assert.equal(moves[0].changed_by, String(req.user._id));
+  req.user.usertype = 'staff';
+  req.user.access = { item: { read: true }, sales: { read: false } };
+  assert.deepEqual(await notes(), ['', '', '', '', '']);
+  assert.equal((await labels(req, moves))[0].reference, sales[0]._id);
+  assert.deepEqual(await search(all), []);
+  req.user.usertype = 'owner';
+  delete req.user.access;
+  const bill = sales[0].sales_id;
+  const add = { ...moves[0], _id: new ObjectId(), reference: bill, process: 'Add Sale',
+    opening_balance: 2, closing_balance: 1 };
+  const returned = { ...moves[0], _id: new ObjectId(), reference: String(sales[0]._id),
+    opening_balance: 1, closing_balance: 2 };
+  await db.collection('stocklogs').insertMany([add, returned]);
+  req.query.limit = '1';
+  controller.sendResponse = (res, data) => Object.assign(res, data);
+  const page = async (number, order) => {
+    req.query.page = number;
+    req.query.movementSort = order;
+    const result = {};
+    await controller.getAll(req, result);
+    assert.equal(result.total, order ? 1 : 3);
+    assert.equal(result.list.length, 1);
+    assert.equal(result.list[0].reference, bill);
+    assert.equal(result.list[0].returnBill, undefined);
+    return String(result.list[0]._id);
+  };
+  assert.equal(await page(1), String(returned._id));
+  assert.equal(await page(2), String(add._id));
+  assert.equal(await page(3), String(moves[0]._id));
+  assert.equal(await page(1, 'increase'), String(returned._id));
+  assert.equal(await page(1, 'decrease'), String(add._id));
+});

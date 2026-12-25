@@ -696,10 +696,11 @@ test(
             r.status() >= 400 ? await r.text().catch(() => '[navigation completed]') : ''
           );
       });
+      // This test also runs alone, without the earlier catalogue price-change scenario.
       await db.collection('items').updateOne(
         { _id: item._id },
         {
-          $set: { image: '/uploads/mobile-test-image.png' },
+          $set: { image: '/uploads/mobile-test-image.png', selling_price: 12 },
         }
       );
       await page.goto(base.replace(/\/api$/, '/'));
@@ -745,18 +746,19 @@ test(
       await expect
         .poll(async () => db.collection('sales').countDocuments(), { timeout: 45000 })
         .toBe(before + 1);
-      const saved = await db.collection('sales').findOne({ sales_total: 12.6 });
+      const receiptNumber = await page.getByTestId('receipt-number').innerText();
+      const cloudIntent = await db
+        .collection('mobile_sales')
+        .findOne({ 'sale.receipt': receiptNumber });
+      const saved = await db.collection('sales').findOne({ _id: cloudIntent.serverId });
       assert.ok(saved);
+      assert.equal(saved.sales_total, 12.6);
       assert.equal(saved.payment_mode, 'Cash');
       if (process.env.MOBILE_CUSTOMER_LOOKUP === '1')
         assert.equal(saved.customer_name, 'Tea shopper');
       await page.screenshot({
         path: path.resolve(__dirname, '../../tmp/mobile-pos-live-sale.png'),
       });
-      const receiptNumber = await page.getByTestId('receipt-number').innerText();
-      const cloudIntent = await db
-        .collection('mobile_sales')
-        .findOne({ 'sale.receipt': receiptNumber });
       await db.collection('mobile_cloud_capabilities').insertOne({
         _id: 'delivery:' + String(branch.license),
         protocol: 1,
@@ -818,6 +820,19 @@ test(
         await page.screenshot({
           path: require('node:path').resolve(__dirname, '../../tmp/mobile-return-saved.png'),
         });
+      }
+      if (process.env.MOBILE_EXCHANGE === '1' || process.env.MOBILE_CASH_RETURNS === '1') {
+        const history = await require('../src/services/mobile-inventory').history({
+          ...req,
+          params: { id: String(item._id) },
+          query: {},
+        });
+        const returns = history.rows.filter(
+          (r) => r.reason === 'Return Sale' && r.note === saved.sales_id
+        );
+        assert.equal(returns.length, 1);
+        const sale = history.rows.find((r) => r.reason === 'Add Sale' && r.note === saved.sales_id);
+        assert.equal(sale.actor, req.user.name || req.user.username);
       }
       await page.screenshot({
         path: path.resolve(__dirname, '../../tmp/mobile-server-receipt.png'),
@@ -2588,6 +2603,9 @@ test('linked exchange validates the replacement, recovers lost stock response an
     returns.preview({ ...actor, body: { ...body, replacement: { ...replacement, total: 1 } } }),
     /totals/
   );
+  const priorMovements = await db
+    .collection('stocklogs')
+    .distinct('_id', { view_item_id: item._id });
   const review = await returns.preview({ ...actor, body });
   assert.equal(review.amount, 1050);
   assert.equal(review.replacement.total, 2100);
@@ -2628,6 +2646,18 @@ test('linked exchange validates the replacement, recovers lost stock response an
   const outcome = await confirm();
   assert.deepEqual(await confirm(), outcome);
   assert.equal(await stock(), before - 1);
+  const movements = await db
+    .collection('stocklogs')
+    .find({ view_item_id: item._id, _id: { $nin: priorMovements } })
+    .sort({ created_date: -1, _id: -1 })
+    .toArray();
+  assert.equal(movements.length, 2);
+  assert.deepEqual(
+    movements.slice(0, 2).map((entry) => entry.process),
+    ['Add Sale', 'Return Sale']
+  );
+  assert.equal(Number(movements[0].closing_balance), await stock());
+  assert.equal(Number(movements[0].opening_balance), Number(movements[1].closing_balance));
   const [exchanged] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
   assert.equal(exchanged.lines[0].quantity, 2);
   assert.equal(exchanged.lines[0].returnableQuantity, 1);
