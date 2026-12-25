@@ -1551,7 +1551,14 @@ class AskPosnicController {
               const previous = await platform.previousAnswer(req, req.body.conversation_id, {
                 requireLastMessage: true,
               });
-              const review = await drafts.fromReport(model, previous, reorderRequest);
+              const review =
+                !reorderRequest.qualified && previous?.intent === 'reorder_suggestions'
+                  ? await reorder.fromReport(
+                      model,
+                      previous,
+                      require('../services/ai-assist-operator').operatorScope(req)
+                    )
+                  : await drafts.fromReport(model, previous, reorderRequest);
               if (review.payload) payload = review.payload;
               else data.answer = review.answer;
             } else if (

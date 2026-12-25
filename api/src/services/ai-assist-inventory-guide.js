@@ -3,6 +3,7 @@
 // Manual instructions only. Never fetch a report or infer that any items matched.
 const guides = {
   en: {
+    forecast: 'In Low Stock, subtract on-hand and incoming units from the target.',
     below: 'Low Stock · count quantities below the alert level.',
     exact: 'Low Stock · count quantities equal to the alert level.',
     negative: 'In Inventory → Items, count tracked items below 0.',
@@ -14,6 +15,7 @@ const guides = {
     limit: 'Live reports in chat require Posnic Cloud.',
   },
   hi: {
+    forecast: 'Low Stock में लक्ष्य से मौजूदा और आने वाला स्टॉक घटाएँ।',
     below: 'Low Stock · अलर्ट स्तर से कम मात्रा वाले आइटम गिनें।',
     exact: 'Low Stock · अलर्ट स्तर के बराबर मात्रा वाले आइटम गिनें।',
     negative: 'Inventory → Items में 0 से कम स्टॉक वाले आइटम गिनें।',
@@ -25,6 +27,7 @@ const guides = {
     limit: 'लाइव रिपोर्ट के लिए Posnic Cloud चाहिए।',
   },
   ta: {
+    forecast: 'Low Stock இல் இலக்கிலிருந்து கையிருப்பையும் வரவையும் கழிக்கவும்.',
     below: 'Low Stock · எச்சரிக்கை அளவுக்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     exact: 'Low Stock · எச்சரிக்கை அளவுக்குச் சமமானவற்றை எண்ணுங்கள்.',
     negative: 'Inventory → Items இல் இருப்பு 0க்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
@@ -36,6 +39,7 @@ const guides = {
     limit: 'நேரடி அறிக்கைக்கு Posnic Cloud தேவை.',
   },
   es: {
+    forecast: 'En Low Stock, resta del objetivo las existencias y las entradas previstas.',
     below: 'Low Stock · cuenta los artículos por debajo del nivel de alerta.',
     exact: 'Low Stock · cuenta los artículos justo en el nivel de alerta.',
     negative: 'En Inventory → Items, cuenta los artículos con stock menor que 0.',
@@ -47,6 +51,7 @@ const guides = {
     limit: 'Los informes en vivo requieren Posnic Cloud.',
   },
   pt: {
+    forecast: 'Em Low Stock, desconte da meta o estoque atual e as entradas previstas.',
     below: 'Low Stock · conte os itens abaixo do nível de alerta.',
     exact: 'Low Stock · conte os itens no nível exato do alerta.',
     negative: 'Em Inventory → Items, conte os itens com estoque abaixo de 0.',
@@ -70,6 +75,8 @@ async function inventoryGuide(question, preference, client, previousTopic) {
   const level = stock.snapshot(question);
   let topic = balanceTopics[stock.quantityReport(question)];
   if (level) topic = levelTopic(level);
+  if (!topic && require('./ask-posnic.service').intentFrom(question) === 'reorder_suggestions')
+    topic = 'forecast';
   if (
     !topic &&
     request &&
