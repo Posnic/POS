@@ -57,11 +57,24 @@ module.exports=async function saleTools(page,{origin,db}){
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
+    await page.waitForFunction(()=>{
+        const host=document.querySelector('#tender_receipt_preview');
+        const image=host?.querySelector('.tender-receipt-thermal');
+        return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
+            host?.querySelector('iframe')?.contentDocument?.body?.innerText.length>20;
+    },{timeout:45000});
     await snap('tools-payment');
     assert.equal(await db.collection('sales').countDocuments(),0);
     await page.focus('button.infobar-tender-close:not(.table-selection-close)');
     await page.keyboard.press('Enter');
-    await page.waitForSelector('#tendered_amount',{hidden:true,timeout:12000});
+    // The tender panel stays mounted offscreen between uses.
+    await page.waitForFunction(()=>{
+        const input=document.getElementById('sales_new_item_name');
+        const r=input.getBoundingClientRect();
+        return !document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview') &&
+            document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===input;
+    },{timeout:12000});
+    assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
     await page.evaluate(()=>location.hash='#/dashboard');
     await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
