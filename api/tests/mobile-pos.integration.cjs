@@ -2603,6 +2603,9 @@ test('linked exchange validates the replacement, recovers lost stock response an
     returns.preview({ ...actor, body: { ...body, replacement: { ...replacement, total: 1 } } }),
     /totals/
   );
+  const priorMovements = await db
+    .collection('stocklogs')
+    .distinct('_id', { view_item_id: item._id });
   const review = await returns.preview({ ...actor, body });
   assert.equal(review.amount, 1050);
   assert.equal(review.replacement.total, 2100);
@@ -2643,6 +2646,18 @@ test('linked exchange validates the replacement, recovers lost stock response an
   const outcome = await confirm();
   assert.deepEqual(await confirm(), outcome);
   assert.equal(await stock(), before - 1);
+  const movements = await db
+    .collection('stocklogs')
+    .find({ view_item_id: item._id, _id: { $nin: priorMovements } })
+    .sort({ created_date: -1, _id: -1 })
+    .toArray();
+  assert.equal(movements.length, 2);
+  assert.deepEqual(
+    movements.slice(0, 2).map((entry) => entry.process),
+    ['Add Sale', 'Return Sale']
+  );
+  assert.equal(Number(movements[0].closing_balance), await stock());
+  assert.equal(Number(movements[0].opening_balance), Number(movements[1].closing_balance));
   const [exchanged] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
   assert.equal(exchanged.lines[0].quantity, 2);
   assert.equal(exchanged.lines[0].returnableQuantity, 1);
