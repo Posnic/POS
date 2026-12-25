@@ -71,3 +71,24 @@ test('explicit immediate return works with reduced motion', () => {
   f.w.matchMedia = () => ({ matches: true });
   f.w.PosnicPro.sales.saleDoneTimer.start(); f.fire(); assert.equal(f.clicks(), 1); f.dom.window.close();
 });
+
+test('a stale receipt countdown cannot click into another sale or interrupt a picker', () => {
+  for (const action of ['navigate', 'close', 'replace', 'latePrint']) {
+    const f = fixture({});
+    const { $, PosnicPro } = f.w;
+    $('#newsalespage').wrap('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"></div>');
+    const drawer = $('#infobar-settings-sidebar-tender-details');
+    PosnicPro.sales.saleDoneTimer.start();
+    assert.equal(f.timers.size, 1);
+    if (action === 'navigate') f.w.location.hash = '#/sales/123/edit';
+    if (action === 'replace') $('#newsalespage').replaceWith($('#newsalespage').clone(true));
+    if (action === 'close' || action === 'latePrint') drawer.removeClass('sidebarview');
+    if (action === 'latePrint') {
+      PosnicPro.afterPrint();
+      assert.equal(f.timers.size, 0);
+    }
+    f.fire();
+    assert.equal(f.clicks(), 0, action);
+    f.dom.window.close();
+  }
+});

@@ -908,6 +908,42 @@ describe('ItemRepository', () => {
   });
 
   describe('itemSearchPage', () => {
+    test('applies literal product search, availability, branch and price bounds before paging and count', async () => {
+      col.find.mockReturnValue(mkChain([]));
+      col.countDocuments.mockResolvedValue(0);
+      await repo.itemSearchPage(
+        { search: 'A+B', startingPrice: '0', endingPrice: '0', options: { page: 2, limit: 52 } },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const filter = col.find.mock.calls[0][0];
+      expect(col.countDocuments).toHaveBeenCalledWith(filter);
+      const terms = filter.$and;
+      expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 0 } });
+      expect(terms).toContainEqual({ available_for_sale: { $ne: false } });
+      expect(terms).toContainEqual(
+        require('../../../src/services/ask-posnic-catalog').activeCatalog()
+      );
+      const pattern = terms.find((t) => t.$or).$or.find((t) => t.name).name;
+      expect(pattern.test('large a+b')).toBe(true);
+      expect(pattern.test('aaab')).toBe(false);
+    });
+    test('keeps the exact suggestion ID and both scopes in the same query', async () => {
+      const itemId = '000000000000000000000112';
+      col.find.mockReturnValue(mkChain([]));
+      col.countDocuments.mockResolvedValue(0);
+      await repo.itemSearchPage(
+        { itemId, search: 'Same name', endingPrice: '12.75' },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const terms = col.find.mock.calls[0][0].$and;
+      expect(String(terms.find((t) => t._id)._id)).toBe(itemId);
+      expect(String(terms.find((t) => t.license).license)).toBe(String(FAKE_LICENSE));
+      expect(
+        String(terms.find((t) => t['branch_access.branch_id'])['branch_access.branch_id'])
+      ).toBe(String(FAKE_BRANCH));
+      expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 12.75 } });
+      expect(terms.some((t) => t.$or)).toBe(false);
+    });
     test('returns search results', async () => {
       col.find.mockReturnValue(mkChain([{ name: 'A' }]));
       col.countDocuments.mockResolvedValue(1);
