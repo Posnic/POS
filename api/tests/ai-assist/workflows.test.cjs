@@ -33227,11 +33227,14 @@ test('Community checkout requests give short manual steps without starting a sal
   for(const [question,expected] of [
     ['Create a bill for 5 Pepsi and 3 packets of chips.',/New Sale.*items.*\n.*No sale was saved/],
     ['Apply a 10% discount and complete the sale.',/New Sale.*10%.*\n.*approval.*Nothing was charged/],
+    ['Apply a customer-specific discount.',/New Sale.*select the customer.*\nRe-add.*saved prices/],
+    ["Use Tara’s saved pricing",/select the customer.*\nRe-add/],
     ['Apply 120% discount',/No discount was applied/],
     ['Please give 7.5 percent off this bill',/7\.5%/],
     ['Split payment between cash, card and UPI.',/Pay.*split.*\n.*zero/],
   ]){
     const reply=await ask(question);
+    if(/customer|pricing/i.test(question))assert(!reply.cloud_offer);
     assert.match(reply.answer,expected);
     assert.equal(reply.answer.split('\n').length,2);
     assert(!reply.action&&!reply.cash_review&&!reply.proposal);

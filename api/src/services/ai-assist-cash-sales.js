@@ -1510,6 +1510,24 @@ async function planLines(req, bill, plan) {
   return encodeLines(lines);
 }
 
+function customerPriceRequest(question, visible = true) {
+  const namedPrice =
+    /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+(?:the\s+)?(?:saved|existing)\s+(?:pricing|prices|discount|price list)\s+for\s+(?:customer|client|member)\s+([\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})[!?]?$/iu.exec(
+      question.trim().replace(/\.$/, '')
+    ) ||
+    (visible &&
+      !/\b(?:customer|client|member)['’]s\s/i.test(question) &&
+      /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+([\p{L}\p{M} .’'-]{1,100})['’]s\s+(?:saved|existing)\s+(?:discount|pricing|prices|price list)[.!?]?$/iu.exec(
+        question.trim()
+      ));
+  const customerPrice =
+    !!namedPrice ||
+    /^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(
+      question.trim()
+    );
+  return { namedPrice, customerPrice };
+}
+
 // A saved price on a bill is separate from configuring an ongoing price list.
 // Ask for the buyer before creating a payment review, and only accept a short
 // answer on the same displayed basket or revision.
@@ -1724,20 +1742,7 @@ async function reviseFromChat(req, question) {
         question
       );
   const visible = req.body.cart_review || req.body.checkout_draft;
-  const namedPrice =
-    /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+(?:the\s+)?(?:saved|existing)\s+(?:pricing|prices|discount|price list)\s+for\s+(?:customer|client|member)\s+([\p{L}\p{M} .’'-]{1,100}|\+?\d{7,15})[!?]?$/iu.exec(
-      question.trim().replace(/\.$/, '')
-    ) ||
-    (visible &&
-      !/\b(?:customer|client|member)['’]s\s/i.test(question) &&
-      /^(?:(?:please|can you|could you)\s+)*(?:use|apply|refresh)\s+([\p{L}\p{M} .’'-]{1,100})['’]s\s+(?:saved|existing)\s+(?:discount|pricing|prices|price list)[.!?]?$/iu.exec(
-        question.trim()
-      ));
-  const customerPrice =
-    !!namedPrice ||
-    /^(?:(?:please|can you|could you)\s+)*(?:apply|use|refresh)\s+(?:(?:a|the|this|selected|saved)\s+)*(?:customer|client|member)(?:['’]s|[- ]specific)?\s+(?:saved\s+)?(?:discount|pricing|price list|prices)(?:\s+(?:on|to|for)\s+(?:this|the|my)\s+(?:sale|bill|cart))?[.!?]?$/i.test(
-      question.trim()
-    );
+  const { namedPrice, customerPrice } = customerPriceRequest(question, !!visible);
   const edit = customerPrice || plan || discount || itemDeal || change || split || switchMethod;
   const candidate =
     !edit &&
@@ -2408,6 +2413,7 @@ async function search(req, res) {
 }
 module.exports = {
   requestsSplit,
+  customerPriceRequest,
   billDiscount,
   basketSummary,
   repairStock,
