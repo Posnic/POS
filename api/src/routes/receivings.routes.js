@@ -119,13 +119,21 @@ router.post(
 );
 
 // Purchase attachments: the supplier's PO, invoice scans, delivery notes.
-const { documentUpload } = require('../middleware/upload');
+const media = require('../middleware/media');
+const documents = require('../services/purchase-documents');
+const writeDocuments = media.permission('receiving', 'write');
+router.get('/:id/attachments/:attId', media.permission('receiving', 'read'), documents.download);
 router.post(
   '/:id/attachments',
-  documentUpload.single('file'),
+  writeDocuments,
+  media.singleFile(documents.limit),
   bindController(receivingsController.addAttachment)
 );
-router.delete('/:id/attachments/:attId', bindController(receivingsController.removeAttachment));
+router.delete(
+  '/:id/attachments/:attId',
+  writeDocuments,
+  bindController(receivingsController.removeAttachment)
+);
 
 // PHP: exportReceivings() - Excel export
 router.post('/exportReceivings', bindController(receivingsController.exportReceivings));

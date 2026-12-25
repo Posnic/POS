@@ -493,6 +493,8 @@ PosnicPro.registerroot = {
         picker.off('select2:open.registerReport').on('select2:open.registerReport', function () {
             var dropdown = picker.data('select2')?.dropdown;
             if (dropdown?._keyUpPrevented) dropdown._keyUpPrevented = false;
+            // Accept the first keystroke immediately, even in a background Electron window.
+            dropdown?.$search?.[0]?.focus();
         });
         picker.empty().trigger('change.select2');
         loader.find('.loadingSpinner,.register-report-error').remove();
@@ -514,7 +516,9 @@ PosnicPro.registerroot = {
             if (!current()) return;
             if (response?.type !== 'success' || !Array.isArray(response.data)) return failed();
             root.loadedBranch = branch;
-            var preferred = PosnicPro.local.get('RegisterId');
+            // Opening and resuming a shift store the physical till in register_id.
+            // Only options returned for this branch may become selected.
+            var preferred = PosnicPro.local.get('register_id') || PosnicPro.local.get('RegisterId');
             response.data.forEach(function (value) {
                 if (!value?.register_id) return;
                 var option = new Option(value.register_name, value.register_id, false, String(value.register_id) === String(preferred));

@@ -673,6 +673,9 @@
   "Choose a supplier from the current purchase request.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Choose a supported file within the size limit.": [
+    "src/middleware/media.js"
+  ],
   "Choose a supported return condition.": [
     "src/services/ai-assist-receipts.js"
   ],
@@ -681,6 +684,9 @@
   ],
   "Choose a table with enough seats.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Choose a valid PNG or JPEG logo.": [
+    "src/middleware/media.js"
   ],
   "Choose a valid Take Away order and branch": [
     "src/repositories/sale.repository.js"
@@ -1831,6 +1837,9 @@
   "Logged out successfully": [
     "src/services/whatsapp.service.js"
   ],
+  "Logo unavailable.": [
+    "src/middleware/media.js"
+  ],
   "Loyalty liability": [
     "src/services/loyalty.service.js"
   ],
@@ -2437,6 +2446,9 @@
   ],
   "Pending activities retrieved successfully": [
     "src/controllers/dashboard.controller.js"
+  ],
+  "Permission required.": [
+    "src/middleware/media.js"
   ],
   "Phone number is required": [
     "src/controllers/whatsapp.controller.js",
@@ -3966,6 +3978,9 @@
   ],
   "Update info": [
     "src/models/setting.model.js"
+  ],
+  "Uploads busy. Please retry shortly.": [
+    "src/middleware/media.js"
   ],
   "Use 8-20 characters, without spaces at the beginning or end.": [
     "src/controllers/users.controller.js",
