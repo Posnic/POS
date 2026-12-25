@@ -33176,6 +33176,23 @@ if(process.env.ASSIST_TILL_DIR){
   });
 }
 
+test('Community checkout requests give short manual steps without starting a sale',async()=>{
+  cloud=false;
+  for(const [question,expected] of [
+    ['Create a bill for 5 Pepsi and 3 packets of chips.',/New Sale.*items.*\n.*No sale was saved/],
+    ['Apply a 10% discount and complete the sale.',/New Sale.*10%.*\n.*approval.*Nothing was charged/],
+    ['Apply 120% discount',/No discount was applied/],
+    ['Please give 7.5 percent off this bill',/7\.5%/],
+    ['Split payment between cash, card and UPI.',/Pay.*split.*\n.*zero/],
+  ]){
+    const reply=await ask(question);
+    assert.match(reply.answer,expected);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert(!reply.action&&!reply.cash_review&&!reply.proposal);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('original bill request opens a two-product checkout basket without assuming payment', async t => {
   const customer = new ObjectId();
   await db.collection('customers').insertOne({...scope, _id: customer, name: 'Walk-in'});

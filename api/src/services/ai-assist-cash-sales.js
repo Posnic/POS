@@ -1437,6 +1437,12 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
   return encodeLines(lines);
 }
 
+function requestsSplit(question) {
+  return /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
+    question.trim()
+  );
+}
+
 function billDiscount(question) {
   return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
     question
@@ -1504,10 +1510,7 @@ async function planLines(req, bill, plan) {
 }
 
 async function reviseFromChat(req, question) {
-  const splitRequest =
-    /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
-      question.trim()
-    );
+  const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
   // a second bill. Only explicit checkout edits belong to this recovery flow.
   const scoped = /\b(?:bill|sale|checkout|basket|cart)[.!?]?$/i.test(question.trim());
@@ -2311,6 +2314,8 @@ async function search(req, res) {
   return res.json({ type: 'success', data });
 }
 module.exports = {
+  requestsSplit,
+  billDiscount,
   basketSummary,
   repairStock,
   currentRegister,
