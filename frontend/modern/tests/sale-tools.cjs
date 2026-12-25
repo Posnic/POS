@@ -80,6 +80,23 @@ module.exports=async function saleTools(page,{origin,db}){
                 return {bottom:r.bottom,visible:[r.y+3,r.bottom-3].every(y=>button.contains(document.elementFromPoint(r.x+r.width/2,y)))};
             });
             console.log('STATE narrow Pay',width,pay);
+            if(width<576){
+                const line=await page.$eval('#sales_new_items_table tr[id^="touch_row_"]',row=>{
+                    const cells=[...row.cells].filter(c=>c.offsetWidth);
+                    const rects=cells.map(c=>c.getBoundingClientRect());
+                    return {
+                        count:cells.length,
+                        labels:cells.filter(c=>c.dataset.cartLabel).length,
+                        fits:rects.every(r=>r.left>=0 && r.right<=innerWidth+1),
+                        clipped:cells.filter(c=>c.scrollWidth>c.clientWidth+1).map(c=>c.cellIndex),
+                        overlap:rects.some((r,i)=>rects.slice(i+1).some(b=>
+                            Math.min(r.right,b.right)>Math.max(r.left,b.left)+1 &&
+                            Math.min(r.bottom,b.bottom)>Math.max(r.top,b.top)+1))
+                    };
+                });
+                console.log('STATE basket',width,JSON.stringify(line));
+                assert.deepEqual(line,{count:8,labels:4,fits:true,clipped:[],overlap:false});
+            }
             assert.ok(pay?.visible);
             const toggle='#sale-browse-toggle';
             const start=await page.$eval(toggle,b=>b.getBoundingClientRect().left);
