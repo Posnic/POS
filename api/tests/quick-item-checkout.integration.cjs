@@ -264,3 +264,53 @@ test('quick items require opt-in at creation and payment and cannot reprice a ma
   await pay(another);
   assert.equal(await products.countDocuments({item_status:'regular',name:'Do not save'}),0);
 });
+
+for (const race of [false, true]) {
+  test('saved register bill is counted once after an item read outage, racing recovery: ' + race, async (t) => {
+    const session = new ObjectId();
+    const deviceId = 'test-posting';
+    const key = { _id: session };
+    const registers = db.collection('cashregister');
+    await registers.insertOne({ ...key, license: BaseModel.license, branch_id: BaseModel.currentBranch,
+      register_status: 'Opened', register_sales: [], current_user_id: BaseModel.loggedUser,
+      lock_device_id: deviceId, register_id: new ObjectId(), opening_float: 100 });
+    const created = await items.createInstantItem({ items_name: 'Checkout outage ' + race,
+      items_quantity: 1, items_selling_price: '42', items_tax: '0', items_tax_type: 'inclusive' }, context);
+    assert.equal(created.status, true, created.message);
+    const item = await db.collection('items').findOne({ name: 'Checkout outage ' + race });
+    const bill = { billing_transaction_id: 'test-register-posting-' + race };
+    const invoices = db.collection('sales');
+    const prototype = Object.getPrototypeOf(items);
+    const lookup = prototype.findItemById;
+    t.mock.method(prototype, 'findItemById', async function (...args) {
+      const saved = await invoices.findOne(bill);
+      if (saved) {
+        if (race) {
+          const RegisterRepository = require('../src/repositories/register.repository');
+          const journal = await registers.findOne(key);
+          await new RegisterRepository().finishCheckout(journal, journal.checkout_locks[0], saved.sales_id);
+        }
+        throw new Error('Simulated item read outage after insert');
+      }
+      return lookup.apply(this, args);
+    });
+    const result = await sales.processSale({ ...bill, sales_total: '42', payment_mode: 'Cash',
+      cash_received: '50', multi_payment: { Cash: 42 }, register_id: String(session),
+      customer_name: 'Walk-In-Customer', items: [{ item_id: String(item._id), item_quantity: '1',
+        item_price_total: '42', sale_inline_item_price: '42', tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
+    }, '', 'Add', { ...context, deviceId });
+    const saved = await invoices.findOne(bill);
+    assert.ok(saved, result.message);
+    assert.equal(await invoices.countDocuments(bill), 1);
+    assert.equal(result.status, false);
+    assert.equal(result.stockUncertain, true);
+    assert.equal(result.savedNumber, saved.sales_id);
+    assert.match(result.message, /do not collect again/i);
+    const journal = await registers.findOne(key);
+    assert.equal(journal.checkout_locks.length, 0);
+    assert.equal(journal.register_sales.length, 1);
+    assert.equal(String(journal.register_sales[0].sales_id), String(saved._id));
+    assert.equal(journal.register_sales[0].register_amount, 42);
+    assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
+  });
+}
