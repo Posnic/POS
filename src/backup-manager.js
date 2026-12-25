@@ -123,8 +123,17 @@ class BackupManager {
           path.dirname(fs.realpathSync(previous.path)) !== fs.realpathSync(root)) return false;
       const read = name => {
         const file = path.join(previous.path, name);
-        if (!fs.lstatSync(file).isFile() || !this._isInside(previous.path, file)) throw new Error('Missing backup file');
-        return fs.readFileSync(file);
+        const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+        try {
+          const opened = fs.fstatSync(fd, { bigint: true });
+          const entry = fs.lstatSync(file, { bigint: true });
+          if (!opened.isFile() || !entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino ||
+              path.dirname(fs.realpathSync(file)) !== fs.realpathSync(previous.path) ||
+              !this._isInside(root, file)) throw new Error('Missing backup file');
+          return fs.readFileSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
       };
       const manifest = JSON.parse(read('manifest.json').toString('utf8'));
       if (manifest.dbName !== this.dbName || manifest.format !== 'ejson' || manifest.version !== '2.0' ||
