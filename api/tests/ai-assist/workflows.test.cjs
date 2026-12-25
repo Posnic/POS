@@ -26806,7 +26806,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|support|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|support|transfers\/[a-f0-9]{24}\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -56167,6 +56167,82 @@ test('branch stock and transfer recommendations preserve reserve, incoming suppl
     scope,outlets,assigned,prompts,bill,order,before,after,comparison,advice,history:[hidden,restricted].map(h=>h.messages.at(-1).payload.intent)},null,2));
 });
 
+test('Community transfer questions explain Cloud without creating a review',async()=>{
+  cloud=false;
+  const pending=db.collection('stock_transfer_reviews');
+  const before=await pending.countDocuments({});
+  const reply=await ask('Transfer 50 units from the warehouse to branch 2.');
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/Posnic Cloud.\nNo stock moved/);
+  assert.equal(reply.cloud_offer,'signup');
+  assert.ok(!reply.transfer_review&&!reply.transfer_snapshot&&!reply.transfer_input);
+  assert.equal(await pending.countDocuments({}),before);
+});
+
+test('stock transfer product replies preserve the route only until review, cancellation or expiry',async t=>{
+ await setMode('ask');
+ const destination=new ObjectId(),users=db.collection('users'),items=db.collection('items');
+ await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});
+ t.after(()=>db.collection('branches').deleteOne({_id:destination}));
+ await users.updateOne({_id:owner},{$push:{branch_access:{branch_id:destination}}});
+ const a=await item('T-04',{name:'Green rice',unit:'packs',available_quantity:100});
+ const b=await item('T-04',{name:'Green rice',unit:'packs',branch_id:destination,available_quantity:10});
+ const balances=async()=>Promise.all([a,b].map(async id=>(await items.findOne({_id:id})).available_quantity));
+ const prompt='Transfer 50 units from Test outlet to River.';
+ const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+ const begin=async()=>{
+   const first=await ask(prompt);
+   assert.ok(first.conversation_id);assert.match(first.answer,/50 units from Test outlet to River/);
+   assert.equal(first.transfer_review,undefined);
+   return first;
+ };
+ const draft=await begin();
+ const stop=await next(draft,'Cancel');
+ assert.match(stop.answer,/cancelled/i);
+ assert.equal((await next(stop,'SKU T-04')).transfer_review,undefined);
+ const stale=await begin();
+ await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(stale.conversation_id)},{$set:{'messages.1.payload.transfer_input.expires':1}});
+ assert.match((await next(stale,'T-04')).answer,/expired/);
+ const other=await next(await begin(),'What are my sales today?');
+ assert.notEqual(other.intent,'stock_transfer');
+ assert.equal((await next(other,'T-04')).transfer_review,undefined);
+ const bad=await next(await begin(),'SKU t-04');
+ assert.equal(bad.transfer_review,undefined);
+ assert.match(bad.answer,/exact SKU/);
+ for (const [first,reply] of [[bad,'SKU T-04'],[await begin(),'Green rice'],[await begin(),'T-04']]){
+   const result=await next(first,reply);
+   assert.ok(result.transfer_review,JSON.stringify(result));
+   assert.equal(result.conversation_id,first.conversation_id);
+   const {plan}=result.transfer_snapshot;
+   assert.deepEqual([plan.quantity,plan.source.before,plan.source.after,plan.destination.before,plan.destination.after],[50,100,50,10,60]);
+   assert.deepEqual(await balances(),[100,10]);
+   await post('transfers/'+result.transfer_review+'/cancel');
+   const stored=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(first.conversation_id)});
+   const last=stored.messages.at(-1).payload;
+   assert.ok(!last.transfer_review&&!last.transfer_snapshot&&!last.transfer_input);
+ }
+ const pending=await next(await begin(),'T-04');
+ assert.ok(pending.transfer_review);
+ const ambiguity=await begin();
+ await item('OTHER',{name:'T-04',unit:'packs',available_quantity:100});
+ const ambiguous=await next(ambiguity,'T-04');
+ assert.equal(ambiguous.transfer_review,undefined);
+ assert.match(ambiguous.answer,/Several products/);
+ if(process.env.ASSIST_REFUND_REPLICA==='1'){
+   await post('transfers/'+pending.transfer_review+'/confirm',{transfer_snapshot:pending.transfer_snapshot},{status:409});
+   assert.deepEqual(await balances(),[100,10]);
+   const explicit=await next(ambiguous,'SKU T-04');
+   const route='transfers/'+explicit.transfer_review+'/confirm',body={transfer_snapshot:explicit.transfer_snapshot};
+   assert.equal((await post(route,body)).replay,false);
+   assert.equal((await post(route,body)).replay,true);
+   assert.deepEqual(await balances(),[50,60]);
+ }else assert.deepEqual(await balances(),[100,10]);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+ const single=await ask(prompt);
+ assert.ok(!single.conversation_id);
+ assert.match(single.answer,/both branch names/);
+});
+
 test('approved branch transfer conserves stock, rolls back failures and resists replay',async t=>{
   const destination=new ObjectId(), users=db.collection('users'),items=db.collection('items');
   await db.collection('branches').insertOne({_id:destination,license,branch_name:'River'});
@@ -76294,8 +76370,14 @@ test('Spanish receipt averages preserve the time window and reject unhandled fil
     const result=await ask(question);
     assert.equal(result.intent,'receipt_average',question+' '+result.answer);
     assert.equal(result.period,period,question);
+    assert.match(result.answer,question.includes('hoje')?/Média por venda/:/Promedio por ticket/,question);
     assert.ok(result.answer.includes(value+'.00'),result.answer);
   }
+  const {responseLocale}=require('../../src/services/ai-assist-daily-measure');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket hoy hasta ahora?', 'receipt_average','en'),'en');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket hoy hasta ahora?', 'receipt_average','pt'),'pt');
+  assert.equal(responseLocale('¿Cuál es el promedio por ticket en Madrid hoy?', 'receipt_average','auto'),null);
+  assert.equal(responseLocale('Promedio por ticket ayer y hoy', 'receipt_average','auto'),null);
   const {averageIntent}=require('../../src/services/ai-assist-report-language');
   for(const q of ['promedio por ticket de Madrid','promedio por factura de Pedro','promedio por venta hasta ahora en caja 2','promedio por ticket ayer hasta ahora','promedio por ticket hoy y ayer'])
     assert.notEqual(averageIntent(q),'receipt_average',q);
