@@ -3845,6 +3845,24 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new :is(#sales_new_productList,#sales_new_categoryList) { max-height:36vh; overflow:auto; }
 }
 
+/* Keep the Classic checkout action readable even with a bright success accent. */
+#sales_new #edit_style_button .btn-success-rgba {
+    color:var(--theme-card-bg) !important;
+    background:var(--theme-text-primary) !important;
+    border-color:var(--theme-text-primary) !important;
+    font-weight:600;
+}
+#sales_new #edit_style_button .btn-success-rgba :is(lang,span,i) { color:inherit !important; }
+#sales_new #edit_style_button .btn-success-rgba:enabled:hover,
+#sales_new #edit_style_button a.btn-success-rgba:hover {
+    text-decoration:underline;
+    text-underline-offset:3px;
+}
+#sales_new #edit_style_button .btn-success-rgba:focus-visible {
+    outline:2px solid var(--theme-text-primary) !important;
+    outline-offset:2px;
+}
+
 @media(max-width:575px) {
     /* Reserve the first row for actions. The branch clock still runs for receipts. */
     #sales_new .sale-header-time #time-format { display:none !important; }

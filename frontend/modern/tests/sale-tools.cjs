@@ -66,6 +66,31 @@ module.exports=async function saleTools(page,{origin,db}){
                 }),controls:rects.length};
         });
         console.log('STATE tools',width,JSON.stringify(layout));
+        const action=await page.evaluateHandle(()=>[...document.querySelectorAll('#edit_style_button .btn-success-rgba')].find(b=>b.offsetWidth));
+        const checkContrast=async state=>{
+            const ratio=await action.evaluate(async button=>{
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                await Promise.allSettled(button.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+                const label=[...button.querySelectorAll('lang,span')].find(el=>el.offsetWidth && el.textContent.trim()) || button;
+                function luminance(color){
+                    const [r,g,b,a=1]=color.match(/[0-9.]+/g).map(Number);
+                    if(a!==1)throw Error('Expected opaque checkout colors');
+                    const linear=[r,g,b].map(channel=>channel/255).map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+                    return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+                }
+                const fg=luminance(getComputedStyle(label).color);
+                const bg=luminance(getComputedStyle(button).backgroundColor);
+                return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+            });
+            console.log('STATE Pay contrast',width,state,ratio);
+            assert.ok(ratio>=4.5);
+        };
+        await page.mouse.move(1,1);
+        await checkContrast('rest');
+        await action.asElement().hover();
+        await checkContrast('hover');
+        await page.mouse.move(1,1);
+        await action.dispose();
         await snap('tools-'+width);
         assert.ok(layout.reachable && layout.clear);
         assert.ok(layout.controls>=1);
