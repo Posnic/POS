@@ -2140,8 +2140,10 @@ const processSale = async (
         result = await salesRepository.createSaleUnique(
           finalSaleData,
           async () => {
-            const pv = context.salesPrefix || 'INV';
-            return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
+            return salesRepository.generateSalesIdForBranch(branchId, {
+              fallbackPrefix: context.salesPrefix ?? 'S',
+              reseed: true,
+            });
           },
           { beforeInsert, reservedSaleId }
         );
