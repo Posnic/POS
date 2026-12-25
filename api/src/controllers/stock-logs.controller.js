@@ -96,7 +96,12 @@ class StockLogController extends BaseController {
       }
 
       const parsedPage = parseInt(page);
+      const search = require('../services/stock-movement-labels').referenceSearch(
+        req,
+        parsedFilters
+      );
       const result = await this.service.getStockLogs(parsedFilters, {
+        ...(search && { referenceSearch: search }),
         movementSort: req.query.movementSort,
         page: parsedPage && parsedPage > 0 ? parsedPage : 1,
         limit: parseInt(limit) || 10,

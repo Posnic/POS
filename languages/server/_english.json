@@ -257,6 +257,9 @@
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Assign suppliers to the products needing stock, then request a fresh review.": [
+    "src/services/ask-posnic-inventory-drafts.service.js"
+  ],
   "At least one branch must be assigned to the user": [
     "src/models/user.model.js"
   ],
@@ -575,6 +578,9 @@
   ],
   "Check the cash received amount.": [
     "src/services/sale.service.js"
+  ],
+  "Check the configured tax before saving.": [
+    "src/repositories/item.repository.js"
   ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
@@ -2082,6 +2088,9 @@
   ],
   "No token provided": [
     "src/routes/auth-utils.routes.js"
+  ],
+  "No top-up is needed for those products after incoming orders are counted.": [
+    "src/services/ask-posnic-inventory-drafts.service.js"
   ],
   "No unprinted KOT sales found for the specified branch.": [
     "src/repositories/sale.repository.js"
