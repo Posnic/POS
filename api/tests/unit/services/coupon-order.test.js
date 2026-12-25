@@ -32,7 +32,13 @@ afterAll(async () => {
   await repl?.stop();
 });
 function submit(reference, fail = false) {
-  const order = { license, branch_id, sales_id: reference, single_use_coupon: String(quote.couponId), coupon_discount: 25 };
+  const order = {
+    license,
+    branch_id,
+    sales_id: reference,
+    single_use_coupon: String(quote.couponId),
+    coupon_discount: 25,
+  };
   return service.commitOrder(db, order, quote, 100, async (session) => {
     const saved = await db.collection('sales').insertOne(order, { session });
     if (fail) throw new Error('Synthetic cancellation');
