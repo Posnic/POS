@@ -795,7 +795,8 @@ describe('Item.LegacyItemModel › class identity', () => {
     // + configured selling units, retained by legacy catalogue reads.
     // Includes branch stock locations and catalogue provenance.
     expect(LegacyItemModel.fields.parcel_charge).toMatchObject({ type: 'Number', select: true });
-    expect(Object.keys(LegacyItemModel.fields)).toHaveLength(89);
+    expect(LegacyItemModel.fields.variant_attributes).toEqual({ type: 'Array', select: true });
+    expect(Object.keys(LegacyItemModel.fields)).toHaveLength(90);
     expect(LegacyItemModel.fields).toEqual(
       expect.objectContaining({
         /* Named as well as counted: a count alone passes if one field is
