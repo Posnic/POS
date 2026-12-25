@@ -157,6 +157,11 @@
     const content = element('div', form);
     const status = element('p', dialog, '', 'lv-status');
     status.setAttribute('role', 'status');
+    status.tabIndex = -1;
+    function showReview() {
+      status.focus({ preventScroll: true });
+      dialog.scrollTop = dialog.scrollHeight;
+    }
     const result = element('div', dialog);
     const actions = element('footer', dialog);
     const preview = button(actions, 'Preview changes', () => review(), true);
@@ -195,6 +200,7 @@
         status.textContent = '';
         if (!r || r.type !== 'success') {
           status.textContent = r?.message || 'Could not confirm the result. Preview again.';
+          showReview();
           return;
         }
         if (branch !== P.local.get('branch_id_set')) {
@@ -254,6 +260,7 @@
         ['Record', 'Issue'],
         data.errors.map((e) => [e.row, e.message]),
       );
+      showReview();
       return true;
     }
     function review() {
@@ -265,7 +272,7 @@
           const count = data.rows.filter((r) => r.kind !== 'skip').length;
           status.textContent =
             count +
-            ' changes · ' +
+            (count === 1 ? ' change · ' : ' changes · ') +
             (rows.length - count) +
             ' unchanged. New items track stock. Blank opening stock starts at zero.';
           pageTable(
@@ -289,8 +296,8 @@
           );
           ready = { rows, token: data.token };
           apply.hidden = !count;
-          apply.textContent = 'Apply ' + count + ' changes';
-          status.scrollIntoView({ block: 'nearest' });
+          apply.textContent = 'Apply ' + count + (count === 1 ? ' change' : ' changes');
+          showReview();
         });
       } catch (e) {
         status.textContent = e.message;
@@ -303,7 +310,9 @@
       request({ mode: 'apply', ...payload }, (data) => {
         if (errors(data)) return;
         status.textContent =
-          data.applied.length + ' changes saved. Reopen the item to see the latest values.';
+          data.applied.length +
+          (data.applied.length === 1 ? ' change saved.' : ' changes saved.') +
+          ' Reopen the item to see the latest values.';
         form.hidden = preview.hidden = true;
         close.focus();
         if (!itemId && P.items?.showDataTablePage) P.items.showDataTablePage();
@@ -361,7 +370,10 @@
       if (link) {
         axis();
         button(axes, 'Add attribute', () => axis());
-      } else first.attributes.forEach(axis);
+      } else {
+        axes.hidden = true;
+        first.attributes.forEach(axis);
+      }
       function addRow() {
         const panel = element('section', list);
         const entry = {

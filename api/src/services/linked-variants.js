@@ -137,10 +137,11 @@ async function flushHistory(repo, collection, filter, context, id, event) {
     );
   }
   // Never acknowledge a newer event that replaced the one we just flushed.
-  await collection.updateOne(
+  const cleared = await collection.updateOne(
     { ...filter, _id: id, 'linked_pending_history.id': event.id },
     { $unset: { linked_pending_history: '' } }
   );
+  if (cleared.matchedCount !== 1) throw new Error('Pending history changed during repair.');
 }
 
 async function applyRow(repo, collection, filter, context, branch, op, groupId) {
@@ -218,7 +219,11 @@ async function execute(repo, body, ctx) {
         break;
       }
     }
-    return { repaired, pending: pending.length - repaired };
+    const remaining = await collection.countDocuments({
+      ...filter,
+      'linked_pending_history.branch': branchId,
+    });
+    return { repaired, pending: remaining };
   }
   if (body.mode === 'export') return exportItems(items, body.item_id);
   if (!['preview', 'apply'].includes(body.mode)) throw new Error('Choose preview or apply.');

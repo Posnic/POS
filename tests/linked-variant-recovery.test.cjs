@@ -29,10 +29,16 @@ function fixture() {
   };
   const collection = {
     findOne: () => ({}),
+    countDocuments: async (filter) =>
+      Number(item.linked_pending_history?.branch === filter['linked_pending_history.branch']),
     find: () => ({ sort: () => ({ toArray: () => [structuredClone(item)] }) }),
     updateOne: async (filter, update) => {
       if (update.$unset) {
         if (state.fail === 'ack') throw Error('crash before acknowledgement');
+        if (state.fail === 'replace') {
+          item.linked_pending_history.id = { value: 'newer' };
+          return { matchedCount: 0 };
+        }
         delete item.linked_pending_history;
       } else {
         assert.equal(filter.available_quantity.$eq, item.available_quantity);
@@ -122,4 +128,17 @@ test('selling price hold after preview and before write blocks changes; expiry p
   assert.equal((await run('preview', rows)).token, null);
   item.selling_price_hold_until = new Date(0);
   assert.ok((await run('preview', rows)).token);
+});
+
+test('a concurrent replacement stays pending and is not counted as repaired', async () => {
+  const { state, item, restart } = fixture();
+  const run = restart();
+  const rows = [{ ...exportRow(item, item), stock: 0 }];
+  const preview = await run('preview', rows);
+  assert.equal((await run('apply', rows, preview.token)).pending, 1);
+  state.fail = 'replace';
+  assert.deepEqual(await restart()('repair'), { repaired: 0, pending: 1 });
+  assert.equal(item.linked_pending_history.id.value, 'newer');
+  assert.equal((await restart()('preview', rows)).pending, 1);
+  assert.equal(state.writes, 1);
 });
