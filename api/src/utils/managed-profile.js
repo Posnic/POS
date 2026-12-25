@@ -7,7 +7,34 @@ const registerLinkId = require('./register-link');
 async function permitted(db, branchId, registerId = null) {
   try {
     const binding = JSON.parse(await fs.readFile(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
-    const policy = binding.devicePolicy;
+    const status = await db
+      .collection('_posnic_sync')
+      .findOne({ _id: '__status' }, { projection: { replicaReady: 1, initialSyncComplete: 1 } });
+    const ready = status?.replicaReady;
+    const original = binding.devicePolicy;
+    let policy = original;
+    if (ready?.revision > original?.revision) {
+      policy = ready.policy;
+      if (
+        ready.baseRevision !== original.revision ||
+        original.mode !== 'selected' ||
+        original.deviceType !== 'connected_desktop' ||
+        original.version !== 1 ||
+        !Number.isSafeInteger(original.revision) ||
+        original.revision < 1 ||
+        !original.offline.length ||
+        !original.offline.every((id) =>
+          require('node:util').isDeepStrictEqual(
+            original.registers.find((row) => row.branchId === id),
+            policy.registers.find((row) => row.branchId === id)
+          )
+        ) ||
+        policy.offline.length - original.offline.length !== ready.revision - original.revision ||
+        !original.offline.every((id) => policy.offline.includes(id)) ||
+        !require('node:util').isDeepStrictEqual(ready.branches, policy.offline)
+      )
+        return false;
+    }
     const branch = String(branchId);
     if (
       binding.managed !== true ||
@@ -30,10 +57,6 @@ async function permitted(db, branchId, registerId = null) {
       )
     )
       return false;
-    const status = await db
-      .collection('_posnic_sync')
-      .findOne({ _id: '__status' }, { projection: { replicaReady: 1, initialSyncComplete: 1 } });
-    const ready = status?.replicaReady;
     return (
       status?.initialSyncComplete === true &&
       ready?.deviceId === binding.deviceId &&

@@ -198,6 +198,7 @@ class SyncAgentManager {
       DEVICE_TOKEN: cfg.deviceToken,
       DEVICE_ID: cfg.deviceId,
       POSNIC_REPLICA_REVISION: cfg.devicePolicy ? String(cfg.devicePolicy.revision) : '',
+      POSNIC_REPLICA_ADDITIONS: cfg.devicePolicy && process.env.POSNIC_MANAGED_PROFILE ? '1' : '',
       STATUS_PORT: String(process.env.SYNC_AGENT_PORT || cfg.statusPort || 5055),
       /*
        * Where this till keeps its uploaded images, so the agent's file lane
