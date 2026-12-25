@@ -6042,6 +6042,15 @@ test('counter product follow-ups refresh a single active item without reusing a 
     await post('ask',{question},{bearer:staffToken,status:403});
 });
 
+test('offline tax corrections give short manual instructions without offering a write',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const question of ['change its tax to 5%','update Coke tax to 5%']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'help');
+    assert.equal(reply.answer,'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.');
+    assert(!reply.proposal&&!reply.action&&!reply.presentation);
+  }
+});
 test('offline item additions and existence questions give a manual path without reading the catalog',async()=>{
   await item('HIDDEN42',{name:'Club Soda'});
   cloud=false;subscriptionState='community';

@@ -2570,6 +2570,20 @@ class AskPosnicController {
             (op.exclusive ? 'exclusive' : 'inclusive') +
             ' tax. ' +
             answer;
+        if (state === 'community' && op?.kind === 'create' && (op.exclusive || op.inclusive))
+          answer =
+            'Nothing was added. In Items, check “' +
+            op.name +
+            '” first. If new, use ' +
+            op.currency +
+            ' ' +
+            op.amount +
+            ' with ' +
+            (op.exclusive ? 'exclusive' : 'inclusive') +
+            ' tax.';
+        if (state === 'community' && op?.kind === 'item_tax')
+          answer =
+            'Nothing changed. Open Inventory → Items.\nEdit the product, choose its tax and save.';
         if (earningsRequest)
           answer =
             'For total sales, check Sales Reports for the period. Net profit accounts for costs and requires financial access. ' +
