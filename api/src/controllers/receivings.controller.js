@@ -854,52 +854,19 @@ class ReceivingsController extends BaseController {
    * PHP: receivingReportTable()
    * Get receiving report table
    */
-  /*
-   * Attach a document to a purchase: the supplier's own PO, an invoice
-   * scan, a delivery note. Owner: "we cant upload any file. supplier po or
-   * some other stuff." Files live under /uploads/attachments (multer wrote
-   * them before this runs); the receiving doc carries the metadata, so the
-   * purchase view can list and open them.
-   */
   async addAttachment(req, res) {
     try {
-      if (!this.checkPermission('receiving', 'write', req.user)) {
+      if (!this.checkPermission('receiving', 'write', req.user))
         return this.error(res, 'Unauthorized', 403);
-      }
-      if (!req.file) {
-        return this.error(res, 'Attach a PDF or an image file.', 400);
-      }
-      const { ObjectId } = require('mongodb');
-      const tenant = require('../utils/record-scope').requestScope(req);
-      const id = String(req.params.id || '');
-      if (!ObjectId.isValid(id)) return this.error(res, 'Purchase not found', 404);
-      const meta = {
-        id: String(new ObjectId()),
-        name: String(req.file.originalname || 'attachment').slice(0, 120),
-        url: '/uploads/attachments/' + req.file.filename,
-        size: req.file.size || 0,
-        type: req.file.mimetype || '',
-        uploaded_by: (req.user && (req.user.username || req.user.email)) || '',
-        date: new Date(),
-      };
-      const r = await req.db
-        .collection('receivings')
-        .updateOne(
-          { _id: new ObjectId(id), ...tenant },
-          { $push: { attachments: meta }, $set: { updated_date: new Date() } }
-        );
-      if (!r.matchedCount) {
-        /* A purchase ORDER id can arrive here too - the one purchases door
-           attaches to either record. */
-        const po = await req.db
-          .collection('purchase_orders')
-          .updateOne({ _id: new ObjectId(id), ...tenant }, { $push: { attachments: meta } });
-        if (!po.matchedCount) return this.error(res, 'Purchase not found', 404);
-      }
+      const documents = require('../services/purchase-documents');
+      const target = await documents.parent(req);
+      if (!target) return this.error(res, 'Purchase not found', 404);
+      const meta = req.file && (await documents.save(req, target));
+      if (!meta)
+        return this.error(res, 'Choose a valid PDF (up to 20 pages) or image within 10 MB.', 400);
       return this.success(res, meta, 'Attached');
     } catch (error) {
-      console.error('Error in addAttachment:', error);
-      return this.error(res, error.message, 500);
+      return this.error(res, 'Could not save document.', error.statusCode || 500);
     }
   }
 
@@ -916,15 +883,14 @@ class ReceivingsController extends BaseController {
       const pull = { $pull: { attachments: { id: attId } }, $set: { updated_date: new Date() } };
       const r = await req.db
         .collection('receivings')
-        .updateOne({ _id: new ObjectId(id), ...tenant }, pull);
+        .updateOne({ _id: new ObjectId(id), ...tenant, 'attachments.id': attId }, pull);
       if (!r.modifiedCount) {
         const po = await req.db
           .collection('purchase_orders')
-          .updateOne({ _id: new ObjectId(id), ...tenant }, pull);
+          .updateOne({ _id: new ObjectId(id), ...tenant, 'attachments.id': attId }, pull);
         if (!r.matchedCount && !po.matchedCount) return this.error(res, 'Purchase not found', 404);
       }
-      /* The file itself stays on disk deliberately: a removed listing must
-         be recoverable by support, and disk is cheaper than a regret. */
+      /* Retain private records for support. Delivery requires the current parent reference. */
       return this.success(res, { removed: attId }, 'Attachment removed');
     } catch (error) {
       console.error('Error in removeAttachment:', error);
