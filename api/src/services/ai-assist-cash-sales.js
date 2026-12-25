@@ -1437,6 +1437,12 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
   return encodeLines(lines);
 }
 
+function requestsSplit(question) {
+  return /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
+    question.trim()
+  );
+}
+
 function billDiscount(question) {
   return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
     question
@@ -1504,10 +1510,7 @@ async function planLines(req, bill, plan) {
 }
 
 async function reviseFromChat(req, question) {
-  const splitRequest =
-    /^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(
-      question.trim()
-    );
+  const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
   // a second bill. Only explicit checkout edits belong to this recovery flow.
   const scoped = /\b(?:bill|sale|checkout|basket|cart)[.!?]?$/i.test(question.trim());
@@ -1560,7 +1563,8 @@ async function reviseFromChat(req, question) {
     };
     return { ...response, conversation_id, ...(item_picker ? { item_picker } : {}) };
   };
-  if (!req.body.conversation_id && !req.body.cart_review) return missingBill();
+  if (!req.body.conversation_id && !req.body.cart_review && !req.body.checkout_draft)
+    return missingBill();
   const cancelSetup =
     /^(?:cancel(?: (?:bill setup|checkout|sale))?|never mind|nevermind)[.!]?$/i.test(
       question.trim()
@@ -1647,10 +1651,28 @@ async function reviseFromChat(req, question) {
     previous?.intent === 'cash_sale_action' &&
     /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
   if (req.body.cart_review && !displayed) fail('Review the current bill before changing it.', 409);
-  const id = displayed?.[1] || prior?.[1];
+  // Every checkout edit requires both permissions, including edits to an
+  // existing review after the outlet administrator changes its settings.
+  const preferences = await authorize(req, true);
+  // A checkout basket has no payment review yet. Reprice the displayed IDs
+  // in this outlet only for a recognised edit. Never revive it from chat text.
+  let id = displayed?.[1] || prior?.[1];
+  let revision = displayed ? Number(displayed[2]) : previous?.revision || 0;
+  if (!displayed && req.body.checkout_draft) {
+    const { branch_id, lines_text } = req.body.checkout_draft;
+    if (
+      (previous && previous.intent !== 'sale_checkout_action') ||
+      branch_id !== String(req.tenantContext.branchId) ||
+      typeof lines_text !== 'string' ||
+      lines_text.length > 8000 ||
+      !lines_text.split('\n').every((line) => /^\d+(?:\.\d+)? x [a-f\d]{24}$/i.test(line))
+    )
+      fail('Review the basket again in the current outlet.', 409);
+    const draft = await prepareReview(req, preferences, lines_text);
+    id = draft.cash_review;
+    revision = draft.revision || 0;
+  }
   if (!id) return missingBill();
-  const preferences = await authorize(req);
-  const revision = displayed ? Number(displayed[2]) : previous.revision || 0;
   const review = await req.db.collection('assist_cash_reviews').findOne({
     _id: new ObjectId(id),
     session: access.session(req),
@@ -2293,6 +2315,8 @@ async function search(req, res) {
   return res.json({ type: 'success', data });
 }
 module.exports = {
+  requestsSplit,
+  billDiscount,
   basketSummary,
   repairStock,
   currentRegister,
