@@ -40957,6 +40957,31 @@ test('reopening catalog costs requires current item permission as well as financ
   assert.equal((await history()).intent,'restricted');
 });
 
+test('catalog photo counts use the question language and Community only guides',async()=>{
+  const prompts=[
+    ['Which products still need pictures?',/missing a product image/,/open a product/],
+    ['¿A cuáles artículos del catálogo les falta foto?',/Productos sin foto · 1/,/abre un producto/],
+    ['Quais itens estão sem foto?',/Produtos sem foto · 1/,/abra um produto/],
+    ['ऐसे कौन से सामान हैं जिनकी कैटलॉग में तस्वीर ही नहीं लगी?',/बिना फ़ोटो वाले उत्पाद · 1/,/उत्पाद खोलकर/],
+    ['கேட்டக்கள்ல புகைப்படமே இல்லாத ஐட்டங்க எந்தே?',/படம் இல்லாத பொருட்கள் · 1/,/பொருளைத் திறந்து/],
+  ];
+  await item('PHOTOLESS');
+  await item('HASIMAGE',{image:'label.png'});
+  for(const [q,words] of prompts) {
+    const reply=await ask(q);
+    assert.match(reply.answer,words,q);
+    assert.deepEqual(reply.presentation.rows.map(r=>r[1]),['PHOTOLESS']);
+  }
+  cloud=false; subscriptionState='community';
+  for(const [q,,words] of prompts) {
+    const reply=await ask(q);
+    assert.match(reply.answer,words,q+' '+reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.equal(reply.cloud_offer,'signup');
+    assert(!reply.presentation&&!reply.action&&!reply.proposal);
+  }
+});
+
 test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,image:'a.jpg'});
@@ -40968,7 +40993,15 @@ test('single missing catalog fields share language and outlet rules with combine
   for(const [field,intent,phrases] of [
     ['COST','missing_purchase_costs',["What products don't have a purchase cost?",'which items have no cost ?','List items missing acquisition prices.']],
     ['PRICE','missing_selling_prices',["Which products don't have a selling price?",'what items are missing their price ?','Show all products that lack retail prices']],
-    ['PHOTO','missing_product_images',["What items don't have a photo?",'which items have no image ?','Show me products that lack pictures.']]
+    ['PHOTO','missing_product_images',[
+      'Which catalog items don’t have a product picture?',
+      'What items in the catalogue still lack photos?',
+      'Which products still need a photo in the system?',
+      'Quais itens do catálogo não têm foto de produto?',
+      '¿Qué artículos del catálogo no tienen foto todavía?',
+      'किन कैटलॉग आइटम में उत्पाद चित्र नहीं है?',
+      'எந்த பொருட்களுக்கு இன்னும் புகைப்படம் இல்லை?',
+      "What items don't have a photo?",'which items have no image ?','Show me products that lack pictures.']]
   ]){
     for(const question of phrases){
       const result=await ask(question);
@@ -40988,7 +41021,10 @@ test('single missing catalog fields share language and outlet rules with combine
       results.push({question,intent,answer:result.answer,rows:exported.rows});
     }
   }
-  for(const question of ['Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){
+  for(const question of ['Which catalog items still lack photos from last week?',
+    '¿Qué productos del catálogo están sin foto en otra tienda?',
+    'Quais itens do catálogo estão sem foto na filial norte?',
+    'Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){
     const result=await ask(question);
     assert.ok(!['incomplete_catalog','missing_purchase_costs','missing_selling_prices','missing_product_images'].includes(result.intent),question);
   }
