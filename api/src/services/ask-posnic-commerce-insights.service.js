@@ -180,7 +180,9 @@ function answer(data, intent, period, question = '') {
   if (['slow_items', 'no_sale_items'].includes(intent))
     return {
       answer: data.count
-        ? `${intent === 'no_sale_items' ? `${data.count} stocked ${data.count === 1 ? 'product' : 'products'} had no recorded sales` : 'The slowest-selling stocked products'} for ${selected}. Showing ${data.rows.length} of ${data.count} eligible products. Quantities follow completed and partially returned sales; inactive and out-of-stock items are excluded.`
+        ? intent === 'no_sale_items'
+          ? `${data.count} stocked ${data.count === 1 ? 'product' : 'products'} had no recorded sales for ${selected}.`
+          : `The slowest-selling stocked products for ${selected}. Showing ${data.rows.length} of ${data.count} eligible products. Quantities follow completed and partially returned sales; inactive and out-of-stock items are excluded.`
         : `No eligible stocked products ${intent === 'no_sale_items' ? 'without recorded sales ' : ''}were found for ${selected}.`,
       metrics: data.rows.map((row) => ({
         label: row.label,
@@ -189,6 +191,9 @@ function answer(data, intent, period, question = '') {
       presentation: {
         version: 1,
         title: intent === 'no_sale_items' ? 'Stock without sales' : 'Slow-moving stock',
+        ...(intent === 'no_sale_items' && data.rows.length < data.count
+          ? { note: `Showing ${data.rows.length} of ${data.count} eligible products.` }
+          : {}),
         columns: ['Product', 'Units sold', 'In stock', 'Unit'],
         itemIds: data.rows.map((row) => row.id),
         rows: data.rows.map((row) => [row.label, row.units, row.stock, row.unit]),

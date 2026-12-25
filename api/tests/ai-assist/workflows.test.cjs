@@ -75441,7 +75441,7 @@ test('daily product questions rank units independently from revenue and keep onl
   const daily=require('../../src/services/ai-assist-daily-measure');
   for(const q of ['Which items sold the most by revenue today?', 'What items sold the most by units today in Outlet 2?',
     'Which products have no stock today?', 'Which products sold nothing today except Pad?',
-    '¿Qué productos no han vendido nada hoy en Madrid?', 'Quais itens estão sem venda hoje e ontem?',
+    '¿Qué productos no han vendido nada hoy en Madrid?', 'Quais itens estão sem venda hoje e ontem?', 'Quais itens sem nenhuma saída hoje?',
     'आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?'])assert.equal(daily.dailyMeasure(q),null,q);
   cloud=false;subscriptionState='community';
   for(const [q] of cases){
@@ -75457,6 +75457,10 @@ test('unsold stock distinguishes Hindi history from today and honours clarificat
   const prior=await item('PRIOR',{available_quantity:12});
   await item('NEVER',{available_quantity:3});
   await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(Date.now()-86400000),items:[{item_id:prior,item_quantity:1}]});
+  const summary=await ask("What's not moving today? Got a list of things with no sales?");
+  assert.equal(summary.intent,'no_sale_items');
+  assert.match(summary.answer,/2 stocked products/);
+  assert.ok(summary.answer.length<100,summary.answer);
   const history=await ask('आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?');
   assert.equal(history.period,'all_time');
   assert.equal(history.scope.from,null);

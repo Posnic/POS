@@ -159,6 +159,8 @@ const products = {
     leader: 'mais vendido|mais vendeu',
     units: 'em quantidade de unidades|em quantidade|em unidades|em termos de quantidade',
     none: 'não tiveram nenhuma venda|não foram vendidos|não venderam nada|sem venda|sem vendas',
+    noMovement: 'sem nenhuma saída',
+    idle: 'tão parados aqui|estão parados aqui',
     stock: 'no estoque|em estoque|têm estoque',
     filler:
       'ei|qual|quais|foi|o|os|que|tá|hein|no final das contas|estão|mas|ainda|lista|liste|pode',
@@ -188,6 +190,11 @@ function productMeasure(roles, locale) {
   if (roles.has('implied'))
     return roles.size === 2 && roles.has('units') ? { intent: 'top_items', locale } : null;
   if (!roles.has('product')) return null;
+  // A stock movement alone is not evidence of a sale.
+  if (roles.has('noMovement') || roles.has('idle'))
+    return roles.size === 3 && roles.has('idle') && roles.has('noMovement')
+      ? { intent: 'no_sale_items', locale }
+      : null;
   if (roles.has('none') && !roles.has('sold') && !roles.has('leader') && !roles.has('units'))
     return { intent: 'no_sale_items', locale };
   if (!roles.has('leader') || !roles.has('units') || roles.has('stock') || roles.has('none'))
