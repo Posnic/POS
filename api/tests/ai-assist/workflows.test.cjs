@@ -17379,6 +17379,10 @@ test('spoken supplier receipts use the outlet calendar without model calls or dr
     {...row,branch_id:otherBranch,item_quantity:900}]);
   for(const [question,period,word] of [
     ['இன்றைக்கு சப்ளையர்கிட்ட இருந்து என்னென்ன ஐட்டம் வந்தது ?', 'today','இன்று'],
+    ['இன்றைக்கு சப்ளையர்ஸ்கிட்ட இருந்து எந்த ஐட்டங்க வந்துச்சு?', 'today','இன்று'],
+    ['நேற்று சப்ளையர்ஸ்கிட்ட இருந்து என்ன சரக்கு வந்தது?', 'yesterday','நேற்று'],
+    ['What came in from suppliers earlier today?', 'today','today'],
+    ['What showed up from our suppliers earlier yesterday?', 'yesterday','yesterday'],
     ['நேற்று சப்ளையரிடமிருந்து என்ன சரக்கு வந்தது?', 'yesterday','நேற்று'],
     ['இன்று சப்ளையர்களிடமிருந்து எந்தப் பொருட்கள் வந்தன?', 'today','இன்று'],
     ['நேற்று சப்ளையர்ல இருந்து எந்த ஐட்டங்கள் வந்துச்சு?', 'yesterday','நேற்று'],
@@ -17401,6 +17405,8 @@ test('spoken supplier receipts use the outlet calendar without model calls or dr
   for(const question of [
     'நாளை சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வரும்?', 'இன்று சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வரவில்லை?',
     'நேற்று குமார் சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வந்தது?', 'இன்று சப்ளையர்கிட்ட இருந்து என்ன சரக்கு வந்தது மதுரையில்?',
+    'What came in from suppliers earlier today at our other store?', 'What came in from suppliers earlier this week?',
+    'இன்று சப்ளையர்ஸ்கிட்ட இருந்து எந்த ஐட்டங்க வரவில்லை?',
     'Fala aí, quais itens chegam dos fornecedores amanhã?', 'Quais itens não chegaram dos fornecedores hoje?',
     'Quais produtos chegaram dos fornecedores hoje em Lisboa?', 'Quais mercadorias foram entregues pelo fornecedor Silva ontem?',
     'Me diga, quais itens chegaram dos fornecedores hoje e quanto pagamos?'
