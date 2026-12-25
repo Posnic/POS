@@ -10,6 +10,11 @@ async function run(){
     const fixture=await require('./shop.cjs').start({restricted});
     let browser,page;
     try{
+        if(process.argv.includes('--receipt-currencies') && !restricted){
+            const grant=await fixture.db.collection('users').updateOne(
+                {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
+            assert.equal(grant.matchedCount,1);
+        }
         const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');
         const denied=process.argv.includes('--line-denied');

@@ -20,6 +20,17 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         customer_name:'Walk-in', customer_phone:'', sales_total:total, items_total:total, number_of_items:1,
         items:[{item_name:'Tea', item_status:'instant', item_quantity:1, item_price:total, total_amount:total}]
     })));
+    const snapshot = () => sales.find({}).sort({_id:1}).toArray();
+    const before = await snapshot();
+    if (user.usertype === 'cashier') {
+        const status = await page.evaluate(async () => {
+            const r = await fetch('/sales/salesReports?branch='+encodeURIComponent(localStorage.getItem('branch_id_set')));
+            return r.status;
+        });
+        assert.equal(status,403);
+        assert.deepEqual(await snapshot(),before);
+        return;
+    }
     const capture = async name => {
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
     };
@@ -41,5 +52,10 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         '#view_salereport > tbody > tr:not(.explode) > td:last-child','currencies');
     await check('instantSalesReports',()=>page.click('#instant-tab-line'),
         '#view_instantreport > tbody > tr > td:last-child','quick-currencies');
-    assert.equal(await sales.countDocuments(),3);
+    const dates = await page.evaluate(()=>[
+        document.querySelector('#view_salereport .export-date').textContent,
+        document.querySelector('#view_instantreport tbody tr td:nth-child(3)').textContent
+    ]);
+    assert.equal(dates[0], dates[1]);
+    assert.deepEqual(await snapshot(),before);
 };

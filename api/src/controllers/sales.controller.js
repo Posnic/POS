@@ -62,7 +62,6 @@ const {
   normalizeRangeDate,
   calculateInstantMetrics,
   normalizeSaleItems,
-  resolveTimeZonePreference,
   parseSalesFilters,
   parseBranchIdsFromRequest,
   formatSaleListEntry,
@@ -1892,6 +1891,20 @@ class SalesController extends BaseController {
     };
   }
 
+  async reportDateSettings(branchId) {
+    try {
+      return await currentConnection(mongoose.connection)
+        .db.collection('branches')
+        .findOne(
+          { _id: branchId },
+          { projection: { client_dateformat: 1, time_zone: 1 } }
+        );
+    } catch (err) {
+      console.warn('Sales report: could not read branch date settings:', err.message);
+      return null;
+    }
+  }
+
   async reportServingMatch(req, branchIds) {
     if (!req.query.serving_period) return [];
     if (branchIds.length !== 1)
@@ -3569,17 +3582,7 @@ class SalesController extends BaseController {
           $or: [{ sales_id: literal }, { invoice_number: literal }, { customer_name: literal }],
         });
       }
-      let branch = null;
-      try {
-        branch = await currentConnection(mongoose.connection)
-          .db.collection('branches')
-          .findOne(
-            { _id: branchObjectIds[0] },
-            { projection: { client_dateformat: 1, time_zone: 1 } }
-          );
-      } catch (err) {
-        console.warn('Sales report: could not read branch date settings:', err.message);
-      }
+      const branch = await this.reportDateSettings(branchObjectIds[0]);
 
       match.$and = [
         ...(match.$and || []),
@@ -3725,21 +3728,12 @@ class SalesController extends BaseController {
       match.$and = [...(match.$and || []), ...(await this.reportServingMatch(req, branchIds))];
 
       const SaleModel = this.model || Sale;
-      const timeZone = resolveTimeZonePreference(req.user);
-      console.log('🕐 instantSalesReports - Resolved timezone:', timeZone);
-      console.log('🕐 instantSalesReports - User timezone sources:', {
-        preferences_time_zone: req.user?.preferences?.time_zone,
-        user_time_zone: req.user?.time_zone,
-        user_timezone: req.user?.timezone,
-        env_timezone: process.env.APP_TIMEZONE,
-      });
+      const branch = await this.reportDateSettings(branchIds[0]);
       const { itemsList, total } = await salesService.getInstantSalesReportsData(
-        { match, page, limit },
+        { match, page, limit, branch },
         { SaleModel }
       );
 
-      // Map to match PHP response format (sales_model.php:2366-2386)
-      // PHP line 2368: isset($doc->string_date) ? $doc->string_date : formatDate($doc->date)
       const list = itemsList.map((doc) => {
         const formattedDate = doc.string_date || formatDate(doc.date);
 

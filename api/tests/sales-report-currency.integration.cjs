@@ -39,6 +39,8 @@ test('detail and instant report projections retain branch-scoped receipt currenc
       const detail = await service.getSalesReportsData(args, models);
       const instant = await service.getInstantSalesReportsData(args, models);
       const expected = seed[3 - page];
+      assert.ok(detail.list[0].string_date);
+      assert.equal(instant.itemsList[0].string_date, detail.list[0].string_date);
       for (const result of [detail, instant]) {
         assert.equal(result.total, 3);
         const rows = result.list || result.itemsList;

@@ -4181,10 +4181,11 @@ module.exports = {
       }
     );
   },
-  getInstantSalesReportsData: async ({ match, page, limit }, { SaleModel } = {}) => {
+  getInstantSalesReportsData: async ({ match, page, limit, branch }, { SaleModel } = {}) => {
     const Model = getModel(SaleModel);
     const skip = (page - 1) * limit;
 
+    const display = require('../utils/date-preference').dateDisplay(branch);
     const itemsPipeline = [
       { $match: match },
       { $unwind: '$items' },
@@ -4200,7 +4201,13 @@ module.exports = {
           currency_code: 1,
           currencyDigits: 1,
           date: 1,
-          string_date: 1,
+          string_date: {
+            $dateToString: {
+              format: display.format,
+              date: { $ifNull: ['$date', '$updated_date'] },
+              timezone: display.timezone,
+            },
+          },
           customer_name: 1,
           user_name: 1,
           item_name: '$items.item_name',
