@@ -75,7 +75,71 @@ async function* itemsWithIncoming(model, cursor) {
   }
 }
 
-async function lowStock(model, { allowEmpty = false } = {}) {
+// A relative request refers to the visible products, never to a fresh
+// outlet-wide list. Qualifiers that could change the order require a new request.
+function reference(question) {
+  const text = require('./ai-assist-request-prefix')
+    .conversationalBody(question)
+    .replace(/^(?:can|could|would) you (?:please )?/, '');
+  const match =
+    /^(?:(?:(?:prepare|create|make|draft) (?:a |the )?(?:purchase orders?|pos?) (?:for |from )?)|(?:reorder|restock|order|replenish) )(?:all (?:of )?)?(?:these|those|them)(?: (?:products|items|skus|ones))?\b(.*)$/.exec(
+      text
+    );
+  return match && { qualified: !!match[1] };
+}
+
+async function fromReport(model, previous, request) {
+  if (request.qualified)
+    return {
+      answer:
+        'Please specify the products, quantities and supplier for that order. I haven’t prepared a draft.',
+    };
+  const branch = String(model.branchId);
+  const low = previous?.intent === 'low_stock' && previous.scope?.branch_id === branch;
+  const balance =
+    ['out_of_stock', 'negative_stock', 'zero_stock'].includes(previous?.intent) &&
+    previous.catalog_branch === branch;
+  const table = previous?.presentation;
+  const ids = low ? previous.stock_item_ids : balance && table?.itemIds;
+  const count = low ? table?.stats?.[0]?.[1] : table?.stockCount;
+  const unavailable = {
+    answer: 'Open a current stock report for this outlet, then ask me to reorder those products.',
+  };
+  if (
+    !Array.isArray(ids) ||
+    !Array.isArray(table?.rows) ||
+    ids.length !== table.rows.length ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !/^[a-f0-9]{24}$/i.test(id))
+  )
+    return unavailable;
+  if (count !== ids.length)
+    return {
+      answer:
+        'The report shows only part of the list. Specify the products to order or request all low-stock products.',
+    };
+  if (!ids.length) return { answer: 'That stock report has no products to reorder.' };
+  const selection = new Map(
+    ids.map((id, index) => {
+      const row = table.rows[index];
+      return [
+        id,
+        { name: row[0], quantity: row[low ? 1 : 2], threshold: low ? row[2] : undefined },
+      ];
+    })
+  );
+  const payload = await lowStock(model, { selection, allowEmpty: true });
+  if (!payload.orders.length)
+    return {
+      answer: payload.skipped_without_supplier.length
+        ? 'Assign suppliers to the products needing stock, then request a fresh review.'
+        : 'No top-up is needed for those products after incoming orders are counted.',
+    };
+  payload.from_stock_report = true;
+  return { payload };
+}
+
+async function lowStock(model, { allowEmpty = false, selection } = {}) {
   requireScope(model);
   const items = await model.getCollection('items');
   const fallback = await outletReorderLevel(model);
@@ -86,7 +150,9 @@ async function lowStock(model, { allowEmpty = false } = {}) {
     .find(
       model.getContextMatch({
         ...activeCatalog(true),
-        $expr: { $lt: [number('$available_quantity'), target] },
+        ...(selection
+          ? { _id: { $in: [...selection.keys()].map((id) => new ObjectId(id)) } }
+          : { $expr: { $lt: [number('$available_quantity'), target] } }),
       }),
       {
         projection: {
@@ -107,9 +173,23 @@ async function lowStock(model, { allowEmpty = false } = {}) {
     .batchSize(100);
   const grouped = new Map(),
     skipped = [];
+  let checked = 0;
+  const stale = 'The stock report changed. Run it again before preparing the order.';
   let totalMinor = 0;
   for await (const { item, onOrder } of itemsWithIncoming(model, cursor)) {
     const stock = Number(item.available_quantity);
+    if (selection) {
+      const row = selection.get(String(item._id));
+      if (
+        !row ||
+        row.name !== item.name ||
+        item.available_quantity == null ||
+        row.quantity !== stock ||
+        (row.threshold !== undefined && row.threshold !== item.target_quantity)
+      )
+        throw new Error(stale);
+      checked++;
+    }
     const quantity = orderQuantity(item.target_quantity - stock - onOrder);
     if (!Number.isFinite(stock) || !Number.isFinite(quantity))
       throw new Error('Check item stock quantities before preparing this draft.');
@@ -143,6 +223,7 @@ async function lowStock(model, { allowEmpty = false } = {}) {
       unit: item.unit || '',
     });
   }
+  if (selection && checked !== selection.size) throw new Error(stale);
   if (!grouped.size && !allowEmpty)
     throw new Error(
       'No tracked low-stock items need an order with an assigned supplier after incoming quantities are included.'
@@ -193,4 +274,4 @@ async function stockCount(model) {
   return { source: 'inventory', scope: 'all', items };
 }
 
-module.exports = { outletReorderLevel, incoming, lowStock, stockCount };
+module.exports = { reference, fromReport, outletReorderLevel, incoming, lowStock, stockCount };

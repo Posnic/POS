@@ -42705,6 +42705,112 @@ test('low stock order quantities follow outlet and item reorder levels',async t=
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),before);
 });
 
+async function reportOrderFixture(t){
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+  const supplier={supplier_id:new ObjectId(),supplier_name:'Fine Drinks',company_price:3.25,track_inventory:true,reorder_point:4};
+  const product=(name,available_quantity,extra)=>item(name.toUpperCase(),{name,...supplier,available_quantity,...extra});
+  const debt=await product('Deficit',-3),empty=await product('Empty',0);
+  await product('Boundary',4);await product('Surplus',7);await product('Hidden',-8,{branch_id:otherBranch});
+  const orders=db.collection('purchase_orders');
+  await orders.insertOne({...scope,status:'partial',items:[{item_id:String(debt),qty_ordered:5,qty_received:3}]});
+  const snapshot=async()=>({
+    items:await db.collection('items').find({}).sort({_id:1}).toArray(),
+    payments:await db.collection('transaction').find({}).sort({_id:1}).toArray(),
+    movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
+  });
+  const follow=async(question,report,client)=>post('ask',{question,conversation_id:report.conversation_id,client});
+  return {orders,debt,empty,snapshot,follow};
+}
+
+test('stock report orders keep product identity, deduct outstanding units and save one approved draft',async t=>{
+  const {orders,debt,snapshot,follow}=await reportOrderFixture(t);
+  const before=await snapshot(),initial=await orders.countDocuments({});
+  const report=await ask('How many products have negative stock?');
+  const review=await follow('Create purchase orders for those products',report,{surface:'mobile'});
+  assert.ok(review.purchase_review,review.answer);
+  assert.deepEqual(review.presentation.rows,[['Fine Drinks','Deficit',5,3.25]]);
+  assert.equal(review.purchase_groups[0].order_total_cents,1625);
+  assert.equal(await orders.countDocuments({}),initial);
+  const body={token:review.purchase_review};
+  const saved=await post('actions/confirm',body);
+  const stored=await orders.findOne({_id:new ObjectId(saved.output.purchase_orders[0].id)});
+  assert.equal(stored.status,'draft');
+  assert.deepEqual(stored.items.map(x=>[String(x.item_id),x.qty_ordered,x.unit_cost]),[[String(debt),5,3.25]]);
+  assert.equal(stored.grand_total,16.25);
+  await post('actions/confirm',body,{status:400});
+  const recovered=await call(assistant+'actions/'+review.purchase_action_id);
+  assert.equal(recovered.status,'completed');
+  assert.equal(String(saved.id),review.purchase_action_id);
+  assert.equal(await orders.countDocuments({}),initial+1);
+  const audits=await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+saved.id});
+  assert.equal(audits,1);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_SCOPED_ORDER)fs.writeFileSync(process.env.ASSIST_SCOPED_ORDER,JSON.stringify({
+    prompt:'Create purchase orders for those products',answer:review.answer,review:review.presentation.rows,
+    before:initial,after:initial+1,stored:stored.items.map(x=>[x.item_name,x.qty_ordered,x.unit_cost]),
+    status:stored.status,total:stored.grand_total,expected:(4-(-3)-(5-3))*3.25,confirmedAudits:audits,
+    reuseStatus:400,recovery:recovered.status,unchanged:Object.keys(after),
+  },null,2));
+});
+
+test('stock report orders stop on stale lists, scoped modifiers, cancellation and changed stock',async t=>{
+  const {orders,empty,follow}=await reportOrderFixture(t);
+  const before=await orders.countDocuments({});
+  const zero=()=>ask('How many items have zero stock?');
+  const invalid=async(report,q)=>{
+    const r=await follow(q,report);
+    assert(!r.purchase_review&&!r.action&&!r.proposal,r.answer);
+    return r.answer;
+  };
+  assert.match(await invalid(await zero(),'Reorder those items except drinks'),/specify/i);
+  assert.match(await invalid(await ask('How many items are exactly at the reorder point?'),'Restock them'),/no top-up/i);
+  assert.match(await invalid(await ask('How to find low stock?'),'Order these'),/current stock report/i);
+  const first=await follow('Reorder those items',await zero());
+  assert.deepEqual(first.presentation.rows,[['Fine Drinks','Empty',4,3.25]]);
+  await post('actions/'+first.purchase_action_id+'/cancel',{token:first.purchase_review});
+  await post('actions/confirm',{token:first.purchase_review},{status:400});
+  const second=await follow('Prepare a purchase order for them',await zero());
+  assert.ok(second.purchase_review,second.answer);
+  const old=await zero();
+  await db.collection('items').updateOne({_id:empty},{$set:{available_quantity:1}});
+  assert.match(await invalid(old,'Restock them'),/changed/i);
+  await post('actions/confirm',{token:second.purchase_review},{status:400});
+  assert.equal(await orders.countDocuments({}),before);
+});
+
+test('stock report orders never substitute a full outlet or trust a caller selection',async t=>{
+  const {orders}=await reportOrderFixture(t);
+  const initial=await orders.countDocuments({});
+  const question='Create purchase orders for those products';
+  const standalone=await post('ask',{question,stock_item_ids:[String(new ObjectId())]});
+  assert(!standalone.purchase_review&&!standalone.action);
+  await db.collection('items').insertMany(Array.from({length:51},(_,i)=>({...scope,name:'Extra '+i,itemid:'EX-'+i,
+    track_inventory:true,available_quantity:-1,reorder_point:1,company_price:1,supplier_name:'Vendor'})));
+  const list=await ask('Show low stock items');
+  assert.equal(list.presentation.rows.length,50);
+  const more=await post('ask',{question,conversation_id:list.conversation_id});
+  assert(!more.purchase_review&&!more.action);
+  assert.match(more.answer,/only part/);
+  const users=db.collection('users'),key={_id:cashier},prior=await users.findOne(key);
+  t.after(()=>users.updateOne(key,{$set:{access:prior.access}}));
+  await users.updateOne(key,{$set:{'access.item.read':true,'access.receiving.write':false}});
+  const staff=await post('ask',{question:'Find products with negative inventory.'},{bearer:staffToken});
+  await post('ask',{question,conversation_id:staff.conversation_id},{bearer:staffToken,status:403});
+  assert.equal(await orders.countDocuments({}),initial);
+});
+
+test('Community directs report reorders to manual review without a live purchase',async()=>{
+  cloud=false;subscriptionState='community';
+  const reply=await ask('Reorder those items');
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/Low Stock.*Restock/);
+  assert.equal(reply.answer.split('\n').length,2);
+  assert(!reply.action&&!reply.purchase_review&&!reply.presentation);
+});
+
 test('bulk replenishment includes every eligible supplier line',async t=>{
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
@@ -42712,6 +42818,8 @@ test('bulk replenishment includes every eligible supplier line',async t=>{
   const supplier=new ObjectId();
   const rows=Array.from({length:503},(_,i)=>({...scope,itemid:'R'+i,name:'Refill '+i,supplier_id:supplier,supplier_name:'Warehouse',track_inventory:true,available_quantity:0,reorder_point:3,company_price:4}));
   await db.collection('items').insertMany(rows);
+  const command=await ask('Order all low-stock items');
+  assert.equal(command.action?.type,'purchase_order',command.answer);
   const question='Create purchase orders for all low-stock products';
   const reply=await ask(question);
   assert.equal(reply.action.type,'purchase_order');

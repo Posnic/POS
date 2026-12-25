@@ -879,6 +879,12 @@ function intentFrom(question) {
     /supplier (?:message|email)|message (?:to|for) (?:the |a |my )?supplier/.test(text)
   )
     return 'supplier_message_action';
+  if (
+    /^(?:order|restock|reorder|replenish) all (?:the )?low[ -]stock (?:products|items|skus)[.!?]*$/.test(
+      text
+    )
+  )
+    return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /purchase order|reorder|\bpo\b/.test(text))
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
