@@ -116,7 +116,7 @@ router.use(protect);
 
 // Legacy branch selection endpoints (require auth but not admin)
 router.get('/userBranchSelection', bindController(userController.userBranchSelection));
-router.post('/offline-branch-request', demoGuard, async (req, res, next) => {
+async function requestOfflineBranch(req, res, next) {
   try {
     if (
       !process.env.POSNIC_MANAGED_PROFILE ||
@@ -138,7 +138,8 @@ router.post('/offline-branch-request', demoGuard, async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
-});
+}
+router.post('/offline-branch-request', demoGuard, requestOfflineBranch);
 router.get('/userDefaultBranchSet', bindController(userController.userDefaultBranchSet));
 router.get('/getUserRegisterList', bindController(userController.getUserRegisterList));
 router
