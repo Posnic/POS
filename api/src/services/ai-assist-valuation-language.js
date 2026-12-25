@@ -166,11 +166,11 @@ function language(question, preference, client) {
         ? 'ta'
         : /\p{Script=Devanagari}/u.test(question)
           ? 'hi'
-          : /\b(?:quantidade mínima|fornecedores|estoque|estoques|custo|custos|preço de venda)\b/iu.test(
+          : /\b(?:do catálogo|sem foto|sem imagem|quais produtos|quais itens|quantidade mínima|fornecedores|estoque|estoques|custo|custos|preço de venda)\b/iu.test(
                 question
               )
             ? 'pt'
-            : /[¿¡]|\b(?:(?:nivel|punto) mínimo de (?:reabasto|reabastecimiento|reposición)|proveedores|recibimos|recibieron|inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(
+            : /[¿¡]|\b(?:(?:nivel|punto) mínimo de (?:reabasto|reabastecimiento|reposición)|del catálogo|sin foto|sin imagen|proveedores|recibimos|recibieron|inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(
                   question
                 )
               ? 'es'

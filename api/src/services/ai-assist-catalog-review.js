@@ -357,14 +357,34 @@ function validGaps(gaps) {
     gaps.fields.every((key) => typeof key === 'string' && Object.hasOwn(gapFields, key))
   );
 }
+// Keep the whole subject and predicate anchored. Dropping a qualifier
+// here would turn a filtered question into an outlet-wide export.
+const missingPhoto = [
+  /^(?:¿?(?:qué|cuáles)|mostrar|listar) (?:productos|artículos)(?: del catálogo)? (?:aún |todavía )?(?:no tienen|están sin|andan sin|sin) (?:una )?(?:fotos?|imágenes|imagen|fotografías?)(?: de producto)?(?: todavía| aún|, pues)?$/u,
+  /^¿?a (?:qué|cuáles) (?:productos|artículos)(?: del catálogo)? les falta (?:la )?(?:foto|imagen|fotografía)$/u,
+  /^(?:quais|mostrar|listar) (?:produtos|itens)(?: do catálogo)? (?:ainda )?(?:não t[eê]m|estão sem|tá sem|sem) (?:uma )?(?:fotos?|imagens|imagem|fotografias?)(?: de produto)?(?:, hein)?$/u,
+  /^(?:कैटलॉग में )?(?:ऐसे )?(?:किन|कौन(?:-कौन)? (?:से|सी)) (?:कैटलॉग )?(?:आइटम(?:्स)?|उत्पाद(?:ों)?|सामान|चीजों) (?:में |पर |की |हैं जिनकी )?(?:अभी तक )?(?:कैटलॉग में )?(?:कोई |उत्पाद )?(?:चित्र|फोटो|तस्वीर)(?: ही)? नहीं (?:है|हैं|लगी|लगा)$/u,
+  /^(?:எந்த|எந்தெந்த) (?:கேட்டலாக் |கேட்டகால் |பட்டியல் )?(?:பொருட்களுக்கு|தயாரிப்புகளுக்கு|சரக்குகளுக்கு|ஐட்டங்களுக்கு) (?:இன்னும் )?(?:தயாரிப்பு )?(?:படம்|படமே|புகைப்படம்|புகைப்படமே) (?:இல்லை|இல்லாம இருக்கு)$/u,
+  /^(?:கேட்டக்கள்ல |கேட்டலாக் பட்டியலில் |பட்டியலில் )?(?:படம்|படமே|புகைப்படம்|புகைப்படமே) இல்லாத (?:பொருட்கள்|தயாரிப்புகள்|ஐட்டங்கள்|ஐட்டங்க) (?:எவை|எந்தே|என்ன)$/u,
+];
+const photoCopy = {
+  en: ['Products without photos', 'In Inventory → Items, open a product to check its photo.'],
+  es: ['Productos sin foto', 'En Inventory → Items, abre un producto para comprobar su foto.'],
+  pt: ['Produtos sem foto', 'Em Inventory → Items, abra um produto para conferir a foto.'],
+  hi: ['बिना फ़ोटो वाले उत्पाद', 'Inventory → Items में उत्पाद खोलकर उसकी फ़ोटो देखें।'],
+  ta: ['படம் இல்லாத பொருட்கள்', 'Inventory → Items இல் பொருளைத் திறந்து படத்தைச் சரிபாருங்கள்.'],
+};
 function parseGaps(question) {
   const text = question
+    .normalize('NFC')
     .toLowerCase()
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/\s*[?.!]+$/, '');
+    .replace(/[?.! ]+$/, '')
+    .replace(/^(?:hi|hello|oi|ei+), /u, '');
+  if (missingPhoto.some((pattern) => pattern.test(text))) return parseFieldList('photo');
   const request =
-    /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:items?|products?|skus?) (?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing)) (.+)$/.exec(
+    /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:catalog(?:ue)? )?(?:items?|products?|skus?) (?:in the catalog(?:ue)? )?(?:still )?(?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing|need)) (.+?)(?: in the (?:system|catalog(?:ue)?))?$/.exec(
       text
     );
   if (!request) return;
@@ -547,6 +567,14 @@ async function fromChat(req, question, preferences, intent) {
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
     if (!reportFields.has(intent) && intent !== 'incomplete_catalog') return null;
+    if (intent === 'missing_product_images' && req.assistAccess.state === 'community') {
+      const [, step] = photoCopy[locale] || photoCopy.en;
+      return saveReply(req, question, {
+        intent: 'help',
+        cloud_offer: 'signup',
+        answer: step + '\n' + require('./ai-assist-inventory-guide').reportLimit(locale),
+      });
+    }
     const { cloudPrompt } = require('./ai-assist-workflows');
     return saveReply(req, question, {
       intent: 'help',
@@ -565,6 +593,11 @@ async function fromChat(req, question, preferences, intent) {
     locale,
     gaps
   );
+  if (intent === 'missing_product_images' && locale !== 'en' && Object.hasOwn(photoCopy, locale)) {
+    const [title] = photoCopy[locale];
+    response.presentation.title = title;
+    response.answer = title + ' · ' + response.presentation.catalogCount;
+  }
   if (intent === 'zero_stock')
     require('./ai-assist-inventory-guide').localizeCount(
       response,
