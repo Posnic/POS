@@ -26800,7 +26800,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|support|transfers\/[a-f0-9]{24}\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|support|(?:physical-stock|transfers)\/[a-f0-9]{24}\/(?:confirm|cancel)|reports\/(?:stock-planning|stock-movements\/verify|tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|cancel|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions(?:\/(?:confirm|[a-f0-9]{24}))?|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -57218,6 +57218,66 @@ test('stock review expiry at the movement boundary when '+stage,async t=>{
   evidence.final=await snapshot();
   assert.deepEqual(evidence.final,stage==='unclaimed'?before:{state:'complete',balance:8,movements:1});
   save();
+});
+
+test('physical stock replies keep damage, loss and counted totals distinct until a decision',async()=>{
+  await setMode('ask');
+  const id=await item('TEA',{name:'Green tea',unit:'packs',available_quantity:10});
+  const balance=async()=>(await db.collection('items').findOne({_id:id})).available_quantity;
+  const logs=()=>db.collection('stocklogs').find({...scope,view_item_id:id}).toArray();
+  const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  for(const [turns,mode,after] of [
+    [['Adjust damaged stock.','2 Green tea'],'damage',8000],
+    [['Record physical inventory counts.','SKU TEA','0'],'count',0],
+    [['Record loss 3','Green tea'],'loss',7000],
+    [['Record damage for SKU TEA','2 packs'],'damage',8000],
+    [['Adjust damaged stock.','2 packs','SKU TEA'],'damage',8000],
+    [['Record physical count for Green tea','12'],'count',12000],
+  ]){
+    let r=await ask(turns[0]);
+    for(const value of turns.slice(1)){
+      assert.ok(r.conversation_id&&!r.stock_review,JSON.stringify(r));
+      r=await next(r,value);
+    }
+    assert.ok(r.stock_review,JSON.stringify(r));
+    assert.equal(r.stock_snapshot.mode,mode);
+    assert.equal(r.stock_snapshot.after,after);
+    assert.equal(r.stock_snapshot.itemId,String(id));
+    const saved=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(r.conversation_id)});
+    const last=saved.messages.at(-1).payload;
+    assert.ok(!last.stock_input&&!last.stock_snapshot&&!last.stock_review);
+    await post('physical-stock/'+r.stock_review+'/cancel');
+  }
+  const stopped=await next(await ask('Record loss 3'),'cancel');
+  assert.match(stopped.answer,/cancelled/i);
+  assert.ok(!(await next(stopped,'Green tea')).stock_review);
+  const expired=await ask('Adjust damaged stock.');
+  await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(expired.conversation_id)},{$set:{'messages.1.payload.stock_input.expires':1}});
+  assert.match((await next(expired,'2 Green tea')).answer,/expired/i);
+  const interrupted=await next(await ask('Record loss 2'),'What are my sales today?');
+  assert.notEqual(interrupted.intent,'physical_stock');
+  assert.ok(!(await next(interrupted,'Green tea')).stock_review);
+  assert.ok(!(await next(await ask('Adjust damaged stock.'),'2 Green tea if available')).stock_review);
+  assert.ok(!(await next(await ask('Record damage for SKU TEA'),'2 kg')).stock_review);
+  assert.equal(await balance(),10);assert.equal((await logs()).length,0);
+  const partial=await ask('Record damage for SKU TEA');
+  await setMode('read');
+  await post('ask',{question:'2',conversation_id:partial.conversation_id},{status:403});
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
+  const single=await ask('Record loss 3');
+  assert.ok(single.stock_form&&!single.conversation_id);
+  assert.equal(await balance(),10);assert.equal((await logs()).length,0);
+});
+
+test('Community stock changes explain access without preparing adjustments',async()=>{
+  cloud=false;
+  const operations=db.collection('inventory_operations'),before=await operations.countDocuments({});
+  const r=await ask('Adjust damaged stock.');
+  assert.equal(r.intent,'help');
+  assert.match(r.answer,/Posnic Cloud.\nNo stock changed/);
+  assert.ok(!r.stock_review&&!r.stock_form);
+  assert.equal(await operations.countDocuments({}),before);
 });
 
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
