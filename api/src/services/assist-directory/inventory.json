@@ -816,6 +816,7 @@
 ["post","/items/demo","post_items_demo"],
 ["get","/items/demo/packs","get_items_demo_packs"],
 ["get","/items/demo/status","get_items_demo_status"],
+["post","/items/linkedVariants","post_items_linkedVariants"],
 ["post","/items/createFamily","post_items_createFamily"],
 ["get","/items/family","get_items_family"],
 ["get","/items/priceGrid","get_items_priceGrid"],
