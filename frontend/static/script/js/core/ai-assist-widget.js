@@ -10813,7 +10813,7 @@ $(function () {
             const checkoutDraft=!cashReview&&draftActions.data('checkoutDraft')||undefined;
             const r=await request('ask',{question,checkout_draft:checkoutDraft,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,basket_selection:basketSelection,stock_selection:stockSelection,movement_item_id:movementItemId,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn||!currentChatSession())return;
             if(checkoutDraft){
-                draftActions.removeData('checkoutDraft');
+                if(!r.checkout_draft_active)draftActions.removeData('checkoutDraft');
                 if(r.cash_review||r.split_amounts)draftActions.remove();
             }
             await refreshOpenReports(r,revision);

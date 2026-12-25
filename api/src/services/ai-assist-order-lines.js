@@ -398,7 +398,15 @@ function cartQuantity(question) {
 function checkoutLines(req, previous) {
   const { branch_id, lines_text } = req.body.checkout_draft;
   if (
-    (previous && previous.intent !== 'sale_checkout_action') ||
+    (previous &&
+      previous.intent !== 'sale_checkout_action' &&
+      !(
+        previous.checkout_draft_active === true &&
+        ['price_estimate', 'item_availability'].includes(previous.intent) &&
+        previous.scope?.branch_id === branch_id &&
+        Array.isArray(previous.basket_context) &&
+        previous.basket_context.map(({ qty, id }) => qty + ' x ' + id).join('\n') === lines_text
+      )) ||
     branch_id !== String(req.tenantContext.branchId) ||
     typeof lines_text !== 'string' ||
     lines_text.length > 8000 ||

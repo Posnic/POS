@@ -1377,6 +1377,9 @@
   "Financial reports require access at the original outlet.": [
     "src/services/ai-assist-tax-statement.js"
   ],
+  "Finish pending history before applying more changes.": [
+    "src/services/linked-variants.js"
+  ],
   "Finish the pending payment correction before closing this register.": [
     "src/repositories/register.repository.js"
   ],
@@ -1758,6 +1761,9 @@
   ],
   "Item read permission is required.": [
     "src/controllers/dashboard.controller.js"
+  ],
+  "Item saved. History pending. Finish history without changing stock again.": [
+    "src/services/linked-variants.js"
   ],
   "Item unavailable at the selected outlet.": [
     "src/repositories/item.repository.js"
@@ -2886,6 +2892,9 @@
   "Run the stock report again with your current access.": [
     "src/routes/ask-posnic.routes.js"
   ],
+  "SKU already in use. Preview again.": [
+    "src/repositories/item.repository.js"
+  ],
   "SSO authentication successful": [
     "src/services/user.service.js"
   ],
@@ -3127,6 +3136,9 @@
   ],
   "Stock reservation could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
+  ],
+  "Stopped. Check this row and preview again. ": [
+    "src/services/linked-variants.js"
   ],
   "Store details not found": [
     "src/models/setting.model.js"
@@ -3984,6 +3996,9 @@
   ],
   "Use an invoice caption of 1 to 1024 characters.": [
     "src/controllers/whatsapp.controller.js"
+  ],
+  "Use an item owned only by this branch.": [
+    "src/services/linked-variants.js"
   ],
   "Use the latest return request in this chat.": [
     "src/services/ai-assist-receipts.js"

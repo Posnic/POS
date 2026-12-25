@@ -150,7 +150,7 @@ async function recover(db, c, id) {
         continue;
       const locked = await registers.updateOne(
         { ...scope(c), _id: registerId, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: operation } }
+        { $currentDate: { updated_date: true }, $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
         // No sale amounts have changed while still in the prepared state.
@@ -166,7 +166,7 @@ async function recover(db, c, id) {
               register_status: 'Opened',
               payment_correction_locks: operation,
             },
-            { $pull: { payment_correction_locks: operation } }
+            { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. A closed shift cannot be rewritten.', 409);
@@ -241,7 +241,7 @@ async function recover(db, c, id) {
         register_status: 'Opened',
         payment_correction_locks: operation,
       },
-      { $pull: { payment_correction_locks: operation } }
+      { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
     );
     await sales.updateOne(
       { ...scope(c), _id: id, 'payment_correction_pending.id': job.id },
