@@ -8,7 +8,6 @@ module.exports=async function saleTools(page,{origin,db}){
     };
     await page.goto(origin+'/public/dashboard.html#/sales/new',{waitUntil:'domcontentloaded'});
     const assist='.sale-header-time #ai-assist-launch';
-    const tools='.sale-header-time #posnic-desktop-fab .fab-btn';
     await page.waitForSelector(assist,{visible:true,timeout:30000});
     await page.waitForFunction(()=>document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length>=2);
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
@@ -20,7 +19,11 @@ module.exports=async function saleTools(page,{origin,db}){
         const layout=await page.evaluate(()=>{
             const total=document.getElementById('sales_new_grand_total').getBoundingClientRect();
             const rects=[...document.querySelectorAll('#ai-assist-launch,#posnic-desktop-fab .fab-btn')].filter(el=>el.offsetWidth);
-            return {amount:document.getElementById('sales_new_grand_total').textContent,
+            return {left:Math.round(total.left),right:Math.round(total.right),
+                clear:total.width>0 && total.left>=0 && total.right<=innerWidth+1 &&
+                    total.bottom<=innerHeight && document.getElementById('sales_new_grand_total')
+                        .contains(document.elementFromPoint(total.x+total.width/2,total.y+total.height/2)),
+                amount:document.getElementById('sales_new_grand_total').textContent,
                 reachable:rects.every(el=>{
                     const r=el.getBoundingClientRect();
                     return r.left>=0 && r.right<=innerWidth+1 && r.height>=44 && r.width>=44 &&
@@ -29,29 +32,37 @@ module.exports=async function saleTools(page,{origin,db}){
         });
         console.log('STATE tools',width,JSON.stringify(layout));
         await snap('tools-'+width);
-        assert.ok(layout.reachable);
+        assert.ok(layout.reachable && layout.clear);
         assert.ok(layout.controls>=1);
         assert.equal(Number(layout.amount),40);
     }
     if(!desktop)await page.setViewport({width:1366,height:768});
-    if(await page.$(tools)){
-        await page.click(tools);
-        await page.waitForSelector('#posnic-desktop-menu',{visible:true,timeout:5000});
-        assert.ok(await page.$eval('#posnic-desktop-menu',el=>{
-            const r=el.getBoundingClientRect();
-            return r.left>=0 && r.right<=innerWidth && el.contains(document.elementFromPoint(r.x+30,r.y+20));
-        }));
-        await page.keyboard.press('Escape');
-    }
+    if(desktop)assert.ok(await page.$eval('#posnic-desktop-fab',el=>el.hidden));
     await page.focus(assist);
     await page.keyboard.press('Enter');
     await page.waitForSelector('#ai-assist-chat',{visible:true,timeout:7000});
     await page.keyboard.press('Escape');
     await page.waitForSelector('#ai-assist-chat',{hidden:true,timeout:7000});
+    if(desktop){
+        await page.focus('#sales_new_item_name');
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#classic-salesperson .seller-trigger.assigned',{visible:true});
+    }
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
     await snap('tools-payment');
     assert.equal(await db.collection('sales').countDocuments(),0);
-    console.log('STATE menu keyboard, tender focus and zero postings');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#tendered_amount',{hidden:true,timeout:6000});
+    await page.evaluate(()=>location.hash='#/dashboard');
+    await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
+    if(desktop){
+        await page.waitForSelector('body > #posnic-desktop-fab .fab-btn',{visible:true,timeout:6000});
+        await page.click('body > #posnic-desktop-fab .fab-btn');
+        await page.waitForSelector('#posnic-desktop-menu',{visible:true,timeout:5000});
+        await page.keyboard.press('Escape');
+    }
+    console.log('STATE menu keyboard, tender focus, controls restored and zero postings');
 };
