@@ -446,6 +446,16 @@
         list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
       }
     }
+    // Treat the former shortcut and the Settings tab as one destination.
+    // Keep the sales permission on the shortcut, even when menu links change.
+    const registerPage = list.get('settings/cashregister');
+    if (PosnicPro.registers?.canShowPane?.() === false) {
+      list.delete('registers');
+      list.delete('settings/cashregister');
+    } else if (registerPage && list.has('registers')) {
+      registerPage.keywords += ' ' + list.get('registers').keywords;
+      list.delete('registers');
+    }
     if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
         PosnicPro.shiftWidget?._setting('sales_team_enable',false)) {
       list.set('settings/salesteamreport',{hash:'settings/salesteamreport',name:'Sales Team monthly report',group:'Reports',keywords:'net sales incentives commissions salesperson CSV'});

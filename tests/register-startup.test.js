@@ -281,3 +281,32 @@ test('login skips a disabled register even with an old open session', () => {
   assert.equal(screen.state.get('cash_register_id'),'');
   assert.equal(screen.state.get('userRegisterStatus'),'Closed');
 });
+
+test('both register links respect the switch, preserve close-out and initialize once', () => {
+  const source = registers.slice(registers.indexOf('    canShowPane: function'), registers.indexOf('    paneInit: function'));
+  const settings = read('modules/js/settings.js');
+  const section = settings.match(/^    openSection: function[\s\S]*?^    },/m)[0];
+  const calls = [];
+  let enabled = false, status = 'Closed';
+  const context = { PosnicPro: {
+    shiftWidget: {_setting: () => enabled}, local: {get: () => status}
+  }, $: selector => ({
+    length: 1, is: () => true, hasClass: () => false, addClass() {}, removeClass() {},
+    css: () => !enabled && selector === '#v-pills-cashregister-tab' ? 'none' : 'block',
+    0: {click() { calls.push(selector); }}
+  }) };
+  vm.runInNewContext('PosnicPro.registers = {' + source + '};', context);
+  vm.runInNewContext('PosnicPro.settings = {' + section + 'restoreCoreTab() {}};', context);
+  for (const open of [context.PosnicPro.registers.showDataTablePage, () => context.PosnicPro.settings.openSection('cashregister')]) {
+    enabled = false;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-general-tab']);
+    status = 'Open';
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+    status = 'Closed';
+    enabled = true;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+  }
+});

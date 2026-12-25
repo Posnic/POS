@@ -50,6 +50,21 @@ test('header search resolves action wording, settings and role changes through t
     input.dispatchEvent(new w.Event('input'));
     return [...d.querySelectorAll('#cmdk-list [role=option]')];
   }
+  const registerMatches = () => matches('till drawer').filter(row => row.textContent.includes('Cash Register'));
+  w.PosnicPro.userACL.sales.read = true;
+  let cashRegister = false;
+  w.PosnicPro.registers = {canShowPane: () => cashRegister};
+  assert.equal(registerMatches().length, 0);
+  w.PosnicPro.palette.close();
+  cashRegister = true;
+  assert.equal(registerMatches().length, 1);
+  w.PosnicPro.palette.close();
+  delete w.PosnicPro.userACL.sales.read;
+  d.getElementById('manage_li_cashregister').hidden = true;
+  assert.equal(registerMatches().length, 0);
+  w.PosnicPro.palette.close();
+  d.getElementById('manage_li_cashregister').hidden = false;
+  delete w.PosnicPro.registers;
   const display = () => matches('second screen').find(row => row.textContent.includes('Customer Display'));
   const previousOpen = w.open;
   let opened;

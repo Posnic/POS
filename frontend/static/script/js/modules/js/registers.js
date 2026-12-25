@@ -2,10 +2,14 @@ PosnicPro.registers = {
     addLineTable: [],
     // Cash Register lives under Config > Modules now (user call): the old
     // #/registers route lands on Config with the Cash Register pane active.
+    canShowPane: function () {
+        // Closing an existing shift must remain possible after switching off.
+        return PosnicPro.shiftWidget._setting('cash_register_enable', true) ||
+            PosnicPro.local.get('userRegisterStatus') === 'Open';
+    },
     showDataTablePage: function () {
-        PosnicPro.settings.showDataTablePage();
-        $('#v-pills-cashregister-tab').click();
-        PosnicPro.registers.paneInit();
+        // Use the same gate and single tab initializer as the Settings link.
+        PosnicPro.settings.openSection('cashregister');
     },
     paneInit: function () {
         if (PosnicPro.sales) PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;

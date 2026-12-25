@@ -60,6 +60,7 @@ PosnicPro.settings = {
         PosnicPro.settings.viewRecycleBinDetails(id);
     },
     openSection: function (key) {
+        if (key === 'cashregister' && !PosnicPro.registers.canShowPane()) key = 'general';
         var teamTab = /^salesteam(report|plans|rules)?$/.exec(key);
         if (teamTab) key = 'salesteam';
         var openWording = key === 'wording';
@@ -104,7 +105,7 @@ PosnicPro.settings = {
         // and silently refused every section switch. Module gating sets
         // INLINE display:none on individual pills; that is the real gate.
         // Messaging must also render its off state when a bookmark targets a hidden pill.
-        if ($pill.length && ($pill.css('display') !== 'none' || key === 'messagingmodule')) { $pill[0].click(); }
+        if ($pill.length && ($pill.css('display') !== 'none' || key === 'messagingmodule' || key === 'cashregister')) { $pill[0].click(); }
         /*
          * The click ASKS Bootstrap to switch panes; this ENFORCES it.
          *
