@@ -592,6 +592,24 @@ PosnicPro = {
             }
         });
     },
+    // Select2 4.0.6 measures the whole dashboard twice per search box on
+    // every selection update. With a selected branch it only needs an em
+    // width. Keep its own sizing for placeholders and interactive search.
+    prepareBranchSearch: function (select) {
+        var widget = $(select).data('select2');
+        var selection = widget && widget.selection;
+        if (!selection || !selection.$search || !selection.resizeSearch || selection.branchSizing) return;
+        var resize = selection.resizeSearch;
+        selection.branchSizing = true;
+        selection.resizeSearch = function () {
+            var input = this.$search[0];
+            if (input && input.getAttribute('placeholder') === '' && !input.value && input !== document.activeElement) {
+                input.style.width = '0.75em';
+                return;
+            }
+            return resize.apply(this, arguments);
+        };
+    },
     setBranchDropdownOption: function (data) {
         PosnicPro.renderBranchSwitcher(data);
         var allbranch = [];
@@ -735,6 +753,9 @@ PosnicPro = {
             var trigger = $('<button type="button">');
             widget.empty().addClass('lf-quick report-options-trigger');
             PosnicPro.listFilter.reportPopup(widget, panel, $(), trigger);
+        });
+        $('.load-branch[multiple], .load-select-branch[multiple]').each(function () {
+            PosnicPro.prepareBranchSearch(this);
         });
         $('.load-branch').html(listBranch);
         $('.load-select-branch').html(branchOption);
