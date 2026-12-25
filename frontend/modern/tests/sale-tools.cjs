@@ -85,11 +85,11 @@ module.exports=async function saleTools(page,{origin,db}){
             console.log('STATE Pay contrast',width,state,ratio);
             assert.ok(ratio>=4.5);
         };
-        await page.mouse.move(1,1);
+        await page.mouse.move(width/2,1);
         await checkContrast('rest');
         await action.asElement().hover();
         await checkContrast('hover');
-        await page.mouse.move(1,1);
+        await page.mouse.move(width/2,1);
         await action.dispose();
         await snap('tools-'+width);
         assert.ok(layout.reachable && layout.clear);
