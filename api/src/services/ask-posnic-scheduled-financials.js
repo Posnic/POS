@@ -128,6 +128,28 @@ function tenderPair(question) {
   if (pair[0] !== pair[1]) return pair;
 }
 const paymentLabels = {
+  es: {
+    today: 'Hoy',
+    yesterday: 'Ayer',
+    title: 'Ventas por forma de pago',
+    method: 'Forma de pago',
+    sales: 'Ventas',
+    share: 'Porcentaje',
+    all: 'Todas las formas',
+    empty: 'No se registraron ventas.',
+    review: 'Comprueba los recibos con formas de pago sin identificar.',
+  },
+  hi: {
+    today: 'आज',
+    yesterday: 'कल',
+    title: 'भुगतान के तरीके के अनुसार बिक्री',
+    method: 'भुगतान का तरीका',
+    sales: 'बिक्री',
+    share: 'हिस्सा',
+    all: 'सभी तरीके',
+    empty: 'कोई बिक्री दर्ज नहीं हुई।',
+    review: 'जिन बिलों का भुगतान तरीका स्पष्ट नहीं है, उन्हें जाँचें।',
+  },
   ta: {
     today: 'இன்று',
     yesterday: 'நேற்று',

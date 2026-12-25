@@ -2254,6 +2254,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
       ],
     };
   }
+  if (
+    kind === 'interpret' &&
+    reportAllowed &&
+    !context.lastReport &&
+    Object.hasOwn(reports, 'salesByTender') &&
+    require('./ai-assist-daily-measure').paymentDayMissing(question)
+  )
+    return {
+      ...chooseWindow(question, { pending_calendar: 'salesByTender' }),
+      answer: 'Para qual dia você quer as vendas por forma de pagamento?',
+      suggestions: ['today', 'yesterday'],
+    };
   // Reuse the payment report's subtotal logic only for standalone, scoped
   // queries. Leave other filters and multiple periods to the planner.
   if (
