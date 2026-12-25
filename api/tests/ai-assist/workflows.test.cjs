@@ -18670,6 +18670,62 @@ test('spoken totals treat payment examples as inclusive only with an explicit wh
   }
 });
 
+test('daily payment groups preserve split amounts, dates, language and outlet boundaries',async()=>{
+  const sales=db.collection('sales');
+  const now=new Date(),previous=new Date(now.getTime()-86400000);
+  const bill=(amount,methods,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date:now,
+    sales_total:amount,items_total:amount,payment_mode:'Cash',multi_payment:methods,currencyCode:'INR',...extra});
+  await sales.insertMany([bill(50,{Cash:10,Card:25,UPI:15}),bill(10,{Cash:10}),
+    bill(35,{Cash:35},{date:previous}),bill(95,{Card:95},{branch_id:otherBranch}),bill(80,{Cash:80},{training:true})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const questions=[
+    ["How did today's sales break down by payment type?",/Sales by payment method/,/each payment method/],
+    ["Show revenue by tender today",/Sales by payment method/,/each payment method/],
+    ['¿Cómo se reparten las ventas de hoy por forma de pago?',/Hoy/,/forma de pago/],
+    ['Pode separar as vendas de hoje por forma de pagamento, por favor?',/Hoje/,/forma de pagamento/],
+    ['आज की बिक्री को भुगतान के तरीके से अलग-अलग बाँटकर दिखाओ?',/आज/,/भुगतान/],
+    ['இன்றைக்கு பணம் செலுத்தும் முறைகள் வாரியாக விற்பனையை பிரித்துக் காட்ட முடியுமா?',/இன்று/,/கட்டண/],
+  ];
+  for(const [q,words] of questions) {
+    const r=await ask(q);
+    assert.equal(r.intent,'payment_mix',q+' '+r.answer);
+    assert.equal(r.period,'today');
+    assert.match(r.answer,words);
+    assert.match(r.answer,/INR 60\.00/);
+    assert.equal(r.link,'#/paymentReport');
+    assert.deepEqual(r.presentation.rows.slice().sort(),[['Card','25.00',41.67],['Cash','20.00',33.33],['UPI','15.00',25]]);
+    assert(!r.action&&!r.proposal);
+    const next=await post('ask',{conversation_id:r.conversation_id,question:'yesterday'});
+    assert.equal(next.intent,'payment_mix',q+' '+next.answer);
+    assert.equal(next.period,'yesterday');
+    assert.deepEqual(next.presentation.rows,[['Cash','35.00',100]]);
+  }
+  const choice=await ask('Como que se dividiu o pagamento do dia entre dinheiro, cartão e tal?');
+  assert.equal(choice.pending_calendar,'salesByTender',choice.answer);
+  assert(!choice.presentation);
+  const chosen=await post('ask',{question:'yesterday',conversation_id:choice.conversation_id});
+  assert.equal(chosen.intent,'payment_mix',chosen.answer);
+  assert.deepEqual(chosen.presentation.rows,[['Cash','35.00',100]]);
+  const named=await ask('இன்றைக்கு கேஷ், கார்டு, யூபிஐலாம் தனித் தனியா எவ்வளவு விற்பனை வந்தது?');
+  assert.equal(named.intent,'payment_mix',named.answer);
+  assert.deepEqual(named.presentation.rows.slice().sort(),[['Card','25.00',41.67],['Cash','20.00',33.33],['UPI','15.00',25]]);
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Sales by payment method today for Sam','Cash split by method today','Sales by tender today excluding cash',
+    'Split payment by method today','Show sales by tender today and yesterday',
+    'Sales by payment method today from 9 to 10','Ventas por forma de pago hoy excepto efectivo',
+    'Vendas por forma de pagamento hoje da filial norte','Show refunds by payment type today',
+    'Split today’s sales by method and category','Show revenue today by payment method in USD'])
+    assert.equal(daily.paymentSelection(q),undefined,q);
+  cloud=false;subscriptionState='community';
+  for(const [q,,step] of questions){
+    const r=await ask(q);
+    assert.match(r.answer,step,q+' '+r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.action&&!r.proposal);
+  }
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('payment breakdown reconciles rupee aliases across split tenders',async()=>{
   const sales=db.collection('sales');
   const bill=(amount,methods,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
