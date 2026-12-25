@@ -20,8 +20,8 @@ describe('completed sale benefits', () => {
   afterEach(() => jest.restoreAllMocks());
 
   test('concurrent walk-ins read once per checkout and cashback receives the saved bill', async () => {
-    read.mockImplementation(async id => ({ _id: id, sales_total: 50 }));
-    await Promise.all(['a', 'b'].map(_id => controller.applySaleBenefits({}, { _id })));
+    read.mockImplementation(async (id) => ({ _id: id, sales_total: 50 }));
+    await Promise.all(['a', 'b'].map((_id) => controller.applySaleBenefits({}, { _id })));
     expect(read).toHaveBeenCalledTimes(2);
     expect(issue).toHaveBeenCalledTimes(2);
     expect(issue.mock.calls.map(([sale]) => sale._id).sort()).toEqual(['a', 'b']);
@@ -31,7 +31,8 @@ describe('completed sale benefits', () => {
 
   test('customer sale reloads after earning and applying a coupon before cashback', async () => {
     const row = { _id: 'a', customer_id: 'c', sales_total: 50 };
-    read.mockResolvedValueOnce(row)
+    read
+      .mockResolvedValueOnce(row)
       .mockResolvedValueOnce({ ...row, coupon_code: 'SAVE', coupon_discount_value: 5 })
       .mockResolvedValueOnce({ ...row, status: SALE_STATUS.CANCELLED });
     const result = { _id: 'a' };
@@ -44,7 +45,9 @@ describe('completed sale benefits', () => {
 
   test('walk-in coupon and cancellation still use fresh reads', async () => {
     const row = { _id: 'x', coupon_code: 'FIVE', coupon_discount_value: 5 };
-    read.mockResolvedValueOnce(row).mockResolvedValueOnce(row)
+    read
+      .mockResolvedValueOnce(row)
+      .mockResolvedValueOnce(row)
       .mockResolvedValueOnce({ ...row, status: SALE_STATUS.CANCELLED });
     await controller.applySaleBenefits({}, { sales_id: 'x' });
     expect(apply).toHaveBeenCalledTimes(1);
