@@ -23,11 +23,16 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
     const snapshot = () => sales.find({}).sort({_id:1}).toArray();
     const before = await snapshot();
     if (user.usertype === 'cashier') {
-        const status = await page.evaluate(async () => {
-            const r = await fetch('/sales/salesReports?branch='+encodeURIComponent(localStorage.getItem('branch_id_set')));
-            return r.status;
-        });
-        assert.equal(status,403);
+        const statuses = await page.evaluate(async branch => {
+            const date = new Date().toISOString().slice(0,10);
+            const query = new URLSearchParams({branch, starting_date:date, ending_date:date, page:1, limit:5});
+            return Promise.all(['salesReports','instantSalesReports'].map(async route => {
+                const result = await fetch('/sales/'+route+'?'+query);
+                return result.status;
+            }));
+        }, String(branch._id));
+        assert.deepEqual(statuses,[403,403]);
+        console.log('STATE restricted cashier denied both reports');
         assert.deepEqual(await snapshot(),before);
         return;
     }
