@@ -427,6 +427,51 @@ const exactLevels = [
   /^¿?qué (?:productos|artículos) están exactamente en (?:su|el) (?:punto|nivel) de (?:reorden|reposición|pedido)(?: ahora)?$/u,
   /^quais (?:itens|produtos) estão exatamente no (?:nível|ponto) de reposição(?: agora)?$/u,
 ];
+// Minimum quantity may be followed by a comparison instead of preceded
+// by it. Require the entire phrase so filters never silently disappear.
+function minimumLevel(subject) {
+  const pt =
+    /^(?:(?:me )?(?:mostra|mostre|liste|diga) )?(?:quais|os) (?:itens|produtos)(?: estão| tão)?(?: com estoque)? (abaixo da|(?:exatamente )?na) quantidade mínima(?: de reposição)?( ou abaixo)?(?: agora| neste momento| atualmente)?$/u.exec(
+      subject
+    );
+  if (pt) {
+    if (pt[1] === 'abaixo da') return pt[2] ? undefined : { below: true };
+    if (pt[2]) return pt[1] === 'na' ? { below: false } : undefined;
+    return { below: false, exact: true };
+  }
+  const es =
+    /^(?:¿?qué|los) (?:productos|artículos)(?: que)? (?:están|andan|se encuentran)(?: ya)? (en (?:su|el)|(?:en o )?por debajo (?:de su|del)) (?:nivel|punto) mínimo de (?:reabasto|reabastecimiento|reposición)(?: ahora|,? pues)?$/u.exec(
+      subject
+    );
+  if (es)
+    return es[1].startsWith('en o ')
+      ? { below: false }
+      : es[1].startsWith('en ')
+        ? { below: false, exact: true }
+        : { below: true };
+}
+
+function comparisonChoice(question) {
+  // A negated level can mean a missing setting or a comparison. Ask
+  // before selecting any rows, including when a provider is unavailable.
+  const text = question
+    .normalize('NFC')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/\s*[?!.]+$/u, '');
+  if (
+    /^(?:இப்போ |இப்போது |தற்போது )?(?:ரீ-? ?ஆர்டர்|மறு ?ஆர்டர்) (?:லெவல்ல|லெவலில்|நிலையில்) (?:இல்லா|இல்லாத) (?:ஐட்டங்க|ஐட்டங்கள்|பொருட்கள்)(?: எல்லாம்)? (?:என்ன|எவை)$/u.test(
+      text
+    )
+  )
+    return {
+      mode: 'clarification',
+      answer:
+        'மறு ஆர்டர் அளவுக்குக் கீழே உள்ள பொருட்களா, அல்லது அந்த அளவிலும் அதற்குக் கீழேயும் உள்ள பொருட்களா?',
+      suggestions: ['மறு ஆர்டர் அளவுக்குக் கீழே', 'மறு ஆர்டர் அளவில் அல்லது கீழே'],
+    };
+}
+
 function snapshot(question) {
   const count = countRequest(question);
   if (count) return count.report ? undefined : count;
@@ -437,17 +482,24 @@ function snapshot(question) {
     .trim()
     .replace(/[.!?]+$/u, '')
     .replace(/\s+/gu, ' ')
-    .trim();
+    .trim()
+    .replace(/री[- ]ऑर्डर/gu, 'रीऑर्डर');
+  const tamil =
+    /^(?:மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்) (அளவுக்குக் கீழே|அளவில் அல்லது கீழே)(?: உள்ள பொருட்கள்)?$/u.exec(
+      text
+    );
+  if (tamil) return { below: tamil[1] === 'அளவுக்குக் கீழே' };
   const reorder =
     /^(?:अभी |वर्तमान में )?(?:अपने )?(?:नए आदेश के थ्रेशहोल्ड|रीऑर्डर (?:लेवल|पॉइंट)) (पर या उससे नीचे|पर या उसके नीचे|से नीचे|से कम) वाले (?:उत्पाद|आइटम|प्रोडक्ट्स) (?:कौन से हैं|दिखाओ|बताओ)$/u.exec(
       text
     );
   if (reorder) return { below: !reorder[1].includes('या') };
   const hindi =
-    /^(?:अभी )?जिन (?:उत्पादों|आइटम्स|वस्तुओं) का स्टॉक रीऑर्डर (?:लेवल|पॉइंट) (पर या उससे नीचे|से नीचे|से कम) है,? उनकी (?:लिस्ट|सूची) (?:दो|दें|दिखाओ)$/u.exec(
+    /^(?:अभी )?जिन (?:सामान|उत्पादों|आइटम्स|वस्तुओं|चीजों) (?:का|के) स्टॉक (?:कम हो रहे हैं और )?(?:रीऑर्डर (?:लेवल|पॉइंट)|दोबारा मंगाने की सीमा) (पर या (?:उससे )?नीचे|पर|से नीचे|से कम) (?:है|हैं),? उनकी (?:लिस्ट|सूची) (?:दो|दें|दिखाओ|दिखा दो|बताओ)$/u.exec(
       text
     );
-  if (hindi) return { below: !hindi[1].includes('या') };
+  if (hindi)
+    return hindi[1] === 'पर' ? { below: false, exact: true } : { below: !hindi[1].includes('या') };
   const dates = text.match(day) || [];
   if (dates.length > 1) return;
   const subject = text
@@ -457,6 +509,8 @@ function snapshot(question) {
     .trim()
     .replace(opening, '')
     .replace(closing, '');
+  const minimum = minimumLevel(subject);
+  if (minimum) return minimum;
   for (const parse of comparisons) {
     const resolved = parse(subject);
     if (resolved) return resolved;
@@ -494,12 +548,13 @@ const resolve = conversational(snapshot, { report: true });
 function unresolvedThreshold(question) {
   const text = question.normalize('NFC').toLowerCase();
   return (
-    /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|nachbestelllevel|(?:punto|nivel) de (?:reorden|reposición|pedido)|nivel mínimo de reabastecimiento|रीऑर्डर|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(
+    /(?:reorder|restock) (?:point|level|threshold)|minimum stock level|réapprovisionnement|(?:nível|ponto) de reposição|meldebestand|mindestbestand|bestellpunkt|nachbestellgrenze|nachbestellmenge|nachbestelllevel|(?:punto|nivel) de (?:reorden|reposición|pedido)|(?:nivel|punto) mínimo de (?:reabasto|reabastecimiento|reposición)|quantidade mínima|री[- ]?ऑर्डर|दोबारा मंगाने की सीमा|மீண்டும் ஆர்டர்|மறு ?ஆர்டர்|ரீ-? ?ஆர்டர்/u.test(
       text
     ) && !resolve(question)
   );
 }
 module.exports = {
+  comparisonChoice,
   refinement,
   resolveRefinement,
   unresolvedCount,
