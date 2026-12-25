@@ -3847,7 +3847,7 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #sales_new_items_table:has(td[data-cart-label]) { display:block; width:100%; }
     #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(thead,tbody) { display:block; }
     #sales_new #sales_new_items_table:has(td[data-cart-label]) :is(tr.sales_new_class,tr:has(> td[data-cart-label])) {
-        display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,0.8fr) minmax(48px,0.7fr) minmax(46px,0.7fr) minmax(0,1fr);
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,0.7fr) minmax(48px,0.6fr) minmax(46px,0.6fr) minmax(0,1fr);
         grid-template-areas:"item qty qty qty amount" "unit price disc tax actions";
         align-items:center; padding-block:0 !important;
     }
@@ -3864,7 +3864,16 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #sales_new_items_table td[name="addSalesLineItemPrice"] { grid-area:price; }
     #sales_new #sales_new_items_table td[name="addSalesLineItemDiscount"] { grid-area:disc; }
     #sales_new #sales_new_items_table td[name="addSalesLineItemTax"] { grid-area:tax; }
-    #sales_new #sales_new_items_table td[id^="addSalesRemoveLineItem_"] { grid-area:actions; }
+    #sales_new #sales_new_items_table:has(td[data-cart-label]) tr.sales_new_class th {
+        padding:5px 2px !important; align-self:stretch; line-height:1.3;
+    }
+    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] {
+        grid-area:actions; display:flex; align-items:center; justify-content:center; padding:0 !important;
+    }
+    #sales_new #sales_new_items_table tr:has(td[data-cart-label]) td[id^="addSalesRemoveLineItem_"] > a {
+        flex:1 1 0; min-width:0; max-width:48px; margin:0 !important; padding:0 !important; min-height:44px;
+        display:inline-flex; align-items:center; justify-content:center;
+    }
     #sales_new #sales_new_items_table td[data-cart-label] { font-size:13px; text-align:center; }
     #sales_new #sales_new_items_table td[data-cart-label]::before {
         display:block; content:attr(data-cart-label); font-size:12px; font-weight:600;
