@@ -42584,6 +42584,9 @@ test('Community inventory help keeps manual steps short and separate from live f
   cloud=false;subscriptionState='community';
   await item('PRIVATE',{available_quantity:0});
   for(const [question,words] of [
+    ['Quais produtos estão na quantidade mínima ou abaixo agora?',/Compare quantidades/],
+    ['இப்போ ரீஆர்டர் லெவல்ல இல்லா ஐட்டங்க எல்லாம் என்ன?',/Low Stock இல்/],
+    ['Qué productos están por debajo del nivel mínimo de reabasto?',/por debajo del nivel/],
     ['What items have zero stock left right now?',/exactly 0/],
     ['ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',/ठीक 0/],
     ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?',/கொள்முதல்/],
