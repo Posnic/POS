@@ -553,7 +553,8 @@ class ItemRepository extends BaseModel {
    * view reads.
    */
   async logItemChanges(itemRef, oldDoc = {}, newDoc = {}, context = {}, process = 'Edit') {
-    if (!context.linkedHistory) await require('../services/catalogue-sharing').automatic([itemRef._id]);
+    if (!context.linkedHistory)
+      await require('../services/catalogue-sharing').automatic([itemRef._id]);
     const textVal = (v) => (v === undefined || v === null ? '' : String(v).trim());
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -595,9 +596,13 @@ class ItemRepository extends BaseModel {
       for (const row of rows) {
         const id = context.linkedHistory.ids[row.field];
         if (!id) throw new Error('Missing price history reference');
-        await db.collection('price_history').updateOne(
-          { _id: id }, { $setOnInsert: { ...row, license: context.licenseId } }, { upsert: true }
-        );
+        await db
+          .collection('price_history')
+          .updateOne(
+            { _id: id },
+            { $setOnInsert: { ...row, license: context.licenseId } },
+            { upsert: true }
+          );
       }
     } else await db.collection('price_history').insertMany(rows);
     return rows.length;
@@ -2100,7 +2105,9 @@ class ItemRepository extends BaseModel {
         sort_order: parseInt(data.position, 10) || 0,
         description: (data.description || '').trim(),
         track_inventory:
-          !id && !context.linkedImport && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
+          !id &&
+          !context.linkedImport &&
+          ['always_available', 'track_quantities'].includes(branch.item_stock_default)
             ? branch.item_stock_default === 'track_quantities'
             : Boolean(data.inventory),
         ecommerce: Boolean(data.ecommerce),

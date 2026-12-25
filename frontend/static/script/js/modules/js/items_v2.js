@@ -103,7 +103,7 @@
             combinations.hidden = !editing || !savedItemId || busy;
             combinations.onclick = function () {
                 if (savedBranch === P.local.get('branch_id_set')) P.linkedVariants.open(savedItemId);
-                else fail('Branch changed. Open this item again.');
+                else fail(P.i18n.t('lang_iv2_edit_branch_changed', 'The active branch changed. Open the item again before editing.'));
             };
         }
         var dishChoice = document.querySelector('#items_v2 input[name="iv2-kind"][value="dish"]');

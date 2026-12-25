@@ -108,7 +108,12 @@
       .filter((m) => m.field)
       .map((m) => (m.field === 'attribute' ? 'attr:' + m.axis.trim().toLowerCase() : m.field));
     if (new Set(targets).size !== targets.length || targets.includes('attr:'))
-      throw Error('Choose each field once and name every attribute.');
+      throw Error(
+        P.i18n.t(
+          'lang_lv_choose_each_field_once_and_name_every_attr',
+          'Choose each field once and name every attribute.',
+        ),
+      );
     return records.map((record) => {
       const row = { attributes: [] };
       mapping.forEach(({ field, axis }, i) => {
@@ -147,12 +152,18 @@
   function open(itemId) {
     const branch = P.local.get('branch_id_set');
     const dialog = element('dialog', document.body, null, 'linked-variants');
-    dialog.setAttribute('aria-label', 'Linked variants');
+    dialog.setAttribute('aria-label', P.i18n.t('lang_lv_linked_variants', 'Linked variants'));
     const header = element('header', dialog);
-    element('h3', header, itemId ? 'Add combinations' : 'Linked variants');
+    element(
+      'h3',
+      header,
+      itemId
+        ? P.i18n.t('lang_lv_add_combinations', 'Add combinations')
+        : P.i18n.t('lang_lv_linked_variants', 'Linked variants'),
+    );
     let pending = false,
       ready = null;
-    const close = button(header, 'Close', () => dialog.close());
+    const close = button(header, P.i18n.t('lang_close', 'Close'), () => dialog.close());
     const form = element('fieldset', dialog);
     const content = element('div', form);
     const status = element('p', dialog, '', 'lv-status');
@@ -164,8 +175,18 @@
     }
     const result = element('div', dialog);
     const actions = element('footer', dialog);
-    const preview = button(actions, 'Preview changes', () => review(), true);
-    const apply = button(actions, 'Apply changes', () => commit(), true);
+    const preview = button(
+      actions,
+      P.i18n.t('lang_lv_preview_changes', 'Preview changes'),
+      () => review(),
+      true,
+    );
+    const apply = button(
+      actions,
+      P.i18n.t('lang_lv_apply_changes', 'Apply changes'),
+      () => commit(),
+      true,
+    );
     apply.hidden = true;
     preview.disabled = true;
     function reset() {
@@ -187,24 +208,38 @@
     function request(body, done) {
       if (pending) return;
       if (branch !== P.local.get('branch_id_set')) {
-        status.textContent = 'Branch changed. Reopen linked variants.';
+        status.textContent = P.i18n.t(
+          'lang_lv_branch_changed_reopen_linked_variants',
+          'Branch changed. Reopen linked variants.',
+        );
         return;
       }
       pending = true;
       close.disabled = form.disabled = apply.disabled = preview.disabled = true;
-      status.textContent = 'Checking the active branch…';
+      status.textContent = P.i18n.t(
+        'lang_lv_checking_the_active_branch',
+        'Checking the active branch…',
+      );
       function finish(r) {
         pending = false;
         close.disabled = form.disabled = apply.disabled = false;
         preview.disabled = !collect;
         status.textContent = '';
         if (!r || r.type !== 'success') {
-          status.textContent = r?.message || 'Could not confirm the result. Preview again.';
+          status.textContent =
+            r?.message ||
+            P.i18n.t(
+              'lang_lv_could_not_confirm_the_result_preview_again',
+              'Could not confirm the result. Preview again.',
+            );
           showReview();
           return;
         }
         if (branch !== P.local.get('branch_id_set')) {
-          status.textContent = 'Branch changed. Reopen linked variants.';
+          status.textContent = P.i18n.t(
+            'lang_lv_branch_changed_reopen_linked_variants',
+            'Branch changed. Reopen linked variants.',
+          );
           return;
         }
         done(r.data);
@@ -231,7 +266,7 @@
         offset += 100;
         next.hidden = offset >= rows.length;
       }
-      const next = button(box, 'Show 100 more', more);
+      const next = button(box, P.i18n.t('lang_lv_show_100_more', 'Show 100 more'), more);
       more();
     }
     function errors(data) {
@@ -239,25 +274,32 @@
       if (data.pending)
         button(
           result,
-          'Finish pending history',
+          P.i18n.t('lang_lv_finish_pending_history', 'Finish pending history'),
           () => {
             reset();
             request({ mode: 'repair' }, (info) => {
-              status.textContent =
-                info.repaired +
-                ' history entries completed. ' +
-                info.pending +
-                ' pending. Preview again to continue.';
+              status.textContent = P.i18n
+                .t(
+                  'lang_lv_history_completed_done_pending_left_previe',
+                  'History completed {done} · Pending {left}. Preview again to continue.',
+                )
+                .replace('{done}', info.repaired)
+                .replace('{left}', info.pending);
             });
           },
           true,
         );
       status.textContent =
-        (data.applied ? data.applied.length + ' confirmed. ' : 'Nothing applied. ') +
-        data.errors.length +
-        ' issue(s) to review.';
+        (data.applied
+          ? P.i18n
+              .t('lang_lv__count_confirmed', '{count} confirmed.')
+              .replace('{count}', data.applied.length) + ' '
+          : P.i18n.t('lang_lv_nothing_applied', 'Nothing applied.')) +
+        P.i18n
+          .t('lang_lv_issues_to_review_count', 'Issues to review {count}')
+          .replace('{count}', data.errors.length);
       pageTable(
-        ['Record', 'Issue'],
+        [P.i18n.t('lang_record', 'Record'), P.i18n.t('lang_lv_issue', 'Issue')],
         data.errors.map((e) => [e.row, e.message]),
       );
       showReview();
@@ -271,22 +313,47 @@
           if (errors(data)) return;
           const count = data.rows.filter((r) => r.kind !== 'skip').length;
           status.textContent =
-            count +
-            (count === 1 ? ' change · ' : ' changes · ') +
-            (rows.length - count) +
-            ' unchanged. New items track stock. Blank opening stock starts at zero.';
+            (count === 1
+              ? P.i18n.t('lang_lv_1_change_n_unchanged', '1 change · {n} unchanged.')
+              : P.i18n.t('lang_lv__count_changes_n_unchanged', '{count} changes · {n} unchanged.')
+            )
+              .replace('{count}', count)
+              .replace('{n}', rows.length - count) +
+            ' ' +
+            P.i18n.t(
+              'lang_lv_new_items_track_stock_blank_opening_stock',
+              'New items track stock. Blank opening stock starts at zero.',
+            );
           pageTable(
-            ['Record', 'Action', 'Product', 'Combination', 'SKU', 'Changes'],
+            [
+              P.i18n.t('lang_record', 'Record'),
+              P.i18n.t('lang_action', 'Action'),
+              P.i18n.t('lang_product', 'Product'),
+              P.i18n.t('lang_lv_combination', 'Combination'),
+              P.i18n.t('lang_sku', 'SKU'),
+              P.i18n.t('lang_changes', 'Changes'),
+            ],
             data.rows.map((r) => [
               r.row,
-              r.kind,
+              {
+                insert: P.i18n.t('lang_lv_insert', 'Insert'),
+                link: P.i18n.t('lang_lv_link', 'Link'),
+                skip: P.i18n.t('lang_skip', 'Skip'),
+                update: P.i18n.t('lang_refresh_title', 'Update'),
+              }[r.kind],
               r.product,
               r.value,
               r.sku,
               r.changes
                 .map(
                   (c) =>
-                    c.field.replaceAll('_', ' ') +
+                    ({
+                      barcode_id: P.i18n.t('lang_barcode_title', 'Barcode'),
+                      selling_price: P.i18n.t('lang_selling_price_2', 'Selling price'),
+                      company_price: P.i18n.t('lang_company_title', 'Cost'),
+                      mrp_price: P.i18n.t('lang_mrp', 'MRP'),
+                      available_quantity: P.i18n.t('lang_stock', 'Stock'),
+                    })[c.field] +
                     ' ' +
                     (c.before === '' ? '' : c.before + ' → ') +
                     c.after,
@@ -296,7 +363,12 @@
           );
           ready = { rows, token: data.token };
           apply.hidden = !count;
-          apply.textContent = 'Apply ' + count + (count === 1 ? ' change' : ' changes');
+          apply.textContent =
+            count === 1
+              ? P.i18n.t('lang_lv_apply_1_change', 'Apply 1 change')
+              : P.i18n
+                  .t('lang_lv_apply_count_changes', 'Apply {count} changes')
+                  .replace('{count}', count);
           showReview();
         });
       } catch (e) {
@@ -310,9 +382,16 @@
       request({ mode: 'apply', ...payload }, (data) => {
         if (errors(data)) return;
         status.textContent =
-          data.applied.length +
-          (data.applied.length === 1 ? ' change saved.' : ' changes saved.') +
-          ' Reopen the item to see the latest values.';
+          (data.applied.length === 1
+            ? P.i18n.t('lang_lv_1_change_saved', '1 change saved.')
+            : P.i18n
+                .t('lang_lv__count_changes_saved', '{count} changes saved.')
+                .replace('{count}', data.applied.length)) +
+          ' ' +
+          P.i18n.t(
+            'lang_lv_reopen_the_item_to_see_the_latest_values',
+            'Reopen the item to see the latest values.',
+          );
         form.hidden = preview.hidden = true;
         close.focus();
         if (!itemId && P.items?.showDataTablePage) P.items.showDataTablePage();
@@ -323,15 +402,24 @@
         link = first.action === 'link';
       element('p', content, first.product + ' · ' + first.group_sku);
       if (!first.group_sku) {
-        status.textContent = 'Save a unique SKU before adding combinations.';
+        status.textContent = P.i18n.t(
+          'lang_lv_save_a_unique_sku_before_adding_combinatio',
+          'Save a unique SKU before adding combinations.',
+        );
         return;
       }
       element(
         'p',
         content,
         link
-          ? 'Name each attribute and enter the saved item’s value. Its price, stock and history stay with it.'
-          : 'Enter the new values for each combination. Existing combinations stay unchanged.',
+          ? P.i18n.t(
+              'lang_lv_name_each_attribute_and_enter_the_saved_it',
+              'Name each attribute and enter the saved item’s value. Its price, stock and history stay with it.',
+            )
+          : P.i18n.t(
+              'lang_lv_enter_the_new_values_for_each_combination',
+              'Enter the new values for each combination. Existing combinations stay unchanged.',
+            ),
       );
       const axes = element('div', content),
         list = element('div', content);
@@ -339,24 +427,28 @@
         entries = [];
       function axis(pair) {
         const line = element('div', axes, null, 'lv-grid');
-        const name = input(line, 'Attribute', pair?.axis || '');
+        const name = input(line, P.i18n.t('lang_lv_attribute', 'Attribute'), pair?.axis || '');
         name.readOnly = !link;
-        const original = link ? input(line, 'Saved value') : null;
+        const original = link ? input(line, P.i18n.t('lang_lv_saved_value', 'Saved value')) : null;
         const record = { name, original };
         schema.push(record);
         function add(entry) {
-          const field = input(entry.options, name.value || 'New value');
+          const field = input(
+            entry.options,
+            name.value || P.i18n.t('lang_lv_new_value', 'New value'),
+          );
           entry.attrs.set(record, field);
         }
         record.add = add;
         name.oninput = () =>
           entries.forEach(
             (entry) =>
-              (entry.attrs.get(record).parentNode.firstChild.nodeValue = name.value || 'New value'),
+              (entry.attrs.get(record).parentNode.firstChild.nodeValue =
+                name.value || P.i18n.t('lang_lv_new_value', 'New value')),
           );
         entries.forEach(add);
         if (link)
-          button(line, 'Remove attribute', () => {
+          button(line, P.i18n.t('lang_lv_remove_attribute', 'Remove attribute'), () => {
             schema.splice(schema.indexOf(record), 1);
             line.remove();
             entries.forEach((entry) => {
@@ -369,7 +461,7 @@
       }
       if (link) {
         axis();
-        button(axes, 'Add attribute', () => axis());
+        button(axes, P.i18n.t('lang_lv_add_attribute', 'Add attribute'), () => axis());
       } else {
         axes.hidden = true;
         first.attributes.forEach(axis);
@@ -385,16 +477,16 @@
         schema.forEach((a) => a.add(entry));
         const line = element('div', panel, null, 'lv-grid');
         for (const [k, label] of Object.entries({
-          sku: 'SKU',
-          barcode: 'Barcode',
-          selling_price: 'Selling price',
-          company_price: 'Cost',
-          mrp_price: 'MRP',
-          stock: 'Opening stock',
+          sku: P.i18n.t('lang_sku', 'SKU'),
+          barcode: P.i18n.t('lang_barcode_title', 'Barcode'),
+          selling_price: P.i18n.t('lang_selling_price_2', 'Selling price'),
+          company_price: P.i18n.t('lang_company_title', 'Cost'),
+          mrp_price: P.i18n.t('lang_mrp', 'MRP'),
+          stock: P.i18n.t('lang_opening_stock', 'Opening stock'),
         })) {
           entry.fields[k] = input(line, label);
         }
-        button(panel, 'Remove combination', () => {
+        button(panel, P.i18n.t('lang_lv_remove_combination', 'Remove combination'), () => {
           entries.splice(entries.indexOf(entry), 1);
           panel.remove();
           reset();
@@ -402,9 +494,19 @@
         reset();
       }
       addRow();
-      button(content, 'Add another combination', addRow);
+      button(
+        content,
+        P.i18n.t('lang_lv_add_another_combination', 'Add another combination'),
+        addRow,
+      );
       collect = () => {
-        if (!entries.length || !schema.length) throw Error('Add an attribute and a combination.');
+        if (!entries.length || !schema.length)
+          throw Error(
+            P.i18n.t(
+              'lang_lv_add_an_attribute_and_a_combination',
+              'Add an attribute and a combination.',
+            ),
+          );
         const added = entries.map((entry) => ({
           action: link ? 'create' : 'append',
           group_sku: first.group_sku,
@@ -428,25 +530,34 @@
     element(
       'p',
       content,
-      'Use one row per combination. For create, repeat the first SKU as group_sku. For append, use a saved group member’s SKU. To update, edit an export. Blank values keep existing data. Enter 0 to set zero.',
+      P.i18n.t(
+        'lang_lv_use_one_row_per_combination_for_create_rep',
+        'Use one row per combination. For create, repeat the first SKU as group_sku. For append, use a saved group member’s SKU. To update, edit an export. Blank values keep existing data. Enter 0 to set zero.',
+      ),
     );
     const tools = element('div', content, null, 'lv-tools');
-    button(tools, 'Download example', () =>
+    button(tools, P.i18n.t('lang_lv_download_example', 'Download example'), () =>
       download('variant-example', [
         columns.concat(['attr:Colour', 'attr:Size', 'attr:Fabric']),
         ...example,
       ]),
     );
-    button(tools, 'Export variants', () =>
+    button(tools, P.i18n.t('lang_lv_export_variants', 'Export variants'), () =>
       request({ mode: 'export' }, (data) => {
         if (!data.rows.length) {
-          status.textContent = 'No linked variants in this branch.';
+          status.textContent = P.i18n.t(
+            'lang_lv_no_linked_variants_in_this_branch',
+            'No linked variants in this branch.',
+          );
           return;
         }
         download('linked-variants', matrix(data.rows));
       }),
     );
-    const file = input(content, 'Choose UTF-8 CSV · up to 5,000 rows');
+    const file = input(
+      content,
+      P.i18n.t('lang_lv_choose_utf_8_csv_up_to_5_000_rows', 'Choose UTF-8 CSV · up to 5,000 rows'),
+    );
     file.type = 'file';
     file.accept = '.csv,text/csv';
     const box = element('div', content);
@@ -459,19 +570,30 @@
       const selected = file.files[0];
       if (!selected) return;
       try {
-        if (selected.size > 10 * 1024 * 1024) throw Error('Choose a CSV smaller than 10 MB.');
+        if (selected.size > 10 * 1024 * 1024)
+          throw Error(
+            P.i18n.t('lang_lv_choose_a_csv_smaller_than_10_mb', 'Choose a CSV smaller than 10 MB.'),
+          );
         const bytes = await selected.arrayBuffer();
         if (selected !== file.files[0] || !dialog.open) return;
         const [headers, ...records] = P.parseImportCsv(
           new TextDecoder('utf-8', { fatal: true }).decode(bytes),
         );
         if (!records.length || records.length > 5000 || headers.length > 200)
-          throw Error('Use 1–5,000 rows and at most 200 columns.');
-        element('h4', box, 'Match columns');
+          throw Error(
+            P.i18n.t(
+              'lang_lv_use_1_5_000_rows_and_at_most_200_columns',
+              'Use 1–5,000 rows and at most 200 columns.',
+            ),
+          );
+        element('h4', box, P.i18n.t('lang_lv_match_columns', 'Match columns'));
         element(
           'p',
           box,
-          'Choose Attribute for a custom column and give it a name. Check ignored columns before continuing.',
+          P.i18n.t(
+            'lang_lv_choose_attribute_for_a_custom_column_and_g',
+            'Choose Attribute for a custom column and give it a name. Check ignored columns before continuing.',
+          ),
         );
         const mapping = headers.map((raw, i) => {
           const title = unquote(raw).trim(),
@@ -479,15 +601,29 @@
           const line = element('div', box, null, 'lv-grid');
           element('span', line, title + ' · ' + records[0][i]);
           const select = element('select', line);
-          select.setAttribute('aria-label', 'Map ' + title);
+          select.setAttribute(
+            'aria-label',
+            P.i18n.t('lang_lv_map_column', 'Map {column}').replace('{column}', title),
+          );
           for (const k of ['', 'attribute', ...columns])
-            select.add(new Option(k === 'attribute' ? 'Attribute' : k || 'Ignore', k));
+            select.add(
+              new Option(
+                k === 'attribute'
+                  ? P.i18n.t('lang_lv_attribute', 'Attribute')
+                  : k || P.i18n.t('lang_lv_ignore', 'Ignore'),
+                k,
+              ),
+            );
           select.value = lower.startsWith('attr:')
             ? 'attribute'
             : columns.includes(lower)
               ? lower
               : aliases[lower] || '';
-          const axis = input(line, 'Attribute name', title.replace(/^attr:/i, ''));
+          const axis = input(
+            line,
+            P.i18n.t('lang_lv_attribute_name', 'Attribute name'),
+            title.replace(/^attr:/i, ''),
+          );
           const change = () => {
             axis.parentElement.hidden = select.value !== 'attribute';
             reset();

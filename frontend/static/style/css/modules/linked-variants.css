@@ -57,6 +57,10 @@
   overflow: auto;
   max-height: 45vh;
 }
+.linked-variants .lv-scroll th {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .linked-variants .lv-scroll td {
   min-width: 86px;
   white-space: normal;
