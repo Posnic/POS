@@ -84,19 +84,74 @@ const languages = [
   },
 ];
 
-const lexicons = languages.map(({ locale, ...language }) => {
-  const words = new Map();
-  const starts = new Set();
-  let width = 0;
-  for (const [role, phrases] of Object.entries(language)) {
-    for (const phrase of phrases.normalize('NFC').split('|')) {
-      width = Math.max(width, phrase.split(' ').length);
-      if (role === 'day') starts.add(phrase.split(' ')[0]);
-      words.set(phrase, role);
+// The same day and sales vocabulary can describe a single total or a
+// breakdown. Keep grouping words out of the total and average grammars.
+const breakdowns = {
+  en: {
+    group:
+      'by payment method|by payment type|by payment mode|by method|by tender|by payment methods',
+    split: 'split|break down|breakdown|broken down|break up|separate',
+    plainSales: 'sales|turnover|revenue',
+    paying: 'people been paying|customers been paying',
+    filler:
+      "can you|could you|please|show|show me|give me|how did|how do|how is|how was|how's|how have|how've|were|are|the|our|of|for|me",
+  },
+  es: {
+    group: 'por forma de pago|por método de pago|por tipo de pago|por medio de pago',
+    split: 'distribución|desglose|repartida|dividido|se reparten|se dividen|desglosa',
+    plainSales: 'venta',
+    filler: 'cuál|es|fue|cómo|quedó|la|las|de|el|del|muestra|muéstrame|oye|por favor',
+  },
+  pt: {
+    group:
+      'por forma de pagamento|por método de pagamento|por tipo de pagamento|por meio de pagamento',
+    split: 'divisão|separar|dividir|dividido|divididas|detalhar',
+    amount: 'valor',
+    filler: 'como|foi|ficou|a|o|das|de|as|pode|por favor|mostre|mostrar',
+  },
+  hi: {
+    group:
+      'भुगतान विधि के अनुसार|भुगतान विधियों के अनुसार|पेमेंट के तरीके के हिसाब से|पेमेंट तरीकों में|भुगतान के तरीके से|भुगतान के तरीके के अनुसार',
+    split: 'विभाजित करके|विभाजित|ब्रेकडाउन|बांटकर|बाँटकर|तोड़कर',
+    filler: 'की|को|में|विभिन्न|कैसे|है|दिखाएं|दिखाओ|दिखाइए|अलग-अलग|बताओ',
+  },
+  ta: {
+    group:
+      'பணம் செலுத்தும் முறைகள் வாரியாக|பேமெண்ட் முறை வாரியா|பேமெண்ட் முறையில|கட்டண முறைப்படி|கட்டண முறை வாரியாக|தனித் தனியா|தனித்தனியாக',
+    plainSales: 'விற்பனையை',
+    Cash: 'கேஷ்|ரொக்கம்',
+    Card: 'கார்டு|கார்ட்|அட்டை',
+    UPI: 'யூபிஐ|யூபிஐலாம்|யுபிஐ',
+    split: 'பிரித்துக்|பிரிச்சிருக்கு|பிரேக்டவுன்|பிரித்து',
+    filler:
+      'காட்ட முடியுமா|எப்படி|சொல்லு|காட்டுங்கள்|காட்டு|காட்டவும்|என|எவ்ளோ|ஆச்சு|எவ்வளவு|வந்தது',
+  },
+};
+
+const lexicons = languages
+  .flatMap((base) => [
+    base,
+    {
+      locale: base.locale,
+      day: base.day,
+      sales: base.sales,
+      total: base.total,
+      ...breakdowns[base.locale],
+    },
+  ])
+  .map(({ locale, ...language }) => {
+    const words = new Map();
+    const starts = new Set();
+    let width = 0;
+    for (const [role, phrases] of Object.entries(language)) {
+      for (const phrase of phrases.normalize('NFC').split('|')) {
+        width = Math.max(width, phrase.split(' ').length);
+        if (role === 'day') starts.add(phrase.split(' ')[0]);
+        words.set(phrase, role);
+      }
     }
-  }
-  return { words, width, starts, locale };
-});
+    return { words, width, starts, locale, breakdown: Boolean(language.group) };
+  });
 
 function parseMeasure(question) {
   if (typeof question !== 'string' || !question || question.length > 240) return null;
@@ -108,8 +163,17 @@ function parseMeasure(question) {
     .replaceAll('?', ' ? ')
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
-  const tokens = text.split(/\s+/);
-  for (const { words, width, starts, locale } of lexicons) {
+  // A list ending with “other methods” explicitly requests the whole mix.
+  const inclusive = text.replace(
+    /\b(?:across|between) (?:cash|cards?|upi)(?:\s+(?:cash|cards?|upi))*\s+and other (?:payment )?methods$/u,
+    'by payment method'
+  );
+  const tokens = (
+    inclusive === text
+      ? text
+      : inclusive.replace(/\bcash split by payment method$/, 'sales split by payment method')
+  ).split(/\s+/);
+  for (const { words, width, starts, locale, breakdown } of lexicons) {
     if (!tokens.some((token) => starts.has(token))) continue;
     const roles = new Set();
     let i = 0;
@@ -122,6 +186,20 @@ function parseMeasure(question) {
       i = end;
     }
     if (i !== tokens.length || !roles.delete('day')) continue;
+    if (breakdown) {
+      // A named method alone is a filter, never a request for all tenders.
+      const named = ['Cash', 'Card', 'UPI'].filter((k) => roles.has(k));
+      if (named.length && (locale !== 'ta' || named.length < 2)) continue;
+      if (
+        roles.has('group') &&
+        (roles.has('sales') ||
+          roles.has('plainSales') ||
+          (roles.has('split') &&
+            (roles.has('paying') || roles.has('amount') || roles.has('total'))))
+      )
+        return { intent: 'payment_mix', locale, modes: named };
+      continue;
+    }
     if (
       roles.has('clock') &&
       tokens.includes('yesterday') &&
@@ -219,6 +297,19 @@ const directions = {
   ],
 };
 
+// “Do dia” names a daily report but does not identify the business date.
+function paymentDayMissing(question) {
+  return /^(?:(?:como (?:que )?se dividiu|como ficou|mostre|separe) )?(?:o pagamento|os pagamentos|as vendas) do dia (?:por (?:forma|tipo|método) de pagamento|entre (?:dinheiro|cartão|pix)(?: (?:dinheiro|cartão|pix))* e (?:tal|outros meios|outras formas))$/u.test(
+    question
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/,/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[?!. ]+$/u, '')
+  );
+}
+
 function paymentSelection(question) {
   const parsed = parseMeasure(question);
   if (parsed?.intent === 'payment_mix') return parsed;
@@ -284,8 +375,19 @@ function responseLocale(question, intent, preference) {
 }
 
 function manualMeasure(question, intent, preference) {
-  if (intent === 'payment_mix' && paymentSelection(question)) {
+  const selection = intent === 'payment_mix' && paymentSelection(question);
+  if (selection) {
     const lang = responseLocale(question, intent, preference);
+    if (lang === 'es')
+      return 'Abre Payment Report y elige la fecha.\nConsulta las ventas por forma de pago.';
+    if (lang === 'hi')
+      return 'Payment Report में तारीख चुनें।\nभुगतान के तरीके के अनुसार बिक्री देखें।';
+    if (!selection.modes.length) {
+      if (lang === 'ta')
+        return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nகட்டண முறைப்படி விற்பனையைப் பாருங்கள்.';
+      if (lang === 'en')
+        return 'Open Payment Report and choose the date.\nCheck the sales amount for each payment method.';
+    }
     if (lang === 'ta')
       return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nதேவையான கட்டண முறைகளின் தொகைகளைக் கூட்டவும்.';
     if (lang === 'pt')
@@ -303,6 +405,7 @@ function manualMeasure(question, intent, preference) {
 
 module.exports = {
   sameClock,
+  paymentDayMissing,
   paymentSelection,
   dailyMeasure,
   manualMeasure,
