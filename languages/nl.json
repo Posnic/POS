@@ -5828,5 +5828,6 @@
   "lang_starter_plans": "Startersplannen",
   "lang_automatically_send_whatsapp_receipts_after": "Na betaling automatisch bonnen via WhatsApp versturen",
   "lang_could_not_save_whatsapp_receipt_settings": "Instellingen voor WhatsApp-bonnen konden niet worden opgeslagen.",
-  "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren"
+  "lang_manage_whatsapp_templates": "WhatsApp-sjablonen beheren",
+  "lang_po_converted_copy": "PDF-bestanden tot 20 pagina's. Alleen een geconverteerde kopie wordt bewaard. Bewaar het origineel."
 }
