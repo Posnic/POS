@@ -489,6 +489,8 @@ PosnicPro.salesummaryreport = {
     summaryreportTable: function () {
         var exportTable = $('#sales-summary-export').removeAttr('data-export-include');
         var exportRows = exportTable.children('tbody').empty();
+        $('#sale-summary-line [id^="sale_summary_"]').empty();
+        $('#sale-summary-line .display-currency').hide();
         var request = (exportTable.data('request') || 0) + 1;
         exportTable.data('request', request);
         var BranchId = $(".sale_branch_value").val().toString();
@@ -510,68 +512,54 @@ PosnicPro.salesummaryreport = {
                 loader.find(".loadingSpinner:first").remove();
                 if (exportTable.data('request') !== request) return;
                 if (response.type === 'success') {
-                    var data = response.data;
-                    $('#sale_summary_discounts').html(data.discounts.toFixed(2));
-                    $('#sale_summary_profit').html(data.gross_profit.toFixed(2));
-                    $('#sale_summary_refund').html(data.refunds.toFixed(2));
-                    $('#sale_summary_companyprice').html(data.cogs.toFixed(2));
-
-                    $('#sale_summary_excltaxval').html(data.sales_exclude_tax.toFixed(2));
-                    $('#sale_summary_incltaxval').html(data.sales_include_tax.toFixed(2));
-                    $('#sale_summary_netsale').html(data.net_sales.toFixed(2));
-                    $('#sale_summary_netsaletax').html(data.net_sales_tax.toFixed(2));
-
-                    // Order Type summary (Dine-in vs Take away)
-                    var orderTypeSummary = data.order_type_summary || [];
-                    var dineInTotal = 0, dineInCount = 0;
-                    var takeAwayTotal = 0, takeAwayCount = 0;
-
-                    for (var i = 0; i < orderTypeSummary.length; i++) {
-                        var row = orderTypeSummary[i] || {};
-                        var type = (row.dine_type || '').trim();
-                        var total = parseFloat(row.total_sales || 0) || 0;
-                        var count = parseInt(row.sale_count || 0, 10) || 0;
-
-                        if (type === 'Take away') {
-                            takeAwayTotal += total;
-                            takeAwayCount += count;
-                        } else {
-                            // Treat everything else as Dine-in (default)
-                            dineInTotal += total;
-                            dineInCount += count;
-                        }
-                    }
-
-                    $('#sale_summary_dinein_total').html(dineInTotal.toFixed(2));
-                    $('#sale_summary_dinein_count').html(dineInCount);
-                    $('#sale_summary_takeaway_total').html(takeAwayTotal.toFixed(2));
-                    $('#sale_summary_takeaway_count').html(takeAwayCount);
-
-                    // Respect table order setting: hide Order Type cards when table order is OFF
-                    var tableOptionsEnabled = (PosnicPro.local.get('table_options') === 'enable');
-                    var dineInCard = $('#sale_summary_dinein_total').closest('.card');
-                    var takeAwayCard = $('#sale_summary_takeaway_total').closest('.card');
-                    if (tableOptionsEnabled) {
-                        dineInCard.show();
-                        takeAwayCard.show();
-                    } else {
-                        dineInCard.hide();
-                        takeAwayCard.hide();
-                    }
-                    $('#sale-summary-line .card.bg-primary-rgba').each(function () {
-                        var card = $(this);
-                        if (card.css('display') === 'none') return;
-                        var metric = card.find('.kanban-tag h5').text().trim();
-                        var amount = card.find('.avatar-group h5').text().replace(/\s+/g, ' ').trim();
+                    var groups = response.data.currencyGroups || [response.data];
+                    var tables = PosnicPro.local.get('table_options') === 'enable';
+                    var fields = {
+                        incltaxval: 'sales_include_tax', excltaxval: 'sales_exclude_tax',
+                        netsale: 'net_sales', netsaletax: 'net_sales_tax',
+                        discounts: 'discounts', profit: 'gross_profit', refund: 'refunds', companyprice: 'cogs'
+                    };
+                    function exportValue(label, amount) {
                         var row = $('<tr>').appendTo(exportRows);
-                        $('<td>').text(metric).appendTo(row);
+                        $('<td>').text(label).appendTo(row);
                         $('<td>').text(amount).appendTo(row);
-                        var orders = card.find('h6 span[id]').text();
-                        if (orders) {
-                            var countRow = $('<tr>').appendTo(exportRows);
-                            $('<td>').text(metric + ' orders').appendTo(countRow);
-                            $('<td>').text(orders).appendTo(countRow);
+                    }
+                    function render(id, value, count) {
+                        var target = $('#sale_summary_' + id).empty();
+                        var card = target.closest('.card');
+                        card.find('.display-currency').hide();
+                        if (count) {
+                            card.toggle(tables);
+                            if (!tables) return;
                         }
+                        var label = card.find('.kanban-tag h5').text().trim();
+                        groups.forEach(function (group, index) {
+                            var money = salesReportMoney(group);
+                            var code = money.code || (groups.length > 1 ? '—' : '');
+                            var amount = (code ? code + ' ' : '') + money.format(value(group));
+                            if (index) target.append('<br>');
+                            $('<bdi>').text(amount).appendTo(target);
+                            exportValue(label, amount);
+                        });
+                        if (count) {
+                            var orders = card.find('h6 span[id]');
+                            var total = groups.reduce(function (sum, group) { return sum + count(group); }, 0);
+                            orders.text(total);
+                            exportValue(label + ' ' + card.find('h6 lang').text().trim(), total);
+                        }
+                    }
+                    Object.keys(fields).forEach(function (id) {
+                        render(id, function (group) { return group[fields[id]]; });
+                    });
+                    ['dinein', 'takeaway'].forEach(function (type) {
+                        function sum(group, field) {
+                            return (group.order_type_summary || []).reduce(function (total, row) {
+                                var takeaway = (row.dine_type || '').trim() === 'Take away';
+                                return total + (takeaway === (type === 'takeaway') ? Number(row[field]) || 0 : 0);
+                            }, 0);
+                        }
+                        render(type + '_total', function (group) { return sum(group, 'total_sales'); },
+                            function (group) { return sum(group, 'sale_count'); });
                     });
                     exportTable.attr('data-export-include', '');
                 } else {

@@ -27,6 +27,7 @@ test('detail and instant report projections retain branch-scoped receipt currenc
     await sales.insertMany(
       seed.map((row, i) => ({
         ...row,
+        sales_total: row.items_total,
         branch_id: i === 3 ? new ObjectId() : branch,
         date: new Date(2026, 0, i + 1),
         updated_date: new Date(2026, 0, i + 1),
@@ -34,6 +35,25 @@ test('detail and instant report projections retain branch-scoped receipt currenc
       }))
     );
     const models = { SaleModel: { aggregate: (stages) => sales.aggregate(stages).toArray() } };
+    const summarize = (filter = {}) =>
+      service.getSalesSummaryReportsData({ match: { branch_id: branch, ...filter } }, models);
+    const mixed = await summarize();
+    assert.equal(mixed.sales_include_tax, undefined);
+    assert.deepEqual(
+      mixed.currencyGroups.map((g) => [
+        g.currencyCode,
+        g.currencyDigits,
+        g.sales_include_tax,
+        g.order_type_summary[0].total_sales,
+      ]),
+      [
+        ['EUR', 2, 21, 21],
+        ['JPY', 0, 500, 500],
+        ['KWD', 3, 2.125, 2.125],
+      ]
+    );
+    assert.equal((await summarize({ currencyCode: 'KWD' })).net_sales, 2.125);
+    assert.equal((await summarize({ currencyCode: 'USD' })).sales_include_tax, 0);
     for (const page of [1, 2, 3]) {
       const args = { match: { branch_id: branch }, page, limit: 1 };
       const detail = await service.getSalesReportsData(args, models);
@@ -54,10 +74,31 @@ test('detail and instant report projections retain branch-scoped receipt currenc
         assert.equal(row.items_total ?? row.total_amount, expected.items_total);
       }
     }
+    await sales.insertMany([
+      { branch_id: branch, sales_total: 9 },
+      {
+        branch_id: branch,
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+        dine_type: 'Take away',
+        sales_total: 1.234,
+        tax: 0.111,
+        items_return_total: 0.003,
+        total_companyprice: 0.005,
+      },
+    ]);
+    const groups = (await summarize()).currencyGroups;
+    assert.equal(groups.length, 4);
+    assert.equal(groups.find((g) => !g.currencyCode).sales_include_tax, 9);
+    const kwd = groups.find((g) => g.currencyCode === 'KWD');
+    assert.equal(kwd.gross_profit, 3.24);
+    assert.equal(kwd.order_type_summary.length, 2);
+    assert.equal(kwd.order_type_summary[1].total_sales, 1.234);
   } finally {
     if (previousUri === undefined) delete process.env.MONGODB_URI;
     else process.env.MONGODB_URI = previousUri;
-    if (BaseModel.mongoClient && BaseModel.mongoClient !== client) await BaseModel.mongoClient.close();
+    if (BaseModel.mongoClient && BaseModel.mongoClient !== client)
+      await BaseModel.mongoClient.close();
     await client.close();
     await server.stop();
   }

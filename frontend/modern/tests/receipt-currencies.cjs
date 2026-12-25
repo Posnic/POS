@@ -26,13 +26,13 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         const statuses = await page.evaluate(async branch => {
             const date = new Date().toISOString().slice(0,10);
             const query = new URLSearchParams({branch, starting_date:date, ending_date:date, page:1, limit:5});
-            return Promise.all(['salesReports','instantSalesReports'].map(async route => {
+            return Promise.all(['salesReports','instantSalesReports','salesSummaryReports'].map(async route => {
                 const result = await fetch('/sales/'+route+'?'+query);
                 return result.status;
             }));
         }, String(branch._id));
-        assert.deepEqual(statuses,[403,403]);
-        console.log('STATE restricted cashier denied both reports');
+        assert.deepEqual(statuses,[403,403,403]);
+        console.log('STATE restricted cashier denied all three reports');
         assert.deepEqual(await snapshot(),before);
         return;
     }
@@ -62,5 +62,17 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         document.querySelector('#view_instantreport tbody tr td:nth-child(3)').textContent
     ]);
     assert.equal(dates[0], dates[1]);
+    const summary = page.waitForResponse(r => new URL(r.url()).pathname === '/sales/salesSummaryReports');
+    await page.click('#sale-summary-tab-line');
+    assert.equal((await summary).status(), 200);
+    await page.waitForSelector('#sale_summary_incltaxval bdi', {visible:true});
+    const expected = ['EUR 21.00','JPY 500','KWD 2.125'];
+    const visible = await page.$$eval('#sale_summary_incltaxval bdi', nodes => nodes.map(n => n.textContent));
+    assert.deepEqual(visible,expected);
+    const exported = await page.$$eval('#sales-summary-export tbody td:last-child', nodes => nodes.map(n => n.textContent));
+    assert.deepEqual(exported.slice(0,3),expected);
+    assert.ok(!exported.some(v=>v.includes('523.13')));
+    await capture('summary-currencies');
+    console.log('STATE summary and export',visible);
     assert.deepEqual(await snapshot(),before);
 };

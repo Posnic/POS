@@ -3941,7 +3941,11 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
       { $match: match },
       {
         $group: {
-          _id: null,
+          _id: {
+            currency: { $ifNull: ['$currencyCode', '$currency_code'] },
+            dineType: '$dine_type',
+          },
+          precision: { $max: '$currencyDigits' },
           sales_include_tax: {
             $sum: {
               $toDouble: {
@@ -3980,44 +3984,43 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
           sale_count: { $sum: 1 },
         },
       },
-    ],
-    { SaleModel: Model }
-  );
-
-  // Aggregate order type summary (dine_type)
-  const orderTypeAgg = await salesRepository.aggregate(
-    [
-      { $match: match },
       {
         $group: {
-          _id: '$dine_type',
-          total_sales: {
-            $sum: {
-              $toDouble: {
-                $ifNull: ['$sales_total', { $ifNull: ['$total', 0] }],
-              },
+          _id: '$_id.currency',
+          precision: { $max: '$precision' },
+          sales_include_tax: { $sum: '$sales_include_tax' },
+          total_tax: { $sum: '$total_tax' },
+          total_discount: { $sum: '$total_discount' },
+          total_cogs: { $sum: '$total_cogs' },
+          refunds: { $sum: '$refunds' },
+          orders: {
+            $push: {
+              _id: '$_id.dineType',
+              total_sales: '$sales_include_tax',
+              sale_count: '$sale_count',
             },
           },
-          sale_count: { $sum: 1 },
         },
       },
-      { $sort: { total_sales: -1 } },
+      { $sort: { _id: 1 } },
     ],
     { SaleModel: Model }
   );
 
-  const summary =
-    salesAgg.length > 0
-      ? salesAgg[0]
-      : {
-          sales_include_tax: 0,
-          total_tax: 0,
-          total_discount: 0,
-          total_cogs: 0,
-          refunds: 0,
-          sale_count: 0,
-        };
+  // A till can change currency. Keep unlabelled legacy sales separate and
+  // derive all totals and order counts from the same filtered snapshot.
+  const groups = salesAgg.map(formatSummary);
+  if (groups.length < 2) return groups[0] || formatSummary({});
+  return { currencyGroups: groups };
+};
 
+function formatSummary(summary) {
+  const digits =
+    Number.isInteger(summary.precision) && summary.precision >= 0 && summary.precision <= 4
+      ? summary.precision
+      : 2;
+  const money = (amount) => round2(amount, digits);
+  const orderTypeAgg = (summary.orders || []).sort((a, b) => b.total_sales - a.total_sales);
   const sales_include_tax = summary.sales_include_tax || 0;
   const total_tax = summary.total_tax || 0;
   const sales_exclude_tax = sales_include_tax - total_tax;
@@ -4035,22 +4038,24 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
 
   const order_type_summary = orderTypeAgg.map((item) => ({
     dine_type: item._id || 'Unknown',
-    total_sales: round2(item.total_sales || 0),
+    total_sales: money(item.total_sales || 0),
     sale_count: item.sale_count || 0,
   }));
 
   return {
-    sales_include_tax: round2(sales_include_tax),
-    sales_exclude_tax: round2(sales_exclude_tax),
-    net_sales: round2(net_sales),
-    net_sales_tax: round2(total_tax),
-    discounts: round2(discounts),
-    gross_profit: round2(gross_profit),
-    refunds: round2(refunds),
-    cogs: round2(cogs),
+    currencyCode: summary._id || '',
+    currencyDigits: digits,
+    sales_include_tax: money(sales_include_tax),
+    sales_exclude_tax: money(sales_exclude_tax),
+    net_sales: money(net_sales),
+    net_sales_tax: money(total_tax),
+    discounts: money(discounts),
+    gross_profit: money(gross_profit),
+    refunds: money(refunds),
+    cogs: money(cogs),
     order_type_summary,
   };
-};
+}
 
 module.exports = {
   processSale,
