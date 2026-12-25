@@ -98,13 +98,13 @@ async function paymentGroups(model, range, outletCurrency) {
   return groups;
 }
 
-async function paymentReport(req, model, range, period, question) {
+async function paymentReport(req, model, range, period, question, preference, priorSelection) {
   const { branchId, licenseId } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!branch) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
   const outlet = policy(branch);
   const groups = await paymentGroups(model, range, outlet);
-  return paymentViews(groups, outlet, period, question);
+  return paymentViews(groups, outlet, period, question, preference, priorSelection);
 }
 
 // Sum reconciled tender portions, not receipt totals. A split bill can
@@ -127,8 +127,43 @@ function tenderPair(question) {
   const pair = modes.map((mode) => names[mode]);
   if (pair[0] !== pair[1]) return pair;
 }
-function paymentViews(groups, outlet, period, question = '') {
-  const pair = tenderPair(question);
+const paymentLabels = {
+  ta: {
+    today: 'இன்று',
+    yesterday: 'நேற்று',
+    title: 'கட்டண முறைப்படி விற்பனை',
+    method: 'கட்டண முறை',
+    sales: 'விற்பனை',
+    share: 'பங்கு',
+    all: 'அனைத்து முறைகளும்',
+    empty: 'விற்பனை பதிவாகவில்லை.',
+    review: 'சில பில்களின் கட்டணப் பிரிவு தெளிவாக இல்லை. பில்களைச் சரிபார்க்கவும்.',
+    modes: { Cash: 'ரொக்கம்', Card: 'கார்டு', UPI: 'யூபிஐ' },
+  },
+  pt: {
+    today: 'Hoje',
+    yesterday: 'Ontem',
+    title: 'Vendas por forma de pagamento',
+    method: 'Forma de pagamento',
+    sales: 'Vendas',
+    share: 'Participação',
+    all: 'Todas as formas',
+    empty: 'Nenhuma venda registrada.',
+    review: 'Confira as formas de pagamento não identificadas nos comprovantes.',
+    basis: 'O valor vendido pode diferir do valor recebido.',
+  },
+};
+
+function paymentViews(groups, outlet, period, question = '', preference, priorSelection) {
+  const selection =
+    require('./ai-assist-daily-measure').paymentSelection(question) || priorSelection;
+  const locale = preference && preference !== 'auto' ? preference : selection?.locale;
+  const t =
+    selection &&
+    ['today', 'yesterday'].includes(period) &&
+    Object.hasOwn(paymentLabels, locale) &&
+    paymentLabels[locale];
+  const selected = selection?.modes.length ? selection.modes : tenderPair(question);
   const metrics = [],
     notes = [];
   const views = groups.totals.map((group) => {
@@ -153,9 +188,14 @@ function paymentViews(groups, outlet, period, question = '') {
         new Error('Payment amounts do not reconcile. Check the payment report.'),
         { statusCode: 409 }
       );
-    if (pair && !rows.some(([mode]) => /unallocated|unreconciled/i.test(mode))) {
+    const unclear = rows.some(
+      ([mode]) =>
+        /unallocated|unreconciled/i.test(mode) ||
+        (selection && /^(?:other|unknown|multi(?:ple)?|split)$/i.test(mode))
+    );
+    if (selected && !unclear) {
       const parts = rows.filter(([mode]) =>
-        pair.includes(
+        selected.includes(
           /^(?:(?:debit|credit)[ -]?)?card$/i.test(mode)
             ? 'Card'
             : mode.toUpperCase() === 'UPI'
@@ -170,35 +210,39 @@ function paymentViews(groups, outlet, period, question = '') {
         throw Object.assign(new Error('Payment subtotal exceeds supported precision.'), {
           statusCode: 409,
         });
+      const subtotal = code + ' ' + (sum / scale).toFixed(digits);
       notes.push(
-        pair.join(' + ') +
-          ' combined · ' +
-          code +
-          ' ' +
-          (sum / scale).toFixed(digits) +
-          '. All methods ·'
+        t
+          ? selected.map((mode) => t.modes?.[mode] || mode).join(' + ') +
+              ' · ' +
+              subtotal +
+              '\n' +
+              t.all +
+              ' ·'
+          : selected.join(' + ') + ' combined · ' + subtotal + '. All methods ·'
       );
     }
+    const total = code + ' ' + group.amount.toFixed(digits);
     notes.push(
-      code +
-        ' ' +
-        group.amount.toFixed(digits) +
-        ' across ' +
-        group.bills +
-        (group.bills === 1 ? ' bill.' : ' bills.')
+      t
+        ? (!selected ? t.sales + ' · ' : unclear ? t.all + ' · ' : '') + total
+        : total + ' across ' + group.bills + (group.bills === 1 ? ' bill.' : ' bills.')
     );
-    if (
-      rows.some(([method]) => ['Unallocated after return', 'Unreconciled payment'].includes(method))
-    )
+    if (unclear)
       notes.push(
-        'Some balances could not be assigned to a payment method. Review the affected receipts.'
+        t?.review ||
+          'Some balances could not be assigned to a payment method. Review the affected receipts.'
       );
     metrics.push(...amounts.map((m) => ({ ...m, label: m.label + ' · ' + code })));
     return {
       version: 1,
       currency: code,
-      title: 'Payment breakdown' + (groups.totals.length > 1 ? ' · ' + code : ''),
-      columns: ['Payment method', 'Sales (' + code + ')', 'Share (%)'],
+      title: (t?.title || 'Payment breakdown') + (groups.totals.length > 1 ? ' · ' + code : ''),
+      columns: [
+        t?.method || 'Payment method',
+        (t?.sales || 'Sales') + ' (' + code + ')',
+        (t?.share || 'Share') + ' (%)',
+      ],
       rows,
       paginate: true,
       currencyColumn: 1,
@@ -211,11 +255,20 @@ function paymentViews(groups, outlet, period, question = '') {
   });
   return {
     source: 'Payment report',
+    ...(selection
+      ? { payment_selection: { locale: selection.locale, modes: selection.modes } }
+      : {}),
     link: '#/paymentReport',
     metrics,
-    answer: views.length
-      ? 'Sales by payment method for ' + period.replace(/_/g, ' ') + '. ' + notes.join(' ')
-      : 'No sales were recorded for ' + period.replace(/_/g, ' ') + '.',
+    answer: t
+      ? t[period] +
+        ' · ' +
+        (views.length
+          ? notes.join(' ') + (selection.locale === 'pt' && t.basis ? '\n' + t.basis : '')
+          : t.empty)
+      : views.length
+        ? 'Sales by payment method for ' + period.replace(/_/g, ' ') + '. ' + notes.join(' ')
+        : 'No sales were recorded for ' + period.replace(/_/g, ' ') + '.',
     ...(views.length === 1 ? { presentation: views[0] } : { presentations: views }),
   };
 }

@@ -1025,6 +1025,20 @@ async function read(
             ? currencyFractionDigits(row.currencyCode)
             : precision;
       row.amount = checkedAmount(row.receiptAmount, digits);
+      if (row.allocations) {
+        // One receipt can contribute to several methods. Validate every
+        // portion before sending any export rows to the dashboard.
+        row.allocations = row.allocations.map(({ k, v }) => ({
+          method: String(k || 'Other').trim() || 'Other',
+          amount: checkedAmount(v, digits).toFixed(digits),
+        }));
+        const minor = (amount) => BigInt(amount.replace('.', ''));
+        if (
+          row.allocations.reduce((sum, entry) => sum + minor(entry.amount), 0n) !==
+          minor(row.amount.toFixed(digits))
+        )
+          throw receiptError();
+      }
       delete row.invalidReceipt;
       delete row.receiptAmount;
     }
@@ -1062,7 +1076,13 @@ async function read(
               currencyCode: salesCurrencyGroup('$currencyCode'),
               date: 1,
               amount: 1,
-              items: receiptLines(true),
+              ...(sharedRange.payment_details
+                ? {
+                    allocations: {
+                      $cond: ['$invalidReceipt', [], reportPaymentEntries('$receiptAmount')],
+                    },
+                  }
+                : { items: receiptLines(true) }),
             },
           },
         ],
