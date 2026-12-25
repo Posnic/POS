@@ -502,20 +502,70 @@ function classifyGap(question, intent) {
 }
 
 // A name is data for the customer lookup. It never becomes a database expression.
+// Keep the customer's spelling for lookups and masked disambiguation prompts.
+// Extract the date separately so a translated date never becomes an all-time search.
 function customerInvoices(question) {
-  const period = '(?:today|yesterday|this (?:week|month|year)|last (?:week|month|year))';
   const text = question
     .trim()
     .replace(/[?.!]+$/, '')
-    .replace(new RegExp('\\s+(?:for )?' + period + '$', 'i'), '');
-  const pattern = new RegExp(
-    '^(?:(?:please )?(?:find|show|list|get)(?: me)? )?(?:(?:the|all) )?(?:' +
-      period +
-      "(?:['’]s)? )?(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?) (?:for|from) (?:customer )?(.+)$",
-    'i'
-  );
-  const name = pattern.exec(text)?.[1];
-  return name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? name : null;
+    .replace(/\s+/g, ' ');
+  const result = (name, period) =>
+    name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? { name, period } : null;
+  const romance =
+    /^(?:(?:mu[eé]strame|muestra|mostre|ver|listar) )?(?:(?:las|as|los|os) )?(?:facturas?|faturas?|recibos?) (?:de (ayer|hoy|ontem|hoje) )?(?:del|do|de) (?:cliente )?(.+?)(?: de (ayer|hoy|ontem|hoje))?$/iu.exec(
+      text
+    );
+  if (romance) {
+    if (romance[1] && romance[3]) return null;
+    const day = romance[1] || romance[3];
+    return result(romance[2], day && (/^(ayer|ontem)$/i.test(day) ? 'yesterday' : 'today'));
+  }
+  const hindi =
+    /^(?:(आज|कल) )?(?:ग्राहक )?(.+?) (?:के|की) (?:(आज|कल) (?:के|की) )?(?:बिल|रसीदें?|इनवॉइस)(?: दिखाओ| दिखाएं| दिखाएँ)?$/u.exec(
+      text
+    );
+  if (hindi) {
+    if (hindi[1] && hindi[3]) return null;
+    const day = hindi[1] || hindi[3];
+    return result(hindi[2], day && (day === 'कल' ? 'yesterday' : 'today'));
+  }
+  const romanHindi =
+    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ke|ki) (?:(aaj|kal) (?:ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
+      text
+    );
+  if (romanHindi) {
+    if (romanHindi[1] && romanHindi[3]) return null;
+    const day = romanHindi[1] || romanHindi[3];
+    return result(romanHindi[2], day && (/^kal$/i.test(day) ? 'yesterday' : 'today'));
+  }
+  const tamil =
+    /^(?:(இன்று|இன்றைய|நேற்று|நேற்றைய) )?(.+?) (?:வாடிக்கையாளரின்|அவர்களின்) (?:ரசீதுகளைக்|ரசீதுகளை|ரசீதுகள்|பில்களை|பில்கள்)(?: காட்டு| காட்டுங்கள்)?$/u.exec(
+      text
+    );
+  if (tamil)
+    return result(tamil[2], tamil[1] && (tamil[1].startsWith('நே') ? 'yesterday' : 'today'));
+  const body = text
+    .replace(
+      /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
+      ''
+    )
+    .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
+  const period = '(?:today|yesterday|(?:this|last) (?:week|month|year))';
+  const suffix = new RegExp(' (?:for |from )?(' + period + ')$', 'i').exec(body);
+  const phrase = suffix ? body.slice(0, suffix.index) : body;
+  const prefix = new RegExp('^(' + period + ")(?:['’]s)? ", 'i').exec(phrase);
+  if (prefix && suffix) return null;
+  const rest = prefix ? phrase.slice(prefix[0].length) : phrase;
+  const day = prefix?.[1] || suffix?.[1];
+  const document = '(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?)';
+  const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
+  if (owner) return result(owner[1], day);
+  const target = new RegExp(
+    '^' + document + ' (?:(?:from |for )?(' + period + ') )?(?:for|from) (?:customer )?(.+)$',
+    'iu'
+  ).exec(rest);
+  if (!target || (day && target[1])) return null;
+  return result(target[2], day || target[1]);
 }
 // Parse the boundaries of receipt filters before customer or tender matching.
 // Keep product and customer labels literal, including words like Cash and Card.
