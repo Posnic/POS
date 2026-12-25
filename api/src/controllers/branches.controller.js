@@ -684,6 +684,7 @@ class BranchesController extends BaseController {
         ),
         data: redactBranchSecrets({
           ...result.data,
+          checkout_currency_digits: require('../utils/currency').policy(result.data).currencyDigits,
           ...(req.tenantContext?.licenseId
             ? await require('../services/assist-feature-settings').effective({
                 branchId: resolvedId,

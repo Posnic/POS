@@ -9,8 +9,7 @@
  *    and non decimal value comparision ?"
  *   Error: Total payment (Rs420.00) cannot exceed Pay amount (Rs0.00)
  *
- * It is not decimals. Both sides are already rounded to two places and compared
- * with a 0.01 tolerance, so no float could produce a 420 against a 0.
+ * Both sides use the outlet precision. Rounding cannot explain 420 against 0.
  *
  * What produced it: the payment tiles and the Pay amount box are filled from
  * two DIFFERENT numbers. showMultiPaymentMode fills Cash from the loaded sale's
@@ -105,17 +104,17 @@ test('with no bill in front of it, the validator says nothing at all', () => {
   /* Otherwise the tiles left over from a settled table throw an overpayment
      toast across the KOT screen, which is where the owner first saw it. */
   const live = SRC.slice(SRC.indexOf('initPaymentValidation: function () {'));
-  const upToCheck = live.slice(0, live.indexOf('if (sum > payAmountRounded + 0.01)'));
+  const upToCheck = live.slice(0, live.indexOf('if (sum > payAmountRounded)'));
   assert.match(upToCheck, /if \(payAmountRounded <= 0\) \{\s*\n\s*return;/,
     'a cleared till can still be told it has overpaid');
-  assert.match(SRC, /if \(payAmount > 0 && multipaymentTotal > payAmount \+ 0\.01\) \{/,
+  assert.match(SRC, /if \(payAmount > 0 && multipaymentTotal > payAmount\) \{/,
     'the save can still refuse when there is no bill to refuse against');
 });
 
 test('the Pay amount box opens on what is due, not on what was already taken', () => {
   assert.match(SRC, /var alreadyPaid = parseFloat\(PosnicPro\.sales\.EditRecentSaleParams\.partial_amounts\) \|\| 0;/,
     'partial_amounts is read raw again');
-  assert.match(SRC, /\$\('#Partial_amount'\)\.val\(\(alreadyPaid > 0 \? alreadyPaid : saleNewTot\)\.toFixed\(2\)\);/,
+  assert.match(SRC, /\$\('#Partial_amount'\)\.val\(\(alreadyPaid > 0 \? alreadyPaid : saleNewTot\)\.toFixed\(digits\)\);/,
     'an unpaid settlement still opens on 0.00');
   /* And a stored string can no longer take the whole tender down on toFixed. */
   assert.ok(!/EditRecentSaleParams\.partial_amounts\.toFixed\(2\)/.test(SRC),
