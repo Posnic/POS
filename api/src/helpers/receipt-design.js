@@ -62,6 +62,17 @@
     ).trim();
     return countryAliases[country.toLowerCase()] || country.toUpperCase();
   }
+  // A reprint belongs to the recorded transaction, even after the till changes currency.
+  function receiptMoney(data, fallbackSign) {
+    const code = data.currencyCode || data.currency_code;
+    const recorded = typeof code === 'string' && /^[A-Z]{3}$/.test(code);
+    const sign = typeof data.currency_type === 'string' ? data.currency_type : '';
+    const digits = data.currencyDigits;
+    return {
+      label: recorded ? code : sign || fallbackSign || '',
+      digits: Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2,
+    };
+  }
   function numberLocale(data, fallbackCountry) {
     if (data.number_format === 'indian') return 'en-IN';
     if (data.number_format === 'international' || countryCode(data, fallbackCountry) === 'KE')
@@ -493,6 +504,7 @@
     savingsText,
     optionalStoreText: optionalStoreText,
     storeAddress: storeAddress,
+    receiptMoney: receiptMoney,
     numberLocale: numberLocale,
     countryCode: countryCode,
     taxLabel: taxLabel,

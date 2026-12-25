@@ -55,6 +55,24 @@ test('sale sheet and designed receipts display the same split and escape method 
     assert.match(content, /Cash\s*₹\s*200\.00/);
     assert.doesNotMatch(content, /UPI\s*₹\s*500\.00/);
   });
+  for (const [currencyCode,currencyDigits,amount,expected] of [
+    ['KWD',3,2.125,'KWD 2.125'], ['JPY',0,500,'JPY 500'], ['EUR',2,21,'EUR 21.00']
+  ]) {
+    const sale = {...data,currencyCode,currencyDigits,items_total:amount,sales_total:amount,
+      currency_type:'₹',multi_payment:{Cash:amount},items:[{item_name:'Tea',item_price:amount,item_quantity:1,total_amount:amount}]};
+    const before = JSON.stringify(sale);
+    const documents = [w.PosnicPro.sales.buildSaleSheet(sale),
+      ...['a4','80','58'].map(format=>w.PosnicPro.receiptDesigner.render(sale,format,false))];
+    for (const html of documents) {
+      const doc = w.$('<div>').html(html);
+      doc.find('style').remove();
+      const text = doc.text().replace(/\s+/g,' ');
+      assert.ok(text.includes('Cash'+expected) || text.includes('Cash '+expected),text);
+      assert.ok(text.split(expected).length >= 3,text);
+      assert.doesNotMatch(text,/₹|2\.13|500\.00/);
+    }
+    assert.equal(JSON.stringify(sale),before);
+  }
   data.multi_payment = {'ROOM PENDING':500};
   data.captain_payments = [{method:'ROOM PENDING',amount:500,reference:'234 <script>bad</script>',printReference:true}];
   for (const format of ['a4','80','58']) {

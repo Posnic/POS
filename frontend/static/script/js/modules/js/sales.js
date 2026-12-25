@@ -1229,7 +1229,8 @@ PosnicPro.sales = {
        document in the product wears. */
     buildSaleSheet: function (d) {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
-        var money = function (v) { return PosnicPro.local.get('currencySign') + '&nbsp;' + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); };
+        var policy = window.PosnicReceiptDesign.receiptMoney(d, PosnicPro.local.get('currencySign'));
+        var money = function (v) { return esc(policy.label) + '&nbsp;' + (Number(v) || 0).toFixed(policy.digits); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
         var unpaid = /partial|^unpaid$/i.test(String(d.payment_status || ''));
         var proc = String(d.sale_process || '');

@@ -228,13 +228,19 @@
         format = formatFor(data, format);
         var layout = contract.layoutFor(designs, format);
         var sheet = !!contract.formats[format].height;
-        var currency = (typeof data.currency_type === 'string' ? data.currency_type : '') || PosnicPro.local.get('currencySign') || '';
+        var policy = contract.receiptMoney(data, PosnicPro.local.get('currencySign'));
+        var currency = policy.label;
         var numberLocale = contract.numberLocale(data, PosnicPro.local.get('country_setting'));
+        var formatter = new Intl.NumberFormat(numberLocale || undefined, {
+            minimumFractionDigits: policy.digits, maximumFractionDigits: policy.digits
+        });
         var columnAmount = function (v) {
-            return numberLocale ? Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Number(v || 0).toFixed(2);
+            return numberLocale ? formatter.format(Number(v || 0)) : Number(v || 0).toFixed(policy.digits);
         };
         var tightDollar = !sheet && currency.trim().endsWith('$');
-        var money = function (v) { return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(Number(v || 0).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })); };
+        var money = function (v) {
+            return (tightDollar ? esc(currency.trim()) : esc(currency) + ' ') + esc(formatter.format(Number(v || 0)));
+        };
         var pair = function (name, value, total, block) {
             var key = total ? 'grandTotal' : 'subtotal';
             var weight = block && block[key + 'Weight'];
@@ -400,7 +406,7 @@
                 var igst = items.reduce(function (n, i) { return n + Number(i.igst_tax || 0); }, 0);
                 var cgst = items.reduce(function (n, i) { return n + Number(i.cgst_tax || 0); }, 0);
                 var sgst = items.reduce(function (n, i) { return n + Number(i.sgst_tax == null ? i.cgst_tax || 0 : i.sgst_tax); }, 0);
-                var hasTaxAmount = function (amount) { return Number.isFinite(Number(amount)) && Number(Number(amount).toFixed(2)) !== 0; };
+                var hasTaxAmount = function (amount) { return Number.isFinite(Number(amount)) && Number(Number(amount).toFixed(policy.digits)) !== 0; };
                 if (b.taxDisplay === 'hidden') { /* The saved tax remains in the payable total. */ }
                 else if (b.taxDisplay === 'total') {
                     if (hasTaxAmount(data.tax)) content += pair(contract.taxLabel(data, PosnicPro.local.get('country_setting')), money(data.tax));

@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../frontend/static/script/j
 function setup(status = 'Unpaid', payments = { Upi: 250 }) {
   const dom = new JSDOM('<div id="payment_id"></div><input id="Partial_amount" value="262.50"><input id="unpaid_payment_toggle" type="checkbox" checked><button id="save_btn"></button><span id="return_balance_amount"></span><input id="sales_new_customer_partial_balance">', { url: 'http://localhost/', runScripts: 'outside-only' });
   const win = dom.window;
+  win.PosnicReceiptDesign = require('../api/src/helpers/receipt-design');
   win.PosnicSalePayments = require('../api/src/helpers/sale-payment-summary');
   const $ = require('jquery')(win);
   win.$ = win.jQuery = $;

@@ -115,12 +115,9 @@ PosnicPro.sales.view = {
 
         // Show recorded allocations, including legacy JSON and Captain tenders.
         var paymentRows = PosnicSalePayments.rows(data);
-        // A past receipt keeps its recorded currency even after an outlet changes its defaults.
-        var code = data.currencyCode || data.currency_code;
-        var paymentCurrency = typeof code === 'string' && /^[A-Z]{3}$/.test(code)
-            ? code : PosnicPro.local.get('currencySign') || '';
-        var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 && data.currencyDigits <= 4
-            ? data.currencyDigits : 2;
+        var policy = window.PosnicReceiptDesign.receiptMoney(data, PosnicPro.local.get('currencySign'));
+        var paymentCurrency = policy.label;
+        var digits = policy.digits;
         $('#sales_view .display-currency').text(paymentCurrency);
         var escapePayment = function (value) { return $('<span>').text(value).html(); };
         $('#sale_view_payment_mode').html(paymentRows.length
@@ -1111,7 +1108,7 @@ PosnicPro.sales.view = {
         if (!summary) return;
         var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 && data.currencyDigits <= 4 ? data.currencyDigits : 2;
         var format = new Intl.NumberFormat(locale || undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-        var currency = data.currency_type || PosnicPro.local.get('currencySign') || '';
+        var currency = design.receiptMoney(data, PosnicPro.local.get('currencySign')).label;
         var money = function (n) { return PosnicPro.escapeHtml((currency + ' ' + format.format(n)).trim()); };
         var translate = function (key, fallback) {
             if (key === 'lang_receipt_you_saved') return PosnicPro.i18n.t('lang_receipt_you_saved', 'You saved');
@@ -1187,9 +1184,8 @@ PosnicPro.sales.view = {
             jQuery.extend($, jQuery);
         }
         var transferredBill = name === 'sale' ? data.transferred_bill : null;
-        var moneyDigits = transferredBill && Number.isInteger(transferredBill.currencyDigits)
-            && transferredBill.currencyDigits >= 0 && transferredBill.currencyDigits <= 4
-            ? transferredBill.currencyDigits : 2;
+        var policy = window.PosnicReceiptDesign.receiptMoney(transferredBill || data, PosnicPro.local.get('currencySign'));
+        var moneyDigits = policy.digits;
         if (transferredBill) {
             // Keep the input immutable: the editor and subsequent reprints share it.
             data = jQuery.extend({}, data, {
@@ -1279,7 +1275,7 @@ PosnicPro.sales.view = {
                         }
                     }
                 }
-                var currency = PosnicPro.local.get('currencySign');
+                var currency = PosnicPro.escapeHtml(policy.label);
                 // Update the label in saved templates as well as the current default.
                 $('.gst_hide_show').each(function () {
                     var container = this;
@@ -1468,7 +1464,7 @@ PosnicPro.sales.view = {
                         var method = $('<span>').text(row.method).html();
                         return '<div class="payment-line" style="display:flex;justify-content:space-between;gap:12px">' +
                             '<span class="payment-method">' + method + '</span>' +
-                            '<span class="payment-amount">' + currency + ' ' + row.amount.toFixed(2) + '</span></div>';
+                            '<span class="payment-amount">' + currency + ' ' + row.amount.toFixed(moneyDigits) + '</span></div>';
                     }).join('');
 
                     if (paymentHtml) {

@@ -167,6 +167,8 @@ async function inspectDetails(page, capture) {
         const href = await page.evaluate(code => Array.from(document.querySelectorAll('#view_salereport a'))
             .find(link => link.textContent === 'QA-' + code)?.getAttribute('href'), code);
         assert.ok(href);
+        const receipt = page.waitForResponse(response =>
+            new URL(response.url()).pathname === '/sales/' + href.split('/').pop());
         const selector = '#view_salereport a[href="' + href + '"]';
         if (code === 'KWD') {
             await page.click(selector);
@@ -176,6 +178,22 @@ async function inspectDetails(page, capture) {
         }
         await page.waitForFunction(code => document.querySelector('#sales_view.show #sale_view_sales_id')?.textContent === 'QA-' + code, {}, code);
         await page.waitForFunction(() => document.activeElement.closest('#sales_view'));
+        const {data} = await (await receipt).json();
+        const documents = await page.evaluate(data => {
+            const designer = PosnicPro.receiptDesigner;
+            if (!data.receipt_designs) data.receipt_designs = designer.defaults(data);
+            return ['58','80','a4'].map(format => {
+                const template = document.createElement('template');
+                template.innerHTML = designer.render(data, format, false);
+                template.content.querySelectorAll('style').forEach(el => el.remove());
+                return template.content.textContent.replace(/\s+/g,' ');
+            });
+        }, data);
+        for (const text of documents) {
+            assert.ok(text.includes('Cash ' + code + ' ' + expected), text);
+            assert.ok(text.split(code + ' ' + expected).length >= 3, text);
+        }
+        console.log('STATE 58, 80 and A4 receipt totals and cash',code,expected);
         for (const width of [1366,390,320]) {
             await page.setViewport({width,height:768});
             const view = await page.evaluate(async () => {
