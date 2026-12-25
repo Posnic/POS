@@ -22,6 +22,22 @@ module.exports=async function saleTools(page,{origin,db}){
         console.log('STATE Quick Stock and product widths',widths);
         assert.ok(widths[0]>0 && widths[1]>=230);
     }
+    for(const width of desktop?[1366]:[1366,1024,768,390,320,1366]){
+        if(!desktop)await page.setViewport({width,height:768});
+        await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+        const empty=await page.evaluate(()=>{
+            const total=document.getElementById('sales_new_grand_total');
+            const rect=total.getBoundingClientRect();
+            const table=document.querySelector('#sales_new_items_tbody').closest('table');
+            return {bottom:Math.ceil(rect.bottom),clear:rect.width>0 && rect.left>=0 &&
+                rect.right<=innerWidth+1 && rect.bottom<=innerHeight &&
+                total.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
+                fits:table.offsetWidth<=table.parentElement.clientWidth+1 && !table.tHead.offsetHeight};
+        });
+        console.log('STATE empty',width,empty);
+        if(!desktop)await snap('empty-'+width);
+        assert.ok(empty.clear && empty.fits);
+    }
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
