@@ -70,9 +70,18 @@ module.exports=async function saleTools(page,{origin,db}){
         assert.ok(layout.reachable && layout.clear);
         assert.ok(layout.controls>=1);
         assert.equal(Number(layout.amount),40);
-        if(width>=768){
-            assert.ok(layout.inputs.every(input=>input.usable));
-            assert.ok(layout.inputs[0].width>=230);
+        assert.ok(layout.inputs.every(input=>input.usable),JSON.stringify(layout));
+        assert.ok(layout.inputs[0].width>=230);
+        if(width<768){
+            const toggle='#sale-browse-toggle';
+            await page.focus(toggle);
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#defaultTabJustified',{visible:true,timeout:4000});
+            assert.equal(await page.$eval(toggle,b=>b.getAttribute('aria-expanded')),'true');
+            await snap('browse-'+width);
+            await page.click(toggle);
+            await page.waitForSelector('#defaultTabJustified',{hidden:true,timeout:4000});
+            assert.equal(Number(await page.$eval('#sales_new_grand_total',el=>el.innerText)),40);
         }
         if(width===768 || desktop){
             await page.click('#sales_new_item_name');

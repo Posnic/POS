@@ -3811,3 +3811,22 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     outline: 2px solid currentColor !important;
     outline-offset: 2px;
 }
+
+
+/* Small Classic tills keep lookup and customer entry above the basket.
+   The same catalogue, permissions and handlers serve all widths. */
+#sales_new #sale-browse-toggle { display:none; }
+@media (max-width:767px) {
+    #sales_new #items_view_hide { order:-1; width:100%; min-width:0; }
+    #sales_new #items_view_hide .sales-search-toolbar { margin-bottom:6px; gap:6px; padding-inline:15px !important; }
+    #sales_new .sales-search-toolbar #sales_new_item_name { flex:1 0 100%; min-width:0; }
+    #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 150px; min-width:136px; }
+    #sales_new .sales-search-toolbar :is(#sales_new_item_name,#sales_new_customer_name,#sales_customer_btn) { height:44px; }
+    #sales_new #sales_customer_search { min-width:0; width:min(286px, calc(100vw - 36px)); inset-inline-start:0; inset-inline-end:auto; }
+    #sales_new #sale-browse-toggle { display:inline-flex; align-items:center; gap:4px; min-height:44px; padding-inline:9px; max-width:100%; }
+    #sales_new #sale-browse-toggle[aria-expanded="true"] i { transform:rotate(180deg); }
+    #sales_new #items_view_hide:has(#sale-browse-toggle[aria-expanded="false"])
+        :is(#defaultTabJustified,#sales_new_productList,#sales_new_categoryList,#quick_sale_btn,#camera_scan_btn,#qs-sale) { display:none !important; }
+    #sales_new #defaultTabJustified .nav-link { white-space:normal; overflow-wrap:anywhere; min-height:44px; }
+    #sales_new :is(#sales_new_productList,#sales_new_categoryList) { max-height:36vh; overflow:auto; }
+}
