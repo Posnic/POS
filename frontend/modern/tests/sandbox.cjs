@@ -440,8 +440,11 @@ async function run(){
                     {timeout:5000});
                 assert.match(await page.$eval('.shelf button',b=>b.innerText),/Croissant/);
                 await page.keyboard.press('Escape');
+                assert.equal(await page.$('.shelf button'),null,'hidden catalogue stays detached');
+                await page.select('.layout-choice',term==='BAKE42'?'grid':'modern');
                 await page.waitForFunction(()=>document.querySelectorAll('.shelf button').length===4,
                     {timeout:5000});
+                await page.select('.layout-choice','keyboard');
             }
             assert.equal(await page.$$eval('.lines>div',rows=>rows.length),0);
             assert.deepEqual(errors,[]);

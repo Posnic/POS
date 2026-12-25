@@ -439,7 +439,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         return b;
     }
     let searchVersion = 0, searchTimer, runSearch, waiting = false, acceptUnique = false;
-    let visibleCatalogue, pageTiles;
+    let visibleCatalogue, pageTiles, catalogueDeferred=false;
     const number=new Intl.NumberFormat(locale,{maximumFractionDigits:9}).format;
     const variants=mountVariants(root,{askQuantity,t,number,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
@@ -471,7 +471,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                 paging=false;
                 pager();
                 // A new search or scan takes priority over refreshing the shelf.
-                if (!get('.shelf').contains(document.activeElement)) renderShelf(page.products);
+                if (!grid.contains(document.activeElement)) showCatalogue();
                 return;
             }
             shelf();
@@ -562,23 +562,33 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             searchTimer = setTimeout(runSearch,120);
             return;
         }
-        if (!term) {
-            // A completed sale clears the query a second time. Keep the existing
-            // tiles and their loaded images when the same page is still visible.
-            const items=page ? page.products : catalog;
-            if(visibleCatalogue===items && grid.childElementCount) return;
-            // Restore only this register's current page after a search. Paging
-            // and price refreshes invalidate it. Never cache search results.
-            if(pageTiles && pageTiles.items===items){
-                grid.replaceChildren(...pageTiles.buttons);
-                visibleCatalogue=items;
-                searchState('idle');
-                return;
-            }
-            return renderShelf(items);
-        }
+        if (!term) return showCatalogue();
         renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
             s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
+    }
+    function showCatalogue() {
+        // Keyboard hides the unfiltered page. Keep the latest data, but defer
+        // attaching tiles and images until a layout actually displays them.
+        catalogueDeferred=root.dataset.view==='keyboard';
+        if(catalogueDeferred){
+            if(grid.firstChild)grid.replaceChildren();
+            visibleCatalogue=undefined;
+            searchState('idle');
+            return;
+        }
+        // A completed sale clears the query a second time. Keep the existing
+        // tiles and their loaded images when the same page is still visible.
+        const items=page ? page.products : catalog;
+        if(visibleCatalogue===items && grid.childElementCount) return;
+        // Restore only this register's current page after a search. Paging
+        // and price refreshes invalidate it. Never cache search results.
+        if(pageTiles && pageTiles.items===items){
+            grid.replaceChildren(...pageTiles.buttons);
+            visibleCatalogue=items;
+            searchState('idle');
+            return;
+        }
+        return renderShelf(items);
     }
     function renderShelf(matches,truncated=false) {
         visibleCatalogue=search.value.trim()?undefined:matches;
@@ -1698,6 +1708,9 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
     on(wide,'change',placeDocuments);
     placeDocuments();
     const keyboard=mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
+        showProducts(){
+            if(catalogueDeferred && !search.value.trim())showCatalogue();
+        },
         review,editCount,lineDiscount:!!editLine,canPrint:!!receipt||!!savedPreview,previewOnly:!!savedPreview,contributions:keyboardActions,signal:life.signal,
         missedScan:()=>barcode?.unresolved(),
         revealSearch(){
