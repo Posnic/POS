@@ -632,7 +632,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             return quote.items[0].total;
         }
     });
-    const promptQuantity = askQuantity && mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+    const promptQuantity = askQuantity && mountQuantity(root,{t,on,signal:life.signal,locale,money,remaining});
     let keyboardPrompt=promptQuantity;
     async function editCount(row,initial){
         const line=[...cart.values()].find(entry=>entry.row===row);
@@ -643,7 +643,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
         }
         // Manual replacement uses the same unit and stock checks as Ask quantity.
         // Without that setting, the sale API accepts whole units only.
-        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+        if(!keyboardPrompt)keyboardPrompt=mountQuantity(root,{t,on,signal:life.signal,locale,money,remaining});
         const {item,count}=line;
         const value=await keyboardPrompt(askQuantity ? item : {...item,whole:true},count,true,initial);
         if(!value || !row.isConnected || cart.get(lineKey(item))!==line)return;
