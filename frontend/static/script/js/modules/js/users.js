@@ -1116,6 +1116,17 @@ PosnicPro.users = {
                 $error.hide();
             }).trigger('focus');
     },
+    // A refusal is final. A lost reply may mean the session already opened.
+    registerOpenFailure: function (xhr) {
+        var message = xhr && xhr.responseJSON && xhr.responseJSON.message;
+        if (xhr && xhr.status === 403 && (!message || message === 'Unauthorized')) {
+            return PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that', 'You do not have permission for that.');
+        }
+        if (xhr && [400, 403, 409].includes(xhr.status) && typeof message === 'string' && message.trim()) {
+            return message;
+        }
+        return PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+    },
     readOpeningFloat: function ($field) {
         var text = String($field.val() || '').trim().replace(/[^0-9.]/gu, function (ch) {
             if (ch === '٫') return '.';
@@ -1430,7 +1441,7 @@ PosnicPro.users = {
         var opening = resume ? 0 : PosnicPro.users.readOpeningFloat($float);
         if (opening === null) return false;
         var request = {
-            method: 'POST', url: 'registers/registerAdd', timeout: 20000, quietStatuses: [400],
+            method: 'POST', url: 'registers/registerAdd', timeout: 20000, quietStatuses: [400, 403, 409],
             data: JSON.stringify({
                 register_name: registerName, register_Id: registerId,
                 resume_session_id: resume || undefined,
@@ -1471,7 +1482,7 @@ PosnicPro.users = {
                 PosnicPro.users.openingFloatError($float, detail.digits);
                 return;
             }
-            finish(xhr && xhr.status === 400 ? {type:'error', message:xhr.responseJSON?.message} : null);
+            finish({type: 'error', message: PosnicPro.users.registerOpenFailure(xhr)});
         });
         return false;
     },
@@ -1650,6 +1661,7 @@ PosnicPro.users = {
                         PosnicPro.local.set('timezone', response.data['branch_timezone']);
                         PosnicPro.local.set('timeformat', response.data['branch_timeformat']);
                         PosnicPro.local.set('currencySign', response.data['currency_type']);
+                        PosnicPro.local.set('checkout_digits_' + response.data.branchId, String(response.data.checkout_currency_digits ?? 2));
                         PosnicPro.local.set('userplan', response.data['plan']);
                         PosnicPro.users.insertLocalStorage(response);
                         PosnicPro.local.set('countryStateStorage', '');

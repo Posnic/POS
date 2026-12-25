@@ -1,4 +1,9 @@
 PosnicPro.sales = {
+    // Read the active outlet each time so switching branches cannot carry a previous scale.
+    get currencyDigits() {
+        var stored = PosnicPro.local.get('checkout_digits_' + PosnicPro.local.get('branch_id_set'));
+        return /^[0-4]$/.test(String(stored)) ? Number(stored) : 2;
+    },
     manualDrawerReady: false,
     drawerRequest: 0,
     refreshDrawer: async function () {
@@ -1630,6 +1635,7 @@ PosnicPro.sales = {
         }).catch(function () { /* dismissed */ });
     },
     addSalesLineItems: function (params, stillCurrent) {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         if (stillCurrent && !stillCurrent()) return;
         if (!params._quantityConfirmed && PosnicPro.sales.isWeighedItem && PosnicPro.sales.isWeighedItem(params) && PosnicPro.sales.SaleAction !== 'return') {
             PosnicPro.sales.askSearchQuantity(Object.assign({}, params, { _searchDetailsLoaded: true }), params.id || params.item_id, stillCurrent);
@@ -1794,7 +1800,7 @@ PosnicPro.sales = {
             var updateReturnPrice = params.selling_price * 1;
             var PriceReturnDiscount = Discount * 1;
             var updateReturnLineTotal = updateReturnPrice - PriceReturnDiscount;
-            var salesReturnLineTotal = Number(updateReturnLineTotal).toFixed(2);
+            var salesReturnLineTotal = Number(updateReturnLineTotal).toFixed(digits);
             var addSalesReturnTaxValue = (lineItemTax > 0) ? (salesReturnLineTotal / 100) * parseFloat(lineItemTax) : '';
             var return_line_total = updateReturnLineTotal + addSalesReturnTaxValue;
             //            $('.changeSalesBtnText').text(PosnicPro.i18n.t('lang_return_title', 'Return'));
@@ -1872,7 +1878,7 @@ PosnicPro.sales = {
         var taxGst = 0;
         var subTaxGst = 0;
         if (params.discount_amount > 0 && params.tax > 0) {
-            var salesLineTotal = Number(updatePrice).toFixed(2);
+            var salesLineTotal = Number(updatePrice).toFixed(digits);
             var multipleDiscount = params.discount_amount * item_quantity;
             var addSalesTaxValue = salesLineTotal - multipleDiscount;
             if (lineItemTaxType === "exclusive") {
@@ -1889,7 +1895,7 @@ PosnicPro.sales = {
 
             }
         } else {
-            var salesLineTotal = Number(updateSalesLineTotal).toFixed(2);
+            var salesLineTotal = Number(updateSalesLineTotal).toFixed(digits);
             if (lineItemTaxType === "exclusive") {
                 var addSalesTaxValue = (lineItemTax > 0) ? (salesLineTotal / 100) * parseFloat(lineItemTax) : '0';
                 line_total = (parseFloat(updateSalesLineTotal) + parseFloat(addSalesTaxValue));
@@ -1933,10 +1939,10 @@ PosnicPro.sales = {
             '    <td id="addSalesLineItemName_' + id + '" class="font_size14" data-id="' + PosnicPro.escapeHtml(item_name) + '" ' + colWidth + '>' + PosnicPro.escapeHtml(item_name) + inlineNote + '</td>' +
             '    <td id="addSalesLineItemQty_' + id + '" class="text-center add_circle font_size14">' + addLineItemQty + amountWeightButton + '</td>' +
             '    <td name ="addSalesLineItemUnit" id="addSalesLineItemUnit_' + id + '" class="text-center">' + item_unit + '</td>' +
-            '    <td name ="addSalesLineItemPrice" id="addSalesLineItemPrice_' + id + '" class="font_size14" ' + kotHideStyle + '>' + mrpPrice.toFixed(2) + inlinePrice + '</td>' +
+            '    <td name ="addSalesLineItemPrice" id="addSalesLineItemPrice_' + id + '" class="font_size14" ' + kotHideStyle + '>' + mrpPrice.toFixed(digits) + inlinePrice + '</td>' +
             '    <td name ="addSalesLineItemDiscount" id="addSalesLineItemDiscountprint_' + id + '" class="text-center font_size14" ' + kotHideStyle + '>' + discount_percentages + inlineDiscount + '</td>' +
             '    <td name="addSalesLineItemTax" id="addSalesLineItemTax_' + id + '" class="text-center font_size14" ' + kotHideStyle + '>' + lineItemTax + '<span>%</span></td>' +
-            '    <td name ="addSalesLineTotal" id="addSalesLineTotal_' + id + '" class="font_size14" ' + kotHideStyle + '>' + line_total.toFixed(2) + '</td>' +
+            '    <td name ="addSalesLineTotal" id="addSalesLineTotal_' + id + '" class="font_size14" ' + kotHideStyle + '>' + line_total.toFixed(digits) + '</td>' +
             '    <td id="addSalesRemoveLineItem_' + id + '" class="text-center font_size14">' + saleEditIcon + removeLineItem +
             '    </td>' +
             '    <td name="addSalesLineItemId" id="addSalesLineItemId_' + id + '" data-product-id="' + PosnicPro.escapeHtml(params.product_id || params.item_id || id) + '" data-line-id="' + PosnicPro.escapeHtml(params.line_id || '') + '" style="display:none;">' + id + '</td>' +
@@ -2017,7 +2023,7 @@ PosnicPro.sales = {
             } else {
                 $('#sales_new_items_table tbody').prepend(rowHTMLLine);
             }
-            itemRecord.push({ name: item_name, qty: item_quantity, price: mrpPrice, discount: $('#addSalesLineItemDiscountprint_' + id).text(), tax: $('#addSalesLineItemTax_' + id).text(), total: line_total.toFixed(2) });
+            itemRecord.push({ name: item_name, qty: item_quantity, price: mrpPrice, discount: $('#addSalesLineItemDiscountprint_' + id).text(), tax: $('#addSalesLineItemTax_' + id).text(), total: line_total.toFixed(digits) });
             db.customerDisplay.put({ id: id, 'clear': 'yes', 'get': 'yes', items: itemRecord });
         } else {
             // The API totals saved lines in their stored order. Reversing them
@@ -2028,7 +2034,7 @@ PosnicPro.sales = {
             } else {
                 $('#sales_new_items_table tbody').prepend(rowHTMLLine);
             }
-            itemRecord.push({ name: item_name, qty: item_quantity, price: mrpPrice, discount: $('#addSalesLineItemDiscountprint_' + id).text(), tax: $('#addSalesLineItemTax_' + id).text(), total: line_total.toFixed(2) });
+            itemRecord.push({ name: item_name, qty: item_quantity, price: mrpPrice, discount: $('#addSalesLineItemDiscountprint_' + id).text(), tax: $('#addSalesLineItemTax_' + id).text(), total: line_total.toFixed(digits) });
             db.customerDisplay.add({ id: id, 'clear': 'yes', 'get': 'yes', items: itemRecord });
         }
         var row = "touch_row_" + id;
@@ -2194,7 +2200,7 @@ PosnicPro.sales = {
             }
             var amount = $('#sales_new_given_amount').val();
             var balance = PosnicPro.sales.sub(amount, total);
-            balance = (balance).toFixed(2);
+            balance = (balance).toFixed(PosnicPro.sales.currencyDigits ?? 2);
             $('#sales_new_balance_amount').html(balance);
         } else {
             $('#sales_new_given_amount').val('0.00');
@@ -2204,6 +2210,7 @@ PosnicPro.sales = {
         PosnicPro.sales.customerViewDisplay();
     },
     openTenderModel: function (methodsReady, focusTender) {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         if (window.location.hash === '#/sales/new' && !$('#sales_new_customer_id').val() &&
             String($('#sales_new_customer_name').val() || '').trim() &&
             PosnicPro.checkoutCustomerFields?.()?.some(field => field.endsWith(':required'))) {
@@ -2242,7 +2249,7 @@ PosnicPro.sales = {
         const currentPayable = Number(PosnicPro.sales.extraDiscount.sale_new_tot);
         if (PosnicPro.sales.paymentOnlyMode === true &&
             (!Number.isFinite(savedPayable) || !Number.isFinite(currentPayable) ||
-             Math.round(savedPayable * 100) !== Math.round(currentPayable * 100))) {
+             savedPayable.toFixed(digits) !== currentPayable.toFixed(digits))) {
             $('#save_btn').prop('disabled', true);
             PosnicPro.alert('error', 'The payment total differs from the saved bill. Reload the bill and review its tax, discounts and charges before taking payment.');
             return;
@@ -2380,8 +2387,8 @@ PosnicPro.sales = {
         $('#tendered_subtotal').text($('#sales_new_subtotal').text());
         $('#tendered_discount').text($('#discount_sale_amount').text());
         $('#tendered_tax').text($('#tax').text());
-        $('.tendered_total,#tendered_payment').text(saleNewTot.toFixed(2));
-        $('#tendered_amount').val(saleNewTot.toFixed(2));
+        $('.tendered_total,#tendered_payment').text(saleNewTot.toFixed(digits));
+        $('#tendered_amount').val(saleNewTot.toFixed(digits));
         $('#tendered_balance').text('0.00');
         $('#render_amount').html('');
         PosnicPro.sales.renderTenderReceiptPreview();
@@ -2414,7 +2421,7 @@ PosnicPro.sales = {
                         '<div style="position: relative;">' +
                             '<span id="count-' + denom + '" style="position: absolute; top: -4px; left: -4px; display: none; font-size: 11px; min-width: 20px; padding: 2px 5px; background: #34495e; color: #fff; border-radius: 10px; font-weight: 700; text-align: center; z-index: 10; box-shadow: 0 1px 3px rgba(0,0,0,0.3);">0</span>' +
                             '<button id="denom-btn-' + denom + '" onclick="PosnicPro.sales.increaseDenom(' + denom + '); return false;" style="width: 100%; font-weight: 600; font-size: 13px; padding: 6px 4px; background: #fff; color: #3498db; border: 1.5px solid #3498db; border-radius: 4px; cursor: pointer; transition: all 0.2s;">' + 
-                                currency + ' ' + denom.toFixed(2) +
+                                currency + ' <span style="white-space:nowrap">' + denom.toFixed(digits) + '</span>' +
                             '</button>' +
                         '</div>' +
                     '</div>' +
@@ -2572,7 +2579,7 @@ PosnicPro.sales = {
             $('.showhidewallet,.showhidDue').show();
             $('.partial_amount').removeAttr('disabled');
             if (PosnicPro.sales.SaleAction === 'add' || PosnicPro.sales.EditRecentSaleParams.sale_process === 'Hold') {
-                $('#Partial_amount').val(saleNewTot.toFixed(2));
+                $('#Partial_amount').val(saleNewTot.toFixed(digits));
                 if (wallet_balance > 0) {
                     $('#wallet_balance').attr('disabled', false);
                 } else {
@@ -2590,16 +2597,16 @@ PosnicPro.sales = {
                  * toFixed, which used to abort the whole tender silently.
                  */
                 var alreadyPaid = parseFloat(PosnicPro.sales.EditRecentSaleParams.partial_amounts) || 0;
-                $('#Partial_amount').val((alreadyPaid > 0 ? alreadyPaid : saleNewTot).toFixed(2));
+                $('#Partial_amount').val((alreadyPaid > 0 ? alreadyPaid : saleNewTot).toFixed(digits));
                 if (PosnicPro.sales.EditRecentSaleParams.wallet_amount > 0) {
                     $('#wallet_balance').prop('checked', false);
                     $('.showhidewallet').hide();
                     $('.showhidewalletamount').show();
-                    $('.walleteditamount').html(PosnicPro.sales.EditRecentSaleParams.wallet_amount.toFixed(2));
+                    $('.walleteditamount').html(PosnicPro.sales.EditRecentSaleParams.wallet_amount.toFixed(digits));
                     let amount = PosnicPro.sales.EditRecentSaleParams.wallet_amount - PosnicPro.sales.EditRecentSaleParams.partial_amounts;
                     let strAmount = amount.toString();
                     let amounts = strAmount.replace(/([-])+/g, '');
-                    $('.payeditamount').number(amounts, 2);
+                    $('.payeditamount').number(amounts, digits);
                     $('.payedittext').html(PosnicPro.sales.EditRecentSaleParams.payment_mode);
                 } else {
                     $('.showhidewalletamount').hide();
@@ -2613,7 +2620,7 @@ PosnicPro.sales = {
         } else {
             $('.showhidewallet').hide();
             $('.partial_amount').attr('disabled', 'disabled');
-            $('.partial_amount').val(saleNewTot.toFixed(2));
+            $('.partial_amount').val(saleNewTot.toFixed(digits));
         }
 
         // In payment-only flow (Add Payment from Sales History), allow
@@ -2670,7 +2677,7 @@ PosnicPro.sales = {
         }
         let Partial_amount = parseFloat($('#Partial_amount').val());
         Partial_amount = isNaN(Partial_amount) ? 0 : Partial_amount;
-        let balanceDue = PosnicPro.sales.sub(saleNewTot, Partial_amount).toFixed(2);
+        let balanceDue = PosnicPro.sales.sub(saleNewTot, Partial_amount).toFixed(digits);
         $('.balanceDue').text(balanceDue);
         const multi_payment = PosnicPro.sales.EditRecentSaleParams.multi_payment || {};
         // For payment-only flow from Unpaid list, keep simple single-payment UI
@@ -2961,6 +2968,7 @@ PosnicPro.sales = {
     },
 
     updateTenderFromDenominations: function () {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         let total = 0;
         
         // Calculate total from all denominations
@@ -2970,16 +2978,16 @@ PosnicPro.sales = {
         }
         
         // Update tender amount
-        $('#tendered_amount').val(total.toFixed(2));
+        $('#tendered_amount').val(total.toFixed(digits));
         
         // Calculate return balance
         let billAmount = parseFloat($('#tendered_payment').text().replace(/,/g, '')) || 0;
         let balance = total - billAmount;
 
         if (total < billAmount) {
-            $('#tendered_balance').text('0.00');
+            $('#tendered_balance').text((0).toFixed(digits));
         } else {
-            $('#tendered_balance').text(balance.toFixed(2));
+            $('#tendered_balance').text(balance.toFixed(digits));
         }
         PosnicPro.sales.showTenderStatus(total, billAmount);
     },
@@ -3001,12 +3009,13 @@ PosnicPro.sales = {
      * only makes sure nobody does it by accident.
      */
     showTenderStatus: function (tendered, billAmount) {
+        var digits = PosnicPro.sales.currencyDigits ?? 2;
         var $el = $('#tender_status');
         if (!$el.length) { return; }
 
         var currency = (PosnicPro.local.get('currencySign') || '').trim();
         var money = function (n) {
-            var v = Math.abs(n).toFixed(2);
+            var v = Math.abs(n).toFixed(digits);
             return currency ? currency + ' ' + v : v;
         };
 
@@ -3017,9 +3026,10 @@ PosnicPro.sales = {
             return;
         }
 
-        var diff = tendered - billAmount;
-        /* A penny either way is rounding, not a shortfall. */
-        if (Math.abs(diff) < 0.01) {
+        // Subtract in minor units. Floating point subtraction can hide a one-fils shortfall.
+        var scale = 10 ** digits;
+        var diff = (Math.round(tendered * scale) - Math.round(billAmount * scale)) / scale;
+        if (diff === 0) {
             $el.text(PosnicPro.i18n.t('lang_exact_amount', 'Exact amount')).removeClass('is-short is-over').addClass('is-exact').show();
         } else if (diff < 0) {
             $el.text(money(diff) + ' still to pay')
@@ -3129,7 +3139,8 @@ PosnicPro.sales = {
         // (e.g. user edited products before opening payment), reset the
         // multipayment map so it matches the new total and avoids stale
         // values from the previous amount.
-        const totalsDiffer = currentTotal > 0 && Math.abs(currentTotal - storedTotal) > 0.01;
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
+        const totalsDiffer = currentTotal > 0 && currentTotal.toFixed(digits) !== storedTotal.toFixed(digits);
 
         // Unpaid orders can retain a provisional method amount from before tax
         // or later items were added. It is not money collected. Start this first
@@ -3194,7 +3205,7 @@ PosnicPro.sales = {
             // Payment method icons
             let icon = '';
             let currencySymbol = PosnicPro.local.get('currencySign') || '₹';
-            if (title === 'Cash') icon = '<span class="mr-2" style="font-weight: bold;">' + currencySymbol + '</span>';
+            if (title === 'Cash') icon = currencySymbol.length > 1 ? '' : '<span class="mr-2" style="font-weight: bold;">' + currencySymbol + '</span>';
             else if (title === 'Card') icon = '<i class="feather icon-credit-card mr-2"></i>';
             else if (title === 'Razorpay' || title === 'Qrpay') icon = '<i class="feather icon-smartphone mr-2"></i>';
             else if (title.toLowerCase().includes('upi') || title.toLowerCase().includes('google')) icon = '<i class="feather icon-smartphone mr-2"></i>';
@@ -3203,11 +3214,11 @@ PosnicPro.sales = {
             return (
                 '<div class="col-lg-6 col-md-6 col-sm-12 mb-3">' +
                 '<div class="payment-method-card ' + (isActive ? 'payment-active' : '') + '" style="border: 2px solid ' + (isActive ? '#5f63f2' : '#e9ecef') + '; border-radius: 8px; padding: 12px; transition: all 0.3s ease;">' +
-                '<button type="button" class="btn btn-payment-method ' + activeClass + '" style="width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; font-weight: 600; border-radius: 6px; padding: 10px 20px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
+                '<button type="button" class="btn btn-payment-method ' + activeClass + '" style="width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; font-weight: 600; border-radius: 6px; padding: 10px 4px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
                 '<input type="radio" class="payment_mode d-none" name="payment_mode" id="' + id + '" value="' + id + '">' +
                 icon + title +
                 '</button>' +
-                '<input type="number" class="form-control payment-amount-input mt-2" id="' + inputId + '" placeholder="₹ 0.00" value="' + (storedValue || '') + '" ' + disabledAttr + ' style="font-size: 18px; font-weight: 600; text-align: right; border: 1px solid #dee2e6; border-radius: 6px; padding: 12px;">' +
+                '<input type="number" class="form-control payment-amount-input mt-2" id="' + inputId + '" step="any" placeholder="' + (0).toFixed(digits) + '" value="' + (storedValue || '') + '" ' + disabledAttr + ' style="font-size: 18px; font-weight: 600; text-align: right; border: 1px solid #dee2e6; border-radius: 6px; padding: 12px;">' +
                 '</div>' +
                 '</div>'
             );
@@ -3273,7 +3284,7 @@ PosnicPro.sales = {
             });
             
             // Check if current total equals pay amount AND only one payment has value (full amount scenario)
-            let isFullAmountScenario = (Math.abs(allPaymentsTotal - payAmount) < 0.01) && (nonZeroPaymentCount === 1);
+            let isFullAmountScenario = (allPaymentsTotal.toFixed(digits) === payAmount.toFixed(digits)) && (nonZeroPaymentCount === 1);
             
             // Deactivate all buttons and cards
             $('.btn-payment-method').removeClass('active').css({
@@ -3314,12 +3325,12 @@ PosnicPro.sales = {
             if (isFullAmountScenario) {
                 // Full amount scenario: Fill with pay amount
                 $input.data('programmatic-change', true);
-                $input.val(payAmount.toFixed(2));
+                $input.val(payAmount.toFixed(digits));
             } else {
                 // Partial payment scenario: Fill with remaining balance from pay amount
                 if (remainingBalance > 0) {
                     $input.data('programmatic-change', true);
-                    $input.val(remainingBalance.toFixed(2));
+                    $input.val(remainingBalance.toFixed(digits));
                 }
                 // If no remaining balance, keep current value (don't change)
             }
@@ -3395,9 +3406,9 @@ PosnicPro.sales = {
                 let newValue = parseFloat(val) || 0;
 
                 // Update all related price fields
-                $('#saleInlineItemPrice_' + id).text(newValue.toFixed(2));
-                $('#addSalesLineItemPrice_' + id).text(newValue.toFixed(2));
-                $('#addSalesLineItemSellingPrice_' + id).text(newValue.toFixed(2));
+                $('#saleInlineItemPrice_' + id).text(newValue.toFixed(PosnicPro.sales.currencyDigits ?? 2));
+                $('#addSalesLineItemPrice_' + id).text(newValue.toFixed(PosnicPro.sales.currencyDigits ?? 2));
+                $('#addSalesLineItemSellingPrice_' + id).text(newValue.toFixed(PosnicPro.sales.currencyDigits ?? 2));
 
                 let taxType = $('#addSalesLineItemTaxType_' + id).text();
                 let TaxValue = parseFloat($('#addSalesLineItemTax_' + id).text()) || 0;
@@ -3410,12 +3421,12 @@ PosnicPro.sales = {
                     mrpPrice = basePrice;
                 }
 
-                $('#addSalesLineItemSubTotal_' + id).text(mrpPrice.toFixed(2));
+                $('#addSalesLineItemSubTotal_' + id).text(mrpPrice.toFixed(PosnicPro.sales.currencyDigits ?? 2));
 
                 if (PosnicPro.local.get('inline_sale') === 'enable') {
                     $('#addSalesLineItemPrice_' + id).replaceWith(
                         '<td name="addSalesLineItemPrice" id="addSalesLineItemPrice_' + id + '" class="font_size14">' +
-                        mrpPrice.toFixed(2) +
+                        mrpPrice.toFixed(PosnicPro.sales.currencyDigits ?? 2) +
                         '&nbsp;&nbsp;<span class="sales-inline-hide">' +
                         '<i class="feather icon-edit-1 text-primary" ' +
                         'onclick="return PosnicPro.sales.editItemPricingSale(this);" ' +
@@ -3484,7 +3495,7 @@ PosnicPro.sales = {
                 let currencySign = PosnicPro.local.get('currencySign');
                 let newEditDiscountValue = (isPercentage
                     ? newDiscountValue + '%'
-                    : currencySign + newDiscountValue.toFixed(2));
+                    : currencySign + newDiscountValue.toFixed(PosnicPro.sales.currencyDigits ?? 2));
 
                 // Inline edit enabled
                 if (PosnicPro.local.get('inline_sale') === 'enable') {
@@ -3500,7 +3511,7 @@ PosnicPro.sales = {
 
                     $('#addSalesLineItemDiscount_' + id).replaceWith(
                         '<td name="addSalesLineItemDiscount" id="addSalesLineItemDiscount_' + id + '" style="display:none;">' +
-                        (isPercentage ? newDiscountValue : newDiscountValue.toFixed(2)) +
+                        (isPercentage ? newDiscountValue : newDiscountValue.toFixed(PosnicPro.sales.currencyDigits ?? 2)) +
                         '<span id="discountSign' + id + '">' +
                         (isPercentage ? '%' : currencySign) +
                         '</span></td>'
@@ -3571,10 +3582,10 @@ PosnicPro.sales = {
             }
 
         }
-        updateSalesLineTotal = Number(updateSalesLineTotal).toFixed(2);
+        updateSalesLineTotal = Number(updateSalesLineTotal).toFixed(PosnicPro.sales.currencyDigits ?? 2);
         $('#addSalesLineTotal_' + id).text(updateSalesLineTotal);
-        $('#addSalesGstTax_' + id).text(taxGst.toFixed(2));
-        $('#addSalesDiscount_' + id).text(PriceDiscount.toFixed(2));
+        $('#addSalesGstTax_' + id).text(taxGst.toFixed(PosnicPro.sales.currencyDigits ?? 2));
+        $('#addSalesDiscount_' + id).text(PriceDiscount.toFixed(PosnicPro.sales.currencyDigits ?? 2));
         var itemRecord = [];
         itemRecord.push({ name: $('#addSalesLineItemName_' + id).text(), qty: ItemQty, price: $('#addSalesLineItemPrice_' + id).text(), discount: $('#addSalesLineItemDiscount_' + id).text(), tax: $('#addSalesLineItemTax_' + id).text(), total: updateSalesLineTotal });
         db.customerDisplay.put({ id: id, clear: 'yes', get: 'yes', items: itemRecord });
@@ -3629,8 +3640,7 @@ PosnicPro.sales = {
      * Pay amount is zero on a settlement whenever the sale is flagged partial,
      * because the box is then filled from the sale's partial_balance - the
      * money ALREADY taken, which on an unpaid table is nothing at all. Nothing
-     * here is a rounding or decimal problem: both sides are rounded to two
-     * places and compared with a 0.01 tolerance.
+     * here requires a new payment. Compare amounts at the outlet precision.
      *
      * So the cap is worked out once, here, and both places ask for it. The
      * stored sales_total is the last fallback on purpose: it is the very number
@@ -3638,16 +3648,18 @@ PosnicPro.sales = {
      * contradict each other again.
      */
     payableCap: function () {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         var typed = parseFloat($('#Partial_amount').val());
-        if (!isNaN(typed) && typed > 0) { return parseFloat(typed.toFixed(2)); }
+        if (!isNaN(typed) && typed > 0) { return parseFloat(typed.toFixed(digits)); }
         var cart = parseFloat(PosnicPro.sales.extraDiscount && PosnicPro.sales.extraDiscount.sale_new_tot);
-        if (!isNaN(cart) && cart > 0) { return parseFloat(cart.toFixed(2)); }
+        if (!isNaN(cart) && cart > 0) { return parseFloat(cart.toFixed(digits)); }
         var stored = parseFloat(PosnicPro.sales.EditRecentSaleParams && PosnicPro.sales.EditRecentSaleParams.sales_total);
-        if (!isNaN(stored) && stored > 0) { return parseFloat(stored.toFixed(2)); }
+        if (!isNaN(stored) && stored > 0) { return parseFloat(stored.toFixed(digits)); }
         return 0;
     },
 
     initPaymentValidation: function () {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         const totalAmount = parseFloat(PosnicPro.sales.extraDiscount.sale_new_tot) || 0;
         const payAmount = PosnicPro.sales.payableCap();
         const isPaid = $('#unpaid_payment_toggle').is(':checked');
@@ -3659,9 +3671,9 @@ PosnicPro.sales = {
             sum += val;
         });
 
-        // Round to 2 decimal places to avoid floating point issues
-        sum = parseFloat(sum.toFixed(2));
-        const payAmountRounded = parseFloat(payAmount.toFixed(2));
+        // Compare the allocation and the cap at the same outlet precision.
+        sum = parseFloat(sum.toFixed(digits));
+        const payAmountRounded = parseFloat(payAmount.toFixed(digits));
 
         /*
          * No bill to measure against. Either the tender is not open or the cart
@@ -3673,28 +3685,25 @@ PosnicPro.sales = {
             return;
         }
 
-        // Always validate multipayment total against Pay amount
-        // Check if multipayment total exceeds Pay amount (with 0.01 tolerance)
-        if (sum > payAmountRounded + 0.01) {
-            PosnicPro.alert('error', 'Total payment (₹' + sum.toFixed(2) + ') cannot exceed Pay amount (₹' + payAmountRounded.toFixed(2) + ')');
+        if (sum > payAmountRounded) {
+            const symbol = PosnicPro.local.get('currencySign') || '';
+            PosnicPro.alert('error', 'Total payment (' + symbol + sum.toFixed(digits) + ') cannot exceed Pay amount (' + symbol + payAmountRounded.toFixed(digits) + ')');
             $('#save_btn').prop('disabled', true);
             return;
         }
 
-        // If multipayment total < Pay amount (with 0.01 tolerance), disable save only if Paid toggle is ON
-        if (isPaid && sum < payAmountRounded - 0.01) {
-            let remaining = (payAmountRounded - sum).toFixed(2);
+        if (isPaid && sum < payAmountRounded) {
+            let remaining = (payAmountRounded - sum).toFixed(digits);
             $('#return_balance_amount').text(remaining);
             $('#save_btn').prop('disabled', true);
             return;
         }
 
-        // If multipayment total matches Pay amount (within 0.01 tolerance)
-        if (Math.abs(sum - payAmountRounded) <= 0.01) {
-            $('#return_balance_amount').text('0.00');
+        if (sum === payAmountRounded) {
+            $('#return_balance_amount').text((0).toFixed(digits));
             
             // If Pay amount < Total, auto-set customer to Partial
-            if (payAmountRounded < totalAmount - 0.01) {
+            if (payAmountRounded < Number(totalAmount.toFixed(digits))) {
                 $('#sales_new_customer_partial_balance').val('true');
             } else {
                 // Full payment, set to Paid
@@ -4563,18 +4572,20 @@ PosnicPro.sales.addSale = {
         
         // Final validation: Check if multipayment total exceeds Pay amount
         if (PosnicPro.local.get('enable_multi_payment') === 'enable') {
+            const digits = PosnicPro.sales.currencyDigits ?? 2;
             var multipaymentTotal = 0;
             for (var mode in payments) {
                 multipaymentTotal += parseFloat(payments[mode]) || 0;
             }
-            multipaymentTotal = parseFloat(multipaymentTotal.toFixed(2));
+            multipaymentTotal = parseFloat(multipaymentTotal.toFixed(digits));
             var payAmount = PosnicPro.sales.payableCap();
 
-            if (payAmount > 0 && multipaymentTotal > payAmount + 0.01) {
+            if (payAmount > 0 && multipaymentTotal > payAmount) {
                 PosnicPro.sales.submissionInProgress = false;
                 $("#save_btn").prop('disabled', false);
                 $("#save_submit").removeClass('disabled');
-                PosnicPro.alert('error', 'Total payment (₹' + multipaymentTotal.toFixed(2) + ') cannot exceed Pay amount (₹' + payAmount.toFixed(2) + ')');
+                const symbol = PosnicPro.local.get('currencySign') || '';
+                PosnicPro.alert('error', 'Total payment (' + symbol + multipaymentTotal.toFixed(digits) + ') cannot exceed Pay amount (' + symbol + payAmount.toFixed(digits) + ')');
                 return false;
             }
         }
@@ -7582,6 +7593,7 @@ PosnicPro.sales.calculation = {
         return isFinite(d) ? d : 0;
     },
     salesTableRowCart: function () {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         $('#RoundOff').html('');
         PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
             let itemid = $(this).find(':nth-child(9)').text();
@@ -7599,7 +7611,7 @@ PosnicPro.sales.calculation = {
                     discountAmount: Number($('#addSalesLineDiscountAmount_' + itemid).text()),
                     discountPercentage: Number($('#addSalesLineDiscountPercentage_' + itemid).text())
                 });
-                $('#addSalesLineTotal_' + itemid).text((Math.round(canonicalLine.total * 100) / 100).toFixed(2));
+                $('#addSalesLineTotal_' + itemid).text(canonicalLine.total.toFixed(digits));
                 $('#addSalesGstTax_' + itemid).text(canonicalLine.tax);
                 $('#addSalesDiscount_' + itemid).text(canonicalLine.discount);
             }
@@ -7640,13 +7652,13 @@ PosnicPro.sales.calculation = {
             addReceivingLineDiscountTotal += parseFloat(PosnicPro.sales.addLineTable[i].discountamount);
         }
         //addSalesSubTotal = Number(addSalesSubTotal).toFixed(2);
-        $('#sales_new_subtotal').number(addSalesLineSubTotal, 2);
+        $('#sales_new_subtotal').number(addSalesLineSubTotal, digits);
         $("#sales_total_company_price").val(addSalesLineSubTotal);
-        $("#tax").number(addSalesLineGstTaxTotal, 2);
+        $("#tax").number(addSalesLineGstTaxTotal, digits);
         if (PosnicPro.sales.updateCustomerGst) PosnicPro.sales.updateCustomerGst(addSalesLineGstTaxTotal);
         // Show line-item discounts plus any coupon/loyalty applied to the bill.
         var billDiscForShow = PosnicPro.sales.calculation.billLevelDiscount();
-        $("#discount_sale_amount").number(addReceivingLineDiscountTotal + billDiscForShow, 2);
+        $("#discount_sale_amount").number(addReceivingLineDiscountTotal + billDiscForShow, digits);
         $('#sales_new_total_amount').val(addSalesSubTotal);
         $('#grand_total').val(addSalesSubTotal);
         var extraDiscInput = parseFloat($('#extraDisc').text()) || 0;
@@ -7655,20 +7667,21 @@ PosnicPro.sales.calculation = {
         var grandTotal = addSalesSubTotal - extraDiscAmount;
         if (PosnicPro.roundoff === true && extraDiscAmount > 0) { grandTotal = Math.round(grandTotal); }
         var tenderRecord = [];
-        var tenderData = { subtotal: addSalesLineSubTotal.toFixed(2), discount: addReceivingLineDiscountTotal.toFixed(2), tax: addSalesLineGstTaxTotal.toFixed(2), total: addSalesSubTotal.toFixed(2) };
+        var tenderData = { subtotal: addSalesLineSubTotal.toFixed(digits), discount: addReceivingLineDiscountTotal.toFixed(digits), tax: addSalesLineGstTaxTotal.toFixed(digits), total: addSalesSubTotal.toFixed(digits) };
         if (extraDiscAmount > 0) {
-            tenderData.extra_discount = extraDiscAmount.toFixed(2);
-            tenderData.grand_total = grandTotal.toFixed(2);
+            tenderData.extra_discount = extraDiscAmount.toFixed(digits);
+            tenderData.grand_total = grandTotal.toFixed(digits);
         }
         tenderRecord.push(tenderData);
         db.customerDisplay.put({ id: '3', 'clear': 'yes', 'get': 'no', tender: tenderRecord });
         /*indian gst calculation */
         var lineSubTotal = (addSalesSubTotal - addSalesLineGstTaxTotal);
-        $('.tax-sales-line-total').number(lineSubTotal, 2);
+        $('.tax-sales-line-total').number(lineSubTotal, digits);
         PosnicPro.sales.customerBalanceCheck();
         PosnicPro.sales.calculation.extraDiscoundCalculation();
     },
     extraDiscoundCalculation: function () {
+        const digits = PosnicPro.sales.currencyDigits ?? 2;
         // Settings may arrive after the first cart render. Refresh the charge
         // action during recalculation instead of requiring a payment-panel visit.
         if (typeof PosnicPro.sales.chargesEnabled === 'function') {
@@ -7731,7 +7744,7 @@ PosnicPro.sales.calculation = {
         if (chargesTax > 0 || PosnicPro.sales._chargeTaxShown) {
             var lineTaxSum = 0;
             $('[id^="addSalesGstTax_"]').each(function () { lineTaxSum += parseFloat($(this).text()) || 0; });
-            $('#tax').number(Math.round((lineTaxSum + chargesTax) * 100) / 100, 2);
+            $('#tax').number(lineTaxSum + chargesTax, digits);
             PosnicPro.sales._chargeTaxShown = chargesTax > 0;
         }
         // tax feature off AND nothing taxed on this sale: no Tax row at all
@@ -7751,14 +7764,15 @@ PosnicPro.sales.calculation = {
         if (roundOffValue !== 0 && !isNaN(roundOffValue)) {
             $('.RoundOff-hide-show').show();
             roundOff = '<span>' + sign + '</span>' +
-                '<span class="number">' + Math.abs(roundOffValue).toFixed(2) + '</span>';
+                '<span class="number">' + Math.abs(roundOffValue).toFixed(digits) + '</span>';
         } else {
             $('.RoundOff-hide-show').hide();
         }
         $('#RoundOff').html(roundOff);
         outputVal = (PosnicPro.roundoff === true) ? Math.round(outputVal) : parseFloat(outputVal);
-        outputVal = Math.round(outputVal * 100) / 100;
-        $('#sales_new_grand_total').number(outputVal, 2);
+        var scale = 10 ** digits;
+        outputVal = Math.round(outputVal * scale) / scale;
+        $('#sales_new_grand_total').number(outputVal, digits);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
         // Update customer display with extra discount
         var isPercent = !$('#percentIcon').hasClass('d-none');
@@ -7767,8 +7781,8 @@ PosnicPro.sales.calculation = {
             if (data && data.tender && data.tender.length > 0) {
                 var tender = data.tender[0];
                 if (extraDiscAmount > 0) {
-                    tender.extra_discount = extraDiscAmount.toFixed(2);
-                    tender.grand_total = outputVal.toFixed(2);
+                    tender.extra_discount = extraDiscAmount.toFixed(digits);
+                    tender.grand_total = outputVal.toFixed(digits);
                 } else {
                     delete tender.extra_discount;
                     delete tender.grand_total;
@@ -8349,7 +8363,7 @@ PosnicPro.sales.itemsMenu = {
                         var _escName = $('<i>').text(list_item_name == null ? '' : list_item_name).html();
                         var taxEnabled = true;
                         try { taxEnabled = JSON.parse(PosnicPro.local.get('general_settings') || '{}').module_tax_enable !== false; } catch (e) {}
-                        var pricing = PosnicBillingSearch.price(getItemdata[i], taxEnabled);
+                        var pricing = PosnicBillingSearch.price(getItemdata[i], taxEnabled, PosnicPro.sales.currencyDigits);
                         var price = pricing.price;
                         var image_path = (getItemdata[i]['image'] && getItemdata[i]['image'] !== "item.svg") ? getItemdata[i]['image'] : 'static/images/default/item.svg';
                         let items_expiry_date = getItemdata[i]['items_expiry_date'];
@@ -8404,7 +8418,7 @@ PosnicPro.sales.itemsMenu = {
                                 _tileHtml +
                                 '<div class="wsk-cp-text mt-3">' +
                                 '<div class="price-text-color">' +
-                                '<div class="text-center"><span class="price">' + currency + '&nbsp;' + price.toFixed(2) + '</span></div>' +
+                                '<div class="text-center"><span class="price">' + currency + '&nbsp;' + price.toFixed(PosnicPro.sales.currencyDigits ?? 2) + '</span></div>' +
                                 '</div>' + _stockHtml +
                                 '</div>' +
                                 '</div>' +
@@ -8478,7 +8492,7 @@ PosnicPro.sales.itemsMenu = {
             '<div class="wsk-cp-text mt-3">' +
             '<div class="price-text-color">' +
             '<div class="text-center"><span class="price">' + (differ ? 'from ' : '') +
-            currency + '&nbsp;' + minPrice.toFixed(2) + '</span></div>' +
+            currency + '&nbsp;' + minPrice.toFixed(PosnicPro.sales.currencyDigits ?? 2) + '</span></div>' +
             '</div>' + stockHtml +
             '</div>' +
             '</div>' +
@@ -8692,7 +8706,7 @@ PosnicPro.sales.itemsMenu = {
                 return '<button type="button" class="vp-row" data-item-id="' + esc(r.id) + '">'
                     + '<span class="vp-label">' + esc(leaf.label) + stock + '</span>'
                     + '<span class="vp-price">' + esc(currency) + '&nbsp;'
-                    + (Number(r.selling_price) || 0).toFixed(2) + '</span>'
+                    + (Number(r.selling_price) || 0).toFixed(PosnicPro.sales.currencyDigits ?? 2) + '</span>'
                     + '</button>';
             }).join('');
         },
@@ -12294,8 +12308,8 @@ PosnicPro.sugRow = function (d, nameHtml, o) {
         else { stock = '<span class="sug-stock in">In stock ' + q + '</span>'; }
     }
     var priceHtml = o.price != null
-        ? '<div class="sug-price">' + o.currency + '&nbsp;' + Number(o.price).toFixed(2)
-            + (o.was != null ? '<del>' + o.currency + '&nbsp;' + Number(o.was).toFixed(2) + '</del>' : '')
+        ? '<div class="sug-price">' + o.currency + '&nbsp;' + Number(o.price).toFixed(o.digits ?? 2)
+            + (o.was != null ? '<del>' + o.currency + '&nbsp;' + Number(o.was).toFixed(o.digits ?? 2) + '</del>' : '')
             + '</div>'
         : '';
     if (!show('image')) thumb = '';
@@ -12623,10 +12637,10 @@ $(function () {
                 var currency = PosnicPro.local.get('currencySign');
                 var taxEnabled = true;
                 try { taxEnabled = JSON.parse(PosnicPro.local.get('general_settings') || '{}').module_tax_enable !== false; } catch (e) {}
-                var pricing = PosnicBillingSearch.price(suggestion.data, taxEnabled);
+                var pricing = PosnicBillingSearch.price(suggestion.data, taxEnabled, PosnicPro.sales.currencyDigits);
                 return PosnicPro.sugRow(suggestion.data,
                     $.Autocomplete.formatResult(suggestion, currentValue), {
-                        sales: true, currency: currency, price: pricing.price, was: pricing.was
+                        sales: true, digits: PosnicPro.sales.currencyDigits, currency: currency, price: pricing.price, was: pricing.was
                     });
             }
         }
@@ -13492,7 +13506,7 @@ $('#Partial_amount').keyup(
         let default_partial_amount = parseFloat(PosnicPro.sales.EditRecentSaleParams.partial_amounts);
         // Function to update the balance due
         function updateBalanceDue(amount) {
-            var balanceDue = PosnicPro.sales.sub(saleNewTot, amount).toFixed(2);
+            var balanceDue = PosnicPro.sales.sub(saleNewTot, amount).toFixed(PosnicPro.sales.currencyDigits ?? 2);
             $('.balanceDue').text(balanceDue);
         }
         if (Partial_amount > saleNewTot) {
@@ -13547,12 +13561,12 @@ $('#Partial_amount').keyup(
             if (!isNaN(payAmount)) {
                 if (nonZeroCount === 1 && $lastNonZero) {
                     $lastNonZero.data('programmatic-change', true);
-                    $lastNonZero.val(payAmount.toFixed(2));
+                    $lastNonZero.val(payAmount.toFixed(PosnicPro.sales.currencyDigits ?? 2));
                 } else if (nonZeroCount === 0) {
                     let $activeInput = $('.payment-method-card.payment-active').find('.payment-amount-input');
                     if ($activeInput.length) {
                         $activeInput.data('programmatic-change', true);
-                        $activeInput.val(payAmount.toFixed(2));
+                        $activeInput.val(payAmount.toFixed(PosnicPro.sales.currencyDigits ?? 2));
                     }
                 }
             }
@@ -13667,22 +13681,23 @@ $('#wallet_balance').click(function () {
         $('#sales_new_customer_partial_balance').val('true');
     }
     
-    let balanceDue = PosnicPro.sales.sub(saleNewTot, Partial_amount).toFixed(2);
+    let balanceDue = PosnicPro.sales.sub(saleNewTot, Partial_amount).toFixed(PosnicPro.sales.currencyDigits ?? 2);
     $('.balanceDue').text(balanceDue);
 });
 
 $('#tendered_amount').on('keyup keydown', function () {
+    const digits = PosnicPro.sales.currencyDigits ?? 2;
     let tenderedAmountInput = $('#tendered_amount').val();
     let tenderedAmount = Number(tenderedAmountInput);
     let tenderTotalText = $('#tendered_payment').text().replace(/,/g, '');
     let tenderTotal = Number(tenderTotalText);
 
-    tenderedAmount = tenderedAmount.toFixed(2);
-    tenderTotal = tenderTotal.toFixed(2);
+    tenderedAmount = tenderedAmount.toFixed(digits);
+    tenderTotal = tenderTotal.toFixed(digits);
     let balance = PosnicPro.sales.sub(Number(tenderedAmount), Number(tenderTotal));
-    let showBalance = isNaN(balance) ? 0.00 : Number(balance).toFixed(2);
+    let showBalance = isNaN(balance) ? 0.00 : Number(balance).toFixed(digits);
     if (Number(tenderedAmount) < Number(tenderTotal)) {
-        $('#tendered_balance').val(0.00);
+        $('#tendered_balance').text((0).toFixed(digits));
     } else {
         $('#tendered_balance').text(showBalance);
     }

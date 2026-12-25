@@ -87,6 +87,12 @@ async function resolve(db, ctx, branches, order, options) {
   let literalName = false;
   async function match(b, key, value) {
     let rows = await lookup(b, key, value);
+    // A bare reply to "which product?" may be a name or an exact code.
+    // Check both again at approval, including newly ambiguous matches.
+    if (key === 'name' && order.matchCode) {
+      const codes = await lookup(b, 'itemid', value);
+      rows = rows.concat(codes.filter((code) => !rows.some((row) => row._id.equals(code._id))));
+    }
     // A leading unit can be part of a registered name. Keep both readings
     // in the review so a new competing name also invalidates approval.
     if (key === 'name' && order.fullName) {
