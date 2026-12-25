@@ -15762,14 +15762,21 @@ class SalesRepository {
     const width = sample.endsWith('000001') ? 6 : sample.endsWith('0001') ? 4 : 0;
     if (!width) return 0;
     const head = sample.slice(0, -width);
-    const escaped = head.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const row = await db
-      .collection('sales')
-      .findOne(
-        { license, sales_id: new RegExp('^' + escaped + '[0-9]{' + width + '}$') },
-        { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 } }
-      );
-    return row ? Number(row.sales_id.slice(head.length)) : 0;
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {

@@ -686,6 +686,11 @@ describe('SalesRepository', () => {
   });
 
   describe('one counter per branch, whichever door the order came through', () => {
+    // The indexed series lookup streams rows. The legacy branch lookup uses toArray.
+    const cursor = (rows) => ({
+      [Symbol.iterator]: () => rows.values(),
+      toArray: async () => rows,
+    });
     /*
      * The bug the owner photographed: "E11000 duplicate key error ...
      * unique_sales_id_per_license dup key: { ..., sales_id: 'S-G0YI-000027' }"
@@ -713,11 +718,9 @@ describe('SalesRepository', () => {
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       /* The counter says 5; the branch has actually issued up to 27. */
       collections.counters.findOne.mockResolvedValue({ seq: 5 });
-      collections.sales.find.mockReturnValue({
-        toArray: jest
-          .fn()
-          .mockResolvedValue([{ sales_id: 'S-G0YI-000027' }, { sales_id: 'S-G0YI-000009' }]),
-      });
+      collections.sales.find.mockReturnValue(
+        cursor([{ sales_id: 'S-G0YI-000027' }, { sales_id: 'S-G0YI-000009' }])
+      );
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 28 });
 
       const id = await salesRepository.generateSalesIdForBranch(FAKE_BRANCH, { reseed: true });
@@ -739,9 +742,7 @@ describe('SalesRepository', () => {
       if (!collections.counters) collections.counters = mkCol();
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       collections.counters.findOne.mockResolvedValue({ seq: 27 });
-      collections.sales.find.mockReturnValue({
-        toArray: jest.fn().mockResolvedValue([{ sales_id: 'S-G0YI-000027' }]),
-      });
+      collections.sales.find.mockReturnValue(cursor([{ sales_id: 'S-G0YI-000027' }]));
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 28 });
 
       const taken = Object.assign(new Error('E11000 duplicate key error'), {
@@ -782,7 +783,7 @@ describe('SalesRepository', () => {
       if (!collections.counters) collections.counters = mkCol();
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       collections.counters.findOne.mockResolvedValue({ seq: 1 });
-      collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) });
+      collections.sales.find.mockReturnValue(cursor([]));
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 2 });
       const taken = Object.assign(new Error('E11000 duplicate key error sales_id'), {
         code: 11000,
