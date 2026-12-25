@@ -18658,6 +18658,62 @@ test('spoken totals treat payment examples as inclusive only with an explicit wh
   }
 });
 
+test('daily payment groups preserve split amounts, dates, language and outlet boundaries',async()=>{
+  const sales=db.collection('sales');
+  const now=new Date(),previous=new Date(now.getTime()-86400000);
+  const bill=(amount,methods,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date:now,
+    sales_total:amount,items_total:amount,payment_mode:'Cash',multi_payment:methods,currencyCode:'INR',...extra});
+  await sales.insertMany([bill(50,{Cash:10,Card:25,UPI:15}),bill(10,{Cash:10}),
+    bill(35,{Cash:35},{date:previous}),bill(95,{Card:95},{branch_id:otherBranch}),bill(80,{Cash:80},{training:true})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  const questions=[
+    ["How did today's sales break down by payment type?",/Sales by payment method/,/each payment method/],
+    ["Show revenue by tender today",/Sales by payment method/,/each payment method/],
+    ['¿Cómo se reparten las ventas de hoy por forma de pago?',/Hoy/,/forma de pago/],
+    ['Pode separar as vendas de hoje por forma de pagamento, por favor?',/Hoje/,/forma de pagamento/],
+    ['आज की बिक्री को भुगतान के तरीके से अलग-अलग बाँटकर दिखाओ?',/आज/,/भुगतान/],
+    ['இன்றைக்கு பணம் செலுத்தும் முறைகள் வாரியாக விற்பனையை பிரித்துக் காட்ட முடியுமா?',/இன்று/,/கட்டண/],
+  ];
+  for(const [q,words] of questions) {
+    const r=await ask(q);
+    assert.equal(r.intent,'payment_mix',q+' '+r.answer);
+    assert.equal(r.period,'today');
+    assert.match(r.answer,words);
+    assert.match(r.answer,/INR 60\.00/);
+    assert.equal(r.link,'#/paymentReport');
+    assert.deepEqual(r.presentation.rows.slice().sort(),[['Card','25.00',41.67],['Cash','20.00',33.33],['UPI','15.00',25]]);
+    assert(!r.action&&!r.proposal);
+    const next=await post('ask',{conversation_id:r.conversation_id,question:'yesterday'});
+    assert.equal(next.intent,'payment_mix',q+' '+next.answer);
+    assert.equal(next.period,'yesterday');
+    assert.deepEqual(next.presentation.rows,[['Cash','35.00',100]]);
+  }
+  const choice=await ask('Como que se dividiu o pagamento do dia entre dinheiro, cartão e tal?');
+  assert.equal(choice.pending_calendar,'salesByTender',choice.answer);
+  assert(!choice.presentation);
+  const chosen=await post('ask',{question:'yesterday',conversation_id:choice.conversation_id});
+  assert.equal(chosen.intent,'payment_mix',chosen.answer);
+  assert.deepEqual(chosen.presentation.rows,[['Cash','35.00',100]]);
+  const named=await ask('இன்றைக்கு கேஷ், கார்டு, யூபிஐலாம் தனித் தனியா எவ்வளவு விற்பனை வந்தது?');
+  assert.equal(named.intent,'payment_mix',named.answer);
+  assert.deepEqual(named.presentation.rows.slice().sort(),[['Card','25.00',41.67],['Cash','20.00',33.33],['UPI','15.00',25]]);
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Sales by payment method today for Sam','Cash split by method today','Sales by tender today excluding cash',
+    'Split payment by method today','Show sales by tender today and yesterday',
+    'Sales by payment method today from 9 to 10','Ventas por forma de pago hoy excepto efectivo',
+    'Vendas por forma de pagamento hoje da filial norte','Show refunds by payment type today',
+    'Split today’s sales by method and category','Show revenue today by payment method in USD'])
+    assert.equal(daily.paymentSelection(q),undefined,q);
+  cloud=false;subscriptionState='community';
+  for(const [q,,step] of questions){
+    const r=await ask(q);
+    assert.match(r.answer,step,q+' '+r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.action&&!r.proposal);
+  }
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('payment breakdown reconciles rupee aliases across split tenders',async()=>{
   const sales=db.collection('sales');
   const bill=(amount,methods,extra)=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
@@ -40941,6 +40997,31 @@ test('reopening catalog costs requires current item permission as well as financ
   assert.equal((await history()).intent,'restricted');
 });
 
+test('catalog photo counts use the question language and Community only guides',async()=>{
+  const prompts=[
+    ['Which products still need pictures?',/missing a product image/,/open a product/],
+    ['¿A cuáles artículos del catálogo les falta foto?',/Productos sin foto · 1/,/abre un producto/],
+    ['Quais itens estão sem foto?',/Produtos sem foto · 1/,/abra um produto/],
+    ['ऐसे कौन से सामान हैं जिनकी कैटलॉग में तस्वीर ही नहीं लगी?',/बिना फ़ोटो वाले उत्पाद · 1/,/उत्पाद खोलकर/],
+    ['கேட்டக்கள்ல புகைப்படமே இல்லாத ஐட்டங்க எந்தே?',/படம் இல்லாத பொருட்கள் · 1/,/பொருளைத் திறந்து/],
+  ];
+  await item('PHOTOLESS');
+  await item('HASIMAGE',{image:'label.png'});
+  for(const [q,words] of prompts) {
+    const reply=await ask(q);
+    assert.match(reply.answer,words,q);
+    assert.deepEqual(reply.presentation.rows.map(r=>r[1]),['PHOTOLESS']);
+  }
+  cloud=false; subscriptionState='community';
+  for(const [q,,words] of prompts) {
+    const reply=await ask(q);
+    assert.match(reply.answer,words,q+' '+reply.answer);
+    assert.equal(reply.answer.split('\n').length,2);
+    assert.equal(reply.cloud_offer,'signup');
+    assert(!reply.presentation&&!reply.action&&!reply.proposal);
+  }
+});
+
 test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,image:'a.jpg'});
@@ -40952,7 +41033,15 @@ test('single missing catalog fields share language and outlet rules with combine
   for(const [field,intent,phrases] of [
     ['COST','missing_purchase_costs',["What products don't have a purchase cost?",'which items have no cost ?','List items missing acquisition prices.']],
     ['PRICE','missing_selling_prices',["Which products don't have a selling price?",'what items are missing their price ?','Show all products that lack retail prices']],
-    ['PHOTO','missing_product_images',["What items don't have a photo?",'which items have no image ?','Show me products that lack pictures.']]
+    ['PHOTO','missing_product_images',[
+      'Which catalog items don’t have a product picture?',
+      'What items in the catalogue still lack photos?',
+      'Which products still need a photo in the system?',
+      'Quais itens do catálogo não têm foto de produto?',
+      '¿Qué artículos del catálogo no tienen foto todavía?',
+      'किन कैटलॉग आइटम में उत्पाद चित्र नहीं है?',
+      'எந்த பொருட்களுக்கு இன்னும் புகைப்படம் இல்லை?',
+      "What items don't have a photo?",'which items have no image ?','Show me products that lack pictures.']]
   ]){
     for(const question of phrases){
       const result=await ask(question);
@@ -40972,7 +41061,10 @@ test('single missing catalog fields share language and outlet rules with combine
       results.push({question,intent,answer:result.answer,rows:exported.rows});
     }
   }
-  for(const question of ['Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){
+  for(const question of ['Which catalog items still lack photos from last week?',
+    '¿Qué productos del catálogo están sin foto en otra tienda?',
+    'Quais itens do catálogo estão sem foto na filial norte?',
+    'Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){
     const result=await ask(question);
     assert.ok(!['incomplete_catalog','missing_purchase_costs','missing_selling_prices','missing_product_images'].includes(result.intent),question);
   }
@@ -75308,6 +75400,83 @@ test('unnamed checkout enquiries bind to an outlet basket or offer catalog selec
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   assert.deepEqual(await db.collection('items').find(scope).sort({_id:1}).toArray(),before);
   if(process.env.ASSIST_BASKET_PROOF)fs.writeFileSync(process.env.ASSIST_BASKET_PROOF,JSON.stringify({proof,start,next,split,again},null,2));
+});
+
+test('daily product questions rank units independently from revenue and keep only unsold stock',async()=>{
+  await setMode('ask');
+  for(const [name,qty,price] of [['Pad',6,42],['Pen',2,210],['Binder',0,10]]){
+    const id=await item(name.toUpperCase(),{name,available_quantity:50,selling_price:price,company_price:4,tax_type:'inclusive',track_inventory:true});
+    const amount=price*qty;
+    if(qty)await call('/api/sales',{method:'POST',body:{sales_total:amount,payment_mode:'Cash',multi_payment:{Cash:amount},
+      billing_transaction_id:'units-'+name,items:[{item_id:String(id),item_name:name,item_quantity:qty,item_price_total:amount,sale_inline_item_price:price,tax:0,tax_type:'inclusive'}]}});
+  }
+  await item('AWAY',{available_quantity:50,branch_id:otherBranch});
+  await item('OUT',{available_quantity:0});
+  const snap=()=>Promise.all(['items','sales','stocklogs'].map(k=>db.collection(k).find({}).sort({_id:1}).toArray()));
+  const before=await snap();
+  const cases=[
+    ['What’s been flying off the shelves the most by unit count today?',/Best sellers/,true],
+    ['¿Qué se vendió más en unidades hoy?',/Más vendidos/,true],
+    ['Qual foi o produto mais vendido hoje em quantidade de unidades?',/Mais vendidos/,true],
+    ['आज सबसे ज्यादा यूनिट में कौन सा सामान बिका है?',/बिके उत्पाद/,true],
+    ['இன்றைக்கு எந்த பொருளை அதிக எண்ணிக்கையில் விற்றோம்?',/விற்ற பொருட்கள்/,true],
+    ['Which items that are currently in stock have not been sold even once today?',/no sales/],
+    ['¿Qué artículos en inventario no han vendido nada hoy?',/sin ventas/],
+    ['Quais itens estão sem venda hoje mas ainda têm estoque?',/sem vendas/],
+    ['आज कोई बिक्री न होने वाले स्टॉक में मौजूद आइटम कौन से हैं?',/बिना बिक्री/],
+    ['இன்றைக்கு விற்பனை இல்லாமல் இருக்கும் ஸ்டாக் பொருட்கள் எவை?',/விற்பனையாகாத/],
+  ];
+  for(const [q,label,ranking] of cases){
+    const r=await ask(q);
+    assert.equal(r.intent,ranking?'top_items':'no_sale_items',q+' '+r.answer);
+    assert.equal(r.period,'today');
+    assert.match(r.answer,label);
+    assert(r.answer.split('\n').length<=2&&!r.action&&!r.proposal);
+    if(ranking)assert.deepEqual(r.presentation.rows,[['Pad',6],['Pen',2]]);
+    else assert.deepEqual(r.presentation.rows.map(row=>row.slice(0,3)),[['Binder',0,50]]);
+    const payload={intent:r.intent,from:r.scope.from,to:r.scope.to,report_branch:String(branch),check:r.ranking_export.check};
+    assert.deepEqual((await post('reports/product-ranking',payload)).rows,r.presentation.rows);
+    await post('reports/product-ranking',payload,{bearer:staffToken,status:403});
+  }
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Which items sold the most by revenue today?', 'What items sold the most by units today in Outlet 2?',
+    'Which products have no stock today?', 'Which products sold nothing today except Pad?',
+    '¿Qué productos no han vendido nada hoy en Madrid?', 'Quais itens estão sem venda hoje e ontem?', 'Quais itens sem nenhuma saída hoje?',
+    'आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?'])assert.equal(daily.dailyMeasure(q),null,q);
+  cloud=false;subscriptionState='community';
+  for(const [q] of cases){
+    const r=await ask(q);
+    assert.match(r.answer,/Sales History/,q+' '+r.answer);
+    assert.equal(r.answer.split('\n').length,2);
+    assert(!r.presentation&&!r.action&&!r.proposal);
+  }
+  assert.deepEqual(await snap(),before);
+});
+
+test('unsold stock distinguishes Hindi history from today and honours clarification choices',async()=>{
+  const prior=await item('PRIOR',{available_quantity:12});
+  await item('NEVER',{available_quantity:3});
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(Date.now()-86400000),items:[{item_id:prior,item_quantity:1}]});
+  const summary=await ask("What's not moving today? Got a list of things with no sales?");
+  assert.equal(summary.intent,'no_sale_items');
+  assert.match(summary.answer,/2 stocked products/);
+  assert.ok(summary.answer.length<100,summary.answer);
+  const history=await ask('आज तक किन चीज़ों की एक भी बिक्री नहीं हुई है?');
+  assert.equal(history.period,'all_time');
+  assert.equal(history.scope.from,null);
+  assert.match(history.answer,/पूरे उपलब्ध इतिहास में.*1$/);
+  assert.deepEqual(history.presentation.rows.map(a=>a[0]),['Drink NEVER']);
+  const today=await ask('आज अभी तक जिन चीज़ों की एक भी बिक्री नहीं हुई, उनकी लिस्ट बनाओ?');
+  assert.equal(today.period,'today');
+  assert.deepEqual(today.presentation.rows.map(a=>a[0]).sort(),['Drink NEVER','Drink PRIOR']);
+  for(const question of ["What's been sitting there all day with no takers?",'இன்றைக்கு சில்லறை ரூப்பாத்துல ஒண்ணும் விற்காத, ஸ்டாக்ல இருக்கிற பொருட்கள் எவை?']){
+    const choice=await ask(question);
+    assert.equal(choice.intent,'clarification');
+    assert(!choice.presentation&&!choice.action);
+    const matched=await post('ask',{conversation_id:choice.conversation_id,question:choice.suggestions[0]});
+    assert.equal(matched.intent,'no_sale_items');
+    assert.deepEqual(matched.presentation.rows,today.presentation.rows);
+  }
 });
 
 test('zero sales across languages exclude one-unit sellers without confusing empty shelves',async t=>{

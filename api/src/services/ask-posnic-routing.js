@@ -2217,6 +2217,40 @@ async function clarify(question, kind, context, ask = ai.ask) {
       suggestions: ["aujourd'hui"],
     };
   }
+  // Do not infer the outlet calendar day from a trading day, or
+  // silently drop a monetary qualifier from an unsold-unit request.
+  if (
+    kind === 'interpret' &&
+    reportAllowed &&
+    !context.lastReport &&
+    Object.hasOwn(reports, 'unsold')
+  ) {
+    const prompt = question
+      .normalize('NFC')
+      .toLowerCase()
+      .trim()
+      .replace(/[?.! ]+$/u, '');
+    if (
+      /^what(?:['’]s| has) been (?:sitting there|on the shelves|in stock) all day (?:with no takers|without sales|with no sales)$/u.test(
+        prompt
+      )
+    )
+      return {
+        ...chooseWindow(question, { pending_calendar: 'unsold' }),
+        answer: 'Which day should I check for stock with no sales?',
+        suggestions: ['today', 'yesterday'],
+      };
+    if (
+      /^(?:இன்று|இன்றைக்கு) (?:சில்லறை ரூப்பாத்துல|ரூபாயில்) (?:ஒண்ணும் விற்காத|விற்காத),? (?:ஸ்டாக்ல|கையிருப்பில்) (?:இருக்கிற|உள்ள) பொருட்கள் எவை$/u.test(
+        prompt
+      )
+    )
+      return {
+        mode: 'clarification',
+        answer: 'இன்று ஒரு யூனிட் கூட விற்காத கையிருப்புப் பொருட்களைப் பார்க்க வேண்டுமா?',
+        suggestions: ['இன்று ஒண்ணும் விற்காத ஸ்டாக் ஐட்டங்க எல்லாம் என்ன?'],
+      };
+  }
   // A morning window may exclude overnight sales. Ask before changing
   // the boundary to the outlet's full calendar day.
   if (
@@ -2254,6 +2288,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
       ],
     };
   }
+  if (
+    kind === 'interpret' &&
+    reportAllowed &&
+    !context.lastReport &&
+    Object.hasOwn(reports, 'salesByTender') &&
+    require('./ai-assist-daily-measure').paymentDayMissing(question)
+  )
+    return {
+      ...chooseWindow(question, { pending_calendar: 'salesByTender' }),
+      answer: 'Para qual dia você quer as vendas por forma de pagamento?',
+      suggestions: ['today', 'yesterday'],
+    };
   // Reuse the payment report's subtotal logic only for standalone, scoped
   // queries. Leave other filters and multiple periods to the planner.
   if (
