@@ -971,6 +971,9 @@
   "File writing completed": [
     "src/controllers/crons.controller.js"
   ],
+  "Finish pending history before applying more changes.": [
+    "src/services/linked-variants.js"
+  ],
   "Finish the pending payment correction before closing this register.": [
     "src/repositories/register.repository.js"
   ],
@@ -1260,6 +1263,9 @@
   ],
   "Item not found or selling price is held. Review it in Edit prices.": [
     "src/repositories/item.repository.js"
+  ],
+  "Item saved. History pending. Finish history without changing stock again.": [
+    "src/services/linked-variants.js"
   ],
   "Item updated": [
     "src/repositories/item.repository.js"
@@ -2049,6 +2055,9 @@
   "Room settings could not be loaded. Try again.": [
     "src/repositories/sale.repository.js"
   ],
+  "SKU already in use. Preview again.": [
+    "src/repositories/item.repository.js"
+  ],
   "SSO authentication successful": [
     "src/services/user.service.js"
   ],
@@ -2210,6 +2219,9 @@
   ],
   "Stock counts": [
     "src/repositories/inventory-count.repository.js"
+  ],
+  "Stopped. Check this row and preview again. ": [
+    "src/services/linked-variants.js"
   ],
   "Store details not found": [
     "src/models/setting.model.js"
@@ -2843,6 +2855,9 @@
   ],
   "Use an invoice caption of 1 to 1024 characters.": [
     "src/controllers/whatsapp.controller.js"
+  ],
+  "Use an item owned only by this branch.": [
+    "src/services/linked-variants.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"

@@ -27,7 +27,7 @@ If a saved row shows pending history, choose **Finish pending history**. This re
 
 Writes are sequential. If processing stops, earlier successful rows remain saved. Check the reported row and export again to confirm current values before retrying.
 
-Use one active branch with item read and write permission. Shared items and automatic cross-branch sharing require separate review. Limits are 5,000 records per batch subject to the shop limit, 10 MB per CSV, 200 columns, 1–32 attributes per combination, 200 characters per field and ten integer plus five fractional digits. Split larger catalogues. For a large family, create the first members together and append later batches using the same group SKU.
+Use one active branch with item read and write permission. Shared items and automatic cross-branch sharing require separate review. Limits are 5,000 records per batch subject to the shop limit, 10 MB per CSV, 200 columns, 1 to 32 attributes per combination, 200 characters per field and ten integer plus five fractional digits. Split larger catalogues. For a large family, create the first members together and append later batches using the same group SKU.
 
 ## Design references
 
