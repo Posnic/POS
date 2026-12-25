@@ -32,7 +32,23 @@ function hashDir(root, sub) {
     // Already hashed (a rebuild over a dirty public/): strip the old hash so
     // the tree never accumulates dashboard.aaaa.bbbb.js chains.
     const base = path.basename(name, ext).replace(/\.[0-9a-f]{8}$/, '');
-    const digest = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex').slice(0, 8);
+    let bytes = fs.readFileSync(full);
+    if (sub === 'script' && base === 'dashboard' && ext === '.js') {
+      // A returning till may still have the previous worker controlling its
+      // first page. Give a changed report a new URL even under that worker.
+      const report = path.join(dir, 'lazy', 'reports.js');
+      if (fs.existsSync(report)) {
+        const version = crypto.createHash('sha256').update(fs.readFileSync(report)).digest('hex').slice(0, 16);
+        const source = bytes.toString('utf8');
+        const updated = source.replace(/(['"])script\/lazy\/reports\.js(?:\?v=[0-9a-f]{16})?\1/g,
+          (_, quote) => quote + 'script/lazy/reports.js?v=' + version + quote);
+        if (updated !== source) {
+          bytes = Buffer.from(updated);
+          fs.writeFileSync(full, bytes);
+        }
+      }
+    }
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 8);
     const hashedName = `${base}.${digest}${ext}`;
     if (hashedName !== name) fs.renameSync(full, path.join(dir, hashedName));
     renames.set(`${sub}/${base}${ext}`, `${sub}/${hashedName}`);
