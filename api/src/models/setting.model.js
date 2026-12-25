@@ -4737,9 +4737,8 @@ class SettingModel extends BaseModel {
         };
       }
 
-      // Set expiry date (10 minutes from now) - matching PHP
-      const expireDate = new Date(Date.now() + 10 * 60 * 1000);
-      await usersCollection.updateOne({ _id: user._id }, { $set: { expire_date: expireDate } });
+      const recovery = require('../utils/password-recovery');
+      const challenge = recovery.issue(user);
 
       /*
        * The link goes to THIS shop, not to a hardcoded address.
@@ -4756,7 +4755,7 @@ class SettingModel extends BaseModel {
        * exactly what password-reset poisoning targets.
        */
       const basePath = publicPageUrl(req, 'forgotpassword.html', {
-        forgotpassword_Id: user.userkey,
+        forgotpassword_Id: challenge.token,
       });
 
       if (!basePath) {
@@ -4809,6 +4808,11 @@ class SettingModel extends BaseModel {
           email: process.env.BREVO_SENDER_EMAIL || 'info@posnic.com',
         };
 
+        const stored = await usersCollection.updateOne(recovery.account(user), {
+          $set: { passwordRecovery: challenge.record },
+          $unset: { expire_date: '' },
+        });
+        if (stored.matchedCount !== 1) throw new Error('Account changed');
         await apiInstance.sendTransacEmail(sendSmtpEmail);
 
         return {
@@ -4817,9 +4821,8 @@ class SettingModel extends BaseModel {
           message:
             'If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.',
         };
-      } catch (emailError) {
-        console.error('Error sending email via Brevo:', emailError);
-        console.error('Brevo error details:', emailError.response?.body || emailError.message);
+      } catch {
+        console.error('Recovery email delivery was not confirmed.');
 
         // Still return success to not reveal if email exists (security best practice)
         // This matches PHP behavior

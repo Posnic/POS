@@ -920,6 +920,12 @@
   "Could not sweep the print queue": [
     "src/repositories/print-job.repository.js"
   ],
+  "Could not update password.": [
+    "src/controllers/users.controller.js"
+  ],
+  "Could not verify link.": [
+    "src/controllers/users.controller.js"
+  ],
   "Could not verify the AI spending limit. Try again.": [
     "src/services/ai.service.js"
   ],
@@ -1623,6 +1629,9 @@
   "Invalid loyalty tier": [
     "src/services/customer.service.js"
   ],
+  "Invalid or expired link.": [
+    "src/controllers/users.controller.js"
+  ],
   "Invalid or missing authentication token": [
     "src/middleware/security.js"
   ],
@@ -1809,6 +1818,9 @@
   ],
   "Link requested - the connector will show a QR code shortly": [
     "src/controllers/whatsapp.controller.js"
+  ],
+  "Link verified.": [
+    "src/controllers/users.controller.js"
   ],
   "List id required": [
     "src/models/setting.model.js"
@@ -3989,7 +4001,6 @@
     "src/models/user.model.js"
   ],
   "User Key Verified Successfully": [
-    "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
   "User account is not activated": [
@@ -4197,11 +4208,9 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your key deactivated, please contact posnic admin !": [
-    "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
   "Your link expired, please contact posnic admin !": [
-    "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
   "Your password was recently changed. Please log in again.": [
