@@ -81,6 +81,10 @@ function snapshot(item) {
   return [
     String(item._id),
     item.name,
+    item.category_id,
+    item.category_name,
+    item.unit,
+    item.item_weight_machine_based,
     item.itemid,
     item.barcode_id,
     item.barcodes,
@@ -104,6 +108,9 @@ function exportRow(item, anchor) {
     action: 'update',
     group_sku: text(anchor.itemid),
     product: item.variant_parent_name,
+    category: text(item.category_name),
+    sale_mode: weighed(item) ? 'fraction' : 'unit',
+    unit: text(item.unit) || (weighed(item) ? '' : 'qty'),
     item_id: String(item._id),
     sku: text(item.itemid),
     barcode: text(item.barcode_id),
@@ -131,9 +138,69 @@ function indexItems(items) {
   return { skus, barcodes, families };
 }
 
+function weighed(item) {
+  return [true, 1, '1', 'true'].includes(item?.item_weight_machine_based);
+}
+
+// A fractional count does not identify a physical unit. Only enable the
+// existing weighed checkout path when the file explicitly names a weight.
+function classify(input, existing, parent, categories) {
+  const result = {};
+  const category = field(input.category, 'category');
+  const mode = key(field(input.sale_mode, 'sale mode'));
+  const unit = key(field(input.unit, 'unit'));
+  if (existing) {
+    requireValid(
+      !category || key(category) === key(existing.category_name),
+      'Category differs from saved item. Review in Edit Item.'
+    );
+    requireValid(
+      !mode || mode === (weighed(existing) ? 'fraction' : 'unit'),
+      'Sale mode differs from saved item'
+    );
+    requireValid(!unit || unit === (key(existing.unit) || 'qty'), 'Unit differs from saved item');
+    return result;
+  }
+  const name = category || text(parent?.category_name);
+  if (name) {
+    const match = categories.get(key(name));
+    requireValid(
+      match && (!parent || String(match._id) === String(parent.category_id)),
+      'Use a unique active category in this branch matching the group'
+    );
+    result.category_id = match._id;
+    result.category_name = match.name;
+  } else requireValid(!parent?.category_id, 'Review the saved category first');
+  if (mode || unit) {
+    requireValid(mode === 'unit' || mode === 'fraction', 'Choose unit or fraction in sale_mode');
+    if (mode === 'fraction')
+      requireValid(
+        ['kg', 'g'].includes(unit),
+        'Confirm the weight unit in unit (kg or g). Other fractional sales require review.'
+      );
+    else requireValid(!unit || unit === 'qty', 'Use qty for unit sales');
+    result.item_weight_machine_based = mode === 'fraction';
+    result.unit = unit || 'qty';
+    requireValid(
+      !parent ||
+        (weighed(parent) === result.item_weight_machine_based &&
+          (key(parent.unit) || 'qty') === result.unit),
+      'Match the group sale mode and unit'
+    );
+  } else if (parent) {
+    requireValid(
+      !weighed(parent) || ['kg', 'g'].includes(key(parent.unit)),
+      'Review the saved weight unit first'
+    );
+    result.unit = parent.unit || 'qty';
+    result.item_weight_machine_based = weighed(parent);
+  }
+  return result;
+}
+
 // Read-only. All identifiers resolve within the caller's branch snapshot.
 // A new group's anchor SKU is written first so a retry can always find it.
-function plan(rows, items, scope) {
+function plan(rows, items, scope, categories = new Map()) {
   requireValid(
     Array.isArray(rows) && rows.length && rows.length <= MAX_ROWS,
     'Supply 1 to 5000 rows'
@@ -154,6 +221,24 @@ function plan(rows, items, scope) {
   rows.forEach((input, i) => {
     const row = i + 2;
     try {
+      if (input?.subitems) {
+        requireValid(
+          text(input.sku),
+          'Supply a distinct SubItem_SKU for each option. Do not reuse a parent SKU.'
+        );
+        requireValid(
+          text(input.group_sku),
+          'Add group_sku and repeat one confirmed variant SKU for this product'
+        );
+        requireValid(
+          ['create', 'append'].includes(key(input.action)),
+          'Add action (create or append). Use an export for updates.'
+        );
+        requireValid(
+          text(input.category) && text(input.sale_mode),
+          'Map a category and sale mode for each subitem'
+        );
+      }
       const sku = field(input?.sku, 'a SKU', true);
       const anchor = key(field(input.group_sku, 'a group SKU', true));
       const action = key(field(input.action, 'an action', true));
@@ -177,6 +262,12 @@ function plan(rows, items, scope) {
         action !== 'link' || (existing && key(sku) === anchor && text(input.item_id)),
         'Link needs the saved item ID and matching group SKU'
       );
+      const settings = classify(input, existing, parent, categories);
+      if (!existing && (input.subitems || text(input.sale_mode) || input.cost_column))
+        requireValid(
+          text(input.company_price),
+          'Enter a confirmed cost. Enter 0 only for a zero cost.'
+        );
       const gid = String(parent?.variant_group_id || '');
       if (gid) {
         requireValid(
@@ -235,6 +326,18 @@ function plan(rows, items, scope) {
       }
       const group = groups.get(anchor);
       requireValid(product === group.product, 'Different product names for one group');
+      if (!existing) {
+        const signature = [
+          String(settings.category_id || ''),
+          key(settings.unit) || 'qty',
+          weighed(settings),
+        ].join('|');
+        requireValid(
+          !group.settings || group.settings === signature,
+          'Different categories or units for one group'
+        );
+        group.settings = signature;
+      }
       const attrs = attributes(input.attributes, group.schema);
       group.schema ||= attrs.map((p) => p.axis);
       const value = attrs.map((p) => p.value).join(separator);
@@ -278,7 +381,7 @@ function plan(rows, items, scope) {
         requireValid(action === 'create' || action === 'append', 'Missing item');
         kind = 'insert';
         group.adds++;
-        Object.assign(patch, identity, {
+        Object.assign(patch, identity, settings, {
           name: product + separator + value,
           sku_id: sku,
           inventory: true,
