@@ -9245,6 +9245,7 @@ class SalesRepository {
       SaleModel,
       staffOrder = false,
       seatingProtocol = false,
+      reviewCoupon = false,
       paperOrder = null,
       trustedCheckout = false,
     } = {}
@@ -9827,6 +9828,28 @@ class SalesRepository {
         monetary.currencyDigits
       );
       const finalTotal = rounded.total;
+
+      // A public basket must show the shop's current price before placing a coupon order.
+      // The reference acknowledges a quote only. All amounts are recalculated on submission.
+      if (reviewCoupon && couponUsed) {
+        const quote = {
+          total: finalTotal,
+          saving: couponDiscount,
+          currency: monetary.currency,
+          digits: monetary.currencyDigits,
+        };
+        const reference = require('node:crypto')
+          .createHash('sha256')
+          .update(JSON.stringify([branchObjectId, requestDigest, couponUsed.couponId, quote]))
+          .digest('hex');
+        if (data.coupon_review !== reference) {
+          return {
+            status: false,
+            message: 'Confirm your order total after the coupon.',
+            data: { state: 'coupon_review', reference, ...quote },
+          };
+        }
+      }
 
       /*
        * What the venue is owed, worked out once and stored on the order.

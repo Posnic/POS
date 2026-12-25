@@ -779,6 +779,9 @@
   "Complete Add customer before taking payment.": [
     "src/services/sale.service.js"
   ],
+  "Confirm your order total after the coupon.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
   ],

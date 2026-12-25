@@ -597,7 +597,7 @@ class OnlineOrderingController {
       };
       const result = await salesService.createOnlineOrder(
         { ...req.body, client, branch: req.params.storeId },
-        { SaleModel }
+        { SaleModel, reviewCoupon: true }
       );
       return this.respond(res, result);
     } catch (error) {

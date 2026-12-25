@@ -5,7 +5,7 @@ const BaseModel = require('../../../src/models/base.model');
 const orders = require('../../../src/repositories/sale.repository');
 jest.setTimeout(90000);
 
-test('online checkout saves the capped total once and leaves the ordinary basket unchanged', async () => {
+test('online checkout saves the capped total once and leaves the ordinary basket unnewQuote', async () => {
   const repl = await MongoMemoryReplSet.create({
     replSet: { count: 1, storageEngine: 'wiredTiger' },
   });
@@ -19,6 +19,7 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     const db = client.db('synthetic_checkout');
     BaseModel.license = license;
     jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+    jest.spyOn(BaseModel.prototype, 'initializeDB').mockResolvedValue(db);
     let number = 0;
     jest.spyOn(orders, 'generateSalesIdForBranch').mockImplementation(async () => 'QA-' + ++number);
     await db.collection('branches').insertOne({
@@ -55,11 +56,50 @@ test('online checkout saves the capped total once and leaves the ordinary basket
       coupon_code: 'QA25',
       idempotencyKey: 'qa-first-order',
     };
+    const controller = require('../../../src/controllers/online-ordering.controller');
+    const checkout = async (body) => {
+      const req = {
+        params: { storeId: String(branch_id) },
+        body: structuredClone(body),
+        headers: {},
+        get: () => '',
+        ip: '127.0.0.1',
+      };
+      const response = { statusCode: 200 };
+      await controller.createOrder(req, {
+        status(code) {
+          response.statusCode = code;
+          return this;
+        },
+        json(payload) {
+          Object.assign(response, payload);
+        },
+      });
+      return response;
+    };
+    const preview = await checkout(basket);
+    expect(preview.statusCode).toBe(409);
+    expect(preview.data).toMatchObject({ state: 'coupon_review', total: 80, saving: 20 });
+    const newQuote = await orders.createOnlineOrder(
+      {
+        ...basket,
+        coupon_review: preview.data.reference,
+        items: [{ item_id: String(item), item_quantity: 2 }],
+      },
+      { reviewCoupon: true }
+    );
+    expect(newQuote.data).toMatchObject({ state: 'coupon_review', total: 180, saving: 20 });
+    expect(newQuote.data.reference).not.toBe(preview.data.reference);
+    expect(await db.collection('sales').countDocuments()).toBe(0);
+    expect(await db.collection('coupon_redemptions').countDocuments()).toBe(0);
+    expect((await db.collection('coupons').findOne()).times_used).toBe(0);
+    basket.coupon_review = preview.data.reference;
     const [placed, concurrent] = await Promise.all([
-      orders.createOnlineOrder(structuredClone(basket)),
-      orders.createOnlineOrder(structuredClone(basket)),
+      orders.createOnlineOrder(structuredClone(basket), { reviewCoupon: true }),
+      checkout(basket),
     ]);
-    expect(concurrent.status).toBe(true);
+    expect(concurrent.statusCode).toBe(200);
+    expect(concurrent.type).toBe('success');
     expect(placed.data).toMatchObject({ total: 80, discount: 20 });
     expect(concurrent.data).toMatchObject({ total: 80, discount: 20 });
     expect(concurrent.data.sale_id).toEqual(placed.data.sale_id);
