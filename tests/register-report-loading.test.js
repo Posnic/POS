@@ -506,6 +506,31 @@ test('carried totals are visible without attributing them to the cashier or offe
   s.dom.window.close();
 });
 
+test('register history defaults to the active physical till and rejects stale outlet IDs', () => {
+  const { $, dom, requests, storage } = screen();
+  const w = dom.window;
+  const app = w.PosnicPro;
+  $('body').html(read('frontend/modules/registerReport.html'));
+  const source = read('frontend/static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(0, source.indexOf('$(document).ready')));
+  const selected = [];
+  app.registerreport.registerreportTable = () => selected.push($('#register_report_value').val());
+  storage.set('branch_id_set', 'one');
+  storage.set('RegisterId', '701');
+  storage.set('register_id', '703');
+  storage.set('cash_register_id', 'shift');
+  const list = ids => ids.map(id => ({ register_id: id, register_name: 'Till ' + id }));
+  app.registerroot.registerLoad();
+  requests[0].success({ type: 'success', data: list(['701', '702', '703']) });
+  assert.deepEqual(selected, ['703']);
+  storage.set('branch_id_set', 'two');
+  app.registerroot.registerLoad();
+  requests[1].success({ type: 'success', data: list(['801', '802']) });
+  assert.deepEqual(selected, ['703', '801']);
+  assert.equal(storage.get('register_id'), '703');
+  dom.window.close();
+});
+
 test('report picker rejects late outlet loads and retries without showing another till', () => {
   const s = screen();
   const { $, dom, requests, storage } = s;

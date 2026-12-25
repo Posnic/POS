@@ -514,7 +514,9 @@ PosnicPro.registerroot = {
             if (!current()) return;
             if (response?.type !== 'success' || !Array.isArray(response.data)) return failed();
             root.loadedBranch = branch;
-            var preferred = PosnicPro.local.get('RegisterId');
+            // Opening and resuming a shift store the physical till in register_id.
+            // Only options returned for this branch may become selected.
+            var preferred = PosnicPro.local.get('register_id') || PosnicPro.local.get('RegisterId');
             response.data.forEach(function (value) {
                 if (!value?.register_id) return;
                 var option = new Option(value.register_name, value.register_id, false, String(value.register_id) === String(preferred));
