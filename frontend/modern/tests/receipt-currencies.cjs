@@ -108,7 +108,12 @@ async function inspectSummary(page, capture) {
                 const readable = !label || label.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight)*2+1;
                 return readable && rect.width>0 && rect.left>=0 && rect.right<=width+1 && el.scrollWidth<=el.clientWidth+1;
             });
-            return {width, tops, overflow, scroll:pane.scrollWidth-pane.clientWidth, overlap, inView};
+            const tabRows = new Set(tabs.map(el=>Math.round(el.getBoundingClientRect().top))).size;
+            const launcher = document.querySelector('#ai-assist-launch:not([hidden])');
+            const clear = !launcher || !launcher.offsetWidth || [...pane.querySelectorAll('.avatar-group bdi')].every(el=>
+                el.getBoundingClientRect().right <= launcher.getBoundingClientRect().left);
+            const height = pane.querySelector('.card.bg-primary-rgba').getBoundingClientRect().height;
+            return {width, tops, overflow, tabRows, clear, height, scroll:pane.scrollWidth-pane.clientWidth, overlap, inView};
         },width);
         console.log('STATE grid', JSON.stringify(result));
         await capture('aligned-'+width);
@@ -116,6 +121,11 @@ async function inspectSummary(page, capture) {
         assert.equal(result.inView,true);
         assert.equal(result.overflow,0);
         assert.ok(result.scroll<=1);
+        if (width <= 390) {
+            assert.equal(result.tabRows,1);
+            assert.ok(result.clear, 'Floating launcher must leave the amounts visible');
+            assert.ok(result.height < 140, 'A three-currency metric must fit in the compact row');
+        }
         if (width === 320) {
             const tabs = '#salereport_new .report-group-tabs a.nav-link';
             const count = await page.$$eval(tabs, links => links.length);
