@@ -675,6 +675,40 @@ function answer(result, intent = 'reorder_suggestions') {
 
 async function prepare(model, input, at = new Date()) {
   const result = await read(model, options(input), at);
+  return prepareResult(model, input, result);
+}
+
+// Use the same operator, date window and complete row set that backed the
+// visible report. Re-read only once so validation and grouping see the same stock.
+async function fromReport(model, report, operator) {
+  const { scope, action } = report;
+  if (
+    scope?.branch_id !== String(model.branchId) ||
+    scope.product_count > 500 ||
+    !scope.planning_export?.check ||
+    action?.type !== 'purchase_order' ||
+    action.source !== 'demand' ||
+    !Array.isArray(action.item_ids) ||
+    action.item_ids.length !== scope.product_count
+  )
+    return {
+      answer: 'Open a complete reorder report with assigned suppliers before preparing orders.',
+    };
+  const result = await read(model, options(scope), new Date(), 'reorder_suggestions', {
+    exportRows: true,
+  });
+  const current = result.count <= 500 && planningExport(result, 'reorder_suggestions', operator);
+  if (
+    !current ||
+    current.ticket.check !== scope.planning_export.check ||
+    !result.rows.every((row, i) => row.item_id === action.item_ids[i])
+  )
+    return { answer: 'The recommendations changed. Run the reorder report again before ordering.' };
+  const payload = await prepareResult(model, { item_ids: action.item_ids }, result);
+  return { payload: { ...payload, from_stock_report: true } };
+}
+
+async function prepareResult(model, input, result) {
   if (result.count > result.rows.length)
     throw new Error('This plan exceeds the review limit. Prepare orders in Purchasing.');
   let selected = result.rows;
@@ -792,6 +826,7 @@ module.exports = {
   read,
   answer,
   prepare,
+  fromReport,
   validate,
   coverWindow,
   coverRefinement,
