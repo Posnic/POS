@@ -34,7 +34,8 @@
             "static/style/plugins/sweet-alert2/sweetalert2.min.css",
             "static/pages/lock-screen.css",
             "static/style/css/record-workspace.css",
-            "static/style/css/rtl.css"
+            "static/style/css/rtl.css",
+            "static/style/css/modules/register-picker.css"
         ],
         "js": [
             "static/script/js/jquery.min.js",
@@ -228,12 +229,14 @@
             "static/script/js/core/demo-mode.js"
         ],
         "css": [
+            "static/style/plugins/select2/select2.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/bootstrap.min.css",
             "static/style/css/icons.min.css",
             "static/style/css/modules/font.css",
             "static/style/scss/style.scss",
-            "static/style/css/rtl.css"
+            "static/style/css/rtl.css",
+            "static/style/css/modules/register-picker.css"
         ]
     },
     "customerview": {
@@ -359,6 +362,7 @@
     "ssoauth": {
         "js": [
             "static/script/js/jquery.min.js",
+            "static/script/js/plugins/select2/select2.min.js",
             "static/script/js/jquery.validate.min.js",
             "static/script/js/validpassword-showhidepassword.js",
             "static/script/js/dexie.min.js",
@@ -374,10 +378,12 @@
             "static/script/js/modules/js/users.js"
         ],
         "css": [
+            "static/style/plugins/select2/select2.css",
             "static/style/css/bootstrap.min.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/modules/font.css",
-            "static/style/scss/style.scss"
+            "static/style/scss/style.scss",
+            "static/style/css/modules/register-picker.css"
         ]
     },
     "error-404": {

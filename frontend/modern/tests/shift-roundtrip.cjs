@@ -13,8 +13,39 @@ module.exports = async function verifyShift(page, { origin, db }) {
     };
     const watch = path => page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() !== 'OPTIONS');
     const physical = '000000000000000000000703';
-    await page.focus('#choose_register_model');
-    await press('End');
+    const picker = '#choose_register_model + .select2 .select2-selection';
+    const search = '.register-picker-list .select2-search__field';
+    const results = '.register-picker-list .select2-results__option[aria-selected]';
+    const browse = async () => {
+        await page.focus(picker);
+        await press('Enter');
+        await page.waitForSelector(search + ':focus');
+    };
+    await page.waitForSelector(picker);
+    if (process.argv.includes('--many-registers')) {
+        await browse();
+        assert.equal(await page.$$eval(results, options => options.length), 13);
+        await page.keyboard.type('uNTeR 70');
+        await page.waitForFunction(sel => document.querySelectorAll(sel).length === 9, {}, results);
+        await press('ArrowDown');
+        await press('Escape');
+        await page.waitForSelector(picker + ':focus');
+        assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('701')));
+        await page.click(picker);
+        await page.waitForSelector(search + ':focus');
+        await page.keyboard.type('704');
+        await page.click(results);
+        assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('704')));
+        await browse();
+        await page.keyboard.type('ter 70');
+        await press('ArrowUp');
+        await capture('picker-filter');
+        await press('Enter');
+    } else {
+        await browse();
+        await press('Enter');
+    }
+    await page.waitForSelector(picker + ':focus');
     assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
     await press('Tab');
     await page.waitForSelector('#opening_float:focus');
@@ -50,6 +81,8 @@ module.exports = async function verifyShift(page, { origin, db }) {
         const option = '#sales_choose_register_model option[value="' + physical + '"]';
         await page.waitForSelector(option);
         assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '' && !el.dataset.session));
+        assert.ok(await page.$eval('#salesRegisterModal .modal-footer button', el => el.disabled));
+        assert.ok(await page.$eval('#sales_opening_float', el => !el.getClientRects().length));
         await page.goto(origin + '/public/dashboard.html#/registers');
         const rows = '#register_overview_body tr';
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);

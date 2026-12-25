@@ -1,0 +1,43 @@
+.choose_register_model + .select2 .select2-selection--single,
+.register-picker-list .select2-search__field,
+#registerselect_form #opening_float {
+    height: 44px;
+    color: var(--theme-text-primary, #16203a);
+    background: var(--theme-card-bg, white);
+    border: 1px solid var(--theme-text-muted, #5b6577);
+    border-radius: 6px;
+}
+.choose_register_model + .select2 .select2-selection__rendered {
+    line-height: 42px;
+    color: inherit;
+    text-align: start;
+    padding-inline: 12px 32px;
+}
+.choose_register_model + .select2 .select2-selection__arrow { height: 42px; }
+.choose_register_model + .select2 .select2-selection:focus,
+.register-picker-list .select2-search__field:focus,
+#registerselect_form :is(button, input):focus-visible {
+    outline: 2px solid var(--theme-text-primary, #16203a);
+    outline-offset: 2px;
+}
+.register-picker-list .select2-results__option {
+    min-height: 44px;
+    padding: 11px 12px;
+    overflow-wrap: anywhere;
+    color: var(--theme-text-primary, #16203a);
+    background: var(--theme-card-bg, white);
+}
+.register-picker-list .select2-results__option.select2-results__option--highlighted {
+    color: var(--theme-card-bg, white);
+    background: var(--theme-text-primary, #16203a);
+}
+.register-inuse-note, #registerselect_form label[for="opening_float"] {
+    color: var(--theme-text-primary, #16203a);
+    font-size: 1rem;
+}
+.register-inuse-note { margin-block-start: 10px; }
+#registerselect_form #open_register_log {
+    min-height: 44px;
+    color: var(--theme-card-bg, white);
+    background: var(--theme-text-primary, #16203a);
+}

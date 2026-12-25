@@ -16,7 +16,9 @@ async function run(){
         }
         if(process.argv.includes('--shift-roundtrip')){
             await branches.updateOne({branch_name:'Test Bakery'},{$set:{cash_register_enable:true,currency_code:'INR',currency:'\u20b9',
-                register:[{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
+                register:process.argv.includes('--many-registers') ? Array.from({length:13},(_,index)=>({
+                    register_id:String(701+index).padStart(24,'0'),register_name:'Counter '+(701+index)
+                })) : [{register_id:'000000000000000000000703',register_name:'Counter 703'}]}});
         }
         const scanSeller=process.argv.includes('--seller-scanner');
         const limit=process.argv.includes('--line-limit');

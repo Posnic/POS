@@ -1102,50 +1102,71 @@ PosnicPro.users = {
      * register is fine (the server resumes the session) and says so.
      */
     fillRegisterSelect: function ($selects, list) {
-        var html = '';
-        for (var i = 0; i < list.length; i++) {
-            var row = list[i];
-            var name = row.register_name;
-            var suffix = '';
-            if (row.in_use && row.in_use_by_me) suffix = ' (your open session)';
-            else if (row.in_use) suffix = ' (in use' + (row.in_use_by ? ' by ' + row.in_use_by : '') + ')';
-            html += '<option id="' + row.register_id + '" value="' + row.register_id + '"' +
-                ' data-inuse="' + (row.in_use ? '1' : '') + '"' +
-                ' data-inuseby="' + $('<span>').text(row.in_use_by || '').html() + '"' +
-                ' data-mine="' + (row.in_use_by_me ? '1' : '') + '">' +
-                $('<span>').text(name + suffix).html() +
-                '</option>';
-        }
+        var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
+        var unavailable = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         $selects.each(function () {
             var $sel = $(this);
-            $sel.html(html);
-            $sel.find('option').each(function (index) {
-                var item = list[index];
-                if (item && item.in_use_by_me && item.resume_session_id) $(this).attr('data-session', item.resume_session_id);
+            var sales = this.id === 'sales_choose_register_model';
+            var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+            var $open = $(sales ? '#salesRegisterModal .modal-footer button' : '#open_register_log');
+            if (!sales) $('#posnic_app_card').hide();
+            $sel.off('.registerPicker');
+            if ($sel.data('select2')) $sel.select2('destroy');
+            $sel.empty().attr('aria-label', label);
+            list.forEach(function (row) {
+                var mine = !row.read_only && row.in_use_by_me;
+                var occupied = !!(row.read_only || row.in_use);
+                var reason = row.read_only ? PosnicPro.i18n.t('lang_read_only', 'Read only') : unavailable;
+                var status = mine ? PosnicPro.i18n.t('lang_resume', 'Resume') :
+                    occupied ? reason + (row.in_use_by ? ' · ' + row.in_use_by : '') : '';
+                var option = new Option(row.register_name + (status ? ' (' + status + ')' : ''), row.register_id);
+                option.dataset.inuse = occupied ? '1' : '';
+                option.dataset.mine = mine ? '1' : '';
+                option.dataset.name = row.register_name;
+                if (mine && row.resume_session_id) option.dataset.session = row.resume_session_id;
+                $sel.append(option);
             });
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
-                $note = $('<div class="register-inuse-note" style="display:none;"></div>');
+                $note = $('<div class="register-inuse-note" role="status"></div>');
                 $sel.after($note);
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
-                var field = $sel.attr('id') === 'sales_choose_register_model' ? '#sales_opening_float' : '#opening_float';
-                $(field).closest('.form-group').toggle(!$opt.attr('data-session'));
-                if ($opt.data('inuse') && !$opt.data('mine')) {
-                    var who = $opt.data('inuseby');
-                    $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
-                        '. Choose another register, or ask them to close it first.')
-                        .show();
-                } else if ($opt.data('mine')) {
+                var blocked = !PosnicPro.users.canOpenRegister($sel);
+                $open.prop('disabled', blocked);
+                $float.closest('.form-group').toggle(!blocked && !$opt.attr('data-session'));
+                if (blocked) {
+                    $note.text($opt.length ? PosnicPro.i18n.t('lang_select_a_register', 'Select a register.') : unavailable).show();
+                } else if ($opt.attr('data-session')) {
                     $note.text(PosnicPro.i18n.t('lang_this_is_your_open_session_opening_will_res', 'This is your open session - opening will resume it.')).show();
                 } else {
                     $note.hide();
                 }
             };
-            $sel.off('change.inuse').on('change.inuse', update);
+            $sel.on('change.registerPicker', update);
+            if ($.fn.select2) {
+                $sel.select2({
+                    width: '100%',
+                    dropdownParent: sales ? $sel.closest('.modal') : $(document.body),
+                    minimumResultsForSearch: 0,
+                    language: { noResults: function () { return PosnicPro.i18n.t('lang_no_matches', 'No matches.'); } },
+                    dir: document.documentElement.dir || 'ltr'
+                });
+                $sel.next('.select2').find('.select2-selection').attr('aria-label', label);
+                $sel.on('select2:open.registerPicker', function () {
+                    var $dropdown = $sel.data('select2').$dropdown;
+                    $dropdown.addClass('register-picker-list');
+                    $dropdown.find('.select2-search__field').attr('aria-label', label);
+                });
+            }
             update();
         });
+    },
+
+    canOpenRegister: function ($select) {
+        var $option = $select.find(':selected');
+        return !!$option.val() && (!$option.attr('data-inuse') || !!$option.attr('data-session'));
     },
 
     restoreRegisterSession: function (data) {
@@ -1240,7 +1261,8 @@ PosnicPro.users = {
         });
     },
     loginregisterSelectFormSubmit: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
+        if (!PosnicPro.users.canOpenRegister($('#choose_register_model'))) return false;
+        let registerName = $('#choose_register_model option:selected').attr('data-name');
         let registerId = $('#choose_register_model option:selected').val();
         let registerNameType = {
             register_name: registerName,
