@@ -4705,7 +4705,12 @@ PosnicPro.sales.addSale = {
             if (PosnicPro.local.get('enable_multi_payment') === 'enable') {
                 payment_mode_val = modes;
             } else if ($('.payment_mode').val() === '' && PosnicPro.local.get('table_options') === 'enable') {
-                payment_mode_val = '';
+                // Rendering additional methods can clear the radio values on a new bill.
+                // A paid counter order still has a selected tender. Keep kitchen tickets
+                // and explicitly unpaid orders pending until their actual settlement.
+                payment_mode_val = PosnicPro.sales.saleProcess !== 'KOT' && $('#unpaid_payment_toggle').is(':checked')
+                    ? ($('#payment_id .payment_mode:checked').attr('id') || '')
+                    : '';
             } else if ($('.payment_mode').val() === '') {
                 payment_mode_val = 'Cash';
             } else {
