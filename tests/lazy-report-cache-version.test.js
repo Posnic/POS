@@ -58,3 +58,37 @@ test('only the first report load bypasses the previous HTTP copy', async () => {
   assert.equal(get('/api/sales/salesReports'), undefined);
   assert.deepEqual(requests, [[origin + report, 'reload'], [origin + '/script/dashboard.12345678.js', undefined]]);
 });
+
+test('report-only deploys give even an old worker a new report URL on the first visit', async () => {
+  const { fingerprintAssets } = require('../frontend/gulpfile.js/fingerprint');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-report-url-'));
+  const previous = process.cwd();
+  try {
+    process.chdir(temp);
+    const dir = path.join(publicDir, 'script');
+    const report = path.join(dir, 'lazy', 'reports.js');
+    fs.mkdirSync(path.dirname(report), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dashboard.js'), 'const reports=["script/lazy/reports.js"];');
+    fs.writeFileSync(path.join(publicDir, 'dashboard.html'), '<script src="script/dashboard.js"></script>');
+    const build = async () => {
+      await new Promise((resolve, reject) => fingerprintAssets(e => e ? reject(e) : resolve()));
+      const html = fs.readFileSync(path.join(publicDir, 'dashboard.html'), 'utf8');
+      const bundle = html.match(/src="(script\/dashboard\.[a-f0-9]{8}\.js)"/)[1];
+      const js = fs.readFileSync(path.join(publicDir, bundle), 'utf8');
+      assert.match(js, /^const reports=\["script\/lazy\/reports\.js\?v=[a-f0-9]{16}"\];$/);
+      return { bundle, js };
+    };
+    fs.writeFileSync(report, 'first');
+    const before = await build();
+    assert.deepEqual(await build(), before);
+    fs.writeFileSync(report, 'second');
+    const after = await build();
+    assert.notEqual(before.bundle, after.bundle);
+    assert.notEqual(before.js, after.js);
+    assert.deepEqual(await build(), after);
+    assert.equal(fs.readFileSync(report, 'utf8'), 'second');
+  } finally {
+    process.chdir(previous);
+    if (path.dirname(path.resolve(temp)) === path.resolve(os.tmpdir())) fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
