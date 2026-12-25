@@ -209,3 +209,23 @@ test('a 100 mm receipt reflows wide and legacy designs before measuring the shor
         dom.window.close();
     }
 });
+
+test('80 mm PDF saves balance the reserved sides without changing printer insets or reflow', () => {
+    const dom = new JSDOM('<article class="rd-document" data-receipt-design="80" data-roll-insets></article>');
+    const doc = dom.window.document;
+    const receipt = doc.querySelector('article');
+    receipt.getBoundingClientRect = () => ({ width: 272, height: 300 });
+    const css = () => doc.getElementById('rd-print-head-limit').textContent;
+    const original = fitDocument(doc, { roll: '80' });
+    assert.doesNotMatch(css(), /padding-inline/);
+    assert.deepEqual(fitDocument(doc, { roll: '80', savePdf: true }), original);
+    assert.match(css(), /padding-inline:2mm!important/);
+    assert.deepEqual(fitDocument(doc, { roll: '80', savePdf: false }), original);
+    assert.doesNotMatch(css(), /padding-inline/);
+    fitDocument(doc, { roll: '100', savePdf: true });
+    assert.doesNotMatch(css(), /padding-inline/);
+    receipt.removeAttribute('data-roll-insets');
+    fitDocument(doc, { roll: '80', savePdf: true });
+    assert.doesNotMatch(css(), /padding-inline/);
+    dom.window.close();
+});

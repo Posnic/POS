@@ -621,8 +621,10 @@ class HardwareManager {
         );
         Object.assign(pageSize, fitted);
       } else if (roll) {
+        const savePdf = options.outputMethod === 'save-pdf' ||
+          (!options.outputMethod && /^Microsoft Print to PDF$/i.test(String(deviceName || '')));
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
+          `(${fitDocument.toString()})(document, { savePdf: ${savePdf ? 'true' : 'false'}, roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
