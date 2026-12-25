@@ -431,10 +431,16 @@ async function fromChat(req, question, preferences, intent) {
   }
   if (!intent && require('./ai-assist-business-health').composite(question)) return null;
   if (!intent && require('./ai-assist-stock-snapshot').unresolvedCount(question)) {
+    const offer =
+      req.assistAccess.cloud &&
+      preferences.store_conversations !== false &&
+      /\b(?:low[ -]stock|running low)\b/i.test(question);
     return saveReply(req, question, {
       intent: 'clarification',
-      answer:
-        'I couldn’t apply all those filters. Should I count products in the current outlet right now?',
+      ...(offer ? { low_stock_offer: String(req.tenantContext.branchId) } : {}),
+      answer: offer
+        ? 'I couldn’t apply all those filters. Count low-stock products in the current outlet instead?'
+        : 'I couldn’t apply all those filters. Choose a current outlet report below.',
       suggestions: ['How many items are running low?', 'How many items are out of stock?'],
     });
   }

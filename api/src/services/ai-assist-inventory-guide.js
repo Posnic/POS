@@ -3,6 +3,8 @@
 // Manual instructions only. Never fetch a report or infer that any items matched.
 const guides = {
   en: {
+    below: 'Low Stock · count quantities below the alert level.',
+    exact: 'Low Stock · count quantities equal to the alert level.',
     negative: 'In Inventory → Items, count tracked items below 0.',
     depleted: 'In Inventory → Items, count tracked items at 0 or below.',
     low: 'Open Low Stock to compare quantities and alert levels.',
@@ -12,6 +14,8 @@ const guides = {
     limit: 'Live reports in chat require Posnic Cloud.',
   },
   hi: {
+    below: 'Low Stock · अलर्ट स्तर से कम मात्रा वाले आइटम गिनें।',
+    exact: 'Low Stock · अलर्ट स्तर के बराबर मात्रा वाले आइटम गिनें।',
     negative: 'Inventory → Items में 0 से कम स्टॉक वाले आइटम गिनें।',
     depleted: 'Inventory → Items में 0 या उससे कम स्टॉक वाले आइटम गिनें।',
     low: 'Low Stock में मात्रा और अलर्ट सीमा की तुलना करें।',
@@ -21,6 +25,8 @@ const guides = {
     limit: 'लाइव रिपोर्ट के लिए Posnic Cloud चाहिए।',
   },
   ta: {
+    below: 'Low Stock · எச்சரிக்கை அளவுக்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
+    exact: 'Low Stock · எச்சரிக்கை அளவுக்குச் சமமானவற்றை எண்ணுங்கள்.',
     negative: 'Inventory → Items இல் இருப்பு 0க்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     depleted: 'Inventory → Items இல் இருப்பு 0 அல்லது அதற்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     low: 'Low Stock இல் இருப்பையும் எச்சரிக்கை அளவையும் ஒப்பிடுங்கள்.',
@@ -30,6 +36,8 @@ const guides = {
     limit: 'நேரடி அறிக்கைக்கு Posnic Cloud தேவை.',
   },
   es: {
+    below: 'Low Stock · cuenta los artículos por debajo del nivel de alerta.',
+    exact: 'Low Stock · cuenta los artículos justo en el nivel de alerta.',
     negative: 'En Inventory → Items, cuenta los artículos con stock menor que 0.',
     depleted: 'En Inventory → Items, cuenta los artículos con stock de 0 o menos.',
     low: 'Compara las cantidades y los límites en Low Stock.',
@@ -39,6 +47,8 @@ const guides = {
     limit: 'Los informes en vivo requieren Posnic Cloud.',
   },
   pt: {
+    below: 'Low Stock · conte os itens abaixo do nível de alerta.',
+    exact: 'Low Stock · conte os itens no nível exato do alerta.',
     negative: 'Em Inventory → Items, conte os itens com estoque abaixo de 0.',
     depleted: 'Em Inventory → Items, conte os itens com estoque igual ou inferior a 0.',
     low: 'Compare quantidades e limites em Low Stock.',
@@ -49,15 +59,29 @@ const guides = {
   },
 };
 
-async function inventoryGuide(question, preference, client) {
+const balanceTopics = { zeroStock: 'zero', negativeStock: 'negative', depletedStock: 'depleted' };
+const levels = ['low', 'below', 'exact'];
+function levelTopic(level) {
+  return level.exact ? 'exact' : level.below ? 'below' : 'low';
+}
+async function inventoryGuide(question, preference, client, previousTopic) {
   const stock = require('./ai-assist-stock-snapshot');
-  let topic;
-  const quantity = stock.quantityReport(question);
-  if (quantity === 'zeroStock') topic = 'zero';
-  else if (quantity === 'negativeStock') topic = 'negative';
-  else if (quantity === 'depletedStock') topic = 'depleted';
-  else if (stock.snapshot(question)) topic = 'low';
-  else {
+  const request = stock.refinement(question);
+  const level = stock.snapshot(question);
+  let topic = balanceTopics[stock.quantityReport(question)];
+  if (level) topic = levelTopic(level);
+  if (
+    !topic &&
+    request &&
+    (levels.includes(previousTopic) || Object.values(balanceTopics).includes(previousTopic))
+  ) {
+    if (request.repeat) topic = previousTopic;
+    if (request.count && (!request.thresholdReference || levels.includes(previousTopic)))
+      topic = request.count.report
+        ? balanceTopics[request.count.report]
+        : levelTopic(request.count);
+  }
+  if (!topic) {
     // A standalone valuation has no previous report or conversation to read.
     const value = await require('./ai-assist-stock-value').select(null, question);
     if (!value || value.category || value.unsupported) return;
@@ -65,7 +89,7 @@ async function inventoryGuide(question, preference, client) {
   }
   const locale = require('./ai-assist-valuation-language').language(question, preference, client);
   const guide = guides[locale] || guides.en;
-  if (Object.hasOwn(guide, topic)) return guide[topic] + '\n' + guide.limit;
+  if (Object.hasOwn(guide, topic)) return { topic, answer: guide[topic] + '\n' + guide.limit };
 }
 // Keep the full count from the report. The visible page may be shorter.
 const titles = {
