@@ -3922,3 +3922,56 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #sales_coupon_row > .mb-2 { margin-bottom:0 !important; }
     #sales_new #sales_table .table { margin-bottom:4px; }
 }
+
+/* Sales summary: align currency rows even when a translated heading wraps. */
+#sale-summary-line > .row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+}
+#sale-summary-line { container-type: inline-size; }
+@container (max-width: 55rem) {
+    #sale-summary-line > .row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 28rem) {
+    #sale-summary-line > .row { grid-template-columns: minmax(0, 1fr); }
+}
+#sale-summary-line > .row::before,
+#sale-summary-line > .row::after { display: none; }
+#sale-summary-line > .row > .col-lg-6,
+#sale-summary-line > .row > .col-lg-6 > .card-body,
+#sale-summary-line [id^="kanban-board-"] { display: contents; }
+#sale-summary-line .card.bg-primary-rgba {
+    min-width: 0;
+    margin: 0 !important;
+}
+#sale-summary-line .card.bg-primary-rgba:nth-child(2) { order: 1; }
+#sale-summary-line .card.bg-primary-rgba:nth-child(3) { order: 2; }
+#sale-summary-line .card.bg-primary-rgba > .card-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+#sale-summary-line .card .col-10 {
+    flex-basis: 100%;
+    max-width: 100%;
+}
+#sale-summary-line .avatar-group,
+#sale-summary-line .avatar-group h5 {
+    display: block;
+    width: 100%;
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+#sale-summary-line .avatar-group h5 > span[id] { display: block; }
+
+#sale-summary-line .avatar-group bdi {
+    font-size: 1rem;
+    line-height: 1.5;
+    unicode-bidi: isolate;
+    overflow-wrap: anywhere;
+}

@@ -74,5 +74,38 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
     assert.ok(!exported.some(v=>v.includes('523.13')));
     await capture('summary-currencies');
     console.log('STATE summary and export',visible);
+    if (process.argv.includes('--summary-layout')) await inspectSummary(page, capture);
     assert.deepEqual(await snapshot(),before);
 };
+
+// Stress only the disposable browser fixture after verifying the actual receipt data.
+async function inspectSummary(page, capture) {
+    for (const width of [1366,1024,390,320]) {
+        await page.setViewport({width,height:768});
+        const result = await page.evaluate(async width=>{
+            await document.fonts.ready;
+            const pane = document.querySelector('#sale-summary-line');
+            const lines = Array.from(pane.querySelectorAll('.avatar-group bdi:first-child')).filter(el=>el.offsetWidth);
+            const tops = lines.map(el=>Math.round(el.getBoundingClientRect().top));
+            const overflow = [...pane.querySelectorAll('.card.bg-primary-rgba, .avatar-group h5')].filter(el=>el.scrollWidth>el.clientWidth+1).length;
+            return {width, tops, overflow, scroll:pane.scrollWidth-pane.clientWidth};
+        },width);
+        console.log('STATE grid', JSON.stringify(result));
+        await capture('aligned-'+width);
+        assert.equal(result.overflow,0);
+        assert.ok(result.scroll<=1);
+        if(width===1366)assert.equal(new Set(result.tops).size,2);
+    }
+    await page.evaluate(()=>{
+        const pane = document.querySelector('#sale-summary-line');
+        pane.dir='rtl';
+        pane.querySelector('.kanban-tag h5').textContent='إجمالي المبيعات بما في ذلك الضريبة';
+        pane.querySelector('#sale_summary_incltaxval bdi').textContent='KWD 12,345,678,901.234';
+    });
+    await capture('summary-rtl');
+    assert.ok(await page.evaluate(()=>{
+        const pane=document.querySelector('#sale-summary-line');
+        return pane.scrollWidth<=pane.clientWidth+1 && Array.from(pane.querySelectorAll('.card,.avatar-group h5'))
+            .every(el=>el.scrollWidth<=el.clientWidth+1);
+    }));
+}
