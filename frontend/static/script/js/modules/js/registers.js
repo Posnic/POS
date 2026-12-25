@@ -96,6 +96,7 @@ PosnicPro.registers = {
         var params = {
             method: 'POST',
             url: 'registers/registerAdd',
+            quietStatuses: [400],
             data: JSON.stringify({
                 register_name: r.register_name,
                 register_Id: r.register_id,

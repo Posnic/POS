@@ -103,3 +103,15 @@
     #salesRegisterModal .modal-body { padding: 1rem 1rem 0; }
     #salesRegisterModal .modal-footer { padding: 0 1rem 1rem; }
 }
+
+/* The text carries the error even with a custom low-contrast accent. */
+.invalid-feedback.register-amount-error {
+    color: var(--theme-text-primary, #16203a);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    border-inline-start: 3px solid var(--theme-danger-color, #b42318);
+    margin-block-start: .5rem;
+    padding-inline-start: .5rem;
+}

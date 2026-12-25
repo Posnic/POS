@@ -67,7 +67,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await page.keyboard.down('Control');
     await press('a');
     await page.keyboard.up('Control');
-    await page.keyboard.type('100');
+    const initialFloat = process.argv.includes('--local-float') ?
+        (process.argv.includes('--arabic-float') ? '١٠٠٫٠٠' : '100,00') : '100';
+    await page.keyboard.type(initialFloat);
     if (process.argv.includes('--refresh-picker')) {
         const refresh = '#registerselect_form .register-refresh';
         const branches = db.collection('branches');
@@ -76,7 +78,7 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.click(refresh);
         await page.waitForFunction(() => document.querySelector('#choose_register_model').options.length === 2);
         assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
-        assert.equal(Number(await page.$eval('#opening_float', el => el.value)), 100);
+        assert.equal(await page.$eval('#opening_float', el => el.value), initialFloat);
         assert.equal(await registers.countDocuments(), 0);
         await branches.updateOne({branch_name:'Test Bakery'}, {$pull:{register:{register_id:extra.register_id}}});
         await page.focus('#opening_float');
@@ -229,6 +231,9 @@ module.exports = async function verifyShift(page, { origin, db }) {
                     assert.equal(await registers.countDocuments(), 1);
                     assert.equal(writes, 1);
                     console.log('STATE rejected negative locally and excess precision on server, no new shift');
+                    assert.ok(await page.$eval('#sales_opening_float_error', el =>
+                        el.offsetHeight > 0 && parseFloat(getComputedStyle(el).fontSize) >= 14 && el.textContent.includes('2')));
+                    assert.equal(await page.$('.jq-toast-single.jq-icon-error'), null);
                     await capture('float-invalid');
                     writes = 0;
                     await typeOpening(process.argv.includes('--arabic-float') ? '٣٥٫٥٠' : '35,50');

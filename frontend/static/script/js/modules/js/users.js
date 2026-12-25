@@ -1096,7 +1096,7 @@ PosnicPro.users = {
     openingFloatError: function ($field, digits) {
         var id = $field.attr('id') + '_error';
         var $error = $('#' + id);
-        if (!$error.length) $error = $('<div class="invalid-feedback" role="alert"></div>').attr('id', id).insertAfter($field);
+        if (!$error.length) $error = $('<div class="invalid-feedback register-amount-error" role="alert"></div>').attr('id', id).insertAfter($field);
         var message = Number.isInteger(digits) ?
             PosnicPro.i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}', digits) :
             PosnicPro.i18n.t('lang_enter_a_valid_amount','Enter a valid amount.');
@@ -1421,7 +1421,7 @@ PosnicPro.users = {
         var opening = resume ? 0 : PosnicPro.users.readOpeningFloat($float);
         if (opening === null) return false;
         var request = {
-            method: 'POST', url: 'registers/registerAdd', timeout: 20000,
+            method: 'POST', url: 'registers/registerAdd', timeout: 20000, quietStatuses: [400],
             data: JSON.stringify({
                 register_name: registerName, register_Id: registerId,
                 resume_session_id: resume || undefined,
@@ -1462,7 +1462,7 @@ PosnicPro.users = {
                 PosnicPro.users.openingFloatError($float, detail.digits);
                 return;
             }
-            finish(null);
+            finish(xhr && xhr.status === 400 ? {type:'error', message:xhr.responseJSON?.message} : null);
         });
         return false;
     },
