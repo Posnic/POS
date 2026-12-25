@@ -8489,7 +8489,7 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}) }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
         var resp = {};

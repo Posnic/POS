@@ -1496,6 +1496,7 @@ class ItemsController extends BaseController {
       const InstallService = require('../services/install.service');
       const installer = new InstallService();
       const result = await installer.reseedDemoData({
+        keepExisting: req.body?.keepExisting === true,
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,

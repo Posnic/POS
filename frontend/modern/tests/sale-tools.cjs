@@ -15,6 +15,30 @@ module.exports=async function saleTools(page,{origin,db}){
         throw error;
     }
     await page.waitForFunction(()=>document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length>=2);
+    if(process.argv.includes('--quick-stock-owner')){
+        await page.waitForSelector('#qs-sale',{visible:true,timeout:10000});
+        const widths=await page.evaluate(()=>['#qs-sale','#sales_new_item_name'].map(
+            selector=>document.querySelector(selector).offsetWidth));
+        console.log('STATE Quick Stock and product widths',widths);
+        assert.ok(widths[0]>0 && widths[1]>=230);
+    }
+    for(const width of desktop?[1366]:[1366,1024,768,390,320,768,1366]){
+        if(!desktop)await page.setViewport({width,height:768});
+        await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+        if(width===768)await page.waitForFunction(()=>document.body.classList.contains('toggle-menu'),{timeout:3000});
+        const empty=await page.evaluate(()=>{
+            const total=document.getElementById('sales_new_grand_total');
+            const rect=total.getBoundingClientRect();
+            const table=document.querySelector('#sales_new_items_tbody').closest('table');
+            return {bottom:Math.ceil(rect.bottom),clear:rect.width>0 && rect.left>=0 &&
+                rect.right<=innerWidth+1 && rect.bottom<=innerHeight &&
+                total.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
+                fits:table.offsetWidth<=table.parentElement.clientWidth+1 && !table.tHead.offsetHeight};
+        });
+        console.log('STATE empty',width,empty);
+        if(!desktop)await snap('empty-'+width);
+        assert.ok(empty.clear && empty.fits);
+    }
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
@@ -80,6 +104,10 @@ module.exports=async function saleTools(page,{origin,db}){
         await page.keyboard.press('Enter');
         await page.waitForSelector('#classic-salesperson .seller-trigger.assigned',{visible:true});
     }
+    if(!desktop){
+        await page.mouse.move(25,175);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+    }
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
@@ -89,7 +117,10 @@ module.exports=async function saleTools(page,{origin,db}){
         return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
             host?.querySelector('iframe')?.contentDocument?.body?.innerText.length>20;
     },{timeout:45000});
+    await page.waitForFunction(()=>![...document.querySelectorAll('.leftbar [aria-describedby]')]
+        .some(el=>document.getElementById(el.getAttribute('aria-describedby'))?.matches('.tooltip.show')),{timeout:3000});
     await snap('tools-payment');
+    assert.equal(await page.$eval('.leftbar',el=>getComputedStyle(el).visibility),'hidden');
     assert.equal(await db.collection('sales').countDocuments(),0);
     await page.focus('button.infobar-tender-close:not(.table-selection-close)');
     await page.keyboard.press('Enter');
@@ -102,6 +133,11 @@ module.exports=async function saleTools(page,{origin,db}){
     },{timeout:12000});
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+    if(!desktop){
+        await page.mouse.move(30,180);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+        await page.mouse.move(650,300);
+    }
     await page.evaluate(()=>location.hash='#/dashboard');
     await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
     if(desktop){

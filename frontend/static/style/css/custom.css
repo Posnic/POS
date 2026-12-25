@@ -8941,3 +8941,28 @@ dialog.lf-options-panel header button[aria-label="Close"] {
     #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-header-main { gap:6px; }
     #sales_new:not(:has(#sales-text-change .lang_return_sale)) .sale-actionbar-sep { display:none; }
 }
+
+/* An empty sale has no columns. Keep the summary reachable on short tills. */
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) {
+    width: 100%;
+    min-width: 0 !important;
+    table-layout: fixed;
+}
+#sales_new:not(:has(#sales-text-change .lang_return_sale)) #viewtest table:has(> #sales_new_items_tbody > tr:only-child .lang_sale_empty) > thead {
+    display: none;
+}
+#sales_new #viewtest #sales_new_items_tbody > tr:only-child:has(.lang_sale_empty) .table_cart_content {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 10px;
+}
+#sales_new #viewtest #sales_new_items_tbody > tr:only-child:has(.lang_sale_empty) .sales-cart-image {
+    object-fit: contain;
+    max-height: clamp(48px, 10vh, 112px);
+}
+
+/* A parked pointer must not open the navigation over tender or its cash keys. */
+body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
+    visibility: hidden;
+}
