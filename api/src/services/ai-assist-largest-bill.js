@@ -740,13 +740,15 @@ async function read(
   )
     tenderQuestion = '';
   const customerProduct = invoiceSelector?.field === 'product' && recent?.customerInvoices;
-  const tender = customerProduct
-    ? receiptTender(invoiceSelector.tender ?? tenderQuestion)
-    : invoiceSelector
-      ? null
-      : receiptTender(
-          collections ? question.replace(/\bincluding split payments?\b/gi, '') : tenderQuestion
-        );
+  const tender = recent?.correctedCustomer
+    ? recent.tender
+    : customerProduct
+      ? receiptTender(invoiceSelector.tender ?? tenderQuestion)
+      : invoiceSelector
+        ? null
+        : receiptTender(
+            collections ? question.replace(/\bincluding split payments?\b/gi, '') : tenderQuestion
+          );
   // The single-receipt grammar already validated the entire request.
   // “We ran through today” describes checkout, not an open date range.
   const receiptDay =
@@ -793,6 +795,15 @@ async function read(
       collections && !net ? ['Add', 'Edit', 'PartialReturn', 'FullReturn'] : undefined
     ),
   });
+  // The server resolves the displayed row. Keep the outlet, session and
+  // visibility filters on the final read, including customer ownership.
+  if (recent?.displayed) {
+    match._id = new ObjectId(recent.displayed.id);
+    if (recent.displayed.customer)
+      match.customer_id = {
+        $in: [recent.displayed.customer, new ObjectId(recent.displayed.customer)],
+      };
+  }
   if (invoiceSelector?.field === 'number') {
     const number = Number(invoiceSelector.value);
     match.sales_id =
@@ -906,7 +917,8 @@ async function read(
       recent?.customerInvoices &&
       /^(.+?) (?:with )?phone ending (?:in )?(\d{4})$/i.exec(customerName);
     if (suffixMatch) customerName = suffixMatch[1];
-    const phone = invoiceSelector?.field === 'phone' && invoiceSelector.value;
+    const phone =
+      recent?.correctedPhone || (invoiceSelector?.field === 'phone' && invoiceSelector.value);
     const identity = phone
       ? { phone: { $regex: '^\\+?[ ()-]*' + phone.split('').join('[ ()-]*') + '[ ()-]*$' } }
       : savedCustomer?.id
@@ -922,8 +934,25 @@ async function read(
       .collation({ locale: 'en', strength: 2 })
       .limit(recent?.customerInvoices ? 4 : 2)
       .toArray();
+    const retry =
+      (recent?.customerInvoices || phone) && hits.length !== 1 && !savedCustomer
+        ? {
+            invoice_retry: {
+              branch: String(branchId),
+              from: start?.toISOString() ?? null,
+              to: end.toISOString(),
+              label: range.label,
+              period: range.period,
+              tender,
+              ...(customerProduct || invoiceSelector?.field === 'unpaid'
+                ? { selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
+                : {}),
+            },
+          }
+        : {};
     if (phone && hits.length !== 1)
       return {
+        ...retry,
         period: range.period,
         metrics: [],
         answer: hits.length
@@ -939,9 +968,11 @@ async function read(
           const end = invoiceSelector?.customerEnd;
           const normalized = question.trim().replace(/\s+/g, ' ');
           choices.push(
-            end
-              ? normalized.slice(0, end) + label + normalized.slice(end)
-              : question.replace(customerName, () => customerName + label)
+            recent.correctedCustomer
+              ? customerName + label
+              : end
+                ? normalized.slice(0, end) + label + normalized.slice(end)
+                : question.replace(customerName, () => customerName + label)
           );
         }
       }
@@ -950,6 +981,7 @@ async function read(
       return {
         period: range.period,
         metrics: [],
+        ...retry,
         ...(choices.length ? { suggestions: choices, customer_invoice_choices: true } : {}),
         answer: hits.length
           ? 'More than one customer matches ' +
@@ -1260,7 +1292,9 @@ async function read(
               when +
               (more ? ' (latest 50)' : '')
             : list.single && rows.length
-              ? 'Latest recorded sale at ' +
+              ? (recent?.displayed
+                  ? 'Receipt ' + entries[0].receipt + ' at '
+                  : 'Latest recorded sale at ') +
                 (branch.branch_name || 'this outlet') +
                 (tender ? ' · ' + when : '')
               : rows.length

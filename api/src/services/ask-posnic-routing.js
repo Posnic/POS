@@ -554,6 +554,32 @@ function customerProductSearch(text, trailingPeriod) {
     customerEnd,
   };
 }
+// A correction is only meaningful immediately after a failed customer lookup.
+function invoiceCorrection(question, previous, branch) {
+  const retry = previous?.invoice_retry;
+  if (previous?.intent !== 'customer_revenue' || !retry || retry.branch !== String(branch))
+    return null;
+  const value = question
+    .trim()
+    .replace(/^(?:i meant\b|sorry[ ,]+(?:i meant )?|customer(?: name)?[ :]+|it['’]s)\s*/i, '')
+    .replace(/\.$/, '');
+  const phone = /^\+?[\d ()-]+$/.test(value) && value.replace(/\D/g, '');
+  if (
+    phone
+      ? !/^\d{5,15}$/.test(phone)
+      : !/^[\p{L}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(value) ||
+        /^(?:today|yesterday|this|last|now|instead|yes|no|thanks|cancel|stop|show|find|list|sales|stock|help|what|how|print|reprint|return|refund)\b/i.test(
+          value
+        )
+  )
+    return null;
+  return {
+    ...retry,
+    name: phone ? undefined : value,
+    phone: phone || undefined,
+  };
+}
+
 function invoiceSearch(question) {
   const text = question
     .trim()
@@ -3038,4 +3064,5 @@ module.exports = {
   namedRevenue,
   customerInvoices,
   invoiceSearch,
+  invoiceCorrection,
 };
