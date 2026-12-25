@@ -233,7 +233,7 @@ function feeLabel(key) {
 
 function paintCharges() {
     const box = document.getElementById("pay-charges");
-    if (!box) return { fee: 0, allowed: true, short: 0 };
+    if (!box) return { fee: 0, parcel: 0, allowed: true, short: 0 };
     const charge = typeof chargeFor === "function" ? chargeFor(payState.chosen, payState.subtotal) : { fee: 0, allowed: true, short: 0, toFree: 0, waived: false, minimum: 0 };
     const parcel = ['takeaway', 'pickup'].includes(payState.chosen) ? payState.parcelAmount || 0 : 0;
     const parcelRow = document.getElementById("pay-parcel-row");
@@ -262,21 +262,22 @@ function paintCharges() {
         note.textContent = text;
         note.hidden = !text;
     }
-    return charge;
+    return { ...charge, parcel };
 }
 
 function paintProceed() {
     const charge = paintCharges();
-    payState.total = Math.round((payState.subtotal + (charge.allowed ? charge.fee + parcel : 0)) * 100) / 100;
+    payState.total = Math.round((payState.subtotal + (charge.allowed ? charge.fee + charge.parcel : 0)) * 100) / 100;
     payState.allowed = charge.allowed;
     const button = document.getElementById("proceed-btn");
     if (button) {
         button.textContent = !charge.allowed
             ? t("Add {amount} more", { amount: money(charge.short) })
+            : payState.hasCoupon ? t("Review coupon and total")
             : payingOnline() ? t("Pay {amount}", { amount: money(payState.total) }) : t("Place order");
     }
     const total = document.getElementById("pay-total");
-    if (total) total.textContent = money(payState.total);
+    if (total) total.textContent = payState.hasCoupon ? t("Before coupon") + " · " + money(payState.total) : money(payState.total);
     const items = document.getElementById("pay-items");
     if (items) {
         const one = payState.kind === "retail" ? "item" : "dish";
@@ -635,6 +636,11 @@ async function performPaymentSubmission() {
 }
 
 async function createRazorPayMobile(amount, branchId, number) {
+    // Another tab may have applied a code since the payment page loaded.
+    if (String(localStorage.getItem("posnic.promo-code") || "").trim()) {
+        window.location.href = "cart.html";
+        return false;
+    }
     await loadRazorpayCheckout();
     const orderAttemptId = getOrCreateOrderAttemptId();
 
@@ -834,7 +840,10 @@ function showAlert(message) {
     const showPhoneInput = isEnabled(phoneRequired ?? paymentNumberRequired);
     const backBtn = document.getElementById("backtocart-nopayment");
     const mobileWrapper = document.getElementById("mobile-wrapper");
-    const razorpayEnabled = isRazorpayEnabled(kioskPayment);
+    const gatewayAvailable = isRazorpayEnabled(kioskPayment);
+    payState.couponCode = String(localStorage.getItem("posnic.promo-code") || "").trim();
+    const hasCoupon = !!payState.couponCode;
+    const razorpayEnabled = gatewayAvailable && !hasCoupon;
     const cashEnabled = isCashEnabled(kioskPayment);
     /*
      * PAYING OFFLINE IS A WAY TO FINISH.
@@ -850,8 +859,13 @@ function showAlert(message) {
      */
     const offlineAllowed = kioskPayment && typeof kioskPayment.offline === "boolean"
         ? kioskPayment.offline
-        : (cashEnabled || !razorpayEnabled);
+        : (cashEnabled || !gatewayAvailable);
     console.log("Kiosk payment config", { kioskPayment, razorpayEnabled, cashEnabled, offlineAllowed, showPhoneInput });
+    if (hasCoupon && !offlineAllowed) {
+        showAlert(t("This coupon needs offline payment. Return to your cart to change the code or ask the shop for help."));
+        if (backBtn) backBtn.style.display = "inline-block";
+        return;
+    }
     if (!razorpayEnabled && !offlineAllowed) {
         mobileWrapper.style.display = "none";
         showAlert(t("This shop is not taking payment through this page right now. Please order at the counter."));
@@ -861,6 +875,8 @@ function showAlert(message) {
     const totalAmount = await calculateCartTotal();
     const cartLines = await getCartData();
     await rememberShop();
+    payState.hasCoupon = hasCoupon;
+    if (hasCoupon) payState.method = "offline";
     payState.razorpay = razorpayEnabled;
     payState.cash = cashEnabled;
     payState.offline = offlineAllowed;
