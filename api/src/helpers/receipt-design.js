@@ -67,7 +67,7 @@
     const code = data.currencyCode || data.currency_code;
     const recorded = typeof code === 'string' && /^[A-Z]{3}$/.test(code);
     const sign = typeof data.currency_type === 'string' ? data.currency_type : '';
-    const digits = data.currencyDigits;
+    const digits = data.currencyDigits ?? data.currency_digits ?? data.receipt_currency_digits;
     return {
       label: recorded ? code : sign || fallbackSign || '',
       digits: Number.isInteger(digits) && digits >= 0 && digits <= 4 ? digits : 2,

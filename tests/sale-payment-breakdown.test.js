@@ -32,6 +32,14 @@ test('background bill payload retains recorded payment allocations', () => {
   assert.deepEqual(rows(buildBillPayload(sale, {}).receiptDocument), rows(sale));
 });
 
+test('receipt money retains legacy precision, zero decimals and safe fallback labels', () => {
+  const { receiptMoney } = require('../api/src/helpers/receipt-design');
+  assert.deepEqual(receiptMoney({currency_code:'JPY',currency_digits:0},'₹'),{label:'JPY',digits:0});
+  assert.deepEqual(receiptMoney({currencyCode:'KWD',receipt_currency_digits:3},'₹'),{label:'KWD',digits:3});
+  assert.deepEqual(receiptMoney({currency_type:'€',currencyDigits:7},'₹'),{label:'€',digits:2});
+  assert.deepEqual(receiptMoney({currencyCode:'<x>'},'₹'),{label:'₹',digits:2});
+});
+
 test('sale sheet and designed receipts display the same split and escape method names', () => {
   const dom = new JSDOM('', { runScripts: 'outside-only' });
   const w = dom.window;
