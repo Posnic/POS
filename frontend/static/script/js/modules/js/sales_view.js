@@ -83,7 +83,22 @@ PosnicPro.sales.view = {
         $('#viewsale_return_print_view, #round_off_view, #return_round_off_view, #extra_discount_view, #return_extra_discount_view').html('');
         $('#sale_view_payment_status').removeClass('badge badge-success-inverse badge badge-warning-inverse');
         $('#payment_status').removeClass('badge badge-success-inverse badge badge-warning-inverse');
-        $('#sales_view').modal('show');
+        // The report route opens this dialog without Bootstrap's trigger element.
+        // Restore the same receipt, even when the report replaced its row.
+        var reportLink = window.location.hash;
+        var dialog = $('#sales_view').off('hidden.bs.modal.saleReportFocus');
+        if (reportLink === '#/salereport/' + id) {
+            dialog.one('hidden.bs.modal.saleReportFocus', function () {
+                requestAnimationFrame(function () {
+                    if (window.location.hash !== '#/salereport' && window.location.hash !== reportLink) return;
+                    if (document.activeElement !== document.body && !dialog[0].contains(document.activeElement)) return;
+                    $('#view_salereport a:visible').filter(function () {
+                        return this.getAttribute('href') === reportLink;
+                    }).first().trigger('focus');
+                });
+            });
+        }
+        dialog.modal('show');
         $('.sale_view_hide').hide();
         var data = response.data;
         PosnicPro.sales.view.renderOrderEvidence(data);

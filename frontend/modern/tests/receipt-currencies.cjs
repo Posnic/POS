@@ -167,7 +167,13 @@ async function inspectDetails(page, capture) {
         const href = await page.evaluate(code => Array.from(document.querySelectorAll('#view_salereport a'))
             .find(link => link.textContent === 'QA-' + code)?.getAttribute('href'), code);
         assert.ok(href);
-        await page.click('#view_salereport a[href="' + href + '"]');
+        const selector = '#view_salereport a[href="' + href + '"]';
+        if (code === 'KWD') {
+            await page.click(selector);
+        } else {
+            await page.focus(selector);
+            await page.keyboard.press('Enter');
+        }
         await page.waitForFunction(code => document.querySelector('#sales_view.show #sale_view_sales_id')?.textContent === 'QA-' + code, {}, code);
         await page.waitForFunction(() => document.activeElement.closest('#sales_view'));
         for (const width of [1366,390,320]) {
@@ -197,7 +203,10 @@ async function inspectDetails(page, capture) {
             assert.ok(view.overflow <= 1 && view.bounds[0] >= 0 && view.bounds[1] <= width + 1);
         }
         await page.keyboard.press('Escape');
-        await page.waitForSelector('#sales_view',{hidden:true});
+        await page.waitForFunction(href => location.hash === '#/salereport' &&
+            !document.querySelector('.modal-backdrop') && document.activeElement.getAttribute('href') === href,
+            {timeout:10000}, href);
+        console.log('STATE focus restored', code);
         await page.setViewport({width:1366,height:768});
     }
 }
