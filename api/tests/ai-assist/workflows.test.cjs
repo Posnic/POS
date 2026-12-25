@@ -8367,6 +8367,20 @@ test('cash receipt rankings exclude mixed tenders, unpaid orders and other outle
   const community=await ask(totalQuestion);
   assert.equal(community.cloud_offer,'signup');
   assert.match(community.answer,/Open Payment Report/);
+  for(const [q,guide] of [
+    ['¿Cuál es el total de ventas hoy?',/ventas totales/],
+    ['Quanto faturamos ontem?',/vendas desta filial/],
+    ['இன்று ஒரு ரசீதுக்கு சராசரி எவ்வளவு?',/பில்களின்/],
+    ['आज बिक्री से सकल लाभ कितना है?',/लागत घटाएँ/],
+    ['What was the total sales value yesterday?',/total sales for this branch/],
+  ]){
+    const steps=await ask(q);
+    assert.match(steps.answer,guide);
+    assert.equal(steps.answer.split('\n').length,2);
+    assert.equal(steps.cloud_offer,'signup');
+    assert.equal(steps.metrics,undefined);
+    assert.equal(steps.action,undefined);
+  }
   assert.equal(community.metrics,undefined);
 });
 test('one report distinguishes the largest transaction from total recorded sales',async()=>{

@@ -4,6 +4,7 @@
 // so a single tender, a second date or a named entity cannot disappear.
 const languages = [
   {
+    locale: 'en',
     day: "today|yesterday|today's|yesterday's",
     sales: 'sales value|sales amount|sales|takings|ring up|pull in|brought in',
     total: 'total|in total',
@@ -14,6 +15,7 @@ const languages = [
       "what's|what is|what was|what did we|how much did we|the|our|from|for|come to|alright|let's see|how much have we|altogether|we've taken|so far",
   },
   {
+    locale: 'pt',
     day: 'hoje|ontem',
     sales: 'vendas registradas|vendas|faturamos',
     total: 'total',
@@ -27,6 +29,7 @@ const languages = [
       'então|qual|foi|é|o|a|do|das|de|valor|quanto|tá|em|tive|tivemos|com|as|nas|hein|ah|me diz uma coisa|viu|inteiro|de novo|deu|nos|no',
   },
   {
+    locale: 'es',
     day: 'hoy|ayer',
     sales: 'ventas registradas|ventas',
     total: 'total',
@@ -40,6 +43,7 @@ const languages = [
     filler: 'hola|oye|cuál|es|el|monto|importe|valor|de|las|la|fue|en|cuánto|eh|y|foi|del',
   },
   {
+    locale: 'hi',
     day: 'आज|कल',
     sales: 'बिक्री|सेल्स',
     total: 'कुल',
@@ -54,6 +58,7 @@ const languages = [
       'दर्ज|राशि|कितनी|कितना|क्या|है|था|थी|मूल्य|बिल|से|अर्जित|हुई|का|की|अमाउंट|रहा|बताओ न|में|रुपया|आया|पर|रही|के|हुआ|वैल्यू',
   },
   {
+    locale: 'ta',
     day: 'இன்றைக்கு|இன்று|நேத்து|நேற்றைய தினம்|நேற்று',
     sales: 'விற்பனை|சேல்ஸ்|விற்பனையில்|சேல்ஸ்ல',
     total: 'மொத்தம்|மொத்தமா|மொத்த',
@@ -68,7 +73,7 @@ const languages = [
   },
 ];
 
-const lexicons = languages.map((language) => {
+const lexicons = languages.map(({ locale, ...language }) => {
   const words = new Map();
   const starts = new Set();
   let width = 0;
@@ -79,7 +84,7 @@ const lexicons = languages.map((language) => {
       words.set(phrase, role);
     }
   }
-  return { words, width, starts };
+  return { words, width, starts, locale };
 });
 
 function dailyMeasure(question) {
@@ -132,4 +137,52 @@ function dailyMeasure(question) {
   }
   return null;
 }
-module.exports = { dailyMeasure };
+
+// Keep manual instructions separate from live figures and from payment
+// breakdowns. A tender total can differ from the value of recorded sales.
+const directions = {
+  en: [
+    'Filter Sales History by date.',
+    'Check total sales for this branch.',
+    'Divide total sales by the number of bills.',
+    'Subtract the cost of goods sold from sales.',
+  ],
+  es: [
+    'Filtra Sales History por fecha.',
+    'Consulta las ventas totales de esta sucursal.',
+    'Divide las ventas entre el número de tickets.',
+    'Resta el coste de los productos vendidos a las ventas.',
+  ],
+  pt: [
+    'Filtre Sales History por data.',
+    'Confira o total de vendas desta filial.',
+    'Divida as vendas pelo número de cupons.',
+    'Subtraia das vendas o custo dos produtos vendidos.',
+  ],
+  hi: [
+    'Sales History में तारीख चुनें।',
+    'इस शाखा की कुल बिक्री देखें।',
+    'कुल बिक्री को बिलों की संख्या से भाग दें।',
+    'बिक्री में से बिके माल की लागत घटाएँ।',
+  ],
+  ta: [
+    'Sales History-ல் தேதியைத் தேர்ந்தெடுக்கவும்.',
+    'இந்தக் கிளையின் மொத்த விற்பனையைப் பார்க்கவும்.',
+    'மொத்த விற்பனையை பில்களின் எண்ணிக்கையால் வகுக்கவும்.',
+    'விற்பனையிலிருந்து விற்ற பொருட்களின் அடக்க விலையைக் கழிக்கவும்.',
+  ],
+};
+
+function manualMeasure(question, intent) {
+  const index = ['recorded_total', 'receipt_average', 'gross_profit'].indexOf(intent) + 1;
+  if (!index || dailyMeasure(question) !== intent) return null;
+  const day = question
+    .normalize('NFC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}]+/u);
+  const language = lexicons.find(({ starts }) => day.some((word) => starts.has(word)))?.locale;
+  const guide = directions[language] || directions.en;
+  return guide[0] + '\n' + guide[index];
+}
+
+module.exports = { dailyMeasure, manualMeasure };
