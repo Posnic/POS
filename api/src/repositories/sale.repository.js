@@ -5587,6 +5587,11 @@ class SalesRepository {
         toNumberSafe(saleDocument.coupon_discount_value, 0) +
         toNumberSafe(saleDocument.loyalty_redeem_value, 0);
       let remainingPaidTotal;
+      const couponRefund = CouponService.refund(
+        saleDocument,
+        previouslyReturnedQtyByItem,
+        incomingReturnQtyByItem
+      );
       const roundOffCheck = payload.round_off_check === true;
       let returnItemsTotalAmount = roundOffCheck
         ? round(itemsTotMinusExtraDisc)
@@ -5647,7 +5652,10 @@ class SalesRepository {
         saleDocument.sales_total != null &&
         ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
           (reconciledCash && (roundingDelta > 0 || receiptRounding !== 0)));
-      if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
+      if (couponRefund) {
+        returnItemsTotalAmount = couponRefund.amount;
+        remainingPaidTotal = couponRefund.remaining;
+      } else if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
         // Split the paid merchandise amount cumulatively so that separate
         // visits cannot create extra cash or lose a cent.
         const priorPaid = history.reduce(
@@ -6198,6 +6206,7 @@ class SalesRepository {
 
         const updateData = {
           sale_process: updatedSaleProcess,
+          ...(couponRefund ? { coupon_pricing: couponRefund.pricing } : {}),
           gst: branchSettings && branchSettings.indian_gst === 'gst_on' ? 'enable' : 'disable',
           multi_payment:
             saleDocument &&
@@ -10150,7 +10159,12 @@ class SalesRepository {
           ? {
               coupon_request_digest: requestDigest,
               coupon_discount_value: couponDiscount,
-              coupon_pricing: CouponService.allocation(saleItems, couponDiscount, monetary),
+              coupon_pricing: CouponService.allocation(
+                saleItems,
+                couponDiscount,
+                monetary,
+                Math.min(finalTotal, Math.max(0, afterCoupon + rounded.roundOff))
+              ),
               money: monetary,
               coupon_round_off: branchDoc.roundOff,
             }

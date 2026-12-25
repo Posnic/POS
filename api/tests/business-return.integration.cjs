@@ -622,3 +622,34 @@ test('a refund writer overlaps close and loses its reply after publication', asy
   assert.equal(f.item.available_quantity, 15);
   assert.equal(f.stored.return_refund_transactions.length, 1);
 });
+
+test('coupon returns use the receipt and reconcile across visits down to the last cent', async () => {
+  const original = await returned({
+    amount: 100,
+    quantity: 3,
+    returnedQuantity: 1,
+    original: 280,
+    storedExtra: {
+      coupon_code: 'QA25',
+      coupon_discount_value: 20,
+      coupon_discount: 20,
+      coupon_pricing: { version: 1, currencyDigits: 2, discountMinor: 2000, lineDiscountMinor: [2000] },
+    },
+  });
+  assert.equal(original.result.data.return_amount, 93.33);
+  assert.equal(original.stored.items_total, 186.67);
+  assert.equal(original.stored.items_return_total, 93.33);
+  const finish = await repository.returnSalesOrder({
+    sales_id: String(original.stored._id),
+    items: [],
+    items_return: [{ ...original.stored.items[0], item_quantity: 2, total_amount: 200 }],
+    print: false,
+  }, { deviceId: 'refund-till' });
+  assert.equal(finish.status, true, finish.message);
+  assert.equal(finish.data.return_amount, 186.67);
+  const final = await db.collection('sales').findOne({ _id: original.stored._id });
+  assert.equal(final.items_total, 0);
+  assert.equal(final.items_return_total, 280);
+  assert.equal(final.items_return.length, 2);
+  assert.equal(final.coupon_pricing.paidMinor, 28000);
+});
