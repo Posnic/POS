@@ -4027,8 +4027,9 @@ function formatSummary(summary) {
   const discounts = summary.total_discount || 0;
   const refunds = summary.refunds || 0;
 
-  // Net Sales = Sales (Exclude Tax) − Discounts − Refunds
-  const net_sales = sales_exclude_tax - discounts - refunds;
+  // The saved invoice total already includes the checkout discount.
+  // Show that discount separately without subtracting it from revenue again.
+  const net_sales = sales_exclude_tax - refunds;
 
   // COGS is already aggregated as Σ(Qty Sold × Cost Price) into total_companyprice
   const cogs = summary.total_cogs || 0;

@@ -17,6 +17,7 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         date:new Date(now-i), updated_date:new Date(now-i), created_date:new Date(now-i),
         sale_process:'Add', payment_status:'Paid', payment_mode:'Cash',
         sales_id:'QA-'+code, currencyCode:code, currencyDigits:digits,
+        discount: code === 'EUR' ? 3 : 0,
         customer_name:'Walk-in', customer_phone:'', sales_total:total, items_total:total, number_of_items:1,
         items:[{item_name:'Tea', item_status:'instant', item_quantity:1, item_price:total, total_amount:total}]
     })));
@@ -69,8 +70,15 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
     const expected = ['EUR 21.00','JPY 500','KWD 2.125'];
     const visible = await page.$$eval('#sale_summary_incltaxval bdi', nodes => nodes.map(n => n.textContent));
     assert.deepEqual(visible,expected);
+    const amountsFor = selector => page.$$eval(selector + ' bdi', nodes => nodes.map(n => n.textContent));
+    assert.deepEqual(await amountsFor('#sale_summary_discounts'), ['EUR 3.00','JPY 0','KWD 0.000']);
+    assert.deepEqual(await amountsFor('#sale_summary_netsale'),expected);
+    assert.deepEqual(await amountsFor('#sale_summary_profit'),expected);
     const exported = await page.$$eval('#sales-summary-export tbody td:last-child', nodes => nodes.map(n => n.textContent));
     assert.deepEqual(exported.slice(0,3),expected);
+    assert.deepEqual(exported.slice(6,9),expected);
+    assert.ok(exported.includes('EUR 3.00'));
+    assert.ok(!exported.includes('EUR 18.00'));
     assert.ok(!exported.some(v=>v.includes('523.13')));
     await capture('summary-currencies');
     console.log('STATE summary and export',visible);
