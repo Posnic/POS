@@ -236,6 +236,31 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     expect(
       (await db.collection('coupon_redemptions').findOne({ sale_id: live._id })).bill_total
     ).toBe(200);
+
+    // A guest can claim the second place in a two-place campaign.
+    const coupons = new CouponService();
+    const budgetId = new ObjectId();
+    await db.collection('coupons').insertOne({
+      _id: budgetId,
+      branch_id,
+      license,
+      code: 'QA5',
+      active: true,
+      type: 'fixed',
+      value: 5,
+      min_spend: 5,
+      usage_limit: 2,
+      discount_budget: { total: 1000, each: 500, limit: 2 },
+    });
+    const quote = () => coupons.validate('QA5', { billTotal: 100, branchId: branch_id }, license);
+    await sales.insertOne({ license, single_use_coupon: String(budgetId) + ':0000001' });
+    const remaining = await quote();
+    expect(remaining.data).toMatchObject({
+      discount: 5,
+      singleUseCoupon: String(budgetId) + ':0000002',
+    });
+    await sales.insertOne({ license, single_use_coupon: remaining.data.singleUseCoupon });
+    expect((await quote()).valid).toBe(false);
   } finally {
     jest.restoreAllMocks();
     BaseModel.license = previous;

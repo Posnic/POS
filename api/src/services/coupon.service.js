@@ -300,7 +300,7 @@ class CouponService {
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
-      license,
+      license: { $eq: couponKey(license) },
       voided: { $ne: true },
     });
     let customerUses = 0;
@@ -308,7 +308,7 @@ class CouponService {
       customerUses = await redemptions.countDocuments({
         coupon_id: coupon._id,
         customer_id: oid(customerId),
-        license,
+        license: { $eq: couponKey(license) },
         voided: { $ne: true },
       });
     }
@@ -333,11 +333,14 @@ class CouponService {
         // Concurrent checkouts can propose the same place but only one can commit.
         const prefix = String(coupon._id) + ':';
         const latest = await sales.findOne(
-          { license, single_use_coupon: { $gte: prefix, $lt: prefix + ';' } },
+          {
+            license: { $eq: couponKey(license) },
+            single_use_coupon: { $gte: prefix, $lt: prefix + ';' },
+          },
           { projection: { single_use_coupon: 1 }, sort: { single_use_coupon: -1 } }
         );
         const used = await redemptions.countDocuments({
-          license,
+          license: { $eq: couponKey(license) },
           coupon_id: coupon._id,
         });
         const next =
@@ -347,7 +350,7 @@ class CouponService {
         claim = prefix + String(next).padStart(7, '0');
       } else if (
         await sales.findOne(
-          { license, single_use_coupon: String(coupon._id) },
+          { license: { $eq: couponKey(license) }, single_use_coupon: String(coupon._id) },
           { projection: { _id: 1 } }
         )
       )
