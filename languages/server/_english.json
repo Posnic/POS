@@ -619,6 +619,9 @@
   "Could not sweep the print queue": [
     "src/repositories/print-job.repository.js"
   ],
+  "Coupon checkout could not be confirmed. Review your order before retrying.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Coupon redemptions reversed": [
     "src/services/coupon.service.js"
   ],
