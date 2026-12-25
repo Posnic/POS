@@ -4701,7 +4701,7 @@ $(function () {
     }
     const reportTables={
         category_performance:{url:'sales/categorySalesReportTable',fields:{name:'Category',item_quantity:'Quantity sold',total_amount:'Total'}},
-        payment_mix:{url:'sales/paymentSalesTranscationReportTable',fields:{sales_id:'Receipt',payment_mode:'Payment method',report_amount:'Amount'}}
+        payment_mix:{allocations:true}
     };
     function csvRow(values, signedAmounts){
         return values.map((value,index)=>{
@@ -4748,8 +4748,49 @@ $(function () {
         };
     }
 
+    async function exportPaymentDetails(report,current){
+        const scope=report.scope,parts=['\uFEFF',csvRow(['Receipt','Currency','Payment method','Amount'])];
+        const changed=()=>{throw Error(i18n.t('lang_assist_sales_export_changed','Sales changed. Run the report again.'));};
+        const balances=new Map();
+        const key=(code,method)=>JSON.stringify([code,method.trim().toLowerCase()]);
+        const units=(amount,digits)=>{
+            if(typeof amount!=='string'||!/^\d+(?:\.\d+)?$/.test(amount)||Number(amount).toFixed(digits)!==amount)changed();
+            return BigInt(amount.replace('.',''));
+        };
+        for(const view of report.presentations||[report.presentation]){
+            if(!view||!Number.isInteger(view.currencyDigits)||view.currencyDigits<0||view.currencyDigits>4)changed();
+            for(const [method,amount] of view.rows){
+                const id=key(view.currency,method);
+                if(balances.has(id))changed();
+                balances.set(id,{digits:view.currencyDigits,left:units(amount,view.currencyDigits)});
+            }
+        }
+        const checkPage=salesExportCheck();
+        let after=null,count=0;
+        do{
+            const page=await request('reports/sales',{report_branch:scope.branch_id,from:scope.from,to:scope.to,payment_details:true,after});
+            if(!current())return 0;
+            checkPage(page);
+            for(const row of page.rows){
+                const code=row.currencyCode||page.currency||'Outlet currency';
+                if(!Array.isArray(row.allocations)||!row.allocations.length)changed();
+                for(const entry of row.allocations){
+                    const balance=balances.get(key(code,entry.method));
+                    if(!balance)changed();
+                    balance.left-=units(entry.amount,balance.digits);
+                    parts.push(csvRow([row.sales_id??row._id,code,entry.method,entry.amount]));
+                    count++;
+                }
+            }
+            after=page.after;
+        }while(after);
+        if(Array.from(balances.values()).some(b=>b.left!==0n))changed();
+        if(count)await current.saveCsv(parts,'payment_mix-'+scope.to.slice(0,10));
+        return count;
+    }
     async function exportReport(report,current){
         const scope=report.scope,table=reportTables[report.intent];
+        if(table?.allocations)return exportPaymentDetails(report,current);
         const parts=['\uFEFF'];let count=0;
         if(table){
             parts.push(csvRow(Object.values(table.fields)));

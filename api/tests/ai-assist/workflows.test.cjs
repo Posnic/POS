@@ -77322,6 +77322,20 @@ test('daily payment selections show only requested portions beside the full reco
     else assert.match(r.answer,/இன்று.*\nஅனைத்து முறைகளும்/);
     await post('ask',{question},{bearer:staffToken,status:403});
   }
+  const detail={report_branch:String(branch),from:day.toISOString(),to:day.clone().endOf('day').toISOString(),payment_details:true};
+  const page=await post('reports/sales',detail);
+  assert.equal(page.rows.length,1);
+  assert.equal(page.rows[0].amount,79);
+  assert.deepEqual(page.rows[0].allocations,[
+    {method:'Cash',amount:'15.00'},{method:'Card',amount:'20.00'},
+    {method:'UPI',amount:'34.00'},{method:'Wallet',amount:'10.00'},
+  ]);
+  assert.ok(!('items' in page.rows[0]));
+  await post('reports/sales',detail,{bearer:staffToken,status:403});
+  for(const invalid of [{latest:1},{tender:'cash'},{from:null},{payment_details:'true'}])
+    await post('reports/sales',{...detail,...invalid},{status:400});
+  const standard=await post('reports/sales',{...detail,payment_details:undefined});
+  assert.ok(!('allocations' in standard.rows[0]));
   const prev=await ask(pt.replace('hoje','ontem'));
   assert.match(prev.answer,/Ontem.*31\.00/);
   const {paymentSelection}=require('../../src/services/ai-assist-daily-measure');
