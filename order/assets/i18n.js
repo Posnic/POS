@@ -382,6 +382,7 @@
       "Checking...": "சரிபார்க்கிறது...",
       "That code cannot be used here.": "அந்த குறியீட்டை இங்கு பயன்படுத்த முடியாது.",
       "Could not reach the shop just now.": "இப்போது கடையைத் தொடர முடியவில்லை.",
+      "{off}, up to {cap}": "{off}, அதிகபட்சம் {cap}",
       "{n}% off": "{n}% தள்ளுபடி",
       "{amount} off": "{amount} தள்ளுபடி",
       "{off} on orders over {min}": "{min}க்கு மேல் ஆர்டர்களுக்கு {off}",
