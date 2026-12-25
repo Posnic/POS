@@ -566,7 +566,10 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
                     searchState('error',t('lang_could_not_load_try_again','Could not load - try again.'));
                 }
             };
-            searchTimer = setTimeout(runSearch,120);
+            // A scanner can pause mid-code on a busy till. Allow another digit
+            // before sending a partial numeric search. Enter still runs immediately.
+            const numericScan = barcode && /^\d+$/.test(term);
+            searchTimer = setTimeout(runSearch, numericScan ? 320 : 120);
             return;
         }
         if (!term) return showCatalogue();

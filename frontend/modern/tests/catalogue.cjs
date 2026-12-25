@@ -63,6 +63,32 @@ exports.exercise=async(page,db,session)=>{
     await page.select('.layout-choice','keyboard');
     const first=await page.$('.shelf button');
     await press('F2');
+    // A 180 ms gap used to issue a partial query. Keep numeric typing
+    // discoverable when the operator really pauses, without adding a line.
+    const queries=[];
+    const track=request=>{
+        const url=new URL(request.url());
+        if(url.pathname==='/sales/keyboard-preview' && url.searchParams.get('kind')==='search')
+            queries.push(url.searchParams.get('query'));
+    };
+    page.on('request',track);
+    try{
+        await page.$eval('#product-query',async input=>{
+            const type=value=>{
+                input.value=value;
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+            };
+            type('812300');
+            await new Promise(resolve=>setTimeout(resolve,180));
+            type('8123000001199');
+        });
+        await page.waitForFunction(()=>document.querySelector('.shelf').innerText.includes('Zürich'));
+        assert.deepEqual(queries,['8123000001199']);
+        assert.equal(await page.$('.lines > div'),null);
+    }finally{
+        page.off('request',track);
+    }
+    await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
     await page.keyboard.sendCharacter('Tea');
     await page.waitForFunction(()=>document.querySelector('#product-feedback p').textContent.includes('48+'));
     await press('Enter');
