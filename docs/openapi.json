@@ -31914,9 +31914,9 @@
       }
     },
     "/users/getUserKeyDetails": {
-      "get": {
+      "post": {
         "summary": "getUserKeyDetails",
-        "operationId": "get_users_getUserKeyDetails",
+        "operationId": "post_users_getUserKeyDetails",
         "tags": [
           "Users"
         ],
@@ -31933,7 +31933,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/users/updateNewPassword": {
