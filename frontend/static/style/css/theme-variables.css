@@ -3644,3 +3644,170 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
     .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
 }
+
+#v-pills-cashregister #close_cash_edit {
+    min-height: 44px;
+    color: var(--theme-text-primary, #212529);
+    text-decoration: underline;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#close_cash_review dl > div { align-items: center; }
+#close_cash_review dt { min-width: 0; }
+#v-pills-cashregister #register_close_reason:focus,
+#close_cash_edit:focus {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+#delete_denomination_modal .modal-footer .btn {
+    min-height: 44px;
+    min-width: 6rem;
+    margin: .375rem;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#delete_denomination_modal .modal-footer .btn:enabled:hover {
+    text-decoration: underline;
+}
+#delete_denomination_modal .modal-footer .btn:focus,
+#v-pills-cashregister #register_delete_sheet:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+#v-pills-cashregister #register_delete_sheet {
+    min-height: 44px;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: currentColor !important;
+}
+/* Keep the selected register action legible on warm, light and dark counters. */
+#v-pills-cashregister #register_cloeButton {
+    min-height: 44px;
+    width: 100%;
+}
+#delete_denomination_modal #register_delete_confirm,
+#v-pills-cashregister #register_cloeButton {
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister #register_cloeButton:enabled:hover {
+    text-decoration: underline;
+}
+#v-pills-cashregister #register_cloeButton:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+
+/* Keep register controls clear of the fixed dashboard bar on keyboard focus. */
+#v-pills-cashregister :is(input, button, textarea, a) {
+    scroll-margin-block-start: 6rem;
+}
+@media (min-width: 1200px) and (min-height: 680px) {
+    /* On side-by-side tills keep the count in view as focus moves to Close. */
+    #v-pills-cashregister #register_cloeButton {
+        scroll-margin-block-start: min(29rem, 65vh);
+    }
+}
+/* Register worksheet: a fixed target for each note, even at zero. */
+#register_render_amount {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr));
+    gap: .6rem;
+    margin-bottom: 1rem;
+}
+#register_render_amount .register-note {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 3.5rem 2.75rem;
+    align-items: stretch;
+    border-radius: 6px;
+    border: 1px solid var(--theme-border-color, #acb4bb);
+    color: var(--theme-text-primary, #212529);
+    font-variant-numeric: tabular-nums;
+}
+#register_render_amount .register-note > * {
+    min-width: 0;
+    min-height: 44px;
+    text-align: center;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: transparent;
+    padding: .25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+}
+#register_render_amount .register-note input {
+    border-inline: 1px solid var(--theme-border-color, #acb4bb);
+    background: var(--theme-body-bg, #f5f6f8);
+}
+#register_render_amount button:enabled:hover,
+#register_render_amount button:enabled:active {
+    color: var(--theme-card-bg, white);
+    background: var(--theme-text-primary, #212529);
+}
+#register_render_amount :disabled { opacity: .55; cursor: not-allowed; }
+#register_render_amount input[aria-invalid=true] { border: 2px dashed currentColor; }
+#register_render_amount .register-note > :focus,
+#apply_register_count:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+#apply_register_count, #saveDenominationBtn { min-height: 44px; white-space: normal; }
+
+#register_render_amount input::placeholder {
+    color: var(--theme-text-secondary, #555) !important;
+    opacity: 1 !important;
+}
+#register_overview_body .register-replica {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    margin-inline-end: .4rem;
+    padding: .25rem .5rem;
+    border: 1px solid var(--theme-border-color);
+    border-radius: .375rem;
+    font-size: .9375rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    vertical-align: middle;
+}
+.register-note-actions {
+    display: flex;
+    justify-content: center;
+    gap: .65rem;
+    flex-wrap: wrap;
+}
+.register-note-actions .btn {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister .register-note-actions .btn-primary {
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#v-pills-cashregister .register-note-actions .btn-primary:focus {
+    outline: 2px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 2px;
+}
+#v-pills-cashregister #apply_register_count {
+    color: var(--theme-text-primary, #212529);
+    background-color: var(--theme-card-bg, white);
+    border-color: currentColor;
+}
+#v-pills-cashregister #apply_register_count:enabled:hover { text-decoration: underline; }
+#v-pills-cashregister #apply_register_count:focus {
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
+}

@@ -47,11 +47,23 @@ exports.exercise=async function(page,fixture,open,response,{_id,west}){
     await classic.goto(fixture.origin+'/public/dashboard.html#/dashboard');
     await classic.waitForFunction(()=>window.PosnicPro?.settings?.listBranchName,{timeout:30000});
     async function change(id){
+        await classic.bringToFront();
+        await classic.waitForFunction(()=>document.visibilityState==='visible' && window.PosnicPro?.settings?.listBranchName);
+        console.log('STATE switching outlet',String(id)===String(west)?'west':'original');
         const answer=classic.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/users/changeBranch'),{timeout:15000});
         await classic.evaluate(branch=>location.hash='#/branches/'+branch+'/change',String(id));
-        assert.equal((await answer).status(),200);
-        await classic.waitForFunction(branch=>localStorage.getItem('branch_id_set')===branch,{timeout:10000},String(id));
+        const changed=await answer;
+        assert.equal(changed.status(),200);
+        const result=await changed.json();
+        assert.equal(result.type,'success');
+        assert.equal(String(result.data.branch_id),String(id));
+        // The open till, not just the dashboard that changed branches, must
+        // see the new scope before we try the original payment again.
+        assert.equal(await classic.evaluate(()=>window.PosnicPro.local.get('branch_id_set')),String(id));
         await page.bringToFront();
+        await page.waitForFunction(branch=>localStorage.getItem('branch_id_set')===branch,
+            {timeout:10000,polling:100},String(id));
+        console.log('STATE branch confirmed in both tabs');
     }
     await change(west);
     await press('Enter');

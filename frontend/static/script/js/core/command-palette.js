@@ -66,6 +66,18 @@
       },
     },
     {
+      name: 'Return items', nameKey: 'lang_modern_return_items', group: 'Sales',
+      keywords: 'keyboard till return items cash refund receipt number touch modern',
+      visible: function () {
+        return document.documentElement.dataset.receiptDemo === 'true' &&
+          aclCan('sales', 'read') && aclCan('sales', 'write') && PosnicPro.posCan?.('refund') &&
+          !(Number(PosnicPro.userACL?.pos?.refund_max_amount) > 0);
+      },
+      run: function () {
+        window.open('keyboard-sale.html#return', '_blank', 'noopener');
+      },
+    },
+    {
       name: 'Customer Display', nameKey: 'lang_customerview_title', group: 'Sales',
       keywords: 'second screen facing till cart basket customer display',
       visible: function () {
@@ -442,6 +454,16 @@
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
         list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
       }
+    }
+    // Treat the former shortcut and the Settings tab as one destination.
+    // Keep the sales permission on the shortcut, even when menu links change.
+    const registerPage = list.get('settings/cashregister');
+    if (PosnicPro.registers?.canShowPane?.() === false) {
+      list.delete('registers');
+      list.delete('settings/cashregister');
+    } else if (registerPage && list.has('registers')) {
+      registerPage.keywords += ' ' + list.get('registers').keywords;
+      list.delete('registers');
     }
     if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
         PosnicPro.shiftWidget?._setting('sales_team_enable',false)) {

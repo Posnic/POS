@@ -174,7 +174,10 @@ test('day-end uses the extended checkout cost once and preserves historical line
       product.subtotal - product.totalCompanyPrice];
   }
   assert.deepEqual(await dayEnd(saved._id), [2, 6, 4, 2]);
-  const day = new Date(saved.date).toISOString().slice(0, 10);
+  // A saved receipt can already belong to tomorrow at the outlet.
+  const { branchTimezone } = require('../src/utils/date-preference');
+  const outlet = await db.collection('branches').findOne({ _id: BaseModel.currentBranch });
+  const day = require('moment-timezone').tz(saved.date, branchTimezone(outlet)).format('YYYY-MM-DD');
   const controller = require('../src/controllers/sales.controller');
   const { runWithRequestContext } = require('../src/utils/request-context');
   const requestContext = { currentBranch: new ObjectId(context.branchId),
