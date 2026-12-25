@@ -12,6 +12,13 @@ function unsoldHistory(question) {
     .trim()
     .replace(/[?!.]+$/, '')
     .replace(/\s+/g, ' ');
+  // “आज तक” covers the outlet's history. “आज अभी तक” starts today.
+  if (
+    /^आज तक (?:किन|कौन सी) (?:चीज़ों|चीजों|वस्तुओं|उत्पादों) की (?:एक भी|कोई) बिक्री नहीं हुई(?: है)?$/u.test(
+      text.normalize('NFC').trim()
+    )
+  )
+    return true;
   const subject = text.replace(
     /^(?:(?:please )?(?:show|list|find)(?: me)? |which |what )(?:all )?/i,
     ''
