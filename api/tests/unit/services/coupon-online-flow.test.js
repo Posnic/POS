@@ -198,6 +198,15 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     expect((await sales.findOne({ _id: live._id })).sales_total).toBe(180);
     await db.collection('coupons').updateOne({ code: 'QA25' }, { $set: { min_spend: 150 } });
     const current = await sales.findOne({ _id: live._id });
+    const CouponService = require('../../../src/services/coupon.service');
+    expect(current.coupon_pricing.paidMinor).toBe(18000);
+    const sold = current.items[0];
+    const key = String(sold.line_id || sold.item_id || sold.item || sold.id || sold._id);
+    const one = new Map([[key, 1]]);
+    const partial = CouponService.refund(current, new Map(), one);
+    expect(partial).toMatchObject({ amount: 90, remaining: 90 });
+    const afterFirst = { ...current, items_return: [{ returnArray: { itemsTotalAmount: 90 } }] };
+    expect(CouponService.refund(afterFirst, one, one)).toMatchObject({ amount: 90, remaining: 0 });
     const under = await orders.changeCustomerOrderItems(current, [
       { item_id: String(item), quantity: 1 },
     ]);

@@ -294,7 +294,7 @@ class CouponService {
 
   // Keep the original currency precision and distribute the discount in minor units.
   // Cumulative rounding makes every line add back to the recorded discount.
-  static allocation(lines, discount, money) {
+  static allocation(lines, discount, money, paid) {
     const Money = require('../utils/currency');
     const amounts = lines.map((line) =>
       Money.toMinor(line.total ?? line.item_total ?? line.total_amount, money)
@@ -312,11 +312,110 @@ class CouponService {
       allocated = cumulative;
       return share;
     });
+    // Exclude delivery and other non-merchandise fees from the refundable amount.
+    const paidMinor = paid == null ? gross - off : Money.toMinor(paid, money);
+    if (!Number.isSafeInteger(paidMinor) || paidMinor < 0)
+      throw new Error('Coupon must be reviewed');
+    const net = gross - off;
+    let assigned = 0;
+    let netThrough = 0n;
+    const receipt = lines.map((line, i) => {
+      netThrough += BigInt(amounts[i] - shares[i]);
+      const cumulative = net
+        ? Number((netThrough * BigInt(paidMinor) + BigInt(net) / 2n) / BigInt(net))
+        : 0;
+      const value = cumulative - assigned;
+      assigned = cumulative;
+      return {
+        key: String(line.line_id || line.item_id || line.item || line.id || line._id || ''),
+        units: Math.round(Number(line.item_quantity ?? line.quantity ?? 1) * 1000),
+        paid: value,
+      };
+    });
+    if (assigned !== paidMinor) throw new Error('Coupon must be reviewed');
     return {
+      receipt,
+      paidMinor,
       version: 1,
       currencyDigits: money.currencyDigits,
       discountMinor: off,
       lineDiscountMinor: shares,
+    };
+  }
+
+  // Allocate by original quantities. Cumulative rounding pays the final cent exactly once.
+  static refund(order, previous, incoming) {
+    let pricing = order.coupon_pricing;
+    if (!pricing) return null;
+    const Money = require('../utils/currency');
+    const invalid = () => {
+      throw new Error('Coupon must be reviewed');
+    };
+    // A prior snapshot can be completed only while every original line is present.
+    if (pricing.version === 1 && pricing.receipt == null && !order.items_return?.length) {
+      if (order.charges?.length || order.delivery_fee || order.loyalty_redeem_value) invalid();
+      const original = CouponService.allocation(
+        order.items,
+        order.coupon_discount,
+        pricing,
+        order.sales_total
+      );
+      if (
+        original.discountMinor !== pricing.discountMinor ||
+        JSON.stringify(original.lineDiscountMinor) !== JSON.stringify(pricing.lineDiscountMinor)
+      )
+        invalid();
+      pricing = original;
+    }
+    if (
+      pricing.version !== 1 ||
+      !Array.isArray(pricing.receipt) ||
+      !Number.isSafeInteger(pricing.paidMinor) ||
+      pricing.paidMinor < 0 ||
+      pricing.paidMinor > Money.toMinor(order.sales_total, pricing)
+    )
+      invalid();
+    const lines = new Map();
+    for (const line of pricing.receipt) {
+      if (
+        !line.key ||
+        !Number.isSafeInteger(line.units) ||
+        line.units <= 0 ||
+        !Number.isSafeInteger(line.paid) ||
+        line.paid < 0
+      )
+        invalid();
+      const row = lines.get(line.key) || { units: 0, paid: 0 };
+      row.units += line.units;
+      row.paid += line.paid;
+      lines.set(line.key, row);
+    }
+    for (const key of [...previous.keys(), ...incoming.keys()]) if (!lines.has(key)) invalid();
+    let before = 0,
+      after = 0,
+      total = 0;
+    for (const [key, line] of lines) {
+      const share = (units) => {
+        if (!Number.isSafeInteger(units) || units < 0 || units > line.units) invalid();
+        return Number(
+          (BigInt(units) * BigInt(line.paid) + BigInt(line.units) / 2n) / BigInt(line.units)
+        );
+      };
+      const prior = Math.round((previous.get(key) || 0) * 1000);
+      before += share(prior);
+      after += share(prior + Math.round((incoming.get(key) || 0) * 1000));
+      total += line.paid;
+    }
+    const recorded = (order.items_return || []).reduce(
+      (sum, entry) => sum + Money.toMinor(entry.returnArray.itemsTotalAmount, pricing),
+      0
+    );
+    if (total !== pricing.paidMinor || before !== recorded || after < before) invalid();
+    return {
+      pricing,
+      amount: Money.fromMinor(after - before, pricing),
+      remaining: Money.fromMinor(total - after, pricing),
+      digits: pricing.currencyDigits,
     };
   }
 
@@ -374,7 +473,12 @@ class CouponService {
             discount: round(values.discount + price.discount),
             coupon_discount: price.discount,
             coupon_discount_value: price.discount,
-            coupon_pricing: CouponService.allocation(values.items, price.discount, money),
+            coupon_pricing: CouponService.allocation(
+              values.items,
+              price.discount,
+              money,
+              Math.min(total, Math.max(0, food - price.discount + rounded.roundOff))
+            ),
             sales_round_off: rounded.roundOff,
             round_off: rounded.roundOff,
             ...(order.payment_pending != null ? { payment_pending: total } : {}),

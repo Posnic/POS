@@ -5353,13 +5353,21 @@ class SalesRepository {
         extraDiscount = discAmt;
       }
 
-      const roundOffCheck = payload.round_off_check === true;
+      const couponRefund = CouponService.refund(
+        saleDocument,
+        previouslyReturnedQtyByItem,
+        incomingReturnQtyByItem
+      );
+      const refundDigits = couponRefund?.digits ?? 2;
+      const roundOffCheck = !couponRefund && payload.round_off_check === true;
       const roundOffValue = roundOffCheck
         ? round(itemsTotMinusExtraDisc) - itemsTotMinusExtraDisc
         : 0;
-      const returnItemsTotalAmount = roundOffCheck
-        ? round(itemsTotMinusExtraDisc)
-        : itemsTotMinusExtraDisc;
+      const returnItemsTotalAmount = couponRefund
+        ? couponRefund.amount
+        : roundOffCheck
+          ? round(itemsTotMinusExtraDisc)
+          : itemsTotMinusExtraDisc;
 
       const returnObjId = new MongooseObjectId();
       const returnRegisterId =
@@ -5384,7 +5392,7 @@ class SalesRepository {
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
           roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
+          itemsTotalAmount: round(returnItemsTotalAmount, refundDigits),
           extraDiscount: round(Math.abs(extraDiscount), 2),
           extraDiscountType: payload.extra_discount_type,
         },
@@ -5416,7 +5424,7 @@ class SalesRepository {
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
+                amount: round(returnItemsTotalAmount, refundDigits),
                 item_count: itemsReturn.length,
                 created_at: now,
                 ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
@@ -5739,6 +5747,7 @@ class SalesRepository {
 
         const updateData = {
           sale_process: updatedSaleProcess,
+          ...(couponRefund ? { coupon_pricing: couponRefund.pricing } : {}),
           gst: branchSettings && branchSettings.indian_gst === 'gst_on' ? 'enable' : 'disable',
           multi_payment:
             saleDocument &&
@@ -5753,11 +5762,13 @@ class SalesRepository {
           number_of_items: finalNumberOfItems,
           tax: round(sale_tax_amount, 2),
           discount: round(sale_discount_amount, 2),
-          items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
+          items_total:
+            couponRefund?.remaining ??
+            round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, 2),
           return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
+          items_return_total: round(return_sale_amount, refundDigits),
           return_round_off: round(return_round_off, 2),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
@@ -5851,7 +5862,7 @@ class SalesRepository {
           print: printFlag,
           sale_id: String(returnObjId || saleObjectId),
           return_id: itemsReturnData.returnArray.returnId,
-          return_amount: round(returnItemsTotalAmount, 2),
+          return_amount: round(returnItemsTotalAmount, refundDigits),
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,
             item_name: item.item_name,
@@ -9474,7 +9485,12 @@ class SalesRepository {
           ? {
               coupon_request_digest: requestDigest,
               coupon_discount_value: couponDiscount,
-              coupon_pricing: CouponService.allocation(saleItems, couponDiscount, monetary),
+              coupon_pricing: CouponService.allocation(
+                saleItems,
+                couponDiscount,
+                monetary,
+                Math.min(finalTotal, Math.max(0, afterCoupon + rounded.roundOff))
+              ),
               money: monetary,
               coupon_round_off: branchDoc.roundOff,
             }
