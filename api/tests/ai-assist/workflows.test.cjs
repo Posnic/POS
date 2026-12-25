@@ -50917,6 +50917,18 @@ async function forecastOrderFixture(t){
  const follow=(r,q='Order those items')=>post('ask',{question:q,conversation_id:r.conversation_id,client:{surface:'mobile'}});
  return {orders,items,report,follow};
 }
+test('forecast purchase follow-ups keep an empty plan empty even if a new product needs stock',async()=>{
+ const empty=await ask('Recommend reorder quantities');
+ assert.equal(empty.scope.product_count,0);
+ assert.match(empty.answer,/No items were recommended/);
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ await item('NEW-LOW',{name:'Later',track_inventory:true,available_quantity:0,reorder_point:12,supplier_id:new ObjectId(),supplier_name:'New Mill'});
+ const reply=await post('ask',{conversation_id:empty.conversation_id,question:'Order those items'});
+ assert.equal(reply.answer,'That forecast had no items to order. No draft was created.');
+ assert(!reply.action&&!reply.purchase_review);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('forecast purchase follow-ups preserve recommended quantities and save exactly one reviewed draft',async t=>{
  const {orders,items,report,follow}=await forecastOrderFixture(t);
  const count=await orders.countDocuments({});
@@ -73877,6 +73889,19 @@ test('customer reports preserve counts and withhold unverified spend after parti
     JSON.stringify({prompts,invalid,valid,zero,mixed,trends,held,recovered},null,2));
 });
 
+test('Community average guides explain the denominator without claiming a live calculation',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const [question,unit] of [
+    ["So, what's the average spend per customer so far today?",'distinct customers'],
+    ["Well, what's the average bill size per customer so far today?",'number of bills'],
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'help');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.ok(r.answer.includes(unit),r.answer);
+    assert(!r.metrics&&!r.presentation);
+  }
+});
 test('distinct customer spending separates receipt value, guest sales and calendar windows',async t=>{
   const ai=require('../../src/services/ai.service');
   const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
@@ -73894,6 +73919,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
   const before=await snapshot(),events=[];
   const {averageIntent}=require('../../src/services/ai-assist-report-language');
   for (const qualified of ['Average spend per customer by cashier today',
+    "So, what's the average spend per customer so far today with cash?",
+    "Well, what's the average spend per customer so far today and yesterday?",
     'Average spend per customer today and yesterday','Gasto médio por cliente em Lisboa',
     'Average revenue per customer for Ana','Average spend per customer with cash today',
     'Average bill for cash today so far','Average bill today including walk-ins only',
@@ -73909,6 +73936,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
     ['Average spend per customer purchase today', 'receipt_average','INR 140.20'],
     ['Qual foi a média do valor por cliente hoje?','customer_average','INR 50.51'],
     ['E ontem?','customer_average','INR 45.00'],
+    ["So, what's the average spend per customer so far today?",'customer_average','INR 50.51'],
+    ["Well, what's the average bill size per customer so far today?",'receipt_average','INR 140.20'],
     ['Average spend per distinct customer today','customer_average','INR 50.51'],
     ['How much did each unique customer spend on average across all their receipts today?', 'customer_average','INR 50.51'],
     ['Mean revenue per buyer across invoices today so far','customer_average','INR 50.51'],

@@ -627,7 +627,9 @@ function answer(result, intent = 'reorder_suggestions') {
   const plan = result.plan,
     visible = result.rows;
   return {
-    answer: `Based on the last ${plan.lookback_days} complete days of synced sales, ${result.count} ${result.count === 1 ? 'item needs' : 'items need'} stock for the next ${plan.coverage_days} days. The target covers average demand or the reorder point, whichever is higher. On-hand stock and outstanding orders reduce the quantity to buy. Check lead times and seasonal demand before ordering.`,
+    answer: result.count
+      ? `${result.count} ${result.count === 1 ? 'item needs' : 'items need'} stock for the next ${plan.coverage_days} days.\nQuantities account for stock on hand and incoming orders.`
+      : `No items were recommended for the next ${plan.coverage_days} days.`,
     metrics: visible.slice(0, 10).map((row) => ({
       label: [row.item_name, row.barcode_id].filter(Boolean).join(' · '),
       value: `Suggest ${row.qty_ordered} ${row.unit} · ${row.current_quantity} in stock · ${row.incoming} incoming · ${row.daily_rate}/day${row.supplier_name ? '' : ' · supplier needed'}`,
@@ -643,7 +645,8 @@ function answer(result, intent = 'reorder_suggestions') {
         (result.excluded
           ? result.excluded + ' records excluded for missing or inconsistent quantities. '
           : '') +
-        'Review supplier lead times before ordering.',
+        `Based on ${plan.lookback_days} complete days of synced sales. The target is the higher of forecast demand and the reorder point. ` +
+        (result.count ? 'Review supplier lead times before ordering.' : ''),
       title: 'Stock to order for the next ' + plan.coverage_days + ' days',
       columns: ['Item', 'To order', 'On hand', 'Incoming', 'Target', 'Units sold', 'SKU', 'Unit'],
       rows: visible.map((row) => [
@@ -682,6 +685,8 @@ async function prepare(model, input, at = new Date()) {
 // visible report. Re-read only once so validation and grouping see the same stock.
 async function fromReport(model, report, operator) {
   const { scope, action } = report;
+  if (scope?.branch_id === String(model.branchId) && scope.product_count === 0)
+    return { answer: 'That forecast had no items to order. No draft was created.' };
   if (
     scope?.branch_id !== String(model.branchId) ||
     scope.product_count > 500 ||

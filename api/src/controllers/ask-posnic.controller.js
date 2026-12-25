@@ -3178,6 +3178,12 @@ class AskPosnicController {
           conversation_id,
           ...workflows.cloudPrompt(req.assistAccess.state, task),
         };
+        if (data.cloud_offer === 'signup' && intent === 'customer_average')
+          data.answer =
+            'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
+        if (data.cloud_offer === 'signup' && intent === 'receipt_average')
+          data.answer =
+            'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
         if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
