@@ -17,9 +17,10 @@ module.exports = async function themeStart(page,{origin,db}) {
         assert.equal(result.status(),200);
         assert.deepEqual((await result.json()).data,{theme_settings:expected});
         await page.waitForFunction(color=>{
-            const root=document.documentElement.style;
+            const root=getComputedStyle(document.documentElement);
             const applied=root.getPropertyValue('--theme-primary-color').trim();
-            return applied && (!color || applied.toLowerCase()===color);
+            return document.documentElement.dataset.theme==='github' && applied &&
+                (!color || applied.toLowerCase()===color);
         },{},expected?.overrides.primaryColor);
         await page.waitForSelector('#v-pills-dashboard',{timeout:45000});
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+
