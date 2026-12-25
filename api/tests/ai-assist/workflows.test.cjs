@@ -77198,6 +77198,8 @@ test('localized daily reports preserve figures, dates, preferences and missing c
   const before=await snapshot();
   const total=await ask(es);
   assert.match(total.answer,/Hoy.*Ventas.*35\.01.*Tickets 2/);
+  assert.equal(total.sales_summary.labels.day,'Hoy');
+  assert.equal(total.sales_summary.labels.highest,'Ticket más alto');
   assert.equal(total.sales_summary.bills,2);
   assert.equal(total.sales_export.totals[0].amount,'35.01');
   assert.match((await ask(pt)).answer,/Ontem.*Vendas.*41\.00.*Cupons 1/);

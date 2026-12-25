@@ -6,6 +6,7 @@ const { responseLocale } = require('./ai-assist-daily-measure');
 
 const labels = {
   es: {
+    highest: 'Ticket más alto',
     today: 'Hoy',
     yesterday: 'Ayer',
     total: 'Ventas',
@@ -24,6 +25,7 @@ const labels = {
     note: 'Se descuentan las devoluciones y los costes registrados, sin incluir los gastos operativos.',
   },
   pt: {
+    highest: 'Maior venda',
     today: 'Hoje',
     yesterday: 'Ontem',
     total: 'Vendas',
@@ -42,6 +44,7 @@ const labels = {
     note: 'Desconta devoluções e custos registrados, sem incluir despesas operacionais.',
   },
   hi: {
+    highest: 'सबसे बड़ा बिल',
     today: 'आज',
     yesterday: 'बीता कल',
     total: 'कुल बिक्री',
@@ -59,6 +62,7 @@ const labels = {
     note: 'वापसी और दर्ज लागत घटाई गई है। संचालन खर्च नहीं घटाए गए हैं।',
   },
   ta: {
+    highest: 'அதிகபட்ச பில்',
     today: 'இன்று',
     yesterday: 'நேற்று',
     total: 'மொத்த விற்பனை',
@@ -84,6 +88,7 @@ function dailyReport(question, intent, preference, period) {
   if (!t) return null;
   const day = t[period];
   return {
+    summaryLabels: { day, total: t.total, bills: t.bills, average: t.average, highest: t.highest },
     receipts(amount, count, average) {
       if (!count) return day + ' · ' + t.none + ' (' + amount + ')';
       const bills = t.bills + ' ' + count;

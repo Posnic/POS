@@ -1545,6 +1545,7 @@ async function read(
         ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
           ? {
               sales_summary: {
+                ...(daily && { labels: daily.summaryLabels }),
                 amount,
                 bills: count,
                 outlet: branch.branch_name,
