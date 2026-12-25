@@ -4,7 +4,7 @@ const { ObjectId } = require('mongodb');
 const registerLinkId = require('./register-link');
 
 // Only the desktop shell supplies this binding. It contains no connection secret.
-async function assignmentFor(db, branchId, registerId = null) {
+async function assignmentFor(db) {
   try {
     const binding = JSON.parse(await fs.readFile(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
     const status = await db
@@ -35,7 +35,6 @@ async function assignmentFor(db, branchId, registerId = null) {
       )
         return false;
     }
-    const branch = String(branchId);
     if (
       binding.managed !== true ||
       !binding.deviceId ||
@@ -45,26 +44,17 @@ async function assignmentFor(db, branchId, registerId = null) {
       !Number.isSafeInteger(policy.revision) ||
       policy.revision < 1 ||
       !Array.isArray(policy.offline) ||
-      !policy.offline.includes(branch) ||
-      !Array.isArray(policy.operating) ||
-      !policy.operating.includes(branch)
-    )
-      return false;
-    if (
-      registerId !== null &&
-      !policy.registers.some(
-        (r) => r.branchId === branch && Array.isArray(r.ids) && r.ids.includes(String(registerId))
-      )
+      !Array.isArray(policy.operating)
     )
       return false;
     return status?.initialSyncComplete === true &&
       ready?.deviceId === binding.deviceId &&
       ready.revision === policy.revision &&
-      Array.isArray(ready.branches) &&
-      ready.branches.includes(branch)
+      Array.isArray(ready.branches)
       ? {
           deviceId: binding.deviceId,
           revision: policy.revision,
+          registers: policy.registers,
           branches: ready.branches.filter(
             (id) => policy.operating.includes(id) && policy.offline.includes(id)
           ),
@@ -76,7 +66,26 @@ async function assignmentFor(db, branchId, registerId = null) {
 }
 
 async function permitted(db, branchId, registerId = null) {
-  return Boolean(await assignmentFor(db, branchId, registerId));
+  const bound = await assignmentFor(db);
+  if (!bound || !bound.branches.includes(String(branchId))) return false;
+  return (
+    registerId === null ||
+    (Array.isArray(bound.registers) &&
+      bound.registers.some(
+        (r) =>
+          r?.branchId === String(branchId) &&
+          Array.isArray(r.ids) &&
+          r.ids.includes(String(registerId))
+      ))
+  );
+}
+
+// A pulled user or branch can arrive before the last collection is ready.
+// Login and the chooser must continue to show the previous ready set.
+async function preparedEntries(db, entries) {
+  const bound = await assignmentFor(db);
+  if (!bound) return [];
+  return entries.filter((row) => bound.branches.includes(String(row?.branch_id)));
 }
 
 // Only the device can ask. The owner must select and approve the actual
@@ -84,8 +93,8 @@ async function permitted(db, branchId, registerId = null) {
 async function branchRequest(db, user, label) {
   if (!process.env.POSNIC_MANAGED_PROFILE || !user?._id || !user.license || !user.branch_id)
     return null;
-  const bound = await assignmentFor(db, user.branch_id);
-  if (!bound) return null;
+  const bound = await assignmentFor(db);
+  if (!bound || !bound.branches.includes(String(user.branch_id))) return null;
   const actor = await db.collection('users').findOne(
     {
       _id: new ObjectId(String(user._id)),
@@ -182,4 +191,4 @@ async function register(model, branchId, registerId, userId, licenseId) {
     )
   );
 }
-module.exports = { permitted, register, branchRequest };
+module.exports = { permitted, register, branchRequest, preparedEntries };
