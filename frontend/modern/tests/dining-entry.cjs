@@ -148,6 +148,13 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.keyboard.press('Enter')]);
     await page.waitForFunction(()=>document.querySelector('.kv2-order h2')?.textContent.includes('Patio [12]'));
     await snap('chosen');
+    assert.ok(await page.evaluate(()=>{
+        const pay=document.querySelector('.kv2-order footer [data-action="pay"]');
+        const rect=pay.getBoundingClientRect();
+        return [rect.left+8,rect.left+rect.width/2,rect.right-8].every(x=>
+            [rect.top+8,rect.top+rect.height/2,rect.bottom-8].every(y=>
+                pay.contains(document.elementFromPoint(x,y))));
+    }),'Take payment must be clear of fixed controls');
     assert.equal(await tickets.countDocuments(),count);
     assert.equal((await tickets.findOne({_id:target.insertedId})).payment_status,'Unpaid');
     console.log('STATE active table paging, literal search, exclusions and keyboard detail passed');

@@ -567,7 +567,15 @@
     function fitEditor() {
         const editor = root()?.querySelector('.kv2-order');
         if (!editor || !editor.getClientRects().length) return;
-        const available = window.innerHeight - editor.getBoundingClientRect().top - 12;
+        // Keep the last action above fixed controls, including wrapped demo copy.
+        const bounds = editor.getBoundingClientRect();
+        let bottom = window.innerHeight;
+        for (const id of ['posnic_demo_bar', 'ai-assist-launch', 'posnic-desktop-fab']) {
+            const obstacle = document.getElementById(id)?.getBoundingClientRect();
+            if (obstacle?.height && obstacle.left < bounds.right && obstacle.right > bounds.left &&
+                obstacle.top > bounds.top) bottom = Math.min(bottom, obstacle.top);
+        }
+        const available = bottom - bounds.top - 12;
         editor.style.setProperty('--kv2-editor-height', Math.max(300, available) + 'px');
         editor.style.setProperty('--kv2-order-height', Math.max(300, available) + 'px');
     }
