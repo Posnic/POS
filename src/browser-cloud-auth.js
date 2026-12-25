@@ -23,7 +23,7 @@ class BrowserCloudAuth {
     await this.openExternal(this.active.url);
   }
 
-  authorize({ intent = 'login', machineId, deviceName, website = this.website }) {
+  authorize({ intent = 'login', machineId, deviceName, emptyReplica = false, website = this.website }) {
     const authorizationWebsite = cloudServerUrl(website);
     if (this.active) return Promise.reject(new Error('Browser authorization is already in progress.'));
     if (!['login', 'signup'].includes(intent)) return Promise.reject(new Error('Invalid authorization choice.'));
@@ -102,7 +102,8 @@ body{min-height:100vh;margin:0;display:grid;place-items:center}main{box-sizing:b
         try {
           const response = await this.request(`${authorizationWebsite}/api/desktop/requests`, {
             method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ intent, machineId, deviceName, redirectUri, state, codeChallenge }),
+            body: JSON.stringify({ intent, machineId, deviceName, redirectUri, state, codeChallenge,
+              ...(emptyReplica === true ? { replicaProtocol: 1, replicaState: 'empty' } : {}) }),
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
           });
           if (!response.ok) throw new Error('Browser sign-in is unavailable. Check your internet connection or use a pairing code.');
