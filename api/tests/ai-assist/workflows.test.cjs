@@ -39045,6 +39045,28 @@ test('customer invoice lookup lists receipts for the named customer and period',
   assert.deepEqual(today.recent_sales.entries.map(r=>r.receipt),['K-TODAY']);
   assert.equal(today.customer_id,String(customer));
   assert.equal(today.sales_export,undefined);
+  for(const question of [
+    "Show me Kumar’s invoices from yesterday",
+    "Kumar's receipts yesterday",
+    "pull up yesterday’s bills for customer Kumar",
+    "Show invoices for Kumar from yesterday",
+    "Show yesterday's receipts for Kumar",
+    "Can you find Kumar's bills for yesterday?",
+    "Show me invoices from yesterday for Kumar",
+    "Muéstrame las facturas del cliente Kumar de ayer",
+    "Mostre as faturas de ontem do cliente Kumar",
+    "Could you show me all of Kumar’s receipts from yesterday?",
+    "Can I see Kumar’s invoices from yesterday?",
+    "Kumar ke kal ke bill dikhao",
+    "நேற்று Kumar வாடிக்கையாளரின் ரசீதுகளைக் காட்டு",
+    "कल ग्राहक Kumar के बिल दिखाओ"
+  ]) {
+    const receipts=await ask(question);
+    assert.equal(receipts.customer_id,String(customer),question);
+    assert.deepEqual(receipts.recent_sales.entries.map(r=>r.receipt).sort(),['K-1','K-2'],question);
+  }
+  const byOwner=await ask("Show me Kumar's receipts from today");
+  assert.deepEqual(byOwner.recent_sales.entries.map(r=>r.receipt),['K-TODAY']);
   await db.collection('customers').insertOne({...scope,name:'Kumar',phone:'55509876'});
   const ambiguous=await ask('Show receipts for customer Kumar yesterday');
   assert.match(ambiguous.answer,/more than one customer/i);

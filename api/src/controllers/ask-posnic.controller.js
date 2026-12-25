@@ -2732,8 +2732,8 @@ class AskPosnicController {
         !followup.intent &&
         req.assistAccess.cloud &&
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
-      const invoiceCustomer =
-        correction?.name || (!invoiceSelector && routing.customerInvoices(question));
+      const invoiceRequest = !correction && !invoiceSelector && routing.customerInvoices(question);
+      const invoiceCustomer = correction?.name || invoiceRequest?.name;
       if (invoiceSelector)
         recent = {
           periodList: true,
@@ -2817,7 +2817,8 @@ class AskPosnicController {
         employee?.period ||
         followup.period ||
         assistant.periodFrom(
-          intent === 'recent_sales' && recent?.period ? recent.period : question,
+          invoiceRequest?.period ||
+            (intent === 'recent_sales' && recent?.period ? recent.period : question),
           req.body?.period,
           preferences.default_period
         );
@@ -4166,12 +4167,7 @@ class AskPosnicController {
                 : previous.period.replace(/_/g, ' ')),
           };
         }
-        const undatedCustomerLookup =
-          invoiceCustomer &&
-          !/\b(?:today|yesterday|this (?:week|month|year)|last (?:week|month|year))\b/i.test(
-            question.replace(invoiceCustomer, '')
-          );
-        if ((lookup && !lookup.period) || undatedCustomerLookup)
+        if ((lookup && !lookup.period) || (invoiceRequest && !invoiceRequest.period))
           recentRange = {
             start_date: null,
             end_date: new Date(),
@@ -4289,7 +4285,12 @@ class AskPosnicController {
           customerName,
           employee,
           invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales)
-            ? { ...recent, customerInvoices: true, periodList: true }
+            ? {
+                ...recent,
+                customerInvoices: true,
+                periodList: true,
+                customerPeriod: invoiceRequest?.period,
+              }
             : recent,
           followup.measure,
           preferences.response_language
