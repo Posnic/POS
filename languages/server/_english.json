@@ -1478,6 +1478,12 @@
   "I could not verify the POS result. Check the record in POS before trying again.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "I couldn’t apply all those filters. Choose a current outlet report below.": [
+    "src/services/ai-assist-catalog-review.js"
+  ],
+  "I couldn’t apply all those filters. Count low-stock products in the current outlet instead?": [
+    "src/services/ai-assist-catalog-review.js"
+  ],
   "ID is required": [
     "src/models/base.model.js"
   ],

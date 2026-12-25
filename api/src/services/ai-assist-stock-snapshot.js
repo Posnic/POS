@@ -330,6 +330,68 @@ function productCount(text) {
   }
 }
 const countRequest = conversational(productCount, { report: true });
+// Relative requests identify a report, never a set of cached rows. Only the
+// immediately preceding answer in this user's outlet can supply the subject.
+function refinement(question) {
+  const text = conversationalBody(question).replace(/^(?:and|also) /, '');
+  if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
+  if (
+    /^(?:(?:which|what) ones(?: are they)?|show (?:me )?(?:them|those|the list)|list them|how many(?: are there)?)$/.test(
+      text
+    )
+  )
+    return { repeat: true };
+  const condition = text.replace(/^(?:how many|which ones|what about) /, '');
+  if (condition === text && !/^(?:below|under|(?:exactly )?at|negative|zero|out of) /.test(text))
+    return;
+  const reference =
+    /^(?:are )?((?:at or )?(?:below|under)|(?:exactly |right )?at) (?:it|that|that level|that point)$/u.exec(
+      condition
+    );
+  const detail = reference
+    ? reference[1] + ' the reorder point'
+    : condition.replace(/^(?:are )?at (?:zero|0)$/, 'zero stock');
+  const count = productCount('how many products ' + detail);
+  if (count) return { count, thresholdReference: !!reference };
+}
+
+function resolveRefinement(request, previous, branch) {
+  if (!previous || !request) return;
+  const { reportCapabilities } = require('./ai-assist-report-capabilities');
+  const low = reportCapabilities.lowStock.intent;
+  if (request.offer) {
+    if (previous.intent === 'clarification' && previous.low_stock_offer === branch)
+      return { intent: low, stockComparison: { below: false } };
+    return;
+  }
+  const watchlist = previous.intent === low && previous.scope?.branch_id === branch;
+  const balance =
+    previous.catalog_branch === branch &&
+    ['zeroStock', 'negativeStock', 'depletedStock'].some(
+      (key) => reportCapabilities[key].intent === previous.intent
+    );
+  if (!watchlist && !balance) return;
+  if (request.repeat) {
+    if (balance) return { intent: previous.intent };
+    const link = previous.link;
+    if (
+      !['#/lowstockitems', '#/lowstockitems/filter/at', '#/lowstockitems/filter/below'].includes(
+        link
+      )
+    )
+      return;
+    return {
+      intent: low,
+      stockComparison: { below: link.endsWith('/below'), exact: link.endsWith('/at') },
+    };
+  }
+  if (request.thresholdReference && !watchlist) return;
+  const count = request.count;
+  return count.report
+    ? { intent: reportCapabilities[count.report].intent }
+    : { intent: low, stockComparison: count };
+}
+
 function unresolvedCount(question) {
   const text = conversationalBody(question);
   return (
@@ -399,6 +461,12 @@ function snapshot(question) {
     const resolved = parse(subject);
     if (resolved) return resolved;
   }
+  if (
+    /^(?:what|which) (?:products|items|goods|skus) are (?:running low|running out of stock)$/.test(
+      subject
+    )
+  )
+    return { below: false };
   const requested = subject.replace(listRequest, '');
   if (exactLevels.some((pattern) => pattern.test(requested))) return { below: false, exact: true };
   const level = englishLevel(subject, requested) || restatedLevel(requested);
@@ -432,6 +500,8 @@ function unresolvedThreshold(question) {
   );
 }
 module.exports = {
+  refinement,
+  resolveRefinement,
   unresolvedCount,
   quantityReport,
   zeroNow,
