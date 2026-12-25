@@ -14108,43 +14108,11 @@ console.log('Weight machine integration loaded in sales.js');
 
 // Function to open register from sales page modal
 PosnicPro.sales.openRegisterFromSales = function () {
-    let registerName = $('#sales_choose_register_model option:selected').attr('data-name');
-    let registerId = $('#sales_choose_register_model option:selected').val();
-    
-    if (!PosnicPro.users.canOpenRegister($('#sales_choose_register_model'))) {
-        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_register', 'Select a register.'));
-        return false;
-    }
-    
-    let registerNameType = {
-        register_name: registerName,
-        register_Id: registerId,
-        resume_session_id: $('#sales_choose_register_model option:selected').attr('data-session') || undefined,
-        opening_float: $('#sales_choose_register_model option:selected').attr('data-session') ? 0 : $('#sales_opening_float').val()
-    };
-    
-    let params = {
-        method: 'POST',
-        url: 'registers/registerAdd',
-        data: JSON.stringify(Object.assign(registerNameType))
-    };
-    
-    PosnicPro.request(params, function (response) {
-        if (response.type === 'success') {
-            db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-            PosnicPro.local.set('cash_register_id', response.data);
-            PosnicPro.local.set('register_id', registerId);
-            PosnicPro.local.set('register_name', registerName);
-            PosnicPro.local.set('userRegisterStatus', 'Open');
-            
-            PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
-            $('#salesRegisterModal').modal('hide');
-            PosnicPro.alert('success', 'Register opened: ' + registerName);
-        } else {
-            PosnicPro.alert(response.type, response.message);
-        }
+    return PosnicPro.users.submitSelectedRegister($('#sales_choose_register_model'), function (response) {
+        PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
+        $('#salesRegisterModal').modal('hide');
+        if (response.message) PosnicPro.alert('success', response.message);
     });
-    return false;
 };
 
 /* ---- Quotation editor wiring (Q2): state follows every keystroke ---- */

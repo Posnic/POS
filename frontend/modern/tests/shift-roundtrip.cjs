@@ -85,9 +85,53 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await press('Tab');
     await page.waitForSelector('#open_register_log:focus');
     await capture('float');
+    if (process.argv.includes('--lost-open')) {
+        // Let the real write finish, then discard just the first reply at the UI boundary.
+        await page.evaluate(() => {
+            const request = PosnicPro.request;
+            window.openAttempts = [];
+            PosnicPro.request = function (params, done, fail) {
+                if (params.url !== 'registers/registerAdd') return request.apply(this, arguments);
+                window.openAttempts.push(JSON.parse(params.data));
+                if (window.openAttempts.length !== 1) return request.apply(this, arguments);
+                return request.call(this, params, response => {
+                    window.openSaved = response.type === 'success';
+                    fail({status:0});
+                }, fail);
+            };
+        });
+        await press('Enter');
+        await press('Enter');
+        await page.waitForSelector('#registerselect_form .register-refresh:focus');
+        assert.ok(await page.evaluate(() => window.openSaved));
+        assert.equal(await registers.countDocuments(), 1);
+        const savedId = String((await registers.findOne())._id);
+        assert.ok(await page.$eval('#open_register_log', el => el.disabled));
+        await page.evaluate(() => PosnicPro.users.loginregisterSelectFormSubmit());
+        assert.equal(await page.evaluate(() => window.openAttempts.length), 1);
+        await capture('lost-open');
+        await press('Enter');
+        await page.waitForFunction(() => document.querySelector('#choose_register_model option:checked')?.dataset.session);
+        assert.equal(await page.$eval('#choose_register_model option:checked', el => el.dataset.session), savedId);
+        assert.equal(await page.$eval('#open_register_log', el => el.textContent.trim()), 'Resume');
+        assert.ok(await page.$eval('#opening_float', el => !el.getClientRects().length));
+        assert.equal(await page.evaluate(() => window.openAttempts.length), 1);
+        await page.waitForSelector(picker + ':focus');
+        await press('Tab');
+        await page.waitForSelector('#open_register_log:focus');
+        await capture('resume-recovered');
+        console.log('STATE dropped saved reply, repeat Enter blocked, Refresh offered the same session with no new float');
+    }
     const opening = watch('/registers/registerAdd');
     await press('Enter');
-    assert.equal((await opening).status(), 200);
+    const opened = await opening;
+    assert.equal(opened.status(), 200);
+    if (process.argv.includes('--lost-open')) {
+        const sent = JSON.parse(opened.request().postData());
+        assert.equal(sent.resume_session_id, String((await registers.findOne())._id));
+        assert.equal(sent.opening_float, 0);
+        assert.equal(await registers.countDocuments(), 1);
+    }
     await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
     const sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
     const shift = await registers.findOne();

@@ -1106,6 +1106,7 @@ PosnicPro.users = {
         var unavailable = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         $selects.each(function () {
             var $sel = $(this);
+            if ($sel.data('openingBranch') === PosnicPro.local.get('branch_id_set') && $sel.data('openingBranch')) return;
             var sales = this.id === 'sales_choose_register_model';
             var $float = $(sales ? '#sales_opening_float' : '#opening_float');
             var $open = $(sales ? '#sales_open_register' : '#open_register_log');
@@ -1164,7 +1165,7 @@ PosnicPro.users = {
                 return $sel[0].isConnected && $sel.data('registerPicker') === update &&
                     branch === PosnicPro.local.get('branch_id_set');
             };
-            $sel.data('registerPicker', update);
+            $sel.data('registerPicker', update).data('registerBranch', branch);
             $refresh.off('.registerPicker').on('click.registerPicker', function () {
                 if (!branch || !current() || $refresh.prop('disabled')) return;
                 var selected = $sel.val();
@@ -1361,35 +1362,61 @@ PosnicPro.users = {
         });
     },
     loginregisterSelectFormSubmit: function () {
-        if (!PosnicPro.users.canOpenRegister($('#choose_register_model'))) return false;
-        let registerName = $('#choose_register_model option:selected').attr('data-name');
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            resume_session_id: $('#choose_register_model option:selected').attr('data-session') || undefined,
-            opening_float: $('#choose_register_model option:selected').attr('data-session') ? 0 : $('#opening_float').val()
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                $('.loginform_card').hide();
-                PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                window.location = 'dashboard.html#/dashboard';
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
+        return PosnicPro.users.submitSelectedRegister($('#choose_register_model'), function () {
+            $('.loginform_card').hide();
+            PosnicPro.users.createCookie('loginuser', 'yes', 1);
+            window.location = 'dashboard.html#/dashboard';
         });
+    },
+
+    // The reply can be lost after the drawer opens. Never resend blindly.
+    // Refresh verifies the current owner before allowing an explicit resume.
+    submitSelectedRegister: function ($sel, onSuccess) {
+        var branch = $sel.data('registerBranch');
+        var picker = $sel.data('registerPicker');
+        if (!branch || branch !== PosnicPro.local.get('branch_id_set') ||
+                !picker || !PosnicPro.users.canOpenRegister($sel)) return false;
+        var sales = $sel.attr('id') === 'sales_choose_register_model';
+        var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+        var $open = $(sales ? '#sales_open_register' : '#open_register_log');
+        var $refresh = $open.siblings('.register-refresh');
+        var $note = $sel.parent().find('.register-inuse-note');
+        var $opt = $sel.find(':selected');
+        var registerId = $opt.val();
+        var registerName = $opt.attr('data-name');
+        var resume = $opt.attr('data-session');
+        var request = {
+            method: 'POST', url: 'registers/registerAdd', timeout: 20000,
+            data: JSON.stringify({
+                register_name: registerName, register_Id: registerId,
+                resume_session_id: resume || undefined,
+                opening_float: resume ? 0 : $float.val()
+            })
+        };
+        $sel.data('openingBranch', branch).attr('aria-busy', 'true');
+        $sel.add($open).add($refresh).prop('disabled', true);
+        $float.prop('readOnly', true);
+        var finish = function (response) {
+            if ($sel.data('registerPicker') !== picker) return;
+            $sel.removeData('openingBranch').removeAttr('aria-busy');
+            if (!$sel[0].isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (!response || response.type !== 'success' || !response.data) {
+                var message = response && response.message ||
+                    PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+                $note.text(message).show();
+                $refresh.prop('disabled', false).trigger('focus');
+                return;
+            }
+            db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
+            PosnicPro.local.set('cash_register_id', response.data);
+            PosnicPro.local.set('register_id', registerId);
+            PosnicPro.local.set('register_name', registerName);
+            PosnicPro.local.set('userRegisterStatus', 'Open');
+            PosnicPro.local.set('hourAlertregister', 'false');
+            onSuccess(response);
+        };
+        PosnicPro.request(request, finish, function () { finish(null); });
+        return false;
     },
     registerMenuDetails: function () {
         // A browser that has never opened a register here simply has no
