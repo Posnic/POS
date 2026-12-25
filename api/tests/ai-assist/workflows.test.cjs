@@ -5890,6 +5890,19 @@ test('outlet default tax follows sales into item creation and reports the saved 
   assert.equal(await db.collection('items').countDocuments({...scope,name:/^coke$/i}),1);
 });
 
+test('Community tax-inclusive price questions give a short manual check without quoting shop data',async()=>{
+  cloud=false;
+  const {conversation_id}=await ask('we have coke already ?');
+  for(const question of ['How much is it with tax?','What is the price of Coke including GST?','What is its price?']){
+    const reply=await post('ask',{question,conversation_id});
+    assert.match(reply.answer,/New Sale.*total with tax[.]\nRemove it/);
+    assert.equal(reply.intent,'help');
+    assert(!reply.action&&!reply.presentation&&!reply.proposal&&!reply.cash_review);
+  }
+  assert.doesNotMatch((await ask('How much are sales today with tax?')).answer,/empty New Sale/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('tax-inclusive price follows a saved product and a catalog lookup without treating pronouns as SKUs',async()=>{
   const {items,read,standard}=await taxCorrectionFixture();
   const {conversation_id}=await ask('what is the sales today ?');

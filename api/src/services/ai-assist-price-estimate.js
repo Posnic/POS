@@ -404,17 +404,22 @@ function basketSubject(text) {
   )
     return 'price';
 }
+function priceReference(input) {
+  const priceText = priceSubject(input);
+  const price =
+    basket(input) ||
+    /^(?:(?:check|show) (?:the )?price (?:of|for)|price (?:of|for)) (.+)$/i.exec(priceText)?.[1];
+  const unit = /^(?:what(?:'s| is) )?(?:its|the unit) price$/i.test(priceText);
+  return { price, unit, includesTax: priceText !== input };
+}
+
 async function followUp(req, text, subject, local) {
   if (req.body.cart_review) return null;
   const input = text
     .toLowerCase()
     .replace(/^(?:please |can you |could you )/, '')
     .replace(/\s+/g, ' ');
-  const priceText = priceSubject(input);
-  const price =
-    basket(input) ||
-    /^(?:(?:check|show) (?:the )?price (?:of|for)|price (?:of|for)) (.+)$/.exec(priceText)?.[1];
-  const unit = /^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(priceText);
+  const { price, unit } = priceReference(input);
   if (!req.body.conversation_id && !price && !unit) return null;
   if (
     /^(?:use|take|try|choose|check|pick|go with) (?:all|both)(?: the)?(?: suggested)? (?:alternatives|substitutes|replacements)$/.test(
@@ -853,7 +858,22 @@ async function fromChat(req, question, prefs, selected) {
     /^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(
       text
     );
-  if (!req.assistAccess.cloud) return null;
+  if (!req.assistAccess.cloud) {
+    if (req.assistAccess.state !== 'community' || selected || req.body.cart_review) return null;
+    const { price, unit, includesTax } = priceReference(text);
+    if (!unit && subject !== 'price' && !(price && includesTax)) return null;
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const data = {
+      intent: 'help',
+      answer:
+        'In an empty New Sale, add the item and check the total with tax.\nRemove it when you’re done checking the price.',
+      conversation_id,
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
   const local =
     !selected &&
     !req.body.cart_review &&
