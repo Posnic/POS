@@ -314,3 +314,49 @@ for (const race of [false, true]) {
     assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
   });
 }
+
+test('first register payment survives eight bill numbers already issued at a sibling outlet', async (t) => {
+  const previous = BaseModel.currentBranch;
+  const branch = new ObjectId();
+  BaseModel.currentBranch = branch;
+  t.after(() => { BaseModel.currentBranch = previous; });
+  const outlet = { ...context, branchId: String(branch), salesPrefix: 'R2' };
+  const repository = require('../src/repositories/sale.repository');
+  const other = new ObjectId();
+  const license = BaseModel.license;
+  await db.collection('branches').insertMany([branch, other].map(_id => ({
+    _id, license, sales_prefix: outlet.salesPrefix,
+  })));
+  const invoices = db.collection('sales');
+  for (let i = 0; i < 8; i++) {
+    const sales_id = await repository.generateSalesIdForBranch(other, { fallbackPrefix: outlet.salesPrefix });
+    await invoices.insertOne({ license, branch_id: other, sales_id });
+  }
+  const session = new ObjectId();
+  const deviceId = 'test-sibling';
+  const registers = db.collection('cashregister');
+  await registers.insertOne({ _id: session, license, branch_id: BaseModel.currentBranch,
+    register_status: 'Opened', register_sales: [], current_user_id: BaseModel.loggedUser,
+    lock_device_id: deviceId, register_id: new ObjectId(), opening_float: 100 });
+  const created = await items.createInstantItem({ items_name: 'First sale at sibling outlet',
+    items_quantity: 1, items_selling_price: '42', items_tax: '0', items_tax_type: 'inclusive' }, outlet);
+  assert.equal(created.status, true, created.message);
+  const item = await db.collection('items').findOne({ name: 'First sale at sibling outlet' });
+  const bill = { billing_transaction_id: 'test-register-sibling' };
+  const result = await sales.processSale({ ...bill, sales_total: '42', payment_mode: 'Cash',
+    cash_received: '50', multi_payment: { Cash: 42 }, register_id: String(session),
+    customer_name: 'Walk-In-Customer', items: [{ item_id: String(item._id), item_quantity: '1',
+      item_price_total: '42', sale_inline_item_price: '42', tax: 0, tax_type: 'inclusive', item_status: 'instant' }],
+  }, '', 'Add', { ...outlet, deviceId });
+  const journal = await registers.findOne({ _id: session });
+  assert.equal(journal.checkout_locks.length, 0);
+  assert.equal(result.status, true, result.message);
+  assert.equal(await invoices.countDocuments(bill), 1);
+  const saved = await invoices.findOne(bill);
+  assert.match(saved.sales_id, /^R2-[A-Z0-9]{4}-000009$/);
+  assert.equal(String(saved.branch_id), String(branch));
+  assert.equal(await invoices.countDocuments({ branch_id: other }), 8);
+  assert.equal(journal.register_sales.length, 1);
+  assert.equal(journal.register_sales[0].register_amount, 42);
+  assert.equal(journal.register_sales[0].sale_no, saved.sales_id);
+});

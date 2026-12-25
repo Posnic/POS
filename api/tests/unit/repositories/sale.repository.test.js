@@ -850,6 +850,13 @@ describe('SalesRepository', () => {
       ).toBe(false);
       expect(salesRepository.isDuplicateSalesIdError({ code: 121 })).toBe(false);
       expect(salesRepository.isDuplicateSalesIdError(null)).toBe(false);
+      expect(
+        salesRepository.isDuplicateSalesIdError({
+          code: 11000,
+          keyPattern: { license: 1, billing_transaction_id: 1 },
+          message: 'duplicate billing_transaction_id: sales_id-34',
+        })
+      ).toBe(false);
     });
 
     test('createSaleUnique retries with the next number on a clash, then succeeds', async () => {
