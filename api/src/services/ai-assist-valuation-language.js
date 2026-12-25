@@ -166,9 +166,11 @@ function language(question, preference, client) {
         ? 'ta'
         : /\p{Script=Devanagari}/u.test(question)
           ? 'hi'
-          : /\b(?:fornecedores|estoque|estoques|custo|custos|preço de venda)\b/iu.test(question)
+          : /\b(?:quantidade mínima|fornecedores|estoque|estoques|custo|custos|preço de venda)\b/iu.test(
+                question
+              )
             ? 'pt'
-            : /[¿¡]|\b(?:proveedores|recibimos|recibieron|inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(
+            : /[¿¡]|\b(?:(?:nivel|punto) mínimo de (?:reabasto|reabastecimiento|reposición)|proveedores|recibimos|recibieron|inventario|existencias|mercancía|valor de venta|precio de venta|al costo|categoría|categorías|de compra)\b/iu.test(
                   question
                 )
               ? 'es'

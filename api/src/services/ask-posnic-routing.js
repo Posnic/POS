@@ -2150,10 +2150,13 @@ async function clarify(question, kind, context, ask = ai.ask) {
     kind === 'interpret' &&
     reportAllowed &&
     !context.lastReport &&
-    Object.hasOwn(reports, 'lowStock') &&
-    require('./ai-assist-stock-snapshot').snapshot(question)
+    Object.hasOwn(reports, 'lowStock')
   ) {
-    return { tool: { intent: reportCapabilities.lowStock.intent, period: null } };
+    const stock = require('./ai-assist-stock-snapshot');
+    const choice = stock.comparisonChoice(question);
+    if (choice) return choice;
+    if (stock.snapshot(question))
+      return { tool: { intent: reportCapabilities.lowStock.intent, period: null } };
   }
   if (
     reportAllowed &&

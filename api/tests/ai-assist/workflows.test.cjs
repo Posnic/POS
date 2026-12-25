@@ -42390,6 +42390,47 @@ test('stock snapshot separates equality from shortages across languages and the 
   }finally{await db.collection('branches').updateOne({_id:branch},{$unset:{notification_range:''}});}
 });
 
+test('spoken minimum quantities preserve exact, below and inclusive outlet stock lists',async()=>{
+  await item('AT',{available_quantity:3,reorder_point:3});
+  await item('LESS',{available_quantity:2,reorder_point:3});
+  await item('MORE',{available_quantity:5,reorder_point:3});
+  await item('AWAY',{available_quantity:2,reorder_point:3,branch_id:otherBranch});
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  const check=async(q,mode,conversation_id)=>{
+    const r=conversation_id?await post('ask',{question:q,conversation_id}):await ask(q);
+    assert.equal(r.intent,'low_stock',q+' '+r.answer);
+    assert.equal(r.link,'#/lowstockitems'+(mode?'/filter/'+mode:''),q);
+    assert.deepEqual(r.presentation.rows.map(a=>a[0]).sort(),mode==='below'?['Drink LESS']:mode==='at'?['Drink AT']:['Drink AT','Drink LESS'],q);
+  };
+  for(const [q,mode] of [
+    ['अभी जिन सामान का स्टॉक री-ऑर्डर लेवल पर या नीचे है उनकी लिस्ट दिखा दो',''],
+    ['जिन चीजों के स्टॉक कम हो रहे हैं और दोबारा मंगाने की सीमा पर हैं, उनकी सूची बताओ ?','at'],
+    ['जिन उत्पादों का स्टॉक री ऑर्डर पॉइंट से कम है उनकी सूची दें','below'],
+    ['¿Qué productos están por debajo del nivel mínimo de reabasto?','below'],
+    ['¿Qué productos están en o por debajo de su nivel mínimo de reposición?',''],
+    ['¿Qué productos andan ya en su nivel mínimo de reabasto, pues?','at'],
+    ['¿Qué artículos están en o por debajo de su punto mínimo de reposición?',''],
+    ['Quais produtos estão na quantidade mínima ou abaixo agora?',''],
+    ['Quais itens estão exatamente na quantidade mínima de reposição?','at'],
+    ['Quais produtos estão abaixo da quantidade mínima?','below'],
+    ['இப்போதைக்கு ரீ-ஆர்டர் லெவல்ல இருக்கிற பொருட்கள் எவை ?','at'],
+  ])await check(q,mode);
+  for(const q of ['Quais produtos estão na quantidade mínima ou abaixo ontem?',
+    'Quais itens estão abaixo da quantidade mínima de café?',
+    '¿Qué productos andan en su nivel mínimo de reabasto excepto té?',
+    'कल जिन सामान का स्टॉक री-ऑर्डर लेवल पर या नीचे है उनकी लिस्ट दिखा दो']){
+    assert.equal(stock.snapshot(q),undefined,q);
+    assert.equal(stock.unresolvedThreshold(q),true,q);
+  }
+  for(const [i,mode] of ['below',''].entries()){
+    const choice=await ask('இப்போ ரீஆர்டர் லெவல்ல இல்லா ஐட்டங்க எல்லாம் என்ன?');
+    assert.equal(choice.mode,'clarification',choice.answer);
+    assert.equal(choice.presentation,undefined);
+    assert.equal(choice.suggestions.length,2);
+    await check(choice.suggestions[i],mode,choice.conversation_id);
+  }
+});
+
 test('stock snapshot compares exact reorder thresholds before limiting rows and preserves branch access',async()=>{
   const items=db.collection('items');
   await db.collection('branches').updateOne({_id:branch},{$set:{notification_range:'4'}});
@@ -42543,6 +42584,9 @@ test('Community inventory help keeps manual steps short and separate from live f
   cloud=false;subscriptionState='community';
   await item('PRIVATE',{available_quantity:0});
   for(const [question,words] of [
+    ['Quais produtos estão na quantidade mínima ou abaixo agora?',/Compare quantidades/],
+    ['இப்போ ரீஆர்டர் லெவல்ல இல்லா ஐட்டங்க எல்லாம் என்ன?',/Low Stock இல்/],
+    ['Qué productos están por debajo del nivel mínimo de reabasto?',/por debajo del nivel/],
     ['What items have zero stock left right now?',/exactly 0/],
     ['ठीक शून्य स्टॉक वाले आइटम कौन से हैं?',/ठीक 0/],
     ['கொள்முதல் செலவின அடிப்படையில் தற்போதைய ஸ்டாக் மதிப்பு எவ்வளவு?',/கொள்முதல்/],
