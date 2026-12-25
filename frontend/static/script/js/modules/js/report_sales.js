@@ -1,4 +1,12 @@
 PosnicPro.salereport = {
+    displaySaleDate: function (value) {
+        // The sales report already uses the branch's date order and wall clock.
+        // Parsing the whole stamp again can swap day/month or lose the time.
+        var stamp = typeof value === 'string' && value.match(/^(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2}) ([01]\d|2[0-3]):([0-5]\d)$/);
+        if (!stamp) return PosnicPro.convertDate(value);
+        if (PosnicPro.local.get('timeformat') !== 'enable') return stamp[1];
+        return stamp[1] + ' ' + moment.utc([2000, 0, 1, Number(stamp[2]), Number(stamp[3])]).format('LT');
+    },
     loadPeriods: function () {
         PosnicPro.mountServingPeriodFilter({ host: '#sales-report-period-filter', select: '#sales-report-period', hint: '#sales-report-period-hint', branch: $('.sale_branch_value').val(),
             change: function () { PosnicPro.salereport.refreshPeriod(); },
@@ -152,7 +160,7 @@ PosnicPro.salereport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var updateDate = PosnicPro.convertDate(row.string_date);
+                            var updateDate = PosnicPro.salereport.displaySaleDate(row.string_date);
                             var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right"><a class="sale_color" href="tel:' + row.customer_phone + '">' + row.customer_phone + '</a></td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
                             $('#view_salereport').children('tbody').append(trow);
                             for (var j = 0; j < row.items.length; j++) {
