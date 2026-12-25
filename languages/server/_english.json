@@ -3377,6 +3377,9 @@
   "That recording is too long": [
     "src/services/transcribe.service.js"
   ],
+  "That request expired. Enter the transfer again. No stock moved.": [
+    "src/services/ai-assist-transfer.js"
+  ],
   "That shop has no items yet": [
     "src/services/catalogue-copy.js"
   ],
@@ -3902,6 +3905,9 @@
   "Transactions retrieved successfully": [
     "src/services/customer.service.js",
     "src/services/supplier.service.js"
+  ],
+  "Transfer request cancelled. No stock moved.": [
+    "src/services/ai-assist-transfer.js"
   ],
   "UID is missing": [
     "src/controllers/customer-categories.controller.js"
