@@ -108,10 +108,36 @@ module.exports=async function saleTools(page,{origin,db}){
         await page.mouse.move(25,175);
         await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
     }
+    const recovery = process.argv.includes('--preview-recovery');
+    if (recovery) await page.evaluate(() => {
+        // Simulate a missing printer renderer without creating a print job.
+        window.previewAttempts = 0;
+        const printer = {previewReceipt: async () => {
+            window.previewAttempts++;
+            throw new Error('No receipt frame');
+        }};
+        if (!window.electronAPI) window.electronAPI = {printer};
+    });
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
-    await page.waitForFunction(()=>{
+    if (recovery) {
+        const retry = '.tender-preview-recovery button';
+        for (let attempt=1; attempt<=2; attempt++) {
+            await page.waitForSelector(retry,{visible:true,timeout:45000});
+            await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')
+                ?.contentDocument?.body?.innerText.includes('40.00'));
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+            if (!desktop) assert.equal(await page.evaluate(()=>window.previewAttempts),attempt);
+            if (attempt===1) {
+                await page.focus(retry);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#tendered_amount:focus');
+            }
+        }
+        console.log('STATE browser receipt fallback, retry, amount and zero postings');
+    } else await page.waitForFunction(()=>{
         const host=document.querySelector('#tender_receipt_preview');
         const image=host?.querySelector('.tender-receipt-thermal');
         return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
@@ -122,8 +148,20 @@ module.exports=async function saleTools(page,{origin,db}){
     await snap('tools-payment');
     assert.equal(await page.$eval('.leftbar',el=>getComputedStyle(el).visibility),'hidden');
     assert.equal(await db.collection('sales').countDocuments(),0);
-    await page.focus('button.infobar-tender-close:not(.table-selection-close)');
-    await page.keyboard.press('Enter');
+    const close = '#infobar-settings-sidebar-tender-details button.infobar-tender-close:not(.table-selection-close)';
+    const hit = await page.$eval(close, button => {
+        const r = button.getBoundingClientRect();
+        const bar = document.querySelector('.posnic-titlebar')?.getBoundingClientRect().bottom || 0;
+        return {bar, top:r.top, height:r.height, width:r.width, usable:
+            [r.top+3,r.top+r.height/2,r.bottom-3].every(y=>button.contains(document.elementFromPoint(r.left+r.width/2,y)))};
+    });
+    console.log('STATE payment close',JSON.stringify(hit));
+    assert.ok(hit.top>=hit.bar && hit.height>=44 && hit.width>=44 && hit.usable);
+    if (recovery) await page.click(close);
+    else {
+        await page.focus(close);
+        await page.keyboard.press('Enter');
+    }
     // The tender panel stays mounted offscreen between uses.
     await page.waitForFunction(()=>{
         const input=document.getElementById('sales_new_item_name');

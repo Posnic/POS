@@ -3022,7 +3022,7 @@ html:not([data-theme]) .card-body {
 #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
     display: block !important;
     position: fixed !important;
-    top: 12px !important;
+    top: calc(var(--titlebar-h, 0px) + 12px) !important;
     right: 8px !important;
     left: auto !important;
     width: auto !important;

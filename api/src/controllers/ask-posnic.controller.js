@@ -1825,7 +1825,10 @@ class AskPosnicController {
           lastStockTurn,
           String(req.tenantContext.branchId)
         );
+      const daily = require('../services/ai-assist-daily-measure');
+      const totalPrompt = daily.totalLocale(question);
       const contextNeeded =
+        !!totalPrompt ||
         !!stockChange ||
         /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(
           question
@@ -1833,10 +1836,20 @@ class AskPosnicController {
         conversation.needsContext(question) ||
         loyaltyReport.needsContext(question);
       const priorAnswer = contextNeeded
-        ? priorReport || (await platform.previousAnswer(req, req.body?.conversation_id))
+        ? priorReport ||
+          (await platform.previousAnswer(req, req.body?.conversation_id, {
+            requireLastMessage: !!totalPrompt,
+          }))
         : null;
       const followup =
         stockFollowup ||
+        (totalPrompt &&
+          daily.totalFollowup(
+            totalPrompt,
+            req.assistAccess.cloud ? priorAnswer : null,
+            assistant.periodFrom(question),
+            preferences.response_language
+          )) ||
         (req.assistAccess.cloud &&
         require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
           ? { intent: 'no_sale_items', period: 'all_time' }
@@ -2602,7 +2615,11 @@ class AskPosnicController {
         const manualTotal =
           state === 'community' &&
           recordedTotal &&
-          require('../services/ai-assist-daily-measure').manualMeasure(question, questionIntent);
+          require('../services/ai-assist-daily-measure').manualMeasure(
+            question,
+            questionIntent,
+            preferences.response_language
+          );
         if (manualTotal) answer = manualTotal;
         else if (recordedTotal && !assistant.allTime.test(question))
           answer =
@@ -3200,8 +3217,11 @@ class AskPosnicController {
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
         if (data.cloud_offer === 'signup' && ['gross_profit', 'receipt_average'].includes(intent))
           data.answer =
-            require('../services/ai-assist-daily-measure').manualMeasure(question, intent) ||
-            data.answer;
+            require('../services/ai-assist-daily-measure').manualMeasure(
+              question,
+              intent,
+              preferences.response_language
+            ) || data.answer;
         if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
@@ -4217,7 +4237,8 @@ class AskPosnicController {
           invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales)
             ? { ...recent, customerInvoices: true, periodList: true }
             : recent,
-          followup.measure
+          followup.measure,
+          preferences.response_language
         );
         if (report.employee_options && !preferences.store_conversations) {
           report.answer =
@@ -5291,7 +5312,17 @@ class AskPosnicController {
           model,
           intent,
           sessionWindow ? 'the current session' : label,
-          dates
+          dates,
+          undefined,
+          false,
+          intent === 'gross_profit' && !sessionWindow && !measureRange
+            ? require('../services/ai-assist-daily-report').dailyReport(
+                question,
+                intent,
+                preferences.response_language,
+                period
+              )
+            : null
         );
         if (sessionWindow)
           answer.answer = 'Current session only · ' + sessionWindow + '\n\n' + answer.answer;
