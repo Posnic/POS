@@ -292,6 +292,130 @@ class CouponService {
     }
   }
 
+  // Keep the original currency precision and distribute the discount in minor units.
+  // Cumulative rounding makes every line add back to the recorded discount.
+  static allocation(lines, discount, money) {
+    const Money = require('../utils/currency');
+    const amounts = lines.map((line) =>
+      Money.toMinor(line.total ?? line.item_total ?? line.total_amount, money)
+    );
+    const gross = amounts.reduce((sum, value) => sum + value, 0);
+    const off = Money.toMinor(discount, money);
+    if (!Number.isSafeInteger(gross) || amounts.some((n) => n < 0) || off < 1 || off > gross)
+      throw new Error('Coupon must be reviewed');
+    let through = 0n,
+      allocated = 0;
+    const shares = amounts.map((amount) => {
+      through += BigInt(amount);
+      const cumulative = Number((through * BigInt(off) + BigInt(gross) / 2n) / BigInt(gross));
+      const share = cumulative - allocated;
+      allocated = cumulative;
+      return share;
+    });
+    return {
+      version: 1,
+      currencyDigits: money.currencyDigits,
+      discountMinor: off,
+      lineDiscountMinor: shares,
+    };
+  }
+
+  // The original use is already counted. Change its amount and the unpaid bill together.
+  async amendOrder(db, order, values, food, money, roundOff) {
+    const license = new ObjectId(String(order.license));
+    const branch_id = new ObjectId(String(order.branch_id));
+    const coupon_id = new ObjectId(String(order.coupon_id));
+    const sale_id = new ObjectId(String(order._id));
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const now = new Date();
+          const coupon = await db.collection('coupons').findOneAndUpdate(
+            {
+              _id: coupon_id,
+              license,
+              code: norm(order.coupon_code),
+              $or: [{ branch_id: null }, { branch_id }],
+            },
+            { $set: { updated_date: now } },
+            { session, returnDocument: 'before', includeResultMetadata: false }
+          );
+          if (!coupon) return null;
+          const ledger = db.collection('coupon_redemptions');
+          const active = { coupon_id, license, voided: false };
+          const record = await ledger.findOne({ ...active, sale_id, branch_id }, { session });
+          if (
+            !record ||
+            record.discount !== order.coupon_discount ||
+            record.currency !== (coupon.currency || '')
+          )
+            return null;
+          const timesUsed = await ledger.countDocuments(
+            { license, coupon_id, voided: { $ne: true }, sale_id: { $ne: sale_id } },
+            { session }
+          );
+          const price = CouponService.computeDiscount(coupon, food, { timesUsed, now });
+          if (!price.valid || price.discount > food) return null;
+          const Money = require('../utils/currency');
+          const round = (n) => Money.fromMinor(Money.toMinor(n, money), money);
+          if (round(price.discount) !== price.discount) return null;
+          const rounded = require('./sale-header').roundSaleTotal(
+            round(values.total - price.discount),
+            roundOff,
+            money.currencyDigits
+          );
+          const total = rounded.total;
+          const patch = {
+            ...values,
+            total,
+            sales_total: total,
+            items_total: total,
+            discount: round(values.discount + price.discount),
+            coupon_discount: price.discount,
+            coupon_discount_value: price.discount,
+            coupon_pricing: CouponService.allocation(values.items, price.discount, money),
+            sales_round_off: rounded.roundOff,
+            round_off: rounded.roundOff,
+            ...(order.payment_pending != null ? { payment_pending: total } : {}),
+          };
+          const updated = await db.collection('sales').updateOne(
+            {
+              _id: sale_id,
+              license,
+              branch_id,
+              coupon_id,
+              updated_date: order.updated_date ?? null,
+              payment_status: 'Unpaid',
+              transaction_id: '',
+              paid_amount: { $in: [0, null] },
+              payment_pending: { $in: [0, null, Number(order.sales_total)] },
+              captain_payment_plan: { $exists: false },
+              payment_correction_pending: { $exists: false },
+              order_state: { $ne: 'rejected' },
+              cancel_requested: { $ne: true },
+              sales_total: Number(order.sales_total),
+              coupon_discount: Number(order.coupon_discount),
+            },
+            { $set: patch },
+            { session }
+          );
+          if (updated.modifiedCount !== 1) return null;
+          const changed = await ledger.updateOne(
+            { ...active, branch_id, sale_id, _id: record._id },
+            { $set: { discount: price.discount, bill_total: food, updated_date: now } },
+            { session }
+          );
+          if (changed.matchedCount !== 1) throw new Error('Coupon must be reviewed');
+          return total;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
   // Only a confirmed unpaid cancellation can release an online allocation.
   // The sale, usage counter and ledger must move together, including on retry.
   async cancelUnpaidOrder(db, order, change) {

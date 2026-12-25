@@ -2028,6 +2028,9 @@
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the coupon against the current bill.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],

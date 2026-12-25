@@ -126,10 +126,52 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     });
     expect(replacement.status).toBe(true);
     expect((await db.collection('coupons').findOne()).times_used).toBe(1);
+    const live = await sales.findOne({ payment_status: 'Unpaid', coupon_code: 'QA25' });
+    expect(live.coupon_pricing.lineDiscountMinor).toEqual([2000]);
+    const change = [{ item_id: String(item), quantity: 2 }];
+    const edited = await orders.changeCustomerOrderItems(live, change);
+    expect(edited.status).toBe(true);
+    expect(edited.data.total).toBe(180);
+    expect(await sales.findOne({ _id: live._id })).toMatchObject({
+      coupon_discount: 20,
+      sales_total: 180,
+      discount: 20,
+    });
+    expect(await db.collection('coupon_redemptions').findOne({ sale_id: live._id })).toMatchObject({
+      discount: 20,
+      bill_total: 200,
+    });
+    expect((await db.collection('coupons').findOne()).times_used).toBe(1);
+    const stale = await orders.changeCustomerOrderItems(live, [
+      { item_id: String(item), quantity: 3 },
+    ]);
+    expect(stale.status).toBe(false);
+    expect((await sales.findOne({ _id: live._id })).sales_total).toBe(180);
+    await db.collection('coupons').updateOne({ code: 'QA25' }, { $set: { min_spend: 150 } });
+    const current = await sales.findOne({ _id: live._id });
+    const under = await orders.changeCustomerOrderItems(current, [
+      { item_id: String(item), quantity: 1 },
+    ]);
+    expect(under.status).toBe(false);
+    expect((await sales.findOne({ _id: live._id })).sales_total).toBe(180);
+    expect(
+      (await db.collection('coupon_redemptions').findOne({ sale_id: live._id })).bill_total
+    ).toBe(200);
   } finally {
     jest.restoreAllMocks();
     BaseModel.license = previous;
     await client.close();
     await repl.stop();
   }
+});
+
+test('line shares conserve the discount at the shop precision', () => {
+  const CouponService = require('../../../src/services/coupon.service');
+  const lines = [{ total: 1 }, { total: 1 }, { total: 1 }];
+  expect(CouponService.allocation(lines, 1, { currencyDigits: 0 }).lineDiscountMinor).toEqual([
+    0, 1, 0,
+  ]);
+  expect(CouponService.allocation(lines, 0.005, { currencyDigits: 3 }).lineDiscountMinor).toEqual([
+    2, 1, 2,
+  ]);
 });
