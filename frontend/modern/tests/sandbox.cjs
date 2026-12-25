@@ -2,6 +2,8 @@ const assert=require('node:assert/strict');
 const puppeteer=require('../../../api/node_modules/puppeteer');
 
 async function run(){
+    const barcodeOnly=process.argv.includes('--barcode-only');
+    if(barcodeOnly && !process.argv.includes('--barcodes'))throw Error('--barcode-only requires --barcodes');
     const scannerInterval=process.argv.includes('--scanner-interval');
     if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
         throw Error('--scanner-interval requires --minute --barcodes');
@@ -600,13 +602,19 @@ async function run(){
         }
         const isSale=r=>new URL(r.url()).pathname==='/sales' && r.method()==='POST';
         const keys=[],confirmed=[];
-        let scans=0,reprices=0;
+        if(barcodeOnly){
+            await page.click('.kb-extra summary');
+            await page.click('#barcode-mode');
+            assert.equal(await page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed')),'true');
+        }
+        let scans=0,reprices=0,searches=0;
         const track=request=>{
             if(barcodes){
                 const url=new URL(request.url());
                 if(url.pathname==='/sales/keyboard-preview'){
                     if(request.method()==='POST')reprices++;
-                    if(url.searchParams.get('firstUnit')==='true')scans++;
+                    if(url.searchParams.get('kind')==='search')searches++;
+                    if(url.searchParams.get('kind')==='barcode' && url.searchParams.get('firstUnit')==='true')scans++;
                 }
             }
             if(isSale(request))keys.push(JSON.parse(request.postData()).idempotencyKey);
@@ -653,6 +661,7 @@ async function run(){
         page.off('request',track);
         if(barcodes){
             assert.equal(scans,count,'each fresh sale uses one live scan');
+            if(barcodeOnly)assert.equal(searches,0,'barcode-only scans must never query partial labels');
             assert.equal(reprices,0,'a simple first unit needs no extra pricing request');
         }
         const sales=await fixture.db.collection('sales').find().sort({_id:1}).toArray();
@@ -678,7 +687,7 @@ async function run(){
         assert.equal(await fixture.db.collection('stocklogs').countDocuments(),count);
         assert.deepEqual(errors,[]);
         durations.sort((a,b)=>a-b);
-        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,
+        console.log(JSON.stringify({elapsed,count,completedInMinute,barcodes,large,barcodeOnly,scans,searches,reprices,
             inputMode:scannerInterval?'minimum-interval-35ms':'typing-delay-35ms',confirmations:confirmed.length,
             p50:durations[Math.ceil(count*.5)-1],p95:durations[Math.ceil(count*.95)-1],max:durations.at(-1)}));
         if(count===60)console.log(JSON.stringify({samples}));
