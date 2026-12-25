@@ -42748,12 +42748,6 @@ test('stock report orders keep product identity, deduct outstanding units and sa
   assert.equal(audits,1);
   const after=await snapshot();
   assert.deepEqual(after,before);
-  if(process.env.ASSIST_SCOPED_ORDER)fs.writeFileSync(process.env.ASSIST_SCOPED_ORDER,JSON.stringify({
-    prompt:'Create purchase orders for those products',answer:review.answer,review:review.presentation.rows,
-    before:initial,after:initial+1,stored:stored.items.map(x=>[x.item_name,x.qty_ordered,x.unit_cost]),
-    status:stored.status,total:stored.grand_total,expected:(4-(-3)-(5-3))*3.25,confirmedAudits:audits,
-    reuseStatus:400,recovery:recovered.status,unchanged:Object.keys(after),
-  },null,2));
 });
 
 test('stock report orders resolve list references and keep partial requests out of bulk ordering',async t=>{
