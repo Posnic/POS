@@ -14503,11 +14503,15 @@ $(function () {
     header.dataset.toolsReady = 'true';
     // The phone shell clears toggle-menu because it means an open drawer there.
     // Restore the sale rail only on re-entry, leaving manual desktop toggles alone.
-    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
-        if (event.matches && sale.getClientRects().length) PosnicPro.collapseMenuForWorkspace();
-    });
     const rail = document.querySelector('.leftbar');
     const tender = document.getElementById('infobar-settings-sidebar-tender-details');
+    window.matchMedia?.('(min-width: 768px)')?.addEventListener?.('change', event => {
+        if (!event.matches || !sale.getClientRects().length) return;
+        // The drawer can pass beneath a stationary pointer while shrinking.
+        // Reuse the payment guard until the operator interacts with the rail.
+        if (rail && tender && !rail.contains(document.activeElement)) rail.classList.add('sale-rail-resting');
+        PosnicPro.collapseMenuForWorkspace();
+    });
     if (rail && tender) {
         // Closing payment by keyboard should not expand the rail under an idle mouse.
         const resumeRail = () => rail.classList.remove('sale-rail-resting');

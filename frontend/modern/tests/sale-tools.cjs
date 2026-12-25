@@ -115,7 +115,17 @@ module.exports=async function saleTools(page,{origin,db}){
             assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
         }
     }
-    if(!desktop)await page.setViewport({width:1366,height:768});
+    if(!desktop){
+        await page.mouse.move(30,190);
+        await page.setViewport({width:1366,height:768});
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth<=65,{timeout:5000});
+        const customer=await page.$eval('#sales_new_customer_name',el=>{
+            const r=el.getBoundingClientRect();
+            return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;
+        });
+        assert.ok(customer,'returning to desktop must not cover customer search');
+        await page.mouse.move(610,300);
+    }
     if(desktop)assert.ok(await page.$eval('#posnic-desktop-fab',el=>el.hidden));
     await page.focus(assist);
     await page.keyboard.press('Enter');
