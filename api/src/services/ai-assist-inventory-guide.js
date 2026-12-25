@@ -75,6 +75,7 @@ async function inventoryGuide(question, preference, client, previousTopic) {
   const level = stock.snapshot(question);
   let topic = balanceTopics[stock.quantityReport(question)];
   if (level) topic = levelTopic(level);
+  else if (stock.comparisonChoice(question)) topic = 'low';
   if (!topic && require('./ask-posnic.service').intentFrom(question) === 'reorder_suggestions')
     topic = 'forecast';
   if (
