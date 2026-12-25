@@ -31,14 +31,26 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await press('Escape');
         await page.waitForSelector(picker + ':focus');
         assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('701')));
-        await page.click(picker);
+        await page.tap(picker);
         await page.waitForSelector(search + ':focus');
         await page.keyboard.type('704');
         await page.click(results);
         assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('704')));
         await browse();
         await page.keyboard.type('ter 70');
-        await press('ArrowUp');
+        const highlighted = '.register-picker-list .select2-results__option--highlighted';
+        const counter = () => page.$eval(highlighted, el => el.textContent);
+        await page.waitForFunction(sel => document.querySelectorAll(sel).length === 9, {}, results);
+        const start = await counter();
+        assert.ok(['Counter 701', 'Counter 704'].includes(start));
+        if (start === 'Counter 701') {
+            await press('ArrowDown');
+            assert.equal(await counter(), 'Counter 702');
+            await press('ArrowDown');
+        } else {
+            await press('ArrowUp');
+        }
+        assert.equal(await counter(), 'Counter 703');
         await capture('picker-filter');
         await press('Enter');
     } else {

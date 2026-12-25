@@ -20,16 +20,18 @@
     outline: 2px solid var(--theme-text-primary, #16203a);
     outline-offset: 2px;
 }
-.register-picker-list .select2-results__option {
+.register-picker-list .select2-results__option[aria-selected] {
+    font-size: 1rem;
     min-height: 44px;
     padding: 11px 12px;
     overflow-wrap: anywhere;
     color: var(--theme-text-primary, #16203a);
     background: var(--theme-card-bg, white);
 }
-.register-picker-list .select2-results__option.select2-results__option--highlighted {
+.register-picker-list .select2-results__option.select2-results__option--highlighted[aria-selected] {
     color: var(--theme-card-bg, white);
-    background: var(--theme-text-primary, #16203a);
+    /* Classic Select2 gives highlighted rows an important background. */
+    background-color: var(--theme-text-primary, #16203a) !important;
 }
 .register-inuse-note, #registerselect_form label[for="opening_float"] {
     color: var(--theme-text-primary, #16203a);
@@ -41,3 +43,8 @@
     color: var(--theme-card-bg, white);
     background: var(--theme-text-primary, #16203a);
 }
+#registerselect_form #open_register_log:focus-visible {
+    outline: 3px solid var(--theme-text-primary, #16203a);
+    outline-offset: 3px;
+}
+#registerselect_form #open_register_log:hover:not(:disabled) { text-decoration: underline; }
