@@ -116,6 +116,31 @@ async function inspectSummary(page, capture) {
         assert.equal(result.inView,true);
         assert.equal(result.overflow,0);
         assert.ok(result.scroll<=1);
+        if (width === 320) {
+            const tabs = '#salereport_new .report-group-tabs a.nav-link';
+            const count = await page.$$eval(tabs, links => links.length);
+            assert.ok(count > 2);
+            await page.focus(tabs);
+            for (const step of [1, -1]) {
+                if (step < 0) await page.keyboard.down('Shift');
+                try {
+                    for (let i = 1; i < count; i++) {
+                        await page.keyboard.press('Tab');
+                        const index = step > 0 ? i : count - 1 - i;
+                        const visible = await page.$$eval(tabs, (links, index) => {
+                            const link = links[index];
+                            const rect = link.getBoundingClientRect();
+                            return document.activeElement === link && rect.left >= -1 && rect.right <= innerWidth + 1;
+                        }, index);
+                        assert.ok(visible, 'Report tab ' + index + ' must be focused and fully visible');
+                        if (step > 0 && i === 2) await capture('narrow-report-focus');
+                    }
+                } finally {
+                    if (step < 0) await page.keyboard.up('Shift');
+                }
+            }
+            console.log('STATE narrow report tabs reachable in both directions', count);
+        }
         if(width===1366)assert.equal(new Set(result.tops).size,2);
     }
     await page.evaluate(()=>{

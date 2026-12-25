@@ -3155,7 +3155,18 @@ PosnicPro = {
         });
         html += '</ul></nav>';
         header.children('.report-group-tabs').remove();
-        header.append(html);
+        header.append($(html).on('focusin', '.nav-link', PosnicPro.revealReportTab));
+    },
+    revealReportTab: function () {
+        // Native Tab can leave a partially visible link clipped. Move only
+        // the horizontal strip, preserving the report's vertical position.
+        var strip = this.closest('.nav');
+        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+        var bounds = strip.getBoundingClientRect();
+        var link = this.getBoundingClientRect();
+        var delta = link.left < bounds.left ? link.left - bounds.left :
+            Math.max(0, link.right - bounds.right);
+        if (delta) strip.scrollLeft += delta;
     },
     reportGroupForRoute: function (route) {
         return PosnicPro.REPORT_GROUPS.find(function (group) {
