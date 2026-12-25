@@ -94,7 +94,7 @@ function dailyMeasure(question) {
     .toLowerCase()
     .replaceAll('’', "'")
     .replace(/[?!।\s]+$/u, '')
-    .replace(/[¿,…—]+|\.{3}/gu, ' ')
+    .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
   const tokens = text.split(/\s+/);
   for (const { words, width, starts } of lexicons) {
