@@ -69,7 +69,7 @@ function isRepairable(code) {
 }
 
 class MongoDBManager {
-  constructor() {
+  constructor(app) {
     this.mongoProcess = null;
     this.isRunning = false;
     this.usingExternal = false; // true when reusing an already-listening mongod
@@ -77,14 +77,10 @@ class MongoDBManager {
 
     // Determine base path for MongoDB binary (read-only in packaged app)
     let binBasePath;
-    let isPackaged = false;
-    try {
-      const { app } = require('electron');
-      isPackaged = app.isPackaged;
-    } catch (e) {
-      // Electron not available, assume dev mode
+    if (!app) {
+      try { app = require('electron').app; } catch (_) { /* Node maintenance tools */ }
     }
-
+    const isPackaged = !!app?.isPackaged;
     if (isPackaged && process.resourcesPath && fs.existsSync(path.join(process.resourcesPath, 'mongodb'))) {
       // Packaged app - mongod.exe in resources path
       binBasePath = process.resourcesPath;
@@ -93,22 +89,14 @@ class MongoDBManager {
       binBasePath = path.join(__dirname, '..');
     }
 
-    // Determine writable base path for data/log/credentials
-    // In packaged app, use userData folder (writable)
-    // In dev, the repo root - src/ holds code, never data
-    let writableBasePath = path.join(__dirname, '..');
-    try {
-      const { app } = require('electron');
-      if (app.isPackaged || process.env.POSNIC_ISOLATED_SHOP === '1') {
-        writableBasePath = app.getPath('userData');
-        const userMongoDir = path.join(writableBasePath, 'mongodb');
-        if (!fs.existsSync(userMongoDir)) {
-          fs.mkdirSync(userMongoDir, { recursive: true });
-        }
-      }
-    } catch (e) {
-      // Electron not available, use __dirname
-    }
+    // An explicit profile owns all writable state, even when running from source.
+    // Never fall back to the shared checkout if its directory cannot be opened.
+    const isolated = process.env.POSNIC_ISOLATED_SHOP === '1' || !!process.env.POSNIC_USER_DATA;
+    const writableBasePath = isPackaged || isolated
+      ? (app ? app.getPath('userData') : process.env.POSNIC_USER_DATA)
+      : path.join(__dirname, '..');
+    if (!writableBasePath || !path.isAbsolute(writableBasePath)) throw new Error('Missing absolute shop data directory');
+    this.customDevelopmentProfile = isolated && !isPackaged;
 
     /*
      * The database binary, whatever this machine calls it.
@@ -209,6 +197,7 @@ class MongoDBManager {
     }
     const proc = spawn(this.mongoPath, args, {
       detached: false,
+      windowsHide: true,
       env,
       stdio: ['ignore', 'ignore', 'pipe']
     });
@@ -302,6 +291,15 @@ class MongoDBManager {
       return true;
     }
 
+    // Older source builds stored an explicit profile's records in the checkout.
+    // Opening a blank database would make that shop appear to have vanished.
+    if (this.customDevelopmentProfile && fs.existsSync(this.credentialsPath) &&
+        !fs.existsSync(path.join(this.dataPath, 'WiredTiger'))) {
+      const error = new Error('This profile has saved shop settings but its database is missing. Restore the matching shop backup before starting. No new database was created.');
+      error.code = 'MONGODB_PROFILE_RECOVERY';
+      throw error;
+    }
+    fs.mkdirSync(path.dirname(this.dataPath), { recursive: true });
     const volume = fs.statfsSync(fs.existsSync(this.dataPath) ? this.dataPath : path.dirname(this.dataPath));
     if (volume.bavail * volume.bsize < 256 * 1024 * 1024) {
       const error = new Error('The database drive has less than 256 MB free. Free disk space before restarting Posnic.');
