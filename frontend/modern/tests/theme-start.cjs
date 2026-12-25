@@ -23,6 +23,16 @@ module.exports = async function themeStart(page,{origin,db}) {
                 (!color || applied.toLowerCase()===color);
         },{},expected?.overrides.primaryColor);
         await page.waitForSelector('#v-pills-dashboard',{timeout:45000});
+        await page.waitForSelector('#dashboard_greeting',{visible:true});
+        if(expected){
+            const colors=await page.evaluate(()=>{
+                const greeting=document.querySelector('#dashboard_greeting');
+                const style=getComputedStyle(greeting);
+                return [style.getPropertyValue('--theme-primary-color').trim().toLowerCase(),
+                    getComputedStyle(greeting.closest('.card')).backgroundColor];
+            });
+            assert.deepEqual(colors,['#176541','rgb(236, 248, 239)']);
+        }
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+
             (expected?'/theme-custom.png':'/theme-default.png')});
         return page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
@@ -34,11 +44,30 @@ module.exports = async function themeStart(page,{origin,db}) {
         assert.equal(await open(null),null);
         assert.equal((await branches.findOne(match)).theme_settings,undefined);
         console.log('STATE existing branch with no choice uses default and stores no preference');
-        const saved={preset:'github',overrides:{primaryColor:'#176541'}};
+        const saved={preset:'github',overrides:{primaryColor:'#176541',cardBg:'#ecf8ef'}};
         await update(saved);
         assert.deepEqual(await open(saved),saved);
         assert.deepEqual((await branches.findOne(match)).theme_settings,saved);
         console.log('STATE custom server theme applied and cached');
+        const checked=await page.evaluate(()=>{
+            const manager=window.PosnicPro.themeManager;
+            const presets=Object.keys(manager.presets);
+            const token=()=>getComputedStyle(document.querySelector('#dashboard_greeting'))
+                .getPropertyValue('--theme-primary-color').trim().toLowerCase();
+            for(const preset of presets){
+                manager.applyTheme({preset,overrides:{}});
+                const original=token();
+                manager.applyTheme({preset,overrides:{primaryColor:'#176541'}});
+                if(token()!=='#176541')throw Error('Override missing '+preset);
+                manager.applyTheme({preset,overrides:{}});
+                if(!original || token()!==original)throw Error('Reset failed '+preset);
+            }
+            manager.applyTheme(manager.getFromLocal());
+            return presets;
+        });
+        assert.ok(checked.length>=11);
+        console.log('STATE override and reset',checked.join(','));
+        assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),saved);
     } finally {
         await update(shop.theme_settings);
         await page.evaluate(k=>localStorage.removeItem(k),key);
