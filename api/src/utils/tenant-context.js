@@ -26,7 +26,10 @@ const toObjectId = (value) => {
 // Opt in one licence only while stateless clients migrate to explicit branch headers.
 function sessionBranches(licenseId) {
   const target = process.env.POSNIC_SESSION_BRANCH_LICENSE;
-  return Boolean(target && /^[a-f0-9]{24}$/.test(target) && idString(licenseId) === target);
+  return (
+    Boolean(process.env.POSNIC_MANAGED_PROFILE) ||
+    Boolean(target && /^[a-f0-9]{24}$/.test(target) && idString(licenseId) === target)
+  );
 }
 
 const firstBranchFromUser = (user) => {
@@ -168,6 +171,14 @@ async function attachTenantContext(req, user) {
     return req.tenantContext;
   }
 
+  if (
+    process.env.POSNIC_MANAGED_PROFILE &&
+    !(await require('./managed-profile').permitted(db, branchId))
+  ) {
+    throw new TenantContextError(
+      'This branch is unavailable on this device. Check its assignment and download status.'
+    );
+  }
   const userId = toObjectId(user._id || user.id);
   const [branch, persistedUser] = await Promise.all([
     db

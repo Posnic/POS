@@ -1343,7 +1343,7 @@ async function connectVerifiedCloudDevice(activation, base) {
   // Create once, exclusively: do not follow or overwrite a file installed
   // between verification and enrollment by another process.
   try {
-    fs.writeFileSync(identityFile, JSON.stringify({ tenantDb: verifiedIdentity.tenantDb }), { mode: 0o600, flag: 'wx' });
+    fs.writeFileSync(identityFile, JSON.stringify({ tenantDb: verifiedIdentity.tenantDb, ...(devicePolicy ? {managed:true,deviceId,devicePolicy} : {}) }), { mode: 0o600, flag: 'wx' });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const binding = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
@@ -1359,6 +1359,7 @@ async function connectVerifiedCloudDevice(activation, base) {
     statusPort: Number(process.env.SYNC_AGENT_PORT)
   }, null, 2), { mode: 0o600 });
   fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
+  if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
 
   if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
   syncAgentManager.stop();
@@ -1931,6 +1932,9 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
 });
 
 ipcMain.handle('cloud:disconnect', async () => {
+  if (process.env.POSNIC_MANAGED_PROFILE) {
+    return { ok:false,error:'Finish syncing and retire this computer from device management before disconnecting.' };
+  }
   try {
     if (syncAgentManager) syncAgentManager.stop();
     if (fs.existsSync(CLOUD_CONFIG_FILE)) fs.unlinkSync(CLOUD_CONFIG_FILE);
@@ -5486,6 +5490,15 @@ function startServer() {
    * the root app version - the api's own package version is meaningless here.
    */
   process.env.POSNIC_DESKTOP = '1';
+  const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  try {
+    if (fs.existsSync(identityFile) && JSON.parse(fs.readFileSync(identityFile,'utf8')).managed) {
+      process.env.POSNIC_MANAGED_PROFILE = identityFile;
+    }
+  } catch {
+    // An unreadable binding cannot be treated as an unrestricted installation.
+    process.env.POSNIC_MANAGED_PROFILE = identityFile;
+  }
   process.env.POSNIC_APP_VERSION = app.getVersion();
 
   /*

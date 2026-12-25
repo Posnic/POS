@@ -346,6 +346,17 @@ const processSale = async (
     // Invoice booking and extension orders have their own payment authorities.
     const counter = context.counterCheckout && id === '' && process === 'Add';
     const counterBranch = context.branchSettings;
+    if (
+      counter &&
+      require('node:process').env.POSNIC_MANAGED_PROFILE &&
+      (!data.register_id || counterBranch?.cash_register_enable === false)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Select an assigned register for this computer before checkout.',
+      };
+    }
     if (counter && counterBranch?.cash_register_enable === false) {
       data = { ...data, register_id: '' };
     }

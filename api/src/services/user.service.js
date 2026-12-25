@@ -413,6 +413,12 @@ class UsersService {
         };
       }
 
+      if (
+        process.env.POSNIC_MANAGED_PROFILE &&
+        !(await require('../utils/managed-profile').permitted(Branch.db, branch._id))
+      ) {
+        return { status: false, data: null, message: 'This branch is unavailable on this device.' };
+      }
       const membership = {
         _id: userId,
         license: licenseId,
