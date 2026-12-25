@@ -68,6 +68,19 @@ module.exports = async function verifyShift(page, { origin, db }) {
     await press('a');
     await page.keyboard.up('Control');
     await page.keyboard.type('100');
+    if (process.argv.includes('--refresh-picker')) {
+        const refresh = '#registerselect_form .register-refresh';
+        const branches = db.collection('branches');
+        const extra = {register_id: '000000000000000000000704', register_name: 'Counter 704'};
+        await branches.updateOne({branch_name:'Test Bakery'}, {$push:{register:{$each:[extra],$position:0}}});
+        await page.click(refresh);
+        await page.waitForFunction(() => document.querySelector('#choose_register_model').options.length === 2);
+        assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
+        assert.equal(Number(await page.$eval('#opening_float', el => el.value)), 100);
+        assert.equal(await registers.countDocuments(), 0);
+        await page.focus('#opening_float');
+        console.log('STATE signed-in refresh kept counter 703 and float 100 after reorder without opening');
+    }
     await press('Tab');
     await page.waitForSelector('#open_register_log:focus');
     await capture('float');
@@ -98,6 +111,48 @@ module.exports = async function verifyShift(page, { origin, db }) {
         assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '' && !el.dataset.session));
         assert.ok(await page.$eval('#salesRegisterModal .modal-footer button', el => el.disabled));
         assert.ok(await page.$eval('#sales_opening_float', el => !el.getClientRects().length));
+        if (process.argv.includes('--refresh-picker')) {
+            const combo = '#sales_choose_register_model + .select2 .select2-selection';
+            const refresh = '#salesRegisterModal .register-refresh';
+            await page.waitForSelector(combo + ':focus');
+            await page.setViewport({width:320,height:568});
+            await capture('occupied-small');
+            const usable = await page.$eval(refresh, el => {
+                const r = el.getBoundingClientRect();
+                return r.left >= 0 && r.right <= innerWidth && r.height >= 44 &&
+                    el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+            });
+            assert.ok(usable);
+            await press('Tab');
+            await page.waitForSelector(refresh + ':focus');
+            await page.setOfflineMode(true);
+            try {
+                await press('Enter');
+                await page.waitForFunction(() => document.querySelector('#salesRegisterModal .register-inuse-note')
+                    .textContent.includes('Refresh failed'));
+                assert.ok(await page.$eval('#sales_open_register', el => el.disabled));
+                await capture('refresh-unavailable');
+            } finally {
+                await page.setOfflineMode(false);
+            }
+            assert.equal(await page.$eval(refresh, el => document.activeElement === el), true);
+            await press('Enter');
+            await page.waitForSelector(combo + ':focus');
+            assert.equal(await page.$eval('#sales_choose_register_model', el => el.value), physical);
+            assert.ok(await page.$eval('#sales_open_register', el => el.disabled));
+            await press('Enter');
+            await page.waitForSelector(search + ':focus');
+            await page.keyboard.type('704');
+            await press('Enter');
+            await page.waitForSelector('#sales_opening_float', {visible:true});
+            assert.equal(await page.$eval('#sales_open_register', el => el.disabled), false);
+            assert.equal(await registers.countDocuments(), 1);
+            assert.equal(await sales.countDocuments(), 0);
+            await capture('available-small');
+            await page.setViewport({width:1366,height:768});
+            await capture('available');
+            console.log('STATE closed-network failure, retry, read-only selection, another register available, no writes');
+        }
         await page.goto(origin + '/public/dashboard.html#/registers');
         const rows = '#register_overview_body tr';
         await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);

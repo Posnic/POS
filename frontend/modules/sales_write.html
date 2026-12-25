@@ -1170,44 +1170,25 @@
 </div>
 
 <!-- Register Selection Modal -->
-<div class="modal fade" id="salesRegisterModal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
-    <div class="modal-dialog modal-dialog-centered" style="max-width: 500px;">
-        <div class="modal-content" style="border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); border: none;">
-            <div class="modal-header text-white" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom: none; padding: 1.5rem;">
-                <h5 class="modal-title mb-0" style="font-weight: 600; font-size: 1.25rem;">
-                    <i class="feather icon-box mr-2" style="font-size: 1.5rem; vertical-align: middle;"></i>
-                    <lang class="lang_register_selection">Register Selection</lang>
-                </h5>
-            </div>
-            <div class="modal-body" style="padding: 2rem;">
-                <div class="text-center mb-4">
-                    <div style="width: 80px; height: 80px; margin: 0 auto 1rem; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);">
-                        <i class="feather icon-monitor" style="font-size: 2.5rem; color: white;"></i>
-                    </div>
-                    <p class="text-muted mb-0" style="font-size: 0.95rem; line-height: 1.6;">
-                        <lang class="lang_select_register_to_open">Please select a register to open before creating sales</lang>
-                    </p>
+<div class="modal fade" id="salesRegisterModal" tabindex="-1" role="dialog" aria-labelledby="sales_register_title"
+     aria-describedby="sales_register_help" aria-hidden="true" data-backdrop="static" data-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-body">
+                <h2 id="sales_register_title"><lang class="lang_register_selection">Register Selection</lang></h2>
+                <p id="sales_register_help"><lang class="lang_select_register_to_open">Please select a register to open before creating sales</lang></p>
+                <div class="form-group">
+                    <label for="sales_choose_register_model"><lang class="lang_choose_register">Choose Register</lang></label>
+                    <select id="sales_choose_register_model" class="custom-select choose_register_model"></select>
                 </div>
-                <div class="form-group mb-4">
-                    <label for="sales_choose_register_model" style="font-weight: 600; color: #495057; margin-bottom: 0.75rem; font-size: 0.95rem;">
-                        <i class="feather icon-monitor mr-1" style="color: #667eea;"></i> 
-                        <lang class="lang_choose_register">Choose Register</lang>
-                    </label>
-                    <select id="sales_choose_register_model" class="custom-select border-control choose_register_model" style="width: 100%; height: auto; min-height: 44px; padding: 0.625rem 2rem 0.625rem 1rem; border: 2px solid #e0e6ed; border-radius: 8px; font-size: 1rem; transition: all 0.3s ease; background-color: #f8f9fa;">
-                        <option value=""><lang class="lang_select_register_2">-- Select Register --</lang></option>
-                    </select>
-                </div>
-                <div class="form-group mb-0">
-                    <label for="sales_opening_float" style="font-weight: 600; color: #495057; margin-bottom: 0.75rem; font-size: 0.95rem;">
-                        <i class="feather icon-dollar-sign mr-1" style="color: #667eea;"></i> 
-                        <lang class="lang_opening_float">Opening Float</lang>
-                    </label>
-                    <input type="text" class="form-control allow_decimal text-right" id="sales_opening_float" name="sales_opening_float" value="0.00" placeholder="0.00" style="height: auto; min-height: 44px; padding: 0.625rem 1rem; border: 2px solid #e0e6ed; border-radius: 8px; font-size: 1rem; font-weight: 500; background-color: #f8f9fa;">
+                <div class="form-group">
+                    <label for="sales_opening_float"><lang class="lang_opening_float">Opening Float</lang></label>
+                    <input type="text" inputmode="decimal" class="form-control allow_decimal text-right"
+                           id="sales_opening_float" name="sales_opening_float" value="0.00" placeholder="0.00">
                 </div>
             </div>
-            <div class="modal-footer" style="border-top: 1px solid #e9ecef; padding: 1.5rem 2rem; background-color: #f8f9fa; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px;">
-                <button type="button" class="btn btn-block" onclick="PosnicPro.sales.openRegisterFromSales();" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 0.875rem 1.5rem; font-weight: 600; font-size: 1rem; border: none; border-radius: 8px; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3); transition: all 0.3s ease;">
-                    <i class="feather icon-unlock mr-2"></i> 
+            <div class="modal-footer">
+                <button type="button" class="btn" id="sales_open_register" onclick="PosnicPro.sales.openRegisterFromSales();" disabled>
                     <lang class="lang_registeredopen">Open Register</lang>
                 </button>
             </div>

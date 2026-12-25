@@ -1,5 +1,6 @@
 .choose_register_model + .select2 .select2-selection--single,
 .register-picker-list .select2-search__field,
+#salesRegisterModal #sales_opening_float,
 #registerselect_form #opening_float {
     height: 44px;
     color: var(--theme-text-primary, #16203a);
@@ -37,7 +38,8 @@
     color: var(--theme-text-primary, #16203a);
     font-size: 1rem;
 }
-.register-inuse-note { margin-block-start: 10px; }
+.register-inuse-note { margin-block-start: 10px; overflow-wrap: anywhere; text-align: start; }
+#salesRegisterModal #sales_open_register,
 #registerselect_form #open_register_log {
     min-height: 44px;
     color: var(--theme-card-bg, white);
@@ -48,3 +50,56 @@
     outline-offset: 3px;
 }
 #registerselect_form #open_register_log:hover:not(:disabled) { text-decoration: underline; }
+
+#salesRegisterModal .modal-content {
+    background: var(--theme-card-bg, white);
+    color: var(--theme-text-primary, #16203a);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+}
+#salesRegisterModal .modal-body { padding: 1.25rem 1.25rem 0; }
+#salesRegisterModal #sales_register_title {
+    color: inherit;
+    font-size: 1.25rem;
+    font-weight: 650;
+    margin-bottom: .375rem;
+}
+#salesRegisterModal #sales_register_help { color: var(--theme-text-secondary, #3a4459); }
+#salesRegisterModal .form-group { margin-bottom: 1rem; }
+#salesRegisterModal label { font-weight: 600; color: inherit; }
+#salesRegisterModal .modal-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 0 1.25rem 1.25rem;
+    border: none;
+}
+#salesRegisterModal .modal-footer button, #registerselect_form .register-refresh {
+    min-height: 44px;
+    margin: 0;
+    padding: .5rem .875rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+    border-radius: 6px;
+}
+#salesRegisterModal #sales_open_register { flex: 1 1 auto; font-weight: 600; }
+#salesRegisterModal #sales_open_register:disabled { opacity: .62; }
+#salesRegisterModal .register-refresh, #registerselect_form .register-refresh {
+    border: 1px solid var(--theme-text-muted, #5b6577);
+    color: var(--theme-text-primary, #16203a);
+    background: var(--theme-card-bg, white);
+}
+#registerselect_form .register-refresh { margin-inline-start: .5rem; }
+#salesRegisterModal button:focus-visible, #salesRegisterModal input:focus-visible {
+    outline: 3px solid var(--theme-text-primary, #16203a);
+    outline-offset: 2px;
+}
+#salesRegisterModal button:hover:enabled, #registerselect_form .register-refresh:hover:enabled {
+    text-decoration: underline;
+}
+@media (max-height: 620px) {
+    #salesRegisterModal .modal-dialog { align-items: flex-start; padding-bottom: 5rem; }
+    #salesRegisterModal .modal-body { padding: 1rem 1rem 0; }
+    #salesRegisterModal .modal-footer { padding: 0 1rem 1rem; }
+}

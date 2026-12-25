@@ -7856,8 +7856,6 @@ PosnicPro.sales.setSaleDefaults = function () {
                 } else if (response.data.register_data && response.data.register_data.length > 0) {
                     PosnicPro.users.fillRegisterSelect($('.choose_register_model'), response.data.register_data);
                     $('#salesRegisterModal').modal('show');
-                    
-                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_register_before_creating_a_sale', 'Select a register before creating a sale.'));
                 } else {
                     // No registers for this branch
                     PosnicPro.local.set('branch_has_no_registers', 'true');
