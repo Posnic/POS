@@ -6115,5 +6115,6 @@
   "lang_hold_saved": "Sale held",
   "lang_hold_unpaid": "No payment taken",
   "lang_hold_retry": "Retry same hold",
-  "lang_hold_unknown": "Hold status unknown. Retry this hold before starting another sale."
+  "lang_hold_unknown": "Hold status unknown. Retry this hold before starting another sale.",
+  "lang_po_converted_copy": "PDFs up to 20 pages. Only a converted copy is kept. Retain the original."
 }
