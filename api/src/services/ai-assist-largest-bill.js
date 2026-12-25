@@ -758,7 +758,7 @@ async function read(
   const range =
     sharedRange ||
     reportWindow(
-      invoiceSelector?.period || receiptDay || question,
+      invoiceSelector?.period || recent?.customerPeriod || receiptDay || question,
       receiptDay || period,
       timezone,
       branch
