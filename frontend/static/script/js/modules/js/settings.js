@@ -2254,6 +2254,9 @@ if ($wrapper.length) {
                 if (!remote) {
                     var general = {};
                     try { general = JSON.parse(PosnicPro.local.get('general_settings') || '{}'); } catch (e) { /* empty cache */ }
+                    if (payload.ai_enabled === 'true' && [false, 'false', 0, '0'].includes(general.ai_enabled)) {
+                        window.optionalDiagnostics?.enabled();
+                    }
                     PosnicPro.settings._moduleToggleIds.forEach(function (key) {
                         general[key] = payload[key] === 'true';
                     });
@@ -6940,6 +6943,9 @@ PosnicPro.features = {
                 $('.feature-intro-toggle').each(function () {
                     blob[$(this).data('key')] = $(this).is(':checked');
                 });
+                if (payload.ai_enabled === 'true' || payload.ai_enabled === true) {
+                    window.optionalDiagnostics?.enabled();
+                }
                 blob.first_run_done = true;
                 blob.first_run_decided = true;
                 PosnicPro.features._savedIntro = true;
