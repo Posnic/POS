@@ -196,6 +196,8 @@ function averageIntent(question) {
     .replace(/\s+/gu, ' ');
   // Keep the calendar unit. Only absorb progress wording attached to it.
   const scoped = text
+    .replace(/^(?:so|well|all right), /, '')
+    .replace(/\bso far (today|this (?:week|month|year))\b/g, '$1')
     .replace(/, (?:che|por favor|hein)$/u, '')
     .replace(/ (?:hoy )?hasta ahora$/u, ' hoy')
     .replace(/\b(today|this (?:week|month|year)) so far\b/g, '$1')
