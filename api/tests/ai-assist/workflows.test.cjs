@@ -14252,7 +14252,8 @@ test('calendar receipt views and returns use outlet dates across midnight withou
 test('timed receipt views keep the read-only operation after a day reply',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   const zone='Asia/Kolkata';
-  // Sales History falls back to UTC only for reads without an outlet zone.
+  // Read-only lookups share the dashboard reporting clock for outlets without a zone.
+  const reportZone=process.env.DEFAULT_TIMEZONE || process.env.TZ || 'UTC';
   // Seed yesterday in each clock so the half-open range is identical even near midnight.
   async function seedTimes(clock){
     const date=require('moment-timezone').tz(clock).subtract(1,'day').startOf('day');
@@ -14260,17 +14261,17 @@ test('timed receipt views keep the read-only operation after a day reply',async(
     for(const [i,time] of [at(15,0),at(14,0),at(14,59)].entries())
       await sales.updateOne({_id:rows[i]._id},{$set:{date:time}});
   }
-  await seedTimes('UTC');
+  await seedTimes(reportZone);
   const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
   const beforeFallback=await snapshot(),proof=[];
   const request='Show me the last sale between 14:00 and 15:00';
   const branches=db.collection('branches');
   await branches.updateOne({_id:branch},{$unset:{time_zone:1}});
   const fallback=await ask(request);
-  assert.equal(fallback.pending_receipt_window?.zone,'UTC',JSON.stringify(fallback));
+  assert.equal(fallback.pending_receipt_window?.zone,reportZone,JSON.stringify(fallback));
   const read=await post('ask',{conversation_id:fallback.conversation_id,question:'Yesterday'});
   assert.equal(read.receipt_context,String(rows[1]._id));
-  assert.match(read.answer,/UTC/);
+  assert.ok(read.answer.includes(reportZone),read.answer);
   for(const q of ['Edit the last sale','Refund the latest receipt in full']){
     const blocked=await ask(q+' between 14:00 and 15:00 yesterday');
     assert.match(blocked.answer,/time zone is unavailable/);
