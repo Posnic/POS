@@ -6,7 +6,8 @@ const languages = [
   {
     locale: 'en',
     day: "today|yesterday|today's|yesterday's",
-    sales: 'sales value|sales amount|sales|takings|ring up|pull in|brought in',
+    // Bare sales already has an outlet-currency-aware report route.
+    sales: 'sales value|sales amount|takings|ring up|pull in|brought in',
     total: 'total|in total',
     all: 'all payments added up|all payments included|counting every single payment',
     average: 'average',

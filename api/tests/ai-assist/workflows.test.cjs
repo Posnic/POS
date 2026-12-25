@@ -77106,7 +77106,7 @@ test('offline catalog shortcuts explain the edition instead of blaming the opera
 });
 test('daily measures consume the entire request before selecting an unfiltered report',async()=>{
   const {dailyMeasure}=require('../../src/services/ai-assist-daily-measure');
-  for(const q of ['Total de ventas ayer y hoy','Total de ventas hoy en efectivo','Hoy total de ventas de Ana',
+  for(const q of ['Total sales today','Total sales today in INR','Total de ventas ayer y hoy','Total de ventas hoy en efectivo','Hoy total de ventas de Ana',
     'Qual foi a média por cupom hoje na filial central?', 'Quanto faturamos ontem depois das 17?',
     'आज नकद बिक्री कुल कितनी है?', 'आज कुल बिक्री कल', 'आज का कुल मुनाफा कितना है?',
     'இன்று கடன் விற்பனை மொத்தம் எவ்வளவு?', 'இன்று மொத்த லாபம் எவ்வளவு?',
