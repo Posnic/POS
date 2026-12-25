@@ -2599,7 +2599,12 @@ class AskPosnicController {
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
             answer;
-        if (recordedTotal && !assistant.allTime.test(question))
+        const manualTotal =
+          state === 'community' &&
+          recordedTotal &&
+          require('../services/ai-assist-daily-measure').manualMeasure(question, questionIntent);
+        if (manualTotal) answer = manualTotal;
+        else if (recordedTotal && !assistant.allTime.test(question))
           answer =
             'Open Payment Report and choose the period to see the amount collected through each payment method, including split payments. ' +
             answer;
@@ -3184,6 +3189,10 @@ class AskPosnicController {
         if (data.cloud_offer === 'signup' && intent === 'receipt_average')
           data.answer =
             'Filter Sales History to the period you want.\nDivide total sales by the number of bills, including walk-ins.';
+        if (data.cloud_offer === 'signup' && ['gross_profit', 'receipt_average'].includes(intent))
+          data.answer =
+            require('../services/ai-assist-daily-measure').manualMeasure(question, intent) ||
+            data.answer;
         if (intent === 'recent_sales' && data.cloud_offer === 'signup')
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'view',
