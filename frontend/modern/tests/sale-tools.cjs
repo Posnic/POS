@@ -99,6 +99,32 @@ module.exports=async function saleTools(page,{origin,db}){
             }
             assert.ok(pay?.visible);
             const toggle='#sale-browse-toggle';
+            const labels=await page.$eval(toggle,b=>{
+                const text=b.querySelector('lang');
+                const saved=text.textContent;
+                const customer=document.querySelector('#sales_new_customer_name');
+                const owner=b.parentElement;
+                const dir=owner.getAttribute('dir');
+                try {
+                    return ['Products','Produktkatalog durchsuchen','المنتجات'].map((word,index)=>{
+                        owner.dir=index===2?'rtl':'ltr';
+                        text.textContent=word;
+                        const r=b.getBoundingClientRect(), c=customer.getBoundingClientRect();
+                        const range=document.createRange();
+                        range.selectNodeContents(text);
+                        return {lines:range.getClientRects().length, width:Math.round(r.width),
+                            fits:r.left>=0 && r.right<=innerWidth+1 && b.scrollWidth<=b.clientWidth+1 &&
+                                c.width>=90 && c.top<r.bottom && c.bottom>r.top && (c.right<=r.left || r.right<=c.left)};
+                    });
+                } finally {
+                    text.textContent=saved;
+                    if(dir===null)owner.removeAttribute('dir');
+                    else owner.setAttribute('dir',dir);
+                }
+            });
+            console.log('STATE browse labels',width,JSON.stringify(labels));
+            assert.equal(labels[0].lines,1);
+            assert.ok(labels.every(label=>label.fits));
             const start=await page.$eval(toggle,b=>b.getBoundingClientRect().left);
             await page.focus(toggle);
             await page.keyboard.press('Enter');
