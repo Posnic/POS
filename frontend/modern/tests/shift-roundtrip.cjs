@@ -199,6 +199,35 @@ module.exports = async function verifyShift(page, { origin, db }) {
             await capture('available-small');
             await page.setViewport({width:1366,height:768});
             await capture('available');
+            if (process.argv.includes('--sales-register-open')) {
+                let writes = 0;
+                page.on('request', req => {
+                    if (new URL(req.url()).pathname === '/registers/registerAdd' && req.method() === 'POST') writes++;
+                });
+                await page.focus('#sales_opening_float');
+                await page.keyboard.down('Control');
+                await press('a');
+                await page.keyboard.up('Control');
+                await page.keyboard.type('35');
+                await press('Tab');
+                await page.waitForSelector('#sales_open_register:focus');
+                const confirmed = watch('/registers/registerAdd');
+                await press('Enter');
+                await press('Enter');
+                assert.equal((await confirmed).status(), 200);
+                await page.waitForSelector('#salesRegisterModal', {hidden:true});
+                const second = await registers.findOne({ _id: { $ne: shift._id } });
+                assert.ok(second);
+                assert.equal(String(second.register_id), '000000000000000000000704');
+                assert.equal(Number(second.opening_float), 35);
+                assert.equal(await page.evaluate(() => localStorage.getItem('cash_register_id')), String(second._id));
+                assert.equal(await registers.countDocuments(), 2);
+                assert.deepEqual(await registers.findOne({ _id: shift._id }), copy);
+                assert.equal(writes, 1);
+                assert.equal(await sales.countDocuments(), 0);
+                console.log('STATE double Enter opened 704 once, float 35, 703 unchanged and no orders');
+                return;
+            }
             console.log('STATE closed-network failure, retry, read-only selection, another register available, no writes');
         }
         await page.goto(origin + '/public/dashboard.html#/registers');
