@@ -22694,6 +22694,27 @@ if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
   },null,2));
 });
 
+test('an unavailable split method can be replaced without taking payment or leaking into other chats',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{country:'US',currency:'USD'}});
+  const first=await ask('Split payment between cash, card and UPI.');
+  assert.match(first.answer,/UPI is unavailable.*\n.*Cash, Card/);
+  assert(!first.item_picker&&!first.cash_review);
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  const retry=await follow('Cash and card');
+  assert.match(retry.answer,/Cash.*Card.*\n.*equally/);
+  assert(!retry.cash_review&&!retry.item_picker);
+  const equal=await follow('equally');
+  assert.deepEqual(equal.item_picker.tender,{even:true,split:[{method:'Cash'},{method:'Card'}]});
+  assert(!(await ask('Cash and card')).pending_basket);
+  const cancelled=await ask('Split payment between cash and UPI');
+  const cancel=question=>post('ask',{conversation_id:cancelled.conversation_id,question});
+  assert.match((await cancel('Cancel bill setup')).answer,/cancelled/);
+  assert(!(await cancel('Cash and card')).pending_basket);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(scope),0);
+});
+
 test('a split before checkout retains chosen methods without assuming a cash sale',async()=>{
   await setMode('ask');
   const customer=new ObjectId();

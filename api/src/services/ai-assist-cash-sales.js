@@ -1644,15 +1644,18 @@ async function splitSetup(req, text, expected) {
     !valid ||
     entered?.split.some((p) => p.remainder || (!entered.even && !(Number(p.amount) > 0)))
   ) {
+    const display = (name) => (name === 'Upi' ? 'UPI' : name);
+    const missing = names?.find((name) => name && !enabled.includes(name));
     return {
       intent: 'receipt_help',
       answer:
-        'No open bill. Check your payment methods.\n' +
+        'No open bill. ' +
+        (missing ? display(missing) + ' is unavailable.' : 'Check the split.') +
+        '\n' +
         (enabled.length < 2
           ? 'Splitting needs two enabled methods.'
-          : 'Choose different methods from ' +
-            enabled.map((x) => (x === 'Upi' ? 'UPI' : x)).join(', ') +
-            '.'),
+          : 'Choose at least two from ' + enabled.map(display).join(', ') + '.'),
+      ...(enabled.length >= 2 ? { pending_split: { branch: String(branch._id) } } : {}),
     };
   }
   const label = names.map((x) => (x === 'Upi' ? 'UPI' : x)).join(' + ');
@@ -1739,6 +1742,8 @@ async function reviseFromChat(req, question) {
     /^(?:cancel(?: (?:bill setup|checkout|sale))?|never mind|nevermind)[.!]?$/i.test(
       question.trim()
     );
+  const methodParts=/^(?:cash|upi|(?:(?:credit|debit) )?card)\b/i.test(question.trim()) ? splitParts(question):[];
+  const methodList=methodParts.length>=2 && methodParts.every(part=>['Cash','Card','Upi'].includes(require('./payment-methods').canonical(part)));
   const splitReply =
     /^(?:equally|evenly)[.!]?$/i.test(question.trim()) ||
     (/^(?:[₹0-9]|rs\.?\s|inr\s|cash\s|(?:debit |credit )?card\s|upi\s)/i.test(question.trim()) &&
@@ -1749,6 +1754,7 @@ async function reviseFromChat(req, question) {
     !req.body.cart_review &&
     !req.body.checkout_draft &&
     (cancelSetup ||
+      methodList ||
       splitReply ||
       (startsWithQuantity(question) &&
         !/\b(?:sales?|discount|off|instead|unless|if|without|not|orders?|purchase|stock|inventory|suppliers?|refund|remove|return|yesterday|today|last)\b|[%?]/i.test(
@@ -1759,9 +1765,10 @@ async function reviseFromChat(req, question) {
       requireLastMessage: true,
     });
     const pending = previous?.pending_basket;
+    const choosingMethods = previous?.pending_split?.branch === String(req.tenantContext.branchId);
     if (
       previous?.intent === 'receipt_help' &&
-      pending?.branch === String(req.tenantContext.branchId)
+      (choosingMethods || pending?.branch === String(req.tenantContext.branchId))
     ) {
       if (cancelSetup) {
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -1774,6 +1781,12 @@ async function reviseFromChat(req, question) {
         await platform.saveMessage(req, conversation_id, 'assistant', response);
         return { ...response, conversation_id };
       }
+      if (choosingMethods) {
+        if (methodList || splitReply) return saveSetup(await splitSetup(req, question.trim()));
+        return null;
+      }
+      if (methodList)
+        return pending.methods ? saveSetup(await splitSetup(req, question.trim())) : null;
       if (pending.methods && splitReply)
         return saveSetup(await splitSetup(req, question.trim(), pending.methods));
       if (splitReply && !startsWithQuantity(question)) return null;
