@@ -1337,7 +1337,7 @@
 ["get","/users/ssoAuth","get_users_ssoAuth"],
 ["post","/users/ssoToken/{key}/{secret}","post_users_ssoToken_key_secret"],
 ["post","/users/planUpdate/{key}/{secret}","post_users_planUpdate_key_secret"],
-["get","/users/getUserKeyDetails","get_users_getUserKeyDetails"],
+["post","/users/getUserKeyDetails","post_users_getUserKeyDetails"],
 ["post","/users/updateNewPassword","post_users_updateNewPassword"],
 ["put","/users/updateNewPassword","put_users_updateNewPassword"],
 ["get","/users/verify-token","get_users_verify_token"],

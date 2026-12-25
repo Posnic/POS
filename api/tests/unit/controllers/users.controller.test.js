@@ -847,14 +847,14 @@ describe('getAll', () => {
     expect(res.status).toHaveBeenCalledWith(403);
   });
 
-  test('404 on invalid filter JSON', async () => {
+  test('400 on invalid filter JSON', async () => {
     const req = mockReq({ query: { filters: '{invalid-json}' } });
     const res = mockRes();
     await ctrl.getAll(req, res);
-    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  test('passes context with x-branch-id header', async () => {
+  test('uses authenticated branch when no validated selection is present', async () => {
     mockUserModel.userPage.mockResolvedValue({ status: true, data: { list: [] }, message: 'ok' });
     const req = mockReq({ headers: { 'x-branch-id': 'branchXYZ' } });
     const res = mockRes();
@@ -862,7 +862,7 @@ describe('getAll', () => {
     expect(mockUserModel.userPage).toHaveBeenCalledWith(
       expect.any(Object),
       expect.any(Object),
-      expect.objectContaining({ currentBranch: 'branchXYZ' })
+      expect.objectContaining({ currentBranch: req.user.branch_id })
     );
   });
 
@@ -2042,6 +2042,21 @@ describe('userVerify', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // updateNewPassword
 // ═══════════════════════════════════════════════════════════════════════════════
+function recoveryFixture(token, expiresAt) {
+  return {
+    _id: 'user1',
+    email: 'owner@example.test',
+    authVersion: 1,
+    passwordRecovery: {
+      subject: 'user1',
+      license: '',
+      email: 'owner@example.test',
+      version: 1,
+      digest: require('../../../src/utils/password-recovery').digest(token),
+      expiresAt,
+    },
+  };
+}
 describe('updateNewPassword', () => {
   const buildFindOneChain = (user) => {
     const c = { select: jest.fn(), lean: jest.fn().mockResolvedValue(user) };
@@ -2089,7 +2104,7 @@ describe('updateNewPassword', () => {
   test('200 success when key matches', async () => {
     const key = 'validkey123';
     mockUserModel.findOne.mockReturnValue(
-      buildFindOneChain({ _id: 'user1', userkey: key, expire_date: new Date(Date.now() + 60000) })
+      buildFindOneChain(recoveryFixture(key, new Date(Date.now() + 60000)))
     );
     mockBcrypt.hash.mockResolvedValue('newhashed');
     mockUserModel.updateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
@@ -2107,18 +2122,16 @@ describe('updateNewPassword', () => {
     expect(mockBcrypt.hash).toHaveBeenCalled();
     expect(mockUserModel.updateOne).toHaveBeenCalled();
     const [filter, update] = mockUserModel.updateOne.mock.calls[0];
-    expect(filter.expire_date.$gt).toBeInstanceOf(Date);
+    expect(filter['passwordRecovery.expiresAt'].$gt).toBeInstanceOf(Date);
     expect(update.$set.updated_date).toBeInstanceOf(Date);
     expect(update.$inc.authVersion).toBe(1);
-    expect(update.$unset).toEqual({ expire_date: '' });
+    expect(update.$unset).toEqual({ expire_date: '', passwordRecovery: '' });
   });
 
   test.each([undefined, new Date(0)])(
     'rejects a reset without a live expiry (%s)',
     async (expiry) => {
-      mockUserModel.findOne.mockReturnValue(
-        buildFindOneChain({ userkey: 'key', expire_date: expiry })
-      );
+      mockUserModel.findOne.mockReturnValue(buildFindOneChain(recoveryFixture('key', expiry)));
       const res = mockRes();
       await ctrl.updateNewPassword(
         mockReq({
@@ -2137,7 +2150,7 @@ describe('updateNewPassword', () => {
 
   test('a reset raced by another request cannot succeed twice', async () => {
     mockUserModel.findOne.mockReturnValue(
-      buildFindOneChain({ _id: 'user1', userkey: 'key', expire_date: new Date(Date.now() + 60000) })
+      buildFindOneChain(recoveryFixture('key', new Date(Date.now() + 60000)))
     );
     mockUserModel.updateOne.mockResolvedValue({ matchedCount: 0 });
     const res = mockRes();
@@ -2190,9 +2203,7 @@ describe('getUserKeyDetails', () => {
 
   test('200 error when key is expired', async () => {
     const pastDate = new Date(Date.now() - 1000 * 60 * 60); // 1 hour ago
-    mockUserModel.findOne.mockReturnValue(
-      buildFindOneChain({ userkey: 'key123', expire_date: pastDate })
-    );
+    mockUserModel.findOne.mockReturnValue(buildFindOneChain(recoveryFixture('key123', pastDate)));
     const res = mockRes();
     await ctrl.getUserKeyDetails(mockReq({ query: { user_key: 'key123' } }), res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -2202,14 +2213,12 @@ describe('getUserKeyDetails', () => {
 
   test('200 success when key is valid and not expired', async () => {
     const futureDate = new Date(Date.now() + 1000 * 60 * 60); // 1 hour ahead
-    mockUserModel.findOne.mockReturnValue(
-      buildFindOneChain({ userkey: 'key123', expire_date: futureDate })
-    );
+    mockUserModel.findOne.mockReturnValue(buildFindOneChain(recoveryFixture('key123', futureDate)));
     const res = mockRes();
     await ctrl.getUserKeyDetails(mockReq({ query: { user_key: 'key123' } }), res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].type).toBe('success');
-    expect(res.json.mock.calls[0][0].data).toBe('key123');
+    expect(res.json.mock.calls[0][0].data).toBeNull();
   });
 });
 
@@ -2562,9 +2571,16 @@ describe('getUserAjaxList', () => {
     expect(res.json.mock.calls[0][0].data.suggestions).toHaveLength(0);
   });
 
-  test('500 due to ReferenceError when query >= 2 chars (User not defined)', async () => {
+  test('returns minimal employee suggestions for the active branch', async () => {
+    const select = jest.fn().mockReturnThis();
+    mockUserModel.find.mockReturnValue({
+      select,
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([{ _id: '1', username: 'Jo', email: 'jo@example.test' }]),
+    });
     const res = mockRes();
-    await ctrl.getUserAjaxList(mockReq({ query: { query: 'jo' } }), res);
-    expect(res.status).toHaveBeenCalledWith(500);
+    await ctrl.getUserAjaxList(scopedReq({ query: { query: 'jo' } }), res);
+    expect(select).toHaveBeenCalledWith('_id username');
+    expect(res.json.mock.calls[0][0].data.suggestions).toEqual([{ id: '1', name: 'Jo' }]);
   });
 });
