@@ -566,10 +566,12 @@ class SettingModel extends BaseModel {
         { projection: { theme_settings: 1 } }
       );
 
-      if (setting && setting.theme_settings) {
+      // A branch can exist before anyone chooses a theme. Null tells the UI
+      // to use shipped defaults without persisting them as a preference.
+      if (setting) {
         return {
           status: true,
-          data: { theme_settings: setting.theme_settings },
+          data: { theme_settings: setting.theme_settings ?? null },
           message: 'Theme settings retrieved',
         };
       }
