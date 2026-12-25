@@ -70,12 +70,12 @@
             <h3>Sync Status</h3>
             <div class="status-row"><span>Connection</span><span class="value" id="connState">checking…</span></div>
             <div class="status-row"><span>Sync</span><span class="value" id="syncState">, </span></div>
+            <div class="error-box" id="lastErrorBox" role="status" style="display:none"></div>
             <div class="status-row"><span>Initial data download</span><span class="value" id="initialSync">, </span></div>
             <div class="status-row"><span>Last successful sync</span><span class="value" id="lastSync">, </span></div>
             <div class="status-row"><span>Waiting to upload</span><span class="value" id="pending">, </span></div>
             <div class="status-row"><span>Live lane (sales/stock)</span><span class="value muted" id="laneRealtime">, </span></div>
             <div class="status-row"><span>Batch lane (masters)</span><span class="value muted" id="laneBatch">, </span></div>
-            <div class="error-box" id="lastErrorBox" style="display:none"></div>
             <section id="cloudPaused" hidden aria-live="polite">
                 <h3 id="pauseTitle">Cloud access is paused</h3>
                 <p id="trialGuidance" hidden>Only records already available on this computer can be used offline. For an eligible extension, check your registered email for the secure link.</p>
@@ -159,12 +159,14 @@
             $('connState').className = 'value ok';
 
             if (!sync) {
+                $('lastErrorBox').style.display = 'none';
                 $('syncState').textContent = 'Agent starting…';
                 $('syncState').className = 'value warn';
                 return;
             }
-            $('syncState').textContent = sync.cloudPaused ? 'Paused — cloud access required' : sync.online ? 'Online, syncing' : 'Offline, retrying automatically';
-            $('syncState').className = 'value ' + (sync.online ? 'ok' : 'bad');
+            const heldRegister = !sync.cloudPaused && (sync.failureKind === 'register_conflict' || sync.registerConflict);
+            $('syncState').textContent = heldRegister ? 'Register needs review' : sync.cloudPaused ? 'Paused — cloud access required' : sync.online ? 'Online, syncing' : 'Offline, retrying automatically';
+            $('syncState').className = 'value ' + (heldRegister ? 'warn' : sync.online ? 'ok' : 'bad');
             $('initialSync').textContent = sync.initialSyncComplete
                 ? 'Complete'
                 : (sync.initialProgress
@@ -172,8 +174,8 @@
                     : 'In progress…');
             $('initialSync').className = 'value ' + (sync.initialSyncComplete ? 'ok' : 'warn');
             $('lastSync').textContent = fmtTime(sync.lastSuccessAt);
-            $('pending').textContent = sync.pending == null ? '—' : `${sync.pending} record(s)`;
-            $('pending').className = 'value ' + (sync.pending > 0 ? 'warn' : 'ok');
+            $('pending').textContent = heldRegister && !sync.pending ? 'Review required' : sync.pending == null ? '—' : `${sync.pending} record(s)`;
+            $('pending').className = 'value ' + (heldRegister || sync.pending > 0 ? 'warn' : 'ok');
             $('laneRealtime').textContent = fmtLane(sync.last_realtime);
             $('laneBatch').textContent = fmtLane(sync.last_batch);
 
@@ -181,6 +183,15 @@
                 ? 'Continue using this downloaded shop locally in Community mode. Sales, receipts, stock and local backups remain available.'
                 : 'The initial shop download is not complete. Do not assume this computer has all your cloud data. Restore a local backup or restore cloud access to finish downloading.';
             if ($('cloudPausedHelp').textContent !== localHelp) $('cloudPausedHelp').textContent = localHelp;
+            if (heldRegister) {
+                $('lastErrorBox').style.display = 'block';
+                const guidance = (sync.registerConflict?.incompatible
+                    ? 'Register sync needs a compatible service. '
+                    : 'Register sync is on hold. ') +
+                    'Stop taking payments on the affected till. Ask a manager to compare both shift records and receipts. Do not repeat a payment or reset the register.';
+                if ($('lastErrorBox').textContent !== guidance) $('lastErrorBox').textContent = guidance;
+                return;
+            }
             const showError = sync.lastError && !sync.online && !sync.cloudPaused;
             $('lastErrorBox').style.display = showError ? 'block' : 'none';
             if (showError) {

@@ -133,7 +133,7 @@ async function reserveRefund(
       register_sales:
         session.register_sales === undefined ? { $exists: false } : { $eq: session.register_sales },
     },
-    { $push: { refund_locks: pending } },
+    { $currentDate: { updated_date: true }, $push: { refund_locks: pending } },
     options
   );
   if (!reserved.matchedCount) throw unavailable();
@@ -152,7 +152,10 @@ async function reserveRefund(
     cancel: () =>
       collection.updateOne(
         { ...scope, 'refund_locks.settlement_id': pending.settlement_id },
-        { $pull: { refund_locks: { settlement_id: pending.settlement_id } } },
+        {
+          $currentDate: { updated_date: true },
+          $pull: { refund_locks: { settlement_id: pending.settlement_id } },
+        },
         options
       ),
     settlement,
@@ -207,7 +210,11 @@ async function postRefund(collection, session, pending, settlement, options, rec
     if (!pending.adjustment || pending.adjustment.register_amount !== -amount) return false;
     update.$push.register_sales = pending.adjustment;
   }
-  const result = await collection.updateOne(guard, update, options);
+  const result = await collection.updateOne(
+    guard,
+    { ...update, $currentDate: { updated_date: true } },
+    options
+  );
   if (result.matchedCount) return true;
   // The other publisher may already have finished, even if the till has closed.
   return Boolean(
