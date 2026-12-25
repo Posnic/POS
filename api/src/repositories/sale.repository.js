@@ -5891,7 +5891,15 @@ class SalesRepository {
           const openingQuantity = { $toDouble: balanceInput };
           const itemDoc = await itemsCollection.findOneAndUpdate(
             { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
-            [{ $set: { available_quantity: stockBalanceExpression(openingQuantity, itemQty) } }],
+            [
+              {
+                $set: {
+                  available_quantity: stockBalanceExpression(openingQuantity, itemQty),
+                  // Sync reads the item independently of the refund and its stock log.
+                  updated_date: '$$NOW',
+                },
+              },
+            ],
             { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
           );
           if (!itemDoc) continue;

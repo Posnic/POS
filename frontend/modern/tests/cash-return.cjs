@@ -56,6 +56,8 @@ module.exports=async function cashReturn(page,{db},session){
     await page.keyboard.up('Shift');
     await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount);
     const sale=await sales.findOne({});
+    const stockCursor=async()=> (await db.collection('items').findOne({name:'Croissant'})).updated_date;
+    let previousStockUpdate=await stockCursor();
     if(session.salesTeamEnabled)assert.equal(sale.salesperson_credit.id,'000000000000000000000154');
     assert.equal(sale.sales_total,120);
     assert.equal(sale.currencyCode,session.currency);
@@ -251,6 +253,9 @@ module.exports=async function cashReturn(page,{db},session){
         assert.equal(current.items_return.length,i+1);
         assert.equal(current.items_return_total,40*(i+1));
         assert.equal(await stock(),before-2+i);
+        const currentStockUpdate=await stockCursor();
+        assert.ok(currentStockUpdate>previousStockUpdate,'Restock must reach the next item sync');
+        previousStockUpdate=currentStockUpdate;
         assert.equal(await db.collection('stocklogs').countDocuments(),2+i);
         assert.equal(current.return_refund_transactions.length,i+1);
         assert.equal(new Set(current.return_refund_transactions.map(r=>r.return_id)).size,i+1);
