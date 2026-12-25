@@ -572,7 +572,7 @@ class ItemRepository extends BaseModel {
     session,
     review
   ) {
-    await require('../services/catalogue-sharing').automatic([itemRef._id]);
+    if (!context.linkedHistory) await require('../services/catalogue-sharing').automatic([itemRef._id]);
     const textVal = (v) => (v === undefined || v === null ? '' : String(v).trim());
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -592,7 +592,7 @@ class ItemRepository extends BaseModel {
     if (!changes.length) return 0;
 
     const db = await BaseModel.getDb();
-    const now = new Date();
+    const now = context.linkedHistory?.date || new Date();
     const rows = changes.map((c) => ({
       item_id: itemRef._id,
       item_name: itemRef.name || oldDoc.name || newDoc.name || '',
@@ -610,6 +610,16 @@ class ItemRepository extends BaseModel {
       updated_date: now,
       license: BaseModel.license || null,
     }));
+    if (context.linkedHistory) {
+      for (const row of rows) {
+        const id = context.linkedHistory.ids[row.field];
+        if (!id) throw new Error('Missing price history reference');
+        await db.collection('price_history').updateOne(
+          { _id: id }, { $setOnInsert: { ...row, license: context.licenseId } }, { upsert: true }
+        );
+      }
+      return rows.length;
+    }
     if (review?.importStamp) {
       // A previous attempt may have persisted any prefix of the history.
       // Use a stable id per field and verify the original change on replay.
@@ -2117,6 +2127,9 @@ class ItemRepository extends BaseModel {
         (!Number.isFinite(Number(data.parcel_charge)) || Number(data.parcel_charge) < 0)
       )
         return { status: false, message: 'Enter a valid non-negative parcel charge.' };
+      if (context.linkedImport && resolvedItemId !== data.sku_id) {
+        return { status: false, message: 'SKU already in use. Preview again.' };
+      }
       const updateData = {
         branch_id: branchObjectId,
         branch_name: branchName,
@@ -2166,7 +2179,7 @@ class ItemRepository extends BaseModel {
         sort_order: parseInt(data.position, 10) || 0,
         description: (data.description || '').trim(),
         track_inventory:
-          !id && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
+          !id && !context.linkedImport && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
             ? branch.item_stock_default === 'track_quantities'
             : Boolean(data.inventory),
         ecommerce: Boolean(data.ecommerce),
@@ -2370,6 +2383,7 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
+        if (context.linkedImport) updateData.variant_attributes = data.variant_attributes;
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();
@@ -2427,6 +2441,7 @@ class ItemRepository extends BaseModel {
         // Insert new item
         const insertData = {
           ...updateData,
+          ...(context.pendingHistory ? { linked_pending_history: context.pendingHistory } : {}),
           created_date: now,
           created_by: loggedUserName || 'System',
           created_by_id: loggedUserId || null,
@@ -2457,7 +2472,7 @@ class ItemRepository extends BaseModel {
         // log when track_inventory is true; stock_management_log only controls
         // whether opening/closing balances are numeric vs 'N/A'. Do not gate
         // on branch stock_management here.
-        if (insertData.track_inventory === true) {
+        if (insertData.track_inventory === true && !context.pendingHistory) {
           const stockLogsRepository = new StockLogsRepository();
           const count = 0;
 

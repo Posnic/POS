@@ -98,6 +98,14 @@
         }, 200);
     }
     function render() {
+        var combinations = document.getElementById('iv2-combinations');
+        if (combinations) {
+            combinations.hidden = !editing || !savedItemId || busy;
+            combinations.onclick = function () {
+                if (savedBranch === P.local.get('branch_id_set')) P.linkedVariants.open(savedItemId);
+                else fail('Branch changed. Open this item again.');
+            };
+        }
         var dishChoice = document.querySelector('#items_v2 input[name="iv2-kind"][value="dish"]');
         dishChoice.closest('label').hidden = !capabilities.restaurant;
         dishChoice.disabled = !capabilities.restaurant;
