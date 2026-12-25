@@ -1434,7 +1434,11 @@ class AskPosnicController {
       const previousTurn =
         !namedOrder &&
         req.body?.conversation_id &&
-        (cost !== null || purchase || quantityReply || replyName)
+        (cost !== null ||
+          purchase ||
+          quantityReply ||
+          replyName ||
+          /^\+?[\d ()-]{5,24}$/.test(question))
           ? await platform.previousAnswer(req, req.body.conversation_id, {
               requireLastMessage: true,
             })
@@ -2733,13 +2737,29 @@ class AskPosnicController {
         (['recent_sales', 'customer_revenue'].includes(followup.intent) &&
           previous?.scope?.branch_id === String(req.tenantContext.branchId) &&
           previous.scope.invoice_selector);
-      const invoiceCustomer = !invoiceSelector && routing.customerInvoices(question);
+      const correction =
+        !profile &&
+        !lookup &&
+        !followup.intent &&
+        req.assistAccess.cloud &&
+        routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
+      const invoiceCustomer =
+        correction?.name || (!invoiceSelector && routing.customerInvoices(question));
       if (invoiceSelector)
         recent = {
           periodList: true,
           customerInvoices: !!invoiceSelector.customer,
           invoiceSelector,
           period: lookup?.period || followup.period,
+        };
+      if (correction)
+        recent = {
+          periodList: true,
+          customerInvoices: true,
+          correctedCustomer: true,
+          correctedPhone: correction.phone,
+          tender: correction.tender,
+          invoiceSelector: correction.selector,
         };
       let customerName =
         lookup?.customer ||
@@ -2770,13 +2790,15 @@ class AskPosnicController {
                     (followup.intent === 'customer_revenue' && customerName)
                     ? 'customer_revenue'
                     : 'recent_sales'
-                  : questionIntent === 'sales_forecast'
-                    ? questionIntent
-                    : employee
-                      ? 'employee_sales'
-                      : customerName
-                        ? 'customer_revenue'
-                        : followup.intent || questionIntent;
+                  : correction
+                    ? 'customer_revenue'
+                    : questionIntent === 'sales_forecast'
+                      ? questionIntent
+                      : employee
+                        ? 'employee_sales'
+                        : customerName
+                          ? 'customer_revenue'
+                          : followup.intent || questionIntent;
       const language = require('../services/ai-assist-report-language');
       const rankingHours = intent === 'top_items' && language.rankingHours(question);
       const rankingScope =
@@ -4165,6 +4187,13 @@ class AskPosnicController {
             period: 'all_time',
             label: 'all time',
           };
+        if (correction)
+          recentRange = {
+            start_date: correction.from ? new Date(correction.from) : null,
+            end_date: new Date(correction.to),
+            period: correction.period,
+            label: correction.label,
+          };
         if (intent === 'recent_sales') {
           if (!require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))
             return res
@@ -4313,6 +4342,7 @@ class AskPosnicController {
               }
             : data
         );
+        delete data.invoice_retry;
         await platform.audit(req, 'question', { intent, report: data.source });
         if (
           data.sales_export &&
