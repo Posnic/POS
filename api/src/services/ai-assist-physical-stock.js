@@ -324,8 +324,128 @@ async function discrepancies(req, question, prefs, filter) {
   };
 }
 
-async function fromChat(req, text, prefs) {
-  const order = parse(text);
+// A partial adjustment is a question, not a prepared inventory operation.
+// Only the immediately preceding, server-scoped answer can supply its fields.
+function partialOrder(text) {
+  const m =
+    /^(?:record|log|adjust|report|enter|save) (damage|damaged stock|loss|lost stock|stock loss|physical count|stock count|inventory count) (?:of |for )?(.+)$/i.exec(
+      text.trim().replace(/\.$/, '')
+    );
+  if (!m) return null;
+  const mode = /count/i.test(m[1]) ? 'count' : /lo/i.test(m[1]) ? 'loss' : 'damage';
+  if (/^\d+(?:\.\d{1,3})?$/.test(m[2])) return { mode, value: m[2] };
+  if (/\sfor\s/i.test(text) && /^[\p{L}][\p{L}\p{M}\p{N} &.'’(),_/-]{0,159}$/u.test(m[2]))
+    return { mode, goods: m[2] };
+  if (/^(?:sku|barcode|plu) [\p{L}\p{M}\p{N}_./-]+$/iu.test(m[2])) return { mode, goods: m[2] };
+  return null;
+}
+
+function completeOrder(pending, text) {
+  const reply = text.trim();
+  if (/^(?:cancel|stop|no|never ?mind)[.!]?$/i.test(reply)) return { cancel: true };
+  if (
+    /^(?:count|counted|record|adjust|report|log|remove|write|sell|show|add|create|transfer|move|buy|order|return|price|stock|help|today|yesterday|thanks|confirm|approve|yes|ok|what|find|list|how|can|could|is|do|we|i|sales|invoice|purchase|refund|print|inventory|open|check|compare|pay|prepare|edit|delete|view|review|where|why|when|who|give|tell)\b/i.test(
+      reply
+    ) ||
+    /\b(?:if|or|unless|except|instead|not|never|don't|tomorrow|only|and)\b/i.test(reply)
+  )
+    return null;
+  const number = /^(\d+(?:\.\d{1,3})?)(?:\s+(.+))?$/u.exec(reply);
+  const label = number ? number[2] : reply;
+  if (label && !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &.'’(),_/-]{0,159}$/u.test(label)) return null;
+  if (!number && /^[+.\d-]/.test(reply)) return null;
+  if (pending.goods && number) {
+    if (label && !/^[\p{L}\p{M}]+$/u.test(label)) return null;
+    return { ...pending, value: number[1], unit: label };
+  }
+  if (number && label) {
+    const measured =
+      /^(packs?|pieces?|bottles?|bags?|cartons?|kg|g|ml|litres?)(?: of (.+))?$/iu.exec(label);
+    if (measured) return { ...pending, value: number[1], unit: measured[1], goods: measured[2] };
+  }
+  return { ...pending, ...(number && { value: number[1] }), ...(label && { goods: label }) };
+}
+
+async function conversation(req, text, prefs, previous) {
+  let order = parse(text) || partialOrder(text);
+  const remember = prefs.store_conversations;
+  if (
+    !order &&
+    remember &&
+    previous?.intent === 'physical_stock' &&
+    previous.stock_input &&
+    !req.body.stock_selection
+  ) {
+    order = completeOrder(previous.stock_input, text);
+  }
+  if (!order) return null;
+  const intent = 'physical_stock';
+  if (
+    !req.assistAccess.cloud &&
+    req.assistAccess.state === 'community' &&
+    platform.capabilityAllowed(prefs, 'help', req.user)
+  ) {
+    return {
+      intent: 'help',
+      answer: 'Recording stock changes in chat requires Posnic Cloud.\nNo stock changed.',
+      cloud_offer: 'signup',
+    };
+  }
+  let data, stock_input;
+  if (order.cancel || (order.expires && order.expires <= Date.now())) {
+    data = {
+      intent,
+      answer: order.cancel
+        ? 'Stock adjustment cancelled. No stock changed.'
+        : 'The stock request expired. Enter the adjustment again.',
+    };
+  } else if (!order.goods || order.value === undefined) {
+    await authorize(req, prefs, true);
+    const count = order.mode === 'count';
+    const units = count ? 'Enter the total you counted.' : 'Enter how many units to remove.';
+    if (!remember || (!order.goods && order.value === undefined)) {
+      data = {
+        intent,
+        stock_form: order.mode,
+        answer: 'Which product and quantity should I record? ' + units,
+      };
+    } else if (!order.goods) {
+      data = {
+        intent,
+        answer:
+          'Which product? Enter its name or SKU.\n' +
+          reasons[order.mode] +
+          ' · ' +
+          order.value +
+          ' ' +
+          (order.unit || 'units') +
+          '. No stock changed.',
+      };
+    } else {
+      data = { intent, answer: reasons[order.mode] + ' · ' + order.goods + '\n' + units };
+    }
+    if (remember) stock_input = { ...order, expires: order.expires || Date.now() + 600000 };
+  } else {
+    data = await fromChat(req, text, prefs, order);
+    if (order.expires && data.stock_form)
+      stock_input = { mode: order.mode, expires: order.expires };
+  }
+  if (!remember || (!stock_input && !req.body.conversation_id)) return data;
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question: text,
+  });
+  if (!conversation_id) return data;
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    intent,
+    stock_input,
+    answer: data.stock_review
+      ? 'Inventory review requested. Check Stock Counts for the recorded status.'
+      : data.answer,
+  });
+  return { ...data, conversation_id };
+}
+
+async function fromChat(req, text, prefs, order = parse(text)) {
   if (!order) return null;
   const c = await authorize(req, prefs, true);
   const { mode, value, goods } = order;
@@ -609,6 +729,7 @@ async function search(req, res) {
   }
 }
 module.exports = {
+  conversation,
   fromChat,
   decide,
   search,
