@@ -70,7 +70,7 @@ function customerRow(groups, sale, branch) {
 
 const ranked = (a, b) =>
   b.salesAfterReturnsMinor - a.salesAfterReturnsMinor || a.id.localeCompare(b.id);
-function customerPage(groups, offset) {
+function customerPage(groups, offset, itemOffset) {
   const walkIn = groups.get('walk-in') || null;
   groups.delete('walk-in');
   const rows = [...groups.values()].sort(ranked).slice(offset, offset + 20);
@@ -82,9 +82,9 @@ function customerPage(groups, offset) {
     )
       fail('summary_unavailable', 503);
     row.itemCount = items.length;
-    row.items = items.sort(byItemSales).slice(0, 20);
+    row.items = items.sort(byItemSales).slice(itemOffset, itemOffset + 20);
   }
-  return { rows, customerCount: groups.size, walkIn };
+  return { rows, customerCount: groups.size, walkIn, ...(itemOffset ? { itemOffset } : {}) };
 }
 
 const byItemSales = (a, b) =>
@@ -169,14 +169,16 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
     )
       fail('access_denied', 403);
   }
-  if (
-    query.customerOffset !== undefined &&
-    (!customers ||
-      typeof query.customerOffset !== 'string' ||
-      !/^(0|[1-9]\d{0,3})$/.test(query.customerOffset) ||
-      Number(query.customerOffset) % 20)
-  )
-    fail('invalid_request');
+  for (const offset of [query.customerOffset, query.customerItemOffset]) {
+    if (
+      offset !== undefined &&
+      (!customers ||
+        typeof offset !== 'string' ||
+        !/^(0|[1-9]\d{0,3})$/.test(offset) ||
+        Number(offset) % 20)
+    )
+      fail('invalid_request');
+  }
   const today = businessDate(new Date(now()), branch.timezone);
   const all = query.period === 'all';
   const from = all ? null : query.from,
@@ -242,7 +244,9 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
       { from, to },
       new Date(now()).toISOString(),
       started + 3000,
-      customers ? Number(query.customerOffset || 0) : null
+      customers ? Number(query.customerOffset || 0) : null,
+      false,
+      Number(query.customerItemOffset || 0)
     );
     if (customers) {
       await resolveNames(db, scope, result.customers, started + 3000);
@@ -264,7 +268,8 @@ function summarizeInsights(
   checkedAt,
   deadline = Infinity,
   customerOffset = null,
-  receipt = false
+  receipt = false,
+  customerItemOffset = 0
 ) {
   const within = (day) => (!range.from || day >= range.from) && day <= range.to;
   const config = { ...branch, license: context.businessId };
@@ -456,7 +461,7 @@ function summarizeInsights(
   result.returns.amountMinor = result.refundsMinor;
   if (customers) {
     if (!itemValid) fail('summary_unavailable', 503);
-    result.customers = customerPage(customers, customerOffset);
+    result.customers = customerPage(customers, customerOffset, customerItemOffset);
   }
   if (!discountValid) result.discounts = null;
   if (context.capabilities.includes('items.read') && itemValid) {

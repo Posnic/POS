@@ -1799,10 +1799,13 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   const discover = 'discovery?insights=1&customers=1';
   const report = 'insights?branchId=' + branchId + '&from=2026-10-05&to=2026-10-05';
   const url = report + '&customers=1';
+  assert.equal((await get(discover + '&customerItems=1')).customerItemPaging, undefined);
   assert.equal((await get(discover)).customerReporting, undefined);
   await get(url, 404);
   process.env.POSNIC_BUSINESS_CUSTOMER_SALES = '1';
   assert.equal((await get(discover)).customerReporting, 'customer-sales-v1');
+  assert.equal((await get(discover)).customerItemPaging, undefined);
+  assert.equal((await get(discover + '&customerItems=1')).customerItemPaging, 'customer-items-v1');
   for (const path of ['discovery?insights=1', 'discovery?customers=1'])
     assert.equal((await get(path)).customerReporting, undefined);
   assert.doesNotMatch(JSON.stringify(await get('context')), /customerRead|defaultCustomerId/);
@@ -1838,7 +1841,8 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   const sales = people.map((c) => ({ ...sale, customer_id: c._id }));
   sales[0]._id = new ObjectId();
   sales[0].business_item_origin = require('../src/services/business-item-origin').originalItemFacts(
-    sales[0], sale.date
+    sales[0],
+    sale.date
   );
   sales[0].items_return_total = 500;
   sales[0].items_return = [
@@ -1905,6 +1909,21 @@ test('customer sales isolate branch, audience, pages, walk-ins and refund dates'
   assert.equal(large.itemCount, 21);
   assert.equal(large.items.length, 20);
   assert.equal(large.billedSalesMinor, 1050000);
+  const moreUrl = url.replaceAll('10-05', '10-07') + '&customerItemOffset=20';
+  const more = (await get(moreUrl)).customers;
+  assert.equal(more.itemOffset, 20);
+  const last = more.rows[0];
+  assert.equal(last.items.length, 1);
+  assert.deepEqual({ ...last, items: [] }, { ...large, items: [] });
+  assert.deepEqual(
+    [...large.items, ...last.items].map((i) => i.itemId),
+    many.map((i) => i.item_id).sort()
+  );
+  assert.equal(page.itemOffset, undefined);
+  const tail = (await get(url + '&customerOffset=20&customerItemOffset=20')).customers;
+  assert.equal(tail.rows.length, 1);
+  assert.equal(tail.rows[0].items.length, 0);
+  assert.equal(tail.walkIn.items.length, 0);
   await db.collection('sales').deleteOne({ _id: extra.insertedId });
   await db.collection('sales').updateOne(
     { _id: sales[0]._id },
