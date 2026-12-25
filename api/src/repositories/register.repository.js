@@ -665,9 +665,34 @@ class RegisterRepository {
       if (data.may_open === false)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const { currencyCode, currencyDigits } = policy(branch);
-      const opening = Number(data.opening_float ?? 0);
-      if (!Number.isFinite(opening) || opening < 0)
-        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
+      // Opening cash is a physical count. Reject precision loss instead of
+      // rounding a different amount into the till's permanent opening balance.
+      const raw = data.opening_float ?? 0;
+      const text = String(raw).trim();
+      const invalid = {
+        status: false,
+        statusCode: 400,
+        message: ERROR_MESSAGES.NOT_VALID_INPUT,
+        data: { field: 'opening_float', digits: currencyDigits },
+      };
+      if (
+        !['number', 'string'].includes(typeof raw) ||
+        text.length > 32 ||
+        !/^(?:\d+|\d*\.\d+)$/.test(text)
+      )
+        return invalid;
+      const normalized = text.replace(/^\./, '0.');
+      const fraction = normalized.split('.')[1] || '';
+      if (fraction.length > currencyDigits && !/^0+\.0+$/.test(normalized)) return invalid;
+      const money = { currencyCode, currencyDigits };
+      let opening;
+      try {
+        const units = toMinor(normalized, money);
+        opening = fromMinor(units, money);
+        if (toMinor(opening, money) !== units) return invalid;
+      } catch {
+        return invalid;
+      }
       const registerCollectionData = {
         currencyCode,
         currencyDigits,

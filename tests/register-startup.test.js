@@ -200,11 +200,28 @@ test('an immediate open response dismisses the real Bootstrap dialog and backdro
       request: (_, done) => done({ type: 'success', data: 'saved-shift' }),
       users: { registerMenuDetails() {} }, alert() {},
     };
+    const floats = users.slice(users.indexOf('    openingFloatError: function'), users.indexOf('    fillRegisterSelect: function'));
+    w.eval('Object.assign(PosnicPro.users, {' + floats + '});');
+    w.PosnicPro.i18n = { t: (_, text) => text };
     w.eval('PosnicPro.registers = {' + methods + 'renderOverview() {}}');
     const screen = w.PosnicPro.registers;
     screen._overviewRows = [{ register_id: 'till', register_name: 'Test' }];
     screen.promptOpen(0);
     assert.equal(w.document.querySelectorAll('.modal-backdrop').length, 1);
+    const field = w.$('#register_open_float');
+    for (const bad of ['-35', '12,345', '12,34.56', '12e2', ' ', '1 000', '12.']) {
+      field.val(bad).trigger('input');
+      screen.confirmOpen();
+      assert.equal(field.val(), bad);
+      assert.equal(field.attr('aria-invalid'), 'true');
+      assert.equal(w.document.activeElement, field[0]);
+      assert.equal(state.has('cash_register_id'), false);
+    }
+    for (const [raw, canonical] of [['12,50','12.50'], ['٣٥٫٥٠','35.50'], ['.5','0.5'], ['१२.५०','12.50']]) {
+      field.val(raw).trigger('input');
+      assert.equal(w.PosnicPro.users.readOpeningFloat(field), canonical);
+      assert.equal(field.attr('aria-invalid'), undefined);
+    }
     screen.confirmOpen();
     await new Promise((resolve) => w.setTimeout(resolve, 100));
     assert.equal(state.get('cash_register_id'), 'saved-shift');

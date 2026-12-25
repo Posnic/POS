@@ -1091,6 +1091,39 @@ PosnicPro.users = {
         }
     },
 
+    // Preserve the text while editing. A character filter can turn -35 into 35
+    // or a decimal comma into a hundredfold increase before the cashier submits.
+    openingFloatError: function ($field, digits) {
+        var id = $field.attr('id') + '_error';
+        var $error = $('#' + id);
+        if (!$error.length) $error = $('<div class="invalid-feedback" role="alert"></div>').attr('id', id).insertAfter($field);
+        var message = Number.isInteger(digits) ?
+            PosnicPro.i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}', digits) :
+            PosnicPro.i18n.t('lang_enter_a_valid_amount','Enter a valid amount.');
+        $error.text(message).show();
+        $field.attr({'aria-invalid':'true','aria-describedby':id}).addClass('is-invalid')
+            .off('.openingFloat').one('input.openingFloat', function () {
+                $field.removeAttr('aria-invalid aria-describedby').removeClass('is-invalid');
+                $error.hide();
+            }).trigger('focus');
+    },
+    readOpeningFloat: function ($field) {
+        var text = String($field.val() || '').trim().replace(/[^0-9.]/gu, function (ch) {
+            if (ch === '٫') return '.';
+            for (var zero of '٠۰०০੦૦୦௦౦೦൦෦๐໐၀០０') {
+                var n = ch.codePointAt(0) - zero.codePointAt(0);
+                if (n >= 0 && n <= 9) return String(n);
+            }
+            return ch;
+        });
+        // A comma with three trailing digits could be a grouping separator.
+        if (text.length > 32 || !/^(?:\d+|\d*[.]\d{1,4}|\d*,\d{1,2})$/.test(text)) {
+            PosnicPro.users.openingFloatError($field);
+            return null;
+        }
+        return text.replace(',', '.').replace(/^\./, '0.');
+    },
+
     /*
      * One way to fill a register dropdown, everywhere one exists.
      *
@@ -1117,7 +1150,7 @@ PosnicPro.users = {
             }
             $refresh.text(PosnicPro.i18n.t('lang_refresh', 'Refresh')).prop('disabled', false);
             $sel.removeAttr('aria-busy').prop('disabled', false);
-            $float.prop('readOnly', false);
+            $float.prop('readOnly', false).triggerHandler('input.openingFloat');
             if (!sales) $('#posnic_app_card').hide();
             $sel.off('.registerPicker');
             if ($sel.data('select2')) $sel.select2('destroy');
@@ -1385,12 +1418,14 @@ PosnicPro.users = {
         var registerId = $opt.val();
         var registerName = $opt.attr('data-name');
         var resume = $opt.attr('data-session');
+        var opening = resume ? 0 : PosnicPro.users.readOpeningFloat($float);
+        if (opening === null) return false;
         var request = {
             method: 'POST', url: 'registers/registerAdd', timeout: 20000,
             data: JSON.stringify({
                 register_name: registerName, register_Id: registerId,
                 resume_session_id: resume || undefined,
-                opening_float: resume ? 0 : $float.val()
+                opening_float: opening
             })
         };
         $sel.data('openingBranch', branch).attr('aria-busy', 'true');
@@ -1415,7 +1450,20 @@ PosnicPro.users = {
             PosnicPro.local.set('hourAlertregister', 'false');
             onSuccess(response);
         };
-        PosnicPro.request(request, finish, function () { finish(null); });
+        PosnicPro.request(request, finish, function (xhr) {
+            var detail = xhr && xhr.responseJSON && xhr.responseJSON.data;
+            if (!resume && xhr && xhr.status === 400 && detail && detail.field === 'opening_float') {
+                if ($sel.data('registerPicker') !== picker || !$sel[0].isConnected ||
+                    branch !== PosnicPro.local.get('branch_id_set')) return;
+                $sel.removeData('openingBranch').removeAttr('aria-busy');
+                $sel.add($refresh).prop('disabled', false);
+                $float.prop('readOnly', false);
+                picker();
+                PosnicPro.users.openingFloatError($float, detail.digits);
+                return;
+            }
+            finish(null);
+        });
         return false;
     },
     registerMenuDetails: function () {

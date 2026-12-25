@@ -207,12 +207,32 @@ module.exports = async function verifyShift(page, { origin, db }) {
                 page.on('request', req => {
                     if (new URL(req.url()).pathname === '/registers/registerAdd' && req.method() === 'POST') writes++;
                 });
-                await page.focus('#sales_opening_float');
-                await page.keyboard.down('Control');
-                await press('a');
-                await page.keyboard.up('Control');
-                await page.keyboard.type('35');
-                await press('Tab');
+                const typeOpening = async value => {
+                    await page.focus('#sales_opening_float');
+                    await page.keyboard.down('Control');
+                    await press('a');
+                    await page.keyboard.up('Control');
+                    await page.keyboard.type(value);
+                    assert.equal(await page.$eval('#sales_opening_float', el => el.value), value);
+                    await press('Tab');
+                };
+                if (process.argv.includes('--local-float')) {
+                    await typeOpening('-35');
+                    await press('Enter');
+                    await page.waitForSelector('#sales_opening_float[aria-invalid="true"]:focus');
+                    assert.equal(writes, 0);
+                    await typeOpening('35.555');
+                    const rejected = watch('/registers/registerAdd');
+                    await press('Enter');
+                    assert.equal((await rejected).status(), 400);
+                    await page.waitForSelector('#sales_opening_float[aria-invalid="true"]:focus');
+                    assert.equal(await registers.countDocuments(), 1);
+                    assert.equal(writes, 1);
+                    console.log('STATE rejected negative locally and excess precision on server, no new shift');
+                    await capture('float-invalid');
+                    writes = 0;
+                    await typeOpening(process.argv.includes('--arabic-float') ? '٣٥٫٥٠' : '35,50');
+                } else await typeOpening('35');
                 await page.waitForSelector('#sales_open_register:focus');
                 const confirmed = watch('/registers/registerAdd');
                 await press('Enter');
@@ -222,13 +242,13 @@ module.exports = async function verifyShift(page, { origin, db }) {
                 const second = await registers.findOne({ _id: { $ne: shift._id } });
                 assert.ok(second);
                 assert.equal(String(second.register_id), '000000000000000000000704');
-                assert.equal(Number(second.opening_float), 35);
+                assert.equal(Number(second.opening_float), process.argv.includes('--local-float') ? 35.5 : 35);
                 assert.equal(await page.evaluate(() => localStorage.getItem('cash_register_id')), String(second._id));
                 assert.equal(await registers.countDocuments(), 2);
                 assert.deepEqual(await registers.findOne({ _id: shift._id }), copy);
                 assert.equal(writes, 1);
                 assert.equal(await sales.countDocuments(), 0);
-                console.log('STATE double Enter opened 704 once, float 35, 703 unchanged and no orders');
+                console.log('STATE double Enter opened 704 once, 703 unchanged and no orders. Float',second.opening_float);
                 return;
             }
             console.log('STATE closed-network failure, retry, read-only selection, another register available, no writes');

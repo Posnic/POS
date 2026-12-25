@@ -381,6 +381,43 @@ describe('RegisterRepository', () => {
       }
       expect(col.findOne).not.toHaveBeenCalled();
     });
+    test.each([
+      [2, '12.50', 12.5],
+      [0, '0.00', 0],
+      [0, '100', 100],
+      [3, '1.234', 1.234],
+      [4, '0.0001', 0.0001],
+      [0, '1.5', null],
+      [2, '0.005', null],
+      [2, '900719925474099.99', null],
+      [2, '-35', null],
+      [2, '1e3', null],
+      [2, '', null],
+      [2, [35], null],
+    ])(
+      'stores exact opening amounts only (%i digits, %p)',
+      async (currencyDigits, raw, expected) => {
+        modelMock.getCollection = jest.fn(async (name) =>
+          name === 'branches'
+            ? {
+                findOne: async () => ({
+                  currencyDigits,
+                  register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+                }),
+              }
+            : col
+        );
+        const result = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: raw });
+        if (expected === null) {
+          expect(result.statusCode).toBe(400);
+          expect(result.data).toEqual({ field: 'opening_float', digits: currencyDigits });
+          expect(col.insertOne).not.toHaveBeenCalled();
+        } else {
+          expect(result.status).toBe(true);
+          expect(col.insertOne.mock.calls[0][0].opening_float).toBe(expected);
+        }
+      }
+    );
     test('creates new register', async () => {
       modelMock.getCollection = jest.fn(async (name) =>
         name === 'branches'

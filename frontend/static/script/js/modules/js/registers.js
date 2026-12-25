@@ -83,13 +83,15 @@ PosnicPro.registers = {
         $('#register_open_modal .lang_registeredopen').toggle(!r.in_use);
         $('#register_open_modal .register-resume').toggle(!!r.in_use);
         $('#register_open_name').text(r.register_name);
-        $('#register_open_float').val('0.00');
+        $('#register_open_float').val('0.00').triggerHandler('input.openingFloat');
         $('#register_open_modal').modal('show');
     },
     confirmOpen: function () {
         var r = PosnicPro.registers._openTarget;
         var branch = PosnicPro.registers._openBranch;
         if (!r || branch !== PosnicPro.local.get('branch_id_set') || PosnicPro.registers.openPending) return false;
+        var opening = r.in_use ? 0 : PosnicPro.users.readOpeningFloat($('#register_open_float'));
+        if (opening === null) return false;
         PosnicPro.registers.openPending = true;
         var params = {
             method: 'POST',
@@ -98,7 +100,7 @@ PosnicPro.registers = {
                 register_name: r.register_name,
                 register_Id: r.register_id,
                 resume_session_id: r.in_use ? r.resume_session_id : undefined,
-                opening_float: r.in_use ? 0 : $('#register_open_float').val()
+                opening_float: opening
             })
         };
         PosnicPro.request(params, function (response) {
@@ -125,6 +127,11 @@ PosnicPro.registers = {
         }, function (xhr) {
             PosnicPro.registers.openPending = false;
             if (branch !== PosnicPro.local.get('branch_id_set')) return;
+            var detail = xhr.responseJSON && xhr.responseJSON.data;
+            if (!r.in_use && xhr.status === 400 && detail && detail.field === 'opening_float') {
+                PosnicPro.users.openingFloatError($('#register_open_float'), detail.digits);
+                return;
+            }
             $('#register_open_modal').modal('hide');
             PosnicPro.registers.renderOverview();
             PosnicPro.alert('error', (xhr.responseJSON && xhr.responseJSON.message) ||
