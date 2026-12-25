@@ -5,7 +5,7 @@ const BaseModel = require('../../../src/models/base.model');
 const orders = require('../../../src/repositories/sale.repository');
 jest.setTimeout(90000);
 
-test('online checkout saves the capped total once and leaves the ordinary basket unnewQuote', async () => {
+test('online checkout saves the capped total once and leaves the ordinary basket unchanged', async () => {
   const repl = await MongoMemoryReplSet.create({
     replSet: { count: 1, storageEngine: 'wiredTiger' },
   });
@@ -90,6 +90,15 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     );
     expect(newQuote.data).toMatchObject({ state: 'coupon_review', total: 180, saving: 20 });
     expect(newQuote.data.reference).not.toBe(preview.data.reference);
+
+    const offers = db.collection('coupons');
+    await offers.updateOne({ code: 'QA25' }, { $set: { max_discount: 15 } });
+    const repriced = await checkout({ ...basket, coupon_review: preview.data.reference });
+    expect(repriced.statusCode).toBe(409);
+    expect(repriced.data).toMatchObject({ state: 'coupon_review', total: 85, saving: 15 });
+    expect(repriced.data.reference).not.toBe(preview.data.reference);
+    await offers.updateOne({ code: 'QA25' }, { $set: { max_discount: 20 } });
+
     expect(await db.collection('sales').countDocuments()).toBe(0);
     expect(await db.collection('coupon_redemptions').countDocuments()).toBe(0);
     expect((await db.collection('coupons').findOne()).times_used).toBe(0);
