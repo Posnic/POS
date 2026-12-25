@@ -6536,5 +6536,6 @@
   "lang_hold_saved": "Verkoop geparkeerd",
   "lang_hold_unpaid": "Geen betaling ontvangen",
   "lang_hold_retry": "Opnieuw parkeren",
-  "lang_hold_unknown": "Status onbekend. Probeer deze verkoop opnieuw te parkeren vóór de volgende verkoop."
+  "lang_hold_unknown": "Status onbekend. Probeer deze verkoop opnieuw te parkeren vóór de volgende verkoop.",
+  "lang_po_converted_copy": "PDF-bestanden tot 20 pagina's. Alleen een geconverteerde kopie wordt bewaard. Bewaar het origineel."
 }
