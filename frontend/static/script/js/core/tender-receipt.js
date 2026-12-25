@@ -313,6 +313,31 @@
                 var layout = branch.print_type === 'a4' ? 'a4' : (['58', '80', '112'].indexOf(branch.print_width) !== -1 ? branch.print_width : '80');
                 if (branch.receipt_designs) layout = branch.receipt_designs.defaultFormat;
                 var printer = window.electronAPI && window.electronAPI.printer;
+                function browserPreview(recovering) {
+                    if (current !== revision || !tenderOpen()) return;
+                    (branch.receipt_designs ? $.Deferred().resolve('').promise() : styles(layout)).then(function (css) {
+                        if (current !== revision || !tenderOpen()) { return; }
+                        try {
+                            var data = $.extend({}, branch, snapshot);
+                            mount(box, documentFor(branch, data, layout), css, layout);
+                            if (recovering) {
+                                var label = $('<span role="status">').text(PosnicPro.i18n.t('lang_browser', 'Browser') +
+                                    ' · ' + PosnicPro.i18n.t('lang_preview', 'Preview'));
+                                var retry = $('<button type="button" class="btn btn-link">')
+                                    .text(PosnicPro.i18n.t('lang_retry', 'Retry') + ' · ' + PosnicPro.i18n.t('lang_sale_print_preview', 'Sale print preview'))
+                                    .on('click', function () {
+                                        PosnicPro.tenderReceipt.show();
+                                        $('#tendered_amount:visible').trigger('focus');
+                                    });
+                                box.prepend($('<div class="tender-preview-recovery d-flex flex-wrap align-items-center justify-content-between">')
+                                    .append(label, retry));
+                            }
+                        } catch (error) {
+                            console.warn('[receipt preview]', error.message);
+                            failed();
+                        }
+                    }, failed);
+                }
                 if (!branch.receipt_designs && layout !== 'a4' && printer && printer.previewReceipt && PosnicPro.receiptData) {
                     try {
                         var html = documentFor(branch, $.extend({}, branch, snapshot), layout);
@@ -321,20 +346,11 @@
                             symbolGlyphs: PosnicPro.local.get('receipt_symbol_glyphs') !== 'false'
                         }).then(function (doc) {
                             if (current === revision) { mountRaw(box, doc, layout); }
-                        }).catch(failed);
-                    } catch (error) { failed(); }
+                        }).catch(function () { browserPreview(true); });
+                    } catch (error) { browserPreview(true); }
                     return;
                 }
-                (branch.receipt_designs ? $.Deferred().resolve('').promise() : styles(layout)).then(function (css) {
-                    if (current !== revision) { return; }
-                    try {
-                        var data = $.extend({}, branch, snapshot);
-                        mount(box, documentFor(branch, data, layout), css, layout);
-                    } catch (error) {
-                        console.warn('[receipt preview]', error.message);
-                        failed();
-                    }
-                }, failed);
+                browserPreview(false);
             }, failed);
         }
     };
