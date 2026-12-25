@@ -667,7 +667,10 @@ class SalesController extends BaseController {
       if (walkIn) return walkIn;
       const sale = await salesService.getSaleById(saleId, { SaleModel });
       if (
-        initial && sale && !sale.customer_id && !sale.coupon_code &&
+        initial &&
+        sale &&
+        !sale.customer_id &&
+        !sale.coupon_code &&
         sale.status !== SALE_STATUS.CANCELLED
       ) {
         walkIn = sale;
@@ -1908,10 +1911,7 @@ class SalesController extends BaseController {
     try {
       return await currentConnection(mongoose.connection)
         .db.collection('branches')
-        .findOne(
-          { _id: branchId },
-          { projection: { client_dateformat: 1, time_zone: 1 } }
-        );
+        .findOne({ _id: branchId }, { projection: { client_dateformat: 1, time_zone: 1 } });
     } catch (err) {
       console.warn('Sales report: could not read branch date settings:', err.message);
       return null;
