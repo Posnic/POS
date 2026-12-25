@@ -133,4 +133,7 @@ function localizeCount(report, locale, topic, count) {
   report.answer = title + ' · ' + count;
 }
 
-module.exports = { inventoryGuide, localizeCount };
+function reportLimit(locale) {
+  return (guides[locale] || guides.en).limit;
+}
+module.exports = { inventoryGuide, localizeCount, reportLimit };
