@@ -490,9 +490,20 @@ PosnicPro.registerroot = {
         PosnicPro.registerreport.listRequest = (PosnicPro.registerreport.listRequest || 0) + 1;
         // Select2 remembers a prevented Escape until the next input. Start
         // each search cleanly, including paste and touch without keydown.
+        picker.off('select2:closing.registerReport').on('select2:closing.registerReport', function () {
+            picker.data('select2')?.selection?.$selection?.off('focus.registerReport');
+        });
         picker.off('select2:open.registerReport').on('select2:open.registerReport', function () {
-            var dropdown = picker.data('select2')?.dropdown;
+            var instance = picker.data('select2');
+            var dropdown = instance?.dropdown;
             if (dropdown?._keyUpPrevented) dropdown._keyUpPrevented = false;
+            // Select2 focuses the selection again on a timer after close.
+            // Escape then Enter can reopen the search before that timer runs.
+            function focusSearch() {
+                if (instance?.isOpen()) dropdown?.$search?.[0]?.focus();
+            }
+            instance?.selection?.$selection?.off('focus.registerReport').on('focus.registerReport', focusSearch);
+            focusSearch();
         });
         picker.empty().trigger('change.select2');
         loader.find('.loadingSpinner,.register-report-error').remove();
@@ -514,7 +525,9 @@ PosnicPro.registerroot = {
             if (!current()) return;
             if (response?.type !== 'success' || !Array.isArray(response.data)) return failed();
             root.loadedBranch = branch;
-            var preferred = PosnicPro.local.get('RegisterId');
+            // Opening and resuming a shift store the physical till in register_id.
+            // Only options returned for this branch may become selected.
+            var preferred = PosnicPro.local.get('register_id') || PosnicPro.local.get('RegisterId');
             response.data.forEach(function (value) {
                 if (!value?.register_id) return;
                 var option = new Option(value.register_name, value.register_id, false, String(value.register_id) === String(preferred));

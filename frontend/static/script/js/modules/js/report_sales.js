@@ -14,6 +14,8 @@ PosnicPro.salereport = {
         });
     },
     refreshPeriod: function () {
+        // A serving period response can arrive after navigation to another report.
+        if (!$('#salereport_new').is(':visible')) return;
         $('#view_salereport, #view_instantreport').data('current_page', 1);
         if ($('#instant-tab-line').hasClass('active')) PosnicPro.instantreport.instantTableTabClick();
         else if ($('#sale-summary-tab-line').hasClass('active')) PosnicPro.salesummaryreport.saleSummaryTabClick();
@@ -630,4 +632,7 @@ $(document).on("click", "#view_salereport tbody tr td .exploder", function () {
 });
 //end
 
-$(document).on('change.servingPeriod', '.sale_branch_value', function () { PosnicPro.salereport.loadPeriods(); });
+$(document).on('change.servingPeriod', '.sale_branch_value', function () {
+    // All reports share the branch initializer. Only refresh the visible sales report.
+    if ($('#salereport_new').is(':visible')) PosnicPro.salereport.loadPeriods();
+});

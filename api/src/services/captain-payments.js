@@ -1,4 +1,5 @@
 'use strict';
+const { localRegister } = require('../utils/register-authority');
 const crypto = require('node:crypto');
 const Money = require('../utils/currency');
 const { ObjectId } = require('mongodb');
@@ -285,6 +286,7 @@ function recordView(plan, c, input) {
 // Only counter-linked orders affect a register. A floor-only collection
 // remains attributed to the collecting staff member. Never infer a till.
 const writableDrawer = {
+  ...localRegister,
   register_status: { $in: ['Opened', null] },
   register_closedate: { $in: [null, ''] },
   closing_tenders: { $exists: false },

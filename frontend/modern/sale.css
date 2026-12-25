@@ -25,6 +25,19 @@
     border-radius:6px;
     text-decoration:none;
 }
+.sale-recovery .restaurant-entry {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));
+    gap:1rem;
+    margin-block:1.5rem 1rem;
+}
+.sale-recovery .restaurant-entry a {
+    border:1px solid var(--theme-text-primary);
+    border-radius:6px;
+    text-align:center;
+    min-height:44px;
+}
+.sale-recovery .restaurant-entry a:first-child { grid-column:1/-1; }
 .sale-recovery a:hover { text-decoration:underline; }
 .sale-recovery a:focus-visible { outline:3px solid var(--theme-text-primary); outline-offset:3px; }
 .modern-titlebar {
@@ -323,7 +336,7 @@
 }
 .modern-sale dialog dt { overflow-wrap: anywhere; }
 .modern-sale dialog dd { text-align: end; margin: 0; padding-inline-start: 10px; }
-.modern-sale dialog :is(dt, dd):nth-last-child(-n+2) {
+.modern-sale dialog:where(:not(.sandbox-receipt)) :is(dt, dd):nth-last-child(-n+2) {
     border-top: var(--edge);
     padding-block: 12px;
     font-size: 1.25em;
@@ -1112,6 +1125,12 @@
     gap: 12px; padding-block: 12px; border-block-start: var(--edge);
 }
 .modern-sale #refund section > * { flex-shrink: 0; }
+.modern-sale #refund section > details { display: block; padding-block: 0; }
+.modern-sale #refund details summary { cursor: pointer; padding-block: 14px; font-weight: 600; }
+.modern-sale #refund details > div { display: flex; align-items: center; gap: 12px; padding-block: 8px; }
+.modern-sale #refund :is(section,details) > div > span:first-child { min-inline-size: 0; }
+.modern-sale #refund :is(section,details) > div > bdi { margin-inline-start: auto; }
+.modern-sale #refund :is(section,details) bdi { flex: none; max-inline-size: 100%; display: inline-block; }
 .modern-sale #refund small { display: block; margin-block-start: 4px; }
 .modern-sale #refund .refund-line { flex-wrap: wrap; }
 .modern-sale #refund .refund-line span:last-child { display: flex; gap: 5px; }
@@ -1738,12 +1757,30 @@
     }
 }
 
-.modern-sale .sandbox-preview { margin-inline-start: .75rem; min-height: 32px; }
-.modern-sale .sandbox-receipt { inline-size: min(28rem, 92vw); overflow-wrap: anywhere; }
-.modern-sale .sandbox-receipt dl { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:.6rem; }
+.modern-sale :is([role=status],#receipt-status):has(.sandbox-preview) :is(.return-items,.sandbox-preview) {
+    display:inline-flex; align-items:center; vertical-align:middle; margin:0;
+    margin-block-start:8px; margin-inline-end:.65rem; min-height:44px;
+}
+.modern-sale .sandbox-receipt {
+    inline-size:min(30rem,92vw); box-sizing:border-box; overflow-wrap:anywhere;
+}
+.modern-sale .sandbox-receipt > section { display:block; padding:0; overflow:visible; }
+@media screen {
+    .modern-sale .sandbox-receipt[open] { display:flex; flex-direction:column; max-height:90dvh; }
+    .modern-sale .sandbox-receipt > section { overflow:auto; overscroll-behavior:contain; padding-inline-end:.5rem; }
+}
+.modern-sale .sandbox-receipt dl { display:block; max-height:none; overflow:visible; margin:.5rem 0; }
+.modern-sale .sandbox-receipt dl + dl { border-top:var(--edge); padding-block-start:.5rem; break-inside:avoid; }
+.modern-sale .sandbox-receipt dl > div {
+    display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%);
+    padding-block:.35rem; break-inside:avoid;
+}
+.modern-sale .sandbox-receipt dt small { display:block; margin-block-start:.2rem; font-size:.9em; font-weight:600; }
+.modern-sale .sandbox-receipt .receipt-total { font-size:1.2em; font-weight:700; }
 .modern-sale .sandbox-receipt dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
 .modern-sale .sandbox-receipt footer { display:flex; justify-content:flex-end; gap:.65rem; margin-block-start:1.2rem; }
 @media print {
+    :is(html,body):has(.sandbox-receipt[open]) { background:white !important; height:auto; overflow:visible; }
     body:has(.sandbox-receipt[open]) > :not(.modern-sale),
     .modern-sale:has(.sandbox-receipt[open]) > :not(.sandbox-receipt),
     .modern-sale .sandbox-receipt footer { display:none !important; }
@@ -1751,7 +1788,8 @@
         display:block; position:static; height:auto; max-height:none; overflow:visible;
         color:black; background:white; border:0; box-shadow:none; width:auto; padding:0; margin:0;
     }
-    .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; }
+    .modern-sale .sandbox-receipt[open] { padding: 5mm; box-sizing:border-box; max-width:none; }
+    .modern-sale .sandbox-receipt > section:focus { outline:none; }
     .modern-sale .sandbox-receipt::backdrop { background:none; }
 }
 .modern-sale #seller-selection .seller-search {
@@ -1824,4 +1862,30 @@
     .modern-sale #seller-selection .seller-search header strong { min-width:0; font-size:1rem; }
     .modern-sale #seller-selection .seller-search header button { padding-inline:4px; font-size:.8rem; }
     .modern-sale #seller-selection .seller-query { padding-inline:8px; gap:6px; }
+}
+
+.sale-recovery:has(.table-orders) { margin-block:clamp(8px,3vh,32px); }
+.table-orders { display:grid; gap:.65rem; margin-block-start:1.5rem; }
+.table-orders label {
+    display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;
+    gap:.5rem; font-size:1.1em; font-weight:600;
+}
+.table-orders kbd { font:normal .9em monospace; white-space:pre; color:inherit; background:none; }
+.table-orders div, .table-orders footer:not([hidden]) { display:flex; gap:.6rem; }
+.table-orders :is(input,button) {
+    min-inline-size:0; min-block-size:44px; padding:.5rem .75rem; font:inherit;
+    color:inherit; background:inherit; border:1px solid currentColor; border-radius:6px;
+}
+.table-orders input { flex:1; }
+.table-orders button { cursor:pointer; }
+.table-orders button:disabled { opacity:.55; cursor:default; }
+.table-orders :is(input,button):focus-visible { outline:3px solid currentColor; outline-offset:2px; }
+.table-orders [role=status]:empty { display:none; }
+.table-orders nav a {
+    display:flex; align-items:center; justify-content:space-between; gap:1rem;
+    min-height:44px; padding-block:8px; text-decoration:none; font-variant-numeric:tabular-nums;
+    border-block-end:1px solid color-mix(in srgb,currentColor 22%,transparent);
+}
+.table-orders nav a:is(:focus,:hover), .table-orders button:enabled:hover {
+    background:color-mix(in srgb,var(--theme-primary-color) 12%,transparent);
 }

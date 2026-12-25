@@ -7861,7 +7861,10 @@ PosnicPro.sales.setSaleDefaults = function () {
     var checkId = (PosnicPro.sales.registerCheckId || 0) + 1;
     PosnicPro.sales.registerCheckId = checkId;
     var onSettings = function () { return /^#\/(settings|registers)(\/|$)/.test(window.location.hash || ''); };
-    if (registerModuleOn && !onSettings()) {
+    // A branch can enable registers after sign-in. Ask the service again on
+    // explicit recovery even if this browser still has the old module flag.
+    var recheckRegister = window.location.hash === '#/sales/new' && window.location.search === '?checkRegister=1';
+    if ((registerModuleOn || recheckRegister) && !onSettings()) {
         var branchId = PosnicPro.local.get('branch_id_set');
         var params = {
             url: 'branches/userRegisterBranchSelect',
@@ -7876,8 +7879,6 @@ PosnicPro.sales.setSaleDefaults = function () {
                 } else if (response.data.register_data && response.data.register_data.length > 0) {
                     PosnicPro.users.fillRegisterSelect($('.choose_register_model'), response.data.register_data);
                     $('#salesRegisterModal').modal('show');
-                    
-                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_register_before_creating_a_sale', 'Select a register before creating a sale.'));
                 } else {
                     // No registers for this branch
                     PosnicPro.local.set('branch_has_no_registers', 'true');
@@ -14130,43 +14131,11 @@ console.log('Weight machine integration loaded in sales.js');
 
 // Function to open register from sales page modal
 PosnicPro.sales.openRegisterFromSales = function () {
-    let registerName = $('#sales_choose_register_model').find(":selected").text();
-    let registerId = $('#sales_choose_register_model option:selected').val();
-    
-    if (!registerId) {
-        PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_register', 'Select a register.'));
-        return false;
-    }
-    
-    let registerNameType = {
-        register_name: registerName,
-        register_Id: registerId,
-        resume_session_id: $('#sales_choose_register_model option:selected').attr('data-session') || undefined,
-        opening_float: $('#sales_choose_register_model option:selected').attr('data-session') ? 0 : $('#sales_opening_float').val()
-    };
-    
-    let params = {
-        method: 'POST',
-        url: 'registers/registerAdd',
-        data: JSON.stringify(Object.assign(registerNameType))
-    };
-    
-    PosnicPro.request(params, function (response) {
-        if (response.type === 'success') {
-            db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-            PosnicPro.local.set('cash_register_id', response.data);
-            PosnicPro.local.set('register_id', registerId);
-            PosnicPro.local.set('register_name', registerName);
-            PosnicPro.local.set('userRegisterStatus', 'Open');
-            
-            PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
-            $('#salesRegisterModal').modal('hide');
-            PosnicPro.alert('success', 'Register opened: ' + registerName);
-        } else {
-            PosnicPro.alert(response.type, response.message);
-        }
+    return PosnicPro.users.submitSelectedRegister($('#sales_choose_register_model'), function (response) {
+        PosnicPro.sales.registerCheckId = (PosnicPro.sales.registerCheckId || 0) + 1;
+        $('#salesRegisterModal').modal('hide');
+        if (response.message) PosnicPro.alert('success', response.message);
     });
-    return false;
 };
 
 /* ---- Quotation editor wiring (Q2): state follows every keystroke ---- */
