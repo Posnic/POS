@@ -77090,3 +77090,40 @@ test('offline catalog shortcuts explain the edition instead of blaming the opera
     assert.deepEqual(r.suggestions||[],[]);
   }
 });
+test('daily measures consume the entire request before selecting an unfiltered report',async()=>{
+  const {dailyMeasure}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Total de ventas ayer y hoy','Total de ventas hoy en efectivo','Hoy total de ventas de Ana',
+    'Qual foi a média por cupom hoje na filial central?', 'Quanto faturamos ontem depois das 17?',
+    'आज नकद बिक्री कुल कितनी है?', 'आज कुल बिक्री कल', 'आज का कुल मुनाफा कितना है?',
+    'இன்று கடன் விற்பனை மொத்தம் எவ்வளவு?', 'இன்று மொத்த லாபம் எவ்வளவு?',
+    'Total sales today less refunds', 'Total sales today for coffee','Total sales today and yesterday',
+    'Total sales today by card','Total sales today excluding tax','Average per customer today'])
+    assert.equal(dailyMeasure(q),null,q);
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sales=db.collection('sales');
+  const bill=(total,cost,offset=0,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:day.clone().add(offset,'days').toDate(),items_total:total,sales_total:total,total_companyprice:cost,
+    items_return_total:0,items:[{igst_tax:0}],...extra});
+  await sales.insertMany([bill(14,5),bill(20,7),bill(74,30,-1),bill(800,1,0,{branch_id:otherBranch}),
+    bill(900,10,0,{license:new ObjectId()})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  let conversation_id;
+  for(const [question,intent,amount] of [
+    ['¿Cuál es el total de ventas hoy?', 'recorded_total','34.00'],
+    ['Quanto faturamos ontem?', 'recorded_total','74.00'],
+    ['இன்று ஒரு ரசீதுக்கு சராசரி எவ்வளவு?', 'receipt_average','17.00'],
+    ['आज बिक्री से सकल लाभ कितना है?', 'gross_profit','22.00'],
+    ['कल की कुल बिक्री कितनी थी?', 'recorded_total','74.00'],
+    ['Qual é a média por recibo hoje?', 'receipt_average','17.00'],
+    ['நேத்து மொத்த விற்பனை எவ்வளவு?', 'recorded_total','74.00'],
+    ['¿Cuál fue la ganancia bruta hoy?', 'gross_profit','22.00'],
+    ['What was the total sales value yesterday?', 'recorded_total','74.00'],
+  ]){
+    const r=await post('ask',{question,conversation_id});
+    conversation_id=r.conversation_id;
+    assert.equal(r.intent,intent,question+' '+r.answer);
+    assert.ok(r.answer.includes(amount),r.answer);
+  }
+  assert.deepEqual(await snapshot(),before);
+});

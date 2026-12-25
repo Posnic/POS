@@ -1,0 +1,135 @@
+'use strict';
+
+// Complete daily report requests only. Consume multiword qualifiers as units
+// so a single tender, a second date or a named entity cannot disappear.
+const languages = [
+  {
+    day: "today|yesterday|today's|yesterday's",
+    sales: 'sales value|sales amount|sales|takings|ring up|pull in|brought in',
+    total: 'total|in total',
+    all: 'all payments added up|all payments included|counting every single payment',
+    average: 'average',
+    receipt: 'per docket|per receipt|per bill',
+    filler:
+      "what's|what is|what was|what did we|how much did we|the|our|from|for|come to|alright|let's see|how much have we|altogether|we've taken|so far",
+  },
+  {
+    day: 'hoje|ontem',
+    sales: 'vendas registradas|vendas|faturamos',
+    total: 'total',
+    all: 'em todos os métodos de pagamento|em todas as formas de pagamento|somando todas as formas de pagamento',
+    average: 'média',
+    receipt: 'por cupom|por conta nos pedidos|por recibo|por venda',
+    profit: 'lucro bruto',
+    basis:
+      'sem considerar despesas|sem contar despesas fixas|sem contar despesas|antes de tirar despesas',
+    filler:
+      'então|qual|foi|é|o|a|do|das|de|valor|quanto|tá|em|tive|tivemos|com|as|nas|hein|ah|me diz uma coisa|viu|inteiro|de novo|deu|nos|no',
+  },
+  {
+    day: 'hoy|ayer',
+    sales: 'ventas registradas|ventas',
+    total: 'total',
+    all: 'en todos los métodos de pago|con todos los métodos de pago',
+    average: 'promedio',
+    receipt:
+      'por ticket de venta|por ticket|por cuenta|por recibo|por comprobante|cada cuenta por comprobante',
+    profit: 'ganancia bruta|utilidad bruta|beneficio bruto',
+    basis:
+      'sin incluir gastos generales|sin contar gastos|antes de gastos operativos|antes de restar gastos operativos',
+    filler: 'hola|oye|cuál|es|el|monto|importe|valor|de|las|la|fue|en|cuánto|eh|y|foi|del',
+  },
+  {
+    day: 'आज|कल',
+    sales: 'बिक्री|सेल्स',
+    total: 'कुल',
+    fullDay: 'पूरे दिन में',
+    all: 'सभी भुगतान विधियों के माध्यम से|सभी पेमेंट तरीकों में मिलाकर|सारे भुगतान तरीकों में मिलाकर|सभी पेमेंट मोड के ज़रिए',
+    average: 'औसत|औसतन',
+    receipt: 'प्रति रसीद|हर बिल|प्रति बिल',
+    profit: 'सकल लाभ',
+    earnings: 'कुल मुनाफा|कुल मुनाफ़ा|कमाया',
+    basis: 'खर्च छोड़कर|ओवरहेड्स को छोड़कर|ऑपरेटिंग खर्च घटाने से पहले|कोई ऑपरेटिंग खर्च घटाए बिना',
+    filler:
+      'दर्ज|राशि|कितनी|कितना|क्या|है|था|थी|मूल्य|बिल|से|अर्जित|हुई|का|की|अमाउंट|रहा|बताओ न|में|रुपया|आया|पर|रही|के|हुआ|वैल्यू',
+  },
+  {
+    day: 'இன்றைக்கு|இன்று|நேத்து|நேற்றைய தினம்|நேற்று',
+    sales: 'விற்பனை|சேல்ஸ்|விற்பனையில்|சேல்ஸ்ல',
+    total: 'மொத்தம்|மொத்தமா|மொத்த',
+    all: 'அனைத்து பணம் செலுத்தும் முறைகளிலும்|எல்லா பேமெண்ட் முறைகளிலும் சேர்த்து|எல்லா பேமெண்ட் முறையிலும் சேர்த்து',
+    average: 'சராசரி|சராசரியா',
+    receipt: 'ஒவ்வொரு ரசீத்துக்கான|ஒரு ரசீதுக்கு|ஒரு பில்லுக்கு|ரசீதுக்கு',
+    earnings: 'மொத்த இலாபம்|மொத்த லாபம்|மொத்த ப்ராப்ட்',
+    basis:
+      'மொத்த செலவுகளை கழிக்காமல்|மொத்த செலவுகள் கழிக்கப்படாமல்|ஆபரேட்டிங் செலவு கழிக்காமல்|செலவு கழிக்காம',
+    filler:
+      'பதிவு செய்யப்பட்ட|தொகை|எவ்வளவு|பில்|ஈட்டிய|மதிப்பு|எவ்ளோ|ரேக்கார்ட் ஆச்சு|வந்திருக்கு|இருந்து|கிடைச்ச|வால்யூ|போட்டிருக்கோம்|வந்திருந்து|என்ன|ஆச்சு|வந்துச்சு|ஒட்டுங்களுக்கு|வந்தது',
+  },
+];
+
+const lexicons = languages.map((language) => {
+  const words = new Map();
+  const starts = new Set();
+  let width = 0;
+  for (const [role, phrases] of Object.entries(language)) {
+    for (const phrase of phrases.normalize('NFC').split('|')) {
+      width = Math.max(width, phrase.split(' ').length);
+      if (role === 'day') starts.add(phrase.split(' ')[0]);
+      words.set(phrase, role);
+    }
+  }
+  return { words, width, starts };
+});
+
+function dailyMeasure(question) {
+  if (!question || question.length > 240) return null;
+  const text = question
+    .normalize('NFC')
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replace(/[?!।\s]+$/u, '')
+    .replace(/[¿,…—]+|\.{3}/gu, ' ')
+    .trim();
+  const tokens = text.split(/\s+/);
+  for (const { words, width, starts } of lexicons) {
+    if (!tokens.some((token) => starts.has(token))) continue;
+    const roles = new Set();
+    let i = 0;
+    while (i < tokens.length) {
+      let end = Math.min(tokens.length, i + width);
+      let role;
+      while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
+      if (!role || roles.has(role)) break;
+      if (role !== 'filler') roles.add(role);
+      i = end;
+    }
+    if (i !== tokens.length || !roles.delete('day')) continue;
+    if (
+      roles.has('earnings') &&
+      roles.has('basis') &&
+      [...roles].every((k) => ['earnings', 'sales', 'basis'].includes(k))
+    )
+      return 'gross_profit';
+    if (roles.has('profit') && [...roles].every((k) => ['profit', 'sales', 'basis'].includes(k)))
+      return 'gross_profit';
+    if (
+      roles.has('average') &&
+      roles.has('receipt') &&
+      [...roles].every((k) => ['average', 'receipt', 'sales'].includes(k))
+    )
+      return 'receipt_average';
+    if (roles.has('total') && roles.has('all') && roles.size === 2) return 'recorded_total';
+    if (
+      roles.has('sales') &&
+      (roles.has('total') ||
+        roles.has('fullDay') ||
+        roles.has('all') ||
+        tokens.includes('faturamos')) &&
+      [...roles].every((k) => ['sales', 'total', 'all', 'fullDay'].includes(k))
+    )
+      return 'recorded_total';
+  }
+  return null;
+}
+module.exports = { dailyMeasure };
