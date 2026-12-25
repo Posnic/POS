@@ -2040,9 +2040,11 @@ class InstallService {
           }
         } catch (e) {}
 
-        // Add common locations
-        possibleCredFiles.push(path.join(process.cwd(), '.mongodb-credentials.json'));
-        possibleCredFiles.push(path.join(process.cwd(), '..', '.mongodb-credentials.json'));
+        // A profile must never pick up credentials belonging to another shop.
+        if (process.env.POSNIC_ISOLATED_SHOP !== '1' && !process.env.POSNIC_USER_DATA) {
+          possibleCredFiles.push(path.join(process.cwd(), '.mongodb-credentials.json'));
+          possibleCredFiles.push(path.join(process.cwd(), '..', '.mongodb-credentials.json'));
+        }
 
         for (const credFile of possibleCredFiles) {
           if (!fs.existsSync(credFile)) continue;
