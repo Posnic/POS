@@ -158,3 +158,45 @@ async function inspectSummary(page, capture) {
             .every(el=>el.scrollWidth<=el.clientWidth+1);
     }));
 }
+
+async function inspectDetails(page, capture) {
+    await page.evaluate(() => document.querySelector('#sale-summary-tab-line').closest('ul').querySelector('a').click());
+    for (const [code, expected] of [['KWD','2.125'], ['JPY','500'], ['EUR','21.00']]) {
+        await page.waitForSelector('#view_salereport a[href*="salereport/"]', {visible:true});
+        const href = await page.evaluate(code => Array.from(document.querySelectorAll('#view_salereport a'))
+            .find(link => link.textContent === 'QA-' + code)?.getAttribute('href'), code);
+        assert.ok(href);
+        await page.click('#view_salereport a[href="' + href + '"]');
+        await page.waitForFunction(code => document.querySelector('#sales_view.show #sale_view_sales_id')?.textContent === 'QA-' + code, {}, code);
+        await page.waitForFunction(() => document.activeElement.closest('#sales_view'));
+        for (const width of [1366,390,320]) {
+            await page.setViewport({width,height:768});
+            const view = await page.evaluate(async () => {
+                await document.fonts.ready;
+                const modal = document.querySelector('#sales_view');
+                const total = modal.querySelector('#total_amount_view');
+                const line = modal.querySelector('#viewsale_edit_print_view tbody td:last-child');
+                const table = line.closest('.table-responsive');
+                const read = el => el.innerText.trim().replace(/\s+/g, ' ');
+                return {
+                    title:modal.getAttribute('aria-labelledby'),
+                    total:read(total.parentElement),
+                    line:read(line),
+                    paid:read(modal.querySelector('#sale_view_payment_mode')),
+                    overflow:table.scrollWidth-table.clientWidth,
+                    bounds:[line.getBoundingClientRect().left,line.getBoundingClientRect().right]
+                };
+            });
+            console.log('STATE sale detail', width, JSON.stringify(view));
+            if (code === 'KWD') await capture('sale-detail-' + width);
+            assert.equal(view.title, 'salestitleText');
+            assert.equal(view.total, code + ' ' + expected);
+            assert.equal(view.line, view.total);
+            assert.ok(view.paid.includes(view.total));
+            assert.ok(view.overflow <= 1 && view.bounds[0] >= 0 && view.bounds[1] <= width + 1);
+        }
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#sales_view',{hidden:true});
+        await page.setViewport({width:1366,height:768});
+    }
+}

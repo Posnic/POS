@@ -8980,3 +8980,48 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 body:has(#infobar-settings-sidebar-tender-details.sidebarview) .leftbar {
     visibility: hidden;
 }
+
+/* Keep all recorded amounts visible without scrolling across a narrow receipt. */
+#sales_view .invoice-summary td { font-variant-numeric: tabular-nums; }
+#sales_view .display-currency { unicode-bidi: isolate; }
+@media screen and (max-width: 767px) {
+    #sales_view .modal-body, #sales_view .card-body { padding: 12px; }
+    #sales_view .invoice-summary { overflow-wrap: anywhere; }
+    #sales_view :is(#viewsale_edit_print_view, #viewsale_return_print_view table) {
+        width: 100%;
+        min-width: 0;
+        table-layout: fixed;
+    }
+    #sales_view .invoice-summary tr.row100.head {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        overflow: hidden;
+    }
+    #sales_view :is(#viewsale_edit_print_view, #viewsale_return_print_view) tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        border-block-end: 1px solid var(--theme-border-color, currentColor);
+        padding-block: 8px;
+        gap: 6px 12px;
+    }
+    #sales_view td[data-sale-label] {
+        width: auto;
+        padding: 0;
+        white-space: normal;
+        text-align: start;
+        min-width: 0;
+    }
+    #sales_view td[data-sale-label]:first-child { display: none; }
+    #sales_view td[data-sale-label]:nth-child(2),
+    #sales_view td[data-sale-label]:last-child { font-weight: 600; grid-row: 1; }
+    #sales_view td[data-sale-label]:last-child { grid-column: 2; text-align: end !important; }
+    #sales_view td[data-sale-label]:nth-child(n+3):not(:last-child)::before {
+        content: attr(data-sale-label);
+        display: block;
+        font-size: .875em;
+        font-weight: 600;
+    }
+    #sales_view .order-total td.pull-right { float: none; text-align: end; }
+}

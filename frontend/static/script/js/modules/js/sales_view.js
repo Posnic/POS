@@ -100,11 +100,17 @@ PosnicPro.sales.view = {
 
         // Show recorded allocations, including legacy JSON and Captain tenders.
         var paymentRows = PosnicSalePayments.rows(data);
-        var paymentCurrency = PosnicPro.local.get('currencySign') || '';
+        // A past receipt keeps its recorded currency even after an outlet changes its defaults.
+        var code = data.currencyCode || data.currency_code;
+        var paymentCurrency = typeof code === 'string' && /^[A-Z]{3}$/.test(code)
+            ? code : PosnicPro.local.get('currencySign') || '';
+        var digits = Number.isInteger(data.currencyDigits) && data.currencyDigits >= 0 && data.currencyDigits <= 4
+            ? data.currencyDigits : 2;
+        $('#sales_view .display-currency').text(paymentCurrency);
         var escapePayment = function (value) { return $('<span>').text(value).html(); };
         $('#sale_view_payment_mode').html(paymentRows.length
             ? '<table class="table table-borderless table-sm mb-0" style="width:auto"><tbody>' + paymentRows.map(function (row) {
-                return '<tr><td>' + escapePayment(row.method) + '</td><td class="text-right" style="white-space:nowrap">' + escapePayment(paymentCurrency) + ' ' + row.amount.toFixed(2) + '</td></tr>';
+                return '<tr><td>' + escapePayment(row.method) + '</td><td class="text-right" style="white-space:nowrap">' + escapePayment(paymentCurrency) + ' ' + row.amount.toFixed(digits) + '</td></tr>';
             }).join('') + '</tbody></table>' : escapePayment(data.payment_mode || ''));
 
         // When table order is disabled, hide table/order-type details in the view modal
@@ -124,7 +130,7 @@ PosnicPro.sales.view = {
         var length = data.items.length;
         $('.sales-total-count').html(length);
         $('#sales_view').show();
-        var currency = PosnicPro.local.get('currencySign');
+        var currency = escapePayment(paymentCurrency);
 
         //item line calculation
         var itemTaxDetails = [];
@@ -139,15 +145,16 @@ PosnicPro.sales.view = {
                 var price = data.items[i].item_price / ((tax / 100) + 1);
             }
             var discount = (data.items[i].item_discount > 0) ? data.items[i].item_discount : data.items[i].item_discount_percentage;
+            discount = Number(discount) || 0;
             var discountSign = (data.items[i].item_discount > 0) ? currency : '%';
 
             igst += data.items[i].igst_tax;
             cgst += data.items[i].cgst_tax;
 
             if (discountSign === '%') {
-                var priceAmount = (((price.toFixed(2)) * data.items[i].item_quantity) - (((price.toFixed(2)) * data.items[i].item_quantity) * (discount / 100)));
+                var priceAmount = (((price.toFixed(digits)) * data.items[i].item_quantity) - (((price.toFixed(digits)) * data.items[i].item_quantity) * (discount / 100)));
             } else {
-                var priceAmount = (((price.toFixed(2)) * data.items[i].item_quantity) - (discount * data.items[i].item_quantity));
+                var priceAmount = (((price.toFixed(digits)) * data.items[i].item_quantity) - (discount * data.items[i].item_quantity));
             }
 
             var discount_percentage = '--';
@@ -155,7 +162,7 @@ PosnicPro.sales.view = {
                 if (discountSign === '%') {
                     discount_percentage = '' + discount + ' ' + discountSign + '';
                 } else {
-                    discount_percentage = '' + discountSign + ' ' + discount + '';
+                    discount_percentage = '' + discountSign + ' ' + Number(discount).toFixed(digits) + '';
                 }
             }
             var tax_percentage = '--';
@@ -165,7 +172,7 @@ PosnicPro.sales.view = {
             let item_unit = (typeof (data.items[i].item_unit) !== "undefined" && data.items[i].item_unit !== null) ? data.items[i].item_unit : 'qty';
             var rowHTMLLine = ' <tr> ' +
                 '<td>' + (i + 1) + '</td>' +
-                '<td width="30%">' + data.items[i].item_name + '</td>' +
+                '<td width="30%">' + escapePayment(data.items[i].item_name) + '</td>' +
                 '<td>' + currency + '&nbsp;<span class="number">' + price + '</span> </td>' +
                 '<td>' + PosnicPro.formatQuantity(data.items[i].item_quantity, item_unit) + ' ' + item_unit + '</td>' +
                 '<td>' + discount_percentage + '</td>' +
@@ -255,7 +262,7 @@ PosnicPro.sales.view = {
         }
         var taxItemData = PosnicPro.nestedTaxCalculation(itemTaxDetails);
         $(taxItemData).each(function (key, val) {
-            if ((val.amount).toFixed(2) > 0.00) {
+            if ((val.amount).toFixed(digits) > 0.00) {
                 var rowHTMLTaxLine = ' <tr> ' +
                     '    <td style="display:none;">' + val.tax_id + '</td>' +
                     '    <td>' + val.tax_name + '</td>' +
@@ -268,23 +275,23 @@ PosnicPro.sales.view = {
         $('.tax-print-hideshow,.percentage-print-hideshow,.hide-sales-tax,#detailed_sale_item_tax,#detailed_sale_item_gsttax').hide();
         if (data.discount > 0) {
             $('.percentage-print-hideshow').show();
-            $('.sales-discount-text').number(data.discount, 2);
+            $('.sales-discount-text').number(data.discount, digits);
         }
 
         if (data.tax > 0) {
             $('.hide-sales-tax').show();
-            $('#sale_view_tax').number(data.tax, 2);
+            $('#sale_view_tax').number(data.tax, digits);
         }
 
-        let roundOffValue = data.round_off;
+        let roundOffValue = Number(data.round_off) || 0;
         let sign = roundOffValue >= 0 ? '+' : '-';
         if (roundOffValue !== 0) {
             let roundOff = '<td><lang class="lang_round_off_2">Round Off :</lang></td>' +
-                '<td class="pull-right">' + currency + '&nbsp;(' + sign + ')<span class="number">' + Math.abs(roundOffValue).toFixed(2) + '</span></td>';
+                '<td class="pull-right">' + currency + '&nbsp;(' + sign + ')<span class="number">' + Math.abs(roundOffValue).toFixed(digits) + '</span></td>';
             $('#round_off_view').append(roundOff);
         }
         let extraDiscount = '';
-        if (data.sale_extra_discount !== 0 && data.sale_extra_discount !== null) {
+        if (Number(data.sale_extra_discount) > 0) {
             extraDiscount = '<td><lang class="lang_discount_title">Discount</lang></td>' +
                 '<td class="pull-right">' + currency + "&nbsp;" + '-' + '<span class="number">' + data.sale_extra_discount + '</span></td>';
         }
@@ -296,14 +303,14 @@ PosnicPro.sales.view = {
             data.charges.forEach(function (c) {
                 var cTax = Number(c.tax_amount) || 0;
                 chargeViewRows += '<tr class="charge-view-row"><td>' + $('<i>').text((c.name || 'Charge') + (c.source === 'room' && Number(c.percent) > 0 ? ' (' + Number(c.percent) + '%)' : '')).html()
-                    + (cTax > 0 ? ' <small>(+' + (c.tax_name ? $('<i>').text(c.tax_name).html() : 'tax') + ' ' + cTax.toFixed(2) + ')</small>' : '')
+                    + (cTax > 0 ? ' <small>(+' + (c.tax_name ? $('<i>').text(c.tax_name).html() : 'tax') + ' ' + cTax.toFixed(digits) + ')</small>' : '')
                     + ' :</td>'
-                    + '<td class="pull-right">' + currency + '&nbsp;<span class="number">' + (Number(c.amount) || 0).toFixed(2) + '</span></td></tr>';
+                    + '<td class="pull-right">' + currency + '&nbsp;<span class="number">' + (Number(c.amount) || 0).toFixed(digits) + '</span></td></tr>';
             });
             $('#extra_discount_view').after(chargeViewRows);
         }
-        $('#total_amount_view').number(data.items_total, 2);
-        $('#subtotal_amount_view').number(data.items_subtotal, 2);
+        $('#total_amount_view').number(data.items_total, digits);
+        $('#subtotal_amount_view').number(data.items_subtotal, digits);
 
         /* Indian gst calculation */
         if (data.sale_process === 'Add' || data.sale_process === 'Edit' || data.sale_process === 'Hold' || data.sale_process === 'PartialReturn') {
@@ -312,12 +319,12 @@ PosnicPro.sales.view = {
                 if (igst > 0) {
                     $('.hide-show-igst').show();
                     $('.hide-show-scgst').hide();
-                    $('.sale_igst_tax_view').number(igst, 2);
+                    $('.sale_igst_tax_view').number(igst, digits);
                     $('#detailed_sale_item_gsttax').show();
                 } else if (cgst > 0) {
                     $('.hide-show-scgst').show();
                     $('.hide-show-igst').hide();
-                    $('.sale_csgst_tax_view').number(cgst, 2);
+                    $('.sale_csgst_tax_view').number(cgst, digits);
                     $('#detailed_sale_item_gsttax').show();
                 } else {
                     $('.indian-gstr').hide();
@@ -368,23 +375,23 @@ PosnicPro.sales.view = {
                 } else {
                     var price = val.item_price / ((tax / 100) + 1);
                 }
-                var discount = (val.item_discount > 0) ? val.item_discount : val.item_discount_percentage;
+                var discount = Number(val.item_discount > 0 ? val.item_discount : val.item_discount_percentage) || 0;
                 var discountSign = (val.item_discount > 0) ? currency : '%';
 
                 returnigst += val.igst_tax;
                 returncgst += val.cgst_tax;
 
                 if (discountSign === '%') {
-                    var priceAmount = (((price.toFixed(2)) * val.item_quantity) - (((price.toFixed(2)) * val.item_quantity) * (discount / 100)));
+                    var priceAmount = (((price.toFixed(digits)) * val.item_quantity) - (((price.toFixed(digits)) * val.item_quantity) * (discount / 100)));
                 } else {
-                    var priceAmount = (((price.toFixed(2)) * val.item_quantity) - (discount * val.item_quantity));
+                    var priceAmount = (((price.toFixed(digits)) * val.item_quantity) - (discount * val.item_quantity));
                 }
                 var returndiscount_percentage = '--';
                 if (discount !== 0) {
                     if (discountSign === '%') {
                         returndiscount_percentage = '' + discount + ' ' + discountSign + '';
                     } else {
-                        returndiscount_percentage = '' + discountSign + ' ' + discount + '';
+                        returndiscount_percentage = '' + discountSign + ' ' + Number(discount).toFixed(digits) + '';
                     }
                 }
                 var tax_percentage = '--';
@@ -394,7 +401,7 @@ PosnicPro.sales.view = {
                 let item_unit = (typeof (val.item_unit) != "undefined" && val.item_unit !== null) ? val.item_unit : 'qty';
                 var body = '<tbody><tr id="return_col"> ' +
                     '<td></td>' +
-                    '<td width="30%">' + val.item_name + '</td>' +
+                    '<td width="30%">' + escapePayment(val.item_name) + '</td>' +
                     '<td>' + currency + '&nbsp;<span class="number">' + price + '</span> </td>' +
                     '<td>' + PosnicPro.formatQuantity(val.item_quantity, item_unit) + ' ' + item_unit + '</td>' +
                     '<td>' + returndiscount_percentage + '</td>' +
@@ -474,7 +481,7 @@ PosnicPro.sales.view = {
 
         var returnItemData = PosnicPro.nestedTaxCalculation(returnTaxDetails);
         $(returnItemData).each(function (key, val) {
-            if ((val.amount).toFixed(2) > 0.00) {
+            if ((val.amount).toFixed(digits) > 0.00) {
                 var rowHTMLTaxLine = ' <tr> ' +
                     '    <td style="display:none;">' + val.tax_id + '</td>' +
                     '    <td>' + val.tax_name + '</td>' +
@@ -484,34 +491,32 @@ PosnicPro.sales.view = {
             $('#detailed_sale_itemreturn_tax tbody').append(rowHTMLTaxLine);
         });
 
-        $('span.number').number(true, 2);
-
         $('.return-percentage-print-hideshow,.hide-sale-return-tax,#detailed_sale_itemreturn_tax,#detailed_sale_itemreturn_gsttax').hide();
         if (data.return_discount > 0) {
             $('.return-percentage-print-hideshow').show();
-            $('.sales-return-discount-value').number(data.return_discount, 2);
+            $('.sales-return-discount-value').number(data.return_discount, digits);
         }
         if (data.return_tax > 0) {
             $('.hide-sale-return-tax').show();
-            $('#return_tax_view').number(data.return_tax, 2);
+            $('#return_tax_view').number(data.return_tax, digits);
         }
 
-        roundOffValue = data.return_round_off;
+        roundOffValue = Number(data.return_round_off) || 0;
         sign = roundOffValue >= 0 ? '+' : '-';
         let roundOff = '';
         if (roundOffValue !== 0) {
             roundOff = '<td><lang class="lang_round_off_2">Round Off :</lang></td>' +
-                '<td class="pull-right">' + currency + '&nbsp;(' + sign + ')<span class="number">' + Math.abs(roundOffValue).toFixed(2) + '</span></td>';
+                '<td class="pull-right">' + currency + '&nbsp;(' + sign + ')<span class="number">' + Math.abs(roundOffValue).toFixed(digits) + '</span></td>';
         }
         let returnExtraDiscount = '';
-        if (data.return_extra_discount !== 0 && data.return_extra_discount !== null) {
+        if (Number(data.return_extra_discount) > 0) {
             returnExtraDiscount = '<td><lang class="lang_discount_title">Discount</lang></td>' +
-                '<td class="pull-right">' + currency + '<span class="number">' + "&nbsp;" + '-' + data.return_extra_discount + '</span></td>';
+                '<td class="pull-right">' + currency + '&nbsp;-<span class="number">' + data.return_extra_discount + '</span></td>';
         }
         $('#return_extra_discount_view').append(returnExtraDiscount);
         $('#return_round_off_view').append(roundOff);
-        $('#return_total_amount_view').number(data.items_return_total, 2);
-        $('#return_subtotal_amount_view').number(data.items_return_subtotal, 2);
+        $('#return_total_amount_view').number(data.items_return_total, digits);
+        $('#return_subtotal_amount_view').number(data.items_return_subtotal, digits);
 
         if (data.sale_process === 'FullReturn' || data.sale_process === 'PartialReturn') {
             /* Indian gst calculation */
@@ -520,12 +525,12 @@ PosnicPro.sales.view = {
                 if (returnigst > 0) {
                     $('.hide-show-igst').show();
                     $('.hide-show-scgst').hide();
-                    $('.return_igst_tax_view').number(returnigst, 2);
+                    $('.return_igst_tax_view').number(returnigst, digits);
                     $('#detailed_sale_itemreturn_gsttax').show();
                 } else if (returncgst > 0) {
                     $('.hide-show-scgst').show();
                     $('.hide-show-igst').hide();
-                    $('.return_csgst_tax_view').number(returncgst, 3);
+                    $('.return_csgst_tax_view').number(returncgst, digits);
                     $('#detailed_sale_itemreturn_gsttax').show();
                 } else {
                     $('.return-indian-gstr').hide();
@@ -539,6 +544,15 @@ PosnicPro.sales.view = {
                 }
             }
         }
+
+        // Limit number formatting to this receipt. The report behind it may mix currencies.
+        $('#sales_view span.number').number(true, digits);
+        var headers = $('#viewsale_edit_print_view thead th');
+        $('#viewsale_edit_print_view tbody tr, #viewsale_return_print_view tbody tr').each(function () {
+            $(this).children('td').each(function (index) {
+                $(this).attr('data-sale-label', headers.eq(index).text().trim());
+            });
+        });
     },
     showSalesEditPage: function (id) {
         var loader = $(".loader-edit-sale");
@@ -1929,7 +1943,7 @@ PosnicPro.sales.view = {
                                 } else {
                                     var price = val.item_price / ((tax / 100) + 1);
                                 }
-                                var discount = (val.item_discount > 0) ? val.item_discount : val.item_discount_percentage;
+                                var discount = Number(val.item_discount > 0 ? val.item_discount : val.item_discount_percentage) || 0;
                                 var discountSign = (val.item_discount > 0) ? currency : '%';
 
                                 igst += val.igst_tax;
@@ -2020,7 +2034,7 @@ PosnicPro.sales.view = {
                             $.each(data.items_return[i].returnArray['returnValue'], function (key, val) {
                                 igst += val.igst_tax;
                                 cgst += val.cgst_tax;
-                                var discount = (val.item_discount > 0) ? val.item_discount : val.item_discount_percentage;
+                                var discount = Number(val.item_discount > 0 ? val.item_discount : val.item_discount_percentage) || 0;
                                 var discountSign = (val.item_discount > 0) ? currency : '%';
                                 var tax = val.tax;
                                 var tax_type = val.tax_type;
