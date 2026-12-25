@@ -88,10 +88,22 @@ async function inspectSummary(page, capture) {
             const lines = Array.from(pane.querySelectorAll('.avatar-group bdi:first-child')).filter(el=>el.offsetWidth);
             const tops = lines.map(el=>Math.round(el.getBoundingClientRect().top));
             const overflow = [...pane.querySelectorAll('.card.bg-primary-rgba, .avatar-group h5')].filter(el=>el.scrollWidth>el.clientWidth+1).length;
-            return {width, tops, overflow, scroll:pane.scrollWidth-pane.clientWidth};
+            const root = document.querySelector('#salereport_new');
+            const title = root.querySelector('.row_filter .page-title').getBoundingClientRect();
+            const period = root.querySelector('.report-period').getBoundingClientRect();
+            const overlap = title.bottom > period.top && title.top < period.bottom &&
+                title.left < period.right && title.right > period.left;
+            const tabs = [...root.querySelectorAll('#defaultTabLine .nav-link')];
+            const inView = tabs.length===3 && tabs.every(el=>{
+                const rect=el.getBoundingClientRect();
+                return rect.width>0 && rect.left>=0 && rect.right<=width+1 && el.scrollWidth<=el.clientWidth+1;
+            });
+            return {width, tops, overflow, scroll:pane.scrollWidth-pane.clientWidth, overlap, inView};
         },width);
         console.log('STATE grid', JSON.stringify(result));
         await capture('aligned-'+width);
+        assert.equal(result.overlap,false);
+        assert.equal(result.inView,true);
         assert.equal(result.overflow,0);
         assert.ok(result.scroll<=1);
         if(width===1366)assert.equal(new Set(result.tops).size,2);
