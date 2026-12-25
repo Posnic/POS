@@ -88,7 +88,7 @@ const lexicons = languages.map(({ locale, ...language }) => {
   return { words, width, starts, locale };
 });
 
-function dailyMeasure(question) {
+function parseMeasure(question) {
   if (!question || question.length > 240) return null;
   const text = question
     .normalize('NFC')
@@ -98,7 +98,7 @@ function dailyMeasure(question) {
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
   const tokens = text.split(/\s+/);
-  for (const { words, width, starts } of lexicons) {
+  for (const { words, width, starts, locale } of lexicons) {
     if (!tokens.some((token) => starts.has(token))) continue;
     const roles = new Set();
     let i = 0;
@@ -116,16 +116,17 @@ function dailyMeasure(question) {
       roles.has('basis') &&
       [...roles].every((k) => ['earnings', 'sales', 'basis'].includes(k))
     )
-      return 'gross_profit';
+      return { intent: 'gross_profit', locale };
     if (roles.has('profit') && [...roles].every((k) => ['profit', 'sales', 'basis'].includes(k)))
-      return 'gross_profit';
+      return { intent: 'gross_profit', locale };
     if (
       roles.has('average') &&
       roles.has('receipt') &&
       [...roles].every((k) => ['average', 'receipt', 'sales'].includes(k))
     )
-      return 'receipt_average';
-    if (roles.has('total') && roles.has('all') && roles.size === 2) return 'recorded_total';
+      return { intent: 'receipt_average', locale };
+    if (roles.has('total') && roles.has('all') && roles.size === 2)
+      return { intent: 'recorded_total', locale };
     if (
       roles.has('sales') &&
       (roles.has('total') ||
@@ -134,7 +135,7 @@ function dailyMeasure(question) {
         tokens.includes('faturamos')) &&
       [...roles].every((k) => ['sales', 'total', 'all', 'fullDay'].includes(k))
     )
-      return 'recorded_total';
+      return { intent: 'recorded_total', locale };
   }
   return null;
 }
@@ -174,16 +175,23 @@ const directions = {
   ],
 };
 
-function manualMeasure(question, intent) {
+function dailyMeasure(question) {
+  return parseMeasure(question)?.intent || null;
+}
+
+function responseLocale(question, intent, preference) {
+  const parsed = parseMeasure(question);
+  if (!parsed || parsed.intent !== intent) return null;
+  if (!preference || preference === 'auto') return parsed.locale;
+  return Object.hasOwn(directions, preference) ? preference : 'en';
+}
+
+function manualMeasure(question, intent, preference) {
   const index = ['recorded_total', 'receipt_average', 'gross_profit'].indexOf(intent) + 1;
-  if (!index || dailyMeasure(question) !== intent) return null;
-  const day = question
-    .normalize('NFC')
-    .toLowerCase()
-    .split(/[^\p{L}\p{M}]+/u);
-  const language = lexicons.find(({ starts }) => day.some((word) => starts.has(word)))?.locale;
-  const guide = directions[language] || directions.en;
+  const locale = responseLocale(question, intent, preference);
+  if (!index || !locale) return null;
+  const guide = directions[locale];
   return guide[0] + '\n' + guide[index];
 }
 
-module.exports = { dailyMeasure, manualMeasure };
+module.exports = { dailyMeasure, manualMeasure, responseLocale };
