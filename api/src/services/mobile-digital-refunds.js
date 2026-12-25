@@ -65,7 +65,13 @@ async function settle(req, row, deps = {}) {
       refund = list.items.find((i) => i.receipt === receipt);
       if (!refund) {
         if (list.items.length >= 100) return pending;
-        refund = await payments.refund(paymentId, { amount: digital, receipt, speed: 'normal' });
+        // An older unkeyed request might already have succeeded even when
+        // the provider list is empty. Reconcile it, never issue a new POST.
+        if (!row.refundKey) return { ...pending, status: 'review' };
+        const payload = { amount: digital, receipt, speed: 'normal' };
+        refund = deps.razorpay
+          ? await payments.refund(paymentId, payload)
+          : await g.refund(paymentId, payload, row.refundKey);
       }
     }
     if (
