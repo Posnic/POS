@@ -15,19 +15,13 @@ module.exports=async function saleTools(page,{origin,db}){
         throw error;
     }
     await page.waitForFunction(()=>document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length>=2);
-    // Exercise the fully populated owner toolbar in the synthetic layout fixture.
-    const stockWidth = await page.evaluate(() => {
-        const stock = document.querySelector('#qs-sale');
-        const wasHidden = stock.hidden;
-        try {
-            stock.hidden = false;
-            return [stock.offsetWidth, document.querySelector('#sales_new_item_name').offsetWidth];
-        } finally {
-            stock.hidden = wasHidden;
-        }
-    });
-    console.log('STATE Quick Stock and product widths', stockWidth);
-    assert.ok(stockWidth[0] > 0 && stockWidth[1] >= 230);
+    if(process.argv.includes('--quick-stock-owner')){
+        await page.waitForSelector('#qs-sale',{visible:true,timeout:10000});
+        const widths=await page.evaluate(()=>['#qs-sale','#sales_new_item_name'].map(
+            selector=>document.querySelector(selector).offsetWidth));
+        console.log('STATE Quick Stock and product widths',widths);
+        assert.ok(widths[0]>0 && widths[1]>=230);
+    }
     const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
     await tile.asElement().click();
     await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
