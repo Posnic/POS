@@ -108,10 +108,36 @@ module.exports=async function saleTools(page,{origin,db}){
         await page.mouse.move(25,175);
         await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
     }
+    const recovery = process.argv.includes('--preview-recovery');
+    if (recovery) await page.evaluate(() => {
+        // Simulate a missing printer renderer without creating a print job.
+        window.previewAttempts = 0;
+        const printer = {previewReceipt: async () => {
+            window.previewAttempts++;
+            throw new Error('No receipt frame');
+        }};
+        if (!window.electronAPI) window.electronAPI = {printer};
+    });
     await page.focus('#sales_new_item_name');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#tendered_amount:focus');
-    await page.waitForFunction(()=>{
+    if (recovery) {
+        const retry = '.tender-preview-recovery button';
+        for (let attempt=1; attempt<=2; attempt++) {
+            await page.waitForSelector(retry,{visible:true,timeout:45000});
+            await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')
+                ?.contentDocument?.body?.innerText.includes('40.00'));
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+            if (!desktop) assert.equal(await page.evaluate(()=>window.previewAttempts),attempt);
+            if (attempt===1) {
+                await page.focus(retry);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#tendered_amount:focus');
+            }
+        }
+        console.log('STATE browser receipt fallback, retry, amount and zero postings');
+    } else await page.waitForFunction(()=>{
         const host=document.querySelector('#tender_receipt_preview');
         const image=host?.querySelector('.tender-receipt-thermal');
         return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
