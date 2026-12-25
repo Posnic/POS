@@ -1010,7 +1010,11 @@ async function finish(db, intent, c, deps = {}) {
     await db.collection('items').updateOne(filter, [
       {
         $set: {
-          [marker]: { opening, closing: { $subtract: [opening, quantity] } },
+          [marker]: {
+            opening,
+            closing: { $subtract: [opening, quantity] },
+            ...(intent.exchangeReturn ? { appliedAt: '$$NOW' } : {}),
+          },
           available_quantity: { $subtract: [opening, quantity] },
           updated_date: '$$NOW',
         },
@@ -1040,7 +1044,9 @@ async function finish(db, intent, c, deps = {}) {
         item_quantity: quantity,
         process: 'Add Sale',
         reference: document.sales_id,
-        date: new Date(sale.createdAt),
+        // Replacement receipts are prepared before the return. Order their stock
+        // movement by the atomic deduction, preserving that time across retries.
+        date: effect.appliedAt || new Date(sale.createdAt),
         action: 'subtract',
         count: '-' + quantity,
         changed_by: sale.staffId,
