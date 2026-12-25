@@ -5066,3 +5066,34 @@ test('the review page includes the parcel fee only when collecting', () => {
   box.paintProceed();
   assert.equal(box.payState.total, 100);
 });
+
+test('a localized cart refresh registers the fetched catalogue before coupon entry', async () => {
+  const item = { id: 'tea', default_language: 'en', translations: [{ locale: 'ta' }] };
+  let registered, saved, validated, error;
+  const box = {
+    window: { i18n: { registerItems: rows => { registered = rows; } } },
+    navigator: { onLine: true },
+    document: { getElementById: () => null },
+    console: { log() {}, error() {}, warn() {} },
+    CONFIG: { API_BASE_URL: '/api' },
+    BRANCH_STORE: 'branches', STORE_NAME: 'products',
+    getDB: async () => ({}), getData: async () => [{ id: 'shop' }],
+    fetch: async () => ({ status: 200 }),
+    readJsonResponse: async () => ({
+      type: 'success', data: { menu: { categories: [{ category_name: 'Drinks', items: [item] }] } },
+    }),
+    catalogueItem: row => row,
+    saveData: async (store, rows) => { if (store === 'products') saved = rows; },
+    rememberStoreAddress() {}, rememberShop() {}, loadProducts() {},
+    validateCartWithProducts: async rows => { validated = rows; },
+    showAppErrorScreen: (_, message) => { error = message; },
+    hideAppErrorScreen() {},
+  };
+  vm.runInNewContext(lift(read('indexedDB.js'), 'fetchAndStoreBranch'), box);
+  const refreshed = await box.fetchAndStoreBranch('shop', false);
+  assert.strictEqual(error, undefined);
+  assert.strictEqual(refreshed, true);
+  assert.strictEqual(registered[0], item);
+  assert.strictEqual(registered, saved);
+  assert.strictEqual(registered, validated);
+});
