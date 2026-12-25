@@ -18,7 +18,7 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
         sale_process:'Add', payment_status:'Paid', payment_mode:'Cash',
         sales_id:'QA-'+code, currencyCode:code, currencyDigits:digits,
         discount: code === 'EUR' ? 3 : 0,
-        customer_name:'Walk-in', customer_phone:'', sales_total:total, items_total:total, number_of_items:1,
+        customer_name:'Walk-in', customer_phone:'', sales_total:total, items_total:total, items_subtotal:total+(code === 'EUR' ? 3 : 0), number_of_items:1,
         items:[{item_name:'Tea', item_status:'instant', item_quantity:1, item_price:total, total_amount:total}]
     })));
     const snapshot = () => sales.find({}).sort({_id:1}).toArray();
@@ -83,6 +83,7 @@ module.exports = async function receiptCurrencies(page, {origin, db}) {
     await capture('summary-currencies');
     console.log('STATE summary and export',visible);
     if (process.argv.includes('--summary-layout')) await inspectSummary(page, capture);
+    if (process.argv.includes('--sale-details')) await inspectDetails(page, capture);
     assert.deepEqual(await snapshot(),before);
 };
 
