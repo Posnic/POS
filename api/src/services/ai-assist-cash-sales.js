@@ -1744,8 +1744,14 @@ async function reviseFromChat(req, question) {
     /^(?:cancel(?: (?:bill setup|checkout|sale))?|never mind|nevermind)[.!]?$/i.test(
       question.trim()
     );
-  const methodParts=/^(?:cash|upi|(?:(?:credit|debit) )?card)\b/i.test(question.trim()) ? splitParts(question):[];
-  const methodList=methodParts.length>=2 && methodParts.every(part=>['Cash','Card','Upi'].includes(require('./payment-methods').canonical(part)));
+  const methodParts = /^(?:cash|upi|(?:(?:credit|debit) )?card)\b/i.test(question.trim())
+    ? splitParts(question)
+    : [];
+  const methodList =
+    methodParts.length >= 2 &&
+    methodParts.every((part) =>
+      ['Cash', 'Card', 'Upi'].includes(require('./payment-methods').canonical(part))
+    );
   const splitReply =
     /^(?:equally|evenly)[.!]?$/i.test(question.trim()) ||
     (/^(?:[₹0-9]|rs\.?\s|inr\s|cash\s|(?:debit |credit )?card\s|upi\s)/i.test(question.trim()) &&
