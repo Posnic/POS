@@ -74,16 +74,22 @@ module.exports=async function saleTools(page,{origin,db}){
         assert.ok(layout.inputs[0].width>=230);
         if(width<768){
             const toggle='#sale-browse-toggle';
+            const start=await page.$eval(toggle,b=>b.getBoundingClientRect().left);
             await page.focus(toggle);
             await page.keyboard.press('Enter');
             await page.waitForSelector('#defaultTabJustified',{visible:true,timeout:4000});
             assert.equal(await page.$eval(toggle,b=>b.getAttribute('aria-expanded')),'true');
+            assert.ok(await page.$eval(toggle,(b,x)=>Math.abs(b.getBoundingClientRect().left-x)<2,start));
+            assert.ok(await page.$$eval('#defaultTabJustified .nav-link',links=>links.every(el=>{
+                const r=el.getBoundingClientRect();
+                return !r.width || (r.left>=0 && r.right<=innerWidth+1 && r.height>=44);
+            })));
             await snap('browse-'+width);
             await page.click(toggle);
             await page.waitForSelector('#defaultTabJustified',{hidden:true,timeout:4000});
             assert.equal(Number(await page.$eval('#sales_new_grand_total',el=>el.innerText)),40);
         }
-        if(width===768 || desktop){
+        if(width<=768 || desktop){
             await page.click('#sales_new_item_name');
             // Type enough characters without Enter to exercise the scanner threshold.
             await page.keyboard.type('Croiss');
