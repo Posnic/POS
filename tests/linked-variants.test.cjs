@@ -121,3 +121,58 @@ test('5000 sparse combinations and bounded requests', () => {
   assert.equal(valid(many).length, 5000);
   assert.throws(() => run([...many, rows[0]]), /5000/);
 });
+test('protected prices stay unchanged while other fields can change', () => {
+  const held = { ...db[0], selling_price_hold_until: new Date(Date.now() + 60000) };
+  const row = exportRow(held, held);
+  invalid([{ ...row, selling_price: '70' }], [held], /kept for a set period/);
+  assert.deepEqual(valid([{ ...row, mrp_price: '80' }], [held])[0].patch, { mrp_price: 80 });
+});
+
+test('CSV roundtrip keeps custom axes, literal identifiers and unrelated families separate', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(
+    require.resolve('../frontend/static/script/js/modules/js/linked-variants.js'),
+    'utf8',
+  );
+  const codec = Function(
+    'window',
+    source.replace('P.linkedVariants = { open };', 'P.linkedVariants = { matrix, csv, mapped };') +
+      ';return window.PosnicPro.linkedVariants;',
+  )({ PosnicPro: {} });
+  const core = fs.readFileSync(
+    require.resolve('../frontend/static/script/js/core/PosnicPro.js'),
+    'utf8',
+  );
+  const start = core.indexOf('parseImportCsv: function (input)');
+  const parse = Function(
+    'return ({' +
+      core.slice(start, core.indexOf('    importTableFile:', start)) +
+      '}).parseImportCsv',
+  )();
+  const items = [
+    ...db,
+    {
+      ...db[0],
+      _id: '3',
+      itemid: '+00034',
+      barcode_id: '@012',
+      variant_axis: 'TAILLE / Material',
+      variant_value: 'Fine / Satin',
+      variant_group_id: 'b',
+      variant_attributes: undefined,
+    },
+  ];
+  const table = codec.matrix(
+    items.map((item) => exportRow(item, item === items[2] ? item : items[0])),
+  );
+  const doc = codec.csv(table);
+  assert.ok(!doc.includes('"+00034"'));
+  const [header, ...records] = parse(doc);
+  const mapping = header.map((h) =>
+    h.startsWith('attr:') ? { field: 'attribute', axis: h.slice(5) } : { field: h },
+  );
+  assert.deepEqual(
+    valid(codec.mapped(records, mapping), items).map((o) => o.kind),
+    ['skip', 'skip', 'skip'],
+  );
+});

@@ -14,7 +14,9 @@ const fields = [
   'barcodes',
   ...prices,
   'available_quantity',
+  'linked_pending_history',
   'track_inventory',
+  'selling_price_hold_until',
   'variant_group_id',
   'variant_parent_name',
   'variant_axis',
@@ -66,13 +68,92 @@ function preview(op) {
   return { row, sku, product, value, kind, changes };
 }
 
+// The pending record is part of the same single-document write as its stock
+// change. A later sale cannot change the balances or actor used to replay it.
+function historyFor(op, context, branch, date) {
+  if (op.kind === 'link') return null;
+  const { existing, patch } = op;
+  const event = {
+    id: new ObjectId(),
+    date,
+    branch: context.branchId,
+    name: existing?.name ?? patch.name,
+    actor: context.loggedUserId || null,
+    username: context.loggedUserName || 'System',
+    before: {},
+    after: {},
+    ids: {},
+  };
+  if (existing) {
+    for (const field of [...prices, 'barcode_id']) {
+      if (patch[field] === undefined) continue;
+      event.before[field] = existing[field] ?? null;
+      event.after[field] = patch[field];
+      event.ids[field] = new ObjectId();
+    }
+  }
+  if (!existing || patch.available_quantity !== undefined) {
+    const stock = patch.available_quantity ?? 0;
+    const opening = existing ? Number(existing.available_quantity || 0) : stock;
+    const code = patch.barcode_id ?? existing?.barcode_id ?? '';
+    event.stock = {
+      operationId: event.id,
+      stocklog: branch.stock_management_log !== false,
+      branch_id: context.branchId,
+      item_barcode_id: code,
+      item_name: event.name,
+      item_quantity: String(stock),
+      process: existing ? 'Edit Item' : 'Add Item',
+      reference: code,
+      date,
+      action: 'Add',
+      opening_balance: String(opening),
+      closing_balance: String(stock),
+      count: String(stock - opening),
+      changed_by_userid: event.actor,
+      changed_by: event.username,
+    };
+  }
+  return event;
+}
+
+async function flushHistory(repo, collection, filter, context, id, event) {
+  if (event.stock) {
+    const result = await new StockLogs().createStockLog({ ...event.stock, view_item_id: id });
+    if (!result?.status) throw new Error('Stock history pending');
+  }
+  if (Object.keys(event.after).length) {
+    await repo.logItemChanges(
+      { _id: id, name: event.name, branch_id: event.branch },
+      event.before,
+      event.after,
+      {
+        ...context,
+        loggedUserId: event.actor,
+        loggedUserName: event.username,
+        linkedHistory: event,
+      },
+      'Import'
+    );
+  }
+  // Never acknowledge a newer event that replaced the one we just flushed.
+  await collection.updateOne(
+    { ...filter, _id: id, 'linked_pending_history.id': event.id },
+    { $unset: { linked_pending_history: '' } }
+  );
+}
+
 async function applyRow(repo, collection, filter, context, branch, op, groupId) {
   const { existing, kind, patch } = op;
   const now = new Date();
+  const event = historyFor(op, context, branch, now);
   if (kind === 'insert') {
-    const saved = await repo._upsertItem({ ...patch, variant_group_id: groupId }, '', context);
+    const saved = await repo._upsertItem({ ...patch, variant_group_id: groupId }, '', {
+      ...context,
+      pendingHistory: event,
+    });
     if (saved?.status !== true) throw new Error(saved?.message || 'Item creation failed');
-    return;
+    return { id: new ObjectId(saved.data.id), event };
   }
   // Only write the fields explicitly changed. Compare against the same item
   // and branch snapshot used in preview, including concurrent stock changes.
@@ -81,40 +162,22 @@ async function applyRow(repo, collection, filter, context, branch, op, groupId) 
   );
   const update = {
     ...patch,
+    ...(event ? { linked_pending_history: event } : {}),
     updated_date: now,
     updated_by: context.loggedUserName,
     updated_by_id: context.loggedUserId,
   };
   if (kind === 'link') update.variant_group_id = groupId;
+  const conditions = [filter];
+  if (patch.selling_price !== undefined) {
+    conditions.push(require('../utils/selling-price-hold').writable(patch.selling_price));
+  }
   const saved = await collection.updateOne(
-    { ...filter, _id: existing._id, ...expected },
+    { $and: conditions, _id: existing._id, ...expected },
     { $set: update }
   );
   if (saved.matchedCount !== 1) throw new Error('Item changed. Preview again.');
-  if (patch.available_quantity !== undefined) {
-    const opening = Number(existing.available_quantity || 0);
-    const stock = patch.available_quantity;
-    const code = patch.barcode_id ?? existing.barcode_id;
-    const logged = await new StockLogs().createStockLog({
-      stocklog: branch.stock_management_log !== false,
-      branch_id: context.branchId,
-      view_item_id: existing._id,
-      item_barcode_id: code,
-      item_name: existing.name,
-      item_quantity: String(stock),
-      process: 'Edit Item',
-      reference: code,
-      date: now,
-      action: 'Add',
-      opening_balance: String(opening),
-      closing_balance: String(stock),
-      count: String(stock - opening),
-      changed_by_userid: context.loggedUserId,
-      changed_by: context.loggedUserName,
-    });
-    if (!logged?.status) throw new Error('Stock changed but the history entry needs review.');
-  }
-  await repo.logItemChanges(existing, existing, patch, context, 'Import');
+  return { id: existing._id, event };
 }
 
 async function execute(repo, body, ctx) {
@@ -132,8 +195,41 @@ async function execute(repo, body, ctx) {
   ).findOne({ _id: branchId, license: licenseId });
   if (!branch) throw new Error('Select an active branch.');
   const items = await collection.find(filter, { projection }).sort({ _id: 1 }).toArray();
+  if (body.mode === 'repair') {
+    const pending = items.filter(
+      (i) =>
+        i.linked_pending_history &&
+        String(i.linked_pending_history.branch) === String(branchId) &&
+        String(i.branch_id) === String(branchId)
+    );
+    let repaired = 0;
+    for (const item of pending) {
+      try {
+        await flushHistory(
+          repo,
+          collection,
+          filter,
+          context,
+          item._id,
+          item.linked_pending_history
+        );
+        repaired++;
+      } catch {
+        break;
+      }
+    }
+    return { repaired, pending: pending.length - repaired };
+  }
   if (body.mode === 'export') return exportItems(items, body.item_id);
   if (!['preview', 'apply'].includes(body.mode)) throw new Error('Choose preview or apply.');
+  const pending = items.filter(
+    (i) => i.linked_pending_history && String(i.linked_pending_history.branch) === String(branchId)
+  );
+  if (pending.length)
+    return {
+      pending: pending.length,
+      errors: [{ row: '—', message: 'Finish pending history before applying more changes.' }],
+    };
   if (branch.catalogue_apply_all_branches === true)
     throw new Error('Linked imports require a branch without automatic catalogue sharing.');
   const limit = await repo.checkPlan('items', 'import', ctx.user);
@@ -165,8 +261,33 @@ async function execute(repo, body, ctx) {
   try {
     for (const op of writes) {
       try {
-        await applyRow(repo, collection, filter, context, branch, op, ids.get(op.anchor));
+        const { id, event } = await applyRow(
+          repo,
+          collection,
+          filter,
+          context,
+          branch,
+          op,
+          ids.get(op.anchor)
+        );
         applied.push(op.row);
+        if (event) {
+          try {
+            await flushHistory(repo, collection, filter, context, id, event);
+          } catch {
+            return {
+              applied,
+              pending: 1,
+              errors: [
+                {
+                  row: op.row,
+                  message:
+                    'Item saved. History pending. Finish history without changing stock again.',
+                },
+              ],
+            };
+          }
+        }
       } catch (e) {
         return {
           applied,
@@ -183,6 +304,6 @@ async function execute(repo, body, ctx) {
 }
 
 module.exports = (repo, body, ctx) =>
-  body.mode === 'apply'
+  ['apply', 'repair'].includes(body.mode)
     ? withWriteLock(ctx, () => execute(repo, body, ctx))
     : execute(repo, body, ctx);

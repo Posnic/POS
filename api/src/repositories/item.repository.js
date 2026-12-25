@@ -553,7 +553,7 @@ class ItemRepository extends BaseModel {
    * view reads.
    */
   async logItemChanges(itemRef, oldDoc = {}, newDoc = {}, context = {}, process = 'Edit') {
-    await require('../services/catalogue-sharing').automatic([itemRef._id]);
+    if (!context.linkedHistory) await require('../services/catalogue-sharing').automatic([itemRef._id]);
     const textVal = (v) => (v === undefined || v === null ? '' : String(v).trim());
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -573,7 +573,7 @@ class ItemRepository extends BaseModel {
     if (!changes.length) return 0;
 
     const db = await BaseModel.getDb();
-    const now = new Date();
+    const now = context.linkedHistory?.date || new Date();
     const rows = changes.map((c) => ({
       item_id: itemRef._id,
       item_name: itemRef.name || oldDoc.name || newDoc.name || '',
@@ -591,7 +591,15 @@ class ItemRepository extends BaseModel {
       updated_date: now,
       license: BaseModel.license || null,
     }));
-    await db.collection('price_history').insertMany(rows);
+    if (context.linkedHistory) {
+      for (const row of rows) {
+        const id = context.linkedHistory.ids[row.field];
+        if (!id) throw new Error('Missing price history reference');
+        await db.collection('price_history').updateOne(
+          { _id: id }, { $setOnInsert: { ...row, license: context.licenseId } }, { upsert: true }
+        );
+      }
+    } else await db.collection('price_history').insertMany(rows);
     return rows.length;
   }
 
@@ -2354,6 +2362,7 @@ class ItemRepository extends BaseModel {
         // Insert new item
         const insertData = {
           ...updateData,
+          ...(context.pendingHistory ? { linked_pending_history: context.pendingHistory } : {}),
           created_date: now,
           created_by: loggedUserName || 'System',
           created_by_id: loggedUserId || null,
@@ -2381,7 +2390,7 @@ class ItemRepository extends BaseModel {
         // log when track_inventory is true; stock_management_log only controls
         // whether opening/closing balances are numeric vs 'N/A'. Do not gate
         // on branch stock_management here.
-        if (insertData.track_inventory === true) {
+        if (insertData.track_inventory === true && !context.pendingHistory) {
           const stockLogsRepository = new StockLogsRepository();
           const count = 0;
 

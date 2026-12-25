@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const priceHold = require('./selling-price-hold');
 const { codes } = require('./item-barcodes');
 
 const prices = ['selling_price', 'company_price', 'mrp_price'];
@@ -79,6 +80,7 @@ function snapshot(item) {
     item.barcode_id,
     item.barcodes,
     ...prices.map((k) => item[k]),
+    item.selling_price_hold_until,
     item.available_quantity,
     item.track_inventory,
     String(item.variant_group_id || ''),
@@ -279,6 +281,7 @@ function plan(rows, items, scope) {
         Object.assign(patch, identity);
         group.link = true;
       } else if (action === 'update' && Object.keys(patch).length) {
+        requireValid(!priceHold.active(existing, patch.selling_price), priceHold.message);
         requireValid(
           !text(input.version) || input.version === digest(snapshot(existing)),
           'Item changed since export'

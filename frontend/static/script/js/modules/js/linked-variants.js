@@ -60,14 +60,17 @@
     ],
   ];
   function matrix(rows) {
-    const axes = new Set();
-    rows.forEach((row) => row.attributes.forEach((pair) => axes.add(pair.axis)));
-    const headers = columns.concat(Array.from(axes, (axis) => 'attr:' + axis));
+    const axes = new Map();
+    const key = (axis) => axis.normalize('NFC').toLowerCase();
+    rows.forEach((row) => row.attributes.forEach((pair) => axes.set(key(pair.axis), pair.axis)));
+    const headers = columns.concat(Array.from(axes.values(), (axis) => 'attr:' + axis));
     return [
       headers,
       ...rows.map((row) => {
-        const attr = new Map(row.attributes.map((pair) => [pair.axis, pair.value]));
-        return columns.map((k) => row[k] ?? '').concat(Array.from(axes, (a) => attr.get(a) ?? ''));
+        const attr = new Map(row.attributes.map((pair) => [key(pair.axis), pair.value]));
+        return columns
+          .map((k) => row[k] ?? '')
+          .concat(Array.from(axes.keys(), (a) => attr.get(a) ?? ''));
       }),
     ];
   }
@@ -203,7 +206,7 @@
       P.request(
         { url: 'items/linkedVariants', method: 'POST', data: JSON.stringify(body) },
         finish,
-        () => finish(null),
+        (xhr) => finish(xhr?.responseJSON),
       );
     }
     let collect;
@@ -227,6 +230,22 @@
     }
     function errors(data) {
       if (!data.errors.length) return false;
+      if (data.pending)
+        button(
+          result,
+          'Finish pending history',
+          () => {
+            reset();
+            request({ mode: 'repair' }, (info) => {
+              status.textContent =
+                info.repaired +
+                ' history entries completed. ' +
+                info.pending +
+                ' pending. Preview again to continue.';
+            });
+          },
+          true,
+        );
       status.textContent =
         (data.applied ? data.applied.length + ' confirmed. ' : 'Nothing applied. ') +
         data.errors.length +
