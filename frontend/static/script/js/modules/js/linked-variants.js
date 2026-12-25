@@ -313,8 +313,9 @@
         (data.applied
           ? P.i18n
               .t('lang_lv__count_confirmed', '{count} confirmed.')
-              .replace('{count}', data.applied.length) + ' '
+              .replace('{count}', data.applied.length)
           : P.i18n.t('lang_lv_nothing_applied', 'Nothing applied.')) +
+        ' ' +
         P.i18n
           .t('lang_lv_issues_to_review_count', 'Issues to review {count}')
           .replace('{count}', data.errors.length);

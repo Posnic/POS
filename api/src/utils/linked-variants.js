@@ -210,6 +210,7 @@ function plan(rows, items, scope, categories = new Map()) {
     seenCodes = new Map(),
     groups = new Map(),
     byFamily = new Map();
+  const invalidGroups = new Set();
   const errors = [],
     operations = [];
   const error = (row, message) => errors.push({ row, message });
@@ -405,10 +406,15 @@ function plan(rows, items, scope, categories = new Map()) {
       if (key(sku) === anchor) group.hasAnchor = true;
       operations.push({ row, kind, anchor, sku, existing, patch, product, value });
     } catch (e) {
+      if (typeof input?.group_sku === 'string' || typeof input?.group_sku === 'number')
+        invalidGroups.add(key(input.group_sku));
       error(row, e.message);
     }
   });
   for (const g of groups.values()) {
+    // A row error may have excluded the anchor or the second member.
+    // Do not direct the user to change a valid sibling as a result.
+    if (invalidGroups.has(g.anchor)) continue;
     if (!g.gid && (!g.hasAnchor || (g.parent ? !g.link || !g.adds : g.adds < 2)))
       error(
         g.first,
