@@ -4714,9 +4714,12 @@ $(function () {
     }
     // A report can stay open while receipts change. Verify each currency
     // independently and save only after the last page agrees with the report.
+    function salesExportChanged(){
+        throw Error(i18n.t('lang_assist_sales_export_changed',
+            'Sales changed or the download is incomplete. Run the sales report again.'));
+    }
     function salesExportCheck(expected) {
-        const changed = () => { throw Error(i18n.t('lang_assist_sales_export_changed',
-            'Sales changed or the download is incomplete. Run the sales report again.')); };
+        const changed=salesExportChanged;
         const totals = new Map();
         if (expected != null) {
             if (!Array.isArray(expected)) changed();
@@ -4750,7 +4753,7 @@ $(function () {
 
     async function exportPaymentDetails(report,current){
         const scope=report.scope,parts=['\uFEFF',csvRow(['Receipt','Currency','Payment method','Amount'])];
-        const changed=()=>{throw Error(i18n.t('lang_assist_sales_export_changed','Sales changed. Run the report again.'));};
+        const changed=salesExportChanged;
         const balances=new Map();
         const key=(code,method)=>JSON.stringify([code,method.trim().toLowerCase()]);
         const units=(amount,digits)=>{
