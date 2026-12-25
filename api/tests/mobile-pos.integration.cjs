@@ -2886,20 +2886,34 @@ test('a mobile receipt keeps the paid currency and precision after the branch ch
     branches.updateOne(scope, { $set: { currency_value: [{ currency_text: code }] } });
   try {
     await setCurrency('EUR');
-    const grant = await mobile.bootstrap(req);
+    const grant = (await call('/mobile/v1/bootstrap')).data;
     assert.equal(grant.shop.currency, 'EUR');
     const paid = sale({
       receipt: 'QA-currency',
       currency: grant.shop.currency,
       snapshotVersion: grant.shop.snapshotVersion,
     });
-    const actor = { ...req, body: { sale: paid, idempotencyKey: paid.id } };
-    const ack = await mobile.ingest(actor);
+    const submit = async () => {
+      const result = await call('/mobile/v1/sales', { sale: paid, idempotencyKey: paid.id });
+      assert.equal(result.status, 200);
+      return result.data;
+    };
+    const ack = await submit();
     const movements = await db.collection('stocklogs').countDocuments();
     await setCurrency('USD');
-    assert.equal((await mobile.bootstrap(req)).shop.currency, 'USD');
-    const replay = await mobile.ingest(actor);
+    assert.equal((await call('/mobile/v1/bootstrap')).data.shop.currency, 'USD');
+    const replay = await submit();
     assert.equal(replay.serverId, ack.serverId);
+    const history = await call('/mobile/v1/receipts?q=' + encodeURIComponent(paid.receipt));
+    assert.equal(history.status, 200);
+    assert.equal(history.data.receipts.length, 1);
+    const [saved] = history.data.receipts;
+    assert.equal(saved.id, paid.id);
+    assert.equal(saved.currency, 'EUR');
+    assert.equal(saved.total, paid.total);
+    assert.equal(saved.received, paid.payment.received);
+    assert.equal(saved.change, paid.payment.change);
+    assert.equal((await call('/mobile/v1/receipts', undefined, null)).status, 401);
     const receipt = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
     assert.equal(receipt.currencyCode, 'EUR');
     assert.equal(receipt.currencyDigits, 2);
