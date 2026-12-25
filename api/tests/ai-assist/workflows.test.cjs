@@ -33297,6 +33297,22 @@ test('original bill request opens a two-product checkout basket without assuming
   if (process.env.ASSIST_BILL_BASKET) fs.writeFileSync(process.env.ASSIST_BILL_BASKET,JSON.stringify({instruction,reply,cart},null,2));
 });
 
+test('checkout preview resolves known package aliases without selecting another selling unit',async()=>{
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const units=['packet','box','bottle','can','bag','pack'];
+  for(const [index,unit] of units.entries()){
+    const name='Snack '+String.fromCharCode(65+index);
+    const id=await item('PK'+index,{name,selling_price:17,unit:unit.toUpperCase()});
+    await item('WEIGHT'+index,{name,selling_price:99,unit:'kg'});
+    for(const alias of [unit,unit==='box'?'boxes':unit+'s']){
+      const preview=await post('checkout/preview',{lines_text:'2 x '+alias+' of '+name});
+      assert.deepEqual(preview.payload.lines.map(l=>[l.item_id,l.qty,l.unit_price]),[[String(id),2,17]]);
+    }
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('an unsubmitted checkout supplies exact quantities to tax, availability and shortage questions',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
