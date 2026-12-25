@@ -456,6 +456,61 @@ class CouponService {
     }
   }
 
+  // Only a confirmed unpaid cancellation can release an online allocation.
+  // The sale, usage counter and ledger must move together, including on retry.
+  async cancelUnpaidOrder(db, order, change) {
+    const license = new ObjectId(String(order.license));
+    const branch_id = new ObjectId(String(order.branch_id));
+    const coupon_id = new ObjectId(String(order.coupon_id));
+    const sale_id = new ObjectId(String(order._id));
+    const session = db.client.startSession();
+    try {
+      return await session.withTransaction(
+        async () => {
+          const cancelled = await db.collection('sales').updateOne(
+            {
+              _id: sale_id,
+              license,
+              branch_id,
+              coupon_id,
+              payment_status: 'Unpaid',
+              transaction_id: '',
+              captain_payment_plan: { $exists: false },
+              payment_correction_pending: { $exists: false },
+              // This field is the remaining balance. A partial balance needs review.
+              payment_pending: { $in: [null, 0, Number(order.sales_total)] },
+              paid_amount: { $in: [null, 0] },
+              updated_date: order.updated_date ?? null,
+            },
+            { ...change, $unset: { single_use_coupon: '' } },
+            { session }
+          );
+          if (!cancelled.modifiedCount) return cancelled;
+          const record = await db
+            .collection('coupon_redemptions')
+            .updateOne(
+              { license, branch_id, coupon_id, sale_id, voided: false },
+              { $set: { voided: true, voided_date: new Date() } },
+              { session }
+            );
+          if (record.modifiedCount !== 1) throw new Error('Coupon unavailable');
+          const usage = await db
+            .collection('coupons')
+            .updateOne(
+              { _id: coupon_id, license, times_used: { $gt: 0 } },
+              { $inc: { times_used: -1 }, $set: { updated_date: new Date() } },
+              { session }
+            );
+          if (usage.modifiedCount !== 1) throw new Error('Coupon unavailable');
+          return cancelled;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+      );
+    } finally {
+      await session.endSession();
+    }
+  }
+
   /**
    * Record a coupon redemption against a committed sale and bump the coupon's
    * usage counter. Idempotent per sale, so a retry cannot count a coupon twice.

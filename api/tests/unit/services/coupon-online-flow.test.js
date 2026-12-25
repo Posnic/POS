@@ -55,12 +55,27 @@ test('online checkout saves the capped total once and leaves the ordinary basket
       coupon_code: 'QA25',
       idempotencyKey: 'qa-first-order',
     };
-    const placed = await orders.createOnlineOrder(basket);
+    const [placed, concurrent] = await Promise.all([
+      orders.createOnlineOrder(structuredClone(basket)),
+      orders.createOnlineOrder(structuredClone(basket)),
+    ]);
+    expect(concurrent.status).toBe(true);
+    expect(placed.data).toMatchObject({ total: 80, discount: 20 });
+    expect(concurrent.data).toMatchObject({ total: 80, discount: 20 });
+    expect(concurrent.data.sale_id).toEqual(placed.data.sale_id);
     if (!placed.status) throw Error(placed.message);
     const sale = await db.collection('sales').findOne({ license, branch_id });
     expect(sale).toMatchObject({ sales_total: 80, coupon_discount: 20 });
     const retry = await orders.createOnlineOrder(basket);
     expect(retry.status).toBe(true);
+    expect(retry.data.total).toBe(80);
+    const changed = await orders.createOnlineOrder({
+      ...basket,
+      items: [{ item_id: String(item), item_quantity: 2 }],
+    });
+    expect(changed.status).toBe(false);
+    expect(changed.data.state).toBe('coupon_refused');
+    expect((await db.collection('sales').findOne({ _id: sale._id })).sales_total).toBe(80);
     const next = await orders.createOnlineOrder({ ...basket, idempotencyKey: 'qa-second-order' });
     expect(next.status).toBe(false);
     expect(next.data.state).toBe('coupon_refused');
@@ -76,6 +91,40 @@ test('online checkout saves the capped total once and leaves the ordinary basket
     expect(
       await db.collection('coupon_redemptions').countDocuments({ sale_id: sale._id, discount: 20 })
     ).toBe(1);
+    expect((await db.collection('coupons').findOne()).times_used).toBe(1);
+
+    const sales = db.collection('sales');
+    await sales.updateOne(
+      { _id: sale._id },
+      { $set: { transaction_id: 'qa-awaiting-confirmation' } }
+    );
+    expect((await orders.cancelCustomerOrder(sale)).status).toBe(false);
+    expect((await db.collection('coupons').findOne()).times_used).toBe(1);
+    const pending = await sales.findOne({ _id: sale._id });
+    const review = await orders.cancelCustomerOrder(pending);
+    expect(review.data.requested).toBe(true);
+    const held = await sales.findOne({ _id: sale._id });
+    expect(held.cancel_requested).toBe(true);
+    expect((await orders.cancelCustomerOrder(held, { alreadyKnown: true })).status).toBe(false);
+    expect((await sales.findOne({ _id: sale._id })).payment_status).toBe('Unpaid');
+    expect((await db.collection('coupons').findOne()).times_used).toBe(1);
+    await sales.updateOne({ _id: sale._id }, { $set: { transaction_id: '', payment_pending: 80 } });
+    const confirmed = await sales.findOne({ _id: sale._id });
+    const cancelled = await Promise.all([
+      orders.cancelCustomerOrder(confirmed, { alreadyKnown: true }),
+      orders.cancelCustomerOrder(confirmed, { alreadyKnown: true }),
+    ]);
+    expect(cancelled.filter((outcome) => outcome.status)).toHaveLength(1);
+    expect((await sales.findOne({ _id: sale._id })).payment_status).toBe('Cancelled');
+    expect((await db.collection('coupons').findOne()).times_used).toBe(0);
+    expect(
+      await db.collection('coupon_redemptions').countDocuments({ sale_id: sale._id, voided: true })
+    ).toBe(1);
+    const replacement = await orders.createOnlineOrder({
+      ...basket,
+      idempotencyKey: 'qa-replacement',
+    });
+    expect(replacement.status).toBe(true);
     expect((await db.collection('coupons').findOne()).times_used).toBe(1);
   } finally {
     jest.restoreAllMocks();

@@ -2832,6 +2832,9 @@
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],
+  "Review the payment before cancelling this order.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
   ],

@@ -9314,6 +9314,69 @@ class SalesRepository {
         : { 'online_ordering.store_id': branch };
       if (BaseModel.license) branchSelector.license = BaseModel.license;
       const branchDoc = await branchCollection.findOne(branchSelector);
+      const wantedCoupon = String(coupon_code || '').trim();
+      // Compare the original pricing inputs, before the server enriches the lines.
+      // Transport metadata can change when a client reconnects.
+      const requestDigest = wantedCoupon
+        ? require('node:crypto')
+            .createHash('sha256')
+            .update(
+              JSON.stringify(
+                {
+                  code: wantedCoupon.toUpperCase(),
+                  items,
+                  order,
+                  dine_type,
+                  sale_method,
+                  venue,
+                  unit,
+                  destination,
+                  table,
+                  kiosk_table_id,
+                  kiosk_table_no,
+                  person_count,
+                  kiosk_discount_amount,
+                  note,
+                  customer_id: data.customer_id,
+                  customerMobile,
+                  customer_name,
+                  customer_address,
+                },
+                (_, value) => {
+                  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+                  return Object.fromEntries(
+                    Object.keys(value)
+                      .sort()
+                      .map((key) => [key, value[key]])
+                  );
+                }
+              )
+            )
+            .digest('hex')
+        : null;
+      const retryAnswer = (saved) => {
+        if (wantedCoupon || saved.coupon_code || saved.coupon_id) {
+          if (
+            !requestDigest ||
+            saved.coupon_request_digest !== requestDigest ||
+            !branchDoc ||
+            String(saved.branch_id) !== String(branchDoc._id) ||
+            String(saved.license) !== String(branchDoc.license)
+          ) {
+            return {
+              status: false,
+              data: { state: 'coupon_refused', code: wantedCoupon },
+              message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+            };
+          }
+        }
+        return this._duplicateOrderAnswer(saved);
+      };
+      const previousOrder = () =>
+        db.collection('sales').findOne({
+          idempotency_key: String(idempotencyKey),
+          ...(BaseModel.license ? { license: BaseModel.license } : {}),
+        });
 
       /*
        * The same order, sent twice, is one order.
@@ -9331,11 +9394,8 @@ class SalesRepository {
        */
       if (idempotencyKey) {
         await this._ensureIdempotencyIndex(db);
-        const already = await db.collection('sales').findOne({
-          idempotency_key: String(idempotencyKey),
-          ...(BaseModel.license ? { license: BaseModel.license } : {}),
-        });
-        if (already) return this._duplicateOrderAnswer(already);
+        const already = await previousOrder();
+        if (already) return retryAnswer(already);
       }
 
       if (!branchDoc) {
@@ -9589,7 +9649,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
       }
       if (runsTableService && wantsTable) {
@@ -9718,13 +9778,16 @@ class SalesRepository {
        */
       let couponDiscount = 0;
       let couponUsed = null;
-      const wantedCoupon = String(coupon_code || '').trim();
       if (wantedCoupon) {
         const said = await coupons.validate(wantedCoupon, {
           billTotal: foodTotal,
           branchId: branchObjectId,
         });
         if (!said || said.valid !== true || !said.data) {
+          if (idempotencyKey) {
+            const saved = await previousOrder();
+            if (saved) return retryAnswer(saved);
+          }
           return {
             status: false,
             data: { state: 'coupon_refused', code: wantedCoupon },
@@ -10059,6 +10122,7 @@ class SalesRepository {
         coupon_id: couponUsed ? couponUsed.couponId : null,
         ...(couponUsed?.singleUseCoupon ? { single_use_coupon: couponUsed.singleUseCoupon } : {}),
         coupon_discount: couponDiscount,
+        ...(requestDigest ? { coupon_request_digest: requestDigest } : {}),
         extra_discount_type: 'price',
         discount_description: trustedCheckout === true ? kiosk_discount_description || '' : '',
         customer_phone: customerMobile || '',
@@ -10154,7 +10218,7 @@ class SalesRepository {
       }
       if (seatingClaim) {
         const previous = await seating.prepareOrder(db, seatingScope, seatingClaim, saleDocument);
-        if (previous) return this._duplicateOrderAnswer(previous);
+        if (previous) return retryAnswer(previous);
       }
       try {
         const insert = (session) =>
@@ -10175,7 +10239,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
         /*
          * TWO TAPS AT THE SAME INSTANT.
@@ -10191,12 +10255,9 @@ class SalesRepository {
          * time - the order the winner wrote is handed back as though this
          * request had created it. Same answer, one order.
          */
-        if (idempotencyKey && this.isDuplicateIdempotencyError(error)) {
-          const winner = await salesCollection.findOne({
-            idempotency_key: String(idempotencyKey),
-            ...(BaseModel.license ? { license: BaseModel.license } : {}),
-          });
-          if (winner) return this._duplicateOrderAnswer(winner);
+        if (idempotencyKey && (couponUsed || this.isDuplicateIdempotencyError(error))) {
+          const winner = await previousOrder();
+          if (winner) return retryAnswer(winner);
         }
         if (couponUsed) {
           return {
@@ -10273,7 +10334,7 @@ class SalesRepository {
           branch_name: branchName,
           items: saleItems,
           subtotal,
-          discount: round(itemDiscountTotal + discountAmt),
+          discount: saleDocument.discount,
           tax: totalTax + (roomCharge?.tax_amount || 0),
           ...(orderCharges.length ? { charges: orderCharges } : {}),
           delivery_fee: deliveryFee,
@@ -11035,6 +11096,7 @@ class SalesRepository {
         /* A person at the shop is deciding this right now, so it is not
            something the shop needs telling about afterwards. */
         const done = await this.cancelCustomerOrder(sale, { alreadyKnown: true });
+        if (sale.coupon_request_digest && !done.status) return done;
         await salesCollection.updateOne({ _id: { $eq: _id }, ...tenantFilter }, { $set: said });
         if (!done.status) return done;
         return {
@@ -13374,7 +13436,18 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const at = new Date();
     const result = await db.collection('sales').updateOne(
-      { _id: orderDoc._id },
+      {
+        _id: orderDoc._id,
+        ...(orderDoc.coupon_request_digest
+          ? {
+              license: orderDoc.license,
+              branch_id: orderDoc.branch_id,
+              payment_status: 'Unpaid',
+              cancel_requested: { $ne: true },
+              updated_date: orderDoc.updated_date ?? null,
+            }
+          : {}),
+      },
       {
         $set: {
           cancel_requested: true,
@@ -13426,6 +13499,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    // Leave uncertain settlement for the existing shop review workflow.
+    if (
+      orderDoc.coupon_request_digest &&
+      (orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        (orderDoc.payment_pending &&
+          Number(orderDoc.payment_pending) !== Number(orderDoc.sales_total)))
+    ) {
+      if (how.alreadyKnown || orderDoc.payment_status !== 'Unpaid') {
+        return {
+          status: false,
+          message: 'Review the payment before cancelling this order.',
+          data: null,
+        };
+      }
+      const asked = await this.requestCustomerCancel(orderDoc);
+      if (asked.status) asked.data.requested = true;
+      return asked;
+    }
     const at = new Date();
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
     const changes = lines
@@ -13449,39 +13541,43 @@ class SalesRepository {
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     if (changes.length) log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          sale_process: 'cancelled',
-          /*
-           * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
-           *
-           * Owner: "when i asked cancel, deskto didnt show anthing."
-           *
-           * Inside the window a customer's cancellation simply happens - no
-           * request, nothing to decide - and the only thing told about it
-           * was the PRINTER, over the desktop process bus. Nothing reached a
-           * screen: no badge, no chime, no row in the queue. The order left
-           * the floor silently, and it is the worse of the two cases,
-           * because the ticket printed the moment the order landed and
-           * somebody may already be cooking it.
-           *
-           * So it is stamped, and the queue carries it (pendingOnlineOrders)
-           * until a person has seen it. There is nothing here to approve;
-           * there is something to KNOW.
-           */
-          /* Only where the shop has not been part of it; see the note on
+    const cancellation = {
+      $set: {
+        sale_process: 'cancelled',
+        /*
+         * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
+         *
+         * Owner: "when i asked cancel, deskto didnt show anthing."
+         *
+         * Inside the window a customer's cancellation simply happens - no
+         * request, nothing to decide - and the only thing told about it
+         * was the PRINTER, over the desktop process bus. Nothing reached a
+         * screen: no badge, no chime, no row in the queue. The order left
+         * the floor silently, and it is the worse of the two cases,
+         * because the ticket printed the moment the order landed and
+         * somebody may already be cooking it.
+         *
+         * So it is stamped, and the queue carries it (pendingOnlineOrders)
+         * until a person has seen it. There is nothing here to approve;
+         * there is something to KNOW.
+         */
+        /* Only where the shop has not been part of it; see the note on
              this function's `alreadyKnown`. */
-          ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
-          payment_status: 'Cancelled',
-          payment_pending: 0,
-          changes: log,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
+        ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
+        payment_status: 'Cancelled',
+        payment_pending: 0,
+        changes: log,
+        updated_date: at,
+        updated_by: 'Customer',
+      },
+    };
+    const result =
+      orderDoc.coupon_request_digest && orderDoc.coupon_id
+        ? await coupons.cancelUnpaidOrder(db, orderDoc, cancellation)
+        : await salesCollection.updateOne(
+            { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+            cancellation
+          );
     if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
 
     notifyKotReady({
