@@ -1278,11 +1278,15 @@ PosnicPro.registers.writeRegisterWorksheet = function (remove) {
         if (response && response.type) PosnicPro.alert(response.type, response.message);
         else PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_open_unknown','Check the register status before trying again.'));
     }
-    PosnicPro.request({
-        method: remove ? 'DELETE' : 'POST', timeout: 20000,
-        url: remove ? 'registers/deleteCashDenomination' : 'registers/registerDenomsubmit',
-        data: JSON.stringify(remove ? {id: id} : {register_id: id, denomination_values: reg.denomRows})
-    }, finish, function () { finish(null); });
+    var request = remove ? {
+        method: 'DELETE', url: 'registers/deleteCashDenomination',
+        data: JSON.stringify({id: id})
+    } : {
+        method: 'POST', url: 'registers/registerDenomsubmit',
+        data: JSON.stringify({register_id: id, denomination_values: reg.denomRows})
+    };
+    request.timeout = 20000;
+    PosnicPro.request(request, finish, function () { finish(null); });
 };
 PosnicPro.registers.updateDenominationData = PosnicPro.registers.saveDenominationData;
 
