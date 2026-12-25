@@ -563,6 +563,12 @@ test('action discovery applies each current module permission to full and select
 test('earnings reports, saved answers and exports respect the active outlet session',async t=>{
   const auth={bearer:staffToken},sessions=db.collection('user_sessions');
   const users=db.collection('users'),question='Show net profit this year';
+  // Exercise the outlet clock regardless of the test runner's default zone.
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
   const start=require('moment-timezone').tz('Asia/Kolkata').startOf('year').valueOf();
   const span=Date.now()-start;
   const when=fraction=>new Date(start+Math.floor(span*fraction));
