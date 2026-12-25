@@ -114,6 +114,45 @@ async function resolveNames(db, scope, page, deadline) {
   }
 }
 
+const saleProjection = (customers = false) => ({
+  _id: 1,
+  ...(customers ? { customer_id: 1 } : {}),
+  license: 1,
+  branch_id: 1,
+  date: 1,
+  updated_date: 1,
+  sale_process: 1,
+  payment_status: 1,
+  sales_total: 1,
+  items_return_total: 1,
+  items_return: 1,
+  training: 1,
+  is_training: 1,
+  deleted: 1,
+  is_deleted: 1,
+  items: 1,
+  business_item_origin: 1,
+  return_refund_transactions: 1,
+  created_by: 1,
+  created_by_id: 1,
+  channel: 1,
+  'client.staff_id': 1,
+  'client.staff_name': 1,
+  user_id: 1,
+  user_name: 1,
+  'origin.actor_id': 1,
+  'origin.actor_name': 1,
+  sales_id: 1,
+  discount: 1,
+  sale_extra_discount: 1,
+  payment_pending: 1,
+  paid_amount: 1,
+  multi_payment: 1,
+  payment_mode: 1,
+  table_id: 1,
+  table_number: 1,
+  venue: 1,
+});
 /** One bounded indexed read, never N daily top-list merges or an unbounded scan. */
 async function readBusinessInsights(db, context, query, { now = Date.now } = {}) {
   if (!context.capabilities.includes('overview.read')) fail('access_denied', 403);
@@ -179,45 +218,7 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
       .find(filter, {
         hint,
         maxTimeMS: remaining,
-        projection: {
-          _id: 1,
-          ...(customers ? { customer_id: 1 } : {}),
-          license: 1,
-          branch_id: 1,
-          date: 1,
-          updated_date: 1,
-          sale_process: 1,
-          payment_status: 1,
-          sales_total: 1,
-          items_return_total: 1,
-          items_return: 1,
-          training: 1,
-          is_training: 1,
-          deleted: 1,
-          is_deleted: 1,
-          items: 1,
-          business_item_origin: 1,
-          return_refund_transactions: 1,
-          created_by: 1,
-          created_by_id: 1,
-          channel: 1,
-          'client.staff_id': 1,
-          'client.staff_name': 1,
-          user_id: 1,
-          user_name: 1,
-          'origin.actor_id': 1,
-          'origin.actor_name': 1,
-          sales_id: 1,
-          discount: 1,
-          sale_extra_discount: 1,
-          payment_pending: 1,
-          paid_amount: 1,
-          multi_payment: 1,
-          payment_mode: 1,
-          table_id: 1,
-          table_number: 1,
-          venue: 1,
-        },
+        projection: saleProjection(customers),
       })
       .batchSize(100)
       .limit(10001);
@@ -262,7 +263,8 @@ function summarizeInsights(
   range,
   checkedAt,
   deadline = Infinity,
-  customerOffset = null
+  customerOffset = null,
+  receipt = false
 ) {
   const within = (day) => (!range.from || day >= range.from) && day <= range.to;
   const config = { ...branch, license: context.businessId };
@@ -467,7 +469,7 @@ function summarizeInsights(
     // Both rankings are derived before truncation. Quantity comparison is only meaningful within one unit.
     const units = [...new Set(all.flatMap((i) => i.quantities.map((q) => q.unit)))].sort();
     result.items = {
-      bySales: all.sort(byItemSales).slice(0, 20),
+      bySales: all.sort(byItemSales).slice(0, receipt ? all.length : 20),
       byQuantity: units.slice(0, 16).map((unit) => ({
         unit,
         items: all
@@ -510,4 +512,4 @@ function summarizeInsights(
     fail('summary_unavailable', 503);
   return result;
 }
-module.exports = { readBusinessInsights, summarizeInsights };
+module.exports = { readBusinessInsights, summarizeInsights, saleProjection, validDate };
