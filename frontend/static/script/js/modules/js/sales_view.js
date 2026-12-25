@@ -761,7 +761,9 @@ PosnicPro.sales.view = {
                     saleExtraValueForReturn = absoluteSaleExtraDiscount;
                 }
 
+                var returnMoney = window.PosnicReceiptDesign.receiptMoney(response.data, PosnicPro.local.get('currencySign'));
                 PosnicPro.sales.extraDiscount = {
+                    returnMoney: returnMoney,
                     sales_total: baseSalesTotal,
                     sale_extra_discount: saleExtraValueForReturn,
                     extra_discount_type: extraDiscountType,
@@ -781,7 +783,7 @@ PosnicPro.sales.view = {
                     uiExtraDiscount = absoluteSaleExtraDiscount;
                 }
                 if (!isNaN(uiExtraDiscount) && uiExtraDiscount !== 0) {
-                    var uiExtraFormatted = Number(uiExtraDiscount).toFixed(2);
+                    var uiExtraFormatted = Number(uiExtraDiscount).toFixed(extraDiscountType === 'percent' ? 2 : returnMoney.digits);
                     $('#extraDisc').text(uiExtraFormatted);
                     $('#extraDisc').editable('setValue', uiExtraFormatted);
                 }
@@ -832,7 +834,6 @@ PosnicPro.sales.view = {
                     $('#sale_return_view_table').html('');
                     $('#sale_return_view_list').remove();
                     $('#sale_return_view_table').append('<div id="sale_return_view_list">');
-                    var returnMoney = window.PosnicReceiptDesign.receiptMoney(response.data, PosnicPro.local.get('currencySign'));
                     var currency = $('<span>').text(returnMoney.label).html();
                     var returnDigits = returnMoney.digits;
                     (response.data.items_return.length !== 0) ? $('#show-sale-already-return-table').show() : $('#show-sale-already-return-table').hide();

@@ -286,7 +286,24 @@ async function inspectReturnHistory(page, {db, capture}) {
     await capture('prior-return-'+code);
     const originalPrice = await page.$eval('td[name="addSalesLineItemPrice"]', el => el.firstChild.textContent.trim());
     assert.equal(originalPrice, price.toFixed(digits));
-    console.log('STATE prior return',code,price.toFixed(digits));
+    const choose = '[onclick*="qtyreturnDecrease(this.id,0)"]';
+    const pending = '#sales_return_items_table';
+    const lineTotal = pending + ' [id^="returnSalesLineTotal_"]';
+    const amount = async selector => page.$eval(selector, el => el.textContent.trim());
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await page.click(choose);
+        await page.waitForSelector(lineTotal, {visible:true,timeout:5000});
+        await page.$eval('#refund_grand_total',el=>el.scrollIntoView({block:'center'}));
+        await capture('pending-'+code);
+        for (const selector of [lineTotal, '#refund_subtotal', '#refund_grand_total']) {
+            assert.equal(await amount(selector),price.toFixed(digits),code+' '+selector);
+        }
+        assert.equal(await page.$eval('#refund_grand_total',el=>el.parentElement.querySelector('.display-currency').textContent),code);
+        await page.click(pending+' button[onclick*="removeReturnLineRowItems"]');
+        await page.waitForSelector(lineTotal, {hidden:true,timeout:5000});
+        assert.equal(await amount('#refund_grand_total'),(0).toFixed(digits));
+    }
+    console.log('STATE prior return and two refund preview/cancel cycles',code,price.toFixed(digits));
     assert.deepEqual(await sales.findOne({_id:sale._id}),before);
     assert.equal(history.split(code+' '+price.toFixed(digits)).length-1,4);
     assert.ok(!history.includes('JPY 500.00'));
