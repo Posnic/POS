@@ -1045,6 +1045,7 @@ class SettingModel extends BaseModel {
       }
 
       const country_state = {
+        checkout_currency_digits: require('../utils/currency').policy(updateData).currencyDigits,
         ...numberFormat,
         country: data.setting_country || '',
         state: data.setting_state || '',
