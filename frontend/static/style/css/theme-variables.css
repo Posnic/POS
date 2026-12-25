@@ -3820,13 +3820,13 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #items_view_hide { order:-1; width:100%; min-width:0; }
     #sales_new #items_view_hide .sales-search-toolbar { margin-bottom:6px; gap:6px; padding-inline:15px !important; }
     #sales_new .sales-search-toolbar #sales_new_item_name { flex:1 0 100%; min-width:0; }
-    #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 calc(100% - 106px); min-width:136px; }
-    #sales_new .sales-search-toolbar input::placeholder { color:var(--theme-text-primary); opacity:.76; }
+    #sales_new .sales-search-toolbar .sales-customer-entry { flex:1 1 calc(100% - 88px); min-width:136px; }
+    #sales_new :is(.sales-search-toolbar input,#sales_coupon_code)::placeholder { color:var(--theme-text-primary) !important; opacity:.76; }
     #sales_new #sales_customer_btn { flex-basis:44px; }
     #sales_new #items_view_hide :is(#quick_sale_btn,#camera_scan_btn,#qs-sale) { min-width:44px; min-height:44px; }
     #sales_new .sales-search-toolbar :is(#sales_new_item_name,#sales_new_customer_name,#sales_customer_btn) { height:44px; }
     #sales_new #sales_customer_search { min-width:0; width:min(286px, calc(100vw - 36px)); inset-inline-start:0; inset-inline-end:auto; }
-    #sales_new #sale-browse-toggle { display:inline-flex; flex:0 0 100px; justify-content:center; align-items:center; gap:4px; min-height:44px; padding-inline:6px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    #sales_new #sale-browse-toggle { display:inline-flex; flex:0 0 82px; justify-content:center; align-items:center; gap:4px; min-height:44px; padding-inline:4px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
     #sales_new #sale-browse-toggle[aria-expanded="true"] i { transform:rotate(180deg); }
     #sales_new #items_view_hide:has(#sale-browse-toggle[aria-expanded="false"])
         :is(#defaultTabJustified,#sales_new_productList,#sales_new_categoryList,#quick_sale_btn,#camera_scan_btn,#qs-sale) { display:none !important; }
@@ -3835,4 +3835,17 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #items_view_hide #defaultTabJustified .nav-link i { display:inline; }
     #sales_new #sales_table :is(th,td) { padding-inline:4px; }
     #sales_new :is(#sales_new_productList,#sales_new_categoryList) { max-height:36vh; overflow:auto; }
+}
+
+@media(max-width:575px) {
+    /* Reserve the first row for actions. The branch clock still runs for receipts. */
+    #sales_new .sale-header-time #time-format { display:none !important; }
+    #sales_new .sale-header-time { flex:0 0 auto; }
+    #sales_new .sale-header .sale-header-actions .btn { padding-inline:5px; }
+    #sales_new #sales_table :is(td,th) { padding-block:4px; }
+    #sales_new #sales_new_items_tbody .cart-qty { flex:0 0 46px; width:46px !important; min-width:46px; padding-inline:2px !important; }
+    #sales_new #sales_new_items_tbody .button_qty_check { min-width:44px; width:44px !important; min-height:44px; }
+    #sales_new #paymentdisplay > tbody > tr > td { padding-block:3px; }
+    #sales_new #sales_coupon_row > .mb-2 { margin-bottom:0 !important; }
+    #sales_new #sales_table .table { margin-bottom:4px; }
 }

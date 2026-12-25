@@ -73,6 +73,14 @@ module.exports=async function saleTools(page,{origin,db}){
         assert.ok(layout.inputs.every(input=>input.usable),JSON.stringify(layout));
         assert.ok(layout.inputs[0].width>=230);
         if(width<768){
+            const pay=await page.evaluate(()=>{
+                const button=[...document.querySelectorAll('#edit_style_button .btn-success-rgba')].find(b=>b.offsetWidth);
+                if(!button)return null;
+                const r=button.getBoundingClientRect();
+                return {bottom:r.bottom,visible:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+            });
+            console.log('STATE narrow Pay',width,pay);
+            assert.ok(pay?.visible);
             const toggle='#sale-browse-toggle';
             const start=await page.$eval(toggle,b=>b.getBoundingClientRect().left);
             await page.focus(toggle);
