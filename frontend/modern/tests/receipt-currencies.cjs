@@ -130,7 +130,9 @@ async function inspectSummary(page, capture) {
                         const visible = await page.$$eval(tabs, (links, index) => {
                             const link = links[index];
                             const rect = link.getBoundingClientRect();
-                            return document.activeElement === link && rect.left >= -1 && rect.right <= innerWidth + 1;
+                            const style = getComputedStyle(link);
+                            return document.activeElement === link && rect.left >= -1 && rect.right <= innerWidth + 1 &&
+                                style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2;
                         }, index);
                         assert.ok(visible, 'Report tab ' + index + ' must be focused and fully visible');
                         if (step > 0 && i === 2) await capture('narrow-report-focus');

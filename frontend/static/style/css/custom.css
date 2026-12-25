@@ -8447,8 +8447,8 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 .report-page-header > .report-quick-days:not(:empty) {margin:10px 0 0;}
 .report-page-header > .report-group-tabs {margin-top:12px;}
 .report-page-header .report-group-tabs .nav {flex-wrap:nowrap; overflow-x:auto; margin:0;}
-.report-page-header .report-group-tabs .nav-link:focus-visible {
-    outline: 2px solid currentColor;
+.report-page-header .report-group-tabs .nav-link:focus {
+    outline: 2px solid currentColor !important;
     outline-offset: -3px;
 }
 .report-page-header .report-group-tabs .nav-link {white-space:nowrap;}
