@@ -49,6 +49,12 @@
 
   var ACTIONS = [
     {
+      name: 'Catalog Display', nameKey: 'lang_customersearch_title', group: 'Inventory',
+      keywords: 'catalogue customer product search price lookup browse products',
+      visible: () => aclCan('plan', 'read'),
+      run: () => window.open('customersearch.html', '_blank', 'noopener'),
+    },
+    {
       name: 'Keyboard sales',
       group: 'Sales',
       keywords: 'keyboard till quick new sale touch modern cash barcode',
