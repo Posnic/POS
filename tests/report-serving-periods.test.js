@@ -43,6 +43,29 @@ test('detailed, quick and summary reports and exports send the selected period',
  w.PosnicPro.salesummaryreport.summaryreportTable();
  assert.equal(calls.length,5); for(const {p} of calls) assert.equal(p.data.serving_period,'lunch'); w.close();
 });
+test('initializing a branch on another report never requests sales or refreshes late periods', () => {
+ const {w,$}=setup();
+ $('body').append('<div id="salereport_new"><select class="sale_branch_value"></select></div>');
+ const report=$('#salereport_new')[0];
+ let active=false, loads=0, refreshes=0;
+ report.getClientRects=()=>active?[{}]:[];
+ w.eval(read('frontend/static/script/js/modules/js/report_sales.js'));
+ const app=w.PosnicPro.salereport;
+ app.loadPeriods=()=>{loads++;};
+ app.saleTableTabClick=()=>{refreshes++;};
+ const change=()=>$('.sale_branch_value').trigger('change');
+ change();
+ assert.equal(loads,0);
+ active=true;
+ change();
+ app.refreshPeriod();
+ assert.equal(loads,1);
+ assert.equal(refreshes,1);
+ active=false;
+ app.refreshPeriod();
+ assert.equal(refreshes,1);
+ w.close();
+});
 test('day end selection feeds the existing view and PDF period parameters', () => {
  const {w,$,calls}=setup(); $('body').append('<div id="daily-meal-filter"><select id="daily-serving-period"></select><small id="daily-period-hint"></small></div><input id="dailysale_branch_value" value="branch-a"><div id="daily-meal-custom"></div>');
  const src=read('frontend/static/script/js/modules/js/report_dailysales.js'); w.eval(src.slice(0,src.indexOf('  showDataTablePage: function'))+'};');

@@ -1103,6 +1103,8 @@
 ["post","/sales/voiceIntent","post_sales_voiceIntent"],
 ["get","/sales/keyboard-preview","get_sales_keyboard_preview"],
 ["post","/sales/keyboard-preview","post_sales_keyboard_preview"],
+["post","/sales/keyboard-return-review","post_sales_keyboard_return_review"],
+["post","/sales/keyboard-return","post_sales_keyboard_return"],
 ["get","/sales/payment-correction/{id}","get_sales_payment_correction_id"],
 ["post","/sales/payment-correction/{id}","post_sales_payment_correction_id"],
 ["post","/sales/business-decisions","post_sales_business_decisions"],

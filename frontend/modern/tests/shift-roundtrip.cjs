@@ -1,0 +1,509 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function verifyShift(page, { origin, db }) {
+    assert.ok(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
+    assert.equal(new URL(page.url()).origin, origin);
+    const registers = db.collection('cashregister');
+    const sales = db.collection('sales');
+    assert.equal(await registers.countDocuments(), 0);
+    assert.equal(await sales.countDocuments(), 0);
+    const press = key => page.keyboard.press(key);
+    const capture = async name => {
+        if (process.env.BOARD) await page.screenshot({ path: process.env.BOARD + '/' + name + '.png' });
+    };
+    const watch = path => page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() !== 'OPTIONS');
+    const physical = '000000000000000000000703';
+    const picker = '#choose_register_model + .select2 .select2-selection';
+    const search = '.register-picker-list .select2-search__field';
+    const results = '.register-picker-list .select2-results__option[aria-selected]';
+    const browse = async () => {
+        await page.focus(picker);
+        await press('Enter');
+        await page.waitForSelector(search + ':focus');
+    };
+    await page.waitForSelector(picker);
+    if (process.argv.includes('--many-registers')) {
+        await browse();
+        assert.equal(await page.$$eval(results, options => options.length), 13);
+        await page.keyboard.type('uNTeR 70');
+        await page.waitForFunction(sel => document.querySelectorAll(sel).length === 9, {}, results);
+        await press('ArrowDown');
+        await press('Escape');
+        await page.waitForSelector(picker + ':focus');
+        assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('701')));
+        await page.tap(picker);
+        await page.waitForSelector(search + ':focus');
+        await page.keyboard.type('704');
+        await page.click(results);
+        assert.ok(await page.$eval('#choose_register_model', el => el.value.endsWith('704')));
+        await browse();
+        await page.keyboard.type('ter 70');
+        const highlighted = '.register-picker-list .select2-results__option--highlighted';
+        const counter = () => page.$eval(highlighted, el => el.textContent);
+        await page.waitForFunction(sel => document.querySelectorAll(sel).length === 9, {}, results);
+        const start = await counter();
+        assert.ok(['Counter 701', 'Counter 704'].includes(start));
+        if (start === 'Counter 701') {
+            await press('ArrowDown');
+            assert.equal(await counter(), 'Counter 702');
+            await press('ArrowDown');
+        } else {
+            await press('ArrowUp');
+        }
+        assert.equal(await counter(), 'Counter 703');
+        // Reproduce the desktop repaint with a stationary pointer on the first row.
+        await page.$eval(results, el => el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+        await capture('picker-filter');
+        assert.equal(await counter(), 'Counter 703');
+        await press('Enter');
+    } else {
+        await browse();
+        await press('Enter');
+    }
+    await page.waitForSelector(picker + ':focus');
+    assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
+    await press('Tab');
+    await page.waitForSelector('#opening_float:focus');
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
+    const initialFloat = process.argv.includes('--local-float') ?
+        (process.argv.includes('--arabic-float') ? '١٠٠٫٠٠' : '100,00') : '100';
+    await page.keyboard.type(initialFloat);
+    if (process.argv.includes('--refresh-picker')) {
+        const refresh = '#registerselect_form .register-refresh';
+        const branches = db.collection('branches');
+        const extra = {register_id: '000000000000000000000704', register_name: 'Counter 704'};
+        await branches.updateOne({branch_name:'Test Bakery'}, {$push:{register:{$each:[extra],$position:0}}});
+        await page.click(refresh);
+        await page.waitForFunction(() => document.querySelector('#choose_register_model').options.length === 2);
+        assert.equal(await page.$eval('#choose_register_model', el => el.value), physical);
+        assert.equal(await page.$eval('#opening_float', el => el.value), initialFloat);
+        assert.equal(await registers.countDocuments(), 0);
+        await branches.updateOne({branch_name:'Test Bakery'}, {$pull:{register:{register_id:extra.register_id}}});
+        await page.focus('#opening_float');
+        console.log('STATE signed-in refresh kept counter 703 and float 100 after reorder without opening');
+    }
+    await press('Tab');
+    await page.waitForSelector('#open_register_log:focus');
+    await capture('float');
+    if (process.argv.includes('--lost-open')) {
+        // Let the real write finish, then discard just the first reply at the UI boundary.
+        await page.evaluate(() => {
+            const request = PosnicPro.request;
+            window.openAttempts = [];
+            // Test repeat keys while the first write is pending, even on fast local databases.
+            const repeatSent = new Promise(resolve => { window.releaseOpenReply = resolve; });
+            PosnicPro.request = function (params, done, fail) {
+                if (params.url !== 'registers/registerAdd') return request.apply(this, arguments);
+                window.openAttempts.push(JSON.parse(params.data));
+                if (window.openAttempts.length !== 1) return request.apply(this, arguments);
+                return request.call(this, params, response => {
+                    window.openSaved = response.type === 'success';
+                    repeatSent.then(() => fail({status:0}));
+                }, fail);
+            };
+        });
+        await press('Enter');
+        await press('Enter');
+        await page.evaluate(() => window.releaseOpenReply());
+        await page.waitForSelector('#registerselect_form .register-refresh:focus');
+        assert.ok(await page.evaluate(() => window.openSaved));
+        assert.equal(await registers.countDocuments(), 1);
+        const savedId = String((await registers.findOne())._id);
+        assert.ok(await page.$eval('#open_register_log', el => el.disabled));
+        await page.evaluate(() => PosnicPro.users.loginregisterSelectFormSubmit());
+        assert.equal(await page.evaluate(() => window.openAttempts.length), 1);
+        await capture('lost-open');
+        await press('Enter');
+        await page.waitForFunction(() => document.querySelector('#choose_register_model option:checked')?.dataset.session);
+        assert.equal(await page.$eval('#choose_register_model option:checked', el => el.dataset.session), savedId);
+        assert.equal(await page.$eval('#open_register_log', el => el.textContent.trim()), 'Resume');
+        assert.ok(await page.$eval('#opening_float', el => !el.getClientRects().length));
+        assert.equal(await page.evaluate(() => window.openAttempts.length), 1);
+        await page.waitForSelector(picker + ':focus');
+        await press('Tab');
+        await page.waitForSelector('#open_register_log:focus');
+        await capture('resume-recovered');
+        console.log('STATE dropped saved reply, repeat Enter blocked, Refresh offered the same session with no new float');
+    }
+    const opening = watch('/registers/registerAdd');
+    await press('Enter');
+    const opened = await opening;
+    assert.equal(opened.status(), 200);
+    if (process.argv.includes('--lost-open')) {
+        const sent = JSON.parse(opened.request().postData());
+        assert.equal(sent.resume_session_id, String((await registers.findOne())._id));
+        assert.equal(sent.opening_float, 0);
+        assert.equal(await registers.countDocuments(), 1);
+    }
+    await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
+    const sessionId = await page.evaluate(() => localStorage.getItem('cash_register_id'));
+    const shift = await registers.findOne();
+    assert.equal(shift.register_status, 'Opened');
+    assert.equal(Number(shift.opening_float), 100);
+    assert.equal(String(shift._id), sessionId);
+    console.log('STATE opened float 100');
+    if (process.argv.includes('--replica-shift')) {
+        // Model the disconnected copy with matching cached cashier and device.
+        const copy = { ...shift, _syncMeta: { src: 'remote', at: new Date() } };
+        await registers.replaceOne({ _id: shift._id }, copy);
+        const rejected = watch('/sales/keyboard-preview');
+        await page.goto(origin + '/public/keyboard-sale.html');
+        const response = await rejected;
+        assert.equal(response.status(), 409);
+        assert.equal((await response.json()).code, 'REGISTER_REQUIRED');
+        await page.waitForSelector('.sale-recovery a:focus');
+        await press('Enter');
+        await page.waitForSelector('#salesRegisterModal.show #sales_choose_register_model', { visible:true });
+        const option = '#sales_choose_register_model option[value="' + physical + '"]';
+        await page.waitForSelector(option);
+        assert.ok(await page.$eval(option, el => el.dataset.inuse === '1' && el.dataset.mine === '' && !el.dataset.session));
+        assert.ok(await page.$eval('#salesRegisterModal .modal-footer button', el => el.disabled));
+        assert.ok(await page.$eval('#sales_opening_float', el => !el.getClientRects().length));
+        if (process.argv.includes('--refresh-picker')) {
+            const combo = '#sales_choose_register_model + .select2 .select2-selection';
+            const refresh = '#salesRegisterModal .register-refresh';
+            await page.waitForSelector(combo + ':focus');
+            await page.setViewport({width:320,height:568});
+            await capture('occupied-small');
+            const usable = await page.$eval(refresh, el => {
+                const r = el.getBoundingClientRect();
+                return r.left >= 0 && r.right <= innerWidth && r.height >= 44 &&
+                    el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+            });
+            assert.ok(usable);
+            await press('Tab');
+            await page.waitForSelector(refresh + ':focus');
+            await page.setOfflineMode(true);
+            try {
+                await press('Enter');
+                await page.waitForFunction(() => document.querySelector('#salesRegisterModal .register-inuse-note')
+                    .textContent.includes('Refresh failed'));
+                assert.ok(await page.$eval('#sales_open_register', el => el.disabled));
+                await capture('refresh-unavailable');
+            } finally {
+                await page.setOfflineMode(false);
+            }
+            assert.equal(await page.$eval(refresh, el => document.activeElement === el), true);
+            await db.collection('branches').updateOne({branch_name:'Test Bakery'}, {$push:{register:{
+                register_id:'000000000000000000000704', register_name:'Counter 704'
+            }}});
+            await press('Enter');
+            await page.waitForSelector(combo + ':focus');
+            assert.equal(await page.$eval('#sales_choose_register_model', el => el.value), physical);
+            assert.ok(await page.$eval('#sales_open_register', el => el.disabled));
+            await press('Enter');
+            await page.waitForSelector(search + ':focus');
+            await page.keyboard.type('704');
+            await press('Enter');
+            await page.waitForSelector('#sales_opening_float', {visible:true});
+            assert.equal(await page.$eval('#sales_open_register', el => el.disabled), false);
+            assert.equal(await registers.countDocuments(), 1);
+            assert.equal(await sales.countDocuments(), 0);
+            await capture('available-small');
+            await page.setViewport({width:1366,height:768});
+            await capture('available');
+            if (process.argv.includes('--sales-register-open')) {
+                let writes = 0;
+                page.on('request', req => {
+                    if (new URL(req.url()).pathname === '/registers/registerAdd' && req.method() === 'POST') writes++;
+                });
+                const typeOpening = async value => {
+                    await page.focus('#sales_opening_float');
+                    await page.keyboard.down('Control');
+                    await press('a');
+                    await page.keyboard.up('Control');
+                    await page.keyboard.type(value);
+                    assert.equal(await page.$eval('#sales_opening_float', el => el.value), value);
+                    await press('Tab');
+                };
+                if (process.argv.includes('--local-float')) {
+                    await typeOpening('-35');
+                    await press('Enter');
+                    await page.waitForSelector('#sales_opening_float[aria-invalid="true"]:focus');
+                    assert.equal(writes, 0);
+                    await typeOpening('35.555');
+                    const rejected = watch('/registers/registerAdd');
+                    await press('Enter');
+                    assert.equal((await rejected).status(), 400);
+                    await page.waitForSelector('#sales_opening_float[aria-invalid="true"]:focus');
+                    assert.equal(await registers.countDocuments(), 1);
+                    assert.equal(writes, 1);
+                    console.log('STATE rejected negative locally and excess precision on server, no new shift');
+                    assert.ok(await page.$eval('#sales_opening_float_error', el =>
+                        el.offsetHeight > 0 && parseFloat(getComputedStyle(el).fontSize) >= 14 && el.textContent.includes('2')));
+                    assert.equal(await page.$('.jq-toast-single.jq-icon-error'), null);
+                    await capture('float-invalid');
+                    writes = 0;
+                    await typeOpening(process.argv.includes('--arabic-float') ? '٣٥٫٥٠' : '35,50');
+                } else await typeOpening('35');
+                await page.waitForSelector('#sales_open_register:focus');
+                const confirmed = watch('/registers/registerAdd');
+                await press('Enter');
+                await press('Enter');
+                assert.equal((await confirmed).status(), 200);
+                await page.waitForSelector('#salesRegisterModal', {hidden:true});
+                const second = await registers.findOne({ _id: { $ne: shift._id } });
+                assert.ok(second);
+                assert.equal(String(second.register_id), '000000000000000000000704');
+                assert.equal(Number(second.opening_float), process.argv.includes('--local-float') ? 35.5 : 35);
+                assert.equal(await page.evaluate(() => localStorage.getItem('cash_register_id')), String(second._id));
+                assert.equal(await registers.countDocuments(), 2);
+                assert.deepEqual(await registers.findOne({ _id: shift._id }), copy);
+                assert.equal(writes, 1);
+                assert.equal(await sales.countDocuments(), 0);
+                console.log('STATE double Enter opened 704 once, 703 unchanged and no orders. Float',second.opening_float);
+                return;
+            }
+            console.log('STATE closed-network failure, retry, read-only selection, another register available, no writes');
+        }
+        await page.goto(origin + '/public/dashboard.html#/registers');
+        const rows = '#register_overview_body tr';
+        await page.waitForFunction(selector => document.querySelector(selector)?.textContent.includes('Read only'), {}, rows);
+        const actions = await page.$$eval(rows, all => all.map(row =>
+            [row.cells[1].textContent, !!row.querySelector('.register-open-btn')]));
+        const expected = [['Counter 703', false]];
+        if (process.argv.includes('--refresh-picker')) expected.push(['Counter 704', true]);
+        assert.deepEqual(actions, expected);
+        assert.ok(await page.$eval('#register_cloeButton', el => el.disabled || !el.offsetWidth));
+        const label = await page.$eval(rows + ' .register-replica', el => {
+            const style = getComputedStyle(el);
+            const light = value => {
+                const rgb = value.match(/\d+/g).slice(0,3).map(Number).map(n => n/255)
+                    .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
+                return rgb[0]*.2126 + rgb[1]*.7152 + rgb[2]*.0722;
+            };
+            const a=light(style.color), b=light(style.backgroundColor);
+            return {contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05), size:parseFloat(style.fontSize)};
+        });
+        console.log('STATE read only label', label);
+        assert.ok(label.contrast>=4.5 && label.size>=14);
+        await capture('replica-shift');
+        assert.deepEqual(await registers.findOne(), copy);
+        assert.equal(await sales.countDocuments(), 0);
+        assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+        console.log('STATE mirrored shift read only, checkout rejected, no resume, no postings');
+        return;
+    }
+    const preview = watch('/sales/keyboard-preview');
+    await page.goto(origin + '/public/keyboard-sale.html');
+    const session = await (await preview).json();
+    assert.equal(String(session.registerId), sessionId);
+    await page.waitForSelector('#product-query:focus');
+    if (session.salesTeamEnabled) {
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await press('Enter');
+        await page.waitForFunction(() => document.querySelector('.seller-trigger')?.textContent.includes('Meena'));
+    }
+    await page.keyboard.type('Cro');
+    await press('Enter');
+    await page.waitForSelector('#kb-save:enabled');
+    await capture('shift-sale');
+    const payment = watch('/sales');
+    await page.keyboard.down('Shift');
+    await press('F9');
+    await page.keyboard.up('Shift');
+    assert.equal((await (await payment).json()).type, 'success');
+    await page.waitForSelector('.lines:empty');
+    assert.equal(await sales.countDocuments(), 1);
+    assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+    const sale = await sales.findOne();
+    assert.equal(String(sale.cashregister_id), sessionId);
+    console.log('STATE posted one sale to opened register');
+    await page.goto(origin + '/public/dashboard.html#/registers');
+    await page.waitForSelector('#counted_cash_amount', { visible: true, timeout: 60000 });
+    assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');
+    await capture('tally');
+    assert.equal(Number(await page.$eval('#expected_cash_amount', el => el.textContent)), 140);
+    for (const asset of ['clear.png', 'loading.gif']) {
+        await page.evaluate(async file => {
+            const image = new Image();
+            image.src = 'img/' + file;
+            await image.decode();
+        }, asset);
+    }
+    const note = value => '#register_render_amount input[data-face="' + value + '"]';
+    await page.focus(note(100));
+    await page.keyboard.type('1');
+    await page.focus(note(10));
+    await page.keyboard.type('3');
+    await press('ArrowUp');
+    await press('-');
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '130.00');
+    await page.focus('#apply_register_count');
+    assert.ok(await page.$$eval('.register-note button:first-child bdi', notes =>
+        notes.length > 0 && notes.every(note => note.getClientRects().length === 1)));
+    await capture('worksheet');
+    await press('Enter');
+    await page.waitForSelector('.editable-input input:focus', { visible: true });
+    assert.equal(await page.$eval('.editable-input input:focus', el => Number(el.value)), 130);
+    assert.equal(await page.$eval('#close_cash_counted', el => el.textContent), '—');
+    let closes = 0;
+    page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/registers/registerClose') closes++;
+    });
+    await press('Enter');
+    await page.waitForFunction(() => document.querySelector('#close_cash_difference')?.textContent.endsWith('-10.00'));
+    await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
+    await page.focus('#register_cloeButton');
+    await press('Enter');
+    await page.waitForSelector('#register_close_reason:focus[aria-required="true"][aria-invalid="true"]');
+    await page.waitForSelector('#close_reason_required', { visible: true });
+    assert.equal(closes, 0);
+    assert.equal((await registers.findOne()).register_status, 'Opened');
+    await capture('shortage');
+    const recount = async () => {
+        await page.waitForSelector('#close_cash_edit:focus');
+        await press('Enter');
+        await page.waitForSelector('.editable-input input:focus', { visible: true });
+        assert.equal(await page.$eval('.editable-input input:focus', el => Number(el.value)), 130);
+    };
+    await page.keyboard.down('Shift');
+    await press('Tab');
+    await page.keyboard.up('Shift');
+    for (let attempt = 0; attempt < 4; attempt++) {
+        await recount();
+        await press('Escape');
+        await page.waitForSelector('#close_cash_edit:focus');
+        assert.equal(await page.$$eval('#payment_tally_tbody .editable-input input', els => els.length), 0);
+    }
+    await recount();
+    await page.keyboard.down('Control');
+    await press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.type('140');
+    await press('Enter');
+    await page.waitForFunction(() => document.querySelector('#diffrent_cash_amount')?.textContent === '0.00');
+    await page.waitForSelector('#close_cash_edit:focus');
+    await page.waitForSelector('#register_close_reason[aria-required="false"]:not([aria-invalid])');
+    await page.waitForSelector('#close_reason_required', { hidden: true });
+    console.log('STATE shortage blocked, Escape retained 130, keyboard recount returned focus');
+    await page.waitForSelector('#register_cloeButton:enabled', { visible: true });
+    await page.focus(note(10));
+    await press('+');
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '140.00');
+    const saveSheet = watch('/registers/registerDenomsubmit');
+    await page.focus('#saveDenominationBtn');
+    await press('Enter');
+    assert.equal((await (await saveSheet).json()).type, 'success');
+    await page.waitForSelector('#updateDenominationBtn:enabled', { visible:true });
+    const sheets = (await registers.findOne()).cashDenomDetail;
+    assert.equal(sheets.length, 1);
+    assert.equal(sheets[0][0][0].value, '4');
+    assert.equal(sheets[0][1][0].value, '1');
+    await page.reload({waitUntil:'domcontentloaded',timeout:120000});
+    await page.waitForSelector('#counted_cash_amount', { visible:true, timeout:120000 });
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent), '140.00');
+    assert.equal(await page.$eval(note(10), el => el.value), '4');
+    assert.equal(await page.$eval(note(100), el => el.value), '1');
+    assert.ok(await page.$eval('#updateDenominationBtn', button => button.closest('.register-note-actions') &&
+        button.getBoundingClientRect().height >= 44));
+    console.log('STATE worksheet applied for review, saved 4 x 10 and 1 x 100, reload retained 140');
+    const confirmed = (await registers.findOne()).countedAmount;
+    assert.ok(confirmed?.length);
+    async function activate(control, endpoint) {
+        const result = watch('/registers/' + endpoint);
+        await page.focus(control);
+        await press('Enter');
+        const response = await (await result).json();
+        assert.equal(response.type, 'success');
+        if (endpoint === 'registerDenomsubmit') assert.equal(response.message, 'Saved');
+    }
+    await page.focus(note(10));
+    await press('-');
+    await activate('#updateDenominationBtn','registerDenomsubmit');
+    await page.waitForSelector('#register_delete_sheet:enabled');
+    assert.equal((await registers.findOne()).cashDenomDetail[0][0][0].value,'3');
+    for (const cancel of [true,false]) {
+        await page.focus('#register_delete_sheet');
+        await press('Enter');
+        await page.waitForSelector('#register_delete_cancel:focus');
+        assert.equal(await page.$eval('#register_delete_amount', el => el.textContent), 'INR 130.00');
+        if (cancel) {
+            const dialog = await page.$eval('#register_delete_cancel', el => ({
+                focused: el.matches(':focus'), height: el.getBoundingClientRect().height,
+                outline: parseFloat(getComputedStyle(el).outlineWidth),
+                fade: el.closest('.modal').classList.contains('fade')
+            }));
+            console.log('STATE dialog bounds', JSON.stringify(dialog));
+            await capture('remove-sheet');
+            assert.ok(dialog.focused && !dialog.fade && dialog.height >= 44 && dialog.outline >= 2);
+            await press('Escape');
+            await page.waitForSelector('#register_delete_sheet:focus');
+            assert.equal((await registers.findOne()).cashDenomDetail.length,1);
+        } else {
+            await press('Tab');
+            await page.waitForSelector('#register_delete_confirm:focus');
+            await activate('#register_delete_confirm','deleteCashDenomination');
+        }
+    }
+    await page.waitForSelector('#register_render_amount input:focus');
+    const cleared = await registers.findOne();
+    assert.equal(cleared.cashDenomDetail.length,0);
+    assert.deepEqual(cleared.countedAmount,confirmed);
+    assert.equal(await page.$eval('#denomTotal', el => el.textContent),'0.00');
+    await page.focus(note(100));
+    await page.keyboard.type('1');
+    await page.focus(note(10));
+    await page.keyboard.type('4');
+    await activate('#saveDenominationBtn','registerDenomsubmit');
+    await page.waitForSelector('#updateDenominationBtn:enabled',{visible:true});
+    assert.equal((await registers.findOne()).cashDenomDetail.length,1);
+    console.log('STATE updated to 130, cancelled then removed worksheet, kept counted 140 and recreated once');
+    await page.focus('#register_cloeButton');
+    await page.waitForSelector('#close_cash_review', { visible: true });
+    const summary = await page.$$eval('#close_cash_review bdi', values => values.map(el => el.textContent));
+    assert.match(summary[0], /140[.]00$/);
+    assert.equal(summary[1], summary[0]);
+    assert.equal(summary[2], summary[0].replace(/140[.]00$/, '0.00'));
+    const button = await page.$eval('#register_cloeButton', el => {
+        const style = getComputedStyle(el);
+        function luminance(color) {
+            const [r,g,b] = color.match(/[0-9.]+/g).map(Number).slice(0,3).map(channel => {
+                const c = channel / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const bg = luminance(style.backgroundColor);
+        const fg = luminance(style.color);
+        return { focused: document.activeElement === el, height: el.getBoundingClientRect().height,
+            outline: parseFloat(style.outlineWidth), contrast: (Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05) };
+    });
+    console.log('STATE close button', JSON.stringify(button));
+    assert.ok(button.focused && button.height >= 44 && button.outline >= 2 && button.contrast >= 4.5);
+    const bounds = await page.evaluate(() => ({
+        width: innerWidth, height: innerHeight,
+        header: document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0,
+        title: document.querySelector('#register_note_currency').getBoundingClientRect().top,
+        close: document.querySelector('#register_cloeButton').getBoundingClientRect().bottom
+    }));
+    console.log('STATE close framing', JSON.stringify(bounds));
+    assert.ok(bounds.close <= bounds.height);
+    if (bounds.width >= 1200 && bounds.height >= 680) assert.ok(bounds.title >= bounds.header);
+    await capture('counted');
+    // Capture the report at the print boundary. Never invoke a native printer in QA.
+    await page.evaluate(() => {
+        PosnicPro.registers.printSummaryFrame = html => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            window.capturedShift = doc.body.textContent;
+        };
+    });
+    const closing = watch('/registers/registerClose');
+    await press('Enter');
+    assert.equal((await closing).status(), 200);
+    assert.equal(closes, 1);
+    await page.waitForFunction(id => window.capturedShift?.includes(id), {}, sessionId);
+    assert.ok(await page.evaluate(() => window.capturedShift.includes('Counter 703')));
+    console.log('STATE captured saved report for the same shift before printing');
+    assert.equal(await registers.countDocuments(), 1);
+    assert.equal((await registers.findOne()).register_status, 'Closed');
+    const blocked = watch('/sales/keyboard-preview');
+    await page.goto(origin + '/public/keyboard-sale.html');
+    assert.equal((await (await blocked).json()).code, 'REGISTER_REQUIRED');
+    await page.waitForSelector('.sale-recovery a:focus');
+    assert.equal(await sales.countDocuments(), 1);
+    assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+    console.log('STATE counted 140, closed and confirmed next sale blocked');
+};

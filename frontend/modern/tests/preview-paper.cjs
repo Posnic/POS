@@ -1,0 +1,60 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+
+module.exports=async function previewPaper(page,{db}){
+    assert.match(page.url(),/^http:\/\/(localhost|127\.0\.0\.1):\d+\//);
+    const folder=process.env.BOARD||process.env.RECEIPT_PDF_DIR;
+    const sales=db.collection('sales'),items=db.collection('items');
+    assert.equal(await sales.countDocuments(),0);
+    const sample=await items.findOne({name:'Croissant'});
+    delete sample._id;
+    const records=Array.from({length:24},(_,i)=>{
+        const code='8412000000'+String(i+1).padStart(3,'0');
+        const name='Roll-'+String(i+1).padStart(2,'0')+' · Café bakery selection';
+        return {...sample,name,item_name:name,itemid:code,barcodes:[code]};
+    });
+    await items.insertMany(records);
+    const key=name=>page.keyboard.press(name);
+    for(const row of records){
+        await page.focus('#product-query');
+        await page.keyboard.type(row.itemid);
+        await key('Enter');
+        await page.waitForFunction(item=>document.querySelector('#kb-save:enabled') &&
+            document.querySelector('#product-query').value==='' &&
+            document.querySelector('.lines').textContent.includes(item),{timeout:12000},row.name);
+    }
+    await key('F7');
+    await page.waitForSelector('.sandbox-receipt[open]',{visible:true,timeout:15000});
+    assert.equal(await sales.countDocuments(),1);
+    assert.equal((await sales.findOne({})).sales_total,960);
+    for(const width of [1366,320]){
+        await page.setViewport({width,height:width===320?568:768});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(await page.$eval('.sandbox-receipt',el=>{
+            const btn=el.querySelector('footer .primary');
+            return document.activeElement===btn && btn.getBoundingClientRect().bottom<=innerHeight &&
+                el.scrollWidth<=el.clientWidth && el.querySelector('section').scrollWidth<=el.querySelector('section').clientWidth;
+        }),true);
+        await page.screenshot({path:folder+'/paper-'+width+'.png'});
+    }
+    await page.focus('.sandbox-receipt section');
+    await key('End');
+    await page.waitForFunction(()=>{
+        const region=document.querySelector('.sandbox-receipt section');
+        return region.scrollTop>0 && region.scrollTop+region.clientHeight>=region.scrollHeight-1;
+    });
+    await page.emulateMediaType('print');
+    const metrics=await page.$eval('.sandbox-receipt',el=>({
+        clipped:[document.body,el,...el.querySelectorAll('*')].filter(n=>n.scrollHeight>n.clientHeight+1 &&
+            ['auto','scroll','hidden','clip'].includes(getComputedStyle(n).overflowY)).map(n=>n.tagName),
+        outline:getComputedStyle(el.querySelector('section')).outlineStyle,
+        showFooter:getComputedStyle(el.querySelector('footer')).display!=='none'
+    }));
+    console.log('STATE paper layout',JSON.stringify(metrics));
+    if(typeof page.pdf==='function')await page.pdf({path:folder+'/paper.pdf',format:'A5',printBackground:true});
+    await page.emulateMediaType('screen');
+    assert.deepEqual(metrics,{clipped:[],outline:'none',showFooter:false});
+    await key('Escape');
+    await page.waitForFunction(()=>document.activeElement.id==='product-query');
+    assert.equal(await sales.countDocuments(),1);
+};

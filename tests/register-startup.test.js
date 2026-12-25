@@ -83,6 +83,17 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
   return { context, state, indexed, shown, requests };
 }
 
+test('explicit sale recovery rechecks a stale module flag without opening a register', () => {
+  const screen = registerScreen({ moduleOn: false });
+  screen.context.window.location = { hash: '#/sales/new', search: '?checkRegister=1' };
+  screen.context.PosnicPro.sales.setSaleDefaults();
+  assert.equal(screen.requests.length, 1);
+  assert.equal(screen.requests[0].params.url, 'branches/userRegisterBranchSelect');
+  screen.requests[0].callback({ type: 'success', data: openRegister(true) });
+  assert.deepEqual(screen.shown, [['#salesRegisterModal', 'show']]);
+  assert.equal(screen.state.get('cash_register_id'), 'cached-session');
+});
+
 const openRegister = (resumeRequired) => ({
   open_register: { register_status: 'Opened', resume_required: resumeRequired,
     cash_register_id: 'server-session', register_id: 'register-1', register_name: 'Main' },
@@ -189,11 +200,28 @@ test('an immediate open response dismisses the real Bootstrap dialog and backdro
       request: (_, done) => done({ type: 'success', data: 'saved-shift' }),
       users: { registerMenuDetails() {} }, alert() {},
     };
+    const floats = users.slice(users.indexOf('    openingFloatError: function'), users.indexOf('    fillRegisterSelect: function'));
+    w.eval('Object.assign(PosnicPro.users, {' + floats + '});');
+    w.PosnicPro.i18n = { t: (_, text) => text };
     w.eval('PosnicPro.registers = {' + methods + 'renderOverview() {}}');
     const screen = w.PosnicPro.registers;
     screen._overviewRows = [{ register_id: 'till', register_name: 'Test' }];
     screen.promptOpen(0);
     assert.equal(w.document.querySelectorAll('.modal-backdrop').length, 1);
+    const field = w.$('#register_open_float');
+    for (const bad of ['-35', '12,345', '12,34.56', '12e2', ' ', '1 000', '12.']) {
+      field.val(bad).trigger('input');
+      screen.confirmOpen();
+      assert.equal(field.val(), bad);
+      assert.equal(field.attr('aria-invalid'), 'true');
+      assert.equal(w.document.activeElement, field[0]);
+      assert.equal(state.has('cash_register_id'), false);
+    }
+    for (const [raw, canonical] of [['12,50','12.50'], ['٣٥٫٥٠','35.50'], ['.5','0.5'], ['१२.५०','12.50']]) {
+      field.val(raw).trigger('input');
+      assert.equal(w.PosnicPro.users.readOpeningFloat(field), canonical);
+      assert.equal(field.attr('aria-invalid'), undefined);
+    }
     screen.confirmOpen();
     await new Promise((resolve) => w.setTimeout(resolve, 100));
     assert.equal(state.get('cash_register_id'), 'saved-shift');
@@ -252,4 +280,33 @@ test('login skips a disabled register even with an old open session', () => {
   assert.equal(screen.context.window.location,'dashboard.html#/dashboard');
   assert.equal(screen.state.get('cash_register_id'),'');
   assert.equal(screen.state.get('userRegisterStatus'),'Closed');
+});
+
+test('both register links respect the switch, preserve close-out and initialize once', () => {
+  const source = registers.slice(registers.indexOf('    canShowPane: function'), registers.indexOf('    paneInit: function'));
+  const settings = read('modules/js/settings.js');
+  const section = settings.match(/^    openSection: function[\s\S]*?^    },/m)[0];
+  const calls = [];
+  let enabled = false, status = 'Closed';
+  const context = { PosnicPro: {
+    shiftWidget: {_setting: () => enabled}, local: {get: () => status}
+  }, $: selector => ({
+    length: 1, is: () => true, hasClass: () => false, addClass() {}, removeClass() {},
+    css: () => !enabled && selector === '#v-pills-cashregister-tab' ? 'none' : 'block',
+    0: {click() { calls.push(selector); }}
+  }) };
+  vm.runInNewContext('PosnicPro.registers = {' + source + '};', context);
+  vm.runInNewContext('PosnicPro.settings = {' + section + 'restoreCoreTab() {}};', context);
+  for (const open of [context.PosnicPro.registers.showDataTablePage, () => context.PosnicPro.settings.openSection('cashregister')]) {
+    enabled = false;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-general-tab']);
+    status = 'Open';
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+    status = 'Closed';
+    enabled = true;
+    open();
+    assert.deepEqual(calls.splice(0), ['#v-pills-cashregister-tab']);
+  }
 });

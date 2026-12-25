@@ -313,24 +313,34 @@ test('a shift synced before disconnection publishes its offline journal and clos
     getCollection: (n) => edge.collection(n),
   });
   const thirdId = { _id: new ObjectId(third.data) };
+  // An imported shift is read-only, even if its source still looks open.
+  const imported = await edge.collection(collection).findOne(thirdId);
+  assert.ok(imported._syncMeta.src);
+  const resume = { ...open, lock_device_id: 'two', resume_session_id: third.data };
+  assert.equal((await other.registeraddInsert(resume)).statusCode, 409);
+  assert.deepEqual(await edge.collection(collection).findOne(thirdId), imported);
+
+  // A restored backup of the original local till can have legitimate unsent
+  // writes. Exercise that fork separately without changing the replica marker.
+  const offline = client.db('register_offline');
+  const offlineSync = syncClient.db(offline.databaseName);
+  await offline.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
+  await offline.collection(collection).insertOne(await source.collection(collection).findOne(thirdId));
+  const restored = new Register({
+    branchId,
+    licenseId: license,
+    user: { _id: user, usertype: 'cashier' },
+    getCollection: (n) => offline.collection(n),
+  });
   const control3 = { cash_register_id: third.data, lock_device_id: 'one' };
   assert.equal((await repo.registercloseUpdate(control3)).status, true);
   assert.equal(await push(), 1);
   const frozen = await cloud.collection(collection).findOne(thirdId);
   assert.equal(frozen.register_status, 'Closed');
+  assert.equal((await restored.registeraddInsert(resume)).status, true);
   assert.equal(
     (
-      await other.registeraddInsert({
-        ...open,
-        lock_device_id: 'two',
-        resume_session_id: third.data,
-      })
-    ).status,
-    true
-  );
-  assert.equal(
-    (
-      await other.registerInOutDetail({
+      await restored.registerInOutDetail({
         ...control3,
         lock_device_id: 'two',
         movement_id: 'offline-2-credit',
@@ -339,13 +349,18 @@ test('a shift synced before disconnection publishes its offline journal and clos
     ).status,
     true
   );
-  const unsent = await edge.collection(collection).findOne(thirdId);
+  const unsent = await offline.collection(collection).findOne(thirdId);
   assert.equal(unsent.cashInOutDetail.length, 1);
   await assert.rejects(
-    pushCollection(destination, new SyncState(destination), destinationConfig, collection),
+    pushCollection(offlineSync, new SyncState(offlineSync), destinationConfig, collection),
     (e) => e.status === 409
   );
-  await assert.rejects(pull(), { code: 'REGISTER_SYNC_CONFLICT' });
-  assert.deepEqual(await edge.collection(collection).findOne(thirdId), unsent);
+  await assert.rejects(
+    pullCollection(offlineSync, new SyncState(offlineSync), destinationConfig, collection),
+    { code: 'REGISTER_SYNC_CONFLICT' }
+  );
+  assert.deepEqual(await offline.collection(collection).findOne(thirdId), unsent);
   assert.deepEqual(await cloud.collection(collection).findOne(thirdId), frozen);
+  assert.equal(await pull(), 1);
+  assert.equal((await edge.collection(collection).findOne(thirdId)).register_status, 'Closed');
 });

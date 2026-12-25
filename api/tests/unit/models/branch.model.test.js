@@ -719,6 +719,39 @@ describe('BranchModel.getRegisterList', () => {
     expect((await list()).open_register).toBeNull();
   });
 
+  test.each(['remote', 'synthetic-device'])(
+    'shows an imported shift as occupied without offering resume (%s)',
+    async (src) => {
+      const regId = validObjId();
+      const user = { _id: validObjId(), license: validObjId(), usertype: 'owner' };
+      mockCollection.find = jest.fn(() => ({
+        toArray: async () => [
+          {
+            _id: validObjId(),
+            register_id: regId,
+            current_user_id: user._id,
+            lock_device_id: 'A',
+            _syncMeta: { src },
+          },
+        ],
+      }));
+      mockModel.findOne.mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue({ register: [{ register_id: regId, register_name: 'Main' }] }),
+      });
+      const { data } = await bm.getRegisterList(validId(), user, 'A');
+      expect(data.open_register).toBeNull();
+      expect(data.register_data[0]).toMatchObject({
+        in_use: true,
+        in_use_by_me: false,
+        read_only: true,
+      });
+      expect(data.register_data[0]).not.toHaveProperty('resume_session_id');
+      expect(data.register_data[0]).not.toHaveProperty('_syncMeta');
+    }
+  );
+
   test('includes open_register when user is provided and cashregister record exists', async () => {
     const cashRegId = validObjId();
     const regId = validObjId();

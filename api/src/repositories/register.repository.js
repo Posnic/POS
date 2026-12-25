@@ -1,3 +1,4 @@
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { policy, snapshot, toMinor, fromMinor } = require('../utils/currency');
 const {
   tally,
@@ -47,6 +48,7 @@ class RegisterRepository {
     const document = await collection.findOne({
       ...scope,
       _id: new ObjectId(registerId),
+      ...localRegister,
       register_status: REGISTER_STATUS.OPENED,
     });
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
@@ -86,6 +88,7 @@ class RegisterRepository {
           ...scope,
           _id: document._id,
           current_user_id: document.current_user_id ?? null,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           lock_device_id: document.lock_device_id ?? null,
         },
@@ -585,6 +588,8 @@ class RegisterRepository {
       )
         return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
+      if (isReplica(document))
+        return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -613,6 +618,7 @@ class RegisterRepository {
             register_id: registerId,
             branch_id: branchIdToSave,
             license: licenseToSave,
+            ...localRegister,
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: document.current_user_id ?? null,
             lock_device_id: document.lock_device_id ?? null,
@@ -690,9 +696,34 @@ class RegisterRepository {
       if (data.may_open === false)
         return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
       const { currencyCode, currencyDigits } = policy(branch);
-      const opening = Number(data.opening_float ?? 0);
-      if (!Number.isFinite(opening) || opening < 0)
-        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
+      // Opening cash is a physical count. Reject precision loss instead of
+      // rounding a different amount into the till's permanent opening balance.
+      const raw = data.opening_float ?? 0;
+      const text = String(raw).trim();
+      const invalid = {
+        status: false,
+        statusCode: 400,
+        message: ERROR_MESSAGES.NOT_VALID_INPUT,
+        data: { field: 'opening_float', digits: currencyDigits },
+      };
+      if (
+        !['number', 'string'].includes(typeof raw) ||
+        text.length > 32 ||
+        !/^(?:\d+|\d*\.\d+)$/.test(text)
+      )
+        return invalid;
+      const normalized = text.replace(/^\./, '0.');
+      const fraction = normalized.split('.')[1] || '';
+      if (fraction.length > currencyDigits && !/^0+\.0+$/.test(normalized)) return invalid;
+      const money = { currencyCode, currencyDigits };
+      let opening;
+      try {
+        const units = toMinor(normalized, money);
+        opening = fromMinor(units, money);
+        if (toMinor(opening, money) !== units) return invalid;
+      } catch {
+        return invalid;
+      }
       const registerCollectionData = {
         currencyCode,
         currencyDigits,
@@ -775,6 +806,7 @@ class RegisterRepository {
 
       const filter = {
         _id: new ObjectId(data.cash_register_id),
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         current_user_id: this.model.user?._id || BaseModel.loggedUser,
         lock_device_id: String(data.lock_device_id || 'unknown'),
@@ -1019,6 +1051,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
         });
         if (!session)
@@ -1214,6 +1247,7 @@ class RegisterRepository {
           _id: cashRegisterRowId,
           branch_id: branchIdToMatch,
           license: licenseToMatch,
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           'invoice_payment_locks.0': { $exists: false },
           'refund_locks.0': { $exists: false },
@@ -1269,6 +1303,7 @@ class RegisterRepository {
         {
           register_id: new ObjectId(id),
           ...this.reportScope(),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
         },
         {
@@ -1355,6 +1390,7 @@ class RegisterRepository {
   activeTillFilter(data) {
     const user = this.model.user?._id || BaseModel.loggedUser;
     return {
+      ...localRegister,
       register_status: REGISTER_STATUS.OPENED,
       current_user_id: typeof user === 'string' ? new ObjectId(user) : user,
       lock_device_id: String(data.lock_device_id || 'unknown'),
@@ -1698,55 +1734,47 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const registerId = new ObjectId(data.register_id);
 
-      // Remove existing denomination for this register
-      const pullResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $currentDate: { updated_date: true },
-          $pull: {
-            cashDenomDetail: {
-              remove_id: registerId,
-            },
-          },
-        }
-      );
-
-      // Convert denomination_values array to object with numeric keys
-      // Each denomination should be wrapped in an array for frontend compatibility
-      const denomObject = {};
-      if (Array.isArray(data.denomination_values)) {
-        data.denomination_values.forEach((item, index) => {
-          denomObject[index] = [item];
-        });
+      const branch = this.model.branchId || BaseModel.currentBranch;
+      const license = this.model.licenseId || BaseModel.license;
+      if (!branch || !license || !(this.model.user?._id || BaseModel.loggedUser)) {
+        return { status: false, statusCode: 403, message: ERROR_MESSAGES.UNAUTHORIZED };
+      }
+      if (!Array.isArray(data.denomination_values) || !data.denomination_values.length) {
+        return { status: false, statusCode: 400, message: ERROR_MESSAGES.NOT_VALID_INPUT };
       }
 
-      // Add new denomination data
-      const pushData = {
-        remove_id: registerId,
-        ...denomObject,
-      };
-
-      const pushResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $currentDate: { updated_date: true },
-          $push: {
-            cashDenomDetail: pushData,
+      // Keep the established nested format. Replace this shift's worksheet in one
+      // write so concurrent saves cannot append duplicates or leave a gap.
+      const cashfield = { remove_id: registerId };
+      data.denomination_values.forEach((item, index) => {
+        cashfield[index] = [item];
+      });
+      const result = await collection.updateOne(
+        { ...this.reportScope(), ...this.activeTillFilter(data), _id: registerId },
+        [
+          {
+            $set: {
+              // Raw MongoDB updates must move the branch sync cursor in the same write.
+              updated_date: '$$NOW',
+              cashDenomDetail: {
+                $concatArrays: [
+                  { $literal: [cashfield] },
+                  {
+                    $filter: {
+                      input: { $ifNull: ['$cashDenomDetail', []] },
+                      as: 'sheet',
+                      cond: {
+                        $not: [{ $in: ['$$sheet.remove_id', [registerId, String(registerId)]] }],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
           },
-        }
+        ]
       );
-
-      if (!pullResult.matchedCount || !pushResult.matchedCount) {
+      if (!result.matchedCount) {
         return {
           status: false,
           statusCode: 409,
@@ -1754,27 +1782,10 @@ class RegisterRepository {
           message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
         };
       }
-
-      // Get the updated denomination data
-      const filters = {
-        _id: registerId,
-      };
-
-      const denomList = await collection
-        .aggregate([{ $match: filters }, { $unwind: '$cashDenomDetail' }])
-        .toArray();
-
-      let denomData = {};
-      if (denomList.length > 0) {
-        denomData = {
-          cashfield: denomList[0].cashDenomDetail,
-        };
-      }
-
       return {
         status: true,
-        data: denomData,
-        message: 'Cash added successfully',
+        data: { cashfield },
+        message: 'Saved',
       };
     } catch (error) {
       console.error('Error in registerDenomsubmitModel:', error);
@@ -1868,7 +1879,7 @@ class RegisterRepository {
           $currentDate: { updated_date: true },
           $pull: {
             cashDenomDetail: {
-              remove_id: registerId,
+              remove_id: { $in: [registerId, String(registerId)] },
             },
           },
         }
@@ -1916,6 +1927,7 @@ class RegisterRepository {
       ...(registerId
         ? {
             _id: new ObjectId(registerId),
+            ...localRegister,
             register_status: REGISTER_STATUS.OPENED,
             current_user_id: userId,
             lock_device_id: String(deviceId || 'unknown'),
@@ -1994,7 +2006,11 @@ class RegisterRepository {
     const collection = await this.model.getCollection(
       session.register_status ? 'cashregister' : 'sales'
     );
-    const scope = { license: session.license, branch_id: session.branch_id };
+    const scope = {
+      ...(session.register_status ? localRegister : {}),
+      license: session.license,
+      branch_id: session.branch_id,
+    };
     await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
     await collection.updateOne(
       { ...scope, _id: session._id },
@@ -2026,6 +2042,7 @@ class RegisterRepository {
         ...(registerId
           ? {
               _id: new ObjectId(registerId),
+              ...localRegister,
               register_status: REGISTER_STATUS.OPENED,
               current_user_id: userId,
               lock_device_id: String(deviceId || 'unknown'),
@@ -2063,6 +2080,7 @@ class RegisterRepository {
         ...(registerId
           ? {
               _id: new ObjectId(registerId),
+              ...localRegister,
               register_status: REGISTER_STATUS.OPENED,
               current_user_id: userId,
               lock_device_id: String(deviceId || 'unknown'),
@@ -2114,7 +2132,7 @@ class RegisterRepository {
         _id: session._id,
         branch_id: session.branch_id,
         license: session.license,
-        ...(registered ? { register_status: REGISTER_STATUS.OPENED } : {}),
+        ...(registered ? { ...localRegister, register_status: REGISTER_STATUS.OPENED } : {}),
         'parked_checkout_locks.attempt': lock.attempt,
         ...(replace
           ? {
@@ -2214,6 +2232,7 @@ class RegisterRepository {
     const result = await collection.updateOne(
       {
         ...session,
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         current_user_id: userId,
         lock_device_id: String(deviceId || 'unknown'),
@@ -2243,6 +2262,7 @@ class RegisterRepository {
         _id: session._id,
         license: session.license,
         branch_id: session.branch_id,
+        ...localRegister,
         register_status: REGISTER_STATUS.OPENED,
         'checkout_locks.attempt': lock.attempt,
       },
@@ -2262,6 +2282,7 @@ class RegisterRepository {
           _id,
           license: licenseId,
           branch_id: new ObjectId(String(this.model.branchId || BaseModel.currentBranch)),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           ...(id
             ? { 'register_sales.sales_id': { $nin: ids }, 'register_sales.sale_id': { $nin: ids } }
@@ -2298,6 +2319,7 @@ class RegisterRepository {
           license: licenseId,
           ...(registerId ? { _id: new ObjectId(registerId) } : {}),
           ...(branchId ? { branch_id: branchId } : {}),
+          ...localRegister,
           register_status: REGISTER_STATUS.OPENED,
           register_sales: {
             $elemMatch: { $or: [{ sales_id: { $in: ids } }, { sale_id: { $in: ids } }] },
