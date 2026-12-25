@@ -10,7 +10,7 @@ const output = path.resolve(process.argv[2] || path.join(temporaryDirectory, 're
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 fs.writeFileSync(output, JSON.stringify({ running: true }));
-const child = spawn(require('electron'), [path.join(__dirname, 'receipt-document-proof.cjs'), output], {
+const child = spawn(require('electron'), [path.join(__dirname, 'receipt-document-proof.cjs'), output, '--user-data-dir=' + path.join(temporaryDirectory, 'profile')], {
   cwd: path.join(__dirname, '../..'), env, windowsHide: true, stdio: 'ignore',
 });
 let timedOut = false;

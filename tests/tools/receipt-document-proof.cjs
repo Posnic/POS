@@ -21,7 +21,7 @@ const method = vm.runInNewContext('({' + source.slice(at, source.indexOf('\n  as
   BrowserWindow, hardenPrintWindow, fitDocument, prepareDocument, setTimeout, console: proofConsole,
 });
 const waitAt = source.indexOf('  async _waitForPrintPage(');
-const waitForPage = vm.runInNewContext('({' + source.slice(waitAt, source.indexOf('\n  _sendPrintJob', waitAt)) + '})._waitForPrintPage', { setTimeout });
+const waitForPage = vm.runInNewContext('({' + source.slice(waitAt, source.indexOf('\n  async _sendPrintJob', waitAt)) + '})._waitForPrintPage', { setTimeout });
 app.whenReady().then(async () => {
   const server = http.createServer((req, res) => {
     if (req.url === '/wrong') { res.end('<p>Session expired</p>'); return; }
