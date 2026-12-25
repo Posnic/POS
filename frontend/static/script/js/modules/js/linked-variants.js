@@ -13,6 +13,9 @@
     'stock',
     'item_id',
     'version',
+    'category',
+    'sale_mode',
+    'unit',
   ];
   const aliases = {
     itemid: 'sku',
@@ -22,6 +25,13 @@
     available_quantity: 'stock',
     price: 'selling_price',
     cost: 'company_price',
+    item_name: 'product',
+    sell_by_unit_or_fraction: 'sale_mode',
+    subitem_sku: 'sku',
+    subitem_barcode: 'barcode',
+    selling_price_subitem: 'selling_price',
+    cost_price_subitem: 'company_price',
+    stock_count_subitem: 'stock',
   };
   const example = [
     [
@@ -37,6 +47,9 @@
       '8',
       '',
       '',
+      '',
+      'unit',
+      'qty',
       '青',
       'S',
       'Cotton',
@@ -54,6 +67,9 @@
       '0',
       '',
       '',
+      '',
+      'unit',
+      'qty',
       'Red',
       'XL',
       'Linen',
@@ -103,7 +119,7 @@
   function unquote(raw) {
     return String(raw).replace(/^'(?=[=+\-@'\t\r])/, '');
   }
-  function mapped(records, mapping) {
+  function mapped(records, mapping, subitems) {
     const targets = mapping
       .filter((m) => m.field)
       .map((m) => (m.field === 'attribute' ? 'attr:' + m.axis.trim().toLowerCase() : m.field));
@@ -116,6 +132,8 @@
       );
     return records.map((record) => {
       const row = { attributes: [] };
+      if (subitems) row.subitems = true;
+      if (targets.includes('company_price')) row.cost_column = true;
       mapping.forEach(({ field, axis }, i) => {
         const value = unquote(record[i]).trim();
         if (field === 'attribute') {
@@ -251,6 +269,8 @@
       );
     }
     let collect;
+    let recordsByRow = [];
+    const sourceRecord = (row) => recordsByRow[row - 2]?.sourceRecord ?? row;
     function pageTable(labels, rows) {
       const box = element('div', result, null, 'lv-scroll');
       const grid = element('table', box, null, 'table table-sm');
@@ -293,14 +313,21 @@
         (data.applied
           ? P.i18n
               .t('lang_lv__count_confirmed', '{count} confirmed.')
-              .replace('{count}', data.applied.length) + ' '
+              .replace('{count}', data.applied.length)
           : P.i18n.t('lang_lv_nothing_applied', 'Nothing applied.')) +
+        ' ' +
         P.i18n
           .t('lang_lv_issues_to_review_count', 'Issues to review {count}')
           .replace('{count}', data.errors.length);
       pageTable(
         [P.i18n.t('lang_record', 'Record'), P.i18n.t('lang_lv_issue', 'Issue')],
-        data.errors.map((e) => [e.row, e.message]),
+        data.errors.map((e) => [
+          sourceRecord(e.row),
+          e.message.replace(
+            /^(SKU|Barcode) repeats row (\d+)$/,
+            (_, field, row) => field + ' repeats row ' + sourceRecord(Number(row)),
+          ),
+        ]),
       );
       showReview();
       return true;
@@ -334,7 +361,7 @@
               P.i18n.t('lang_changes', 'Changes'),
             ],
             data.rows.map((r) => [
-              r.row,
+              sourceRecord(r.row),
               {
                 insert: P.i18n.t('lang_lv_insert', 'Insert'),
                 link: P.i18n.t('lang_lv_link', 'Link'),
@@ -353,6 +380,8 @@
                       company_price: P.i18n.t('lang_company_title', 'Cost'),
                       mrp_price: P.i18n.t('lang_mrp', 'MRP'),
                       available_quantity: P.i18n.t('lang_stock', 'Stock'),
+                      category_name: P.i18n.t('lang_category', 'Category'),
+                      unit: P.i18n.t('lang_unit', 'unit'),
                     })[c.field] +
                     ' ' +
                     (c.before === '' ? '' : c.before + ' → ') +
@@ -595,6 +624,17 @@
             'Choose Attribute for a custom column and give it a name. Check ignored columns before continuing.',
           ),
         );
+        recordsByRow = records;
+        const subitems = headers.some((h) => /^subitem_/i.test(unquote(h).trim()));
+        if (subitems)
+          element(
+            'p',
+            box,
+            P.i18n.t(
+              'lang_lv_subitems',
+              'Add action and group_sku columns. Use a distinct SubItem_SKU per row. Parent SKUs and barcodes are ignored. For fractional weight, confirm kg or g in a unit column. Remove blank rows.',
+            ),
+          );
         const mapping = headers.map((raw, i) => {
           const title = unquote(raw).trim(),
             lower = title.toLowerCase();
@@ -614,20 +654,24 @@
                 k,
               ),
             );
-          select.value = lower.startsWith('attr:')
-            ? 'attribute'
-            : columns.includes(lower)
-              ? lower
-              : aliases[lower] || '';
+          select.value =
+            lower.startsWith('attr:') || lower === 'subitem_name'
+              ? 'attribute'
+              : columns.includes(lower)
+                ? lower
+                : Object.hasOwn(aliases, lower)
+                  ? aliases[lower]
+                  : '';
           const axis = input(
             line,
             P.i18n.t('lang_lv_attribute_name', 'Attribute name'),
-            title.replace(/^attr:/i, ''),
+            lower === 'subitem_name' ? 'Option' : title.replace(/^attr:/i, ''),
           );
           const change = () => {
             axis.parentElement.hidden = select.value !== 'attribute';
             reset();
           };
+          if (subitems && ['item_sku', 'item_barcode'].includes(lower)) select.disabled = true;
           $(select)
             .select2({ width: '100%', dropdownParent: $(dialog), minimumResultsForSearch: 0 })
             .on('change', change);
@@ -638,6 +682,7 @@
           mapped(
             records,
             mapping.map((m) => ({ field: m.select.value, axis: m.axis.value })),
+            subitems,
           );
         preview.disabled = false;
       } catch (e) {

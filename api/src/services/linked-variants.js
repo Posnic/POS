@@ -9,6 +9,10 @@ const fields = [
   'name',
   'branch_id',
   'branch_access',
+  'category_id',
+  'category_name',
+  'unit',
+  'item_weight_machine_based',
   'itemid',
   'barcode_id',
   'barcodes',
@@ -63,7 +67,9 @@ function exportItems(items, itemId) {
 function preview(op) {
   const { row, sku, product, value, kind, existing, patch } = op;
   const changes = Object.keys(patch)
-    .filter((k) => [...prices, 'barcode_id', 'available_quantity'].includes(k))
+    .filter((k) =>
+      [...prices, 'barcode_id', 'available_quantity', 'category_name', 'unit'].includes(k)
+    )
     .map((field) => ({ field, before: existing?.[field] ?? '', after: patch[field] }));
   return { row, sku, product, value, kind, changes };
 }
@@ -240,11 +246,36 @@ async function execute(repo, body, ctx) {
   const limit = await repo.checkPlan('items', 'import', ctx.user);
   if (limit > 0 && body.rows?.length > limit)
     throw new Error('Your import limit is ' + limit + ' rows. Split the file.');
-  const { token, errors, operations, groups } = plan(body.rows, items, [
-    String(licenseId),
-    String(branchId),
-    String(ctx.loggedUserId),
-  ]);
+  const categories = new Map();
+  if (
+    Array.isArray(body.rows) &&
+    (body.rows.some((r) => r?.category) || items.some((i) => i.category_name))
+  ) {
+    const active = await (
+      await repo.getCollection('categories')
+    )
+      .find(
+        {
+          license: licenseId,
+          branch_id: branchId,
+          is_deleted: { $ne: true },
+          is_active: { $in: [true, null] },
+          del_status: { $nin: [1, '1', true] },
+        },
+        { projection: { name: 1 } }
+      )
+      .toArray();
+    for (const category of active) {
+      const name = key(category.name);
+      categories.set(name, categories.has(name) ? null : category);
+    }
+  }
+  const { token, errors, operations, groups } = plan(
+    body.rows,
+    items,
+    [String(licenseId), String(branchId), String(ctx.loggedUserId)],
+    categories
+  );
   for (const op of operations) {
     const member = op.existing || groups.get(op.anchor).parent;
     if (
