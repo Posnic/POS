@@ -307,6 +307,9 @@
   "Bill correction saved.": [
     "src/services/paid-bill-edit.js"
   ],
+  "Bill saved. Do not collect again or submit another bill. Check Sales History, stock and the register.": [
+    "src/services/sale.service.js"
+  ],
   "Bill saved. Restore the missing stock history without taking payment again.": [
     "src/services/sale.service.js"
   ],
