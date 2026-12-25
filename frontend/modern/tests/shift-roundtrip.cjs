@@ -90,18 +90,21 @@ module.exports = async function verifyShift(page, { origin, db }) {
         await page.evaluate(() => {
             const request = PosnicPro.request;
             window.openAttempts = [];
+            // Test repeat keys while the first write is pending, even on fast local databases.
+            const repeatSent = new Promise(resolve => { window.releaseOpenReply = resolve; });
             PosnicPro.request = function (params, done, fail) {
                 if (params.url !== 'registers/registerAdd') return request.apply(this, arguments);
                 window.openAttempts.push(JSON.parse(params.data));
                 if (window.openAttempts.length !== 1) return request.apply(this, arguments);
                 return request.call(this, params, response => {
                     window.openSaved = response.type === 'success';
-                    fail({status:0});
+                    repeatSent.then(() => fail({status:0}));
                 }, fail);
             };
         });
         await press('Enter');
         await press('Enter');
+        await page.evaluate(() => window.releaseOpenReply());
         await page.waitForSelector('#registerselect_form .register-refresh:focus');
         assert.ok(await page.evaluate(() => window.openSaved));
         assert.equal(await registers.countDocuments(), 1);
