@@ -198,6 +198,7 @@ test('subitems require confirmed child identities, active categories, weight uni
     assert.equal(result.token, null);
     assert.match(result.errors[0].message, pattern);
     assert.equal(result.errors[0].row, 2);
+    if (change.group_sku !== '') assert.equal(result.errors.length, 1);
   };
   check({ sku: '' }, /SubItem_SKU/);
   check({ group_sku: '' }, /group_sku/);
