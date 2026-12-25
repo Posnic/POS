@@ -529,12 +529,27 @@ function customerInvoices(question) {
     const day = hindi[1] || hindi[3];
     return result(hindi[2], day && (day === 'कल' ? 'yesterday' : 'today'));
   }
+  const romanHindi =
+    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ke|ki) (?:(aaj|kal) (?:ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
+      text
+    );
+  if (romanHindi) {
+    if (romanHindi[1] && romanHindi[3]) return null;
+    const day = romanHindi[1] || romanHindi[3];
+    return result(romanHindi[2], day && (/^kal$/i.test(day) ? 'yesterday' : 'today'));
+  }
+  const tamil =
+    /^(?:(இன்று|இன்றைய|நேற்று|நேற்றைய) )?(.+?) (?:வாடிக்கையாளரின்|அவர்களின்) (?:ரசீதுகளைக்|ரசீதுகளை|ரசீதுகள்|பில்களை|பில்கள்)(?: காட்டு| காட்டுங்கள்)?$/u.exec(
+      text
+    );
+  if (tamil)
+    return result(tamil[2], tamil[1] && (tamil[1].startsWith('நே') ? 'yesterday' : 'today'));
   const body = text
     .replace(
-      /^(?:(?:can|could|would) you )?(?:please )?(?:find|show|list|get|pull up|look up|search(?: for)?)(?: me)? /i,
+      /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
       ''
     )
-    .replace(/^(?:the|all) /i, '');
+    .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
   const period = '(?:today|yesterday|(?:this|last) (?:week|month|year))';
   const suffix = new RegExp(' (?:for |from )?(' + period + ')$', 'i').exec(body);
   const phrase = suffix ? body.slice(0, suffix.index) : body;

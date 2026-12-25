@@ -39055,6 +39055,10 @@ test('customer invoice lookup lists receipts for the named customer and period',
     "Show me invoices from yesterday for Kumar",
     "Muéstrame las facturas del cliente Kumar de ayer",
     "Mostre as faturas de ontem do cliente Kumar",
+    "Could you show me all of Kumar’s receipts from yesterday?",
+    "Can I see Kumar’s invoices from yesterday?",
+    "Kumar ke kal ke bill dikhao",
+    "நேற்று Kumar வாடிக்கையாளரின் ரசீதுகளைக் காட்டு",
     "कल ग्राहक Kumar के बिल दिखाओ"
   ]) {
     const receipts=await ask(question);
