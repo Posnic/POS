@@ -15123,11 +15123,25 @@ class SalesRepository {
 
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
-    const n = await this.nextSalesNumberForBranch(
-      branchId,
-      (branchDoc && branchDoc.license) || BaseModel.license,
-      { reseed, period, numberingContext }
-    );
+    const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
+    let seriesFloor = 0;
+    if (reseed && license) {
+      // Counters belong to branches, but the unique index belongs to the shop.
+      // Before a device code is assigned, sibling outlets can share a series.
+      // Use the current formatter so another period or till cannot move this counter.
+      const sample = await this.buildDocNumber('S', branchId, 1, {
+        fallbackPrefix: prefix,
+        period: period.label,
+        numberingContext,
+      });
+      seriesFloor = await this.lastIssuedInSeries(db, license, sample);
+    }
+    const n = await this.nextSalesNumberForBranch(branchId, license, {
+      reseed,
+      period,
+      numberingContext,
+      seriesFloor,
+    });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
       period: period.label,
@@ -15196,7 +15210,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext } = {}
+    { reseed = false, period = null, numberingContext, seriesFloor = 0 } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -15303,10 +15317,14 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
-      const behind = await this.maxIssuedSalesNumber(branchIdRaw, license, {
-        periodLabel: (period && period.label) || '',
-        numberingContext,
-      });
+      // A known series needs only the indexed lookup above. Retain the
+      // branch recovery path for older or differently formatted numbers.
+      const behind =
+        seriesFloor ||
+        (await this.maxIssuedSalesNumber(branchIdRaw, license, {
+          periodLabel: (period && period.label) || '',
+          numberingContext,
+        }));
       if (behind > 0) {
         /*
          * The period is stamped here too, so catching up cannot leave the row
@@ -15653,8 +15671,10 @@ class SalesRepository {
 
   isDuplicateSalesIdError(err) {
     if (!err || (err.code !== 11000 && err.code !== 11001)) return false;
-    const where = `${err.message || ''} ${JSON.stringify(err.keyPattern || err.keyValue || {})}`;
-    return /sales_id/i.test(where);
+    // Values can contain the text "sales_id" even on a different index.
+    const keys = err.keyPattern || err.keyValue;
+    if (keys && Object.keys(keys).length) return Object.hasOwn(keys, 'sales_id');
+    return /sales_id/i.test(err.message || '');
   }
 
   /*
@@ -15736,6 +15756,29 @@ class SalesRepository {
         if (document.sale_no) document.sale_no = fresh;
       }
     }
+  }
+
+  async lastIssuedInSeries(db, license, sample) {
+    // The formatter pads to six digits, or four for a long head. Untagged
+    // legacy prefixes can end in digits, so strip only the known padding.
+    const width = sample.endsWith('000001') ? 6 : sample.endsWith('0001') ? 4 : 0;
+    if (!width) return 0;
+    const head = sample.slice(0, -width);
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {
