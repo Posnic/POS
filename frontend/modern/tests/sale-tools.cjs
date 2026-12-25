@@ -1,0 +1,188 @@
+const assert=require('node:assert/strict');
+module.exports=async function saleTools(page,{origin,db}){
+    assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
+    assert.equal(new URL(page.url()).origin,origin);
+    const desktop=await page.evaluate(()=>!!window.electronAPI);
+    const snap=async name=>{
+        if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    };
+    await page.goto(origin+'/public/dashboard.html#/sales/new',{waitUntil:'domcontentloaded'});
+    const assist='.sale-header-time #ai-assist-launch';
+    try{
+        await page.waitForSelector(assist,{visible:true,timeout:90000});
+    }catch(error){
+        await snap('tools-1366');
+        throw error;
+    }
+    await page.waitForFunction(()=>document.querySelectorAll('.wsk-cp-stock .lang_in_stock').length>=2);
+    if(process.argv.includes('--quick-stock-owner')){
+        await page.waitForSelector('#qs-sale',{visible:true,timeout:10000});
+        const widths=await page.evaluate(()=>['#qs-sale','#sales_new_item_name'].map(
+            selector=>document.querySelector(selector).offsetWidth));
+        console.log('STATE Quick Stock and product widths',widths);
+        assert.ok(widths[0]>0 && widths[1]>=230);
+    }
+    for(const width of desktop?[1366]:[1366,1024,768,390,320,768,1366]){
+        if(!desktop)await page.setViewport({width,height:768});
+        await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+        if(width===768)await page.waitForFunction(()=>document.body.classList.contains('toggle-menu'),{timeout:3000});
+        const empty=await page.evaluate(()=>{
+            const total=document.getElementById('sales_new_grand_total');
+            const rect=total.getBoundingClientRect();
+            const table=document.querySelector('#sales_new_items_tbody').closest('table');
+            return {bottom:Math.ceil(rect.bottom),clear:rect.width>0 && rect.left>=0 &&
+                rect.right<=innerWidth+1 && rect.bottom<=innerHeight &&
+                total.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
+                fits:table.offsetWidth<=table.parentElement.clientWidth+1 && !table.tHead.offsetHeight};
+        });
+        console.log('STATE empty',width,empty);
+        if(!desktop)await snap('empty-'+width);
+        assert.ok(empty.clear && empty.fits);
+    }
+    const tile=await page.evaluateHandle(()=>[...document.querySelectorAll('.wsk-cp')].find(el=>el.innerText.includes('Croissant')));
+    await tile.asElement().click();
+    await page.waitForSelector('#sales_new_items_tbody tr[id^="touch_row_"]',{visible:true});
+    for(const width of desktop?[1366]:[1366,1024,768,390,320]){
+        if(!desktop)await page.setViewport({width,height:768});
+        await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+        const layout=await page.evaluate(()=>{
+            const total=document.getElementById('sales_new_grand_total').getBoundingClientRect();
+            const rects=[...document.querySelectorAll('#ai-assist-launch,#posnic-desktop-fab .fab-btn')].filter(el=>el.offsetWidth);
+            const inputs=['sales_new_item_name','sales_new_customer_name'].map(id=>{
+                const el=document.getElementById(id);
+                const r=el.getBoundingClientRect();
+                return {width:Math.round(r.width),usable:r.left>=0 && r.right<=innerWidth+1 &&
+                    document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el};
+            });
+            return {inputs,left:Math.round(total.left),right:Math.round(total.right),
+                clear:total.width>0 && total.left>=0 && total.right<=innerWidth+1 &&
+                    total.bottom<=innerHeight && document.getElementById('sales_new_grand_total')
+                        .contains(document.elementFromPoint(total.x+total.width/2,total.y+total.height/2)),
+                amount:document.getElementById('sales_new_grand_total').textContent,
+                reachable:rects.every(el=>{
+                    const r=el.getBoundingClientRect();
+                    return r.left>=0 && r.right<=innerWidth+1 && r.height>=44 && r.width>=44 &&
+                        r.bottom<=total.top && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                }),controls:rects.length};
+        });
+        console.log('STATE tools',width,JSON.stringify(layout));
+        await snap('tools-'+width);
+        assert.ok(layout.reachable && layout.clear);
+        assert.ok(layout.controls>=1);
+        assert.equal(Number(layout.amount),40);
+        if(width>=768){
+            assert.ok(layout.inputs.every(input=>input.usable));
+            assert.ok(layout.inputs[0].width>=230);
+        }
+        if(width===768 || desktop){
+            await page.click('#sales_new_item_name');
+            await page.keyboard.type('Cro');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                .some(el=>el.offsetWidth && el.textContent.includes('Croissant')),{timeout:10000});
+            await page.keyboard.press('Escape');
+            await page.keyboard.down('Control');
+            await page.keyboard.press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.press('Backspace');
+            await page.click('#sales_new_customer_name');
+            await page.waitForSelector('#sales_customer_add_new',{visible:true,timeout:5000});
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('#sales_customer_search',{hidden:true,timeout:5000});
+            assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+        }
+    }
+    if(!desktop)await page.setViewport({width:1366,height:768});
+    if(desktop)assert.ok(await page.$eval('#posnic-desktop-fab',el=>el.hidden));
+    await page.focus(assist);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#ai-assist-chat',{visible:true,timeout:7000});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#ai-assist-chat',{hidden:true,timeout:7000});
+    if(desktop){
+        await page.focus('#sales_new_item_name');
+        await page.keyboard.type('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#classic-salesperson .seller-trigger.assigned',{visible:true});
+    }
+    if(!desktop){
+        await page.mouse.move(25,175);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+    }
+    const recovery = process.argv.includes('--preview-recovery');
+    if (recovery) await page.evaluate(() => {
+        // Simulate a missing printer renderer without creating a print job.
+        window.previewAttempts = 0;
+        const printer = {previewReceipt: async () => {
+            window.previewAttempts++;
+            throw new Error('No receipt frame');
+        }};
+        if (!window.electronAPI) window.electronAPI = {printer};
+    });
+    await page.focus('#sales_new_item_name');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#tendered_amount:focus');
+    if (recovery) {
+        const retry = '.tender-preview-recovery button';
+        for (let attempt=1; attempt<=2; attempt++) {
+            await page.waitForSelector(retry,{visible:true,timeout:45000});
+            await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')
+                ?.contentDocument?.body?.innerText.includes('40.00'));
+            assert.equal(await db.collection('sales').countDocuments(),0);
+            assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+            if (!desktop) assert.equal(await page.evaluate(()=>window.previewAttempts),attempt);
+            if (attempt===1) {
+                await page.focus(retry);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('#tendered_amount:focus');
+            }
+        }
+        console.log('STATE browser receipt fallback, retry, amount and zero postings');
+    } else await page.waitForFunction(()=>{
+        const host=document.querySelector('#tender_receipt_preview');
+        const image=host?.querySelector('.tender-receipt-thermal');
+        return window.electronAPI?.printer?.previewReceipt ? image?.naturalHeight>0 :
+            host?.querySelector('iframe')?.contentDocument?.body?.innerText.length>20;
+    },{timeout:45000});
+    await page.waitForFunction(()=>![...document.querySelectorAll('.leftbar [aria-describedby]')]
+        .some(el=>document.getElementById(el.getAttribute('aria-describedby'))?.matches('.tooltip.show')),{timeout:3000});
+    await snap('tools-payment');
+    assert.equal(await page.$eval('.leftbar',el=>getComputedStyle(el).visibility),'hidden');
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    const close = '#infobar-settings-sidebar-tender-details button.infobar-tender-close:not(.table-selection-close)';
+    const hit = await page.$eval(close, button => {
+        const r = button.getBoundingClientRect();
+        const bar = document.querySelector('.posnic-titlebar')?.getBoundingClientRect().bottom || 0;
+        return {bar, top:r.top, height:r.height, width:r.width, usable:
+            [r.top+3,r.top+r.height/2,r.bottom-3].every(y=>button.contains(document.elementFromPoint(r.left+r.width/2,y)))};
+    });
+    console.log('STATE payment close',JSON.stringify(hit));
+    assert.ok(hit.top>=hit.bar && hit.height>=44 && hit.width>=44 && hit.usable);
+    if (recovery) await page.click(close);
+    else {
+        await page.focus(close);
+        await page.keyboard.press('Enter');
+    }
+    // The tender panel stays mounted offscreen between uses.
+    await page.waitForFunction(()=>{
+        const input=document.getElementById('sales_new_item_name');
+        const r=input.getBoundingClientRect();
+        return !document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview') &&
+            document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===input;
+    },{timeout:12000});
+    assert.equal(await db.collection('sales').countDocuments(),0);
+    assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+    if(!desktop){
+        await page.mouse.move(30,180);
+        await page.waitForFunction(()=>document.querySelector('.leftbar').offsetWidth>250,{timeout:4000});
+        await page.mouse.move(650,300);
+    }
+    await page.evaluate(()=>location.hash='#/dashboard');
+    await page.waitForSelector('body > #ai-assist-launch',{visible:true,timeout:7000});
+    if(desktop){
+        await page.waitForSelector('body > #posnic-desktop-fab .fab-btn',{visible:true,timeout:6000});
+        await page.click('body > #posnic-desktop-fab .fab-btn');
+        await page.waitForSelector('#posnic-desktop-menu',{visible:true,timeout:5000});
+        await page.keyboard.press('Escape');
+    }
+    console.log('STATE menu keyboard, tender focus, controls restored and zero postings');
+};
