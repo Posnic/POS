@@ -77,7 +77,7 @@ module.exports=async function saleTools(page,{origin,db}){
                 const button=[...document.querySelectorAll('#edit_style_button .btn-success-rgba')].find(b=>b.offsetWidth);
                 if(!button)return null;
                 const r=button.getBoundingClientRect();
-                return {bottom:r.bottom,visible:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+                return {bottom:r.bottom,visible:[r.y+3,r.bottom-3].every(y=>button.contains(document.elementFromPoint(r.x+r.width/2,y)))};
             });
             console.log('STATE narrow Pay',width,pay);
             assert.ok(pay?.visible);

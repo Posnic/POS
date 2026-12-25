@@ -3845,7 +3845,14 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
     #sales_new #sales_table :is(td,th) { padding-block:4px; }
     #sales_new #sales_new_items_tbody .cart-qty { flex:0 0 46px; width:46px !important; min-width:46px; padding-inline:2px !important; }
     #sales_new #sales_new_items_tbody .button_qty_check { min-width:44px; width:44px !important; min-height:44px; }
-    #sales_new #paymentdisplay > tbody > tr > td { padding-block:3px; }
+    /* Place the payable amount and action row together just below the cart.
+       Keep notes, the tax breakdown and discounts in the same scroll area. */
+    #sales_new:not(:has(#sales-text-change .lang_return_sale)) #paymentdisplay > tbody:has(#edit_style_button) {
+        display:flex;
+        flex-direction:column;
+    }
+    #sales_new #paymentdisplay > tbody > tr:has(> #edit_style_button) { order:-1; }
+    #sales_new #paymentdisplay > tbody > tr > td { padding-block:3px !important; }
     #sales_new #sales_coupon_row > .mb-2 { margin-bottom:0 !important; }
     #sales_new #sales_table .table { margin-bottom:4px; }
 }
