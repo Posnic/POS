@@ -83,7 +83,15 @@ router.get('/discovery', (_req, res) =>
     ...(_req.query.insights === '1' &&
     _req.query.customers === '1' &&
     process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1'
-      ? { customerReporting: 'customer-sales-v1' }
+      ? {
+          customerReporting: 'customer-sales-v1',
+          ...(_req.query.customerItems === '1' ? { customerItemPaging: 'customer-items-v1' } : {}),
+        }
+      : {}),
+    ...(_req.query.insights === '1' &&
+    _req.query.rankedItems === '1' &&
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS === '1'
+      ? { rankedItemPaging: 'ranked-items-v1' }
       : {}),
     ...(_req.query.insights === '1' ? { insightReporting: 'bounded-insights-v1' } : {}),
     ...(_req.query.items === '1' ? { itemReporting: 'bounded-items-v1' } : {}),

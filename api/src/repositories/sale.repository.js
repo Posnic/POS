@@ -15145,23 +15145,11 @@ class SalesRepository {
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
     const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
-    let seriesFloor = 0;
-    if (reseed && license) {
-      // Counters belong to branches, but the unique index belongs to the shop.
-      // Before a device code is assigned, sibling outlets can share a series.
-      // Use the current formatter so another period or till cannot move this counter.
-      const sample = await this.buildDocNumber('S', branchId, 1, {
-        fallbackPrefix: prefix,
-        period: period.label,
-        numberingContext,
-      });
-      seriesFloor = await this.lastIssuedInSeries(db, license, sample);
-    }
     const n = await this.nextSalesNumberForBranch(branchId, license, {
       reseed,
       period,
       numberingContext,
-      seriesFloor,
+      seriesPrefix: prefix,
     });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
@@ -15231,7 +15219,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext, seriesFloor = 0 } = {}
+    { reseed = false, period = null, numberingContext, seriesPrefix } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -15338,6 +15326,24 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
+      // The unique index covers the shop, even when a sibling branch uses
+      // the same till tag. Match the current counter's format: the sequence
+      // can outgrow its padding or force a shorter prefix at a digit boundary.
+      let seriesFloor = 0;
+      if (license && seriesPrefix !== undefined) {
+        const sequence =
+          (existing?.period_key ?? '') === wantedPeriod &&
+          Number.isSafeInteger(existing?.seq) &&
+          existing.seq > 0
+            ? existing.seq
+            : 1;
+        const sample = await this.buildDocNumber('S', branchIdRaw, sequence, {
+          fallbackPrefix: seriesPrefix,
+          period: period?.label || '',
+          numberingContext,
+        });
+        seriesFloor = await this.lastIssuedInSeries(db, license, sample, sequence);
+      }
       // A known series needs only the indexed lookup above. Retain the
       // branch recovery path for older or differently formatted numbers.
       const behind =
@@ -15779,11 +15785,14 @@ class SalesRepository {
     }
   }
 
-  async lastIssuedInSeries(db, license, sample) {
+  async lastIssuedInSeries(db, license, sample, sequence) {
     // The formatter pads to six digits, or four for a long head. Untagged
     // legacy prefixes can end in digits, so strip only the known padding.
-    const width = sample.endsWith('000001') ? 6 : sample.endsWith('0001') ? 4 : 0;
-    if (!width) return 0;
+    const suffix = [6, 4]
+      .map((padding) => String(sequence).padStart(padding, '0'))
+      .find((digits) => sample.endsWith(digits));
+    if (!suffix) return 0;
+    const width = suffix.length;
     const head = sample.slice(0, -width);
     // Range bounds are literal strings. Read the licence/number index backwards
     // and ignore malformed legacy numbers between the two endpoints.
