@@ -66,9 +66,10 @@ module.exports=async function exercise(page,names){
  await page.waitForSelector('#ask-quantity[open]');
  await page.click('#quantity-less');
  assert.equal(await draft(),'1');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'quantity-value');
  await page.keyboard.sendCharacter('0');
  await press('Enter');
- await page.waitForSelector('#quantity-value[aria-invalid=true]');
+ await page.waitForSelector('#quantity-value[aria-invalid=true]',{timeout:3000});
  await page.keyboard.sendCharacter('2');
  assert.equal(await draft(),'2');
  await press('Escape');

@@ -582,7 +582,7 @@
 
 .modern-sale #ask-quantity { width: min(400px,95vw); max-height: calc(100dvh - 16px); overflow: auto; }
 .modern-sale #ask-quantity :is(strong, p, button, label) { overflow-wrap: anywhere; min-width: 0; }
-.modern-sale #quantity-name { display: block; margin-block-start: 6px; }
+.modern-sale #ask-quantity strong { display: block; margin-block-start: 6px; }
 .modern-sale .quantity-step { display: grid; grid-template-columns: 48px minmax(0,1fr) 48px; gap: 10px; margin-block: 8px 16px; }
 .modern-sale .quantity-step button { padding: 0; font-size: 1.4em; min-height: 48px; }
 .modern-sale #quantity-value { min-width: 0; text-align: center; font-weight: 600; font-size: 1.25em; }

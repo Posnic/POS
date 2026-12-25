@@ -22,7 +22,7 @@ export function mountQuantity(root, {on, signal, locale, money, remaining, t = (
     dialog.setAttribute('aria-labelledby','quantity-title quantity-name');
     dialog.innerHTML = `<form>
         <h2 id="quantity-title">Add quantity</h2>
-        <strong id="quantity-name" dir="auto"></strong>
+        <strong><bdi id="quantity-name"></bdi></strong>
         <p id="quantity-price"></p>
         <label for="quantity-value"></label>
         <div class="quantity-step">
@@ -77,7 +77,11 @@ export function mountQuantity(root, {on, signal, locale, money, remaining, t = (
             return;
         }
         const next = number(value + delta);
-        if (value + delta <= 0) return;
+        if (value + delta <= 0) {
+            input.focus();
+            input.select();
+            return;
+        }
         try {
             validate(next);
             input.value = next;
@@ -133,16 +137,16 @@ export function mountQuantity(root, {on, signal, locale, money, remaining, t = (
             part.append(label+' ',count);
             hint.append(part);
         }
-        if (current) detail(t('lang_modern_cart','Cart'),current,unit);
+        if (current) detail(t('lang_modern_cart','In cart'),current,unit);
         if (Number.isFinite(balance) && (!item.fields || item.fields.includes('stock')))
             detail(t('lang_available','Available'),Math.max(0,balance),item.baseUnit || unit);
-        get('#quantity-title').textContent = edit ? t('lang_action_edit','Edit') : t('lang_add_title','Add');
+        get('#quantity-title').textContent = edit ? t('lang_action_edit','Edit quantity') : t('lang_add_title','Add quantity');
         get('#quantity-name').textContent = item.name;
         get('#quantity-price').textContent = money(item.price)+(unit ? ' / '+unit : ' '+t('lang_each','each'));
         get('label').textContent = (edit ? t('lang_quantity','Quantity') : t('lang_quantity_to_add','Quantity to add'))+(unit ? ' ('+unit+')' : '');
         get('#quantity-keys').textContent = edit ? '' : 'Enter / Tab · '+t('lang_add_to_sale','Add to sale')+'   ·   Esc · '+t('lang_cancel','Cancel');
         get('#quantity-keys').hidden = edit;
-        get('#add-quantity').textContent = edit ? t('lang_updatebtn_title','Update') : t('lang_add_to_sale','Add to sale');
+        get('#add-quantity').textContent = edit ? t('lang_updatebtn_title','Update quantity') : t('lang_add_to_sale','Add to sale');
         resetError();
         input.inputMode = item.whole ? 'numeric' : 'decimal';
         input.value = initial ?? number(edit ? current : 1);
