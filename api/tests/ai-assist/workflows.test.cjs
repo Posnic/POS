@@ -11721,7 +11721,8 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
 
-test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async()=>{
+test('ranking direction returns the highest unit seller for spoken Hindi and Tamil without mixing other outlets',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const sales=db.collection('sales');
   const line=(item_name,item_quantity)=>({item_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
