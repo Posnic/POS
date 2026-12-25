@@ -24,7 +24,13 @@ module.exports=async function saleTools(page,{origin,db}){
         const layout=await page.evaluate(()=>{
             const total=document.getElementById('sales_new_grand_total').getBoundingClientRect();
             const rects=[...document.querySelectorAll('#ai-assist-launch,#posnic-desktop-fab .fab-btn')].filter(el=>el.offsetWidth);
-            return {left:Math.round(total.left),right:Math.round(total.right),
+            const inputs=['sales_new_item_name','sales_new_customer_name'].map(id=>{
+                const el=document.getElementById(id);
+                const r=el.getBoundingClientRect();
+                return {width:Math.round(r.width),usable:r.left>=0 && r.right<=innerWidth+1 &&
+                    document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el};
+            });
+            return {inputs,left:Math.round(total.left),right:Math.round(total.right),
                 clear:total.width>0 && total.left>=0 && total.right<=innerWidth+1 &&
                     total.bottom<=innerHeight && document.getElementById('sales_new_grand_total')
                         .contains(document.elementFromPoint(total.x+total.width/2,total.y+total.height/2)),
@@ -40,6 +46,26 @@ module.exports=async function saleTools(page,{origin,db}){
         assert.ok(layout.reachable && layout.clear);
         assert.ok(layout.controls>=1);
         assert.equal(Number(layout.amount),40);
+        if(width>=768){
+            assert.ok(layout.inputs.every(input=>input.usable));
+            assert.ok(layout.inputs[0].width>=230);
+        }
+        if(width===768 || desktop){
+            await page.click('#sales_new_item_name');
+            await page.keyboard.type('Cro');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
+                .some(el=>el.offsetWidth && el.textContent.includes('Croissant')),{timeout:10000});
+            await page.keyboard.press('Escape');
+            await page.keyboard.down('Control');
+            await page.keyboard.press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.press('Backspace');
+            await page.click('#sales_new_customer_name');
+            await page.waitForSelector('#sales_customer_add_new',{visible:true,timeout:5000});
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('#sales_customer_search',{hidden:true,timeout:5000});
+            assert.equal(await page.$eval('#sales_new_grand_total',el=>Number(el.textContent)),40);
+        }
     }
     if(!desktop)await page.setViewport({width:1366,height:768});
     if(desktop)assert.ok(await page.$eval('#posnic-desktop-fab',el=>el.hidden));
