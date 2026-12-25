@@ -3,7 +3,7 @@ import { layoutLabels, cashLabels } from './layout.labels.mjs';
 
 // The layout owns presentation only. Keep the live cart, service and payment dialog.
 export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,locale,registerName,
-    review,editCount,lineDiscount,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
+    review,editCount,lineDiscount,showProducts,revealSearch,missedScan,finish,canPrint,previewOnly,contributions=[],signal}) {
     const get = selector=>root.querySelector(selector);
     const make = (tag,cls,label='')=>{
         const node=document.createElement(tag);
@@ -180,6 +180,7 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         toggle.hidden=!wide.matches;
         root.dataset.view=active()?toggle.value:'touch';
         root.classList.toggle('keyboard-sale',active());
+        if(root.dataset.view!=='keyboard')showProducts?.();
         if(active() && !original.size){
             const heading=get('.cart-heading');
             heading.append(customerGroup);

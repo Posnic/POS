@@ -42,8 +42,9 @@ exports.exercise=async(page,db,session)=>{
     }
     assert.equal(await db.collection('sales').countDocuments(),0);
     assert.equal(await db.collection('stocklogs').countDocuments(),0);
-    const oldFirst=await page.$('.shelf button');
+    assert.equal(await page.$('.shelf button'),null,'no initial hidden page');
     await page.select('.layout-choice','grid');
+    const oldFirst=await page.$('.shelf button');
     await wait('#next-products');
     await page.click('#next-products');
     await page.waitForFunction(()=>document.querySelector('#pages span').textContent==='25–48');
@@ -75,8 +76,12 @@ exports.exercise=async(page,db,session)=>{
     assert.match(await page.$eval('.shelf',e=>e.innerText),/Zürich/);
     await press('ArrowDown');await press('Enter');
     await wait('#kb-save:enabled');
+    assert.equal(await page.$('.shelf button'),null,'no hidden page after adding a search match');
+    await page.select('.layout-choice','modern');
     assert.equal(await first.evaluate(el=>el===document.querySelector('.shelf button')),true);
     assert.equal(await page.$eval('#product-feedback',el=>el.dataset.state),'idle');
+    await page.select('.layout-choice','keyboard');
+    await press('F2');
     await scan('9000000000001');
     await wait('#barcode-picker[open]');
     assert.equal((await page.$$('#barcode-options button')).length,2);

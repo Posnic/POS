@@ -139,7 +139,7 @@
                             </div>
                         </div>
 
-                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6 mobile-hide" id="items_view_hide">
+                        <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6" id="items_view_hide">
                             <div class="row">
                                 <div class="col-12 input-group bootstrap-touchspin sales-search-toolbar" style="padding-right: 18px;">
                                     <input type="text" placeholder="Find item name, sku or barcode" data-t-placeholder="lang_find_item_name_sku_or_barcode_2"
@@ -156,7 +156,12 @@
                                       </div>
                                     </div>
 
-                                    <div id="classic-salesperson" hidden></div>
+                                    <button type="button" class="btn btn-outline-primary" id="sale-browse-toggle"
+                                    aria-expanded="false" aria-controls="defaultTabJustified sales_new_productList sales_new_categoryList"
+                                    onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')">
+                                    <lang class="lang_itemcut_title">Items</lang> <i class="feather icon-chevron-down" aria-hidden="true"></i>
+                                </button>
+                                <div id="classic-salesperson" hidden></div>
                                     <!-- Camera scan (Loyverse study L3): shown only where the
                                          browser has BarcodeDetector - sales.js gates it. -->
                                     <a href="javascript:void(0)" id="camera_scan_btn"

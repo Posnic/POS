@@ -657,6 +657,29 @@ class SalesController extends BaseController {
     }
   }
 
+  async applySaleBenefits(req, saleData) {
+    const saleId = saleData && (saleData._id || saleData.sales_id);
+    if (!saleId) return;
+    const SaleModel = this.model || Sale;
+    // Only a walk-in without a coupon skips both earlier writes. Reuse that
+    // persisted record within this call, never across requests or edits.
+    let walkIn;
+    const readSale = async (initial = false) => {
+      if (walkIn) return walkIn;
+      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      if (
+        initial && sale && !sale.customer_id && !sale.coupon_code &&
+        sale.status !== SALE_STATUS.CANCELLED
+      ) {
+        walkIn = sale;
+      }
+      return sale;
+    };
+    await this.applyLoyaltyEarn(req, saleData, readSale);
+    await this.applyCoupon(req, saleId, readSale);
+    await this.applyCashback(req, readSale);
+  }
+
   /*
    * Loyalty is a side effect of a completed sale, not part of saving one. It
    * runs after the sale is safely committed and is wrapped so that a loyalty
@@ -664,13 +687,11 @@ class SalesController extends BaseController {
    * the spend and the earn are idempotent per sale, so a retry or an Edit will
    * not double-spend points or double-credit them.
    */
-  async applyLoyaltyEarn(req, saleData) {
+  async applyLoyaltyEarn(req, saleData, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale(true);
       if (!sale || !sale.customer_id) return; // walk-in => no loyalty
+      const saleId = saleData._id || saleData.sales_id;
       if (sale.status === SALE_STATUS.CANCELLED) return;
       const ctx = this.buildLoyaltyCtx(req);
 
@@ -727,12 +748,9 @@ class SalesController extends BaseController {
    * discount was already applied to the bill in processSale; this just books the
    * usage. Idempotent per sale and wrapped so it can never fail a sale.
    */
-  async applyCoupon(req, saleData) {
+  async applyCoupon(req, saleId, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale();
       if (!sale || sale.status === SALE_STATUS.CANCELLED) return;
       const code = (sale.coupon_code || '').toString().trim();
       const discount = Number(sale.coupon_discount_value) || 0;
@@ -756,12 +774,9 @@ class SalesController extends BaseController {
    * spend on their next visit. Idempotent per sale, and wrapped so it can never
    * fail a sale. Works for walk-in sales too; delivery just needs a phone.
    */
-  async applyCashback(req, saleData) {
+  async applyCashback(req, readSale) {
     try {
-      const saleId = saleData && (saleData._id || saleData.sales_id);
-      if (!saleId) return;
-      const SaleModel = this.model || Sale;
-      const sale = await salesService.getSaleById(saleId, { SaleModel });
+      const sale = await readSale();
       if (!sale || sale.status === SALE_STATUS.CANCELLED) return;
       await cashbackService.issueForSale(sale, { ctx: this.buildLoyaltyCtx(req) });
     } catch (e) {
@@ -1201,9 +1216,7 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
-        await this.applyLoyaltyEarn(req, result.data);
-        await this.applyCoupon(req, result.data);
-        await this.applyCashback(req, result.data);
+        await this.applySaleBenefits(req, result.data);
       }
 
       return this.success(res, result.data, message, 200);
