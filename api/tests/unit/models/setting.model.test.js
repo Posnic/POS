@@ -637,11 +637,12 @@ describe('getThemeSettings', () => {
     expect(r.data.theme_settings.preset).toBe('dark');
   });
 
-  test('returns status:false when doc has no theme_settings', async () => {
+  test('returns no preference for an existing branch without saving defaults', async () => {
     col.findOne.mockResolvedValue({ branch_name: 'Test' });
     const r = await m.getThemeSettings();
-    expect(r.status).toBe(false);
-    expect(r.message).toMatch(/no theme settings/i);
+    expect(r.status).toBe(true);
+    expect(r.data).toEqual({ theme_settings: null });
+    expect(col.updateOne).not.toHaveBeenCalled();
   });
 
   test('returns status:false when doc is null', async () => {
