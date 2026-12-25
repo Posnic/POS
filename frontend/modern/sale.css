@@ -1866,7 +1866,11 @@
 
 .sale-recovery:has(.table-orders) { margin-block:clamp(8px,3vh,32px); }
 .table-orders { display:grid; gap:.65rem; margin-block-start:1.5rem; }
-.table-orders label { font-size:1.1em; font-weight:600; }
+.table-orders label {
+    display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;
+    gap:.5rem; font-size:1.1em; font-weight:600;
+}
+.table-orders kbd { font:normal .9em monospace; white-space:pre; color:inherit; background:none; }
 .table-orders div, .table-orders footer:not([hidden]) { display:flex; gap:.6rem; }
 .table-orders :is(input,button) {
     min-inline-size:0; min-block-size:44px; padding:.5rem .75rem; font:inherit;
@@ -1879,7 +1883,7 @@
 .table-orders [role=status]:empty { display:none; }
 .table-orders nav a {
     display:flex; align-items:center; justify-content:space-between; gap:1rem;
-    min-height:44px; text-decoration:none; font-variant-numeric:tabular-nums;
+    min-height:44px; padding-block:8px; text-decoration:none; font-variant-numeric:tabular-nums;
     border-block-end:1px solid color-mix(in srgb,currentColor 22%,transparent);
 }
 .table-orders nav a:is(:focus,:hover), .table-orders button:enabled:hover {

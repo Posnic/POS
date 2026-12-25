@@ -70,13 +70,11 @@ async function tableOrders(req, res, scope) {
     branch: expectedBranch,
     user: expectedUser,
     more: rows.length > 6,
-    rows: rows
-      .slice(0, 6)
-      .map((row) => ({
-        id: String(row._id),
-        table: String(row.table_number),
-        order: String(row.sales_id ?? ''),
-      })),
+    rows: rows.slice(0, 6).map((row) => ({
+      id: String(row._id),
+      table: String(row.table_number),
+      order: String(row.sales_id ?? ''),
+    })),
   });
 }
 

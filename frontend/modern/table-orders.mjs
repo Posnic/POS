@@ -11,10 +11,13 @@ export function tableOrders(main,primary,client,owner,t){
         return el;
     };
     const heading=add('label',box,t('lang_table_orders','Table orders'));
+    const keys=add('kbd',heading,'/   ↑ ↓   Enter');
+    keys.dir='ltr';
     heading.htmlFor='table-query';
     const bar=add('div',box);
     const input=add('input',bar);
     input.type='search';
+    input.setAttribute('aria-keyshortcuts','/');
     input.id=heading.htmlFor;
     input.maxLength=80;
     input.autocomplete='off';
@@ -76,7 +79,9 @@ export function tableOrders(main,primary,client,owner,t){
     box.onclick=e=>{
         if(!sameScope()){e.preventDefault();load(0);}
     };
-    main.addEventListener('keydown',e=>{
+    box.addEventListener('keydown',navigate);
+    primary.parentElement.addEventListener('keydown',navigate);
+    function navigate(e){
         if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !box.isConnected)return;
         const target=e.target;
         if(e.key==='/' && target!==input)input.select();
@@ -90,7 +95,7 @@ export function tableOrders(main,primary,client,owner,t){
             else return;
         }else return;
         e.preventDefault();
-    });
+    }
     window.addEventListener('storage',()=>{if(!sameScope())load(0);});
     window.addEventListener('pageshow',e=>{if(e.persisted)load(0);});
     load(0);

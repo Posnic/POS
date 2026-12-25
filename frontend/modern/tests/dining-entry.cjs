@@ -16,7 +16,8 @@ module.exports = async function diningEntry(page,{db,origin}) {
         const result = await branches.updateOne(branch,{$set:{table_options:flag}});
         assert.equal(result.matchedCount,1);
         const res = page.waitForResponse(r=>r.request().method()==='GET' &&
-            new URL(r.url()).pathname==='/sales/keyboard-preview');
+            new URL(r.url()).pathname==='/sales/keyboard-preview' &&
+            new URL(r.url()).searchParams.get('kind')!=='table-orders');
         await page.goto(sale,{waitUntil:'domcontentloaded'});
         const response=await res;
         assert.equal(response.status(),status);
@@ -126,6 +127,9 @@ module.exports = async function diningEntry(page,{db,origin}) {
     await snap('occupied');
     await page.keyboard.press('/');
     await page.waitForSelector('#table-query:focus');
+    await page.keyboard.type('No such table');
+    await page.waitForFunction(()=>document.querySelector('.table-orders [role=status]').textContent==='No matches.');
+    await page.keyboard.press('Escape');
     await page.keyboard.type('tIo [');
     await page.waitForFunction(()=>document.querySelector('.table-orders nav a')?.textContent.includes('Patio'));
     assert.equal(await page.$$eval(rows,els=>els.length),1);
