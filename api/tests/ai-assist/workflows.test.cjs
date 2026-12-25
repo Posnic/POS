@@ -75470,6 +75470,31 @@ test('stock follow-ups reuse the comparison and read fresh outlet balances, neve
   assert.deepEqual(Object.fromEntries(result.map(x=>[x.name,x.available_quantity])),balances);
 });
 
+test('Community inventory help follows the prior comparison without returning any live stock',async()=>{
+  cloud=false;subscriptionState='community';
+  await item('PRIVATE',{name:'PRIVATE',available_quantity:-20,reorder_point:4});
+  let conversation_id;
+  for(const [question,pattern] of [
+    ['Which products are running out of stock?',/Open Low Stock/],
+    ['How many are below it?',/below the alert level/],
+    ['And exactly at it?',/equal to the alert level/],
+    ['Which ones?',/equal to the alert level/],
+    ['How many are out of stock?',/at 0 or below/],
+    ['And how many have negative stock?',/below 0/],
+    ['How many are at zero?',/exactly 0/],
+    ['Show them',/exactly 0/],
+  ]){
+    const r=await post('ask',{question,conversation_id});
+    conversation_id??=r.conversation_id;
+    assert.equal(r.intent,'help');
+    assert.equal(r.cloud_offer,'signup');
+    assert.equal(r.answer.split('\n').length,2);
+    assert.match(r.answer,pattern);
+    assert.doesNotMatch(r.answer,/PRIVATE|-20/);
+    assert(!r.presentation&&!r.proposal&&!r.action&&!r.metrics?.length);
+  }
+});
+
 test('stock refinements reject stale context, mixed requests and unspecified subsets',()=>{
   const stock=require('../../src/services/ai-assist-stock-snapshot');
   const previous={intent:'low_stock',scope:{branch_id:'A'},link:'#/lowstockitems'};

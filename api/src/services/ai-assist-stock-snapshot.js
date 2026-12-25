@@ -461,6 +461,12 @@ function snapshot(question) {
     const resolved = parse(subject);
     if (resolved) return resolved;
   }
+  if (
+    /^(?:what|which) (?:products|items|goods|skus) are (?:running low|running out of stock)$/.test(
+      subject
+    )
+  )
+    return { below: false };
   const requested = subject.replace(listRequest, '');
   if (exactLevels.some((pattern) => pattern.test(requested))) return { below: false, exact: true };
   const level = englishLevel(subject, requested) || restatedLevel(requested);

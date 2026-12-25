@@ -1757,15 +1757,18 @@ class AskPosnicController {
       const customerPurchases = require('../services/ai-assist-customer-purchases');
       const stockChange = req.body?.conversation_id && stockMovements.refinement(question);
       const stockLanguage = require('../services/ai-assist-stock-snapshot');
-      const stockRequest =
-        req.assistAccess.cloud && req.body?.conversation_id && stockLanguage.refinement(question);
+      const stockRequest = req.body?.conversation_id && stockLanguage.refinement(question);
+      const lastStockTurn =
+        stockRequest &&
+        (await platform.previousAnswer(req, req.body.conversation_id, {
+          requireLastMessage: true,
+        }));
       const stockFollowup =
+        req.assistAccess.cloud &&
         stockRequest &&
         stockLanguage.resolveRefinement(
           stockRequest,
-          await platform.previousAnswer(req, req.body.conversation_id, {
-            requireLastMessage: true,
-          }),
+          lastStockTurn,
           String(req.tenantContext.branchId)
         );
       const contextNeeded =
@@ -1987,7 +1990,8 @@ class AskPosnicController {
             ? await require('../services/ai-assist-inventory-guide').inventoryGuide(
                 question,
                 preferences.response_language,
-                req.body?.client
+                req.body?.client,
+                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined
               )
             : undefined;
         if (answer || guide) {
@@ -1998,7 +2002,7 @@ class AskPosnicController {
             { question }
           );
           const localized =
-            guide ||
+            guide?.answer ||
             (await require('../services/ai-assist-feature-guides').localized(
               req,
               question,
@@ -2008,7 +2012,12 @@ class AskPosnicController {
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
           if (guide) data.cloud_offer = 'signup';
           if (answer === directory.supportGuide) data.tool = 'support';
-          await platform.saveMessage(req, conversation_id, 'assistant', data);
+          await platform.saveMessage(
+            req,
+            conversation_id,
+            'assistant',
+            guide ? { ...data, stock_guide: guide.topic } : data
+          );
           return res.json({ type: 'success', data });
         }
       }
