@@ -1813,17 +1813,7 @@ PosnicPro.sales = {
             $(".vertical-layout").removeClass("toggle-menu");
             $('#v-pills-dashboard-tab').addClass('active');
             $('#v-pills-dashboard').addClass('show active');
-            var addLineItemQty = '<div class="input-group">' +
-                '<button type="button" class="input-group-prepend btn btn-secondary-rgba button_qty_check" ' +
-                'aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
-                'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,0);">' +
-                '<i aria-hidden="true" class="feather icon-minus"></i></button>' +
-                '<input type="text" class="form-control cart-qty font_size14" style="text-align:center;background-color:#fff;" minlength="1" maxlength="7" size="3" min="0" max="10000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_return_qty' + id + '" value=' + item_quantity + ' onfocusout="PosnicPro.sales.quantity.returntextOnChange(\'' + id + '\');"  oninput="this.value = PosnicPro.minmax(this.value, 0, 100000)" onkeypress="PosnicPro.validate(event)" autocomplete="off">' +
-                '<button type="button" class="input-group-append btn btn-success-rgba button_qty_check" ' +
-                'aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
-                'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,1);">' +
-                '<i aria-hidden="true" class="feather icon-plus"></i></button>' +
-                '</div>';
+            var addLineItemQty = PosnicPro.sales.quantity.returnStepper(id, item_quantity);
             var removeLineItem = '<button type="button" class="btn-danger-rgba mb-1" onclick="PosnicPro.sales.quantity.removeReturnsalesLineRowItems(\'' + id + '\');" aria-label="Move to returns" data-t-aria-label="lang_move_to_returns"><i class="feather icon-arrow-right-circle"></i></button>';
         } else {
             var addLineItemQty = '<div class="input-group">' +
@@ -5863,6 +5853,19 @@ PosnicPro.sales.holdSale = {
 };
 /*********** START ADD SALES LINE ITEMS QUANTITY INCREASE & QUANTITY FUNCTION ***********/
 PosnicPro.sales.quantity = {
+    returnStepper: function (id, quantity) {
+        return '<div class="input-group">' +
+            '<button type="button" class="input-group-prepend btn btn-secondary-rgba button_qty_check" ' +
+            'aria-label="Decrease quantity" data-t-aria-label="lang_decrease_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
+            'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,0);">' +
+            '<i aria-hidden="true" class="feather icon-minus"></i></button>' +
+            '<input type="text" class="form-control cart-qty font_size14" style="text-align:center;background-color:#fff;" minlength="1" maxlength="7" size="3" min="0" max="10000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_return_qty' + id + '" value=' + quantity + ' onfocusout="PosnicPro.sales.quantity.returntextOnChange(\'' + id + '\');"  oninput="this.value = PosnicPro.minmax(this.value, 0, 100000)" onkeypress="PosnicPro.validate(event)" autocomplete="off">' +
+            '<button type="button" class="input-group-append btn btn-success-rgba button_qty_check" ' +
+            'aria-label="Increase quantity" data-t-aria-label="lang_increase_quantity" aria-describedby="addSalesLineItemName_' + id + '" ' +
+            'data-line="' + id + '" onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.dataset.line,1);">' +
+            '<i aria-hidden="true" class="feather icon-plus"></i></button>' +
+            '</div>';
+    },
     /*
      * How much one press of + or - is worth, and how finely to keep it.
      *
@@ -6507,15 +6510,7 @@ PosnicPro.sales.quantity = {
         }
         item_Unit = (typeof (item_Unit) != "undefined" && item_Unit !== null) ? item_Unit : "qty";
         updateSalesLineTotal = Number(updateSalesLineTotal).toFixed(digits);
-        var addLineItemQty = '<div class="input-group">' +
-            '<div class="input-group-prepend" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.id,0);">' +
-            '<span class="button_qty_check btn btn-secondary-rgba"><i class="feather icon-minus"></i></span>' +
-            '</div>' +
-            '<input type="text" class="form-control cart-qty font_size14" style="text-align:center;background-color:#fff;" minlength="1" maxlength="7" size="4" min="0" max="10000" inputmode="decimal" name="addSalesLineItemQty" id="touchsale_item_return_qty' + id + '" value=' + total_quant + ' onfocusout="PosnicPro.sales.quantity.returntextOnChange(\'' + id + '\');" oninput="this.value = PosnicPro.minmax(this.value, 0, 100000)" onkeypress="PosnicPro.validate(event)">' +
-            '<div class="input-group-append" id = ' + id + '  onclick="PosnicPro.sales.quantity.qtyreturnDecrease(this.id,1);">' +
-            '<span class="btn btn-success-rgba button_qty_check"><i class="feather icon-plus"></i></span>' +
-            '</div>' +
-            '</div>';
+        var addLineItemQty = PosnicPro.sales.quantity.returnStepper(id, total_quant);
         var removeLineItem = '<button type="button" class="btn-danger-rgba mb-1" onclick="PosnicPro.sales.quantity.removeReturnsalesLineRowItems(\'' + id + '\');" aria-label="Move to returns" data-t-aria-label="lang_move_to_returns"><i class="feather icon-arrow-right-circle"></i></button>';
         var rowHTMLLine = '<tr id="touch_row_' + id + '" class="touch-sales-hover-effect border-top pt-3"> ' +
             '    <td id="addSalesLineItemName_' + id + '" class="font_size14" data-id="' + PosnicPro.escapeHtml(item_name) + '" width="30%">' + PosnicPro.escapeHtml(item_name) + '</td>' +

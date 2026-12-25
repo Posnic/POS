@@ -290,7 +290,7 @@ async function inspectReturnHistory(page, {db, capture}) {
     await capture('prior-return-'+code);
     await page.focus(summary);
     await page.keyboard.press('Space');
-    await page.waitForSelector('#table_return_item_length',{hidden:true});
+    await page.waitForFunction(() => document.querySelector('#sale_return_view_list details')?.open === false, {timeout:5000});
     const originalPrice = await page.$eval('td[name="addSalesLineItemPrice"]', el => el.firstChild.textContent.trim());
     assert.equal(originalPrice, price.toFixed(digits));
     const choose = '#table_return_page button[data-t-aria-label="lang_decrease_quantity"]';
