@@ -33656,6 +33656,71 @@ test('selected customer pricing changes only the open paid sale at '+width,async
     sales_total,cash_received,change_due,payment_status,payment_mode,duplicate:replay.duplicate},null,2));
 });
 
+test('checkout asks for a missing buyer before applying saved pricing only to the displayed bill',async t=>{
+ await setMode('ask');
+ const walk=new ObjectId(),buyer=new ObjectId();
+ const sku=await item('JADEM',{name:'Jade millet',selling_price:80,available_quantity:20});
+ await db.collection('customers').insertMany([{...scope,_id:walk,name:'Walk-in'},{...scope,_id:buyer,name:'Tara Moss'}]);
+ await db.collection('price_lists').insertOne({...scope,customer_id:String(buyer),percent_off:10});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:walk,roundOff:false,currency:'INR',cash_register_enable:false,register:[]}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const reviews=()=>db.collection('assist_cash_reviews').countDocuments();
+ const open=async()=>{
+   const {conversation_id,action}=await ask('Create a bill for 3 Jade millet');
+   assert.ok(action);
+   return {conversation_id,checkout_draft:{branch_id:String(branch),lines_text:'3 x '+sku}};
+ };
+ const draft=await open();
+ const askPrice='Apply a customer-specific discount.';
+ const count=await reviews();
+ const prompt=await post('ask',{...draft,question:askPrice});
+ assert.equal(prompt.intent,'receipt_help');
+ assert.equal(prompt.checkout_draft_active,true);
+ assert.equal(prompt.answer.split('\n').length,2);
+ assert.equal(await reviews(),count);
+ await post('ask',{...draft,question:'Tara Moss',checkout_draft:{...draft.checkout_draft,lines_text:'4 x '+sku}},{status:409});
+ await post('ask',{...draft,question:'Unknown Buyer'},{status:400});
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
+ try{
+   await post('ask',{...draft,question:'Tara Moss'},{status:403});
+ }finally{await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});}
+ assert.equal(await reviews(),count);
+ const duplicate=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:duplicate,name:'Tara Moss'});
+ await post('ask',{...draft,question:'Tara Moss'},{status:400});
+ await db.collection('customers').deleteOne({_id:duplicate});
+ assert.equal(await reviews(),count);
+ const saved=await post('ask',{...draft,question:'tara moss'});
+ assert.equal(saved.receipt_summary?.customer,'Tara Moss',saved.answer);
+ assert.equal(saved.receipt_summary.total,216);
+ assert.equal(await reviews(),count+1);
+ const other=await open();
+ const direct=await post('ask',{...other,question:"Apply Tara Moss’s saved discount."});
+ assert.equal(direct.receipt_summary?.total,216,direct.answer);
+ const byPhone=await open();
+ await db.collection('customers').updateOne({_id:buyer},{$set:{phone:'5550143123'}});
+ await post('ask',{...byPhone,question:"Apply the customer's saved discount."});
+ const phone=await post('ask',{...byPhone,question:'5550143123'});
+ assert.equal(phone.receipt_summary?.total,216,phone.answer);
+ const unrelated=await open();
+ await post('ask',{...unrelated,question:askPrice});
+ const stock=await post('ask',{...unrelated,question:'How to find low stock?'});
+ assert.equal(stock.intent,'help',stock.answer);
+ assert(!stock.checkout_draft_active && !stock.cash_review);
+ const cash=await ask('Sell three Jade millet for cash');
+ const cart={cart_review:cash.cash_review+':0',conversation_id:cash.conversation_id};
+ const request=await post('ask',{...cart,question:askPrice});
+ assert.equal(request.intent,'receipt_help',request.answer);
+ const revised=await post('ask',{...cart,question:'Tara Moss'});
+ assert.equal(revised.cash_review,cash.cash_review,revised.answer);
+ assert.equal(revised.receipt_summary.total,216);
+ assert.equal(revised.revision,1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,20);
+ assert.equal(await db.collection('price_lists').countDocuments({...scope,customer_id:String(buyer)}),1);
+});
+
 test('selected customer pricing revises a paid basket and revalidates its rule before posting',async t=>{
   const walk=new ObjectId(),buyer=new ObjectId(),other=new ObjectId(),category=new ObjectId(),rule=new ObjectId();
   const lists=db.collection('price_lists'),customers=db.collection('customers'),sales=db.collection('sales');
