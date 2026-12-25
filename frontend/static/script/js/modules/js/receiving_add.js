@@ -2971,7 +2971,7 @@ PosnicPro.purchaseorders.renderAttachments = function (list) {
         var name = esc(a.name);
         var file = a.privateDocument && id
             ? '<button type="button" class="btn btn-link p-0 po-download" data-att="' + id + '">' + name + '</button>'
-            : name + ' (unavailable pending review)';
+            : name + ' (' + esc(PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable')) + ')';
         return '<li class="mb-1" style="font-size:13px;">' + file + kb
             + (id ? ' <button type="button" class="btn btn-link text-danger ml-2 po-attach-remove" data-att="' + id + '" title="Remove" data-t-title="lang_remove">&times;</button>' : '')
             + '</li>';
@@ -3002,7 +3002,7 @@ $(document).on('click', '.po-download', async function () {
         link.click();
         setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
     } catch (_) {
-        PosnicPro.alert('error', 'Purchase document unavailable.');
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_about_unavailable', 'Unavailable'));
     }
 });
 $(document).on('change', '#po_attach_file', function () {
