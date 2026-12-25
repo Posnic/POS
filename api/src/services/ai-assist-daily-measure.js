@@ -454,8 +454,21 @@ function totalFollowup(language, previous, period, preference) {
   };
 }
 
+// The receipt grammar also accepts spoken dates and alternative bill names.
+// Use its complete-match check for wording only, never to change the date range.
+function receiptLanguage(question) {
+  if (typeof question !== 'string' || question.length > 240) return null;
+  const text = question.normalize('NFC').toLowerCase();
+  const spanish = /\b(?:hoy|ayer|hasta ahora)\b/u.test(text);
+  const portuguese = /\b(?:hoje|ontem)\b/u.test(text);
+  if (spanish === portuguese || !require('./ai-assist-report-language').receiptAverage(question))
+    return null;
+  return { intent: 'receipt_average', locale: spanish ? 'es' : 'pt' };
+}
+
 function responseLocale(question, intent, preference) {
-  const parsed = parseMeasure(question);
+  const parsed =
+    parseMeasure(question) || (intent === 'receipt_average' && receiptLanguage(question));
   if (!parsed || (parsed.contextual ? intent !== 'recorded_total' : parsed.intent !== intent))
     return null;
   if (!preference || preference === 'auto') return parsed.locale;

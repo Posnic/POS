@@ -1431,6 +1431,12 @@ class AskPosnicController {
         !quantityReply &&
         cost === null &&
         inventoryChat.supplierReply(question);
+      const transfers = require('../services/ai-assist-transfer');
+      const transferReply =
+        req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        req.body?.conversation_id &&
+        transfers.productReply(question);
       const previousTurn =
         !namedOrder &&
         req.body?.conversation_id &&
@@ -1438,11 +1444,16 @@ class AskPosnicController {
           purchase ||
           quantityReply ||
           replyName ||
+          transferReply ||
           /^\+?[\d ()-]{5,24}$/.test(question))
           ? await platform.previousAnswer(req, req.body.conversation_id, {
               requireLastMessage: true,
             })
           : null;
+      if (transferReply && previousTurn?.transfer_input) {
+        const resumed = await transfers.resume(req, question, previousTurn, transferReply);
+        if (resumed) return res.json({ type: 'success', data: resumed });
+      }
       const previousPurchase = previousTurn?.intent === 'purchase_line' ? previousTurn : null;
       if (previousPurchase?.awaiting_supplier && !purchase) {
         if (replyName) namedOrder = { name: replyName, lines: null };
@@ -2193,7 +2204,7 @@ class AskPosnicController {
         preferences
       );
       if (physical) return res.json({ type: 'success', data: physical });
-      const transfer = await require('../services/ai-assist-transfer').fromChat(req, question);
+      const transfer = await transfers.fromChat(req, question, preferences);
       if (transfer) return res.json({ type: 'success', data: transfer });
       const catalogReview = await require('../services/ai-assist-catalog-review').fromChat(
         req,
