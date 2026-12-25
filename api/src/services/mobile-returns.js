@@ -1,4 +1,5 @@
 'use strict';
+const { randomUUID } = require('crypto');
 const { ObjectId } = require('mongodb');
 const digital = require('./mobile-digital-refunds');
 const mobile = require('./mobile-pos');
@@ -238,11 +239,15 @@ async function confirm(req, deps = {}) {
         amount: row.amount,
       })
     : null;
+  // Persist once, in the same claim that prevents another submitter from
+  // starting the return. Recovery and exchange completion reuse this key.
+  if (row.transfer?.digital) row.refundKey = randomUUID();
   const claimed = await db.updateOne(
     { ...identity, state: 'ready', expires: { $gt: new Date() } },
     {
       $set: {
         state: 'processing',
+        ...(row.refundKey ? { refundKey: row.refundKey } : {}),
         ...(row.transfer || row.replacement
           ? {
               recovery: {
