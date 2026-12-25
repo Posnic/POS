@@ -7,6 +7,48 @@ const { ObjectId } = require('mongodb');
 const { ERROR_MESSAGES, SUCCESS_MESSAGES } = require('../constants/stock-logs.constants');
 const { applyDateRangeFilters } = require('../helpers/stock-logs.helper');
 
+function referenceStages(query, { scope, billNumber, direct, any }) {
+  const match = {};
+  if (direct) {
+    match.reference = query.reference;
+    delete query.reference;
+  }
+  if (any) {
+    match.$or = query.$or;
+    delete query.$or;
+  }
+  return [
+    { $match: { ...query, license: scope.license, branch_id: scope.branch_id } },
+    { $match: { $or: [match, { process: 'Return Sale' }] } },
+    {
+      $set: {
+        returnSaleId: {
+          $cond: [
+            { $eq: ['$process', 'Return Sale'] },
+            { $convert: { input: '$reference', to: 'objectId', onError: null, onNull: null } },
+            null,
+          ],
+        },
+      },
+    },
+    {
+      $lookup: {
+        from: 'sales',
+        localField: 'returnSaleId',
+        foreignField: '_id',
+        pipeline: [
+          { $match: { ...scope, sales_id: billNumber } },
+          { $project: { _id: 0, sales_id: 1 } },
+        ],
+        as: 'returnBill',
+      },
+    },
+    { $set: { reference: { $ifNull: [{ $first: '$returnBill.sales_id' }, '$reference'] } } },
+    { $unset: ['returnBill', 'returnSaleId'] },
+    { $match: match },
+  ];
+}
+
 class StockLogsRepository extends BaseModel {
   constructor() {
     super('stocklogs');
@@ -45,7 +87,8 @@ class StockLogsRepository extends BaseModel {
       // Apply date range filters for all date fields (created_date, updated_date, etc.)
       applyDateRangeFilters(query, filters);
 
-      if (['increase', 'decrease'].includes(options.movementSort)) {
+      const byChange = ['increase', 'decrease'].includes(options.movementSort);
+      if (byChange || options.referenceSearch) {
         const number = (field) => ({
           $convert: { input: '$' + field, to: 'double', onNull: null, onError: null },
         });
@@ -54,18 +97,24 @@ class StockLogsRepository extends BaseModel {
         const collection = await this.getCollection(this.collectionName);
         const [result] = await collection
           .aggregate([
-            { $match: query },
-            { $set: { movementDelta: delta } },
-            {
-              $match: {
-                movementDelta:
-                  options.movementSort === 'increase' ? { $gt: 0 } : { $lt: 0, $ne: null },
-              },
-            },
+            ...(options.referenceSearch
+              ? referenceStages(query, options.referenceSearch)
+              : [{ $match: query }]),
+            ...(byChange
+              ? [
+                  { $set: { movementDelta: delta } },
+                  {
+                    $match: {
+                      movementDelta:
+                        options.movementSort === 'increase' ? { $gt: 0 } : { $lt: 0, $ne: null },
+                    },
+                  },
+                ]
+              : []),
             {
               $facet: {
                 list: [
-                  { $sort: { movementDelta: order, date: -1, _id: -1 } },
+                  { $sort: byChange ? { movementDelta: order, date: -1, _id: -1 } : sort },
                   { $skip: (page - 1) * limit },
                   { $limit: limit },
                 ],
