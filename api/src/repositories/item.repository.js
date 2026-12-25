@@ -6453,16 +6453,16 @@ class ItemRepository extends BaseModel {
         if (Number.isFinite(v) && v >= 0) set.selling_price = Math.round(v * 100) / 100;
       }
       // Keep the configured rate and its breakdown together on a reviewed item edit.
-      if (
-        revision instanceof ObjectId &&
-        conditions?.tax_method === 'default' &&
-        fields.tax_id instanceof ObjectId &&
-        Number.isFinite(fields.tax) &&
-        fields.tax >= 0 &&
-        fields.tax <= 100 &&
-        typeof fields.tax_name === 'string' &&
-        Array.isArray(fields.tax_fields)
-      ) {
+      if (revision instanceof ObjectId && conditions?.tax_method === 'default') {
+        if (!(
+          fields.tax_id instanceof ObjectId &&
+          Number.isFinite(fields.tax) &&
+          fields.tax >= 0 &&
+          fields.tax <= 100 &&
+          typeof fields.tax_name === 'string' &&
+          Array.isArray(fields.tax_fields)
+        ))
+          return { status: false, message: 'Check the configured tax before saving.' };
         set.tax_id = fields.tax_id;
         set.tax_name = fields.tax_name;
         set.tax_fields = fields.tax_fields;

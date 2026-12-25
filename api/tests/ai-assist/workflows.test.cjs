@@ -5776,6 +5776,76 @@ test('unmatched operational questions do not become a shop total or a manual exc
   }
   const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
 });
+async function taxCorrectionFixture(){
+ await setMode('auto');
+ const taxes=db.collection('grouptax');
+ const {insertedId:standard}=await taxes.insertOne({...scope,name:'Standard GST',rate:18});
+ const fields=[{tax_name:'Reduced GST',tax_value:5}];
+ const {insertedId:reduced}=await taxes.insertOne({...scope,name:'Reduced GST',rate:5,tax_fields:fields});
+ await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:standard}});
+ const items=db.collection('items');
+ const read=()=>items.findOne({...scope,name:/^coke$/i});
+ return {standard,reduced,taxes,items,fields,read};
+}
+test('item tax correction binds the recent product, rate and component fields without changing the outlet default',async()=>{
+ const {standard,reduced,items,fields,read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ const before=await read();
+ assert.equal(before.tax,18);
+ const review=await follow('change its tax to 5%');
+ assert.equal(review.catalog_kind,'item_tax');
+ assert.match(review.answer,/18%.*Reduced GST.*5%/);
+ assert.deepEqual(await read(),before);
+ const confirm=()=>post('reviews/'+review.proposal+'/confirm');
+ const result=await confirm();
+ assert.equal(result.itemId,created.itemId);
+ assert.match(result.answer,/5%/);
+ assert.doesNotMatch(result.answer,/could not|pending/i);
+ const after=await read();
+ assert.deepEqual([after.tax,String(after.tax_id),after.tax_name,after.tax_fields,after.tax_type,after.selling_price,after.available_quantity],[5,String(reduced),'Reduced GST',fields,'exclusive',40,before.available_quantity]);
+ await confirm();
+ assert.deepEqual(await read(),after);
+ const history=await db.collection('price_history').find({...scope,item_id:after._id,field:{$in:['tax','tax_name']}}).sort({field:1}).toArray();
+ assert.deepEqual(history.map(h=>[h.field,h.old_value,h.new_value]),[['tax',18,5],['tax_name','Standard GST','Reduced GST']]);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+ assert.match((await follow('change its tax to 5%')).answer,/already uses/);
+});
+test('item tax correction rejects changed prices, changed component rates, duplicate rates and cancelled reviews',async()=>{
+ const {items,read,taxes,reduced}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const before=await read();
+ const review=()=>ask('update Coke tax to 5%');
+ const reject=r=>post('reviews/'+r.proposal+'/confirm',{},{status:409});
+ const cancelled=await review();
+ await post('reviews/'+cancelled.proposal+'/cancel');
+ await reject(cancelled);
+ const stale=await review();
+ await items.updateOne({_id:before._id},{$set:{selling_price:46}});
+ await reject(stale);
+ const changed=await review();
+ await taxes.updateOne({_id:reduced},{$set:{tax_fields:[]}});
+ await reject(changed);
+ await taxes.insertOne({...scope,name:'Another GST',rate:5});
+ assert.equal((await review()).proposal,undefined);
+ assert.equal((await read()).tax,18);
+ assert.equal((await read()).selling_price,46);
+});
+test('item tax correction only uses one exact active product in the current outlet',async()=>{
+ const {items,read}=await taxCorrectionFixture();
+ const created=await ask('add coke to the items price 40rs plus tax');
+ const follow=question=>post('ask',{question,conversation_id:created.conversation_id});
+ await follow('how to find low stock ?');
+ assert.equal((await follow('actually 5% tax')).proposal,undefined);
+ const before=await read();
+ await items.insertOne({...before,_id:new ObjectId(),branch_id:new ObjectId()});
+ const exact=await ask('change tax on Coke to 5%');
+ assert.ok(exact.proposal);
+ await items.insertOne({...before,_id:new ObjectId(),itemid:'SECOND'});
+ assert.equal((await ask('change tax on Coke to 5%')).proposal,undefined);
+ assert.deepEqual(await read(),before);
+});
 test('outlet default tax keeps multiple prices and conflicting rates out of automatic item creation',async()=>{
   await setMode('auto');
   const {insertedId}=await db.collection('grouptax').insertOne({...scope,name:'Standard GST',rate:18});

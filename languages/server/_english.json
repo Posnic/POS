@@ -582,6 +582,9 @@
   "Check the cash received amount.": [
     "src/services/sale.service.js"
   ],
+  "Check the configured tax before saving.": [
+    "src/repositories/item.repository.js"
+  ],
   "Check the entry and enter a reason for the reversal.": [
     "src/repositories/register.repository.js"
   ],

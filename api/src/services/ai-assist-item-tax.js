@@ -10,6 +10,12 @@ function parse(question) {
   const text = require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '');
+  if (
+    /^(?:make (?:it|this item) tax (?:inclusive|exclusive)|remove tax (?:for|from) (?:it|this item))$/.test(
+      text
+    )
+  )
+    return { kind: 'item_tax', manual: true };
   const edit =
     /^(?:change|update|set|edit) (?:(?:the )?tax (?:on|for) (.+?)|(.+?) tax|tax|(.+?)) (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent)( tax)?$/.exec(
       text
@@ -75,6 +81,8 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
+  if (op.manual)
+    return reply('Open Items, select the product and edit its tax settings. No tax was changed.');
   if (items.length !== 1)
     return reply('Which product needs the tax change? Look up one exact item first.');
   const item = items[0];
@@ -82,11 +90,12 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
     item.tax_method !== 'default' ||
     item.hsncode ||
     !['inclusive', 'exclusive'].includes(item.tax_type) ||
+    !Number.isFinite(item.selling_price) ||
     !Number.isFinite(item.tax)
   )
     return reply('Open this product in Items to review its tax settings. Nothing changed.');
   const rates = await itemTax(db, req, op.rate);
-  if (rates.length !== 1 || !usableItemTax(rates[0]))
+  if (rates.length !== 1 || !usableItemTax(rates[0]) || !Array.isArray(rates[0].tax_fields ?? []))
     return reply(
       'That percentage does not identify one configured outlet tax. Check Tax settings first.'
     );
@@ -130,7 +139,7 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
   return reply(
     'Change ' +
       item.name +
-      ' (' +
+      ' (SKU ' +
       item.itemid +
       ') from ' +
       item.tax +
@@ -138,10 +147,9 @@ async function propose(req, db, question, op, { scope, itemTax, usableItemTax })
       rate.name +
       ' (' +
       after.tax +
-      '%)? The price stays ' +
+      '%)?\n' +
+      (item.tax_type === 'inclusive' ? 'Price including tax stays ' : 'Price before tax stays ') +
       item.selling_price +
-      ' and tax stays ' +
-      item.tax_type +
       '.',
     insertedId
   );
@@ -175,9 +183,10 @@ async function confirm(
     )
       fail('The configured tax changed. Ask for a new review.', 409);
     await verify();
+    const appliedAt = new Date();
     const claimed = await rows.updateOne(
       { ...filter, state: 'pending' },
-      { $set: { state: 'executing', ...scope } }
+      { $set: { state: 'executing', appliedAt, ...scope } }
     );
     if (claimed.modifiedCount) {
       const result = await new ItemService().quickPatch(
@@ -186,7 +195,8 @@ async function confirm(
         req.tenantContext,
         { ...match, ...before },
         undefined,
-        _id
+        _id,
+        appliedAt
       );
       if (!result.status && !result.unconfirmed) {
         await rows.updateOne({ ...filter, state: 'executing' }, { $set: { state: 'invalidated' } });
@@ -198,7 +208,8 @@ async function confirm(
       if (latest?.state !== 'executing') fail('This review is no longer active.', 409);
     }
   } else if (row.state !== 'executing') fail('This review is no longer active.', 409);
-  if (!(await saved())) fail('Tax change not verified. Check the item before trying again.', 409);
+  const verified = await saved();
+  if (!verified) fail('Tax change not verified. Check the item before trying again.', 409);
   const data = {
     intent: 'catalog_saved',
     catalog_kind: op.kind,
@@ -215,7 +226,9 @@ async function confirm(
       { userName: req.user.username, userId: req.user._id },
       'Edit',
       undefined,
-      { id: _id, at: row.expires ? new Date(row.expires.getTime() - 600000) : new Date() }
+      // Tax name and rate have separate history rows. Reuse the repository's
+      // per-field retry keys so recovery cannot duplicate either entry.
+      { importStamp: 'item-tax-' + _id, at: row.appliedAt ?? verified.updated_date }
     );
   } catch {
     data.answer += ' The item history entry could not be recorded.';
