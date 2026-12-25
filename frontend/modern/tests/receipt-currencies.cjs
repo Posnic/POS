@@ -204,7 +204,8 @@ async function inspectDetails(page, capture) {
                 for (const id of ['QA-KWD','QA-RECEIPT-2026-123456789']) {
                     const template = document.createElement('template');
                     template.innerHTML = designer.render({...data, sales_id:id},'58',false);
-                    const img = template.content.querySelector('.rd-block-barcode img');
+                    const img = new Image();
+                    img.src = template.content.querySelector('.rd-block-barcode img').src;
                     await img.decode();
                     const canvas = document.createElement('canvas');
                     canvas.width = img.naturalWidth;
