@@ -29,9 +29,10 @@ module.exports = async function themeStart(page,{origin,db}) {
                 const greeting=document.querySelector('#dashboard_greeting');
                 const style=getComputedStyle(greeting);
                 return [style.getPropertyValue('--theme-primary-color').trim().toLowerCase(),
-                    getComputedStyle(greeting.closest('.card')).backgroundColor];
+                    getComputedStyle(greeting.closest('.card')).backgroundColor,
+                    getComputedStyle(greeting.closest('.card-body')).backgroundColor];
             });
-            assert.deepEqual(colors,['#176541','rgb(236, 248, 239)']);
+            assert.deepEqual(colors,['#176541','rgb(236, 248, 239)','rgb(236, 248, 239)']);
         }
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+
             (expected?'/theme-custom.png':'/theme-default.png')});
