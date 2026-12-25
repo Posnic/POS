@@ -73839,6 +73839,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
   const before=await snapshot(),events=[];
   const {averageIntent}=require('../../src/services/ai-assist-report-language');
   for (const qualified of ['Average spend per customer by cashier today',
+    "So, what's the average spend per customer so far today with cash?",
+    "Well, what's the average spend per customer so far today and yesterday?",
     'Average spend per customer today and yesterday','Gasto médio por cliente em Lisboa',
     'Average revenue per customer for Ana','Average spend per customer with cash today',
     'Average bill for cash today so far','Average bill today including walk-ins only',
@@ -73854,6 +73856,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
     ['Average spend per customer purchase today', 'receipt_average','INR 140.20'],
     ['Qual foi a média do valor por cliente hoje?','customer_average','INR 50.51'],
     ['E ontem?','customer_average','INR 45.00'],
+    ["So, what's the average spend per customer so far today?",'customer_average','INR 50.51'],
+    ["Well, what's the average bill size per customer so far today?",'receipt_average','INR 140.20'],
     ['Average spend per distinct customer today','customer_average','INR 50.51'],
     ['How much did each unique customer spend on average across all their receipts today?', 'customer_average','INR 50.51'],
     ['Mean revenue per buyer across invoices today so far','customer_average','INR 50.51'],
