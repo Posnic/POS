@@ -15,6 +15,13 @@ module.exports=async function missedScan(page,db) {
         await page.keyboard.type(code);
         await press('Enter');
     };
+    const toggleBarcode=async()=>{
+        if(!await page.$eval('.kb-extra',el=>el.open))await page.click('.kb-extra summary');
+        const exact=()=>page.$eval('#barcode-mode',el=>el.getAttribute('aria-pressed'));
+        const previous=await exact();
+        await page.click('#barcode-mode');
+        assert.equal(await exact(),previous==='true'?'false':'true');
+    };
     let sends=0;
     page.on('request',request=>{
         if(request.method()==='POST' && new URL(request.url()).pathname==='/sales')sends++;
@@ -50,7 +57,7 @@ module.exports=async function missedScan(page,db) {
     },valid);
     for(let mode=0;mode<2;mode++){
         assert.deepEqual(await burst(),{safe:true,mutations:0});
-        await page.click('#barcode-mode');
+        await toggleBarcode();
     }
     await page.waitForSelector('#kb-save:enabled');
     // A badge is not a product lookup, even when Sales Team is disabled.
@@ -71,7 +78,7 @@ module.exports=async function missedScan(page,db) {
         assert.ok(!notice.toUpperCase().includes(badge));
         assert.deepEqual(badgeRequests,[]);
         await press('Escape');
-        await page.click('#barcode-mode');
+        await toggleBarcode();
     }
     page.off('request',record);
     console.log('Disabled seller badges stayed out of catalogue requests in both modes.');
