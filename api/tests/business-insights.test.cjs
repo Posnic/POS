@@ -218,3 +218,26 @@ test('customer item offsets require valid pages, customer scope and branch acces
     else process.env.POSNIC_BUSINESS_CUSTOMER_SALES = prior;
   }
 });
+
+test('branch item paging is explicit, gated and scoped before reads', async () => {
+  const prior = process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+  try {
+    delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    const query = { branchId: branch.id, ...range, rankingOffset: '20' };
+    const denied = (patch, status, scope = context) =>
+      assert.rejects(
+        readBusinessInsights(null, scope, { ...query, ...patch }),
+        (e) => e.status === status
+      );
+    await denied({}, 404);
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS = '1';
+    for (const rankingOffset of ['1', '020', '-20', '20.0', '10000', ['20', '40']])
+      await denied({ rankingOffset }, 400);
+    await denied({ customers: '1' }, 400);
+    await denied({ branchId: String(new ObjectId()) }, 403);
+    await denied({}, 403, { ...context, capabilities: ['overview.read'] });
+  } finally {
+    if (prior === undefined) delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    else process.env.POSNIC_BUSINESS_RANKED_ITEMS = prior;
+  }
+});

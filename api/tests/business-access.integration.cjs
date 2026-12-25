@@ -2145,6 +2145,24 @@ test('disabled owner pilot hides discovery and rejects even authenticated reads 
     'content-type': 'application/json',
   };
   const root = base + '/api/business/v1';
+  const oldRank = process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+  const rankUrl = root + '/discovery?insights=1&rankedItems=1';
+  try {
+    delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    assert.equal((await (await fetch(rankUrl, { headers })).json()).rankedItemPaging, undefined);
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS = '1';
+    assert.equal(
+      (await (await fetch(rankUrl, { headers })).json()).rankedItemPaging,
+      'ranked-items-v1'
+    );
+    assert.equal(
+      (await (await fetch(root + '/discovery?insights=1', { headers })).json()).rankedItemPaging,
+      undefined
+    );
+  } finally {
+    if (oldRank === undefined) delete process.env.POSNIC_BUSINESS_RANKED_ITEMS;
+    else process.env.POSNIC_BUSINESS_RANKED_ITEMS = oldRank;
+  }
   const discovery = await fetch(root + '/discovery?owner=1&insights=1', { headers });
   assert.equal(discovery.status, 200);
   const info = await discovery.json();
