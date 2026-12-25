@@ -33214,10 +33214,18 @@ test('original bill request opens a two-product checkout basket without assuming
   for(const invalid of [{branch_id:String(new ObjectId())},{lines_text:'5 x Pepsi'}]){
     await post('ask',{...follow,checkout_draft:{...checkout_draft,...invalid}},{status:409});
   }
+  const setCheckout=enabled=>call(assistant+'preferences',{method:'PUT',
+    body:{allowed_actions:enabled?['sale_draft','sale_checkout']:['sale_draft']}});
+  await setCheckout(false);
+  await post('ask',follow,{status:403});
+  await setCheckout(true);
   const discounted=await post('ask',follow);
   assert.equal(discounted.receipt_summary.total,234);
   assert.ok(discounted.cash_review);
   if(reply.conversation_id)await post('ask',follow,{status:409});
+  await setCheckout(false);
+  await post('ask',{question,cart_review:discounted.cash_review+':'+discounted.revision},{status:403});
+  await setCheckout(true);
   const split=await post('ask',{conversation_id:discounted.conversation_id,
     question:'Split payment between cash, card and UPI.',cart_review:discounted.cash_review+':'+discounted.revision});
   assert.equal(split.split_amounts.total,234);

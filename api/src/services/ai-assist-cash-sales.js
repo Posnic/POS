@@ -1651,6 +1651,9 @@ async function reviseFromChat(req, question) {
     previous?.intent === 'cash_sale_action' &&
     /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
   if (req.body.cart_review && !displayed) fail('Review the current bill before changing it.', 409);
+  // Every checkout edit requires both permissions, including edits to an
+  // existing review after the outlet administrator changes its settings.
+  const preferences = await authorize(req, true);
   // A checkout basket has no payment review yet. Reprice the displayed IDs
   // in this outlet only for a recognised edit. Never revive it from chat text.
   let id = displayed?.[1] || prior?.[1];
@@ -1665,13 +1668,11 @@ async function reviseFromChat(req, question) {
       !lines_text.split('\n').every((line) => /^\d+(?:\.\d+)? x [a-f\d]{24}$/i.test(line))
     )
       fail('Review the basket again in the current outlet.', 409);
-    const prefs = await authorize(req, true);
-    const draft = await prepareReview(req, prefs, lines_text);
+    const draft = await prepareReview(req, preferences, lines_text);
     id = draft.cash_review;
     revision = draft.revision || 0;
   }
   if (!id) return missingBill();
-  const preferences = await authorize(req);
   const review = await req.db.collection('assist_cash_reviews').findOne({
     _id: new ObjectId(id),
     session: access.session(req),
