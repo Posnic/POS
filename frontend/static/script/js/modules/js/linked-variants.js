@@ -381,7 +381,7 @@
                       mrp_price: P.i18n.t('lang_mrp', 'MRP'),
                       available_quantity: P.i18n.t('lang_stock', 'Stock'),
                       category_name: P.i18n.t('lang_category', 'Category'),
-                      unit: P.i18n.t('lang_unit', 'Unit'),
+                      unit: P.i18n.t('lang_unit', 'unit'),
                     })[c.field] +
                     ' ' +
                     (c.before === '' ? '' : c.before + ' → ') +
