@@ -17,7 +17,7 @@ async function run(){
     let browser,page;
     try{
         const branches=fixture.db.collection('branches');
-        if(shiftReports){
+        if(!restricted && (shiftReports || process.argv.includes('--receipt-currencies'))){
             const grant=await fixture.db.collection('users').updateOne(
                 {username:'bakery',usertype:'owner'},{$set:{'access.report.read':true,plan:{name:'premium'}}});
             assert.equal(grant.matchedCount,1);
@@ -93,6 +93,7 @@ async function run(){
         if(branchReview || headerBranches || returnLayout)await require('./branch-reopen.cjs').selectBakery(page);
         await page.waitForFunction(()=>location.pathname.endsWith('dashboard.html')&&localStorage.getItem('branch_id_set'));
         if(returnLayout)return await returnLayout.exercise(page,fixture);
+        if(process.argv.includes('--receipt-currencies'))return await require('./receipt-currencies.cjs')(page,fixture);
         if(process.argv.includes('--sale-tools'))return await require('./sale-tools.cjs')(page,fixture);
         if(process.argv.includes('--theme-start'))return await require('./theme-start.cjs')(page,fixture);
         if(headerBranches)return await headerBranches(page);
