@@ -41,10 +41,10 @@ function receivedPeriod(question) {
     /^¿?qué (?:recibimos|(?:nos )?llegó) (hoy|ayer) de (?:los )?proveedores$/u,
     /^(hoje|ontem) (?:chegou (?:alguma )?mercadoria|chegaram (?:itens|produtos)) dos fornecedores(?:[?.] quais)?$/u,
     /^¿?qué (?:recibimos|(?:nos )?llegó) de (?:los )?proveedores (?:ya )?(hoy|ayer)$/u,
-    /^what (?:items |goods |stock |products )?(?:arrived|came in|showed up|was delivered) from (?:our |the )?suppliers (today|yesterday)$/,
+    /^what (?:items |goods |stock |products )?(?:arrived|came in|showed up|was delivered) from (?:our |the )?suppliers (?:earlier )?(today|yesterday)$/,
     /^(?:(?:ah|fala aí|me diga|me diz), )?quais (?:itens|produtos|mercadorias) (?:(?:chegaram|vieram|foram recebid(?:os|as)) dos|foram entregues pelos) fornecedores (hoje|ontem)(?: mesmo)?$/u,
     /^¿?qué (?:productos|artículos) (?:llegaron|vinieron) (hoy|ayer) de (?:los )?proveedores$/u,
-    /^(இன்றைக்கு|இன்று|நேற்று) (?:(?:சப்ளையர்ல|சப்ளையர்கிட்ட|சப்ளையர்ஸிடம) இருந்து|சப்ளையரிடமிருந்து|சப்ளையர்களிடமிருந்து) (?:எந்த|எந்தப்|என்ன|என்னென்ன) (?:ஐட்டம்|ஐட்டங்கள்|பொருட்கள்|சரக்கு) (?:வந்துச்சு|வந்திருக்கு|வந்தன|வந்தது|பெறப்பட்டன|பெறப்பட்டுள்ளன)$/u,
+    /^(இன்றைக்கு|இன்று|நேற்று) (?:(?:சப்ளையர்ல|சப்ளையர்(?:ஸ்)?கிட்ட|சப்ளையர்ஸிடம) இருந்து|சப்ளையரிடமிருந்து|சப்ளையர்களிடமிருந்து) (?:எந்த|எந்தப்|என்ன|என்னென்ன) (?:ஐட்டம்|ஐட்டங்க(?:ள்)?|பொருட்கள்|சரக்கு) (?:வந்துச்சு|வந்திருக்கு|வந்தன|வந்தது|பெறப்பட்டன|பெறப்பட்டுள்ளன)$/u,
   ];
   for (const pattern of dates) {
     const day = pattern.exec(text)?.[1];
