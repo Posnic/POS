@@ -5255,7 +5255,17 @@ class SalesRepository {
 
       const { currencyDigits } = require('../utils/currency').snapshot(saleDocument);
       const remainingQtyByItem = new Map();
-      for (const item of Array.isArray(saleDocument.items) ? saleDocument.items : []) {
+      const savedLines = Array.isArray(saleDocument.items) ? saleDocument.items : [];
+      const mobileBill =
+        (preview || mobileReviewId) &&
+        /^mobile:[a-f0-9]{64}$/.test(saleDocument.billing_transaction_id);
+      const originalSaleItems = mobileBill
+        ? require('../utils/mobile-quick-line').identify(
+            saleDocument.billing_transaction_id.slice(7),
+            savedLines
+          )
+        : savedLines;
+      for (const item of originalSaleItems) {
         addQtyToMap(remainingQtyByItem, normalizeReturnItemKey(item), item.item_quantity);
       }
 
@@ -5322,8 +5332,6 @@ class SalesRepository {
         firstNonEmptyFromArray(items, 'discount_description') ||
         (typeof payload.discount_description === 'string' ? payload.discount_description : null);
 
-      const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
-
       // The receipt owns its remaining lines, including historical prices, tax and
       // units. A partial return subtracts only the recorded share being refunded.
       const itemsSale = [];
@@ -5378,30 +5386,43 @@ class SalesRepository {
       const process = 'Return';
 
       for (const item of returnItems) {
+        // Quick sale lines have a receipt identity but no catalogue item.
+        // Only trust an instant line on the persisted mobile bill.
         const rawItemId = item.item_id || item.item || item.id;
-        if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
-          continue;
-        }
+        const originalLine = originalSaleItems.find(
+          (line) =>
+            line &&
+            normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
+            String(line.item_id || line.item || line.itemId || '') === String(rawItemId || '')
+        );
+        const instant =
+          !rawItemId &&
+          mobileBill &&
+          originalLine?.item_status === 'instant' &&
+          /^[a-f0-9]{24}$/.test(originalLine.line_id);
+        if (!instant && (!rawItemId || !MongooseObjectId.isValid(String(rawItemId)))) continue;
 
-        const itemObjectId = new MongooseObjectId(String(rawItemId));
-        const itemFilter = {
-          _id: itemObjectId,
-          ...(licenseId ? { license: licenseId } : {}),
-        };
-
+        const itemFilter = instant
+          ? null
+          : {
+              _id: new MongooseObjectId(String(rawItemId)),
+              ...(licenseId ? { license: licenseId } : {}),
+            };
         // Validate every returned line before persisting the receipt or restocking any SKU.
-        const [itemDoc] = await itemsCollection
-          .aggregate([
-            { $match: itemFilter },
-            {
-              $set: {
-                returnOpeningBalance: {
-                  $convert: { input: balanceInput, to: 'double', onError: null },
+        const [itemDoc] = instant
+          ? [{ track_inventory: false }]
+          : await itemsCollection
+              .aggregate([
+                { $match: itemFilter },
+                {
+                  $set: {
+                    returnOpeningBalance: {
+                      $convert: { input: balanceInput, to: 'double', onError: null },
+                    },
+                  },
                 },
-              },
-            },
-          ])
-          .toArray();
+              ])
+              .toArray();
         if (!itemDoc) {
           throw Object.assign(
             new Error(
@@ -5425,17 +5446,6 @@ class SalesRepository {
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
-        const originalLine =
-          originalSaleItems.find((line) => {
-            if (!line || typeof line !== 'object') return false;
-            const srcId = line.item_id || line.item || line.itemId;
-            return (
-              srcId &&
-              String(srcId) === String(rawItemId) &&
-              normalizeReturnItemKey(line) === normalizeReturnItemKey(item)
-            );
-          }) || null;
-
         const originalQty = toNumberSafe(originalLine?.item_quantity);
         const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
         // Paid line totals include line-level discounts and tax. Allocate the
@@ -5508,7 +5518,7 @@ class SalesRepository {
           item_discount_percentage: discountPercentage,
           item_quantity: qty,
           ...require('../utils/order-line').identity(item),
-          item_id: rawItemId,
+          item_id: instant ? '' : rawItemId,
           total_amount: totalAmount,
           barcode_id: itemDoc.barcode_id,
           company_price_total: companyPrice,
