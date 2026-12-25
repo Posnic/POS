@@ -115,9 +115,10 @@ class CouponService {
 
   // ============================ reads / CRUD ============================
 
-  async getByCode(code) {
+  async getByCode(code, license = BaseModel.license) {
+    if (!license) return null;
     const db = await BaseModel.getDb();
-    return db.collection('coupons').findOne({ license: BaseModel.license, code: norm(code) });
+    return db.collection('coupons').findOne({ license, code: norm(code) });
   }
 
   async list(branchId, { activeOnly = false } = {}) {
@@ -277,8 +278,12 @@ class CouponService {
    * Validate a code against a live bill and customer, returning the coupon and
    * the discount it would give without writing anything. The till calls this.
    */
-  async validate(code, { billTotal, customerId, branchId, lines, deferQuantity } = {}) {
-    const coupon = await this.getByCode(code);
+  async validate(
+    code,
+    { billTotal, customerId, branchId, lines, deferQuantity } = {},
+    license = BaseModel.license
+  ) {
+    const coupon = await this.getByCode(code, license);
     if (!coupon || (coupon.branch_id && String(coupon.branch_id) !== String(branchId || ''))) {
       return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     }
@@ -287,7 +292,7 @@ class CouponService {
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
       coupon_id: coupon._id,
-      license: BaseModel.license,
+      license,
       voided: { $ne: true },
     });
     let customerUses = 0;
@@ -295,7 +300,7 @@ class CouponService {
       customerUses = await redemptions.countDocuments({
         coupon_id: coupon._id,
         customer_id: oid(customerId),
-        license: BaseModel.license,
+        license,
         voided: { $ne: true },
       });
     }
@@ -320,11 +325,11 @@ class CouponService {
         // Concurrent checkouts can propose the same place but only one can commit.
         const prefix = String(coupon._id) + ':';
         const latest = await sales.findOne(
-          { license: BaseModel.license, single_use_coupon: { $gte: prefix, $lt: prefix + ';' } },
+          { license, single_use_coupon: { $gte: prefix, $lt: prefix + ';' } },
           { projection: { single_use_coupon: 1 }, sort: { single_use_coupon: -1 } }
         );
         const used = await redemptions.countDocuments({
-          license: BaseModel.license,
+          license,
           coupon_id: coupon._id,
         });
         const next =
@@ -334,7 +339,7 @@ class CouponService {
         claim = prefix + String(next).padStart(7, '0');
       } else if (
         await sales.findOne(
-          { license: BaseModel.license, single_use_coupon: String(coupon._id) },
+          { license, single_use_coupon: String(coupon._id) },
           { projection: { _id: 1 } }
         )
       )
