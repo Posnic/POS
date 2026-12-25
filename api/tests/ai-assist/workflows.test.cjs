@@ -33179,7 +33179,7 @@ if(process.env.ASSIST_TILL_DIR){
 test('original bill request opens a two-product checkout basket without assuming payment', async t => {
   const customer = new ObjectId();
   await db.collection('customers').insertOne({...scope, _id: customer, name: 'Walk-in'});
-  await db.collection('branches').updateOne({_id: branch}, {$set: {default_customer: customer, cash_register_enable: false}});
+  await db.collection('branches').updateOne({_id: branch}, {$set: {default_customer: customer, cash_register_enable: false, currency:"INR", country:"India", register:[], roundOff:false}});
   const pepsi = await item('P5',{name:'Pepsi',selling_price:40,unit:'bottle'});
   const chips = await item('C3',{name:'Chips',selling_price:20,unit:'packet'});
   await item('BULK',{name:'Chips',selling_price:80,unit:'kg'});
@@ -33190,6 +33190,37 @@ test('original bill request opens a two-product checkout basket without assuming
   const cart = await post('checkout/preview',{lines_text:reply.action.lines_text});
   assert.deepEqual(cart.payload.lines.map(l=>[l.item_id,l.qty,l.unit_price]),[[String(pepsi),5,40],[String(chips),3,20]]);
   assert.equal(cart.payload.total,260);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const question='Apply a 10% discount and complete the sale.';
+  const checkout_draft={branch_id:String(branch),lines_text:cart.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
+  const follow={question,conversation_id:reply.conversation_id,checkout_draft};
+  for(const invalid of [{branch_id:String(new ObjectId())},{lines_text:'5 x Pepsi'}]){
+    await post('ask',{...follow,checkout_draft:{...checkout_draft,...invalid}},{status:409});
+  }
+  const discounted=await post('ask',follow);
+  assert.equal(discounted.receipt_summary.total,234);
+  assert.ok(discounted.cash_review);
+  if(reply.conversation_id)await post('ask',follow,{status:409});
+  const split=await post('ask',{conversation_id:discounted.conversation_id,
+    question:'Split payment between cash, card and UPI.',cart_review:discounted.cash_review+':'+discounted.revision});
+  assert.equal(split.split_amounts.total,234);
+  assert.deepEqual(split.split_amounts.methods,['Cash','Card','Upi']);
+  if(process.env.ASSIST_DIRECT_BASKET){
+    const dir=process.env.ASSIST_DIRECT_BASKET;
+    const {page,panel}=await openReviewWidget(t,390,dir,instruction,false);
+    await page.waitForSelector('.assist-sale-review .assist-record-actions button',{visible:true});
+    const send=async text=>{
+      await page.type('#ai-assist-chat textarea',text);
+      await page.keyboard.press('Enter');
+    };
+    await send(question);
+    await page.waitForSelector('.assist-cash-tender input',{visible:true});
+    assert.match(await panel.evaluate(n=>n.innerText),/234[.]00/);
+    await panel.screenshot({path:path.join(dir,'discount.png')});
+    await send('Split payment between cash, card and UPI.');
+    await page.waitForSelector('form.assist-split-payment input',{visible:true});
+    await panel.screenshot({path:path.join(dir,'split.png')});
+  }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   if(process.env.ASSIST_EDIT_FOCUS)await require('./cart-focus.cjs')(t,{url,token,branch,scope,pepsi,db});
   if (process.env.ASSIST_BILL_BASKET) fs.writeFileSync(process.env.ASSIST_BILL_BASKET,JSON.stringify({instruction,reply,cart},null,2));
