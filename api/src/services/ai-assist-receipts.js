@@ -47,6 +47,46 @@ function wholeReceipt(question) {
 }
 
 const receiptRequest = require('./ai-assist-receipt-request');
+// Carry only the requested goods and scope into a new, permission-checked
+// lookup. A receipt correction is never approval of an earlier review.
+function awaitRefundReceipt(result, ref) {
+  result.awaiting_refund_receipt = true;
+  if (ref.requested) result.pending_return_items = ref.requested;
+  if (ref.damage) result.pending_return_damage = true;
+  if (ref.mine) result.pending_return_mine = true;
+  if (ref.chooseOnly) result.pending_return_picker = true;
+}
+
+async function refundReceiptReply(req, question, parsed) {
+  const text = question
+    .trim()
+    .replace(/[!?.,]$/, '')
+    .trim();
+  const latest =
+    /^(?:(?:return|refund)\s+)?(?:(the|my)\s+)?(?:latest|last|most recent)(?:\s+(?:one|sale|bill|receipt|invoice|transaction|checkout))?(?:,?\s+please)?$/i.exec(
+      text
+    );
+  if (parsed && (!latest || parsed.field !== 'return')) return parsed;
+  const supplied =
+    !latest &&
+    /^(?:(?:i meant|sorry,?|actually,?)\s+)?(?:(?:receipt|bill|invoice)(?:\s+(?:number|no\.?))?(?:\s*[:#]\s*|\s+#?)([\w./-]{1,100})|#?((?=[\w./-]*[\d-])[\w./-]{1,100}))$/i.exec(
+      question.trim().replace(/[!?,]$/, '')
+    );
+  if (!latest && !supplied) return parsed;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!previous?.awaiting_refund_receipt) return parsed;
+  return {
+    field: 'return',
+    ...(supplied ? { number: supplied[1] || supplied[2] } : {}),
+    ...(previous.pending_return_mine || /^my$/i.test(latest?.[1]) ? { mine: true } : {}),
+    ...(previous.pending_return_damage ? { damage: true } : {}),
+    ...(previous.pending_return_picker ? { chooseOnly: true } : {}),
+    requested: previous.pending_return_items,
+  };
+}
+
 function reference(question) {
   // Print chronology and sale chronology can disagree after a reprint.
   const printed = require('./ai-assist-receipt-language').printedReturn(question);
@@ -1386,10 +1426,7 @@ async function propose(req, question, ref, prefs) {
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
-        if (returning) {
-          result.awaiting_refund_receipt = true;
-          if (ref.requested) result.pending_return_items = ref.requested;
-        }
+        if (returning) awaitRefundReceipt(result, ref);
         if (ref.implicitRecord) result.suggestions = ['Show last sale', 'Show last 5 sales'];
         result.answer = ref.implicitRecord
           ? 'Which record do you want to edit? For a sale, enter “Edit receipt” and its number, or ask to see recent sales.'
@@ -1517,6 +1554,18 @@ async function propose(req, question, ref, prefs) {
           'More than one bill has that number. Open the intended receipt in Sales History.';
       } else if (ref.number && !sale) {
         result.answer = 'That bill number was not found in your available sales history.';
+        if (
+          returning &&
+          !ref.window &&
+          !customerMatch &&
+          !ref.printed &&
+          !ref.id &&
+          !ref.fromModel &&
+          !ref.change
+        ) {
+          awaitRefundReceipt(result, ref);
+          result.answer += ' Check the number and enter it again.';
+        }
       } else if (returning && ref.id && !sale) {
         result.answer =
           'The selected sale is no longer available in this outlet. Check the receipt number in Sales History.';
@@ -2075,6 +2124,7 @@ async function recordedReturnStatus(req, prefs, tamil) {
 }
 
 module.exports = {
+  refundReceiptReply,
   recordedReturnStatus,
   latestReturnCandidate,
   reference,
