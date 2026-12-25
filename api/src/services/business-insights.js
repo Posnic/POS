@@ -70,7 +70,7 @@ function customerRow(groups, sale, branch) {
 
 const ranked = (a, b) =>
   b.salesAfterReturnsMinor - a.salesAfterReturnsMinor || a.id.localeCompare(b.id);
-function customerPage(groups, offset) {
+function customerPage(groups, offset, itemOffset) {
   const walkIn = groups.get('walk-in') || null;
   groups.delete('walk-in');
   const rows = [...groups.values()].sort(ranked).slice(offset, offset + 20);
@@ -82,9 +82,9 @@ function customerPage(groups, offset) {
     )
       fail('summary_unavailable', 503);
     row.itemCount = items.length;
-    row.items = items.sort(byItemSales).slice(0, 20);
+    row.items = items.sort(byItemSales).slice(itemOffset, itemOffset + 20);
   }
-  return { rows, customerCount: groups.size, walkIn };
+  return { rows, customerCount: groups.size, walkIn, ...(itemOffset ? { itemOffset } : {}) };
 }
 
 const byItemSales = (a, b) =>
@@ -159,6 +159,18 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
   const branch = context.branches.find((b) => b.id === query.branchId);
   if (!branch) fail('access_denied', 403);
   const customers = query.customers === '1';
+  const offset = query.rankingOffset;
+  if (offset !== undefined) {
+    if (process.env.POSNIC_BUSINESS_RANKED_ITEMS !== '1') fail('unavailable', 404);
+    if (!context.capabilities.includes('items.read')) fail('access_denied', 403);
+    if (
+      customers ||
+      typeof offset !== 'string' ||
+      !/^(0|[1-9]\d{0,3})$/.test(offset) ||
+      Number(offset) % 20
+    )
+      fail('invalid_request');
+  }
   if (query.customers !== undefined && !customers) fail('invalid_request');
   if (customers) {
     if (process.env.POSNIC_BUSINESS_CUSTOMER_SALES !== '1') fail('unavailable', 404);
@@ -169,14 +181,16 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
     )
       fail('access_denied', 403);
   }
-  if (
-    query.customerOffset !== undefined &&
-    (!customers ||
-      typeof query.customerOffset !== 'string' ||
-      !/^(0|[1-9]\d{0,3})$/.test(query.customerOffset) ||
-      Number(query.customerOffset) % 20)
-  )
-    fail('invalid_request');
+  for (const offset of [query.customerOffset, query.customerItemOffset]) {
+    if (
+      offset !== undefined &&
+      (!customers ||
+        typeof offset !== 'string' ||
+        !/^(0|[1-9]\d{0,3})$/.test(offset) ||
+        Number(offset) % 20)
+    )
+      fail('invalid_request');
+  }
   const today = businessDate(new Date(now()), branch.timezone);
   const all = query.period === 'all';
   const from = all ? null : query.from,
@@ -242,7 +256,10 @@ async function readBusinessInsights(db, context, query, { now = Date.now } = {})
       { from, to },
       new Date(now()).toISOString(),
       started + 3000,
-      customers ? Number(query.customerOffset || 0) : null
+      customers ? Number(query.customerOffset || 0) : null,
+      false,
+      Number(query.customerItemOffset || 0),
+      offset === undefined ? null : Number(offset)
     );
     if (customers) {
       await resolveNames(db, scope, result.customers, started + 3000);
@@ -264,7 +281,9 @@ function summarizeInsights(
   checkedAt,
   deadline = Infinity,
   customerOffset = null,
-  receipt = false
+  receipt = false,
+  customerItemOffset = 0,
+  rankingOffset = null
 ) {
   const within = (day) => (!range.from || day >= range.from) && day <= range.to;
   const config = { ...branch, license: context.businessId };
@@ -456,7 +475,7 @@ function summarizeInsights(
   result.returns.amountMinor = result.refundsMinor;
   if (customers) {
     if (!itemValid) fail('summary_unavailable', 503);
-    result.customers = customerPage(customers, customerOffset);
+    result.customers = customerPage(customers, customerOffset, customerItemOffset);
   }
   if (!discountValid) result.discounts = null;
   if (context.capabilities.includes('items.read') && itemValid) {
@@ -468,22 +487,29 @@ function summarizeInsights(
       fail('summary_unavailable', 503);
     // Both rankings are derived before truncation. Quantity comparison is only meaningful within one unit.
     const units = [...new Set(all.flatMap((i) => i.quantities.map((q) => q.unit)))].sort();
+    const start = rankingOffset ?? 0;
+    const paging = rankingOffset !== null && !receipt;
+    if (paging && (all.length > 10000 || (start && start >= all.length)))
+      fail('summary_unavailable', 503);
     result.items = {
-      bySales: all.sort(byItemSales).slice(0, receipt ? all.length : 20),
-      byQuantity: units.slice(0, 16).map((unit) => ({
-        unit,
-        items: all
-          .filter((i) => i.quantities.some((q) => q.unit === unit))
-          .sort((a, b) => {
-            const net = (i) => {
-              const q = i.quantities.find((q) => q.unit === unit);
-              return q.soldMilli - q.returnedMilli;
-            };
-            return net(b) - net(a) || a.itemId.localeCompare(b.itemId);
-          })
-          .slice(0, 20),
-      })),
+      ...(paging ? { rankingOffset: start, itemCount: all.length } : {}),
+      bySales: all.sort(byItemSales).slice(start, receipt ? all.length : start + 20),
+      byQuantity: units.slice(0, 16).map((unit) => {
+        const ranked = all.filter((i) => i.quantities.some((q) => q.unit === unit));
+        const net = (i) => {
+          const q = i.quantities.find((q) => q.unit === unit);
+          return q.soldMilli - q.returnedMilli;
+        };
+        ranked.sort((a, b) => net(b) - net(a) || a.itemId.localeCompare(b.itemId));
+        return {
+          unit,
+          ...(paging ? { itemCount: ranked.length } : {}),
+          items: ranked.slice(start, start + 20),
+        };
+      }),
     };
+    if (paging && (Date.now() > deadline || Buffer.byteLength(JSON.stringify(result)) > 240000))
+      fail('summary_unavailable', 503);
   }
   if (context.capabilities.includes('reporting.manage'))
     result.staff = [...staff.values()]
