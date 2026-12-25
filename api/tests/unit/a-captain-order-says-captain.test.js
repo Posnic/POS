@@ -66,9 +66,9 @@ test('staff is read from the request, never from the body', () => {
 
 test('the flag is carried through the service untouched', () => {
   expect(SERVICE).toMatch(
-    /createOnlineOrder: async \(\s*data,\s*\{ SaleModel, staffOrder = false(?:,[^}]*)? \} = \{\}\s*\)/
+    /createOnlineOrder: async \(\s*data,\s*\{\s*SaleModel,\s*staffOrder = false(?:,[^}]*)?\s*\} = \{\}\s*\)/
   );
-  expect(SERVICE).toMatch(/staffOrder,/);
+  expect(SERVICE).toMatch(/salesRepository\.createOnlineOrder\(data,\s*\{[^}]*\bstaffOrder,/);
 });
 
 test('absent means customer, which is the safe direction', () => {
