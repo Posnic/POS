@@ -128,9 +128,85 @@ const breakdowns = {
   },
 };
 
+// Product comparisons need both the measure and its subject. A high
+// quantity is not a high selling price, and zero sales is not zero stock.
+// Only consume complete clauses, leaving unrecognised filters to the planner.
+const products = {
+  en: {
+    product: "items|products|skus|things|item|product|one item's|what's|which items|which products",
+    leader: 'the most|most|highest|best selling',
+    sold: 'flying off the shelves|shifting|sold|selling|moved',
+    units:
+      'by unit count|by count|by quantity|by units sold|in terms of actual units sold|in units',
+    none: "with no sales|with no takers|have not been sold|haven't been sold|haven't shifted|didn't sell|sold nothing",
+    stock: 'currently in stock|in stock|on hand',
+    filler:
+      "so|out of everything we've moved|which|any|been|there|sitting|that are|that|even once|at all|got a list of|show me|list",
+  },
+  es: {
+    product: 'productos|artículos|el artículo|el producto|producto|artículo',
+    implied: 'qué se vendió más',
+    leader: 'más vendido|se vendió más|se llevó más|se llevó',
+    units:
+      'por número de unidades|por cantidad de unidades|más unidades vendidas|más unidades|unidades|en unidades',
+    none: 'no han tenido ventas|no han vendido nada|no se han vendido ni uno|no se han vendido|sin ventas',
+    stock: 'en existencia|en existencias|en inventario|en stock',
+    filler: 'qué|cuál|es|fue|pues|aún|aunque estén|que|hay|lista|los|muestra',
+  },
+  pt: {
+    product: 'produtos|itens|produto|item',
+    implied: 'qual tá mais vendido|qual foi o mais vendido',
+    leader: 'mais vendido|mais vendeu',
+    units: 'em quantidade de unidades|em quantidade|em unidades|em termos de quantidade',
+    none: 'não tiveram nenhuma venda|não foram vendidos|não venderam nada|sem venda|sem vendas',
+    noMovement: 'sem nenhuma saída',
+    idle: 'tão parados aqui|estão parados aqui',
+    stock: 'no estoque|em estoque|têm estoque',
+    filler:
+      'ei|qual|quais|foi|o|os|que|tá|hein|no final das contas|estão|mas|ainda|lista|liste|pode',
+  },
+  hi: {
+    product: 'आइटम|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
+    leader: 'सबसे अधिक|सबसे ज्यादा|सबसे ज़्यादा',
+    sold: 'बिका|बिकी|बिकने वाला|बिकने वाली',
+    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|इकाइयों में',
+    none: 'कोई बिक्री न होने वाले|बिके ही नहीं|एक भी बिक्री नहीं हुई|एक भी बिकी नहीं हुई|नहीं बिके',
+    stock: 'स्टॉक में मौजूद|स्टॉक में',
+    filler:
+      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
+  },
+  ta: {
+    product: 'பொருள்|பொருளை|ஐட்டம்|ஐட்டங்க|பொருட்கள்|பொருள்கள்',
+    leader: 'அதிக|அதிகபட்ச|மிகச் சிறப்பா',
+    sold: 'விற்பனையான|விற்றோம்|விற்றிருக்கு|விற்பனையாக போச்சு|விற்பனை ஆன',
+    units: 'அலகுகளில்|எண்ணிக்கையில்|யூனிட்|யூனிட்டுல|எத்தனை யூனிட் விற்றதுனால',
+    none: 'விற்பனை இல்லாமல் இருக்கும்|ஒண்ணும் விற்காத|ஒரு கூட்டுக்கூட விற்காத|ஒரு பொருளும் விற்காத|விற்காத',
+    stock: 'ஸ்டாக்|ஸ்டாக்ல|கையிருப்பில்',
+    filler: 'எது|எந்த|எவை|என்ன|என்னென்ன|எல்லாம்|இருக்கிற|லிஸ்ட் பண்ணு',
+  },
+};
+
+function productMeasure(roles, locale) {
+  if (roles.has('implied'))
+    return roles.size === 2 && roles.has('units') ? { intent: 'top_items', locale } : null;
+  if (!roles.has('product')) return null;
+  // A stock movement alone is not evidence of a sale.
+  if (roles.has('noMovement') || roles.has('idle'))
+    return roles.size === 3 && roles.has('idle') && roles.has('noMovement')
+      ? { intent: 'no_sale_items', locale }
+      : null;
+  if (roles.has('none') && !roles.has('sold') && !roles.has('leader') && !roles.has('units'))
+    return { intent: 'no_sale_items', locale };
+  if (!roles.has('leader') || !roles.has('units') || roles.has('stock') || roles.has('none'))
+    return null;
+  if (!roles.has('sold') && !['es', 'pt'].includes(locale)) return null;
+  return { intent: 'top_items', locale };
+}
+
 const lexicons = languages
   .flatMap((base) => [
     base,
+    { locale: base.locale, day: base.day, ...products[base.locale] },
     {
       locale: base.locale,
       day: base.day,
@@ -150,7 +226,14 @@ const lexicons = languages
         words.set(phrase, role);
       }
     }
-    return { words, width, starts, locale, breakdown: Boolean(language.group) };
+    return {
+      words,
+      width,
+      starts,
+      locale,
+      breakdown: Boolean(language.group),
+      product: Boolean(language.product),
+    };
   });
 
 function parseMeasure(question) {
@@ -173,7 +256,7 @@ function parseMeasure(question) {
       ? text
       : inclusive.replace(/\bcash split by payment method$/, 'sales split by payment method')
   ).split(/\s+/);
-  for (const { words, width, starts, locale, breakdown } of lexicons) {
+  for (const { words, width, starts, locale, breakdown, product } of lexicons) {
     if (!tokens.some((token) => starts.has(token))) continue;
     const roles = new Set();
     let i = 0;
@@ -186,6 +269,11 @@ function parseMeasure(question) {
       i = end;
     }
     if (i !== tokens.length || !roles.delete('day')) continue;
+    if (product) {
+      const parsed = productMeasure(roles, locale);
+      if (parsed) return parsed;
+      continue;
+    }
     if (breakdown) {
       // A named method alone is a filter, never a request for all tenders.
       const named = ['Cash', 'Card', 'UPI'].filter((k) => roles.has(k));
@@ -374,7 +462,95 @@ function responseLocale(question, intent, preference) {
   return Object.hasOwn(directions, preference) ? preference : 'en';
 }
 
+// Summarise the verified rows only. Keep the export columns and full
+// eligible count, even when the presentation is limited to one page.
+const productLabels = {
+  en: {
+    today: 'Today',
+    yesterday: 'Yesterday',
+    top: 'Best sellers by units',
+    none: 'In-stock products with no sales',
+    empty: 'No sales recorded',
+    compare: 'Compare the quantities sold for each product.',
+    check: 'Compare the sold items with current stock in Inventory → Items.',
+  },
+  es: {
+    today: 'Hoy',
+    yesterday: 'Ayer',
+    top: 'Más vendidos por unidades',
+    none: 'Productos en stock sin ventas',
+    empty: 'Sin ventas registradas',
+    compare: 'Compara las unidades vendidas de cada producto.',
+    check: 'Compara los artículos vendidos con las existencias en Inventory → Items.',
+  },
+  pt: {
+    today: 'Hoje',
+    yesterday: 'Ontem',
+    top: 'Mais vendidos por unidades',
+    none: 'Produtos em estoque sem vendas',
+    empty: 'Nenhuma venda registrada',
+    compare: 'Compare as unidades vendidas de cada produto.',
+    check: 'Compare os itens vendidos com o estoque em Inventory → Items.',
+  },
+  hi: {
+    today: 'आज',
+    yesterday: 'कल',
+    top: 'मात्रा के अनुसार सबसे ज़्यादा बिके उत्पाद',
+    none: 'स्टॉक में मौजूद बिना बिक्री वाले उत्पाद',
+    empty: 'कोई बिक्री दर्ज नहीं हुई',
+    compare: 'हर उत्पाद की बिकी हुई मात्रा की तुलना करें।',
+    check: 'बिके हुए सामान की तुलना Inventory → Items में मौजूदा स्टॉक से करें।',
+  },
+  ta: {
+    today: 'இன்று',
+    yesterday: 'நேற்று',
+    top: 'அளவின்படி அதிகம் விற்ற பொருட்கள்',
+    none: 'விற்பனையாகாத கையிருப்புப் பொருட்கள்',
+    empty: 'விற்பனை பதிவாகவில்லை',
+    compare: 'ஒவ்வொரு பொருளின் விற்ற அளவையும் ஒப்பிடுங்கள்.',
+    check: 'விற்ற பொருட்களை Inventory → Items இல் உள்ள இருப்புடன் ஒப்பிடுங்கள்.',
+  },
+};
+function summarizeProducts(answer, question, intent, period, preference) {
+  if (!['top_items', 'no_sale_items'].includes(intent)) return;
+  const history =
+    intent === 'no_sale_items' && period === 'all_time' && /\p{Script=Devanagari}/u.test(question);
+  if (!history && !['today', 'yesterday'].includes(period)) return;
+  const lang = history
+    ? preference && preference !== 'auto'
+      ? preference
+      : 'hi'
+    : responseLocale(question, intent, preference);
+  const copy = productLabels[lang];
+  const table = answer.presentation;
+  if (!copy || !table?.rows) return;
+  if (intent === 'top_items') {
+    const first = table.rows[0];
+    table.title = copy.top;
+    if (first && table.rows[1]?.[1] === first[1]) {
+      answer.answer = copy[period] + ' · ' + copy.top + ' · ' + first[1];
+      return;
+    }
+    answer.answer =
+      copy[period] + ' · ' + (first ? copy.top + '\n' + first[0] + ' × ' + first[1] : copy.empty);
+  } else {
+    const count = table.stats?.[0]?.[1];
+    if (!Number.isSafeInteger(count)) return;
+    if (history && lang !== 'hi') return;
+    table.title = copy.none;
+    answer.answer =
+      (history ? 'पूरे उपलब्ध इतिहास में' : copy[period]) + ' · ' + copy.none + ' · ' + count;
+  }
+}
+
 function manualMeasure(question, intent, preference) {
+  if (intent === 'top_items' || intent === 'no_sale_items') {
+    const lang = responseLocale(question, intent, preference);
+    if (!lang) return null;
+    return (
+      directions[lang][0] + '\n' + productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
+    );
+  }
   const selection = intent === 'payment_mix' && paymentSelection(question);
   if (selection) {
     const lang = responseLocale(question, intent, preference);
@@ -404,6 +580,7 @@ function manualMeasure(question, intent, preference) {
 }
 
 module.exports = {
+  summarizeProducts,
   sameClock,
   paymentDayMissing,
   paymentSelection,
