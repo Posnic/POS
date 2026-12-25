@@ -497,7 +497,7 @@ async function run(){
                 assert.equal(await page.$eval('#quantity-value',e=>e.value),'2');
                 if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
                 await page.keyboard.press(i===1?'Enter':'Tab');
-                await page.waitForFunction(expected=>document.querySelector('.lines [role=spinbutton]')?.getAttribute('aria-valuenow')===String(expected),{timeout:4000},2*(i+1));
+                await page.waitForFunction(expected=>document.querySelector('.lines .edit-quantity')?.textContent===String(expected),{timeout:4000},2*(i+1));
                 console.log('STATE manual quantity',layout,2*(i+1));
             }
             assert.equal(await fixture.db.collection('sales').countDocuments(),0);

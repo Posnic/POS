@@ -747,10 +747,7 @@ export function mountSale(root, { displayCheck, branchCountry, savedPreview, all
             }
             if (promptQuantity) {
                 const text = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
-                const edit = button('Edit quantity for '+label+', '+text,text,async()=>{
-                    const value = await promptQuantity(item,count,true);
-                    if (value) change(item,value-count);
-                });
+                const edit = button(t('lang_quantity','Quantity')+' '+label+', '+text,text,()=>editCount(row));
                 edit.className = 'edit-quantity';
                 edit.setAttribute('aria-haspopup','dialog');
                 row.append(heading,amount,button(t('lang_decrease','Decrease')+' '+label,'−',()=>change(item,-Math.min(1,count))),
