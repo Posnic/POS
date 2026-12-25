@@ -25,7 +25,12 @@ function field(value, label, required = false) {
   );
   const result = text(value);
   requireValid(!required || result, 'Enter ' + label);
-  requireValid(result.length <= 200 && !/[\x00-\x1f<>]/.test(result), 'Invalid or long ' + label);
+  requireValid(
+    result.length <= 200 &&
+      !/[<>]/.test(result) &&
+      !Array.from(result).some((c) => c.charCodeAt(0) < 32),
+    'Invalid or long ' + label
+  );
   return result;
 }
 
