@@ -62,7 +62,10 @@ exports.exercise=async(page,db,session)=>{
     assert.match(await page.$eval('.shelf',el=>el.textContent),/Croissant.*47[.]00/);
     await page.select('.layout-choice','keyboard');
     const first=await page.$('.shelf button');
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.ok(await page.evaluate(()=>document.activeElement!==document.body),'layout must retain keyboard focus');
     await press('F2');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
     // A 180 ms gap used to issue a partial query. Keep numeric typing
     // discoverable when the operator really pauses, without adding a line.
     const queries=[];

@@ -209,9 +209,14 @@ export function mountKeyboard(root,{on,wide,bindings,t,search,customer,money,loc
         sync();
         // Reparenting a focused control can leave focus on the document,
         // outside the till's scoped shortcuts. Preserve the operator's place.
-        if(hadFocus && document.activeElement===document.body && !get('dialog[open]')){
-            if(focused.isConnected)focused.focus({preventScroll:true});
-            if(document.activeElement===document.body)search.focus({preventScroll:true});
+        if(hadFocus && !get('dialog[open]')){
+            // A newly hidden tile may keep focus until the next paint. Move
+            // immediately so the next scan or shortcut still reaches the till.
+            if(document.activeElement===document.body && focused.isConnected)
+                focused.focus({preventScroll:true});
+            const current=document.activeElement;
+            if(current===document.body || (root.contains(current) && !current.getClientRects().length))
+                search.focus({preventScroll:true});
         }
     }
     on(toggle,'change',()=>{
