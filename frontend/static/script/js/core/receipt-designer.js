@@ -53,8 +53,14 @@
         } catch (_) { return ''; }
     }
     function barcode(text) {
-        if (!text || !$.fn.barcode) return '';
-        var canvas = $('<canvas>');
+        if (!text || !$.fn.barcode || !/^[\x20-\x7e]+$/.test(String(text))) return '';
+        // Ask the bundled encoder for the exact module width including both quiet zones.
+        // A default 300 x 150 canvas offsets short IDs and clips longer Code 128 labels.
+        var measure = $('<div>');
+        measure.barcode(String(text), 'code128', { output: 'svg', barWidth: 2, showHRI: false });
+        var width = parseInt(measure[0].style.width, 10);
+        if (!width || width > 8192) return '';
+        var canvas = $('<canvas>').attr({ width: width, height: 62 });
         canvas.barcode(String(text), 'code128', { output: 'canvas', barWidth: 2, barHeight: 42, showHRI: true });
         return canvas[0].toDataURL('image/png');
     }

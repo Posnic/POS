@@ -186,14 +186,42 @@ async function inspectDetails(page, capture) {
                 const template = document.createElement('template');
                 template.innerHTML = designer.render(data, format, false);
                 template.content.querySelectorAll('style').forEach(el => el.remove());
-                return template.content.textContent.replace(/\s+/g,' ');
+                return Array.from(template.content.querySelectorAll('.rd-total-row'), row =>
+                    Array.from(row.children, el => el.textContent.trim()).join(' '));
             });
         }, data);
-        for (const text of documents) {
-            assert.ok(text.includes('Cash ' + code + ' ' + expected), text);
-            assert.ok(text.split(code + ' ' + expected).length >= 3, text);
+        for (const totals of documents) {
+            assert.ok(totals.includes('Cash ' + code + ' ' + expected), JSON.stringify(totals));
+            assert.ok(totals.includes('Total ' + code + ' ' + expected), JSON.stringify(totals));
         }
         console.log('STATE 58, 80 and A4 receipt totals and cash',code,expected);
+        if (code === 'KWD') {
+            const labels = await page.evaluate(async data => {
+                const designer = PosnicPro.receiptDesigner;
+                data.receipt_barcode = true;
+                data.receipt_designs = designer.defaults(data);
+                const bounds = [];
+                for (const id of ['QA-KWD','QA-RECEIPT-2026-123456789']) {
+                    const template = document.createElement('template');
+                    template.innerHTML = designer.render({...data, sales_id:id},'58',false);
+                    const img = template.content.querySelector('.rd-block-barcode img');
+                    await img.decode();
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth;
+                    canvas.height = img.naturalHeight;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img,0,0);
+                    const pixels = ctx.getImageData(0,10,canvas.width,1).data;
+                    const bars = [];
+                    for (let x=0;x<canvas.width;x++) if (pixels[x*4+3] && pixels[x*4]<100) bars.push(x);
+                    bounds.push([canvas.width,bars[0],canvas.width-1-bars.at(-1)]);
+                }
+                return bounds;
+            }, data);
+            console.log('STATE barcode widths and quiet zones',JSON.stringify(labels));
+            assert.ok(labels[0][0]<300 && labels[1][0]>300);
+            for (const [,left,right] of labels) assert.ok(left>=20 && left===right);
+        }
         for (const width of [1366,390,320]) {
             await page.setViewport({width,height:768});
             const view = await page.evaluate(async () => {
