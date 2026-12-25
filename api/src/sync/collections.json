@@ -49,6 +49,8 @@
     "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",
     "owner_transfers": "Cross-location state belongs to the transactional authority. Only posted stock and journals follow their usual sync paths.",
     "owner_operations": "Immutable receipt and retry records prevent double posting on the issuing authority.",
+    "coupons": "The issuing server owns campaign terms and limits. Online orders use that server. Offline tills use their own campaigns and cannot grant a redemption against an online limit.",
+    "coupon_redemptions": "Only the server committing a sale can consume or void its usage. Never replay ledger entries from another installation on reconnect or count a synced sale as another redemption.",
     "owner_outbox": "Authority-local event queue. Do not send cross-branch events through generic till sync.",
     "ai_usage_holds": "Short-lived capacity reservations must expire and settle against the same local AI usage meter.",
     "assist_expense_reviews": "Operator approvals are tied to the originating session and ledger. Replication would permit duplicate spending.",
@@ -184,8 +186,6 @@
   "undecided": {
     "_note": "Shop data that today stays where it was written. Each needs a decision and, if synced, a check that rows carry branch_id and license and that deletes leave a tombstone. Until decided, a till and the cloud can disagree on these exactly as they did on tables.",
     "quotes": "a quote made on the till does not exist in the cloud, and the reverse",
-    "coupons": "a coupon created in the cloud cannot be redeemed on a till",
-    "coupon_redemptions": "a redemption on the till is never known to the cloud",
     "loyalty_ledger": "points earned on the till are not visible online, and the reverse",
     "loyalty_config": "loyalty rules set in one place do not reach the other",
     "customer_category": "customer groups created in one place do not reach the other",
