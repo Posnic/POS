@@ -2843,7 +2843,16 @@ class AskPosnicController {
           const branches = await model.getCollection('branches');
           const outlet = await branches.findOne(
             { _id: model.branchId, license: model.licenseId },
-            { projection: { currency: 1, currencyCode: 1, currency_code: 1 } }
+            // Installed branches store a symbol in currency and the ISO label in currency_text.
+            {
+              projection: {
+                currency: 1,
+                currencyCode: 1,
+                currency_code: 1,
+                currency_text: 1,
+                currency_type: 1,
+              },
+            }
           );
           const code = require('../utils/currency').policy(outlet || {}).currencyCode;
           if (!code || units.length !== 1 || units[0] !== code) {
