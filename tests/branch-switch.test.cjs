@@ -115,3 +115,40 @@ test('header filters assigned branches and only requests the selected switch onc
     assert.equal(s.$('#header_branch_empty').prop('hidden'), false);
     assert.deepEqual(attempts, ['19']);
 });
+
+test('branch search skips idle measurements but preserves placeholders, changes and typing', () => {
+    const dom = new JSDOM('<select multiple data-placeholder="Choose branch"></select>', { runScripts: 'outside-only' });
+    const win = dom.window;
+    for (const file of ['jquery.min.js', 'plugins/select2/select2.min.js']) {
+        win.eval(fs.readFileSync(require.resolve('../frontend/static/script/js/' + file), 'utf8'));
+    }
+    const $ = win.jQuery;
+    const source = fs.readFileSync(require.resolve('../frontend/static/script/js/core/PosnicPro.js'), 'utf8');
+    const method = source.slice(source.indexOf('    prepareBranchSearch:'), source.indexOf('    setBranchDropdownOption:'));
+    const api = vm.runInNewContext('({' + method + '})', { $, document: win.document });
+    const field = $('select');
+    for (let i = 1; i <= 12; i++) field.append(new win.Option('Outlet ' + i, String(i)));
+    field.select2({ placeholder: 'Choose branch' });
+    const selection = field.data('select2').selection;
+    const original = selection.resizeSearch;
+    let measurements = 0;
+    selection.resizeSearch = function () { measurements++; return original.apply(this, arguments); };
+    api.prepareBranchSearch(field[0]);
+    const resize = selection.resizeSearch;
+    api.prepareBranchSearch(field[0]);
+    assert.equal(selection.resizeSearch, resize);
+    field.val(['2', '12']).trigger('change');
+    assert.equal(measurements, 0);
+    assert.equal(selection.$search[0].style.width, '0.75em');
+    assert.deepEqual(Array.from(field.val()), ['2', '12']);
+    assert.equal($('.select2-selection__choice').length, 2);
+    selection.$search.val('let 1');
+    selection.resizeSearch();
+    assert.equal(measurements, 1);
+    selection.$search.val('');
+    field.val([]).trigger('change');
+    assert.equal(selection.$search.attr('placeholder'), 'Choose branch');
+    assert.equal(measurements, 2);
+    field.select2('destroy');
+    win.close();
+});
