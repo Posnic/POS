@@ -742,7 +742,7 @@ describe('RegisterRepository', () => {
           register_status: 'Opened',
           countedAmount: [{ paymenttype: 'cash', value: 2 }],
         }),
-        { $set: { 'countedAmount.0.value': 500 } }
+        { $set: { 'countedAmount.0.value': 500 }, $currentDate: { updated_date: true } }
       );
     });
     test('returns error on exception', async () => {

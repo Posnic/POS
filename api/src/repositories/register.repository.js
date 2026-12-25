@@ -1188,7 +1188,7 @@ class RegisterRepository {
                 lock_device_id: String(data.lock_device_id || 'unknown'),
               }),
         },
-        { $set: registerCollectionData }
+        { $set: registerCollectionData, $currentDate: { updated_date: true } }
       );
 
       if (!updateResult.matchedCount) {
@@ -1370,7 +1370,7 @@ class RegisterRepository {
           ...filter,
           countedAmount: row.countedAmount === undefined ? { $exists: false } : row.countedAmount,
         },
-        update
+        { ...update, $currentDate: { updated_date: true } }
       );
       if (!result.matchedCount) return conflict;
 
@@ -1399,7 +1399,7 @@ class RegisterRepository {
           ...this.reportScope(),
           ...this.activeTillFilter(data),
         },
-        { $set: { payment_note: data.note } }
+        { $set: { payment_note: data.note }, $currentDate: { updated_date: true } }
       );
       if (!result.matchedCount)
         return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
@@ -1672,6 +1672,8 @@ class RegisterRepository {
         [
           {
             $set: {
+              // Raw MongoDB updates must move the branch sync cursor in the same write.
+              updated_date: '$$NOW',
               cashDenomDetail: {
                 $concatArrays: [
                   { $literal: [cashfield] },
@@ -1792,6 +1794,7 @@ class RegisterRepository {
       const result = await collection.updateOne(
         { ...filter, ...this.activeTillFilter(data) },
         {
+          $currentDate: { updated_date: true },
           $pull: {
             cashDenomDetail: {
               remove_id: { $in: [registerId, String(registerId)] },

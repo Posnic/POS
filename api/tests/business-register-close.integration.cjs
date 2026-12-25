@@ -69,6 +69,56 @@ async function fixture() {
   assert.equal(opened.status, true);
   return { repository, context, branchId, sessionId: opened.data, user };
 }
+test('a worksheet change and the eventual close advance the branch sync cursor', async () => {
+  const f = await fixture();
+  const shifts = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const device = { lock_device_id: 'till-a' };
+  const before = new Date('2024-01-01T00:00:00Z');
+  const syncable = () => shifts.findOne({ ...key, updated_date: { $gt: before } });
+  const reset = () => shifts.updateOne(key, { $set: { updated_date: before } });
+  await reset();
+  const saved = await f.repository.registerDenomsubmitModel({
+    ...device,
+    register_id: f.sessionId,
+    denomination_values: [{ cash: '10', value: '10', amount: '100' }],
+  });
+  assert.equal(saved.status, true);
+  assert.ok(await syncable(), 'worksheet save missing after checkpoint');
+  await reset();
+  const remove = (lock_device_id) =>
+    f.repository.deleteCashDenominationModel({ id: f.sessionId, lock_device_id });
+  assert.equal((await remove('wrong-till')).status, false);
+  assert.equal(await syncable(), null);
+  assert.equal((await remove('till-a')).status, true);
+  assert.deepEqual((await syncable())?.cashDenomDetail, []);
+  await reset();
+  const note = await f.repository.registerPaymentNoteModel({
+    ...device,
+    id: f.sessionId,
+    note: 'Synthetic count',
+  });
+  assert.equal(note.status, true);
+  assert.equal((await syncable())?.payment_note, 'Synthetic count');
+  for (const countedAmount of [90, 100]) {
+    await reset();
+    const result = await f.repository.registerCountedAmount({
+      ...device,
+      register_row_Id: f.sessionId,
+      payment_Type: 'Cash',
+      countedAmount,
+    });
+    assert.equal(result.status, true);
+    assert.equal((await syncable())?.countedAmount[0].value, countedAmount);
+  }
+  await reset();
+  const closed = await f.repository.registercloseUpdate({
+    ...device,
+    cash_register_id: f.sessionId,
+  });
+  assert.equal(closed.status, true);
+  assert.equal((await syncable())?.register_status, closed.data.register_status);
+});
 test('a register keeps one complete worksheet across retries and rejects stale till writes', async () => {
   const f = await fixture();
   const sheet = (count, extra = {}) => ({
