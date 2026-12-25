@@ -311,6 +311,7 @@ async function keyboardSale(req, res, next, operation) {
         shop: branch.branch_name,
         currency: currencyCode,
         currencySymbol: money.currencySymbol,
+        askQuantity: branch.sales_ask_quantity === true,
         quickEdit:
           branch.sale_quick_edit_enable !== false &&
           canPos(req.user, 'price_override') &&
@@ -335,6 +336,8 @@ async function keyboardSale(req, res, next, operation) {
         catalog: rows.slice(0, size).map((item) => ({
           id: String(item._id),
           name: String(item.item_name || item.name),
+          // This checkout endpoint accepts positive integer quantities only.
+          whole: true,
           price: Number(item.selling_price),
           sku: String(item.itemid || codes(item)[0] || ''),
           barcodes: codes(item),
