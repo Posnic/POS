@@ -76,7 +76,8 @@ module.exports=async function saleTools(page,{origin,db}){
         }
         if(width===768 || desktop){
             await page.click('#sales_new_item_name');
-            await page.keyboard.type('Cro');
+            // Type enough characters without Enter to exercise the scanner threshold.
+            await page.keyboard.type('Croiss');
             await page.waitForFunction(()=>[...document.querySelectorAll('.autocomplete-suggestion')]
                 .some(el=>el.offsetWidth && el.textContent.includes('Croissant')),{timeout:10000});
             await page.keyboard.press('Escape');
