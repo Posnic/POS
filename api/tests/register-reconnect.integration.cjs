@@ -1,0 +1,351 @@
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { MongoMemoryServer, MongoMemoryReplSet } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+// Explicit checkout dependency: this exercises the shipped agent and Gateway,
+// rather than a test implementation of their document transport.
+const root = process.env.POSNIC_BUSINESS_TEST_GATEWAY_ROOT;
+assert.ok(root, 'Set POSNIC_BUSINESS_TEST_GATEWAY_ROOT to the Gateway checkout');
+const express = require(path.join(root, 'apps/sync-gateway/node_modules/express'));
+const { MongoClient: SyncMongoClient } = require(
+  path.join(root, 'apps/sync-agent/node_modules/mongodb')
+);
+const { createSyncRouter } = require(path.join(root, 'apps/sync-gateway/src/routes/sync'));
+const { pushCollection, pushUndated, pullCollection } = require(
+  path.join(root, 'apps/sync-agent/src/sync')
+);
+const { SyncState } = require(path.join(root, 'apps/sync-agent/src/state'));
+let mongo, client, syncClient, server, source, syncSource, destination, cloud, gatewayUrl;
+const branchId = new ObjectId();
+
+before(async () => {
+  const replica = process.env.POSNIC_TEST_REPLICA === '1';
+  const Server = replica ? MongoMemoryReplSet : MongoMemoryServer;
+  mongo = await Server.create({
+    ...(replica ? { replSet: { count: 1 } } : {}),
+    binary: process.env.MONGOMS_SYSTEM_BINARY
+      ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
+      : {},
+  });
+  client = await MongoClient.connect(mongo.getUri());
+  syncClient = await SyncMongoClient.connect(mongo.getUri());
+  source = client.db('register_source');
+  const BaseModel = require('../src/models/base.model');
+  BaseModel.mongoClient = client;
+  BaseModel.database = source;
+  syncSource = syncClient.db('register_source');
+  destination = syncClient.db('register_destination');
+  cloud = client.db('register_cloud');
+  await cloud.collection('branches').insertOne({ _id: branchId });
+  const app = express();
+  app.use(express.json({ limit: '25mb' }));
+  // Identity is injected only in this transport fixture; deployment auth is
+  // covered separately by the Gateway's device authentication tests.
+  app.use((req, res, next) => {
+    req.device = {
+      deviceId: req.headers.authorization === 'Bearer source' ? 'source' : 'destination',
+      tenantDb: cloud.databaseName,
+      branches: [String(branchId)],
+    };
+    next();
+  });
+  app.use('/v1/sync', createSyncRouter(syncClient));
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve);
+  });
+  gatewayUrl = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  if (server) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  const BaseModel = require('../src/models/base.model');
+  BaseModel.database = null;
+  BaseModel.mongoClient = null;
+  await client?.close();
+  await syncClient?.close();
+  await mongo?.stop();
+});
+
+test('a shift synced before disconnection publishes its offline journal and close once', async () => {
+  const Register = require('../src/repositories/register.repository');
+  const license = new ObjectId(),
+    user = new ObjectId();
+  await source.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
+  const repo = new Register({
+    branchId,
+    licenseId: license,
+    user: { _id: user, usertype: 'cashier' },
+    getCollection: (name) => source.collection(name),
+  });
+  const open = {
+    register_Id: String(new ObjectId()),
+    register_name: 'Reconnect',
+    lock_device_id: 'one',
+    opening_float: 100,
+  };
+  const opened = await repo.registeraddInsert(open);
+  assert.equal(opened.status, true);
+  const key = { _id: new ObjectId(opened.data) };
+  const collection = 'cashregister';
+  const sourceConfig = { gatewayUrl, deviceToken: 'source' };
+  const destinationConfig = { gatewayUrl, deviceToken: 'destination' };
+  const push = async () => {
+    const state = new SyncState(syncSource);
+    return (
+      (await pushCollection(syncSource, state, sourceConfig, collection)) +
+      (await pushUndated(syncSource, state, sourceConfig, collection))
+    );
+  };
+  const pull = () =>
+    pullCollection(destination, new SyncState(destination), destinationConfig, collection);
+  assert.equal(await push(), 1);
+  assert.equal(await pull(), 1);
+  const remote = () => client.db('register_destination').collection(collection).findOne(key);
+  assert.equal((await remote()).register_status, 'Opened');
+
+  // Neither the agent nor the Gateway is contacted during the local writes.
+  const sale = new ObjectId();
+  const checkout = await repo.reserveCheckout({
+    registerId: opened.data,
+    branchId,
+    licenseId: license,
+    userId: user,
+    deviceId: 'one',
+    sale,
+    entry: { register_amount: 42, register_paymentmode: 'Cash' },
+  });
+  assert.ok(checkout);
+  await source.collection('sales').insertOne({
+    _id: sale,
+    license,
+    branch_id: branchId,
+    sales_id: 'R1',
+    cashregister_id: opened.data,
+    sales_total: 42,
+    payment_mode: 'Cash',
+    updated_date: new Date(),
+  });
+  assert.equal((await checkout.finish('R1')).matchedCount, 1);
+  assert.equal((await checkout.finish('R1')).matchedCount, 0);
+  const control = { cash_register_id: opened.data, lock_device_id: 'one' };
+  const move = { ...control, movement_id: 'reconnect-payin', in_amount: 5 };
+  assert.equal((await repo.registerInOutDetail(move)).status, true);
+  assert.equal((await repo.registerInOutDetail(move)).duplicate, true);
+  assert.equal(
+    (
+      await repo.registerCountedAmount({
+        register_row_Id: opened.data,
+        payment_Type: 'Cash',
+        countedAmount: 146,
+        lock_device_id: 'one',
+      })
+    ).status,
+    true
+  );
+  const close = await repo.registercloseUpdate({ ...control, closing_reason: 'Count checked' });
+  assert.equal(close.data.closing_expected, 147);
+  assert.equal((await remote()).register_status, 'Opened');
+  const interrupted = new SyncState(syncSource);
+  interrupted.setPushSince = async () => {
+    throw Error('Stopped before checkpoint');
+  };
+  await assert.rejects(
+    pushCollection(syncSource, interrupted, sourceConfig, collection),
+    /Stopped before checkpoint/
+  );
+  assert.equal((await cloud.collection(collection).findOne(key)).register_status, 'Closed');
+  assert.equal(await push(), 1, 'the previously synced register must leave the offline till');
+  assert.equal(await pull(), 1);
+  assert.equal(
+    await pushCollection(syncSource, new SyncState(syncSource), sourceConfig, 'sales'),
+    1
+  );
+  assert.equal(
+    await pullCollection(destination, new SyncState(destination), destinationConfig, 'sales'),
+    1
+  );
+  assert.equal(
+    await pushCollection(syncSource, new SyncState(syncSource), sourceConfig, 'sales'),
+    0
+  );
+  assert.equal(
+    await client
+      .db('register_destination')
+      .collection('sales')
+      .countDocuments({ cashregister_id: opened.data }),
+    1
+  );
+  const saved = await remote();
+  assert.equal(saved.register_status, 'Closed');
+  assert.equal(saved.closing_expected, 147);
+  assert.equal(saved.closing_counted, 146);
+  assert.equal(saved.over_short, -1);
+  assert.equal(saved.register_sales.length, 1);
+  assert.equal(saved.cashInOutDetail.length, 1);
+  assert.equal(String(saved.register_sales[0].sales_id), String(sale));
+  assert.equal(await push(), 0);
+  assert.equal(await pull(), 0);
+  assert.equal(
+    await pushCollection(destination, new SyncState(destination), destinationConfig, collection),
+    0
+  );
+  // Upgrade a legacy shift that already passed the agent's undated cursor.
+  const legacy = await repo.registeraddInsert(open);
+  assert.equal(legacy.status, true);
+  assert.notEqual(legacy.data, opened.data);
+  const next = { _id: new ObjectId(legacy.data) };
+  await source.collection(collection).updateOne(next, { $unset: { updated_date: '' } });
+  assert.equal(await push(), 1);
+  assert.equal(await pull(), 1);
+  const readNew = () => client.db('register_destination').collection(collection).findOne(next);
+  assert.equal((await readNew()).opening_float, 100);
+  const sendChange = async () => {
+    assert.equal(await push(), 1);
+    assert.equal(await pull(), 1);
+    assert.equal(await push(), 0);
+    return readNew();
+  };
+  const resumed = await repo.registeraddInsert({
+    ...open,
+    opening_float: 700,
+    lock_device_id: 'two',
+    resume_session_id: legacy.data,
+  });
+  assert.equal(resumed.data, legacy.data);
+  const moved = await sendChange();
+  assert.equal(moved.opening_float, 100);
+  assert.equal(moved.lock_device_id, 'two');
+  assert.equal(moved.device_transfers.length, 1);
+  const repeat = await repo.registeraddInsert({
+    ...open,
+    lock_device_id: 'two',
+    resume_session_id: legacy.data,
+  });
+  assert.equal(repeat.data, legacy.data);
+  assert.equal(await push(), 0);
+  const splitSale = new ObjectId();
+  const payment = await repo.reserveCheckout({
+    registerId: legacy.data,
+    branchId,
+    licenseId: license,
+    userId: user,
+    deviceId: 'two',
+    sale: splitSale,
+    entry: {
+      register_amount: 40,
+      register_paymentmode: 'Cash, Card',
+      multi_payment: { Cash: 10, Card: 30 },
+    },
+  });
+  assert.ok(payment);
+  assert.equal((await sendChange()).checkout_locks.length, 1);
+  await source.collection('sales').insertOne({
+    _id: splitSale,
+    license,
+    branch_id: branchId,
+    sales_id: 'R2',
+    cashregister_id: legacy.data,
+    sales_total: 40,
+    payment_mode: 'Cash, Card',
+    multi_payment: { Cash: 10, Card: 30 },
+    updated_date: new Date(),
+  });
+  assert.equal((await payment.finish('R2')).matchedCount, 1);
+  assert.equal(
+    await pushCollection(syncSource, new SyncState(syncSource), sourceConfig, 'sales'),
+    1
+  );
+  assert.equal(
+    await pullCollection(destination, new SyncState(destination), destinationConfig, 'sales'),
+    1
+  );
+  assert.equal(
+    await client
+      .db('register_destination')
+      .collection('sales')
+      .countDocuments({ cashregister_id: legacy.data }),
+    1
+  );
+  const posted = await sendChange();
+  assert.equal(posted.checkout_locks.length, 0);
+  assert.deepEqual(posted.register_sales[0].multi_payment, { Cash: 10, Card: 30 });
+  const control2 = { cash_register_id: legacy.data, lock_device_id: 'two' };
+  const deposit = { ...control2, movement_id: 'legacy-deposit', in_amount: 5 };
+  assert.equal((await repo.registerInOutDetail(deposit)).status, true);
+  assert.equal((await sendChange()).cashInOutDetail.length, 1);
+  assert.equal((await repo.registerInOutDetail(deposit)).duplicate, true);
+  assert.equal(await push(), 0);
+  assert.equal(
+    (
+      await repo.registerCountedAmount({
+        register_row_Id: legacy.data,
+        payment_Type: 'Cash',
+        countedAmount: 115,
+        lock_device_id: 'two',
+      })
+    ).status,
+    true
+  );
+  assert.equal((await sendChange()).countedAmount[0].value, 115);
+  assert.equal((await repo.registercloseUpdate(control2)).status, true);
+  const finalized = await sendChange();
+  assert.equal(finalized.register_status, 'Closed');
+  assert.equal(finalized.closing_expected, 115);
+  assert.equal(finalized.over_short, 0);
+  assert.deepEqual(await remote(), saved);
+
+  // A device isolated before the close must retain its own unsent cash,
+  // without reopening the authoritative shift in either direction.
+  const third = await repo.registeraddInsert(open);
+  assert.equal(third.status, true);
+  assert.equal(await push(), 1);
+  assert.equal(await pull(), 1);
+  const edge = client.db('register_destination');
+  await edge.collection('branches').insertOne({ _id: branchId, license, currency: 'INR' });
+  const other = new Register({
+    branchId,
+    licenseId: license,
+    user: { _id: user, usertype: 'cashier' },
+    getCollection: (n) => edge.collection(n),
+  });
+  const thirdId = { _id: new ObjectId(third.data) };
+  const control3 = { cash_register_id: third.data, lock_device_id: 'one' };
+  assert.equal((await repo.registercloseUpdate(control3)).status, true);
+  assert.equal(await push(), 1);
+  const frozen = await cloud.collection(collection).findOne(thirdId);
+  assert.equal(frozen.register_status, 'Closed');
+  assert.equal(
+    (
+      await other.registeraddInsert({
+        ...open,
+        lock_device_id: 'two',
+        resume_session_id: third.data,
+      })
+    ).status,
+    true
+  );
+  assert.equal(
+    (
+      await other.registerInOutDetail({
+        ...control3,
+        lock_device_id: 'two',
+        movement_id: 'offline-2-credit',
+        in_amount: 5,
+      })
+    ).status,
+    true
+  );
+  const unsent = await edge.collection(collection).findOne(thirdId);
+  assert.equal(unsent.cashInOutDetail.length, 1);
+  await assert.rejects(
+    pushCollection(destination, new SyncState(destination), destinationConfig, collection),
+    (e) => e.status === 409
+  );
+  await assert.rejects(pull(), { code: 'REGISTER_SYNC_CONFLICT' });
+  assert.deepEqual(await edge.collection(collection).findOne(thirdId), unsent);
+  assert.deepEqual(await cloud.collection(collection).findOne(thirdId), frozen);
+});

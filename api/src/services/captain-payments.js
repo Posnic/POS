@@ -294,8 +294,9 @@ const writableDrawer = {
 // contain an ObjectId or its string representation.
 function drawerLink(sales, prefix = 'register_sales') {
   const ids = sales.flatMap((sale) => [sale._id, String(sale._id)]);
+  const path = prefix ? prefix + '.' : '';
   return {
-    $or: [{ [prefix + '.sales_id']: { $in: ids } }, { [prefix + '.sale_id']: { $in: ids } }],
+    $or: [{ [path + 'sales_id']: { $in: ids } }, { [path + 'sale_id']: { $in: ids } }],
   };
 }
 async function reserveDrawer(db, c, plan) {
@@ -312,7 +313,7 @@ async function reserveDrawer(db, c, plan) {
   if (linked.length !== 1) fail('Ask the cashier to settle this bill.', 409);
   const result = await rows.updateOne(
     { ...scope, ...writableDrawer, _id: linked[0]._id },
-    { $addToSet: { captain_payment_locks: plan._id } }
+    { $currentDate: { updated_date: true }, $addToSet: { captain_payment_locks: plan._id } }
   );
   if (!result.matchedCount) fail('Ask the cashier to settle this bill.', 409);
 }
@@ -321,7 +322,7 @@ async function releaseDrawer(db, c, id) {
     .collection('cashregister')
     .updateMany(
       { ...baseFilter(c), ...writableDrawer, captain_payment_locks: id },
-      { $pull: { captain_payment_locks: id } }
+      { $currentDate: { updated_date: true }, $pull: { captain_payment_locks: id } }
     );
 }
 async function reconcile(db, c, plan) {
@@ -462,13 +463,32 @@ async function reconcile(db, c, plan) {
     }
     // Existing drawer links keep their tender totals. Floor payments without a
     // drawer remain attributed to the collecting staff member on the sale.
+    // Match the document and its lines with the same predicate. Otherwise
+    // an ignored replay still advances the register's sync timestamp.
+    const eligible = (alias) => {
+      const path = alias ? alias + '.' : '';
+      return {
+        $and: [drawerLink([sale], alias)],
+        [path + 'payment_correction_id']: { $exists: false },
+        // A later refund shares the sale ID. Replaying the gross tender
+        // must not replace a separate debit or the original row's net split.
+        [path + 'refund_id']: { $exists: false },
+        [path + 'sale_process']: { $nin: ['Refund', 'PartialReturn', 'FullReturn'] },
+        [path + 'registerItems_return_total']: { $in: [null, 0, '', /^0+(?:\.0+)?$/] },
+        $or: [
+          { [path + 'captain_payment_version']: { $exists: false } },
+          { [path + 'captain_payment_version']: { $lt: plan.version } },
+        ],
+      };
+    };
     await db.collection('cashregister').updateMany(
       {
         ...baseFilter(c),
         ...writableDrawer,
-        ...drawerLink([sale]),
+        register_sales: { $elemMatch: eligible('') },
       },
       {
+        $currentDate: { updated_date: true },
         $set: {
           'register_sales.$[entry].register_paymentmode': Object.keys(multi).join(','),
           'register_sales.$[entry].multi_payment': due
@@ -478,21 +498,7 @@ async function reconcile(db, c, plan) {
         },
       },
       {
-        arrayFilters: [
-          {
-            $and: [drawerLink([sale], 'entry')],
-            'entry.payment_correction_id': { $exists: false },
-            // A later refund shares the sale ID. Replaying the gross tender
-            // must not replace a separate debit or the original row's net split.
-            'entry.refund_id': { $exists: false },
-            'entry.sale_process': { $nin: ['Refund', 'PartialReturn', 'FullReturn'] },
-            'entry.registerItems_return_total': { $in: [null, 0, '', /^0+(?:\.0+)?$/] },
-            $or: [
-              { 'entry.captain_payment_version': { $exists: false } },
-              { 'entry.captain_payment_version': { $lte: plan.version } },
-            ],
-          },
-        ],
+        arrayFilters: [eligible('entry')],
       }
     );
     try {

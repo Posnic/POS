@@ -84,9 +84,10 @@ async function reserve(db, context, payment, sale, invoice, entry) {
     device: query.lock_device_id,
     method,
   };
-  const result = await db
-    .collection('cashregister')
-    .updateOne(query, { $push: { invoice_payment_locks: lock } });
+  const result = await db.collection('cashregister').updateOne(query, {
+    $currentDate: { updated_date: true },
+    $push: { invoice_payment_locks: lock },
+  });
   if (!result.matchedCount) changed();
   entry.register_id = query._id;
   return lock;
@@ -97,7 +98,7 @@ async function finish(collection, session, attempt, receipt) {
   if (receipt) update.$push = { invoice_collections: receipt };
   const result = await collection.updateOne(
     { ...session, register_status: 'Opened', 'invoice_payment_locks.attempt': attempt },
-    update
+    { ...update, $currentDate: { updated_date: true } }
   );
   if (
     receipt &&
