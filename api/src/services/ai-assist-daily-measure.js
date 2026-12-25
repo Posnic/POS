@@ -7,13 +7,13 @@ const languages = [
     locale: 'en',
     day: "today|yesterday|today's|yesterday's",
     // Bare sales already has an outlet-currency-aware report route.
-    sales: 'sales value|sales amount|takings|ring up|pull in|brought in',
+    sales: 'sales value|sales amount|sales number|takings|ring up|pull in|brought in',
     total: 'total|in total',
     all: 'all payments added up|all payments included|counting every single payment',
     average: 'average',
     receipt: 'per docket|per receipt|per bill',
     filler:
-      "what's|what is|what was|what did we|how much did we|the|our|from|for|come to|alright|let's see|how much have we|altogether|we've taken|so far",
+      "what's|what is|what was|what did we|how much did we|the|our|from|for|come to|alright|let's see|how much have we|altogether|we've taken|so far|again",
   },
   {
     locale: 'pt',
@@ -27,7 +27,7 @@ const languages = [
     basis:
       'sem considerar despesas|sem contar despesas fixas|sem contar despesas|antes de tirar despesas',
     filler:
-      'então|qual|foi|é|o|a|do|das|de|valor|quanto|tá|em|tive|tivemos|com|as|nas|hein|ah|me diz uma coisa|viu|inteiro|de novo|deu|nos|no',
+      'então|e|? só pra comparar|? só para comparar|só pra comparar|só para comparar|qual|foi|é|o|a|do|das|de|valor|quanto|tá|em|tive|tivemos|com|as|nas|hein|ah|me diz uma coisa|viu|inteiro|de novo|deu|nos|no',
   },
   {
     locale: 'es',
@@ -41,7 +41,7 @@ const languages = [
     profit: 'ganancia bruta|utilidad bruta|beneficio bruto',
     basis:
       'sin incluir gastos generales|sin contar gastos|antes de gastos operativos|antes de restar gastos operativos',
-    filler: 'hola|oye|cuál|es|el|monto|importe|valor|de|las|la|fue|en|cuánto|eh|y|foi|del',
+    filler: 'a ver|hola|oye|cuál|es|el|monto|importe|valor|de|las|la|fue|en|cuánto|eh|y|foi|del',
   },
   {
     locale: 'hi',
@@ -95,6 +95,7 @@ function parseMeasure(question) {
     .toLowerCase()
     .replaceAll('’', "'")
     .replace(/[?!।\s]+$/u, '')
+    .replaceAll('?', ' ? ')
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
   const tokens = text.split(/\s+/);
@@ -125,6 +126,14 @@ function parseMeasure(question) {
       [...roles].every((k) => ['average', 'receipt', 'sales'].includes(k))
     )
       return { intent: 'receipt_average', locale };
+    // A day and a total alone do not identify a business measure.
+    if (
+      roles.size === 1 &&
+      roles.has('total') &&
+      ((locale === 'es' && tokens.includes('cuánto')) ||
+        (locale === 'pt' && tokens.includes('quanto')))
+    )
+      return { contextual: true, locale };
     if (roles.has('total') && roles.has('all') && roles.size === 2)
       return { intent: 'recorded_total', locale };
     if (
@@ -179,9 +188,53 @@ function dailyMeasure(question) {
   return parseMeasure(question)?.intent || null;
 }
 
+function totalLocale(question) {
+  if (!/cuánto|quanto/iu.test(question.normalize('NFC'))) return null;
+  const parsed = parseMeasure(question);
+  return parsed?.contextual ? parsed.locale : null;
+}
+
+function totalFollowup(language, previous, period, preference) {
+  const scope = previous?.scope;
+  if (
+    ['sales', 'recorded_total'].includes(previous?.intent) &&
+    previous.sales_export &&
+    !previous.sales_export.tender &&
+    scope?.branch_id &&
+    scope.from &&
+    scope.to &&
+    !scope.tender &&
+    !scope.measure &&
+    ['today', 'yesterday'].includes(previous.period) &&
+    scope.period_label === previous.period
+  )
+    return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
+  const locale = !preference || preference === 'auto' ? language : preference;
+  const yesterday = period === 'yesterday';
+  if (locale === 'es') {
+    const day = yesterday ? 'ayer' : 'hoy';
+    return {
+      clarification: `¿Qué total quieres consultar para ${day}?`,
+      suggestions: [`Total de ventas ${day}`, `Ganancia bruta ${day}`],
+    };
+  }
+  if (locale === 'pt') {
+    const day = yesterday ? 'ontem' : 'hoje';
+    return {
+      clarification: `Qual total você quer consultar para ${day}?`,
+      suggestions: [`Total de vendas de ${day}`, `Lucro bruto de ${day}`],
+    };
+  }
+  return {
+    clarification: `Which total do you want for ${period}?`,
+    suggestions: [`Total sales ${period}`, `Gross profit ${period}`],
+  };
+}
+
 function responseLocale(question, intent, preference) {
   const parsed = parseMeasure(question);
-  if (!parsed || parsed.intent !== intent) return null;
+  if (!parsed || (parsed.contextual ? intent !== 'recorded_total' : parsed.intent !== intent))
+    return null;
   if (!preference || preference === 'auto') return parsed.locale;
   return Object.hasOwn(directions, preference) ? preference : 'en';
 }
@@ -194,4 +247,4 @@ function manualMeasure(question, intent, preference) {
   return guide[0] + '\n' + guide[index];
 }
 
-module.exports = { dailyMeasure, manualMeasure, responseLocale };
+module.exports = { dailyMeasure, manualMeasure, responseLocale, totalLocale, totalFollowup };

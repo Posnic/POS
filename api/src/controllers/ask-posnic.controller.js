@@ -1825,7 +1825,10 @@ class AskPosnicController {
           lastStockTurn,
           String(req.tenantContext.branchId)
         );
+      const daily = require('../services/ai-assist-daily-measure');
+      const totalPrompt = daily.totalLocale(question);
       const contextNeeded =
+        !!totalPrompt ||
         !!stockChange ||
         /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(
           question
@@ -1833,10 +1836,20 @@ class AskPosnicController {
         conversation.needsContext(question) ||
         loyaltyReport.needsContext(question);
       const priorAnswer = contextNeeded
-        ? priorReport || (await platform.previousAnswer(req, req.body?.conversation_id))
+        ? priorReport ||
+          (await platform.previousAnswer(req, req.body?.conversation_id, {
+            requireLastMessage: !!totalPrompt,
+          }))
         : null;
       const followup =
         stockFollowup ||
+        (totalPrompt &&
+          daily.totalFollowup(
+            totalPrompt,
+            req.assistAccess.cloud ? priorAnswer : null,
+            assistant.periodFrom(question),
+            preferences.response_language
+          )) ||
         (req.assistAccess.cloud &&
         require('../services/ask-posnic-commerce-insights.service').unsoldHistory(question)
           ? { intent: 'no_sale_items', period: 'all_time' }
